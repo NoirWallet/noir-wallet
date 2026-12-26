@@ -4,12 +4,12 @@ import {
   SwapSdkError
 } from '@rhea-finance/cross-chain-aggregation-dex'
 import { RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
-import { resolveMcaSigner, type McaSigner } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { resolveMcaSigner, type McaSigner } from '@/services/swap/rhea/rhea-swap-protocol'
 import type {
   OmniAccountAction,
   OmniAccountState,
   OmniPaymentTransaction
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
 import {
@@ -19,7 +19,7 @@ import {
   paymentFailed,
   units,
   type FundingAsset
-} from './funding'
+} from '@/services/swap/omni-trade/funding'
 
 export interface OmniWalletContext {
   unlockEpoch: string

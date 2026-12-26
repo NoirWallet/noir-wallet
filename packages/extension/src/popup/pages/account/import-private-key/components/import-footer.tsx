@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { Button } from '@/popup/components/ui/button'
 import { nearOpenImportedAccountText } from '@/popup/components/near/near-account-ui-model'
-import type { PrivateKeyAddressPreview } from '@/popup/services/private-key-preview'
+import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
 
 export function ImportFooter({
   preview,

@@ -2,15 +2,15 @@ import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import {
   completeHardwareExternalSignature,
   resumeHardwareExternalSignature
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import {
   openQuoteDepositInteraction,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositExecutionMode,
   type QuoteDepositTransferSubmission
-} from '@/popup/services/quote-deposit-transfer-client'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
-import type { PendingRheaEvmAfterApproval } from '@/popup/services/rhea-review'
+} from '@/services/swap/quote-deposit-transfer-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
+import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
 import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
 import type { Network } from '@/types'
 

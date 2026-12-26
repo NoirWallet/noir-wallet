@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
+import { createEvmWalletClient } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 
 const chainId = 'eip155:1'
 const from = '0x1111111111111111111111111111111111111111'

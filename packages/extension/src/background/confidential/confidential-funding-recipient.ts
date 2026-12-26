@@ -3,7 +3,7 @@ import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
-import type { ConfidentialFundingPurpose } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPurpose } from '@/services/confidential'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import type { Network } from '@/types'
 

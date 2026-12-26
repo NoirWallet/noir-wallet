@@ -1,4 +1,4 @@
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 
 export const DETAIL_MODES: readonly { value: AssetDomain; label: string }[] = [
   { value: 'all', label: 'Total' },

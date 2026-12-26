@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { useBonsaiAddress, usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type { AddressMode, ReadyAddressListScope } from '../utils/scope'
 import { receiveFocusedChainId, type AddressQrTarget, type PrivateAddressAction } from '../utils/qr'
 

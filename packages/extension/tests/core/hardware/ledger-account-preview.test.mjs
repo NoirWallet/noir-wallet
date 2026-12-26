@@ -7,7 +7,7 @@ import {
   listLedgerEvmPreviewChains,
   previewLedgerNearImplicitAccount,
   resolveLedgerEvmPreviewConfig
-} from '../../../src/popup/services/ledger-account-preview.ts'
+} from '../../../src/services/hardware/ledger-account-preview.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)

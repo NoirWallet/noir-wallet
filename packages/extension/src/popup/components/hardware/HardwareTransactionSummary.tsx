@@ -4,7 +4,7 @@ import { DetailRow } from '../common/DetailRow'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionReviewParty } from '../transaction/TransactionReviewParty'
 import type { HardwareSignRequest } from '@/lib/hardware-tab'
-import { dappSiteLabel, presentDAppSite } from '@/popup/services/dapp-site'
+import { dappSiteLabel, presentDAppSite } from '@/services/dapp/dapp-site'
 import { Skeleton } from '../ui/skeleton'
 
 /** Read-only summary of a pending hardware signing request. */

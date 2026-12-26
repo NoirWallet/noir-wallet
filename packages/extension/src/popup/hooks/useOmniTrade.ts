@@ -6,12 +6,12 @@ import type {
   RheaSwapQuoteRequest,
   RheaSwapQuoteView,
   RheaSwapReviewView
-} from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { isOmniTrade, resolveMcaWallet } from '@/core/services/rhea-swap/rhea-swap-protocol'
-import { assertSwapReviewMatchesRequest } from '@/popup/services/swap-form-network-fee'
-import { isSwapRouteUnavailable } from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/rhea'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import { isOmniTrade, resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
+import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
+import { isSwapRouteUnavailable } from '@/services/swap/swap-quote-error-message'
 
 const ROUTE_RETRIES = 3
 

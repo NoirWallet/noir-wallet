@@ -1,4 +1,4 @@
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 
 export function readUnshieldRoute(params: URLSearchParams): {
   readonly assetId: string | null

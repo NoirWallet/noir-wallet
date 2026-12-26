@@ -1,16 +1,16 @@
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
+import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
 import {
   createCrossChainSendCapabilities,
   isCrossChainSendDestination,
   resolveCrossChainSendDestinationByWalletAssetId
-} from '@/popup/services/cross-chain-send-assets'
+} from '@/services/send/cross-chain-send-assets'
 import {
   isConfidentialSwapDestinationSupported,
   isSamePublicPrivateSendDestination,
   resolveConfidentialFundingDestinationToken
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 
 const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze(
   createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)

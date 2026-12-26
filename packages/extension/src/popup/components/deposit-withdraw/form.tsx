@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import {
   INCOGNITO_VIEWER_UNAUTHORIZED,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
@@ -25,8 +25,8 @@ import {
   presentNearBalanceShortage,
   readNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
-import { signingFailureMessage } from '@/popup/services/signing-error'
+} from '@/services/swap/swap-quote-error-message'
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -36,7 +36,7 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useZcashBalance, useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
@@ -47,18 +47,18 @@ import {
   estimateDirectTransfer,
   formatBalanceTransferFee,
   formatTransferQuoteMinimumError
-} from '@/popup/services/balance-transfer-estimate'
+} from '@/services/send/balance-transfer-estimate'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import {
   needsHardwareWalletTab,
   needsShieldHardwareTab
-} from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
+} from '@/services/confidential/shield-hardware-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -69,15 +69,15 @@ import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenP
 import {
   shieldTokenPickerBalance,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider,
   shieldDepositSource
-} from '@/popup/services/shield-deposit-route'
+} from '@/services/confidential/shield-deposit-route'
 import { ShieldReceiveAddress } from '@/popup/components/portfolio/ShieldReceiveAddress'
 import {
   BalanceTransferAccountCard,
@@ -86,12 +86,12 @@ import {
 } from '@/popup/components/transaction/BalanceTransferFields'
 import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import type { FundingSource } from '@/types'
-import { canFundNativeZecConfidential } from '@/popup/services/shield-swap-zec-sources'
+import { canFundNativeZecConfidential } from '@/services/confidential/shield-swap-zec-sources'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
 import { Button } from '@/popup/components/ui/button'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import type { NetworkFeePreviews } from '@/popup/services/network-fee-presentation'
+import type { NetworkFeePreviews } from '@/services/send/network-fee-presentation'
 import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import {
   Dialog,
@@ -101,13 +101,13 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
-import type { SwapToken } from '@/core/services/intents-api'
-import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
+import { toWalletEvmQuoteToken } from '@/services/tokens/token-address-discovery'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
+import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import {
   createNativeTransferSource,
   estimateRheaRouteMaximum
-} from '@/popup/services/transfer-maximum'
+} from '@/services/send/transfer-maximum'
 import {
   fallbackTransferMaximum,
   spendableNativeMaximumRaw
@@ -116,14 +116,14 @@ import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import {
   listBalanceTransferAssetPickerRows,
   listPrivateTransferDestinationAssets
-} from '@/popup/services/balance-transfer-asset-picker'
+} from '@/services/send/balance-transfer-asset-picker'
 import {
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier,
   previewReviewedConfidentialDepositFeeTiers,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/confidential/confidential-funding-client'
 import {
   createGasStationPreview,
   GasStationFeeUsd,
@@ -138,17 +138,14 @@ import {
   nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
-import type {
-  ConfidentialFundingPlan,
-  ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPlan, ConfidentialFundingReview } from '@/services/confidential'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   getConfidentialAvailableForAsset
-} from '@/core/services/confidential-funding'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+} from '@/services/confidential'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
+import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import {
   buildShieldTransferRequest,
   formatShieldQuoteTime,
@@ -171,8 +168,8 @@ import {
   shieldPortfolioBalances,
   shieldCreditDisplaySymbol,
   shieldQuoteFeeRaw
-} from '@/popup/services/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+} from '@/services/confidential/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
@@ -182,7 +179,7 @@ import {
   type ConfidentialActivityDisplay
 } from '@/popup/components/transaction/ConfidentialActivitySheet'
 import { homeActivityPath } from '@/lib/wallet-entry'
-import { homeAssetDomainPath } from '@/popup/services/home-navigation'
+import { homeAssetDomainPath } from '@/popup/pages/home/utils/home-navigation'
 import {
   balanceTransferDomainLabel as domainLabel,
   incognitoAddressFamilyLabel,
@@ -200,29 +197,26 @@ import {
   selectDefaultTransferAssetId,
   type PrivateBalanceTransferDirection,
   type TransferDomain
-} from '@/popup/services/private-balance-transfer'
-import {
-  buildMoveToMainEvmPath,
-  getEvmTokenFeeBalanceError
-} from '@/popup/services/evm-send-validation'
+} from '@/services/confidential/private-balance-transfer'
+import { buildMoveToMainEvmPath, getEvmTokenFeeBalanceError } from '@/popup/lib/evm-send-validation'
 import {
   initialBalanceTransferDraft,
   readBalanceTransferAssetHint,
   readBalanceTransferDraft
-} from '@/popup/services/balance-transfer-draft'
+} from '@/services/send/balance-transfer-draft'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import {
   getConfidentialZcashTransferRecipients,
   getZcashShieldSources,
   resolveZcashSelfTransfer
-} from '@/popup/services/zcash-self-transfer'
+} from '@/services/chains/zcash/zcash-self-transfer'
 import {
   migrationAddresses,
   migrationEntryState,
   migrationPath,
   quoteMigration
-} from '@/popup/services/quantum-safe-migration'
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import {
   buildFixedShieldFundsRequest,
   fixedShieldFundsDomains,
@@ -230,7 +224,7 @@ import {
   selectShieldFundsAsset,
   shieldFundsPath,
   type ShieldFundsFormProps
-} from '@/popup/services/shield-funds-route'
+} from '@/services/confidential/shield-funds-route'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import {
@@ -238,8 +232,8 @@ import {
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
-} from '@/popup/services/shield-transfer-preference'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential/confidential-near-quote'
+} from '@/services/confidential/shield-transfer-preference'
+import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/confidential/confidential-near-quote'
 import {
   nearDirectQuoteAsset,
   nearWrappedClusterAsset,

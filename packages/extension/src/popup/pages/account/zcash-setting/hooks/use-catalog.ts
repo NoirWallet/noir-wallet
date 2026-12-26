@@ -3,7 +3,7 @@ import type { MessageKey } from '@/i18n'
 import {
   accountNetworksClient,
   type AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { resolveZcashCatalog } from '../utils/catalog'
 
 export function useCatalog(walletId: string, accountId: string) {

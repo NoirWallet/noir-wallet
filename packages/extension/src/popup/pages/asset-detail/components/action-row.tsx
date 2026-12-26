@@ -2,7 +2,7 @@ import { useTranslation } from '@/i18n'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { PublicZcashSource } from '../utils/display'
 
 export function ActionRow({

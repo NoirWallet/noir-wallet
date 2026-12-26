@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils'
 import {
   balanceTransferDomainLabel,
   type TransferDomain
-} from '@/popup/services/private-balance-transfer'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+} from '@/services/confidential/private-balance-transfer'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import { ChainIcon } from '../common/ChainIcon'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '../portfolio/shield-providers'
 import { BalanceSkeleton } from '../ui/skeleton'

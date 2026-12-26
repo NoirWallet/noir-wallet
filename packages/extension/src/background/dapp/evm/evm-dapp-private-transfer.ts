@@ -7,7 +7,7 @@ import {
   parseOneClickViewer,
   type OneClickOrder,
   type OneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+} from '@/services/swap/intents/one-click-order'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
@@ -17,7 +17,7 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaPrivateTransferToken,
   type RheaSwapSubmissionView
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea'
 import type { RheaSwapService } from '../../swap/rhea/rhea-swap-service'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {

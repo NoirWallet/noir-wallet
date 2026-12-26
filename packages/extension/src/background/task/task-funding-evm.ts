@@ -1,7 +1,7 @@
 // EVM (BSC) task legs: what the Task Funding loop needs from the chain and from the leg's key.
 
 import type { TaskPeaScope } from '@/core/accounts/task-pea'
-import type { TaskFundingAsset } from '@/core/services/task-funding'
+import type { TaskFundingAsset } from '@/services/task'
 import type {
   EvmJsonRpcReader,
   TaskFundingEvmSummary,

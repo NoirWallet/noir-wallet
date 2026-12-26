@@ -5,7 +5,7 @@ import {
   groupMultichainConnectionAccounts,
   presentDAppPermissions,
   toggleMultichainConnectionAccount
-} from '../../../src/popup/services/dapp-connection-presentation.ts'
+} from '../../../src/services/dapp/dapp-connection-presentation.ts'
 import { parseChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { mergeWorkbenchSiteGrants } from '../../../src/core/dapp/workbench-site-connections.ts'
 

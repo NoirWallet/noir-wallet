@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { selectSwapCatalogCandidates } from '../../../src/popup/services/swap-token-selection.ts'
+import { selectSwapCatalogCandidates } from '../../../src/services/swap/swap-token-selection.ts'
 import {
   buildSwapTokenSelectorCatalog,
   isDefaultSwapSelectorToken
-} from '../../../src/popup/services/swap-token-selector-catalog.ts'
+} from '../../../src/services/swap/swap-token-selector-catalog.ts'
 
 const CHAIN_IDS = [1, 900001]
 const EVM_CONTRACT = '0x1111111111111111111111111111111111111111'

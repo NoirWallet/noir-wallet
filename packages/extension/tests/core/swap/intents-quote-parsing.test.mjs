@@ -6,7 +6,7 @@ import { BackgroundSwapTokenCatalog } from '../../../src/background/swap/swap-to
 import {
   evaluateIntentsStatusQuoteBinding,
   parseSwapTokenCatalogResponse
-} from '../../../src/core/services/intents-api.ts'
+} from '../../../src/services/swap/intents/intents-api.ts'
 import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
 import {
   parseQuoteSuccessResponse,

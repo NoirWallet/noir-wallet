@@ -5,9 +5,9 @@ import {
   resolveEffectiveActiveAccountIdentity,
   type ActiveAccountIdentity
 } from '../../../lib/effective-active-account'
-import type { AccountNetworksView } from '../../../services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import { usesWalletSigning } from '../../../services/wallet-signing'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   isAccountNetworkEnabled,
   isRetainedV1ZcashOnlyAccount

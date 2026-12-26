@@ -7,8 +7,8 @@ import {
   privateKeyManageErrorMessage,
   type PrivateKeyExportFormat,
   type PrivateKeyFooterAction
-} from '@/popup/services/private-key-export'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+} from '@/services/wallet/private-key-export'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import { requestNearAccessKeyVerifyPassword } from '@/popup/pages/near/access-keys/access-key-client'
 import { nearAccessKeysPath } from '@/popup/pages/near/access-keys/access-key-screen'
 import {

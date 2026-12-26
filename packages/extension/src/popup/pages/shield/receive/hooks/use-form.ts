@@ -3,16 +3,16 @@ import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useShieldReceiveCatalog } from '@/popup/hooks/useShieldReceiveCatalog'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import {
   canReceiveNearShield,
   createShieldReceiveBalanceReader,
   listShieldReceiveTokens,
   resolveShieldReceiveSelection,
   type ShieldReceiveToken
-} from '@/popup/services/shield-receive'
-import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
+} from '@/services/confidential/shield-receive'
+import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { useSwapPreferences } from '@/store/swap-store'
 import type { Network } from '@/types/wallet'
 import type { ShieldReceiveEntry } from '../route'

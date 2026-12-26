@@ -5,7 +5,7 @@ import {
   formatTimeOfDay,
   taskAddressCount,
   taskRequestLine
-} from '@/popup/services/task-authorizations'
+} from '@/services/task/task-authorizations'
 import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'

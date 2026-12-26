@@ -4,8 +4,8 @@ import { shieldTokenPickerAdapter } from '@/popup/components/tokens/ShieldTokenP
 import {
   shieldTransferSearchFields,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
-import type { listBalanceTransferAssetPickerRows } from '@/popup/services/balance-transfer-asset-picker'
+} from '@/services/confidential/shield-transfer'
+import type { listBalanceTransferAssetPickerRows } from '@/services/send/balance-transfer-asset-picker'
 
 export type TransferAsset = { asset: PortfolioAssetView; chain: PortfolioChainView }
 

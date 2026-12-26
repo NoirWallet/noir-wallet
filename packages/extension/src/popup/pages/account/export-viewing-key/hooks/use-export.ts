@@ -4,7 +4,7 @@ import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { resolvePersistedNetworkMode, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 import type { ReadyExportViewingKeyScope } from '../utils/scope'
 

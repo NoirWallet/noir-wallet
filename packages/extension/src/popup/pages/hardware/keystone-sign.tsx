@@ -34,7 +34,7 @@ import {
   type HardwareSignRequest
 } from '@/lib/hardware-tab'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
-import { trackHardwareBroadcast } from '@/popup/services/zcash-transaction-completion'
+import { trackHardwareBroadcast } from '@/services/chains/zcash/zcash-transaction-completion'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'

@@ -1,10 +1,10 @@
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import { ShieldProviderSupport, ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
 
 const providers = ['zcash-shield', 'near-confidential'] as const

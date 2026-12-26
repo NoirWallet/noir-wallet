@@ -6,13 +6,16 @@ import {
   PUBLIC_ASSET_OPTIONS,
   request
 } from '@/lib/fetch'
-import { classifyRheaBuildFailure, classifyRheaQuoteFailure } from './rhea-swap-quote-failure'
+import {
+  classifyRheaBuildFailure,
+  classifyRheaQuoteFailure
+} from '@/services/swap/rhea-swap-quote-failure'
 import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
   type RheaSwapErrorStage
-} from '@/core/services/rhea-swap/rhea-swap-error'
+} from '@/services/swap/rhea/rhea-swap-error'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024

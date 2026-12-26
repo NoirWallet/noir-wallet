@@ -2,7 +2,7 @@ import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
+import type { TransactionProgressStep } from '@/services/swap/transaction-progress'
 
 interface TransactionProgressStepsProps {
   readonly steps: readonly TransactionProgressStep[]

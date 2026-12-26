@@ -10,15 +10,15 @@ import {
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId,
   isDeprecatedIntentsToken
-} from '@/core/services/intents-evm-assets'
-import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
-import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intents-api'
+} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
+import type { QuoteParams, QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import { resolveProtocolAssetIdForWalletAsset } from '@/popup/services/portfolio-token-swap-icon'
+import { resolveProtocolAssetIdForWalletAsset } from '@/services/swap/portfolio-token-swap-icon'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL } from '@/config/intents'
 

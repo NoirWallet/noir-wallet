@@ -9,7 +9,7 @@ import {
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
 import { ZcashConnectionAddresses } from '@/popup/components/dapp/ZcashConnectionAddresses'
 import { WarningBox } from '@/popup/components/ui/WarningBox'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { AccountData } from '@/types'
 import { parseBatchAccountOptions } from '../utils/accounts'
 import { selectedAccountLabel } from '../utils/labels'

@@ -1,14 +1,14 @@
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import type { KeySource, Network } from '@/types/wallet'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
-import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
-import { isIronwoodActiveAtHeight } from '@/popup/services/shield-vault-display-icons'
-import type { SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
-import type { ShieldZcashVaultEntry } from '@/popup/services/shield-zcash-entry'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
+import { getShieldTransferChainIds } from '@/services/confidential/shield-transfer'
+import { canSwapNativeShieldZec } from '@/services/confidential/shield-swap-zec-sources'
+import { isIronwoodActiveAtHeight } from '@/services/confidential/shield-vault-display-icons'
+import type { SHIELD_ACTIONS } from '@/services/confidential/shield-action-selection'
+import type { ShieldZcashVaultEntry } from '@/services/confidential/shield-zcash-entry'
 
 export type ShieldProviderAction = (typeof SHIELD_ACTIONS)[number]['action']
 

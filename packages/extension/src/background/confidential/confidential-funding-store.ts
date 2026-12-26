@@ -8,9 +8,9 @@ import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wall
 import {
   CONFIDENTIAL_FUNDING_PURPOSES,
   type ConfidentialFundingPlan
-} from '@/core/services/confidential-funding'
-import type { ExternalShieldDeposit } from '@/core/services/confidential-funding'
-import { getConfidentialFundingPlanId } from '@/core/services/confidential-funding/confidential-funding-graph'
+} from '@/services/confidential'
+import type { ExternalShieldDeposit } from '@/services/confidential'
+import { getConfidentialFundingPlanId } from '@/services/confidential/confidential-funding-graph'
 import type {
   ConfidentialBalance,
   ConfidentialOrderAuthToken,

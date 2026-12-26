@@ -6,7 +6,7 @@ import { useOnboardingStore } from '@/store/onboarding-store'
 import { OnboardingAccountNameField } from '../../components/onboarding/OnboardingAccountNameField'
 import { getAccountNameValidationError } from '@/core/wallet/account-name'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
-import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
 import { useTranslation } from '@/i18n'
 

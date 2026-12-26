@@ -72,7 +72,7 @@ const business = [
   ...sharedSigning,
   restrictModule(
     '(^|/)ledger-wallet-session' + moduleEnd,
-    'Use runWalletConfirm from @/popup/services/wallet-signing instead of a Ledger session.'
+    'Use runWalletConfirm from @/services/hardware/wallet-signing instead of a Ledger session.'
   )
 ]
 const signRoute = String.raw`/(^|\x2f)((ledger|evm|bitcoin)-sign|hardware\x2fsign)([?#]|$)/`
@@ -148,7 +148,7 @@ export default tseslint.config(
   {
     ...boundaries(
       [
-        '{background,popup,store}/**/*.{js,jsx,ts,tsx}',
+        '{background,popup,store,services}/**/*.{js,jsx,ts,tsx}',
         'core/{services,dapp,transactions,chains}/**/*.{js,jsx,ts,tsx}',
         'infrastructure/{chains,transactions}/**/*.{js,jsx,ts,tsx}'
       ],
@@ -162,7 +162,7 @@ export default tseslint.config(
       `${extension}/infrastructure/chains/near/discovery/index.ts`
     ]
   },
-  boundaries(['popup/services/wallet-signing.ts'], ...sharedSigning),
+  boundaries(['services/hardware/wallet-signing.ts'], ...sharedSigning),
   boundaries(['lib/ledger/**'], keystoneSdk, ...legacy),
   boundaries(['lib/keystone/**'], ledgerSdk, ...legacy),
   boundaries(
@@ -181,7 +181,7 @@ export default tseslint.config(
     [
       'background/hardware/**',
       'popup/{pages,components}/hardware/**',
-      'popup/services/{ledger,keystone}-*.ts',
+      'services/hardware/{ledger,keystone}-*.ts',
       'infrastructure/keyring/*-device-adapter.ts'
     ],
     ledgerSdk,
@@ -226,7 +226,7 @@ export default tseslint.config(
       'packages/extension/src/background/ledger-*.ts',
       'packages/extension/src/infrastructure/keyring/ledger-*.ts',
       'packages/extension/src/infrastructure/keyring/multichain/ledger-*.ts',
-      'packages/extension/src/popup/services/ledger-*.ts',
+      'packages/extension/src/services/hardware/ledger-*.ts',
       'packages/extension/src/popup/pages/hardware/Ledger*.tsx',
       'packages/extension/src/popup/pages/hardware/ledger-*.ts'
     ],
@@ -240,6 +240,15 @@ export default tseslint.config(
     files: ['packages/extension/src/store/{price,balance}/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { patterns: ['@/popup/**', '**/popup/**'] }]
+    }
+  },
+  {
+    files: ['packages/extension/src/services/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: ['@/popup/**', '**/popup/**', '@/background/**', '**/background/**'] }
+      ]
     }
   },
   {

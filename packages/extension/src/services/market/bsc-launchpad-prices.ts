@@ -18,9 +18,9 @@ import { readEvmMulticall } from '@/infrastructure/chains/evm/evm-portfolio-batc
 import Big from '@/lib/big'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { pancakeSwapKey, type LaunchpadToken } from '@/services/tokens/pancakeswap'
-import { MAXIMUM_TRUSTED_PAIR_COUNT, readDexScreenerPools } from './dex-screener'
-import { readFourMemePrices } from './four-meme'
-import { readPancakeSwapPrices } from './pancakeswap'
+import { MAXIMUM_TRUSTED_PAIR_COUNT, readDexScreenerPools } from '@/services/market/dex-screener'
+import { readFourMemePrices } from '@/services/market/four-meme'
+import { readPancakeSwapPrices } from '@/services/market/pancakeswap'
 
 const abi = parseAbi([FLAP_TOKEN_QUERY, FOUR_MEME_TOKEN_QUERY])
 const verifiedPools = new WeakMap<

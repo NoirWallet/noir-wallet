@@ -1,6 +1,6 @@
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
 import type { Network } from '@/types'
 import {
   supportsNearPrivateExecution,

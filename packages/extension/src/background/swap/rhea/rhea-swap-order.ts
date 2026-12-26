@@ -1,6 +1,6 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { RheaSwapService } from './rhea-swap-service'
-import type { RheaSwapEvmSignatureReview } from '@/core/services/rhea-swap'
+import type { RheaSwapEvmSignatureReview } from '@/services/swap/rhea'
 import { parseChainId } from '@/core/chains/registry'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'

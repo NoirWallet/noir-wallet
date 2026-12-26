@@ -1,7 +1,7 @@
 import Big from 'big.js'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '@/config/intents'
 import { request } from '@/lib/fetch'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
 import type { AssetPriceSourceMapping } from '@/core/prices/asset-market-mappings'
 import type { OneClickContractAssetPriceSourceMapping } from '@/core/prices/user-asset-price-mappings'
 

@@ -12,7 +12,7 @@ import {
   MARKET_PRICE_CHART_PLOT_TOP,
   MARKET_PRICE_CHART_WIDTH,
   normalizeMarketPriceTimestamp
-} from '@/popup/services/market-price-chart-model'
+} from '@/services/portfolio/market-price-chart-model'
 
 // Ranges that span less than a few days show the time of day in the hover label.
 const INTRADAY_RANGES: ReadonlySet<AssetMarketHistoryRange> = new Set(['1d', '1w'])

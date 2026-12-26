@@ -5,7 +5,7 @@ import {
   getImportZcashHistoryDefaults,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
-} from '../../../src/popup/services/import-zcash-history-selection.ts'
+} from '../../../src/services/chains/zcash/import-zcash-history-selection.ts'
 
 test('restores the selected date after its Zcash block height was resolved', () => {
   assert.deepEqual(

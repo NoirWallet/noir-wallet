@@ -4,7 +4,7 @@ import { Icon } from '@iconify/react'
 import { formatShieldSymbol } from '@/lib/format'
 import { SearchInput } from '@/popup/components/ui/input'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
-import type { ShieldReceiveToken } from '@/popup/services/shield-receive'
+import type { ShieldReceiveToken } from '@/services/confidential/shield-receive'
 import { filterShieldReceiveTokens } from '../utils/token-search'
 import { ReceiveTokenIcon } from './token-icon'
 

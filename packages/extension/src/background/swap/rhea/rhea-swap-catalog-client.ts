@@ -1,12 +1,12 @@
-import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder } from '@/services/swap/intents/one-click-order'
 import type { RheaAccessTokens } from '@/config/intents'
-import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/core/services/rhea-swap/rhea-swap-model'
+import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/services/swap/rhea/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
 } from '@/services/swap/rhea-swap-token-catalog'
-import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
+import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
 import {
   createSwapBuildRequest,
   isOneClickConfidentialRoute,
@@ -22,7 +22,7 @@ import {
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw,
   type SwapTokenListItem
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 
 interface PublicConfidentialStatusScope {

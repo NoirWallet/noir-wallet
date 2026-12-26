@@ -1,7 +1,7 @@
 import { ResyncZcashContent } from '../components/account/AccountModals'
 import { openModal } from '../provider/ModalManager'
 import { useNavigate } from '../provider/Router'
-import { resyncZcashWallet } from '../services/zcash-settings-client'
+import { resyncZcashWallet } from '@/services/chains/zcash/zcash-settings-client'
 
 export function useResyncZcash() {
   const { navigate } = useNavigate()

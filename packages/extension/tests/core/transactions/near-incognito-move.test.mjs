@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { assertNearPrivateQuoteRoute } from '../../../src/core/services/rhea-swap/rhea-swap-near-private-route.ts'
+import { assertNearPrivateQuoteRoute } from '../../../src/services/swap/rhea/rhea-swap-near-private-route.ts'
 import {
   assertPrivateQuoteRoute,
   getPrivateWithdrawAsset
-} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-model.ts'
 import {
   isNearWrappedProtocolAsset,
   NEAR_MAINNET_NATIVE_ASSET_ID,

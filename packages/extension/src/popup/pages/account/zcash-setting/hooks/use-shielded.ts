@@ -1,8 +1,8 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { classifyError } from '@/lib/errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { replaceShieldedAddress } from '../utils/addresses'
 
 export function useShielded({

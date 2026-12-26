@@ -18,7 +18,7 @@ import { useNavigate } from '../../provider/Router'
 import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
 import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import { useOnboardingStore } from '@/store/onboarding-store'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { classifyError } from '@/lib/errors'
@@ -29,7 +29,7 @@ import {
   getImportZcashHistoryDefaults,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
-} from '@/popup/services/import-zcash-history-selection'
+} from '@/services/chains/zcash/import-zcash-history-selection'
 
 type ValidationErrorKey = 'invalidHeight' | 'heightTooLow' | 'missingRecoveryDate'
 

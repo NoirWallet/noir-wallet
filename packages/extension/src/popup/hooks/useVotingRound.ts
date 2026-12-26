@@ -32,8 +32,8 @@ import {
   saveVotingRecord,
   type VotingRecord
 } from '@/lib/voting-draft'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { discoverVotingRounds } from '@/popup/services/voting-discovery'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { discoverVotingRounds } from '@/services/dapp/voting-discovery'
 
 type BallotSubmission = ReturnType<typeof buildVotingBallot> & { retryRejected: boolean }
 

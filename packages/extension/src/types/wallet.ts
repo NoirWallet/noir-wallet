@@ -5,7 +5,7 @@
 export type Network = 'mainnet' | 'testnet'
 
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder } from '@/services/swap/intents/one-click-order'
 import type { BonsaiAccountProjection } from '@/core/zcash/bonsai'
 
 export type AddressType = 'transparent' | 'shielded' | 'bonsai'

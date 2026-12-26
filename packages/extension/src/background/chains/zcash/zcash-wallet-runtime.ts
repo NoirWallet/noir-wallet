@@ -151,7 +151,7 @@ import {
   markWalletWorkerUnhealthy,
   WorkerInitializationCancelledError
 } from '@/core/worker/client'
-import { clearZcashMcaCache } from '@/core/services/zcash-mca-cache'
+import { clearZcashMcaCache } from '@/services/chains/zcash/zcash-mca-cache'
 import { resolveAccountIdForRemoval } from '../../account/account-removal-account-id'
 import { normalizeAccountName } from '@/core/wallet/account-name'
 import {

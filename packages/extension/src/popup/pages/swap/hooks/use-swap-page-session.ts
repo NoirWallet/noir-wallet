@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { normalizeSavedSwapTokenSelection, useSwapPreferences } from '@/store/swap-store'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import type { SwapSessionAction } from '@/popup/services/swap-page-model'
+import type { SwapSessionAction } from '@/services/swap/swap-page-model'
 
 export function useHydrateSwapPageSession(scope: string | null, remember: boolean) {
   const patch = useSwapPageStore(state => state.patch)

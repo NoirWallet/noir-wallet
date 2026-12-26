@@ -18,17 +18,17 @@ import {
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import { isTransportRouteGroup } from '@/core/transport/protocol'
 import { transportProvider } from '@/config/private-transport'
 import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
-import { parseOmniAccountAction } from '@/core/services/rhea-swap/rhea-swap-runtime'
+import { parseOmniAccountAction } from '@/services/swap/rhea/rhea-swap-runtime'
 import { isDiagnosticContextId } from './logger'
 import type { ZcashTransactionContext } from '@/core/worker/types'
-import { isBonsaiNativeZecIntentsSwap } from '@/core/services/native-zec-intents-swap'
+import { isBonsaiNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { isSoftwareAccountIndex, SOFTWARE_ACCOUNT_PREVIEW_LIMIT } from '@/core/wallet/account-index'
 import { isSoftwareAccountPathFamily } from '@/core/wallet/software-account-path'

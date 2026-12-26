@@ -1,12 +1,8 @@
 import { create } from 'zustand'
-import type {
-  RheaSwapQuoteView,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/core/services/rhea-swap'
-import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
-import type { PendingRheaEvmAfterApproval } from '@/popup/services/rhea-review'
-import type { RheaExecutionReview } from '@/popup/services/rhea-swap-client'
+import type { RheaSwapQuoteView, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
+import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
+import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
+import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
 import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
 import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
 

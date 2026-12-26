@@ -11,35 +11,35 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import type { Network, Transaction } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { bitcoinWalletClient } from '@/popup/services/bitcoin-wallet-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { formatExplorerUrl } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey } from '@/store/account-data-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
-import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import { homeActivityPath } from '@/lib/wallet-entry'
 import {
   currentWalletRoute,
   needsShieldHardwareTab,
   openShieldHardwareTab
-} from '@/popup/services/shield-hardware-tab'
+} from '@/services/confidential/shield-hardware-tab'
 import {
   usesWalletSigning,
   runWalletConfirm,
   authorizeWalletOrderStatus
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/confidential/confidential-funding-client'
 import {
   canRetryConfidentialSubmission,
   needsConfidentialSubmissionCheck,
   type ConfidentialFundingPlan
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import { toast } from '@/store/toast-store'
 import { DetailRow } from '../common/DetailRow'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
@@ -48,9 +48,9 @@ import { Button } from '../ui/button'
 import {
   getActivityApprovalDetails,
   getActivityInteractionPresentation
-} from '@/popup/services/activity-interaction-adapters'
+} from '@/services/activity/activity-interaction-adapters'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
@@ -63,18 +63,18 @@ import {
   getClusterSettledDestination,
   buildActivityExecutionAddressModes,
   isActivityRecoveryTransition
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
-import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
-import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
+import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
+import { resolveScopedZcashActivityTransaction } from '@/services/activity/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
 import { useTranslation } from '@/i18n'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { selectActivityObservation } from '@/popup/services/activity-observation'
+import { selectActivityObservation } from '@/services/activity/activity-observation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
-import type { ActivityPerspective } from '@/popup/services/activity-action-label'
+import type { ActivityPerspective } from '@/services/activity/activity-action-label'
 
 interface MultichainActivityDetailProps {
   readonly item: ActivityItem

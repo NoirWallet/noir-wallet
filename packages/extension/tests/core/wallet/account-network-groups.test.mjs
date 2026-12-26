@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   groupAccountNetworksForDisplay,
   incognitoPresentation
-} from '../../../src/popup/services/account-network-presentation.ts'
+} from '../../../src/services/account/account-network-presentation.ts'
 
 function network(id, family, displayName, address) {
   return {

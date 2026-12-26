@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isIncognitoSetupHandoff } from '@/popup/services/incognito-setup'
+import { isIncognitoSetupHandoff } from '@/services/wallet/incognito-setup'
 import incognitoWatermark from '@/images/figma-incognito-watermark.svg'
 import { cn } from '@/lib/utils'
 import { InlineError } from '../common/InlineError'

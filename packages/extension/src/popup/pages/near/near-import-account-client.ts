@@ -1,4 +1,4 @@
-import type { MatchingSoftwareWallet } from '@/popup/services/zcash-wallet-runtime-client'
+import type { MatchingSoftwareWallet } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 export interface NearImportNamedAccountView {
   readonly accountId: string

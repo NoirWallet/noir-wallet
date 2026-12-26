@@ -14,7 +14,7 @@ import {
   type ConfidentialFundingReview,
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import {
   addTaskTopUp,
   approveTaskFundingLoop,
@@ -81,7 +81,7 @@ import {
   type TaskStep,
   type TaskTransactionKind,
   type TaskTransactionRecord
-} from '@/core/services/task-funding'
+} from '@/services/task'
 import type {
   SolanaSignatureStatus,
   SolanaTransactionSummary as ChainSolanaTransactionSummary
@@ -93,11 +93,8 @@ import {
 } from '@/infrastructure/chains/solana/solana-task-transactions'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { MAX_BIP32_INDEX } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
-import type {
-  TaskTokenInfo,
-  TaskTokenInfoReader
-} from '@/core/services/task-funding/jupiter-tokens'
-import { WRAPPED_SOL_MINT } from '@/core/services/task-funding/jupiter-swap'
+import type { TaskTokenInfo, TaskTokenInfoReader } from '@/services/task/jupiter-tokens'
+import { WRAPPED_SOL_MINT } from '@/services/task/jupiter-swap'
 import {
   buildTaskWalletTask,
   isTaskWalletsLoop,
@@ -105,7 +102,7 @@ import {
   taskStatus,
   type TaskLegHoldings,
   type TaskWalletsOverview
-} from '@/core/services/task-funding/task-wallets'
+} from '@/services/task/task-wallets'
 import type { PrepareConfidentialFundingInput } from '../confidential/confidential-funding-coordinator'
 import {
   assertEvmLegSummary,

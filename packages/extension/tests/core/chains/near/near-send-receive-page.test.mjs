@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index.ts'
-import { getIncognito } from '../../../../src/popup/services/account-networks-client.ts'
+import { getIncognito } from '../../../../src/services/account/account-networks-client.ts'
 import {
   incognitoPresentation,
   receivingAddresses
-} from '../../../../src/popup/services/account-network-presentation.ts'
-import { describeNearPrivateSendRoute } from '../../../../src/popup/services/near-send-routing.ts'
+} from '../../../../src/services/account/account-network-presentation.ts'
+import { describeNearPrivateSendRoute } from '../../../../src/services/send/near-send-routing.ts'
 import {
   NEAR_PRIVATE_SEND_TOGGLE_MESSAGE,
   buildNearPrivateSendRouteInput,
@@ -17,7 +17,7 @@ import {
   nearPrivatePreparationMatches,
   readNearSendAccount,
   selectNearSendCatalogAccount
-} from '../../../../src/popup/services/near-send-receive-page.ts'
+} from '../../../../src/popup/components/transaction/near-send-receive-page.ts'
 
 const now = Date.parse('2026-11-23T06:00:00.000Z')
 const main = 'alice.near'

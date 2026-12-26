@@ -3,7 +3,7 @@ import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
+import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import type { Network } from '@/types'
 import { Button } from '../ui/button'
 import {
@@ -20,20 +20,20 @@ import {
   accountNetworksClient,
   type AccountNetworksCatalogView,
   type AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { resolveZcashExplorer } from '@/lib/block-explorer-preferences'
 import { formatExplorerUrl } from '@/lib/format'
 import { ListSkeleton, Skeleton } from '../ui/skeleton'
 import { NetworkFilter, NetworkFilterToolbar } from '../common/NetworkFilter'
 import { InlineError } from '../common/InlineError'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { MultichainActivityRow } from './MultichainActivityRow'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import {
   activityStatusLabels,
   filterActivityItems,
@@ -43,18 +43,18 @@ import {
   rememberActivitySnapshot,
   resolveAvailableActivityChainSelection,
   type ActivityStatusFilter
-} from '@/popup/services/activity-list-model'
-import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/activity-list-model'
+import { buildActivityExecutionAddressModes } from '@/services/activity/multichain-activity-presentation'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useAddressBookStore } from '@/store/address-book-store'
-import { shouldWarnSmallTransfer } from '@/popup/services/activity-small-transfer-warning'
+import { shouldWarnSmallTransfer } from '@/services/activity/activity-small-transfer-warning'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
-import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
+} from '@/services/confidential/confidential-funding-client'
+import { getClusterSettledDestination } from '@/services/activity/multichain-activity-presentation'
 import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
 import { useWalletStore } from '@/store/wallet-store'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'

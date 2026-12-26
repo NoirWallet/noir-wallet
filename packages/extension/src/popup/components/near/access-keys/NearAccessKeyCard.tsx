@@ -4,7 +4,7 @@ import nearAccessKeyRevokeIcon from '@/images/near-access-key-revoke.svg'
 import { useTranslation } from '@/i18n'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { Tooltip } from '@/popup/components/ui/tooltip'
-import { displayNearAccessKey } from './display-near-access-key'
+import { displayNearAccessKey } from '@/services/chains/near/display-near-access-key'
 import type { NearAccessKeyBadge } from './types'
 
 export { displayNearAccessKey }

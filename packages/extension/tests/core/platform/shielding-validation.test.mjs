@@ -11,7 +11,7 @@ import {
 import {
   getZcashTransparentToShieldMoveAmountError,
   resolveZcashTransparentShieldFundingBalance
-} from '../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../src/services/send/zcash-send-validation.ts'
 
 const describe = it.describe
 

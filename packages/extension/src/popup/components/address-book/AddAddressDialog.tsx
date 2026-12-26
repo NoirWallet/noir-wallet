@@ -23,7 +23,7 @@ import {
   getAddressBookNetworkChoice,
   resolveAddressBookNetwork,
   type AddressBookNetworkChoice
-} from '@/popup/services/address-book-network'
+} from '@/services/send/address-book-network'
 
 export function AddAddressDialog({
   open,

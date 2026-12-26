@@ -4,7 +4,7 @@ import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/popup/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { LedgerDrawerStep } from '@/popup/services/ledger-wallet-session'
+import type { LedgerDrawerStep } from '@/services/hardware/ledger-wallet-session'
 
 export function LedgerSignDrawer({
   open,

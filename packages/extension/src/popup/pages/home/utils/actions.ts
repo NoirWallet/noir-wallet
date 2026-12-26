@@ -1,6 +1,6 @@
-import type { HomeAssetDomain } from '../../../services/home-navigation'
-import { buildShieldActionPath } from '../../../services/shield-action-selection'
-import type { ShieldProvider } from '../../../services/asset-domains'
+import type { HomeAssetDomain } from './home-navigation'
+import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 
 export function buildHomeSendPath(input: {
   readonly isShieldView: boolean

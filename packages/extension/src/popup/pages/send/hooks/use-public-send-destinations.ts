@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
-import type { SendAsset } from '@/popup/services/send-asset-order'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { SendAsset } from '@/services/send/send-asset-order'
 import {
   createCrossChainSendCapabilities,
   getCrossChainSendAssetGroup,
   getCrossChainSendDestinationCandidates,
   listPublicSendRouteChains
-} from '@/popup/services/cross-chain-send-assets'
-import { loadEvmSendDestinationCatalogs } from '@/popup/services/evm-send-catalog'
+} from '@/services/send/cross-chain-send-assets'
+import { loadEvmSendDestinationCatalogs } from '@/services/send/evm-send-catalog'
 import {
   buildPublicSendDestinationNetworks,
   type PublicSendNetworkChain
-} from '@/popup/services/public-send-networks'
+} from '@/services/send/public-send-networks'
 
 const crossChainCapabilities = Object.freeze(
   createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)

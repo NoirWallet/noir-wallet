@@ -1,5 +1,5 @@
 import { english, type Translator } from '@/i18n/translator'
-import { NoirApiError } from '@/services/noir-api-client'
+import { NoirApiError } from '@/services/api/noir-api-client'
 import type { GasStationApi } from '../api/endpoints'
 import { GasStationBindingError } from '../ensure-binding'
 import { localizeGasStationMessage } from '../localize'

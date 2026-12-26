@@ -2,7 +2,7 @@ import type { ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
 import { parseNearAccountId } from '@/core/chains/near'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
-import { describeNearPrivateSendRoute } from '@/popup/services/near-send-routing'
+import { describeNearPrivateSendRoute } from '@/services/send/near-send-routing'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import { parseNearIntentsTransactionBinding } from '@/core/transactions/domain'
 import type {

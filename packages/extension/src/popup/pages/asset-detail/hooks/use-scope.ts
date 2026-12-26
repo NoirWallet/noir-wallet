@@ -22,15 +22,15 @@ import {
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
-import { getIncognito } from '@/popup/services/account-networks-client'
-import { incognitoPresentation } from '@/popup/services/account-network-presentation'
-import { getNativeZcashDetailFallback } from '@/popup/services/asset-detail-balance'
-import { resolveHomeActionAvailability } from '@/popup/services/home-action-availability'
+import { getIncognito } from '@/services/account/account-networks-client'
+import { incognitoPresentation } from '@/services/account/account-network-presentation'
+import { getNativeZcashDetailFallback } from '@/services/portfolio/asset-detail-balance'
+import { resolveHomeActionAvailability } from '@/popup/pages/home/utils/home-action-availability'
 import {
   getShieldTransferChainIds,
   isNearIncognitoCatalogAsset
-} from '@/popup/services/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+} from '@/services/confidential/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { readAssetDetailRoute } from '../route'
 import { parseRequestedAsset, resolveInitialDomain } from '../utils/route'

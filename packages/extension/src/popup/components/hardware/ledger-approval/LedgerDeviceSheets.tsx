@@ -6,7 +6,7 @@ import {
   ledgerConnectSheetCopy,
   type LedgerApprovalBlock,
   type LedgerApprovalState
-} from '@/popup/services/ledger-approval-status'
+} from '@/services/hardware/ledger-approval-status'
 
 export function LedgerDeviceSheets({
   state,

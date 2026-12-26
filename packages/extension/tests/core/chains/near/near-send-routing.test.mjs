@@ -7,7 +7,7 @@ import {
   NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
   describeNearPrivateSendRoute,
   parseNearPublicOneClickDeposit
-} from '../../../../src/popup/services/near-send-routing.ts'
+} from '../../../../src/services/send/near-send-routing.ts'
 
 const deadline = '2026-11-24T06:00:00.000Z'
 const main = 'alice.near'

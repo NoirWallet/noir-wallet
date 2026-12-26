@@ -17,8 +17,8 @@ import {
 import { useWalletStore } from '@/store/wallet-store'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import type { FundingSource } from '@/types'
-import { getAssetDomainRaw } from '@/popup/services/asset-domains'
-import { buildSendAssetSelectionModel, type SendAsset } from '@/popup/services/send-asset-order'
+import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
+import { buildSendAssetSelectionModel, type SendAsset } from '@/services/send/send-asset-order'
 
 export function AssetSelection({
   accountScope,

@@ -28,8 +28,8 @@ import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type {
   SigningSummaryReviewRow,
   SigningSummaryReviewSection
-} from '@/popup/services/signing-review'
-import type { EvmDappConfirmation } from '@/popup/services/signing-review/evm-confirmation-template'
+} from '@/services/hardware/signing-review'
+import type { EvmDappConfirmation } from '@/services/hardware/signing-review/evm-confirmation-template'
 
 function ReviewLabel({ label }: { readonly label: string }) {
   const separatorIndex = label.indexOf('.')

@@ -1,7 +1,7 @@
 // Finding a recovery phrase's BSC tasks on chain. A device restored from the phrase has no record of
 // the tasks another device made, and counts task numbers from 0 again.
 
-import { TASK_FUNDING_MAX_LEGS } from '@/core/services/task-funding'
+import { TASK_FUNDING_MAX_LEGS } from '@/services/task'
 import { MAX_BIP32_INDEX } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import type { EvmAccountState } from '@noir-wallet/bsc-trade'
 

@@ -2,28 +2,28 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createBatchExecution } from '../../../src/background/swap/rhea/rhea-swap-batch.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/background/confidential/confidential-near-quote.ts'
+import { normalizeNearConfidentialQuote } from '../../../src/services/confidential/confidential-near-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
 } from '../../../src/core/chains/registry/index.ts'
-import { assertPrivateQuoteRoute } from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
+import { assertPrivateQuoteRoute } from '../../../src/services/swap/rhea/rhea-swap-model.ts'
 import {
   assertNearPrivateQuoteRoute,
   NEAR_INCOGNITO_UNFUNDED_ERROR
-} from '../../../src/core/services/rhea-swap/rhea-swap-near-private-route.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-near-private-route.ts'
 import {
   nearDirectNativeHoldYocto,
   prependRheaSwapNearWrap
-} from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
-import { resolveIntentsWalletAsset } from '../../../src/core/services/intents-wallet-assets.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
+import { resolveIntentsWalletAsset } from '../../../src/services/tokens/intents-wallet-assets.ts'
 import {
   projectNearPublicSendAsset,
   readNearSendSpendableRaw,
   readNearSwapBalanceRaw,
   selectNearQuoteAssetExecution
-} from '../../../src/popup/services/near-quote-asset-execution.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/near-quote-asset-execution.ts'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   isConfidentialSwapDestinationSupported,
   isSamePublicPrivateSendDestination,
@@ -31,8 +31,8 @@ import {
   isIncognitoSwapDestinationToken,
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource
-} from '../../../src/popup/services/swap-page-model.ts'
-import { listShieldFundingAssets } from '../../../src/popup/services/shield-transfer.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
+import { listShieldFundingAssets } from '../../../src/services/confidential/shield-transfer.ts'
 
 const MAIN = 'alice.near'
 const PEA = 'ab'.repeat(32)

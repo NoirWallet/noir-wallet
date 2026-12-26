@@ -9,7 +9,7 @@ import {
 import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
 import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/index.ts'
 import { mapZcashSelfTransferReceipt } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { filterActivityItems } from '../../../../src/popup/services/activity-list-model.ts'
+import { filterActivityItems } from '../../../../src/services/activity/activity-list-model.ts'
 
 const scope = {
   keyDomainId: parseKeyDomainId('key-domain:zcash-v1'),

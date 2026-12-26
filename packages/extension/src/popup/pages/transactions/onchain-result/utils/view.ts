@@ -5,15 +5,15 @@ import { formatExplorerUrl } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { Translator } from '@/i18n'
-import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
-import type { OnchainTransferActivity } from '@/popup/services/onchain-transfer-activity'
+import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
+import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import {
   getOnchainResultAction,
   getOnchainResultTotal,
   getOnchainTransactionStatusPresentation,
   resolveVisibleTransactionStatus
-} from '@/popup/services/onchain-transaction-result'
-import type { OnchainTransferSubmission } from '@/popup/services/onchain-result-adapters'
+} from '@/services/activity/onchain-transaction-result'
+import type { OnchainTransferSubmission } from '@/services/activity/onchain-result-adapters'
 import type { Network } from '@/types'
 
 export function originChainId(graph: TransactionGraph): string | null {

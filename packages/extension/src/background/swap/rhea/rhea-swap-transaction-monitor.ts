@@ -1,6 +1,6 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { RheaSwapService } from './rhea-swap-service'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import {
   isRheaIntentsRoute,
   parseTransactionEventId,
@@ -17,18 +17,18 @@ import {
 import { loadTransactions } from '@/lib/indexed-db'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
-import type { OrderStatus } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
+import type { OrderStatus } from '@/services/swap/rhea/rhea-swap-protocol'
 import {
   assessRheaOrderDestination,
   getRheaOriginSettlement,
   isDistinctRheaSettlementHash
-} from '@/core/services/rhea-swap/rhea-order-status'
+} from '@/services/swap/rhea/rhea-order-status'
 import { isAccountScopeForNetwork, type AccountScope } from '@/core/wallet/account-scope'
 import type { Transaction } from '@/types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { getRheaSwapProgressStatus } from '@/core/services/swap-progress'
+import { getRheaSwapProgressStatus } from '@/services/swap/swap-progress'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 export const RHEA_SWAP_TRANSACTION_MONITOR_ALARM = 'rhea-swap-transaction-monitor-alarm'

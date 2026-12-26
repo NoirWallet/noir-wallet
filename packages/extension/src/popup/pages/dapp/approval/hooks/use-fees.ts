@@ -12,11 +12,11 @@ import {
   readBonsaiApprovalFee,
   readShieldDepositFee,
   renewShieldDepositFee
-} from '@/popup/services/dapp-approval-request'
+} from '@/services/dapp/dapp-approval-request'
 import {
   estimateNetworkFeeTierPreviews,
   type NetworkFeePreviews
-} from '@/popup/services/network-fee-presentation'
+} from '@/services/send/network-fee-presentation'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import {

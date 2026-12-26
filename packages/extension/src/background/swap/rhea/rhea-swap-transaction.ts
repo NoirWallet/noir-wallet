@@ -2,7 +2,7 @@ import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/por
 import type {
   RheaSwapSolanaTransactionPlan,
   RheaSwapSolanaTransactionReview
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea'
 import type { RheaSwapService } from './rhea-swap-service'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { parseSolanaPublicKey } from '@/infrastructure/chains/solana'

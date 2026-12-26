@@ -11,26 +11,23 @@ import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
-import {
-  assertConfidentialQuoteBinding,
-  type ConfidentialQuote
-} from '@/core/services/confidential-funding'
-import { resolveManagedIntentsAsset } from '@/core/services/intents-managed-assets'
+import { assertConfidentialQuoteBinding, type ConfidentialQuote } from '@/services/confidential'
+import { resolveManagedIntentsAsset } from '@/services/tokens/intents-managed-assets'
 import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
-import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
+} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import {
   createOneClickOrder,
   parseOneClickDepositMemo,
   type OneClickOrder,
   type OneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+} from '@/services/swap/intents/one-click-order'
 import {
   isBonsaiNativeZecIntentsSwap,
   sameNativeZecQuoteBinding,
@@ -39,7 +36,7 @@ import {
   type NativeZecIntentsSwapRecord,
   type NativeZecIntentsSwapReview,
   type PrepareNativeZecIntentsSwapInput
-} from '@/core/services/native-zec-intents-swap'
+} from '@/services/swap/intents/native-zec-intents-swap'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'

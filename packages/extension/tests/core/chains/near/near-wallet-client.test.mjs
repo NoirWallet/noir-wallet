@@ -10,7 +10,7 @@ import { createNearTransferGraph } from '../../../../src/infrastructure/chains/n
 import {
   createNearWalletClient,
   NearWalletClientError
-} from '../../../../src/popup/services/near-wallet-client.ts'
+} from '../../../../src/services/chains/near/near-wallet-client.ts'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)

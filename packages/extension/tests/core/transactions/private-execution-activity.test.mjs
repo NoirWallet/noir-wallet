@@ -12,12 +12,12 @@ import {
 } from '../../../src/background/activity/activity.ts'
 import { recoverRheaWithdrawActivity } from '../../../src/background/swap/rhea/rhea-swap.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
   getActivitySwapPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:private-activity', accountId: 'account:private-activity' }
 const otherScope = { keyDomainId: 'wallet:other', accountId: 'account:other' }

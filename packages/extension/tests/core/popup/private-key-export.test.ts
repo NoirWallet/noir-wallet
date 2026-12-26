@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   privateKeyFooterAction,
   privateKeyManageErrorMessage
-} from '@/popup/services/private-key-export'
+} from '@/services/wallet/private-key-export'
 
 test('private key footer reveals other networks and manages Near or hardware', () => {
   assert.equal(privateKeyFooterAction({ hardware: false, family: 'evm' }), 'reveal')

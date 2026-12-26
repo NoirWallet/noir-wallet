@@ -27,7 +27,7 @@ import { SecureStorage } from '@/core/wallet/secure-storage'
 import {
   isPersistentHardwareWalletSurface,
   isShieldHardwareTab
-} from '@/popup/services/shield-hardware-tab'
+} from '@/services/confidential/shield-hardware-tab'
 
 export { useLocation }
 

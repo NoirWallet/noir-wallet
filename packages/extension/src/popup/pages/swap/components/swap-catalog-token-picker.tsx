@@ -1,18 +1,18 @@
 import { useTranslation } from '@/i18n'
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import type { FundingSource, Network } from '@/types'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea'
 import {
   isEvmTokenContractAddress,
   type InspectedTokenAddress,
   type TokenAddressMatch
-} from '@/popup/services/token-address-discovery'
+} from '@/services/tokens/token-address-discovery'
 import { formatChainName, formatSymbol } from '@/lib/format'
-import type { TokenSearchFields } from '@/popup/services/swap-token-selection'
+import type { TokenSearchFields } from '@/services/swap/swap-token-selection'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { TokenBalanceDisplay } from '@/popup/components/tokens/TokenBalanceDisplay'
 import {
@@ -20,20 +20,20 @@ import {
   type TokenSelectorNetwork,
   type TokenSelectionItem
 } from '@/popup/components/tokens/TokenPicker'
-import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
-import { swapTokenBalanceKey } from '@/popup/services/swap-page-model'
+import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
+import { swapTokenBalanceKey } from '@/services/swap/swap-page-model'
 import {
   createSwapPickerAdapter,
   deduplicateNativeEvmSwapDisplayRows,
   getNativeEvmSwapDisplayId,
   rankTokenSearchFields,
   selectSwapCatalogCandidates
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/swap-token-selection'
 import { createDebugRequestId, logDebugTiming } from '@/lib/logger'
 import {
   deferredChainChoices,
   isSelectableSwapBlockchain
-} from '@/popup/services/chain-selection-availability'
+} from '@/services/account/chain-selection-availability'
 import { useWalletStore } from '@/store/wallet-store'
 
 const defaultTokenKey = (token: SwapToken) => `${token.blockchain}:${token.assetId}`

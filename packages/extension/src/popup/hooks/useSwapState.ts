@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'react'
-import { isZecToken } from '@/core/services/intents-api'
-import { type RheaSwapToken } from '@/core/services/rhea-swap'
+import { isZecToken } from '@/services/swap/intents/intents-api'
+import { type RheaSwapToken } from '@/services/swap/rhea'
 import { findAssetPrice } from '@/core/prices/asset-price'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
@@ -9,7 +9,7 @@ import {
   useSwapPreferences,
   type SavedSwapTokenSelection
 } from '@/store/swap-store'
-import { swapSessionReducer, type SwapSession } from '@/popup/services/swap-page-model'
+import { swapSessionReducer, type SwapSession } from '@/services/swap/swap-page-model'
 import {
   getSwapCatalogDisplaySeeds,
   getNativeZecSwapToken,
@@ -24,8 +24,8 @@ import {
   loadReversedSwapPair,
   isSameSwapTokenRouteIdentity,
   type SwapInitialCatalogOptions
-} from '@/popup/services/swap-catalog-loading'
-import { getSwapAmountValues, resolveSwapMarketPrice } from '@/popup/services/swap-estimate'
+} from '@/services/swap/swap-catalog-loading'
+import { getSwapAmountValues, resolveSwapMarketPrice } from '@/services/swap/swap-estimate'
 import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types'
 import {
@@ -33,8 +33,8 @@ import {
   getSwapDestinationTokens,
   resolveSwapApprovalTokenPair,
   shouldClearSameSwapAssetPair
-} from '@/popup/services/swap-token-selection'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/swap-token-selection'
+import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { useAssetPrices } from './useAssetPrices'
 
 function useSelectedSwapTokenPrice(

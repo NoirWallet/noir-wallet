@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
-import { dappExecutionModeClient } from '@/popup/services/dapp-execution-mode-client'
+import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import { subscribePortfolioUpdates } from '@/store/balance'
 
-type SetupStatus = 'loading' | 'available' | 'complete' | 'error'
+export type SetupStatus = 'loading' | 'available' | 'complete' | 'error'
 
 interface SetupWatch {
   readonly scope: DAppExecutionModeScope

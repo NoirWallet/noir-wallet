@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   createIntentsWalletAssetCatalog,
   resolveIntentsWalletAsset
-} from '../../../src/core/services/intents-wallet-assets.ts'
+} from '../../../src/services/tokens/intents-wallet-assets.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

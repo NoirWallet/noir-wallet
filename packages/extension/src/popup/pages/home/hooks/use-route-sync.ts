@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from '../../../provider/Router'
-import {
-  clearHomeActivityAssetFilter,
-  clearHomeTransactionFocus
-} from '../../../services/home-navigation'
+import { clearHomeActivityAssetFilter, clearHomeTransactionFocus } from '../utils/home-navigation'
 import { readHomeRoute } from '../route'
 
 export function useRouteSync({

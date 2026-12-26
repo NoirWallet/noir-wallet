@@ -84,11 +84,8 @@ export interface ProvisionPrimarySoftwareWalletInput {
   readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
 }
 
-export interface SoftwareWalletAddressPreview {
-  readonly family: AccountNetworkFamily
-  readonly chainId: string
-  readonly address: string
-}
+export type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
+import type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
 
 export type MatchedSoftwareWallet = {
   readonly walletId: string

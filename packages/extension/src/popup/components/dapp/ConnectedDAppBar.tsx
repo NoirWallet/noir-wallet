@@ -6,7 +6,7 @@ import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import {
   presentDAppPermissions,
   resolveDAppFooterPalette
-} from '@/popup/services/dapp-connection-presentation'
+} from '@/services/dapp/dapp-connection-presentation'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { ChainIcon } from '../common/ChainIcon'
@@ -16,7 +16,7 @@ import {
   readCurrentDAppEvmNetworks,
   selectCurrentDAppEvmNetwork,
   type CurrentDAppEvmNetworkState
-} from '@/popup/services/dapp-network-client'
+} from '@/services/dapp/dapp-network-client'
 import { ChainSelector, type ChainSelectorOption } from '../common/ChainSelector'
 import { DAppAddressModeSelector, type DAppAddressModeControl } from './DAppAddressModeSelector'
 

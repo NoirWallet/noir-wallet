@@ -8,7 +8,7 @@ import {
   DAppConnectionHeader,
   DAppNetworkCard
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import { parseChainAccountOptions } from '../utils/accounts'
 import { selectedAccountLabel } from '../utils/labels'
 import { ApprovalBackIcon } from './back-icon'

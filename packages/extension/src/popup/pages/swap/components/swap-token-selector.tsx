@@ -1,8 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
-import { isZecToken, type SwapToken } from '@/core/services/intents-api'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import { isZecToken, type SwapToken } from '@/services/swap/intents/intents-api'
 import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -14,30 +14,27 @@ import {
 import {
   findVerifiedRheaSwapToken,
   toWalletEvmSwapToken
-} from '@/popup/services/token-address-discovery'
+} from '@/services/tokens/token-address-discovery'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { retrySwapRead } from '@/popup/services/rhea-swap-client'
-import {
-  buildWalletSwapSourceBalances,
-  swapTokenBalanceKey
-} from '@/popup/services/swap-page-model'
-import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-selection'
+import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { retrySwapRead } from '@/services/swap/rhea/rhea-swap-client'
+import { buildWalletSwapSourceBalances, swapTokenBalanceKey } from '@/services/swap/swap-page-model'
+import { filterManuallyHiddenSwapTokens } from '@/services/swap/swap-token-selection'
 import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea/rhea-swap-asset-identity'
 import {
   getSwapChainCatalog,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/swap-catalog-loading'
 import {
   buildSwapTokenSelectorCatalog,
   isDefaultSwapSelectorToken
-} from '@/popup/services/swap-token-selector-catalog'
+} from '@/services/swap/swap-token-selector-catalog'
 
 interface SelectorFilter {
   readonly search: string

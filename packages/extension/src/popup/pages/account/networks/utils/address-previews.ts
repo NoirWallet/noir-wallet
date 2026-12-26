@@ -1,6 +1,6 @@
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import { receivingAddresses } from '@/popup/services/account-network-presentation'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import { receivingAddresses } from '@/services/account/account-network-presentation'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 
 export function addressPreviewScope(
   currentNetwork: string,

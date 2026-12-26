@@ -1,4 +1,4 @@
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
 import { DedupPromise } from '@/lib/async-utils'
 import { FetchHttpError, FetchTimeoutError } from '@/lib/fetch'
 import {

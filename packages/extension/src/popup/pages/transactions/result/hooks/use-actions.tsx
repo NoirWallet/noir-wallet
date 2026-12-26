@@ -9,21 +9,24 @@ import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { openModal } from '@/popup/provider/ModalManager'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
-import { resyncZcashWallet } from '@/popup/services/zcash-settings-client'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import {
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/services/confidential/shield-hardware-tab'
+import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
+import { resyncZcashWallet } from '@/services/chains/zcash/zcash-settings-client'
+import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
-import { getConfidentialFundingProgress } from '@/core/services/confidential-funding'
+import { getConfidentialFundingProgress } from '@/services/confidential'
 import {
   confidentialFundingClient,
   getConfidentialFundingResult
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/confidential/confidential-funding-client'
 import {
   usesWalletSigning,
   runWalletConfirm,
   authorizeWalletOrderStatus
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'

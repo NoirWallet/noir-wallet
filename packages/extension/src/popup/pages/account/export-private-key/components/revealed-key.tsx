@@ -4,8 +4,8 @@ import { Button } from '@/popup/components/ui/button'
 import { WarningBox } from '@/popup/components/ui/WarningBox'
 import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
 import { CopyFeedbackIcon, CopyToast } from '@/popup/components/common/CopyToast'
-import type { AccountNetworkDisplayGroup } from '@/popup/services/account-network-presentation'
-import type { PrivateKeyExportFormat } from '@/popup/services/private-key-export'
+import type { AccountNetworkDisplayGroup } from '@/services/account/account-network-presentation'
+import type { PrivateKeyExportFormat } from '@/services/wallet/private-key-export'
 import { NetworkIcon } from './network-icon'
 
 export function RevealedKey({

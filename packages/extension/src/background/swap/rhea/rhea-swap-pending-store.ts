@@ -5,7 +5,7 @@ import {
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
-import { parseOmniPaymentTransaction } from '@/core/services/rhea-swap/rhea-swap-runtime'
+import { parseOmniPaymentTransaction } from '@/services/swap/rhea/rhea-swap-runtime'
 import type { OmniReceiptStore } from '@/services/swap/omni-trade/account'
 
 export interface RheaSwapPendingStore<Pending> {

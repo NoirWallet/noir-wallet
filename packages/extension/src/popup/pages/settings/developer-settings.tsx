@@ -11,9 +11,9 @@ import type { Network } from '@/types'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Switch } from '../../components/ui/switch'
 import { useDialog } from '../../hooks/useDialog'
-import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
-import { clearEvmActivity } from '../../services/evm-activity-settings-client'
-import { networkModeClient } from '../../services/network-mode-client'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
+import { clearEvmActivity } from '@/services/activity/evm-activity-settings-client'
+import { networkModeClient } from '@/services/account/network-mode-client'
 
 // Task funding draws on Shield, which exists only on Mainnet, for recovery-phrase accounts.
 const taskFundingAvailable =

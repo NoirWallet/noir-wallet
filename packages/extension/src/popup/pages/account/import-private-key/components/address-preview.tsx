@@ -1,5 +1,5 @@
 import { useTranslation } from '@/i18n'
-import type { PrivateKeyAddressPreview } from '@/popup/services/private-key-preview'
+import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
 import { familyPresentation } from '../utils/families'
 import { preferredPreviewAddress } from '../utils/preview'
 

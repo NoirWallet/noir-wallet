@@ -3,14 +3,14 @@ import { useTranslation } from '@/i18n'
 import type { SwapApprovalContinuation } from '@/background/swap/swap-approval-continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import {
   waitForHardwareSignSurfaceEnd,
   type PendingHardwareSignSurface
 } from '@/lib/hardware/sign-launcher'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { isRetryableSwapRead } from '@/popup/services/rhea-swap-client'
+import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { isRetryableSwapRead } from '@/services/swap/rhea/rhea-swap-client'
 import {
   continueSubmittedSwapApproval,
   getSubmittedSwapApprovalChainId,
@@ -21,7 +21,7 @@ import {
   type SubmittedSwapApproval as RecordedSwapApproval,
   type SwapApprovalIntent,
   type SwapApprovalReview
-} from '@/popup/services/swap-approval-continuation-client'
+} from '@/services/swap/swap-approval-continuation-client'
 
 export interface SubmittedSwapApproval extends RecordedSwapApproval {
   readonly signer?: PendingHardwareSignSurface

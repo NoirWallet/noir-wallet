@@ -12,14 +12,14 @@ import {
   getEvmTransferBalanceError,
   resolveEvmNativeMaximumAmount,
   resolveEvmSendNetworkFeeNotice
-} from '../../../../src/popup/services/evm-send-validation.ts'
+} from '../../../../src/popup/lib/evm-send-validation.ts'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
   parsePublicPrivateSwapRoute
-} from '../../../../src/popup/services/public-private-send-preview.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
-import { resolveAccountAvailableRaw } from '../../../../src/popup/services/transfer-availability.ts'
+} from '../../../../src/services/confidential/public-private-send-preview.ts'
+import { EvmWalletClientError } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
+import { resolveAccountAvailableRaw } from '../../../../src/services/send/transfer-availability.ts'
 import {
   calculatePrivateFundingSourceAmount,
   calculateSuggestedPrivateGasFundingRaw

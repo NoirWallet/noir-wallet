@@ -1,11 +1,11 @@
 import {
   groupAccountNetworksForDisplay,
   type AccountNetworkDisplayGroup
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 import type {
   AccountNetworksView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 
 export type BitcoinAddressType = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
 

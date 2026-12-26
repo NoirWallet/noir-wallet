@@ -1,5 +1,5 @@
-import { nativeHardwareWalletClient } from '@/popup/services/native-hardware-wallet-client'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { nativeHardwareWalletClient } from '@/services/hardware/native-hardware-wallet-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 export function useRename() {
   const renameWallet = async (walletId: string, name: string) => {

@@ -2,11 +2,11 @@ import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { CopyFeedbackIcon } from '@/popup/components/common/CopyToast'
 import { useZcashFundingLabels } from '@/popup/components/zcash/ZcashFundingBadge'
-import { accountNetworkAddressLabel } from '@/popup/services/account-network-presentation'
+import { accountNetworkAddressLabel } from '@/services/account/account-network-presentation'
 import type {
   AccountNetworkAddressView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import type { AddressQrTarget } from '../utils/qr'
 
 export function AddressActionButtons({

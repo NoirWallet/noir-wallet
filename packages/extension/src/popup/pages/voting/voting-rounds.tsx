@@ -7,8 +7,8 @@ import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { useWalletStore } from '@/store/wallet-store'
 import { useNavigate } from '@/popup/provider/Router'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { discoverVotingRounds, readVotingPreview } from '@/popup/services/voting-discovery'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { discoverVotingRounds, readVotingPreview } from '@/services/dapp/voting-discovery'
 import { readVotingRecord } from '@/lib/voting-draft'
 import {
   getVotingDisplayStatus,

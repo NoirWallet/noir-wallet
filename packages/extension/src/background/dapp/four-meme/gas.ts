@@ -1,6 +1,6 @@
 import { fourMemeGasIdempotencyKey } from './gas-key'
 import { GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
-import { NoirApiError } from '@/services/noir-api-client'
+import { NoirApiError } from '@/services/api/noir-api-client'
 import {
   GAS_REQUEST_TERMINAL,
   gasRequestPollDelay

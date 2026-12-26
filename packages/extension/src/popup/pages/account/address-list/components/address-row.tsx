@@ -4,11 +4,11 @@ import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import {
   accountNetworkAddressLabel,
   zcashAddressSource
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 import type {
   AccountNetworkAddressView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { cn } from '@/lib/utils'
 import type { AddressQrTarget } from '../utils/qr'
 import { AddressActions } from './address-actions'

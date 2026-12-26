@@ -6,7 +6,7 @@ import { getEvmNetworkConfigs, type EvmNetworkConfig } from '@/config/networks'
 import { getRheaAccessTokens, RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
 import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana/identifiers'
 import { request } from '@/lib/fetch'
-import type { OmniWalletContext } from './account'
+import type { OmniWalletContext } from '@/services/swap/omni-trade/account'
 
 const feeContracts = {
   USDC: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',

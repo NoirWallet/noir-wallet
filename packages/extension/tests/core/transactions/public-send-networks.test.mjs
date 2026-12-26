@@ -10,7 +10,7 @@ import {
 import {
   buildPublicSendDestinationNetworks,
   resolvePublicSendNetworkAction
-} from '../../../src/popup/services/public-send-networks.ts'
+} from '../../../src/services/send/public-send-networks.ts'
 
 const flags = [
   ZCASH_CHAIN_FEATURE_FLAG,

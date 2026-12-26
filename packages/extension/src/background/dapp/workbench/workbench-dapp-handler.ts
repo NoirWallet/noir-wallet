@@ -20,13 +20,13 @@ import {
   principalInShield,
   taskFundingFamily,
   type TaskFundingLoop
-} from '@/core/services/task-funding'
+} from '@/services/task'
 import {
   returnAfter,
   TASK_WALLETS_CLOSED_RETENTION_MS,
   taskStatus,
   toShieldRaw
-} from '@/core/services/task-funding/task-wallets'
+} from '@/services/task/task-wallets'
 import type { ChainId } from '@/core/chains/domain'
 import { Caip25ProviderError } from '@/core/dapp/caip25'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'

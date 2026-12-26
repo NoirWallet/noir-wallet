@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { swapTokenBalanceKey } from '../../../src/popup/services/swap-page-model.ts'
-import { createSwapPickerAdapter } from '../../../src/popup/services/swap-token-selection.ts'
-import { sortTokenPickerRows } from '../../../src/popup/services/token-selector-visibility.ts'
+import { swapTokenBalanceKey } from '../../../src/services/swap/swap-page-model.ts'
+import { createSwapPickerAdapter } from '../../../src/services/swap/swap-token-selection.ts'
+import { sortTokenPickerRows } from '../../../src/services/tokens/token-selector-visibility.ts'
 
 function token(assetId, symbol, price, blockchain = 'eth') {
   return { assetId, symbol, price, blockchain, decimals: 18, priceUpdatedAt: '' }

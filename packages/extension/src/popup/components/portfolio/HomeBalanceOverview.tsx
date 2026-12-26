@@ -4,8 +4,8 @@ import { formatFiatAmount } from '@/lib/number-format'
 import type {
   getHomePublicZecValues,
   HomeAssetDomainDisplay
-} from '@/popup/services/home-asset-breakdown'
-import type { HomeAssetDomain } from '@/popup/services/home-navigation'
+} from '@/services/portfolio/home-asset-breakdown'
+import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { IncognitoSetupButton } from '../account/IncognitoSetupButton'
 import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'

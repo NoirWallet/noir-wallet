@@ -5,7 +5,7 @@ import {
   taskWalletsWorkbenchUrl,
   type TaskWalletsSummary,
   type TaskWalletsSummaryTask
-} from '@/popup/services/task-wallets-presentation'
+} from '@/services/task/task-wallets-presentation'
 
 function Amount({
   value,

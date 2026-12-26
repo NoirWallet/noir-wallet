@@ -1,7 +1,7 @@
 import type { RequestOptions } from '@/lib/fetch'
 import { RHEA_API_URL, type IntentsAppFee, type NoirIntentsReferral } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
 
 export const NOIR_APP_FEE_RECIPIENT = 'noir_swap.near'
 

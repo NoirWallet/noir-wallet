@@ -1,4 +1,4 @@
-import type { QuoteResult, SwapToken } from '@/core/services/intents-api'
+import type { QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import {
@@ -8,7 +8,7 @@ import {
   type QuoteDepositTransferClient,
   type QuoteDepositTransferSubmission,
   type WalletOwnedQuoteAsset
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/quote-deposit-transfer-client'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import { resolveGasStationDepositPair } from './quote'
 

@@ -7,13 +7,13 @@ import {
   GasStationNetworkFee,
   gasStationSubmissionCopy
 } from '@/popup/pages/gas-station/gas-panel'
-import { swapFormEvmTierPreviews } from '@/popup/services/swap-form-network-fee'
-import { loadQuoteDepositEvmFeePreviews } from '@/popup/services/quote-deposit-transfer-client'
+import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
+import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useTranslation } from '@/i18n'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { QuoteTermsChange } from '@/popup/services/quote-review'
+import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { usePublicPrivacySend } from '@/popup/pages/send/hooks/use-public-privacy-send'
 
 function PrivacySendFeeControl({

@@ -10,7 +10,10 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import { Button } from '@/popup/components/ui/button'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { parseMigrationAmount, type MigrationDraft } from '@/popup/services/quantum-safe-migration'
+import {
+  parseMigrationAmount,
+  type MigrationDraft
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import type { FundingSource } from '@/types'
 
 export function NativeZcashMoveForm({

@@ -36,13 +36,13 @@ import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
 import { MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION } from '@/lib/zcash-hardware-compatibility'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { accountNetworksClient } from '../../services/account-networks-client'
-import { keystoneHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
+import { keystoneHardwareProvisioningClient } from '@/services/hardware/hardware-provisioning-client'
 import {
   buildKeystoneNetworkBundles,
   filterKeystoneMultiAccountsPayload,
   type KeystoneNetworkBundle
-} from '@/popup/services/keystone-chain-selection'
+} from '@/services/hardware/keystone-chain-selection'
 
 type Step = 'networks' | 'guide' | 'scan' | 'configure' | 'success'
 type ProjectedAccount =

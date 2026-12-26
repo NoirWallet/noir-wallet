@@ -11,9 +11,9 @@ import {
 import { cn } from '@/lib/utils'
 import { AccountTotalValue } from '@/popup/components/account/AccountTotalValue'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import { accountNetworkIconChain } from '@/popup/services/account-network-presentation'
+import { accountNetworkIconChain } from '@/services/account/account-network-presentation'
 
 function SelectedAccountIndicator({ selected }: { selected: boolean }) {
   const { t } = useTranslation()

@@ -4,7 +4,7 @@ import {
   type MultichainConnectionAccount,
   type MultichainConnectionAccountOption,
   type MultichainConnectionScope
-} from '@/popup/services/dapp-connection-presentation'
+} from '@/services/dapp/dapp-connection-presentation'
 import { isRequiredAccountOption } from '../utils/accounts'
 
 export function useSelection(input: {

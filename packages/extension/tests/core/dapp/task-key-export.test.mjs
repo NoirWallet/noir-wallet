@@ -5,7 +5,7 @@ import {
   readTaskKeyExportView,
   readTaskKeyFile,
   taskKeyFileName
-} from '../../../src/popup/services/task-key-export.ts'
+} from '../../../src/services/task/task-key-export.ts'
 
 // What the Background opens the key export window with.
 const EXPORT = Object.freeze({

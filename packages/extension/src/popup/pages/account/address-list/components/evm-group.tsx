@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { CopyFeedbackIcon } from '@/popup/components/common/CopyToast'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
 import type { AddressMode } from '../utils/scope'
 import type { AddressQrTarget } from '../utils/qr'

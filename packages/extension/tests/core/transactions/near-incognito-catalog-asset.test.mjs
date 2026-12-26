@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { nearFungibleAssetId } from '../../../src/core/chains/near/near-portfolio-assets.ts'
-import { selectDefaultTransferAssetId } from '../../../src/popup/services/private-balance-transfer.ts'
-import { isNearIncognitoCatalogAsset } from '../../../src/popup/services/shield-transfer.ts'
+import { selectDefaultTransferAssetId } from '../../../src/services/confidential/private-balance-transfer.ts'
+import { isNearIncognitoCatalogAsset } from '../../../src/services/confidential/shield-transfer.ts'
 
 const NEAR_CHAIN_ID = 'near:mainnet'
 

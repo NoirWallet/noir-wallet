@@ -14,7 +14,7 @@ import {
 } from '../../../src/core/chains/registry/index.ts'
 import { readZcashPortfolioSource } from '../../../src/infrastructure/chains/zcash/zcash-balance-reader.ts'
 import { EvmPortfolioCoordinator } from '../../../src/infrastructure/chains/evm/evm-portfolio-coordinator.ts'
-import { getPortfolioChainBalanceStatus } from '../../../src/popup/services/portfolio-presentation.ts'
+import { getPortfolioChainBalanceStatus } from '../../../src/services/portfolio/portfolio-presentation.ts'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')

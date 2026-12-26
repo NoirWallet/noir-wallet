@@ -10,7 +10,7 @@ import {
   resolveSwapBalanceDomain,
   swapSearchWithDomain
 } from '@/popup/pages/swap/swap-route'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 
 export function SwapRoute() {
   const [params] = useSearchParams()

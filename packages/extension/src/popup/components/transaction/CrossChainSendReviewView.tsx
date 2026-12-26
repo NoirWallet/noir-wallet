@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
-import type { RheaSwapReviewView, RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -9,9 +9,9 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import {
   presentNearBalanceShortage,
   readNearBalanceShortage
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import { localizedQuoteAction, insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
-import { isSwapAwaitingBroadcastMessage } from '@/popup/services/rhea-swap-client'
+import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { TransactionReviewView } from './TransactionReviewView'

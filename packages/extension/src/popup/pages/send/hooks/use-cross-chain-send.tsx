@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isZecToken } from '@/core/services/intents-api'
+import { isZecToken } from '@/services/swap/intents/intents-api'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -18,11 +18,11 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
-import { getNetworkExecutionCapabilities } from '@/popup/services/account-networks-client'
+import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
 import {
   confidentialFeeCoverageAmounts,
   quotedDebitRaw
-} from '@/popup/services/near-confidential-send'
+} from '@/services/confidential/near-confidential-send'
 import { openModal } from '@/popup/provider/ModalManager'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type { ConfidentialFeeCoverageMode } from '@/popup/components/transaction/ConfidentialFeeCoverage'
@@ -36,12 +36,12 @@ import {
   listPublicSendRouteChains,
   resolveCrossChainSendDraft,
   resolveCrossChainSendRouteAssetDisplay
-} from '@/popup/services/cross-chain-send-assets'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
+} from '@/services/send/cross-chain-send-assets'
+import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
-} from '@/popup/services/evm-send-catalog'
+} from '@/services/send/evm-send-catalog'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
@@ -51,16 +51,16 @@ import {
 import {
   previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei
-} from '@/popup/services/swap-form-network-fee'
+} from '@/popup/lib/swap-form-network-fee'
 import {
   getNearBatchNetworkFee,
   getPreparedSwapNetworkFee,
   resolveSwapRecipientChainId,
   resolveSwapSourceExecutionTarget
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
-import type { CrossChainSendDraft } from '@/popup/services/cross-chain-send-assets'
+import type { CrossChainSendDraft } from '@/services/send/cross-chain-send-assets'
 
 const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze(
   createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)

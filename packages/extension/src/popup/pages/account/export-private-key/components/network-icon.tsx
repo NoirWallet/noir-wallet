@@ -2,7 +2,7 @@ import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import {
   accountNetworkIconChain,
   type AccountNetworkDisplayGroup
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 
 export function NetworkIcon({ group }: { readonly group: AccountNetworkDisplayGroup }) {
   if (group.family === 'evm') {

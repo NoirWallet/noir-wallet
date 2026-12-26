@@ -4,11 +4,11 @@ import {
   resolveManagedIntentsAsset,
   resolveManagedIntentsAssets,
   resolveSwapTokenAssetIds
-} from '../../../src/core/services/intents-managed-assets.ts'
+} from '../../../src/services/tokens/intents-managed-assets.ts'
 import {
   buildManagedTokenRows,
   filterManagedTokenRows
-} from '../../../src/popup/services/managed-token-list.ts'
+} from '../../../src/services/tokens/managed-token-list.ts'
 import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
 import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
 

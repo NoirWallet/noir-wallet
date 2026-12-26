@@ -8,26 +8,26 @@ import { getFundingBalance } from '@/core/wallet/funding-balance'
 import {
   getSwapDisplayChains,
   getUnavailableSwapNetworks
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/swap-catalog-loading'
 import { formatChainName } from '@/lib/format'
 import { SwapTokenSelector } from '@/popup/pages/swap/components/swap-token-selector'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 import { useSwapTokenPickers } from '@/popup/pages/swap/hooks/use-swap-token-pickers'
 import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
 import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenPicker'
-import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
-import { shieldTokenPickerBalance } from '@/popup/services/shield-transfer'
+import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
+import { shieldTokenPickerBalance } from '@/services/confidential/shield-transfer'
 import type { TokenSelectorExtraItem } from '@/popup/pages/swap/components/swap-catalog-token-picker'
-import { isZecToken } from '@/core/services/intents-api'
+import { isZecToken } from '@/services/swap/intents/intents-api'
 import {
   isOrdinarySwapDestinationEnabled,
   isOrdinarySwapSourceCatalogToken,
   resolveSwapSelectorBalanceMode
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useZcashBalance, useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
-import { getQuoteDepositCapabilities } from '@/popup/services/quote-deposit-transfer-client'
+import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
 
 export function SwapTokenPickerHost() {
   const { t } = useTranslation()

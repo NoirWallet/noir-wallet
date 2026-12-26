@@ -3,9 +3,9 @@ import { expect } from '@playwright/test'
 import {
   getIntentsProgressPresentation,
   getLegacyIntentsProgressPresentation
-} from '../../../src/popup/services/transaction-progress.ts'
+} from '../../../src/services/swap/transaction-progress.ts'
 import { getZcashIntentsOriginStatus } from '../../../src/lib/cross-chain-transaction.ts'
-import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 test('an origin hash alone does not claim on-chain success', () => {
   const progress = getIntentsProgressPresentation({

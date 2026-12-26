@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import { formatChainName, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
@@ -11,7 +11,7 @@ import {
   NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
   readNearBalanceShortage
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'

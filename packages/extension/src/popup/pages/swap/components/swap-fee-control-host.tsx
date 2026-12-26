@@ -4,7 +4,7 @@ import {
   GasStationNetworkFee,
   useGasStationFormFeeBalance
 } from '@/popup/pages/gas-station/gas-panel'
-import { swapFormEvmTierPreviews } from '@/popup/services/swap-form-network-fee'
+import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'

@@ -30,7 +30,7 @@ import {
   type PrepareNearIntentsDepositInput
 } from '@/infrastructure/chains/near'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
-import { assertNearConfidentialDepositAddress } from './confidential-near-quote'
+import { assertNearConfidentialDepositAddress } from '@/services/confidential/confidential-near-quote'
 import {
   requireConfidentialPea,
   type ConfidentialSigningIdentity

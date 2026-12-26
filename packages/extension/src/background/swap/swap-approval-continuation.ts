@@ -4,8 +4,19 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseAssetId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
+import type {
+  SwapApprovalContinuation,
+  SwapApprovalContinuationInput,
+  SwapApprovalContinuationResult
+} from '@/services/swap/swap-approval-types'
+
+export type {
+  SwapApprovalContinuation,
+  SwapApprovalContinuationInput,
+  SwapApprovalContinuationResult
+} from '@/services/swap/swap-approval-types'
 
 const APPROVE_ABI = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])
 const PREFIX = 'swap_approval_continuation_v1:'
@@ -14,37 +25,6 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/
 const RAW = /^[1-9]\d*$/
 
-export interface SwapApprovalContinuation {
-  readonly transactionId: string
-  readonly network: 'mainnet' | 'testnet'
-  readonly walletId: string
-  readonly accountId: string
-  readonly chainId: string
-  readonly token: string
-  readonly spender: string
-  readonly owner: string
-  readonly amountRaw: string
-  readonly sourceAssetId: string
-  readonly destinationAssetId: string
-  readonly amountIn: string
-  readonly recipientAddress: string
-  readonly sourceMode: 'main' | 'private'
-  readonly destinationMode: 'main' | 'private'
-  readonly customRecipient: boolean
-  readonly purpose?: 'public-private-send'
-  readonly quoteHandle?: string
-  readonly quoteRequestKey?: string
-  readonly createdAt: number
-}
-
-export type SwapApprovalContinuationInput = Omit<SwapApprovalContinuation, 'createdAt'>
-export type SwapApprovalContinuationResult =
-  | { readonly status: 'pending' }
-  | {
-      readonly status: 'ready'
-      readonly approval: SwapApprovalContinuation
-      readonly quote: RheaSwapQuoteView | null
-    }
 type ActiveScope = { network: string; walletId: string | null; accountId: string | null }
 type ReadActiveScope = () => Promise<ActiveScope>
 

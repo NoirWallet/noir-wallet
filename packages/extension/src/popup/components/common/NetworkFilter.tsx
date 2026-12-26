@@ -8,7 +8,7 @@ import { useNavigate } from '@/popup/provider/Router'
 import {
   deferredChainChoices,
   selectableChainOptions
-} from '@/popup/services/chain-selection-availability'
+} from '@/services/account/chain-selection-availability'
 
 export function NetworkFilterToolbar({ children }: { readonly children: ReactNode }) {
   return (

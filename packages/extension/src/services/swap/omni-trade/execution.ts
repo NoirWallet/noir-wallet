@@ -1,7 +1,7 @@
 import { base58, base64 } from '@scure/base'
 import { VersionedTransaction } from '@solana/web3.js'
 import { decodeFunctionData, encodeFunctionData, erc20Abi, parseAbi, zeroAddress } from 'viem'
-import { isEvmNativeQuoteAddress } from '@/core/services/rhea-swap/rhea-swap-model'
+import { isEvmNativeQuoteAddress } from '@/services/swap/rhea/rhea-swap-model'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import {
   assertSingleStepSwap,
@@ -10,9 +10,17 @@ import {
   type SwapBuildDataRaw,
   type SwapBuildRequestRaw,
   type SwapExecution
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import { parseCanonicalBase64 } from '@/infrastructure/chains/solana/solana-rpc-codecs'
-import { bindBridge, check, json, readSigning, record, same, verifiedSignature } from './protocol'
+import {
+  bindBridge,
+  check,
+  json,
+  readSigning,
+  record,
+  same,
+  verifiedSignature
+} from '@/services/swap/omni-trade/protocol'
 
 const bridgeAbi = parseAbi(['function initTransfer(address,uint128,uint128,uint128,string,string)'])
 

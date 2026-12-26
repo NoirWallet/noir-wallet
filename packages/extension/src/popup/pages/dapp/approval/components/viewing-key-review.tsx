@@ -5,8 +5,8 @@ import {
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { NETWORKS } from '@/config/networks'
-import type { DAppApprovalRequest } from '@/popup/services/dapp-approval-request'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppApprovalRequest } from '@/services/dapp/dapp-approval-request'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 
 export function ViewingKeyReview({
   site,

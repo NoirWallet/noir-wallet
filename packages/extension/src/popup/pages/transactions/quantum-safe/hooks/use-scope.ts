@@ -1,6 +1,9 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useNavigate } from '@/popup/provider/Router'
-import { migrationAddresses, type MigrationContext } from '@/popup/services/quantum-safe-migration'
+import {
+  migrationAddresses,
+  type MigrationContext
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { useWalletStore } from '@/store/wallet-store'
 import { readQuantumSafeRoute } from '../route'
 

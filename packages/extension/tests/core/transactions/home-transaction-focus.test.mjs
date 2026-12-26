@@ -4,7 +4,7 @@ import {
   clearHomeTransactionFocus,
   resolveHomeAssetDomain,
   resolveHomeDefaultTab
-} from '../../../src/popup/services/home-navigation.ts'
+} from '../../../src/popup/pages/home/utils/home-navigation.ts'
 import { homeActivityPath, resolveWalletEntryRoute } from '../../../src/lib/wallet-entry.ts'
 
 test('one-time Activity focus removes only transactionId from the current history entry', () => {

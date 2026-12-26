@@ -13,8 +13,8 @@ import {
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import { Button } from '@/popup/components/ui/button'
 import { WarningBox } from '@/popup/components/ui/WarningBox'
-import type { EvmPrivateTransferApprovalSummary } from '@/popup/services/dapp-approval-summary'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { EvmPrivateTransferApprovalSummary } from '@/services/dapp/dapp-approval-summary'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 
 export function PrivateTransferReview({
   site,

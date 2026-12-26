@@ -8,14 +8,14 @@ import {
   deferredChainChoices,
   isSelectableSwapBlockchain,
   selectableChainOptions
-} from '../../../../src/popup/services/chain-selection-availability.ts'
-import { privateKeyImportFamilyOptions } from '../../../../src/popup/services/private-key-import-options.ts'
+} from '../../../../src/services/account/chain-selection-availability.ts'
+import { privateKeyImportFamilyOptions } from '../../../../src/services/wallet/private-key-import-options.ts'
 import { supportsEvmPrivateExecution } from '../../../../src/core/chains/evm/execution-capability.ts'
-import { buildSendAssetSelectionModel } from '../../../../src/popup/services/send-asset-order.ts'
+import { buildSendAssetSelectionModel } from '../../../../src/services/send/send-asset-order.ts'
 import {
   buildKeystoneNetworkBundles,
   filterKeystoneMultiAccountsPayload
-} from '../../../../src/popup/services/keystone-chain-selection.ts'
+} from '../../../../src/services/hardware/keystone-chain-selection.ts'
 
 describe('Chain selection availability', () => {
   it('allows Confidential execution for mnemonic and EVM private-key accounts only', () => {

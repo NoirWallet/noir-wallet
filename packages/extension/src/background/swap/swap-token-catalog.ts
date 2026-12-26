@@ -2,7 +2,7 @@ import {
   parseSwapTokenCatalogResponse,
   type SwapIconRefreshState,
   type SwapToken
-} from '@/core/services/intents-api'
+} from '@/services/swap/intents/intents-api'
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { createSharedPublicJsonRequest } from '@/lib/fetch'

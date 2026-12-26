@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isWalletLockedError } from '@/lib/errors'
-import type { SwitcherAccount } from '../services/account-list-model'
-import type { AccountNetworksCatalogView } from '../services/account-networks-client'
+import type { SwitcherAccount } from '@/services/account/account-list-model'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { useNavigate } from '../provider/Router'
-import { zcashWalletRuntimeClient } from '../services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useDialog } from './useDialog'
 
 export type AccountSwitchTarget = Pick<SwitcherAccount, 'walletId' | 'accountId' | 'name'>

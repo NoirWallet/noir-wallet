@@ -25,24 +25,27 @@ import {
   resolveActivityEvmAssetChainIconAlias,
   type ActivityDisplayAmount,
   type ActivitySwapPresentation
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 import {
   getActivityInteractionPresentation,
   type ActivityInteractionPresentation
-} from '@/popup/services/activity-interaction-adapters'
+} from '@/services/activity/activity-interaction-adapters'
 import { ActivityInteractionIcon } from './ActivityInteractionIcon'
 import type {
   ActivityAssetMetadata,
   ActivityChainMetadata
-} from '@/popup/services/activity-presentation-catalog'
+} from '@/services/activity/activity-presentation-catalog'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
-import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
-import { getActivityAddressMode } from '@/popup/services/activity-balance-route'
-import { SMALL_TRANSFER_WARNING } from '@/popup/services/activity-small-transfer-warning'
+import { getActivityAddressAlias } from '@/services/activity/activity-address-alias'
+import { getActivityAddressMode } from '@/services/activity/activity-balance-route'
+import { SMALL_TRANSFER_WARNING } from '@/services/activity/activity-small-transfer-warning'
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
-import { getActivityAction, type ActivityPerspective } from '@/popup/services/activity-action-label'
+import {
+  getActivityAction,
+  type ActivityPerspective
+} from '@/services/activity/activity-action-label'
 
 const activityRowClassName =
   'home-list-row wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none'

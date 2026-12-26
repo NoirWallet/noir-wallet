@@ -4,7 +4,7 @@ import {
   ledgerCandidateIsRegistered,
   ledgerCandidatePaths,
   ledgerPickerRowRegistered
-} from '../../../src/popup/services/ledger-account-discovery-model.ts'
+} from '../../../src/services/hardware/ledger-account-discovery-model.ts'
 
 it('pages independent device paths and preserves Ledger Live versus legacy addresses', () => {
   assert.deepEqual(ledgerCandidatePaths('evm', 'ledger-live', 5, 'mainnet'), [

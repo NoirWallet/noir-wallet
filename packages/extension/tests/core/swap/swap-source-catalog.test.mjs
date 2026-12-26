@@ -4,16 +4,16 @@ import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
 } from '../../../src/background/swap/rhea/rhea-swap-service.ts'
-import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
+import { toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog
-} from '../../../src/popup/services/swap-catalog-loading.ts'
-import { filterSwapDestinationTokens } from '../../../src/popup/services/swap-page-model.ts'
-import { getSwapDestinationTokens } from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
+import { filterSwapDestinationTokens } from '../../../src/services/swap/swap-page-model.ts'
+import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 
 function token(blockchain, chainId, symbol) {
   return {

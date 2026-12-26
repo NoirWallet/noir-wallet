@@ -4,17 +4,17 @@ import { expect } from '@playwright/test'
 import {
   buildSendAssetSelectionModel,
   resolveSendAssetSelection
-} from '../../../src/popup/services/send-asset-order.ts'
+} from '../../../src/services/send/send-asset-order.ts'
 import {
   estimateShieldSendRouteFee,
   shieldTokenPickerBalance
-} from '../../../src/popup/services/shield-transfer.ts'
-import { selectZecShieldSendProvider } from '../../../src/popup/services/shield-action-selection.ts'
+} from '../../../src/services/confidential/shield-transfer.ts'
+import { selectZecShieldSendProvider } from '../../../src/services/confidential/shield-action-selection.ts'
 import {
   hasTokenPickerBalance,
   isExtraTokenPickerAsset,
   sortTokenPickerRows
-} from '../../../src/popup/services/token-selector-visibility.ts'
+} from '../../../src/services/tokens/token-selector-visibility.ts'
 
 function candidate(key, amount, priceUsd) {
   return Object.freeze({ key, symbol: key, decimals: 0, amount, priceUsd })

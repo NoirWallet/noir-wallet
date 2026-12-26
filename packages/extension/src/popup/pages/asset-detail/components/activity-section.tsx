@@ -3,9 +3,9 @@ import { useTranslation } from '@/i18n'
 import { MultichainActivityPanel } from '@/popup/components/transaction/MultichainActivityPanel'
 import type { ActivityItem } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { Network } from '@/types/wallet'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 
 export function ActivitySection({
   walletId,

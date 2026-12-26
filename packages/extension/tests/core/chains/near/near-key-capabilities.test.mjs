@@ -10,7 +10,7 @@ import {
   confidentialOneClickViewerError,
   INCOGNITO_VIEWER_UNAUTHORIZED,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '../../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)

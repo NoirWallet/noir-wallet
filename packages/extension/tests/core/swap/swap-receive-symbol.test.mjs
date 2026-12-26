@@ -10,7 +10,7 @@ import {
 import {
   getSwapDestinationTokens,
   rankTokenSearchFields
-} from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-token-selection.ts'
 
 const wrappedNear = {
   blockchain: 'near',

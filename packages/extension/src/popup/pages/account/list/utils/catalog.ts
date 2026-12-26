@@ -1,8 +1,8 @@
-import { accountListKey } from '@/popup/services/account-list-model'
+import { accountListKey } from '@/services/account/account-list-model'
 import type {
   AccountNetworkView,
   AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 
 export function catalogNetworksByAccount(
   accounts: readonly AccountNetworksView[]

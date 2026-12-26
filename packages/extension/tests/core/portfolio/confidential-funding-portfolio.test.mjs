@@ -5,7 +5,7 @@ import { withTimeout } from '../../../src/lib/async-utils.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
-import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
+import { fingerprintConfidentialValue } from '../../../src/services/confidential/confidential-funding-model.ts'
 import {
   buildConfidentialPortfolioView,
   excludeDeprecatedConfidentialAssets,
@@ -14,7 +14,7 @@ import {
   getConfidentialAvailableForAsset,
   mergeConfidentialBalancesIntoPortfolio,
   projectConfidentialOnlyEvmAssets
-} from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/services/confidential/confidential-funding-portfolio.ts'
 import {
   projectShieldDappBalances,
   projectShieldDappCatalog,
@@ -24,7 +24,7 @@ import {
   projectShieldDappQuote,
   selectShieldSameTokenAsset,
   shieldSameDecimalsQuoteDifferenceRaw
-} from '../../../src/core/services/confidential-funding/shield-dapp-projection.ts'
+} from '../../../src/services/confidential/shield-dapp-projection.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -38,7 +38,7 @@ import {
 } from '../../../src/core/portfolio/index.ts'
 import { getAssetProtocolSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
 import { listStandaloneNearConfidentialHoldings } from '../../../src/core/portfolio/near-confidential-holdings.ts'
-import { getAssetDetailCategories } from '../../../src/popup/services/asset-detail-balance.ts'
+import { getAssetDetailCategories } from '../../../src/services/portfolio/asset-detail-balance.ts'
 
 test('projects Shield-only holdings independently of Public assets and preserves unknown tokens', () => {
   const protocolAssetId = 'nep141:usdc.omft.near'

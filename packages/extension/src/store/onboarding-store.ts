@@ -10,7 +10,7 @@ import {
 import {
   zcashWalletRuntimeClient,
   type SoftwareWalletAddressPreviewResult
-} from '@/popup/services/zcash-wallet-runtime-client'
+} from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import {
   selectDifferentVerificationIndices,
@@ -31,7 +31,7 @@ import {
   stageNearMnemonicImportChoice,
   type NearImportIntent
 } from '@/core/chains/near/mnemonic-import'
-import type { ImportZcashHistorySelection } from '@/popup/services/import-zcash-history-selection'
+import type { ImportZcashHistorySelection } from '@/services/chains/zcash/import-zcash-history-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 export type FlowMode = 'onboarding' | 'addWallet'

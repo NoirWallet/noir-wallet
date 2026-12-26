@@ -6,8 +6,8 @@ import type { AccountData } from '@/types'
 import {
   importedAccountFlags,
   importedAccountPreferenceKeys
-} from '../../services/account-list-model'
-import { zcashWalletRuntimeClient } from '../../services/zcash-wallet-runtime-client'
+} from '@/services/account/account-list-model'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { DropdownMenuItem } from '../ui/dropdown-menu'
 
 export type AccountPreferenceTarget = { walletId: string } & (

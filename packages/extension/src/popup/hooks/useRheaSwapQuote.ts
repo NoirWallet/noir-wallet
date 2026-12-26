@@ -1,18 +1,18 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { isCurrentRheaSwapQuote } from '@/popup/services/quote-review'
+import { isCurrentRheaSwapQuote } from '@/services/swap/quote-review'
 import {
   getRheaSwapQuoteFailure,
   retrySwapRead,
   rheaSwapClient
-} from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/rhea/rhea-swap-client'
 import {
   isSwapQuoteRefreshReady,
   type buildLiveSwapQuoteRequest,
   type SwapQuoteRefreshTarget
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 
 const QUOTE_DEBOUNCE_MS = 800
 

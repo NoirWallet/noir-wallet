@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { classifyError } from '@/lib/errors'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 export function useWalletBackupVerification(walletId: string | null) {
   const [wordIndices, setWordIndices] = useState<[number, number] | null>(null)

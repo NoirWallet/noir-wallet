@@ -1,7 +1,7 @@
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ExternalShieldDepositScope
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import { NearTransferError } from '@/infrastructure/chains/near/near-transfer-preparer'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'

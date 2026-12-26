@@ -4,7 +4,7 @@ import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
-import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
+import { fingerprintConfidentialValue } from '../../../src/services/confidential/confidential-funding-model.ts'
 import {
   TransactionSubmissionUnknownError,
   ZcashFeeQuoteExpiredError

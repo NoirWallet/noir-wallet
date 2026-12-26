@@ -19,14 +19,9 @@ import {
   createKeystoneEthereumTypedDataSignRequest
 } from '@/lib/keystone/ethereum-ur'
 import { recoverEvmSigner } from '@/infrastructure/chains/evm/evm-message-signature'
+import type { KeystoneEvmSigningView } from '@/core/keyring/protocol/keystone-evm-signing-view'
 
-export interface KeystoneEvmSigningView {
-  readonly kind: SigningRequest['kind']
-  readonly chainId: string
-  readonly expiresAt: number
-  readonly payloadFingerprint: string
-  readonly request: { readonly encoding: 'base64'; readonly value: string }
-}
+export type { KeystoneEvmSigningView } from '@/core/keyring/protocol/keystone-evm-signing-view'
 
 interface PendingSignature {
   readonly view: KeystoneEvmSigningView

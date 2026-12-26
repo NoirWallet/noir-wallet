@@ -11,8 +11,8 @@ import { TransportSettings } from '@/popup/components/settings/TransportSettings
 import { ZcashBroadcastHelp } from '@/popup/components/zcash/ZcashBroadcastHelp'
 import { toast } from '@/store/toast-store'
 import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
-import { sendZeroIndexerNodeMessage } from '@/popup/services/zero-indexer-node-client'
-import { selectedZeroIndexerNodeLabel } from '@/popup/services/zero-indexer-node-model'
+import { sendZeroIndexerNodeMessage } from '@/services/chains/zcash/zero-indexer-node-client'
+import { selectedZeroIndexerNodeLabel } from '@/services/chains/zcash/zero-indexer-node-model'
 import {
   parseZeroIndexerEnabled,
   ZERO_INDEXER_NODES_STORAGE_KEY,

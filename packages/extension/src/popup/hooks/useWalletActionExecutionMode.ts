@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { dappExecutionModeClient } from '@/popup/services/dapp-execution-mode-client'
+import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 
 interface WalletActionExecutionModeState {
   readonly scopeKey: string | null

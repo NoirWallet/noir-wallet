@@ -1,6 +1,6 @@
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { ZCASH_TRANSACTION_EXPIRED_MESSAGE } from '@/core/zcash/wallet-rpc-errors'
-import type { SwapStatusType } from '@/core/services/intents-api'
+import type { SwapStatusType } from '@/services/swap/intents/intents-api'
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'

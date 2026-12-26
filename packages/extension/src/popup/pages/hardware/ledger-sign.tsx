@@ -14,17 +14,17 @@ import {
   ledgerRequestDeviceApp,
   ledgerRequestAddress,
   type LedgerSigningView
-} from '../../services/ledger-signing-client'
-import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
-import { ledgerSigningStepTitle } from '../../services/ledger-signing-step-title'
-import { presentDAppSite } from '../../services/dapp-site'
-import { buildSigningSummaryReviewModel } from '../../services/signing-review'
+} from '@/services/hardware/ledger-signing-client'
+import { resolveLedgerSigningNetworkPresentation } from '@/services/hardware/ledger-signing-network'
+import { ledgerSigningStepTitle } from '@/services/hardware/ledger-signing-step-title'
+import { presentDAppSite } from '@/services/dapp/dapp-site'
+import { buildSigningSummaryReviewModel } from '@/services/hardware/signing-review'
 import {
   isLedgerTransportUnavailable,
   ledgerSignConfirmPresentation,
   selectSilentLedgerDevice
-} from '../../services/ledger-sign-link'
-import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
+} from '@/services/hardware/ledger-sign-link'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import {
   discoverLedger,
   listPermittedLedgerDevices,
@@ -38,7 +38,7 @@ import {
 } from '@/lib/hardware-signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
-import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
+import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/evm-review-metadata'
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import { useSettingsStore } from '@/store/settings-store'

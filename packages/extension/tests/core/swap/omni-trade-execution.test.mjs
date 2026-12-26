@@ -11,11 +11,11 @@ const { ChromeRheaSwapQuoteStore } = await import('../../../src/background/swap/
 const { RheaSwapCatalogClient } =
   await import('../../../src/background/swap/rhea/rhea-swap-catalog-client.ts')
 const { parseOmniAccountResult, parseRheaSwapReviewView } =
-  await import('../../../src/core/services/rhea-swap/rhea-swap-runtime.ts')
+  await import('../../../src/services/swap/rhea/rhea-swap-runtime.ts')
 const { prepareOmniTradeExecution } =
   await import('../../../src/services/swap/omni-trade/execution.ts')
 const { RHEA_SWAP_MAX_QUOTE_AGE_MS } =
-  await import('../../../src/core/services/rhea-swap/rhea-swap-quote-validity.ts')
+  await import('../../../src/services/swap/rhea/rhea-swap-quote-validity.ts')
 
 const account = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const mcaAccountId = 'test.multica.near'

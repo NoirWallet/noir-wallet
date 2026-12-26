@@ -3,11 +3,11 @@ import { it } from 'node:test'
 import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.ts'
 import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   assessCombinedSwapFee,
   getCombinedSwapReviewIssue
-} from '../../../src/core/services/rhea-swap/combined-swap-review.ts'
+} from '../../../src/services/swap/rhea/combined-swap-review.ts'
 import {
   buildLiveSwapQuoteRequest,
   confidentialDestinationFormToken,
@@ -17,11 +17,11 @@ import {
   resolveShieldDomainZecFundingSource,
   resolveSwapEntry,
   swapSessionReducer
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 import {
   rankTokenSearchFields,
   resolveNativeShieldDestination
-} from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-token-selection.ts'
 import {
   shieldTokenPickerAdapter,
   shieldTokenSelectionItem
@@ -32,7 +32,7 @@ import {
   isQuoteReviewAccepted,
   shieldSwapPreviewTerms,
   stageQuoteReview
-} from '../../../src/popup/services/quote-review.ts'
+} from '../../../src/services/swap/quote-review.ts'
 import {
   canConfirmLockedQuoteReview,
   lockedQuoteAmountInsufficient
@@ -41,9 +41,9 @@ import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows,
   resolveDefaultShieldZecSource
-} from '../../../src/popup/services/shield-swap-zec-sources.ts'
+} from '../../../src/services/confidential/shield-swap-zec-sources.ts'
 import { getFundingSourceOptions } from '../../../src/core/wallet/funding-source.ts'
-import { resolveNativeZecSwapQuoteOutput } from '../../../src/popup/services/native-zec-intents-swap-client.ts'
+import { resolveNativeZecSwapQuoteOutput } from '../../../src/services/swap/intents/native-zec-intents-swap-client.ts'
 import {
   buildShieldDestinationPickerRows,
   buildShieldSwapPreviewRequest,
@@ -52,14 +52,14 @@ import {
   resolveShieldFormCatalogToken,
   resolveShieldFormDisplayToken,
   shieldFormDisplaySymbol
-} from '../../../src/popup/services/shield-swap-form.ts'
-import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
+} from '../../../src/services/confidential/shield-swap-form.ts'
+import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   getSwapPrepareRequoteMessage,
   RheaSwapClientError
-} from '../../../src/popup/services/rhea-swap-client.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
   getSwapQuoteFailureMessage,
@@ -67,15 +67,15 @@ import {
   isSwapQuotePriceMoved,
   presentNearBalanceShortage,
   readNearBalanceShortage
-} from '../../../src/popup/services/swap-quote-error-message.ts'
+} from '../../../src/services/swap/swap-quote-error-message.ts'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-error.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
-import { reconcileSwapApproval } from '../../../src/popup/services/swap-approval-continuation-client.ts'
+import { reconcileSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import {
   marginalFeeForTier,
   resolveReviewedPayment,
@@ -85,7 +85,7 @@ import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
-} from '../../../src/popup/services/public-private-send-preview.ts'
+} from '../../../src/services/confidential/public-private-send-preview.ts'
 
 it('preserves a Swap approval that is submitted before cancellation takes effect', async () => {
   for (const status of ['signed', 'broadcast', 'confirming', 'final']) {

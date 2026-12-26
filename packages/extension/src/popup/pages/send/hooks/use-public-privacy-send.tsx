@@ -8,9 +8,9 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
-import { getNetworkExecutionCapabilities } from '@/popup/services/account-networks-client'
+import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
 import { isFundingSource, isZcashPaymentAddress } from '@/core/zcash/address'
-import { isZecToken } from '@/core/services/intents-api'
+import { isZecToken } from '@/services/swap/intents/intents-api'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
@@ -18,21 +18,21 @@ import { parseEvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { quotedDebitRaw } from '@/popup/services/near-confidential-send'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { quotedDebitRaw } from '@/services/confidential/near-confidential-send'
 import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
   readPublicPrivacySwapType
-} from '@/popup/services/public-private-send-preview'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+} from '@/services/confidential/public-private-send-preview'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import {
   getNearBatchNetworkFee,
   getPreparedSwapNetworkFee,
   resolveSwapRecipientChainId,
   resolveSwapSourceExecutionTarget
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { openModal } from '@/popup/provider/ModalManager'

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
-import type { TaskWalletLeg, TaskWalletTask } from '@/core/services/task-funding/task-wallets'
+import type { TaskWalletLeg, TaskWalletTask } from '@/services/task/task-wallets'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatTokenQuantity } from '@/lib/number-format'
@@ -14,8 +14,8 @@ import {
   formatTimeOfDay,
   revokeTaskAuthorization,
   revokeTaskConfirm
-} from '@/popup/services/task-authorizations'
-import { taskFundingClient } from '@/popup/services/task-funding-client'
+} from '@/services/task/task-authorizations'
+import { taskFundingClient } from '@/services/task/task-funding-client'
 import {
   continueTaskConfirm,
   returnToShieldConfirm,
@@ -27,7 +27,7 @@ import {
   taskWalletPermissionLeft,
   taskWalletTaskStatus,
   taskWalletTaskTitle
-} from '@/popup/services/task-wallets-presentation'
+} from '@/services/task/task-wallets-presentation'
 import { toast } from '@/store/toast-store'
 
 // Each poll also moves live tasks forward, so returns keep going while the page is open.

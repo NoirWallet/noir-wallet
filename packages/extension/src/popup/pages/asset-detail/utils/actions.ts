@@ -1,6 +1,6 @@
-import type { BalanceTransferIntent } from '@/popup/services/private-balance-transfer'
+import type { BalanceTransferIntent } from '@/services/confidential/private-balance-transfer'
 import type { FundingSource } from '@/types/wallet'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { PublicZcashSource } from './display'
 
 export function buildPrivateTransferPath(assetId: string, intent: BalanceTransferIntent): string {

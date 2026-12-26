@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { waitForZcashTxCompleted } from '../../../../src/popup/services/zcash-transaction-completion.ts'
+import { waitForZcashTxCompleted } from '../../../../src/services/chains/zcash/zcash-transaction-completion.ts'
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,

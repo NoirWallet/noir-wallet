@@ -9,18 +9,18 @@ import { bindNativeDevice } from '../../../src/background/chains/native/native-s
 import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 
 import { createBatchExecution } from '../../../src/background/swap/rhea/rhea-swap-batch.ts'
-import { createRheaSwapClient } from '../../../src/popup/services/rhea-swap-client.ts'
+import { createRheaSwapClient } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO
 } from '../../../src/core/chains/near/near-incognito-move.ts'
-import { parseRheaSwapNearTransactionBatchReview } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import { parseRheaSwapNearTransactionBatchReview } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import {
   nearExpectedNetworkFeeFromConfig,
   nearFunctionCallArgBytes
 } from '../../../src/infrastructure/chains/near/near-network-fee.ts'
-import { getNearBatchNetworkFee } from '../../../src/popup/services/swap-page-model.ts'
+import { getNearBatchNetworkFee } from '../../../src/services/swap/swap-page-model.ts'
 import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import { buildNearTransactionPayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'

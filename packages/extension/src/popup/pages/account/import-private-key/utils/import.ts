@@ -1,5 +1,5 @@
 import type { PrivateKeyImportChainFamily } from '@/core/keyring/application/private-key-import-detection'
-import type { PrivateKeyAddressPreview } from '@/popup/services/private-key-preview'
+import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
 
 export function isSuccessfulRuntimeResponse(
   response: unknown

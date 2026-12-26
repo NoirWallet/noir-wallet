@@ -4,8 +4,8 @@ import {
   nearAccessKeyChainId,
   nearEd25519MessageBlocked
 } from '@/core/chains/near/key-capabilities'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import type { ConfidentialOneClickViewerChoice } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { ConfidentialOneClickViewerChoice } from '@/services/swap/rhea/rhea-swap-protocol'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 

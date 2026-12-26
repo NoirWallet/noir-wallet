@@ -9,7 +9,7 @@ import {
   unlimitedSpendingCapRaw
 } from '../../../../src/infrastructure/chains/evm/erc20-approve-amount.ts'
 import { evmApprovalIconChain } from '../../../../src/config/icons.ts'
-import { presentEvmDappConfirmation } from '../../../../src/popup/services/signing-review/evm-confirmation-template.ts'
+import { presentEvmDappConfirmation } from '../../../../src/services/hardware/signing-review/evm-confirmation-template.ts'
 
 const from = '0x1111111111111111111111111111111111111111'
 const spender = '0x2222222222222222222222222222222222222222'

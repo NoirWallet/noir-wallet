@@ -1,28 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
-import type {
-  RheaSwapQuoteView,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
 import {
   createRheaSwapBinding,
   resolveWalletOwnedQuoteAsset,
   selectWalletOwnedQuoteAssetExecution
-} from '@/popup/services/quote-deposit-transfer-client'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/quote-deposit-transfer-client'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import {
   estimateSwapFormEvmFee,
   previewSwapFormEvmTier,
   prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormEvmFeePreview
-} from '@/popup/services/swap-form-network-fee'
+} from '@/popup/lib/swap-form-network-fee'
 
 export interface PublicPrivateSendFormFeeState {
   readonly evm: SwapFormEvmFeePreview | null

@@ -11,7 +11,7 @@ import {
   gasStationErrorMessage,
   GasRequestStopped
 } from '@/popup/pages/gas-station/gas-panel/request-gas'
-import { NoirApiError } from '@/services/noir-api-client'
+import { NoirApiError } from '@/services/api/noir-api-client'
 import type { CreateGasRequest, GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,

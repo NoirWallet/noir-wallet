@@ -11,12 +11,12 @@ import { DialogFooter } from '../ui/dialog'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { startUnlockTiming, type UnlockTiming } from '@/popup/services/unlock-timing'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { startUnlockTiming, type UnlockTiming } from '@/services/wallet/unlock-timing'
 import {
   getUnlockFailureFeedback,
   type UnlockFeedback
-} from '@/popup/services/unlock-failure-message'
+} from '@/services/wallet/unlock-failure-message'
 import { useTranslation } from '@/i18n'
 import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 

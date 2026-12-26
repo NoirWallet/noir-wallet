@@ -36,7 +36,7 @@ import {
 import type { ConfidentialFundingCoordinator } from '../../confidential/confidential-funding-coordinator'
 import type { SendTransactionParams, TransactionType } from '@/types'
 import type { Nu8PaymentReview } from '@/types/wallet'
-import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
+import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap'
 import {
   getShieldableTransparentBalance,
   hasEnoughTransparentBalanceToShield,
@@ -58,7 +58,7 @@ import {
   requireSuccessfulTransfer,
   ZcashSyncRequiredError
 } from '@/core/zcash/transfer-result'
-import { assertRheaSwapSubmissionDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { assertRheaSwapSubmissionDeadline } from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { readRheaZcashTransferDeadline } from '../../swap/rhea/rhea-swap'
 import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from '../../swap/rhea/rhea-swap-transaction-monitor'

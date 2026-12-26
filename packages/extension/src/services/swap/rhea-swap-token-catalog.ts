@@ -1,6 +1,6 @@
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap/rhea-swap-model'
-import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
-import type { SwapTokenListItem } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea/rhea-swap-model'
+import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
+import type { SwapTokenListItem } from '@/services/swap/rhea/rhea-swap-protocol'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

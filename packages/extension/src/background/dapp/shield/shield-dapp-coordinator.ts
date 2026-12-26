@@ -4,7 +4,7 @@ import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
+import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
 import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
 import {
@@ -23,11 +23,11 @@ import {
   type ConfidentialQuote,
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import {
   buildConfidentialPortfolioView,
   filterConfidentialPortfolioMappings
-} from '@/core/services/confidential-funding/confidential-funding-portfolio'
+} from '@/services/confidential/confidential-funding-portfolio'
 import {
   projectShieldDappBalances,
   projectShieldDappCatalog,
@@ -43,9 +43,9 @@ import {
   type ShieldDappBalance,
   type ShieldDappOperationDetails,
   type ShieldDappOperationReport
-} from '@/core/services/confidential-funding/shield-dapp-projection'
+} from '@/services/confidential/shield-dapp-projection'
 import type { ConfidentialSigningIdentity } from '../../confidential/confidential-funding-signer'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
 import type {
   ConfidentialFundingCoordinatorOptions,
   PrepareConfidentialFundingInput

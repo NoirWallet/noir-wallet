@@ -14,7 +14,7 @@ import {
   type SoftwareAccountPathFamily,
   type SoftwareAccountPathNetwork
 } from '@/core/wallet/software-account-path'
-import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { openModal } from '@/popup/provider/ModalManager'
 import { cn } from '@/lib/utils'
 

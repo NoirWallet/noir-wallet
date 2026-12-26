@@ -1,5 +1,5 @@
 import { DepositWithdraw } from '@/popup/components/deposit-withdraw/form'
-import type { ShieldFundsFormProps } from '@/popup/services/shield-funds-route'
+import type { ShieldFundsFormProps } from '@/services/confidential/shield-funds-route'
 import { SolanaShieldDepositForm } from '@/popup/components/portfolio/SolanaShieldDepositForm'
 
 export function ShieldFundsForm(props: ShieldFundsFormProps) {

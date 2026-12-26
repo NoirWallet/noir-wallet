@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
-import { accountNetworksClient } from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
 import type { Network } from '@/types'
 import { addressPreviewScope, extractAddressPreviews } from '../utils/address-previews'
 

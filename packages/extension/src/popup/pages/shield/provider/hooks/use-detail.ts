@@ -11,10 +11,10 @@ import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { buildShieldProviderGroups } from '@/popup/services/asset-domains'
-import { nearConfidentialVaultSupport } from '@/popup/services/shield-vault-display-icons'
-import { resolveShieldZcashVaultEntry } from '@/popup/services/shield-zcash-entry'
+import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
+import { buildShieldProviderGroups } from '@/services/portfolio/asset-domains'
+import { nearConfidentialVaultSupport } from '@/services/confidential/shield-vault-display-icons'
+import { resolveShieldZcashVaultEntry } from '@/services/confidential/shield-zcash-entry'
 import {
   resolveCanManageNear,
   resolveCanSpendNativeZec,

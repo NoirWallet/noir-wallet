@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 
 const approvals = new Map([
   [

@@ -3,7 +3,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 
 export function useCatalog() {
   const [loading, setLoading] = useState(true)

@@ -4,7 +4,7 @@ import {
   isLedgerTransportUnavailable,
   ledgerSignConfirmPresentation,
   selectSilentLedgerDevice
-} from '../../../src/popup/services/ledger-sign-link.ts'
+} from '../../../src/services/hardware/ledger-sign-link.ts'
 
 test('selects a silent Ledger device only when exactly one is permitted', () => {
   const device = { id: 'only' }

@@ -8,7 +8,7 @@ import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { bitcoinAccountTypeDescription } from '@/popup/components/bitcoin/BitcoinAccountTypeSelector'
-import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { EvmSendAdapter, type EvmSendAdapterProps } from '../evm/EvmSendAdapter'
 import { NearPrivateSendForm } from '@/popup/components/transaction/NearPrivateSendForm'
@@ -17,44 +17,44 @@ import { SendTransferView } from '@/popup/components/transaction/SendTransferVie
 import { useBitcoinSendTransfer } from '@/popup/hooks/useBitcoinSendTransfer'
 import { useSendTransfer, type SendTransferConfig } from '@/popup/hooks/useSendTransfer'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { approveWalletTransfer, usesWalletSigning } from '@/popup/services/wallet-signing'
+import { approveWalletTransfer, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
-import type { BitcoinTransferSubmission } from '@/popup/services/bitcoin-wallet-client'
-import { projectNearPublicSendAsset } from '@/popup/services/near-quote-asset-execution'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
+import type { BitcoinTransferSubmission } from '@/services/chains/bitcoin/bitcoin-wallet-client'
+import { projectNearPublicSendAsset } from '@/services/swap/near-quote-asset-execution'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import {
   nearWalletClient,
   type NearTransferReview,
   type NearTransferSubmission
-} from '@/popup/services/near-wallet-client'
-import { estimateBitcoinSendTime, estimateNearSendTime } from '@/popup/services/send-time-estimate'
+} from '@/services/chains/near/near-wallet-client'
+import { estimateBitcoinSendTime, estimateNearSendTime } from '@/services/send/send-time-estimate'
 import {
   estimateSolanaFee,
   matchesNearReview,
   matchesSolanaReview,
   nearTokenRegistrationDepositRaw
-} from '@/popup/services/send-transfer-model'
+} from '@/services/send/send-transfer-model'
 import {
   solanaWalletClient,
   type SolanaTransferReview,
   type SolanaTransferSubmission
-} from '@/popup/services/solana-wallet-client'
+} from '@/services/chains/solana/solana-wallet-client'
 import {
   describeNearSendPrepareError,
   getNearSendApprovalError
-} from '@/popup/services/near-send-validation'
-import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
+} from '@/services/send/near-send-validation'
+import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useNavigate } from '@/popup/provider/Router'
 import {
   guardNearPublicPrepare,
   isNearPrivateSendAsset,
   selectNearSendCatalogAccount
-} from '@/popup/services/near-send-receive-page'
+} from '@/popup/components/transaction/near-send-receive-page'
 import {
   getSolanaSendApprovalError,
   getSolanaSendPrepareError
-} from '@/popup/services/solana-send-validation'
+} from '@/services/send/solana-send-validation'
 
 export type SendTransferSubmission =
   | { readonly family: 'bitcoin'; readonly value: BitcoinTransferSubmission }

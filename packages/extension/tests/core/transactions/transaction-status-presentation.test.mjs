@@ -4,14 +4,14 @@ import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-sta
 import {
   getActivityProgressSteps,
   getActivityStatusPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { getOnchainTransactionStatusPresentation } from '../../../src/popup/services/onchain-transaction-result.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { getOnchainTransactionStatusPresentation } from '../../../src/services/activity/onchain-transaction-result.ts'
 import {
   getIntentsStatusCopy,
   getSubmittedTransactionResultCopy,
   getTransactionStatusCopy
 } from '../../../src/lib/transaction-status-copy.ts'
-import { getSwapResultProgressSteps } from '../../../src/popup/services/swap-status-model.ts'
+import { getSwapResultProgressSteps } from '../../../src/services/swap/swap-status-model.ts'
 
 const chains = [
   'bip122:000000000019d6689c085ae165831e93',

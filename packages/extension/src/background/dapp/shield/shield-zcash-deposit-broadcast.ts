@@ -6,7 +6,7 @@ import {
   type ExternalShieldDeposit,
   type ExternalShieldDepositScope,
   type ReviewedShieldZcashDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/services/confidential/confidential-external-deposit'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
 import {

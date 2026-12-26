@@ -39,7 +39,7 @@ import { useTranslation } from '@/i18n'
 import { Button } from '@/popup/components/ui/button'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useNavigate } from '@/popup/provider/Router'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useWalletStore } from '@/store/wallet-store'
 

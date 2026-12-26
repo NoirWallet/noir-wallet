@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { defaultProvider } from '@/config/private-transport'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '../../provider/Router'
-import { isExtensionPromptOpen } from '../../services/extension-prompt-surface'
+import { isExtensionPromptOpen } from '@/services/dapp/extension-prompt-surface'
 import { Button } from '../ui/button'
 import {
   Dialog,

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
-import { isZecToken } from '@/core/services/intents-api'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { requiresOmniAccount } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { isZecToken } from '@/services/swap/intents/intents-api'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { requiresOmniAccount } from '@/services/swap/rhea/rhea-swap-protocol'
 import { findAssetPrice } from '@/core/prices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -27,16 +27,16 @@ import {
   getDefaultSwapSourceAssetId,
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/swap-token-selection'
 import {
   canReverseSwapPair,
   isSameSwapTokenRouteIdentity,
   isSwapAssetOnEnabledChain
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/swap-catalog-loading'
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
@@ -48,7 +48,7 @@ import { useOmniTrade, type FinalizedOmniTrade } from '@/popup/hooks/useOmniTrad
 import {
   receiveTargetsClient,
   type AdditionalReceiveTargetsView
-} from '@/popup/services/receive-targets-client'
+} from '@/services/account/receive-targets-client'
 import {
   getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
@@ -57,7 +57,7 @@ import {
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
   selectWalletOwnedQuoteAssetExecution
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/quote-deposit-transfer-client'
 import {
   buildLiveSwapQuoteRequest,
   canEnableOrdinarySwapReceiveNetwork,
@@ -76,13 +76,13 @@ import {
   resolveSwapPrivateNetworks,
   shouldBuildOrdinaryLiveSwapQuote,
   type SwapSession
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
-} from '@/popup/services/intents-asset-manager-client'
-import { buildZcashSwapRows } from '@/popup/services/shield-swap-zec-sources'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+} from '@/services/tokens/intents-asset-manager-client'
+import { buildZcashSwapRows } from '@/services/confidential/shield-swap-zec-sources'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
@@ -92,17 +92,17 @@ import {
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { ZEC_DECIMALS } from '@/config/wallet'
-import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
-import { resolveZcashTransferAvailability } from '@/popup/services/transfer-availability'
+import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
-import { getFundingAmountErrorCopy } from '@/popup/services/zcash-send-validation'
-import { estimateNearNativeSwapMaximum } from '@/popup/services/transfer-maximum'
+import { getFundingAmountErrorCopy } from '@/services/send/zcash-send-validation'
+import { estimateNearNativeSwapMaximum } from '@/services/send/transfer-maximum'
 import {
   presentNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
-import type { SwapQuoteRefreshTarget } from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-quote-error-message'
+import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 
 export function usePublicIncognitoSwap(

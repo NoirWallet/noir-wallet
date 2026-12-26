@@ -1,8 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { Skeleton } from '@/popup/components/ui/skeleton'
-import { accountNetworkIconChain } from '@/popup/services/account-network-presentation'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import { accountNetworkIconChain } from '@/services/account/account-network-presentation'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 
 export function AccountSummary({
   accountName,

@@ -59,17 +59,17 @@ import {
   LEDGER_PATH_MODES,
   type LedgerAccountCandidate,
   type LedgerSelectableFamily
-} from '../../services/ledger-account-discovery-model'
+} from '@/services/hardware/ledger-account-discovery-model'
 import {
   ledgerAccountPreviewLabel,
   ledgerAccountPreviewNetworkName,
   listLedgerEvmPreviewChains,
   type LedgerAccountPreview
-} from '../../services/ledger-account-preview'
+} from '@/services/hardware/ledger-account-preview'
 import {
   type LedgerNearBoundRow,
   type LedgerNearBoundState
-} from '../../services/ledger-near-bound-accounts'
+} from '@/services/hardware/ledger-near-bound-accounts'
 
 export interface LedgerPathCommit {
   readonly fixed?: LedgerPathFixed

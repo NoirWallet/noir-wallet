@@ -4,7 +4,7 @@ import {
   isSwapTokenRecord,
   readTokenString,
   isCoinGeckoImageUrl
-} from '@/core/services/intents-api'
+} from '@/services/swap/intents/intents-api'
 import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
 
 const ICON_REQUEST = { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 8_000 }

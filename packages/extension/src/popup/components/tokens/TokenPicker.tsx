@@ -12,17 +12,14 @@ import {
   sortTokenPickerRows,
   type TokenPickerBalance,
   type TokenPickerPolicy
-} from '@/popup/services/token-selector-visibility'
+} from '@/services/tokens/token-selector-visibility'
 import { TokenAddressResults } from './TokenAddressResults'
-import { isEvmTokenContractAddress } from '@/popup/services/token-address-discovery'
-import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
+import { isEvmTokenContractAddress } from '@/services/tokens/token-address-discovery'
+import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
 import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
 import type { TokenPickerDiscovery } from '@/popup/hooks/useTokenPickerDiscovery'
-import {
-  filterTokenPickerRows,
-  type TokenSearchFields
-} from '@/popup/services/swap-token-selection'
+import { filterTokenPickerRows, type TokenSearchFields } from '@/services/swap/swap-token-selection'
 
 export interface TokenSelectorNetwork {
   readonly id: string

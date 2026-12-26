@@ -30,7 +30,7 @@ import {
   type SwapOrderSubmitDataRaw,
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   type OmniAccountAction,
@@ -56,20 +56,20 @@ import {
   type RheaSwapCatalogResult,
   type RheaSwapQuoteScope,
   type PrivateQuotePurpose
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
-import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
+import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
 import {
   readReportedRheaOrderSettlement,
   readRheaOrderSettlement,
   type RheaOrderSettlement
-} from '@/core/services/rhea-swap/rhea-order-status'
+} from '@/services/swap/rhea/rhea-order-status'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+} from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import type { FundingSource } from '@/types/wallet'

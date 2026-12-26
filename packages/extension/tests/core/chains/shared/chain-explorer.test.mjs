@@ -6,7 +6,7 @@ import {
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
 import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
-import { getSwapTransactionReferences } from '../../../../src/popup/services/swap-status-model.ts'
+import { getSwapTransactionReferences } from '../../../../src/services/swap/swap-status-model.ts'
 import { formatExplorerUrl } from '../../../../src/lib/format.ts'
 
 test.describe('chain explorer resolution', () => {

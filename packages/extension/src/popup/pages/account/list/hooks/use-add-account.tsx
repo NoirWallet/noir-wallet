@@ -15,9 +15,9 @@ import {
 import { useDialog } from '@/popup/hooks/useDialog'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
-import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
-import type { WalletAddAccountAction } from '@/popup/services/account-list-model'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
+import type { WalletAddAccountAction } from '@/services/account/account-list-model'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 
 export function useAddAccount() {

@@ -13,9 +13,9 @@ import {
   resolvePrivateKeyNearImport
 } from '@/popup/components/near/near-account-ui-model'
 import { useNavigate } from '@/popup/provider/Router'
-import { privateKeyNearImportMessages } from '@/popup/services/private-key-near-import'
-import type { PrivateKeyAddressPreview } from '@/popup/services/private-key-preview'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { privateKeyNearImportMessages } from '@/services/wallet/private-key-near-import'
+import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { AVAILABLE_FAMILIES, AVAILABLE_FAMILY_SET, familyPresentation } from '../utils/families'
 import {

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPreview } from '@/services/confidential'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+} from '@/services/confidential/confidential-funding-client'
+import { getSwapQuoteFailureMessage } from '@/services/swap/swap-quote-error-message'
 
 const PREVIEW_DEBOUNCE_MS = 350
 const PREVIEW_EXPIRY_BUFFER_MS = 5_000

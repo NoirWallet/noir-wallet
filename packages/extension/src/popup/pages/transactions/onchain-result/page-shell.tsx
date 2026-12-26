@@ -1,7 +1,7 @@
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionResult } from '@/popup/components/transaction/TransactionResult'
 import type { TransactionId } from '@/core/transactions/domain'
-import { getOnchainResultExitOutcome } from '@/popup/services/onchain-transaction-result'
+import { getOnchainResultExitOutcome } from '@/services/activity/onchain-transaction-result'
 import { ResultBody } from './components/result-body'
 import { ResultFooter } from './components/result-footer'
 import type { useStatus } from './hooks/use-status'

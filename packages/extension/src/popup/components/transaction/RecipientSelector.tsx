@@ -8,7 +8,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
@@ -20,7 +20,7 @@ import {
   getAddressBookContactIconChain,
   getAddressBookNetworkChoice,
   getAddressBookNetworkChoices
-} from '@/popup/services/address-book-network'
+} from '@/services/send/address-book-network'
 import { TransactionNotice } from './TransactionNotice'
 import { ChainIcon } from '../common/ChainIcon'
 import { Button } from '../ui/button'
@@ -31,14 +31,14 @@ import { PageTabsList, PageTabsTrigger } from '../common/PageTabs'
 import { Tooltip } from '../ui/tooltip'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { useZcashFundingLabels, ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
-import { zcashAddressSource } from '@/popup/services/account-network-presentation'
-import { buildAccountSwitcherGroups } from '@/popup/services/account-list-model'
+import { zcashAddressSource } from '@/services/account/account-network-presentation'
+import { buildAccountSwitcherGroups } from '@/services/account/account-list-model'
 import {
   buildMyAccountRecipientGroups,
   buildMyWalletRecipientGroups,
   buildSavedRecipientList,
   getMyAccountRecipientUnavailableReason
-} from '@/popup/services/recipient-selector-model'
+} from '@/services/send/recipient-selector-model'
 
 const EMPTY_ADDRESSES: readonly string[] = Object.freeze([])
 const EMPTY_INCOGNITO_SCOPES: readonly DAppExecutionModeScope[] = Object.freeze([])

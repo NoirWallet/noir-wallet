@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { formatSymbol } from '@/lib/format'
-import { formatDisplayTokenAmount } from '@/popup/services/portfolio-format'
+import { formatDisplayTokenAmount } from '@/services/portfolio/portfolio-format'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import type { PortfolioAssetView } from '@/core/portfolio'
 import { AssetDetailBalanceRow } from './balance-row'

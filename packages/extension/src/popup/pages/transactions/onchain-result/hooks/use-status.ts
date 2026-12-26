@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { TransactionGraph } from '@/core/transactions/domain'
-import type { OnchainTransferActivity } from '@/popup/services/onchain-transfer-activity'
-import { shouldApplyOnchainTransactionStatus } from '@/popup/services/onchain-transaction-result-status'
-import { resolveVisibleTransactionStatus } from '@/popup/services/onchain-transaction-result'
-import type { OnchainTransferSubmission } from '@/popup/services/onchain-result-adapters'
+import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
+import { shouldApplyOnchainTransactionStatus } from '@/services/activity/onchain-transaction-result-status'
+import { resolveVisibleTransactionStatus } from '@/services/activity/onchain-transaction-result'
+import type { OnchainTransferSubmission } from '@/services/activity/onchain-result-adapters'
 
 export function useStatus(input: {
   readonly submission: OnchainTransferSubmission

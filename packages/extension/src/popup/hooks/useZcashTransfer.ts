@@ -1,11 +1,14 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding, zecToZats } from '@/core/services/native-zec-intents-swap'
+import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
+import {
+  sameNativeZecQuoteBinding,
+  zecToZats
+} from '@/services/swap/intents/native-zec-intents-swap'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
   getPublicPrivateSendRouteCost
-} from '@/popup/services/public-private-send-preview'
+} from '@/services/confidential/public-private-send-preview'
 import { useZcashBalanceTransferQuote } from '@/popup/hooks/useZcashBalanceTransferQuote'
 import { useZcashPrivateSendPreview } from '@/popup/hooks/useZcashPrivateSendPreview'
 import {
@@ -13,14 +16,14 @@ import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/popup/services/near-confidential-send'
+} from '@/services/confidential/near-confidential-send'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
+import { rheaQuoteTerms } from '@/services/swap/quote-review'
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-quote-error-message'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
@@ -28,7 +31,7 @@ import {
   handoffWalletConfirm,
   signWalletPczt,
   usesWalletSigning
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { classifyError } from '@/lib/errors'
 import { useWalletStore } from '@/store/wallet-store'
@@ -55,7 +58,7 @@ import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { parseSendAmount } from '@/popup/services/send-transfer-model'
+import { parseSendAmount } from '@/services/send/send-transfer-model'
 import { ZCASH_FEE_QUOTE_EXPIRED, ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
@@ -70,8 +73,8 @@ import {
   isFundingSource,
   normalizeZcashTransparentRecipient
 } from '@/core/zcash/address'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { resolveZcashFundingAvailability } from '@/popup/services/transfer-availability'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { resolveZcashFundingAvailability } from '@/services/send/transfer-availability'
 import { getFundingBalance, getFundingAmountError } from '@/core/wallet/funding-balance'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import type { FundingSource } from '@/types/wallet'
@@ -89,8 +92,8 @@ import {
   getActiveAccountScopeKey
 } from '@/popup/lib/active-account-scope'
 import { getZcashChainId } from '@/core/chains/registry'
-import { resolveZcashSelfTransfer } from '@/popup/services/zcash-self-transfer'
-import { estimateZcashSendTime } from '@/popup/services/send-time-estimate'
+import { resolveZcashSelfTransfer } from '@/services/chains/zcash/zcash-self-transfer'
+import { estimateZcashSendTime } from '@/services/send/send-time-estimate'
 import {
   getBonsaiSendReceivers,
   getNu8SendQuoteFailure,
@@ -100,7 +103,7 @@ import {
   isZcashSendRecipientReady,
   resolveZcashTransparentShieldMaximum,
   resolveZcashSendRecipientInput
-} from '@/popup/services/zcash-send-validation'
+} from '@/services/send/zcash-send-validation'
 
 const MAX_ZCASH_MEMO_BYTES = 512
 

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { completeIncognitoSetup } from '@/popup/services/incognito-setup'
+import { completeIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import type { Network } from '@/types/wallet'
 

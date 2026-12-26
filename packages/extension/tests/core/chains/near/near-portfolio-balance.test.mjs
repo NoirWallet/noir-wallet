@@ -19,7 +19,7 @@ import {
   parseNearChainBridgeProtocolAssetId,
   selectNearPortfolioTokens
 } from '../../../../src/core/chains/near/near-portfolio-assets.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
+import { resolveRheaSwapCanonicalAssetId } from '../../../../src/services/swap/rhea/rhea-swap-asset-identity.ts'
 import { readNearBalances } from '../../../../src/infrastructure/chains/near/near-balance-reader.ts'
 import {
   embeddedConfidentialRaw,

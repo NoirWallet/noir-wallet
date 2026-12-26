@@ -6,8 +6,8 @@ import {
   getOnchainResultAdapter,
   type OnchainResultFamily,
   type OnchainTransferSubmission
-} from '@/popup/services/onchain-result-adapters'
-import { getOnchainResultExitOutcome } from '@/popup/services/onchain-transaction-result'
+} from '@/services/activity/onchain-result-adapters'
+import { getOnchainResultExitOutcome } from '@/services/activity/onchain-transaction-result'
 import { useStatus } from './hooks/use-status'
 import { PageShell } from './page-shell'
 import { buildOnchainResultView } from './utils/view'

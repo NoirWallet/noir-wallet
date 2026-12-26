@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
-import { formatDisplayTokenAmount } from '@/popup/services/portfolio-format'
-import { getAssetDetailBalanceFiat } from '@/popup/services/asset-detail-balance'
+import { formatDisplayTokenAmount } from '@/services/portfolio/portfolio-format'
+import { getAssetDetailBalanceFiat } from '@/services/portfolio/asset-detail-balance'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import type { PortfolioAssetView } from '@/core/portfolio'
 import { AssetDetailBalanceRow } from './balance-row'

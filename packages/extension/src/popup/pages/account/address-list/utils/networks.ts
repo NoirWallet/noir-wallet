@@ -2,8 +2,8 @@ import {
   isAccountNetworkEnabled,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
-import { accountNetworkLabel } from '@/popup/services/account-network-presentation'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import { accountNetworkLabel } from '@/services/account/account-network-presentation'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type { AccountData, Network, WalletItem } from '@/types'
 import type { AddressMode } from './scope'
 

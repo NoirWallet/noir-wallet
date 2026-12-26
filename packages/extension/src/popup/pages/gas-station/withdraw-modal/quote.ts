@@ -3,8 +3,8 @@ import { parseSolanaPublicKey } from '@/core/chains/solana'
 import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
-import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intents-api'
+} from '@/services/tokens/intents-evm-assets'
+import type { QuoteParams, QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import type { Network } from '@/types'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'

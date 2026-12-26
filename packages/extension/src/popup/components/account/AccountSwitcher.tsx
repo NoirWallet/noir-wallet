@@ -10,7 +10,7 @@ import {
 import { Icon } from '@iconify/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
-import { completeIncognitoSetup } from '@/popup/services/incognito-setup'
+import { completeIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { useWalletStore } from '@/store/wallet-store'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -20,7 +20,7 @@ import {
   getIncognito,
   type AccountNetworksCatalogView,
   type AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import {
   accountNetworkIconChain,
   accountNetworkLabel,
@@ -28,11 +28,11 @@ import {
   receivingAddresses,
   zcashAddressSource,
   zcashSettingsPath
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 import {
   buildAccountSwitcherGroups,
   type SwitcherAccount
-} from '@/popup/services/account-list-model'
+} from '@/services/account/account-list-model'
 import type { AccountSwitchProps } from '@/popup/hooks/useAccountSwitch'
 import { useNavigate } from '@/popup/provider/Router'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'

@@ -20,10 +20,10 @@ import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
-import { getRheaSwapProgressStatus } from '../../../src/core/services/swap-progress.ts'
-import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
-import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
-import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { getRheaSwapProgressStatus } from '../../../src/services/swap/swap-progress.ts'
+import { getShieldFundsNotice } from '../../../src/services/confidential/shield-transfer.ts'
+import { getActivityTransactionReferences } from '../../../src/services/activity/activity-transaction-references.ts'
+import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]

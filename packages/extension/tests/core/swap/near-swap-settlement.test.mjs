@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { resolveNearSwapSettlement } from '../../../src/core/chains/near/near-swap-settlement.ts'
-import { buildLiveSwapQuoteRequest } from '../../../src/popup/services/swap-page-model.ts'
-import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import { buildLiveSwapQuoteRequest } from '../../../src/services/swap/swap-page-model.ts'
+import { serializeQuoteRequest } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 
 const wrap = {
   chain: 'near',

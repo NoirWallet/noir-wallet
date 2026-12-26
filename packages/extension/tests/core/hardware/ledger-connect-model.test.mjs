@@ -4,7 +4,7 @@ import {
   ledgerFamilyChoices,
   ledgerPickerFamilies,
   parseLedgerAccountIndex
-} from '../../../src/popup/services/ledger-connect-model.ts'
+} from '../../../src/services/hardware/ledger-connect-model.ts'
 import { nextHardwareWalletName } from '../../../src/lib/hardware-connect-options.ts'
 
 test('accepts only canonical nonnegative ZIP-32 account indexes', () => {

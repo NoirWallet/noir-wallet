@@ -13,11 +13,11 @@ import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-heigh
 import { classifyError } from '@/lib/errors'
 import { LatestAttempt } from '@/lib/async-utils'
 import dayjs from '@/lib/dayjs'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
-} from '@/popup/services/import-zcash-history-selection'
+} from '@/services/chains/zcash/import-zcash-history-selection'
 
 export type AddAccountZcashHistorySelection =
   | { readonly mode: 'new' }

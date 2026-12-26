@@ -5,7 +5,7 @@ import {
   type SigningSummaryReviewProps
 } from '@/popup/components/signing/SigningSummaryReview'
 import { Skeleton } from '@/popup/components/ui/skeleton'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { Network } from '@/types'
 
 export function SigningReviewHost({

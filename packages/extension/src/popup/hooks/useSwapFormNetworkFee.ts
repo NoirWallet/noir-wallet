@@ -5,18 +5,18 @@ import type {
   RheaSwapQuoteView,
   RheaSwapReviewView,
   RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient,
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
-} from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/quote-deposit-transfer-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import {
   estimateSwapFormEvmFee,
   estimateSwapFormNearFee,
@@ -26,7 +26,7 @@ import {
   type SwapFormBitcoinFeePreview,
   type SwapFormEvmFeePreview,
   type SwapFormNearFeePreview
-} from '@/popup/services/swap-form-network-fee'
+} from '@/popup/lib/swap-form-network-fee'
 
 export interface SwapFormNetworkFeeState {
   readonly review: RheaSwapReviewView | null

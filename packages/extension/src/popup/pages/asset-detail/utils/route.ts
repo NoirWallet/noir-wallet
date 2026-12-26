@@ -1,5 +1,5 @@
 import { parseAssetId } from '@/core/chains/registry'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { readAssetDetailRoute } from '../route'
 
 export function parseRequestedAsset(assetId: string | null) {

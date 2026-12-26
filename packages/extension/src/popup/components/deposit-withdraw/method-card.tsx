@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import {
   formatBalanceTransferFee,
   type BalanceTransferEstimate
-} from '@/popup/services/balance-transfer-estimate'
+} from '@/services/send/balance-transfer-estimate'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 
 export function MethodCard({

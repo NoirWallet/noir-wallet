@@ -79,7 +79,7 @@ import { Eip1193ProviderError } from '@/core/dapp/eip1193'
 import { createBackgroundBitcoinDAppHandler } from '../dapp/bitcoin/bitcoin-dapp'
 import { createBackgroundSolanaDAppHandler } from '../dapp/solana/solana-dapp'
 import { createBackgroundWorkbenchDAppHandler } from '../dapp/workbench/workbench-dapp'
-import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
+import { taskFeaturesEnabled } from '@/services/task/task-features'
 import { createBackgroundTaskFundingLoopService } from '../task/task-funding'
 import { createBackgroundNearDAppHandler } from '../dapp/near/near-dapp'
 import {
@@ -108,7 +108,7 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   isRheaSwapWalletAssetToken,
   type RheaSwapToken
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import {
   getCachedBackgroundRheaSwapTokens,
   readBackgroundRheaSwapCatalog
@@ -116,9 +116,9 @@ import {
 import {
   createIntentsWalletAssetCatalog,
   resolveIntentsWalletAsset
-} from '@/core/services/intents-wallet-assets'
+} from '@/services/tokens/intents-wallet-assets'
 import { notifyBalanceChanged } from '@/store/balance/updates'
-import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
+import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
 import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
 import type { AdditionalReceiveTargetsSnapshot } from '../account/receive-targets'
 import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coordinator'

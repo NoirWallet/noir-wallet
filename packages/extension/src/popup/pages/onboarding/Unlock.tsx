@@ -9,8 +9,8 @@ import {
   namedAccountRecoveryPath,
   readRecoverableNamedAccount
 } from '@/popup/pages/near/near-named-account-client'
-import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
-import type { UnlockTiming } from '@/popup/services/unlock-timing'
+import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
+import type { UnlockTiming } from '@/services/wallet/unlock-timing'
 
 export function Unlock() {
   const { replace } = useNavigate()

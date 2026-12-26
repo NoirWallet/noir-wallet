@@ -7,14 +7,14 @@ import {
   useEvmActivityRecovery,
   useEvmRecoveryNetworks
 } from '@/popup/hooks/useEvmActivityRecovery'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import {
   getEvmActivityRecoveryNetworks,
   getRecoverableEvmActivity,
   type EvmActivityRecoveryNetwork,
   type EvmActivityRecoveryTarget
-} from '@/popup/services/evm-activity-recovery'
+} from '@/services/activity/evm-activity-recovery'
 import { useSettingsStore } from '@/store/settings-store'
 import type { Network } from '@/types'
 import { ChainIcon } from '../common/ChainIcon'

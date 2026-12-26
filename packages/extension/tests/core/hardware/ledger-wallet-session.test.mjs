@@ -14,7 +14,7 @@ import {
   unmarkLedgerWalletHostMounted,
   waitForLedgerWalletHost,
   withLedgerWalletSession
-} from '../../../src/popup/services/ledger-wallet-session.ts'
+} from '../../../src/services/hardware/ledger-wallet-session.ts'
 
 function append(session, id, title = 'Sign transfer', network = 'Ethereum') {
   return reduceLedgerWalletSession(session, { type: 'append', id, title, network })

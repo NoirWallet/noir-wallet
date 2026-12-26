@@ -4,8 +4,8 @@ import { useTranslation, type MessageKey } from '@/i18n'
 import type { EvmWalletChoiceRequest, EvmWalletOption } from '@/lib/evm-wallet-preference'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
-import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
-import { presentDAppSite, type DAppSite } from '@/popup/services/dapp-site'
+import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
+import { presentDAppSite, type DAppSite } from '@/services/dapp/dapp-site'
 
 type WalletChoice = Omit<EvmWalletChoiceRequest, 'origin'> & { readonly site: DAppSite }
 

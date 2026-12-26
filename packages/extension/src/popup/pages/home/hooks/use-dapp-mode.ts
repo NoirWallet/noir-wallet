@@ -10,8 +10,8 @@ import { useNavigate } from '../../../provider/Router'
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '../../../services/account-networks-client'
-import { DAppExecutionModeClientError } from '../../../services/dapp-execution-mode-client'
+} from '@/services/account/account-networks-client'
+import { DAppExecutionModeClientError } from '@/services/dapp/dapp-execution-mode-client'
 import type { useScope } from './use-scope'
 
 export function useDappMode({

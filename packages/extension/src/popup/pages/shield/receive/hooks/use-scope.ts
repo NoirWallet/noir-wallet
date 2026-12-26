@@ -5,7 +5,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import type { Network } from '@/types/wallet'
 import { readShieldReceiveRoute, type ShieldReceiveEntry } from '../route'
 

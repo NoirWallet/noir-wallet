@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { getQuickShieldAssets } from '../../../src/popup/services/quick-shield.ts'
-import { hasNativeZecConfidentialSwapRoute } from '../../../src/popup/services/shield-swap-zec-sources.ts'
+import { getQuickShieldAssets } from '../../../src/services/confidential/quick-shield.ts'
+import { hasNativeZecConfidentialSwapRoute } from '../../../src/services/confidential/shield-swap-zec-sources.ts'
 
 const FLAGS = ['chain.evm', 'chain.near']
 const NEAR_ID = 'near:mainnet/slip44:397'

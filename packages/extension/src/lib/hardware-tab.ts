@@ -19,10 +19,7 @@ import { isSupportedTransferFundingSource } from '@/core/zcash/address'
 import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import {
-  createOneClickOrder,
-  parseOneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+import { createOneClickOrder, parseOneClickViewer } from '@/services/swap/intents/one-click-order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 

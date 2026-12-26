@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
-import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/services/confidential-funding/confidential-funding-graph.ts'
-import { getNearSwapTransactionLabel } from '../../../src/core/services/rhea-swap/near-swap-transaction-label.ts'
-import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
+import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
+import { getActivityAction } from '../../../src/services/activity/activity-action-label.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
+import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/services/confidential/confidential-funding-graph.ts'
+import { getNearSwapTransactionLabel } from '../../../src/services/swap/rhea/near-swap-transaction-label.ts'
+import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 
 import {
   buildActivityExecutionAddressModes,
@@ -28,7 +28,7 @@ import {
   hasMatchingActivityTokenIcons,
   isGasStationDepositActivity,
   isAccountModeTransfer
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 test('NEAR swap origin names come from signed transaction actions', () => {
   const summary = actions => ({ fields: { actions } })

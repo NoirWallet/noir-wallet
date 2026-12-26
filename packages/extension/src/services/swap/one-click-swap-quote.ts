@@ -10,15 +10,15 @@ import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
   NO_SWAP_ROUTE_NOTICE
-} from '@/core/services/rhea-swap/rhea-swap-error'
+} from '@/services/swap/rhea/rhea-swap-error'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
-import type { QuoteParams, QuoteResult } from '@/core/services/intents-api'
+import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
 import {
   createOneClickQuoteRequest,
   matchesOneClickQuoteViewer,
   requestOneClickQuote
-} from './one-click-quote'
-import { parseQuoteSuccessResponse } from './one-click-swap-response'
+} from '@/services/swap/one-click-quote'
+import { parseQuoteSuccessResponse } from '@/services/swap/one-click-swap-response'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false

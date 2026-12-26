@@ -24,7 +24,7 @@ import {
   ExternalShieldDepositError,
   type ExternalShieldDepositFailureStage,
   type ReviewedShieldZcashDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/services/confidential/confidential-external-deposit'
 import { isAddress, toHex } from 'viem'
 import {
   acceptNearDirectDeposit,
@@ -41,15 +41,15 @@ import { parseZcashAddress } from '@/core/address-book/address-book'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { externalRecipientsMatch, isValidExternalRecipient } from './confidential-funding-recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
-import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
+} from '@/services/tokens/intents-evm-assets'
+import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
@@ -98,7 +98,7 @@ import {
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit,
   type ExternalShieldDepositScope
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import {
   parseTransactionEventId,
   parseTransactionId,
@@ -156,13 +156,13 @@ import {
   isNearChainConfidentialProtocolAsset,
   NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
   normalizeNearConfidentialQuote
-} from './confidential-near-quote'
+} from '@/services/confidential/confidential-near-quote'
 import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 import {
   chooseConfidentialOneClickViewer,
   confidentialOneClickViewerError,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import {
   isNearImplicitAccountId,
   parseNearAccountId,
@@ -190,7 +190,7 @@ import {
   ShieldDappCoordinator,
   shieldDappSiteFingerprint
 } from '../dapp/shield/shield-dapp-coordinator'
-import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
+import type { ShieldDappOperationReport } from '@/services/confidential/shield-dapp-projection'
 import {
   authorizeOneClickOrderOwner,
   type queryOneClickOrderStatus
@@ -200,7 +200,7 @@ import {
   sameNativeZecQuoteBinding,
   zecToZats,
   type PrepareNativeZecIntentsSwapInput
-} from '@/core/services/native-zec-intents-swap'
+} from '@/services/swap/intents/native-zec-intents-swap'
 import type { QuoteBinding } from '@/types/wallet'
 
 const assertStoredConfidentialQuoteBinding = assertConfidentialQuoteBinding

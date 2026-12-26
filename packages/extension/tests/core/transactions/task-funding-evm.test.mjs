@@ -26,7 +26,7 @@ import {
   updateTaskDelivery,
   TASK_STEP_GAP_MAX_MS,
   TASK_STEP_GAP_MIN_MS
-} from '../../../src/core/services/task-funding/index.ts'
+} from '../../../src/services/task/index.ts'
 import {
   ChromeTaskFundingLoopStore,
   TaskFundingLoopService,
@@ -45,12 +45,12 @@ import {
   planEvmTrade,
   TOKEN_VENUE_TTL_MS
 } from '@noir-wallet/bsc-trade'
-import { createJupiterTokenInfoReader } from '../../../src/core/services/task-funding/jupiter-tokens.ts'
+import { createJupiterTokenInfoReader } from '../../../src/services/task/jupiter-tokens.ts'
 import {
   buildTaskWalletTask,
   taskStatus,
   taskWalletsUsd
-} from '../../../src/core/services/task-funding/task-wallets.ts'
+} from '../../../src/services/task/task-wallets.ts'
 import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 
 const BSC = 'eip155:56'

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
@@ -12,8 +12,8 @@ import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import type { Network } from '@/types'
 import type { ActivityItem } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
-import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
+import type { ConfidentialFundingPlan } from '@/services/confidential'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import {
@@ -25,15 +25,15 @@ import {
   buildActivityTransactionView,
   type ActivityTransactionView,
   type SwapReviewDetails
-} from '@/popup/services/activity-transaction-model'
-import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+} from '@/services/activity/activity-transaction-model'
+import { buildActivityExecutionAddressModes } from '@/services/activity/multichain-activity-presentation'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import {
   getIntentsProgressPresentation,
   getSwapApprovalProgressStep,
   type SwapApprovalProgress,
   type TransactionProgressStep
-} from '@/popup/services/transaction-progress'
+} from '@/services/swap/transaction-progress'
 import { TransactionProgressSteps } from '../transaction/TransactionProgressSteps'
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import {
@@ -47,7 +47,7 @@ import {
   getSwapResultProgressSteps,
   isDirectSameChainSwapResult,
   type ConfidentialFundingStatusView
-} from '@/popup/services/swap-status-model'
+} from '@/services/swap/swap-status-model'
 
 interface SwapStatusDisplayProps {
   network: Network

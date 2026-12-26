@@ -1,5 +1,5 @@
 import { useTranslation } from '@/i18n'
-import type { AccountNetworkDisplayGroup } from '@/popup/services/account-network-presentation'
+import type { AccountNetworkDisplayGroup } from '@/services/account/account-network-presentation'
 import { NetworkIcon } from './network-icon'
 
 export function NetworkPicker({

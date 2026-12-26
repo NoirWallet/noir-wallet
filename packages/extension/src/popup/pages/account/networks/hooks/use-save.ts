@@ -6,12 +6,12 @@ import {
 } from '@/core/chains/near/near-choice-entry'
 import { LatestAttempt } from '@/lib/async-utils'
 import { useNavigate } from '@/popup/provider/Router'
-import { setAccountNetworkSelection } from '@/popup/services/account-network-selection-client'
+import { setAccountNetworkSelection } from '@/services/account/account-network-selection-client'
 import {
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
-} from '@/popup/services/import-zcash-history-selection'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+} from '@/services/chains/zcash/import-zcash-history-selection'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import type { ReadyNetworksScope } from './use-scope'

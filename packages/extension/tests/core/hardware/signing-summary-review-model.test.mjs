@@ -5,12 +5,12 @@ import { hashTypedData } from 'viem'
 
 import { SIGNING_SUMMARY_SCHEMAS } from '../../../src/core/keyring/domain/index.ts'
 import { decodeEvmPermitReview } from '../../../src/infrastructure/chains/evm/evm-permit-review.ts'
-import { buildSigningSummaryReviewModel } from '../../../src/popup/services/signing-review/index.ts'
+import { buildSigningSummaryReviewModel } from '../../../src/services/hardware/signing-review/index.ts'
 import {
   ledgerDurableStepTitle,
   ledgerSigningEvmPresentation,
   ledgerSigningStepTitle
-} from '../../../src/popup/services/ledger-signing-step-title.ts'
+} from '../../../src/services/hardware/ledger-signing-step-title.ts'
 
 const digest = '00'.repeat(32)
 const content = (encoding = 'utf8', value = 'hello') => ({
@@ -977,13 +977,13 @@ test.describe('Signing summary review model', () => {
 
   test('keeps the renderer independent from runtime, Worker, store, and WASM inputs', () => {
     const source = [
-      'services/signing-review/index.ts',
-      'services/signing-review/protocol-review.ts',
-      'services/signing-review/tron-review.ts',
-      'services/signing-review/review-model.ts',
-      'components/signing/SigningSummaryReview.tsx'
+      '../../../src/services/hardware/signing-review/index.ts',
+      '../../../src/services/hardware/signing-review/protocol-review.ts',
+      '../../../src/services/hardware/signing-review/tron-review.ts',
+      '../../../src/services/hardware/signing-review/review-model.ts',
+      '../../../src/popup/components/signing/SigningSummaryReview.tsx'
     ]
-      .map(file => readFileSync(new URL(`../../../src/popup/${file}`, import.meta.url), 'utf8'))
+      .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
       .join('\n')
 
     expect(source).not.toMatch(/\bany\b|chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)

@@ -2,12 +2,12 @@ import { useTranslation } from '@/i18n'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { RheaSwapRouteView } from '@/services/swap/rhea'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
   formatBaseUnitDecimalAmount,
@@ -25,16 +25,16 @@ import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
 import { RouteProviderLabel } from '@/popup/components/transaction/RouteProviderLabel'
 import { SendRecipientInputCard } from '@/popup/components/transaction/SendInputCards'
 import { safeBig } from '@/lib/big'
-import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
+import { shouldDeferSwapAmountFocus } from '@/services/swap/swap-page-model'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
-import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
+import { getSwapCatalogChainForAsset } from '@/services/swap/swap-catalog-loading'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import {
   getSwapQuoteNotice,
   NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
   readNearBalanceShortage
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import {
   Dialog,
   DialogContent,

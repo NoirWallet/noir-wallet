@@ -12,19 +12,19 @@ import {
   resolveRheaSwapDestinationIdentity,
   selectWalletOwnedQuoteAssetExecution,
   submitZcashQuoteDeposit
-} from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '../../../src/core/chains/near/near-incognito-move.ts'
-import { mergeTokenCatalogs } from '../../../src/popup/services/swap-catalog-loading.ts'
+import { mergeTokenCatalogs } from '../../../src/services/swap/swap-catalog-loading.ts'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   resolvePublicPrivateSendQuotePair
-} from '../../../src/popup/services/public-private-send-preview.ts'
+} from '../../../src/services/confidential/public-private-send-preview.ts'
 import {
   isPreparedSwapFeeUnaffordable,
   isPrivateSwapDestinationSupported,
@@ -32,7 +32,7 @@ import {
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
   resolveSwapReviewAction
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 
 const EVM_CHAIN_ID = 'eip155:1'
 const chains = createInitialProductChainRegistry('mainnet')

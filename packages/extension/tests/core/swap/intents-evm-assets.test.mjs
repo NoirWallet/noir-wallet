@@ -1,15 +1,15 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { getEvmNetworkConfigs, getKnownEvmNetworkIdentities } from '../../../src/config/networks.ts'
-import { resolveManagedIntentsAssets } from '../../../src/core/services/intents-managed-assets.ts'
+import { resolveManagedIntentsAssets } from '../../../src/services/tokens/intents-managed-assets.ts'
 import {
   buildManagedTokenRows,
   filterManagedTokenRows
-} from '../../../src/popup/services/managed-token-list.ts'
+} from '../../../src/services/tokens/managed-token-list.ts'
 import {
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
-} from '../../../src/core/services/intents-evm-assets.ts'
+} from '../../../src/services/tokens/intents-evm-assets.ts'
 
 const updatedAt = '2026-08-25T00:00:00.000Z'
 

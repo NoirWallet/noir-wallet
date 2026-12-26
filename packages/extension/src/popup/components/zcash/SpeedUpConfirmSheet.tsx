@@ -20,7 +20,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { useActiveZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
-import { resolveZcashTransferAvailability } from '@/popup/services/transfer-availability'
+import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 
 interface SpeedUpConfirmSheetProps {
   open: boolean

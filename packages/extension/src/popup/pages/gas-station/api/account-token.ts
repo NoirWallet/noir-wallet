@@ -1,5 +1,5 @@
 import { request } from '@/lib/fetch'
-import { NOIR_API_URL } from '@/services/noir-api-client'
+import { NOIR_API_URL } from '@/services/api/noir-api-client'
 
 type LoginProof = {
   family?: 'zec' | 'evm' | 'near' | 'solana'

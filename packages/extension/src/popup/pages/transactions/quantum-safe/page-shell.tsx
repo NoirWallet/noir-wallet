@@ -8,7 +8,10 @@ import { Checkbox } from '@/popup/components/ui/checkbox'
 import { Dialog, DialogContent, DialogTitle } from '@/popup/components/ui/dialog'
 import { useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { useSettingsStore } from '@/store/settings-store'
-import type { MigrationContext, MigrationDraft } from '@/popup/services/quantum-safe-migration'
+import type {
+  MigrationContext,
+  MigrationDraft
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { EditForm } from './components/edit-form'
 import { Result } from './components/result'
 import { Review } from './components/review'

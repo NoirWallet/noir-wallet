@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { privateKeyFooterAction } from '@/popup/services/private-key-export'
+import { privateKeyFooterAction } from '@/services/wallet/private-key-export'
 import {
   accountNetworksClient,
   type AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import {
   exportableNetworks,
   resolveSelectedChainId,

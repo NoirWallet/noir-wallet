@@ -2,7 +2,7 @@ import {
   parseSwapTokenCatalogResponse,
   type SwapToken,
   type SwapIconRefreshState
-} from '@/core/services/intents-api'
+} from '@/services/swap/intents/intents-api'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from './swap-token-catalog-storage'
 
 const CACHE_VERSION = 1

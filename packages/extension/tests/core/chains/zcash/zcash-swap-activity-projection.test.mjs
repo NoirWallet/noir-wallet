@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { filterActivityItems } from '../../../../src/popup/services/activity-list-model.ts'
+import { filterActivityItems } from '../../../../src/services/activity/activity-list-model.ts'
 import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 import {
   getActivityProgressSteps,
@@ -9,7 +9,7 @@ import {
   getActivityAccountRouteLabel,
   getActivityRouteTitle,
   getActivityDetailTitle
-} from '../../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../../src/services/activity/multichain-activity-presentation.ts'
 
 const destinationAsset = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
 const transaction = {

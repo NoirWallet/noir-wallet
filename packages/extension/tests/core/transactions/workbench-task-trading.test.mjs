@@ -11,11 +11,11 @@ import {
   parseTaskFundingLoop,
   settleTaskDeliveryAttempt,
   updateTaskDelivery
-} from '../../../src/core/services/task-funding/index.ts'
+} from '../../../src/services/task/index.ts'
 import {
   createJupiterSwapClient,
   WRAPPED_SOL_MINT
-} from '../../../src/core/services/task-funding/jupiter-swap.ts'
+} from '../../../src/services/task/jupiter-swap.ts'
 import {
   createTaskPeaAuthorization,
   parseTaskPeaAuthorization,
@@ -25,13 +25,13 @@ import {
 } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { taskPeaAccountKey } from '../../../src/core/accounts/task-pea.ts'
 import { TaskFundingLoopService } from '../../../src/background/task/task-funding-loop.ts'
-import { createJupiterTokenInfoReader } from '../../../src/core/services/task-funding/jupiter-tokens.ts'
+import { createJupiterTokenInfoReader } from '../../../src/services/task/jupiter-tokens.ts'
 import {
   buildTaskWalletTask,
   isTaskWalletsLoop,
   taskWalletsUsd
-} from '../../../src/core/services/task-funding/task-wallets.ts'
-import { formatTimeOfDay } from '../../../src/popup/services/task-authorizations.ts'
+} from '../../../src/services/task/task-wallets.ts'
+import { formatTimeOfDay } from '../../../src/services/task/task-authorizations.ts'
 import {
   continueTaskConfirm,
   returnToShieldConfirm,
@@ -47,7 +47,7 @@ import {
   taskWalletsWorkbenchUrl,
   taskWorkbenchUrl,
   withTaskWalletsTotal
-} from '../../../src/popup/services/task-wallets-presentation.ts'
+} from '../../../src/services/task/task-wallets-presentation.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 

@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import {
   calculateTokenFiatValue,
   parseTokenBalanceDecimal
-} from '@/popup/services/token-balance-format'
+} from '@/services/tokens/token-balance-format'
 
 export function TokenBalanceDisplay({
   amount,

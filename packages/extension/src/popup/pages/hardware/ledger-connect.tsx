@@ -16,9 +16,9 @@ import { openModal } from '../../provider/ModalManager'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView
-} from '../../services/account-networks-client'
-import { ledgerHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
-import { exportLedgerWalletAccounts } from '../../services/ledger-account-export'
+} from '@/services/account/account-networks-client'
+import { ledgerHardwareProvisioningClient } from '@/services/hardware/hardware-provisioning-client'
+import { exportLedgerWalletAccounts } from '@/services/hardware/ledger-account-export'
 import {
   LEDGER_CHAIN_FAMILIES,
   type LedgerChainFamily,
@@ -75,13 +75,13 @@ import {
   type LedgerAccountCandidate,
   type LedgerEvmCandidatePage,
   type LedgerSelectableFamily
-} from '../../services/ledger-account-discovery'
+} from '@/services/hardware/ledger-account-discovery'
 import {
   readLedgerAccountPreview,
   resolveLedgerEvmPreviewConfig,
   type LedgerAccountPreview
-} from '../../services/ledger-account-preview'
-import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
+} from '@/services/hardware/ledger-account-preview'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
 import {
   applyLedgerNearBoundResult,
   LEDGER_NEAR_BOUND_DEBOUNCE_MS,
@@ -91,13 +91,13 @@ import {
   toggleLedgerNearBoundAccount,
   type LedgerNearBoundSelection,
   type LedgerNearBoundState
-} from '../../services/ledger-near-bound-accounts'
+} from '@/services/hardware/ledger-near-bound-accounts'
 import { LedgerAccountPicker } from './ledger-account-picker'
 import {
   ledgerAppName,
   ledgerDeviceStatus,
   type LedgerDeviceStatus
-} from '../../services/ledger-device-status'
+} from '@/services/hardware/ledger-device-status'
 import { cn } from '@/lib/utils'
 import { getNewPasswordIssue, isNewPasswordValid } from '@/core/wallet/password-policy'
 import { useSettingsStore } from '@/store/settings-store'
@@ -117,7 +117,7 @@ import {
   ledgerFamilyChoices,
   ledgerPickerFamilies,
   ledgerSelectedPaths
-} from '@/popup/services/ledger-connect-model'
+} from '@/services/hardware/ledger-connect-model'
 
 function ledgerIndex(value: number): LedgerDerivationIndex {
   if (!isLedgerDerivationIndex(value)) throw new Error('Invalid Ledger derivation index')

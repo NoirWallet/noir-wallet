@@ -19,7 +19,7 @@ import {
   revokeTaskAuthorization,
   revokeTaskConfirm,
   taskSceneLabel
-} from '@/popup/services/task-authorizations'
+} from '@/services/task/task-authorizations'
 import { useDialog } from '@/popup/hooks/useDialog'
 import { useWalletStore } from '@/store/wallet-store'
 import { toast } from '@/store/toast-store'

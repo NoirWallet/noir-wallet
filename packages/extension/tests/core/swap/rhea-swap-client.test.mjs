@@ -16,15 +16,15 @@ import {
   retrySwapRead,
   RheaSwapClientError,
   SWAP_AWAITING_BROADCAST_MESSAGE
-} from '../../../src/popup/services/rhea-swap-client.ts'
-import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
-import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
-import { rankTokenSearchFields } from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-client.ts'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/rhea/index.ts'
+import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
+import { rankTokenSearchFields } from '../../../src/services/swap/swap-token-selection.ts'
 import {
   createEvmWalletClient,
   EvmWalletClientError
-} from '../../../src/popup/services/evm-wallet-client.ts'
-import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
+} from '../../../src/services/chains/evm/evm-wallet-client.ts'
+import { isSwapQuotePriceMoved } from '../../../src/services/swap/swap-quote-error-message.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'

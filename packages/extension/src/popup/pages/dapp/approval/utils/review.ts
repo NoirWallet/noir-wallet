@@ -5,7 +5,7 @@ import {
   parseEvmPrivateTransferApproval,
   parseEvmTransactionSummary,
   parseNativeSigningSummary
-} from '@/popup/services/dapp-approval-summary'
+} from '@/services/dapp/dapp-approval-summary'
 import type { ApprovalActionFlags } from './actions'
 
 export function parseApprovalReview(data: any, flags: ApprovalActionFlags) {

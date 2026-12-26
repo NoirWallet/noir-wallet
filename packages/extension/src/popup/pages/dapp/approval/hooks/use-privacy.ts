@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { parseEvmPrivateTransferApproval } from '@/popup/services/dapp-approval-summary'
+import { parseEvmPrivateTransferApproval } from '@/services/dapp/dapp-approval-summary'
 
 export function usePrivacy(input: {
   readonly requestId: string | null

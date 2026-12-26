@@ -4,23 +4,23 @@ import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
 } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import { serializeQuoteRequest } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 import {
   parseRheaSwapQuoteRequest,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
-import { parseRheaSwapToken } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-model.ts'
+import { parseRheaSwapToken } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import {
   filterSelectableSwapDestinationTokens,
   filterSwapDestinationTokens
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 import {
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/popup/services/rhea-swap-client.ts'
-import { buildInitialSwapCatalogPlan } from '../../../src/popup/services/swap-catalog-loading.ts'
-import { resolveSwapTokenSelection } from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-client.ts'
+import { buildInitialSwapCatalogPlan } from '../../../src/services/swap/swap-catalog-loading.ts'
+import { resolveSwapTokenSelection } from '../../../src/services/swap/swap-token-selection.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService

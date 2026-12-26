@@ -3,7 +3,7 @@ import type { ActivityItem } from '@/core/activity'
 import { useNavigate } from '@/popup/provider/Router'
 import { openModal } from '@/popup/provider/ModalManager'
 import { MultichainActivityDetail } from '@/popup/components/transaction/MultichainActivityDetail'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
+import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
 import { accountNetworksPath } from '@/lib/wallet-entry'
 import {
   nearAccessKeysPath,

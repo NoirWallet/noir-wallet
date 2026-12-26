@@ -11,7 +11,7 @@ import {
   resolveSharedSwapPair,
   resolveSwapTokenSelection,
   selectSwapCatalogCandidates
-} from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-token-selection.ts'
 
 function token(assetId, blockchain, symbol, contractAddress) {
   return {

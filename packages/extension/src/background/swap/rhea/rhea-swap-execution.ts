@@ -1,4 +1,4 @@
-import type { RheaSwapSignedOrderResult } from '@/core/services/rhea-swap'
+import type { RheaSwapSignedOrderResult } from '@/services/swap/rhea'
 import {
   createRheaSwapSignedBatchGraph,
   createRheaSwapSignedSourceGraph,

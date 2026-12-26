@@ -20,10 +20,10 @@ import {
   type LedgerAppAutoOpenEpisode,
   type LedgerApprovalRead,
   type LedgerApprovalState
-} from '@/popup/services/ledger-approval-status'
-import { ledgerSigningStepTitle } from '@/popup/services/ledger-signing-step-title'
+} from '@/services/hardware/ledger-approval-status'
+import { ledgerSigningStepTitle } from '@/services/hardware/ledger-signing-step-title'
 
-type LedgerApprovalDevice = typeof import('@/popup/services/ledger-approval-device')
+type LedgerApprovalDevice = typeof import('@/services/hardware/ledger-approval-device')
 
 const POLL_MS = 3000
 
@@ -203,7 +203,7 @@ export function LedgerDappApproval({
   }, [approvalRequestId, expectedApp])
 
   async function deviceApi(): Promise<LedgerApprovalDevice> {
-    return import('@/popup/services/ledger-approval-device')
+    return import('@/services/hardware/ledger-approval-device')
   }
 
   async function readDevice(
@@ -250,7 +250,7 @@ export function LedgerDappApproval({
         dispatch({ type: 'sign', outcome: result.outcome })
         return
       }
-      const client = await import('@/popup/services/ledger-signing-client')
+      const client = await import('@/services/hardware/ledger-signing-client')
       const view = await client.loadLedgerSigningView({ requestId: signingRequest })
       await client.submitLedgerSigningView(view, result.response)
       signingFlight.current = false

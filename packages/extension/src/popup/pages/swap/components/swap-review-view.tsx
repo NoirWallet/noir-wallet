@@ -3,8 +3,8 @@ import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/popup/components/ui/button'
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
-import type { SwapToken } from '@/core/services/intents-api'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ import {
 } from '@/lib/number-format'
 
 import type { FeeTier } from '@/config/fee'
-import { isSwapAwaitingBroadcastMessage } from '@/popup/services/rhea-swap-client'
+import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { insufficientBalanceLabel, localizedQuoteAction } from '@/popup/components/swap/swap-copy'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
@@ -32,7 +32,7 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import {
   presentNearBalanceShortage,
   readNearBalanceShortage
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
 

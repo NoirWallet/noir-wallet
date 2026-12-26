@@ -6,7 +6,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { TransactionReferenceValue } from '@/popup/components/transaction/TransactionReferenceValue'
-import type { MigrationContext } from '@/popup/services/quantum-safe-migration'
+import type { MigrationContext } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 
 export function MigrationTransactionHash({
   hash,

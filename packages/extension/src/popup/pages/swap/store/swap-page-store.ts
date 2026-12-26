@@ -5,22 +5,28 @@ import type {
   RheaSwapReviewView,
   RheaSwapRouteView,
   RheaSwapToken
-} from '@/core/services/rhea-swap'
-import type { NativeZecIntentsSwapReview } from '@/popup/services/native-zec-intents-swap-client'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
-import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
-import type { PendingRheaEvmAfterApproval, RheaEvmFeeEstimate } from '@/popup/services/rhea-review'
-import type { RheaExecutionReview } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/rhea'
+import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap-client'
+import type { ConfidentialFundingReview } from '@/services/confidential'
+import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
+import type {
+  PendingRheaEvmAfterApproval,
+  RheaEvmFeeEstimate
+} from '@/services/swap/rhea/rhea-review'
+import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
 import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
-import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
+import type { ShieldTokenPickerItem } from '@/services/confidential/shield-transfer'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
-import type { QuoteTermsChange } from '@/popup/services/quote-review'
+import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
-import type { PrepareConfidentialFundingRequest } from '@/popup/services/confidential-funding-client'
+import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
+import type { PrepareConfidentialFundingRequest } from '@/services/confidential/confidential-funding-client'
 import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
-import { buildZcashSwapRows, type NativeZecSwapRow } from '@/popup/services/shield-swap-zec-sources'
+import {
+  buildZcashSwapRows,
+  type NativeZecSwapRow
+} from '@/services/confidential/shield-swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
   type NetworkFeeTier
@@ -29,7 +35,7 @@ import {
   swapSessionReducer,
   type SwapSession,
   type SwapSessionAction
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 
 export type SwapViewStep = 'input' | 'review' | 'approval-pending' | 'progress'

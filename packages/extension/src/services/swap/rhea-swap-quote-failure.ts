@@ -1,7 +1,7 @@
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError
-} from '@/core/services/rhea-swap/rhea-swap-error'
+} from '@/services/swap/rhea/rhea-swap-error'
 
 const MAXIMUM_QUOTE_ERROR_BYTES = 64 * 1024
 const PRICE_MOVED_MESSAGE = 'Price moved too much, please re-quote'

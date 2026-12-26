@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { zcashWalletRuntimeClient } from '../../../../src/popup/services/zcash-wallet-runtime-client.ts'
+import { zcashWalletRuntimeClient } from '../../../../src/services/chains/zcash/zcash-wallet-runtime-client.ts'
 import { selectDepositFee } from '../../../../src/core/zcash/fee-policy.ts'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,

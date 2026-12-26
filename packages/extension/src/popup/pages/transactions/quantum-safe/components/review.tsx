@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { MigrationContext } from '@/popup/services/quantum-safe-migration'
+import type { MigrationContext } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { formatMigrationFiat, zecAsset } from '../utils/format'
 import { MigrationDetails } from './details'
 

@@ -4,7 +4,7 @@ import {
   type MigrationContext,
   type MigrationDraft,
   type MigrationSource
-} from '@/popup/services/quantum-safe-migration'
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 
 export function readQuantumSafeRoute(
   params: URLSearchParams,

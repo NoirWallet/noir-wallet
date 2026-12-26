@@ -4,7 +4,7 @@ import {
   parseOneClickDepositMemo,
   parseOneClickViewer,
   type OneClickOrder
-} from '@/core/services/near-intents/one-click-order'
+} from '@/services/swap/intents/one-click-order'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/

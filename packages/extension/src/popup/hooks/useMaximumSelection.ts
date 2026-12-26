@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { parseSendAmount } from '@/popup/services/send-transfer-model'
+import { parseSendAmount } from '@/services/send/send-transfer-model'
 import {
   useTransferMaximumEstimate,
   type MaximumEstimateOptions

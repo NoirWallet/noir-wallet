@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { TaskFundingLeg } from '@/core/services/task-funding'
-import { canEndTask } from '@/core/services/task-funding/task-wallets'
+import type { TaskFundingLeg } from '@/services/task'
+import { canEndTask } from '@/services/task/task-wallets'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -10,7 +10,7 @@ import { Checkbox } from '@/popup/components/ui/checkbox'
 import { Input } from '@/popup/components/ui/input'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { useDialog } from '@/popup/hooks/useDialog'
-import { taskFundingClient, type TaskFundingLoopView } from '@/popup/services/task-funding-client'
+import { taskFundingClient, type TaskFundingLoopView } from '@/services/task/task-funding-client'
 import {
   buildTaskFundingRequest,
   canStartWork,
@@ -25,8 +25,8 @@ import {
   TASK_FUNDING_WORK_SHARE_BPS,
   unwindLabel,
   type TaskFundingForm
-} from '@/popup/services/task-funding-presentation'
-import { returnToShieldConfirm } from '@/popup/services/task-wallets-presentation'
+} from '@/services/task/task-funding-presentation'
+import { returnToShieldConfirm } from '@/services/task/task-wallets-presentation'
 import { toast } from '@/store/toast-store'
 
 // Each poll also advances the loops, so deliveries and sweeps keep moving while the page is open.

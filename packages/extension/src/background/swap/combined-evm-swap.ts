@@ -16,11 +16,10 @@ import {
   getCombinedApprovalReviewIssue,
   getCombinedSwapReviewIssue,
   getReviewedCombinedSwapFeeLimit
-} from '@/core/services/rhea-swap/combined-swap-review'
+} from '@/services/swap/rhea/combined-swap-review'
 import {
   EvmTransactionError,
   parseEvmFeeSelection,
-  type EvmFeeSelection,
   type EvmTransferApprovalResult
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
@@ -28,6 +27,16 @@ import type { EvmTransferExecutionMode } from '../chains/evm/evm-transfer-contro
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getErrorCause } from '@/lib/errors'
+import type {
+  CombinedEvmSwapInput,
+  CombinedEvmSwapProgress,
+  CombinedReviewReason
+} from '@/services/swap/swap-approval-types'
+
+export type {
+  CombinedEvmSwapInput,
+  CombinedEvmSwapProgress
+} from '@/services/swap/swap-approval-types'
 
 export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'
@@ -49,34 +58,6 @@ class CombinedEvmSwapReviewError extends Error {
   ) {
     super('Swap review is unavailable. Review the Swap again.')
   }
-}
-
-type CombinedReviewReason = 'fee-cap-exceeded' | 'quote-expired' | 'minimum-return-not-met'
-
-export type CombinedEvmSwapProgress = {
-  readonly approvalId: string
-  readonly approvalHash?: string
-} & (
-  | { readonly status: 'approving' | 'submitting' }
-  | { readonly status: 'approval-failed'; readonly message?: string }
-  | {
-      readonly status: 'review-required'
-      readonly message?: string
-      readonly reason?: CombinedReviewReason
-    }
-  | { readonly status: 'broadcast'; readonly swapId: string; readonly swapHash: string }
-)
-
-export interface CombinedEvmSwapInput {
-  readonly approvalId: string
-  readonly approvalFingerprint: string
-  readonly binding: RheaSwapTransactionBinding
-  readonly executionMode?: EvmTransferExecutionMode
-  readonly feeBudgetWei: string
-  readonly feeSelection: EvmFeeSelection
-  readonly existingTransactionId?: string
-  readonly existingSegmentId?: string
-  readonly gasStationBuffer?: boolean
 }
 
 interface AccountContext {

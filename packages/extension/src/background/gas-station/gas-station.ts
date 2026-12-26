@@ -22,7 +22,7 @@ import {
   type CreateWithdrawalRequest,
   type Submission
 } from '@/popup/pages/gas-station/api/endpoints'
-import { NoirApiError } from '@/services/noir-api-client'
+import { NoirApiError } from '@/services/api/noir-api-client'
 import { getNoirAccountToken } from '../wallet/noir-account-token'
 import { credentialSession } from '../wallet/credential-session'
 import {

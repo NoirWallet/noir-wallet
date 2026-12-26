@@ -1,5 +1,5 @@
 import type { PrivateKeyImportChainFamily } from '@/core/keyring/application/private-key-import-detection'
-import { privateKeyImportFamilyOptions } from '@/popup/services/private-key-import-options'
+import { privateKeyImportFamilyOptions } from '@/services/wallet/private-key-import-options'
 
 export const FAMILY_PRESENTATION = Object.freeze({
   eip155: {

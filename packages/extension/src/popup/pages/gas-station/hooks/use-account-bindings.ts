@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { Bindings, GasStationApi } from '../api/endpoints'
 
 const familyOf = (family: string) => {

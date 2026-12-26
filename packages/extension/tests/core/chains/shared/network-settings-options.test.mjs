@@ -5,11 +5,11 @@ globalThis.__NETWORK_MODE__ = 'mainnet'
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = []
 
 const { buildNetworkSettingsOptions, buildRpcChainOptions } =
-  await import('../../../../src/popup/services/chain-settings-options.ts')
+  await import('../../../../src/services/account/chain-settings-options.ts')
 const { DEFAULT_CHAIN_ENDPOINT_SETTINGS, withCustomEvmNetwork, withSavedChainRpcEndpoint } =
   await import('../../../../src/core/chains/chain-endpoint-settings.ts')
 const { buildRpcSelectionSettings, getRpcAutoFirstEndpoint, getSavedRpcEndpoints } =
-  await import('../../../../src/popup/services/rpc-endpoint-model.ts')
+  await import('../../../../src/services/account/rpc-endpoint-model.ts')
 
 const custom = {
   chainId: 'eip155:57073',

@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isZecToken } from '@/core/services/intents-api'
-import type {
-  PrivateQuotePurpose,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/core/services/rhea-swap'
+import { isZecToken } from '@/services/swap/intents/intents-api'
+import type { PrivateQuotePurpose, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline
-} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+} from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -24,24 +20,24 @@ import {
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { useSwapSession, useSwapState } from '@/popup/hooks/useSwapState'
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
+import { rheaQuoteTerms } from '@/services/swap/quote-review'
 import {
   canConfirmLockedQuoteReview,
   lockedQuoteAmountInsufficient,
   lockedQuoteReviewId
 } from '@/popup/pages/transactions/locked-page/quote-confirm'
-import { isPreparedSwapFeeUnaffordable } from '@/popup/services/swap-page-model'
+import { isPreparedSwapFeeUnaffordable } from '@/services/swap/swap-page-model'
 import {
   receiveTargetsClient,
   type AdditionalReceiveTargetsView
-} from '@/popup/services/receive-targets-client'
+} from '@/services/account/receive-targets-client'
 import {
   createRheaSwapBinding,
   getQuoteDepositCapabilities,
@@ -53,7 +49,7 @@ import {
   resolveWalletQuoteReceiveTarget,
   selectWalletOwnedQuoteAssetExecution,
   submitZcashQuoteDeposit
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/quote-deposit-transfer-client'
 import {
   buildLiveSwapQuoteRequest,
   filterConfidentialFundingSourceTokens,
@@ -61,21 +57,21 @@ import {
   resolveSwapPrivateNetworks,
   resolveSwapResultReturnPaths,
   type SwapSession
-} from '@/popup/services/swap-page-model'
-import { prepareWalletReview } from '@/popup/services/rhea-review'
-import { confirmWalletReview } from '@/popup/services/rhea-review'
+} from '@/services/swap/swap-page-model'
+import { prepareWalletReview } from '@/services/swap/rhea/rhea-review'
+import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
 import {
   rheaSwapClient,
   getSwapSubmissionErrorMessage,
   getRheaSwapQuoteFailure
-} from '@/popup/services/rhea-swap-client'
-import { assertSwapReviewMatchesRequest } from '@/popup/services/swap-form-network-fee'
+} from '@/services/swap/rhea/rhea-swap-client'
+import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
 import {
   runWalletConfirm,
   usesWalletSigning,
   handoffWalletConfirm
-} from '@/popup/services/wallet-signing'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+} from '@/services/hardware/wallet-signing'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { finishQuoteDepositSubmission } from '@/popup/pages/swap/utils/quote-deposit-hardware'
 import {
   nearGasStationReviewDraft,
@@ -96,7 +92,7 @@ import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { previewFeeZats, resolveReviewedPayment, selectDepositFee } from '@/core/zcash/fee-policy'
 import { ZEC_DECIMALS } from '@/config/wallet'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import {
   resolveLockedDestinationToken,

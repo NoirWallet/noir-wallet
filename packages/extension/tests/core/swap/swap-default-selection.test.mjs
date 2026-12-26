@@ -3,18 +3,18 @@ import { it } from 'node:test'
 import {
   buildInitialSwapCatalogPlan,
   isSwapAssetOnEnabledChain
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
 import {
   getSavedSwapDestinationAssetId,
   resolveSwapTokenSelection,
   shouldClearSameSwapAssetPair,
   shouldWaitForSwapDestination
-} from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/swap-token-selection.ts'
 import { normalizeSavedSwapTokenSelection } from '../../../src/store/saved-swap-selection.ts'
 import {
   buildWalletSwapSourceBalances,
   swapTokenBalanceKey
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
 
 const zcashChain = {
   id: 'bip122:00040fe8ec8471911baa1db1266ea15d',

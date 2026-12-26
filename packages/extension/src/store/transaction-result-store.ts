@@ -1,17 +1,14 @@
 import { create } from 'zustand'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
-import type { SwapStatus } from '@/core/services/intents-api'
-import { mergeSwapProgressStatus } from '@/core/services/swap-progress'
+import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import { mergeSwapProgressStatus } from '@/services/swap/swap-progress'
 import type { CreateAddressBookContactInput } from '@/core/address-book/address-book'
 import type { FundingSource, Network } from '@/types'
-import type { HomeAssetDomain } from '@/popup/services/home-navigation'
+import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
 import type { ActivityItem } from '@/core/activity'
-import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
-import type { SwapReviewDetails } from '@/popup/services/activity-transaction-model'
-import type {
-  ConfidentialFundingPhase,
-  ConfidentialFundingProgress
-} from '@/core/services/confidential-funding'
+import type { SwapApprovalProgress } from '@/services/swap/transaction-progress'
+import type { SwapReviewDetails } from '@/services/activity/activity-transaction-model'
+import type { ConfidentialFundingPhase, ConfidentialFundingProgress } from '@/services/confidential'
 
 interface ZcashTransactionResult {
   type: 'zcash'

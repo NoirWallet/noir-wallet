@@ -1,0 +1,46 @@
+import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import Big, { safeBig } from '@/lib/big'
+import { type AssetPriceReadModel } from '@/core/prices'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { Network } from '@/types'
+
+interface SwapAmountValuesInput {
+  readonly amountIn: string
+  readonly amountOut: string
+  readonly tokenInPrice: number | null | undefined
+  readonly tokenOutPrice: number | null | undefined
+}
+
+export function formatSwapReviewFiat(amount: string, price: number | string | undefined): string {
+  const marketPrice = safeBig(price ?? 0)
+  return amount && marketPrice.gt(0) ? safeBig(amount).times(marketPrice).toFixed() : ''
+}
+
+export function resolveSwapMarketPrice(
+  token: RheaSwapToken | null,
+  prices: AssetPriceReadModel | null,
+  network: Network
+): number | undefined {
+  if (!token) return undefined
+  const price = findCatalogPrice(prices, token, network)
+  return price ? Number(price.priceUsd) : undefined
+}
+
+export function getSwapAmountValues(input: SwapAmountValuesInput) {
+  return {
+    rate:
+      input.amountIn && input.amountOut && safeBig(input.amountIn).gt(0)
+        ? safeBig(input.amountOut).div(input.amountIn).toFixed()
+        : '...',
+    fromFiat: formatSwapReviewFiat(input.amountIn, input.tokenInPrice ?? undefined),
+    toFiat: formatSwapReviewFiat(input.amountOut, input.tokenOutPrice ?? undefined)
+  }
+}
+
+export function calculateSwapPriceImpact(input: SwapAmountValuesInput): number | undefined {
+  const inputValue = safeBig(input.amountIn || '0').times(input.tokenInPrice || 0)
+  const outputValue = safeBig(input.amountOut || '0').times(input.tokenOutPrice || 0)
+  if (inputValue.lte(0) || outputValue.lte(0)) return undefined
+  const impact = new Big(1).minus(outputValue.div(inputValue)).times(100)
+  return impact.gt(0) ? impact.toNumber() : 0
+}

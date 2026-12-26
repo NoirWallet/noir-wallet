@@ -6,7 +6,7 @@ import { testDevice } from '../hardware/test-device.mjs'
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '../../../src/popup/services/account-networks-client.ts'
+} from '../../../src/services/account/account-networks-client.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import {
   canSetupEvmPrivateAccount,

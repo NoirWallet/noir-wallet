@@ -9,7 +9,7 @@ import {
   parseStoredOmniOptions,
   type SwapBuildDataRaw,
   type SwapBuildRequestRaw
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 
 export function check(condition: unknown, field: string): asserts condition {
   if (!condition) throw new Error(`Invalid Omni Trade ${field}`)

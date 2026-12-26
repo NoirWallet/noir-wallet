@@ -23,10 +23,10 @@ import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/trans
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
-import { getActivityStatusPresentation } from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
+import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
+import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
+import { getActivityStatusPresentation } from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { resolveScopedZcashActivityTransaction } from '../../../src/services/activity/zcash-activity-detail.ts'
 
 const chains = createEvmBitcoinChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))

@@ -22,13 +22,13 @@ import {
   type AssetRegistry
 } from '@/core/chains/registry'
 import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmAssets
-} from '@/core/services/intents-evm-assets'
+} from '@/services/tokens/intents-evm-assets'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
-import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
+import { resolveShieldSolanaAsset } from '@/services/tokens/intents-wallet-assets'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
@@ -60,7 +60,7 @@ import {
 import {
   NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
   NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from './confidential-near-quote'
+} from '@/services/confidential/confidential-near-quote'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { createNearSigner } from '../chains/native/native-signing'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'

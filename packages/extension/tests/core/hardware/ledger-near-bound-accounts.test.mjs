@@ -10,7 +10,7 @@ import {
   openLedgerNearBound,
   selectedLedgerNearBoundAccountIds,
   toggleLedgerNearBoundAccount
-} from '../../../src/popup/services/ledger-near-bound-accounts.ts'
+} from '../../../src/services/hardware/ledger-near-bound-accounts.ts'
 
 function account(byte) {
   const implicitAccountId = byte.toString(16).padStart(2, '0').repeat(32)

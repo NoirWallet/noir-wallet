@@ -26,11 +26,11 @@ import {
   DialogHeader,
   DialogTitle
 } from '../../components/ui/dialog'
-import { sendZeroIndexerNodeMessage } from '../../services/zero-indexer-node-client'
+import { sendZeroIndexerNodeMessage } from '@/services/chains/zcash/zero-indexer-node-client'
 import {
   validateZeroIndexerNodeUrl,
   zeroIndexerNodeErrorField
-} from '../../services/zero-indexer-node-model'
+} from '@/services/chains/zcash/zero-indexer-node-model'
 
 export function ZeroIndexerNodes() {
   const { t } = useTranslation()

@@ -2,7 +2,7 @@ import { useTranslation } from '@/i18n'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
-import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
+import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useWalletStore } from '@/store/wallet-store'
 import { TransactionNotice, type TransactionNoticeContent } from './TransactionNotice'
 

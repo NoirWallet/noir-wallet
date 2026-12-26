@@ -6,7 +6,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import nearLogo from '@/images/figma-near-confidential.svg'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { postExactNearIntentsQuote } from '@/core/services/intents-api'
+import { postExactNearIntentsQuote } from '@/services/swap/intents/intents-api'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
@@ -28,32 +28,32 @@ import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
-import { readNearSendSpendableRaw } from '@/popup/services/near-quote-asset-execution'
+import { readNearSendSpendableRaw } from '@/services/swap/near-quote-asset-execution'
 import {
   nearWalletClient,
   type NearTransferReview,
   type NearTransferSubmission
-} from '@/popup/services/near-wallet-client'
+} from '@/services/chains/near/near-wallet-client'
 import {
   NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
   buildNearPrivateSendRouteInput,
   decideNearSendPage,
   nearPrivatePreparationMatches
-} from '@/popup/services/near-send-receive-page'
-import type { NearPrivateSendAccount } from '@/popup/services/near-send-routing'
+} from '@/popup/components/transaction/near-send-receive-page'
+import type { NearPrivateSendAccount } from '@/services/send/near-send-routing'
 import {
   describeNearSendPrepareError,
   getNearSendApprovalError
-} from '@/popup/services/near-send-validation'
-import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
+} from '@/services/send/near-send-validation'
+import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { buildPublicPrivateSendPath } from '@/popup/services/public-private-send-preview'
-import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
-import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
-import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
+import { buildPublicPrivateSendPath } from '@/services/confidential/public-private-send-preview'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
+import { rheaQuoteTerms } from '@/services/swap/quote-review'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
+import { isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
+import { formatSendReviewAmounts, parseSendAmount } from '@/services/send/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNearGasStationPreview,

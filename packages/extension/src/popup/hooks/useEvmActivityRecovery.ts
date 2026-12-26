@@ -6,20 +6,20 @@ import {
   EvmWalletClientError,
   evmWalletClient,
   type EvmTransferReview
-} from '@/popup/services/evm-wallet-client'
+} from '@/services/chains/evm/evm-wallet-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
   completeHardwareExternalSignature,
   handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import {
   readEvmActivityRecoveryReview,
   wasEvmActivityBroadcast,
   type EvmActivityRecoveryNetwork,
   type EvmActivityRecoveryTarget
-} from '@/popup/services/evm-activity-recovery'
+} from '@/services/activity/evm-activity-recovery'
 
 const RECOVERY_RECHECK_MS = 15_000
 

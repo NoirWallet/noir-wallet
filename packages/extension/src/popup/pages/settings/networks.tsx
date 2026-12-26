@@ -24,7 +24,7 @@ import {
   DialogTitle
 } from '../../components/ui/dialog'
 import { useNavigate } from '../../provider/Router'
-import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
 import {
   buildCustomEvmNetwork,
   customEvmNetworkToForm,
@@ -32,8 +32,8 @@ import {
   type CustomEvmNetworkErrors,
   type CustomEvmNetworkField,
   type CustomEvmNetworkForm
-} from '../../services/custom-evm-network-model'
-import { buildNetworkSettingsOptions } from '../../services/chain-settings-options'
+} from '@/services/account/custom-evm-network-model'
+import { buildNetworkSettingsOptions } from '@/services/account/chain-settings-options'
 import { RpcEndpoint } from './rpc-endpoint'
 import { PreferredExplorer } from './preferred-explorer'
 

@@ -7,11 +7,11 @@ import {
   useZcashFundingLabels,
   ZcashFundingBadge
 } from '@/popup/components/zcash/ZcashFundingBadge'
-import { zcashAddressSource } from '@/popup/services/account-network-presentation'
+import { zcashAddressSource } from '@/services/account/account-network-presentation'
 import type {
   AccountNetworkAddressView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { formatSortAddress } from '@/lib/format'
 
 export function AddressesSection({

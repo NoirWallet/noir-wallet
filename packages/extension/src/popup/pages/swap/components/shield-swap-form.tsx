@@ -5,19 +5,19 @@ import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
 import { findCatalogPrice, resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { SwapSessionAction } from '@/popup/services/swap-page-model'
+import type { SwapSessionAction } from '@/services/swap/swap-page-model'
 import { Icon } from '@iconify/react'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 
 import type { FundingSource } from '@/types'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
-import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
+import { confidentialDestinationFormToken } from '@/services/swap/swap-page-model'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
@@ -31,7 +31,7 @@ import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { useNavigate } from '@/popup/provider/Router'
@@ -40,13 +40,13 @@ import {
   SwapDestinationPanel,
   SwapProviderCard
 } from '@/popup/pages/swap/components/swap-input-view'
-import { getSwapAmountValues } from '@/popup/services/swap-estimate'
+import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
+import { needsShieldHardwareTab } from '@/services/confidential/shield-hardware-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
 import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
@@ -69,16 +69,16 @@ import {
   confidentialFundingClient,
   previewClusterFeeTier,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { findSavedSwapToken, isSameSwapAsset } from '@/popup/services/swap-token-selection'
+} from '@/services/confidential/confidential-funding-client'
+import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
+import { findSavedSwapToken, isSameSwapAsset } from '@/services/swap/swap-token-selection'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import {
   createGasStationPreview,
   GasStationFeeUsd,
@@ -91,7 +91,7 @@ import {
   nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
-import { getTransferDomainBalanceRaw } from '@/popup/services/private-balance-transfer'
+import { getTransferDomainBalanceRaw } from '@/services/confidential/private-balance-transfer'
 import {
   canOpenShieldActivity,
   formatShieldQuoteTime,
@@ -105,7 +105,7 @@ import {
   shieldFundingAvailableRaw,
   type ShieldFundingAsset,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import {
   buildShieldDestinationPickerRows,
   buildShieldSwapRequest,
@@ -118,14 +118,14 @@ import {
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
   shieldSwapPickerChain
-} from '@/popup/services/shield-swap-form'
+} from '@/services/confidential/shield-swap-form'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   buildShieldSwapZecSourceOption,
   type NativeZecSwapRow
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/confidential/shield-swap-zec-sources'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/popup/services/quote-review'
+import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/swap/quote-review'
 
 interface ShieldSwapProps {
   readonly amount: string

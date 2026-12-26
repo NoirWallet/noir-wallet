@@ -15,7 +15,7 @@ import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-rpc-errors'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import { detectBitcoinAddressType } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
@@ -46,7 +46,7 @@ import {
   OneClickUnsupportedWalletError,
   type OneClickChallenge
 } from '@/services/swap/one-click-status-api'
-import { chooseConfidentialOneClickViewer } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { chooseConfidentialOneClickViewer } from '@/services/swap/rhea/rhea-swap-protocol'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 import type { AccountData, FundingSource, WalletItem } from '@/types/wallet'
 

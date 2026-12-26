@@ -5,7 +5,7 @@ import {
   type DAppExecutionMode,
   type DAppExecutionModeState
 } from '@/core/dapp/dapp-execution-mode'
-import { dappExecutionModeClient } from '@/popup/services/dapp-execution-mode-client'
+import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import type { Network } from '@/types'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 

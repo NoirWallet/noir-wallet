@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { incognitoSetupRequested, stripIncognitoSetupQuery } from '@/popup/services/incognito-setup'
+import {
+  incognitoSetupRequested,
+  stripIncognitoSetupQuery
+} from '@/services/wallet/incognito-setup'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 
 export function useIncognitoSetupResume(enabled: boolean): boolean {

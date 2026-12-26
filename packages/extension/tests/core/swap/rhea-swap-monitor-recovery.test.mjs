@@ -21,16 +21,16 @@ import { resolveOmniAccount } from '../../../src/services/swap/omni-trade/accoun
 import { RHEA_MCA_MANAGER } from '../../../src/config/intents.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
-import { parseOmniAccountResult } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import { normalizeOrderStatus } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+import { parseOmniAccountResult } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import { parseConfidentialOneClickStatus } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
+import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/rhea/rhea-swap-asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
   isRheaSwapQuoteFresh
-} from '../../../src/core/services/rhea-swap/rhea-swap-quote-validity.ts'
-import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-quote-validity.ts'
+import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService

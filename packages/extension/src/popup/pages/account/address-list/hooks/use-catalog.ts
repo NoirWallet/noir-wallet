@@ -3,7 +3,7 @@ import {
   accountNetworksClient,
   getIncognito,
   type AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { useWalletStore } from '@/store/wallet-store'
 import type { ReadyAddressListScope } from '../utils/scope'
 

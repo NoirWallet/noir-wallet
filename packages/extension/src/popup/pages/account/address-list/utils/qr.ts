@@ -1,8 +1,8 @@
 import type {
   AccountNetworkAddressView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
-import { zcashAddressSource } from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-networks-client'
+import { zcashAddressSource } from '@/services/account/account-network-presentation'
 
 export type AddressQrTarget = {
   readonly network: AccountNetworkView

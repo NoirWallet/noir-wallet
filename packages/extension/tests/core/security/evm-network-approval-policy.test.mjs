@@ -8,7 +8,7 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withCustomEvmNetwork
 } from '../../../src/core/chains/chain-endpoint-settings.ts'
-import { parseEvmAddNetworkApproval } from '../../../src/popup/services/dapp-approval-summary.ts'
+import { parseEvmAddNetworkApproval } from '../../../src/services/dapp/dapp-approval-summary.ts'
 import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
 import { formatConfiguredChainIconUrl } from '../../../src/config/icons.ts'
 import { getEvmAssetDefinitions } from '../../../src/core/chains/registry/product-chain-definitions.ts'

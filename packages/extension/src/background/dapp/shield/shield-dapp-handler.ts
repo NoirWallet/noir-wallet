@@ -5,12 +5,12 @@ import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 import type {
   ExternalShieldDepositScope as ShieldScope,
   ReviewedShieldZcashDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/services/confidential/confidential-external-deposit'
 import { isAddress } from 'viem'
 import type { ConfidentialFundingCoordinator } from '../../confidential/confidential-funding-coordinator'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
+import type { ShieldDappOperationReport } from '@/services/confidential/shield-dapp-projection'
 import {
   hasFourMemeExecutionScope,
   hasFourMemeQuoteScope,

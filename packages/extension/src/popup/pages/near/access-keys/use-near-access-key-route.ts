@@ -6,7 +6,7 @@ import type { Network } from '@/types'
 import {
   accountNetworksClient,
   type AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { readNearAccessKeyScope, type NearAccessKeyScope } from './access-key-screen'
 
 export function useNearAccessKeyRoute(): {

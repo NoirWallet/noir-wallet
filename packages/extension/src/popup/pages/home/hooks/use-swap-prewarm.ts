@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSwapPreferences } from '@/store/swap-store'
-import { prewarmInitialSwapCatalog } from '../../../services/swap-catalog-loading'
+import { prewarmInitialSwapCatalog } from '@/services/swap/swap-catalog-loading'
 import {
   createSwapTokenPreferenceScope,
   resolveSharedSwapPair
-} from '../../../services/swap-token-selection'
-import type { AccountNetworksView } from '../../../services/account-networks-client'
+} from '@/services/swap/swap-token-selection'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
 
 export function useSwapPrewarm({

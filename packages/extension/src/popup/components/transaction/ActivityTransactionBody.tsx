@@ -2,16 +2,16 @@ import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPlan } from '@/services/confidential'
 import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
-import { isActivityTransactionHash } from '@/popup/services/activity-transaction-references'
+import { isActivityTransactionHash } from '@/services/activity/activity-transaction-references'
 import type {
   ActivityTransactionFallback,
   ActivityTransactionView
-} from '@/popup/services/activity-transaction-model'
-import { displayNearActivityPublicKey } from '@/popup/components/near/access-keys/display-near-access-key'
+} from '@/services/activity/activity-transaction-model'
+import { displayNearActivityPublicKey } from '@/services/chains/near/display-near-access-key'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { ChainIcon } from '../common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
@@ -26,13 +26,13 @@ import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { TransactionProgressSteps } from './TransactionProgressSteps'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { TransactionNotice } from './TransactionNotice'
-import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
+import type { TransactionProgressStep } from '@/services/swap/transaction-progress'
 import {
   getActivityAccountRouteLabel,
   getActivityCancellationPresentation,
   getClusterChildStatusLabel,
   isOwnedAccountTransfer
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 
 function RouteIcon({ alias }: { readonly alias?: string }) {
   return alias ? (

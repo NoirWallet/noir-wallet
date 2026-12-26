@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 
 import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../../src/config/multichain-feature-flags.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { resolveHomeActionAvailability } from '../../../src/popup/services/home-action-availability.ts'
+import { resolveHomeActionAvailability } from '../../../src/popup/pages/home/utils/home-action-availability.ts'
 
 const PEA = 'ab'.repeat(32)
 const FLAGS = DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS

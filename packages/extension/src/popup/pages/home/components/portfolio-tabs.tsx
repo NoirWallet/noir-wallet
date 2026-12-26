@@ -16,8 +16,8 @@ import type { AccountRef, ConnectedDApp } from '@/core/dapp/dapp-manager'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
-} from '../../../services/account-networks-client'
-import type { HomeAssetDomain, HomeDefaultTab } from '../../../services/home-navigation'
+} from '@/services/account/account-networks-client'
+import type { HomeAssetDomain, HomeDefaultTab } from '../utils/home-navigation'
 import { ActivityFilter } from './activity-filter'
 import { ShieldIntro } from './shield-intro'
 import { V1NetworkGuide } from './v1-network-guide'

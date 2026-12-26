@@ -7,7 +7,7 @@ import {
   getSubmittedTransactionResultCopy,
   TRANSACTION_PENDING_MESSAGE
 } from '@/lib/transaction-status-copy'
-import { getZcashTransactionFailureMessage } from '@/popup/services/zcash-transaction-completion'
+import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash-transaction-completion'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useAccountDataStore } from '@/store/account-data-store'

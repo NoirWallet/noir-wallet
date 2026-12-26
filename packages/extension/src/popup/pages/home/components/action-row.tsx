@@ -1,8 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
-import type { HomeAssetDomain } from '../../../services/home-navigation'
-import type { ShieldProvider } from '../../../services/asset-domains'
+import type { HomeAssetDomain } from '../utils/home-navigation'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 
 export function ActionRow({
   assetDomain,

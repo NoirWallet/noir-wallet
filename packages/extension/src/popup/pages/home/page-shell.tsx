@@ -12,10 +12,13 @@ import { TransportIntroSheet } from '../../components/shell/TransportIntroSheet'
 import { useHomeScrollPosition } from '../../hooks/useHomeScrollPosition'
 import type { useAccountSwitch } from '../../hooks/useAccountSwitch'
 import { useLocation, useNavigate } from '../../provider/Router'
-import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
-import { getHomePublicZecValues } from '../../services/home-asset-breakdown'
-import { clearHomeActivityAssetFilter, homeTabPath } from '../../services/home-navigation'
-import { migrationEntryState, migrationPath } from '@/popup/services/quantum-safe-migration'
+import { addIncognitoNetworkPath } from '@/services/account/account-network-presentation'
+import { getHomePublicZecValues } from '@/services/portfolio/home-asset-breakdown'
+import { clearHomeActivityAssetFilter, homeTabPath } from './utils/home-navigation'
+import {
+  migrationEntryState,
+  migrationPath
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { ActionRow } from './components/action-row'
 import { DappConnectionBars } from './components/dapp-connection-bars'
 import { Header } from './components/header'

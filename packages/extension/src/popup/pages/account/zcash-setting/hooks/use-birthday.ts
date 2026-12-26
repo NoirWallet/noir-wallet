@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getBirthdayDateFromBlockTimestamp } from '@/lib/zcash-birthday'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { getCachedBlockTime } from '../utils/birthday'
 
 export function useBirthday(walletId: string, accountId: string, birthdayHeightHint: number) {

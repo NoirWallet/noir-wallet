@@ -14,14 +14,14 @@ import {
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
-import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { createConfidentialFundingClient } from '../../../src/popup/services/confidential-funding-client.ts'
+import { createConfidentialFundingClient } from '../../../src/services/confidential/confidential-funding-client.ts'
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',

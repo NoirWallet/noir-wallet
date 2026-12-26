@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { directSwapResultIsComplete } from '../../../src/popup/services/swap-status-model.ts'
+import { directSwapResultIsComplete } from '../../../src/services/swap/swap-status-model.ts'
 
 test('a direct same-chain swap is complete only after the local activity is final', () => {
   const complete = status =>

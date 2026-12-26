@@ -1,5 +1,14 @@
 import type { AccountRef, DAppManager } from '@/core/dapp/dapp-manager'
 import type { Caip25StoredScope } from '@/core/dapp/caip25'
+import type {
+  CurrentDAppEvmNetworkSelectionContext,
+  CurrentDAppEvmNetworkState
+} from '@/core/dapp/current-dapp-evm-network'
+
+export type {
+  CurrentDAppEvmNetworkSelectionContext,
+  CurrentDAppEvmNetworkState
+} from '@/core/dapp/current-dapp-evm-network'
 
 type EvmNetworkMigrationManager = Pick<
   DAppManager,
@@ -117,29 +126,6 @@ export function resolveCurrentDAppEvmNetworkState(
       runtimeKey: input.runtimeKey
     }
   }
-}
-
-export interface CurrentDAppEvmNetworkSelectionContext {
-  readonly origin: string
-  readonly walletId: string
-  readonly accountId: string
-  readonly networkMode: string
-  readonly activeChainId: string
-  readonly authorizationRevision: number
-  readonly authorizationSnapshot: string
-  readonly unlockEpoch: string
-  readonly runtimeKey: string
-}
-
-export interface CurrentDAppEvmNetworkState {
-  readonly origin: string
-  readonly activeChainId: string
-  readonly options: readonly Readonly<{
-    chainId: string
-    displayName: string
-    iconChain: string
-  }>[]
-  readonly selectionContext: CurrentDAppEvmNetworkSelectionContext
 }
 
 interface CurrentDAppEvmNetworkOptions {

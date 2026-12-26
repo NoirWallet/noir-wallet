@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveCrossChainPrivateWithdrawRoute } from '@/popup/services/private-balance-transfer'
+import { resolveCrossChainPrivateWithdrawRoute } from '@/services/confidential/private-balance-transfer'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 import { readIncognitoTransferRoute } from '../route'
 

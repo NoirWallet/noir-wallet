@@ -5,7 +5,7 @@ import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { Button } from '@/popup/components/ui/button'
 import type { TransactionGraph } from '@/core/transactions/domain'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { Network } from '@/types'
 import { TransactionResult } from './TransactionResult'
 

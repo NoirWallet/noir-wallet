@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
-} from '@/popup/services/public-private-send-preview'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
+} from '@/services/confidential/public-private-send-preview'
+import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'

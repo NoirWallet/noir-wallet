@@ -2,7 +2,7 @@ import { getResponseErrorMessage } from '@/lib/errors'
 import {
   parsePrivateKeyPreview,
   type PrivateKeyAddressPreview
-} from '@/popup/services/private-key-preview'
+} from '@/services/wallet/private-key-preview'
 import type { PrivateKeyImportChainFamily } from '@/core/keyring/application/private-key-import-detection'
 import { isSuccessfulRuntimeResponse } from './import'
 

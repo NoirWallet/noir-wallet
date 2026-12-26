@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import type { SigningSummary } from '@/core/keyring/domain'
-import { dappSiteLabel, type DAppSite } from '@/popup/services/dapp-site'
+import { dappSiteLabel, type DAppSite } from '@/services/dapp/dapp-site'
 import { cn } from '@/lib/utils'
 import {
   CopyFeedbackIcon,
@@ -25,11 +25,11 @@ import {
   type EvmReviewPresentationOptions,
   type SigningSummaryReviewRow,
   type SigningSummaryReviewSection
-} from '@/popup/services/signing-review'
+} from '@/services/hardware/signing-review'
 import {
   type EvmDappConfirmation,
   presentEvmDappConfirmation
-} from '@/popup/services/signing-review/evm-confirmation-template'
+} from '@/services/hardware/signing-review/evm-confirmation-template'
 import { EvmDappConfirmationReview } from './EvmDappConfirmationReview'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'

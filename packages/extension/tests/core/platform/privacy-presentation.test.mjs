@@ -5,16 +5,16 @@ import {
   getPortfolioAssetUsdValue,
   summarizePortfolioFiat
 } from '../../../src/core/portfolio/portfolio-fiat.ts'
-import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
-import { shouldWarnSmallTransfer } from '../../../src/popup/services/activity-small-transfer-warning.ts'
-import { getActivityAddressAlias } from '../../../src/popup/services/activity-address-alias.ts'
+import { getActivityTransactionReferences } from '../../../src/services/activity/activity-transaction-references.ts'
+import { shouldWarnSmallTransfer } from '../../../src/services/activity/activity-small-transfer-warning.ts'
+import { getActivityAddressAlias } from '../../../src/services/activity/activity-address-alias.ts'
 import {
   getHomeAssetBreakdown,
   hasCompletePortfolioTotal,
   resolveHomeAssetDomainDisplay,
   resolveHomeCachedTotal,
   resolveHomePortfolioTotalStatus
-} from '../../../src/popup/services/home-asset-breakdown.ts'
+} from '../../../src/services/portfolio/home-asset-breakdown.ts'
 import {
   getAssetDomainRaw,
   publicZecRows,
@@ -22,13 +22,13 @@ import {
   selectHomeActionSource,
   summarizeAssetDomainsUsd,
   summarizeKnownShieldFiat
-} from '../../../src/popup/services/asset-domains.ts'
+} from '../../../src/services/portfolio/asset-domains.ts'
 import {
   buildPortfolioDisplay,
   getMergedZecProviderBalances,
   getPortfolioChainSection,
   projectPortfolioForChains
-} from '../../../src/popup/services/portfolio-presentation.ts'
+} from '../../../src/services/portfolio/portfolio-presentation.ts'
 import {
   getConfidentialWalletDetailAssetId,
   getNearConfidentialChainId,
@@ -42,8 +42,8 @@ import {
 import {
   getAssetDetailCategories,
   sumZcashDetailBalanceRaw
-} from '../../../src/popup/services/asset-detail-balance.ts'
-import { resolveShieldZcashVaultEntry } from '../../../src/popup/services/shield-zcash-entry.ts'
+} from '../../../src/services/portfolio/asset-detail-balance.ts'
+import { resolveShieldZcashVaultEntry } from '../../../src/services/confidential/shield-zcash-entry.ts'
 
 test('Zcash Shield requires the active V2 account source and network capability', () => {
   const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__

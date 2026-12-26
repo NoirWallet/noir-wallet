@@ -17,13 +17,13 @@ import {
   CopyToast,
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
-import { accountNetworksClient } from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { AddAddressDialog } from '@/popup/components/address-book/AddAddressDialog'
 import {
   getAddressBookContactIconChain,
   getAddressBookNetworkChoices,
   type AddressBookNetworkChoice
-} from '@/popup/services/address-book-network'
+} from '@/services/send/address-book-network'
 import {
   Dialog,
   DialogContent,

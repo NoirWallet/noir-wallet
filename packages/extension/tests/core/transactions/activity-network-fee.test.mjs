@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { buildActivityTransactionView } from '../../../src/popup/services/activity-transaction-model.ts'
+import { buildActivityTransactionView } from '../../../src/services/activity/activity-transaction-model.ts'
 
 const nearAssetId = 'near:mainnet/slip44:397'
 const ethAssetId = 'eip155:1/slip44:60'

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { swapTokenCatalogClient } from '../../../src/popup/services/swap-token-catalog-client.ts'
+import { swapTokenCatalogClient } from '../../../src/services/swap/swap-token-catalog-client.ts'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot

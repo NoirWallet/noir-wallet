@@ -8,7 +8,7 @@ import {
   handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
@@ -17,9 +17,9 @@ import {
   EvmWalletClientError,
   evmWalletClient,
   type EvmTransferReview
-} from '@/popup/services/evm-wallet-client'
+} from '@/services/chains/evm/evm-wallet-client'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import { estimateNetworkFeeTierPreviews } from '@/popup/services/network-fee-presentation'
+import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { toast } from '@/store/toast-store'
 import { Button } from '../ui/button'
 import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
@@ -33,7 +33,7 @@ import {
   canCancelEvmActivity,
   canSpeedUpEvmActivity,
   getPendingEvmActivityOrigin
-} from '@/popup/services/multichain-activity-presentation'
+} from '@/services/activity/multichain-activity-presentation'
 import { EvmGasReviewDetails } from './EvmGasReviewDetails'
 
 type PendingAction = 'cancel' | 'speed-up'

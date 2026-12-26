@@ -11,7 +11,7 @@ import {
   type MigrationContext,
   type MigrationDraft,
   type MigrationQuote
-} from '@/popup/services/quantum-safe-migration'
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { formatZec } from '../utils/format'
 
 export function useForm(scope: MigrationContext, unshieldDraft?: MigrationDraft) {

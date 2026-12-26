@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MessageKey } from '@/i18n'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   canRetryPendingApprovalLoad,
   parsePendingApprovalResponse,
   type DAppApprovalRequest
-} from '@/popup/services/dapp-approval-request'
-import { presentDAppSite } from '@/popup/services/dapp-site'
+} from '@/services/dapp/dapp-approval-request'
+import { presentDAppSite } from '@/services/dapp/dapp-site'
 import { isZcashBoundApprovalAction } from '../utils/actions'
 import { readPreselectedIds, readScopeSelections } from '../utils/accounts'
 import type { ApprovalBinding } from './use-scope'

@@ -10,11 +10,11 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
 import { safeBig } from '@/lib/big'
-import type { MaxTransferEstimate } from '@/popup/services/zcash-wallet-runtime-client'
+import type { MaxTransferEstimate } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   MaxTransferEstimateCache,
   type MaxTransferContext
-} from '@/popup/services/max-transfer-estimate-cache'
+} from '@/services/send/max-transfer-estimate-cache'
 import {
   useZcashSendSyncRecovery,
   type ZcashSendEstimateOutcome,

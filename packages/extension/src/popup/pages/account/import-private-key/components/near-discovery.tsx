@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
-import type { PrivateKeyAddressPreview } from '@/popup/services/private-key-preview'
+import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
 import { nearDiscoveryListAccounts } from '../utils/near'
 
 export function NearDiscovery({

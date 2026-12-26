@@ -122,7 +122,7 @@ test('the chains in Noir and coming soon match the extension', () => {
 
 test('the Swap chains are the ones the extension lets users choose', () => {
   const model = readFileSync(
-    new URL('../../extension/src/core/services/rhea-swap/rhea-swap-model.ts', import.meta.url),
+    new URL('../../extension/src/services/swap/rhea/rhea-swap-model.ts', import.meta.url),
     'utf8'
   )
   const start = model.indexOf('export const RHEA_SWAP_CHAIN_CATALOG')

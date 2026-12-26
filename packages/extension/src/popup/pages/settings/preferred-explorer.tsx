@@ -17,8 +17,8 @@ import {
   DialogHeader,
   DialogTitle
 } from '../../components/ui/dialog'
-import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
-import { buildExplorerChainOptions } from '@/popup/services/chain-settings-options'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
+import { buildExplorerChainOptions } from '@/services/account/chain-settings-options'
 import { subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -27,7 +27,7 @@ import {
   buildExplorerSelectionSettings,
   getExplorerSelection,
   isDefaultExplorer
-} from '@/popup/services/explorer-settings-model'
+} from '@/services/account/explorer-settings-model'
 import { isSameExplorer } from '@/lib/block-explorer-preferences'
 
 export function PreferredExplorer({ chainId }: { readonly chainId: string }) {

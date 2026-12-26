@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { externalShieldDepositFailureMessage } from '@/core/services/confidential-funding/confidential-external-deposit'
+import { externalShieldDepositFailureMessage } from '@/services/confidential/confidential-external-deposit'
 import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -15,28 +15,31 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/popup/services/confidential-funding-client'
-import type { ShieldFundsFormState } from '@/popup/services/shield-funds-route'
+} from '@/services/confidential/confidential-funding-client'
+import type { ShieldFundsFormState } from '@/services/confidential/shield-funds-route'
 import {
   canShieldSolanaFromPublic,
   listSolanaShieldDepositAssets,
   solanaShieldDepositMaximumRaw,
   solanaShieldRefundAddress,
   type SolanaShieldDepositAsset
-} from '@/popup/services/solana-shield-deposit'
+} from '@/services/confidential/solana-shield-deposit'
 import {
   solanaWalletClient,
   type SolanaTransferReview
-} from '@/popup/services/solana-wallet-client'
+} from '@/services/chains/solana/solana-wallet-client'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   handoffWalletConfirm,
   usesWalletSigning,
   runWalletConfirm
-} from '@/popup/services/wallet-signing'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+} from '@/services/hardware/wallet-signing'
+import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/services/shield-hardware-tab'
+import {
+  currentWalletRoute,
+  needsHardwareWalletTab
+} from '@/services/confidential/shield-hardware-tab'
 
 const SOL_DECIMALS = 9
 

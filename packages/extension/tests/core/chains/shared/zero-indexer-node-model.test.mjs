@@ -4,7 +4,7 @@ import {
   selectedZeroIndexerNodeLabel,
   validateZeroIndexerNodeUrl,
   zeroIndexerNodeErrorField
-} from '../../../../src/popup/services/zero-indexer-node-model.ts'
+} from '../../../../src/services/chains/zcash/zero-indexer-node-model.ts'
 
 const baseStatus = {
   network: 'mainnet',

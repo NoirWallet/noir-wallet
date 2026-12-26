@@ -1,4 +1,4 @@
-import { trackHardwareBroadcast } from '@/popup/services/zcash-transaction-completion'
+import { trackHardwareBroadcast } from '@/services/chains/zcash/zcash-transaction-completion'
 import { zcashSubmissionFailure } from '@/core/zcash/wallet-rpc-errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
@@ -19,11 +19,11 @@ import {
   type LedgerAppAutoOpenEpisode,
   type LedgerApprovalRead,
   type LedgerApprovalState
-} from '@/popup/services/ledger-approval-status'
+} from '@/services/hardware/ledger-approval-status'
 import {
   ledgerSigningEvmPresentation,
   ledgerSigningStepTitle
-} from '@/popup/services/ledger-signing-step-title'
+} from '@/services/hardware/ledger-signing-step-title'
 import {
   applyLedgerWalletSession,
   cancelLedgerWalletSession,
@@ -41,16 +41,16 @@ import {
   takeLedgerInlineRequests,
   type LedgerHostBinding,
   type LedgerWalletWork
-} from '@/popup/services/ledger-wallet-session'
+} from '@/services/hardware/ledger-wallet-session'
 import { confirmLedgerEvmIncognitoAccounts } from '@/lib/ledger/evm'
 import { checkLedgerNearIncognito } from '@/lib/ledger/near'
 import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
-import { loadLedgerSigningView } from '@/popup/services/ledger-signing-view'
-import { resolveLedgerSigningNetworkPresentation } from '@/popup/services/ledger-signing-network'
+import { loadLedgerSigningView } from '@/services/hardware/ledger-signing-view'
+import { resolveLedgerSigningNetworkPresentation } from '@/services/hardware/ledger-signing-network'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 
-type LedgerApprovalDevice = typeof import('@/popup/services/ledger-approval-device')
+type LedgerApprovalDevice = typeof import('@/services/hardware/ledger-approval-device')
 
 const POLL_MS = 3000
 const DEVICE_READ_BOUND_MS = 4000
@@ -232,7 +232,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
   }, [])
 
   async function deviceApi(): Promise<LedgerApprovalDevice> {
-    return import('@/popup/services/ledger-approval-device')
+    return import('@/services/hardware/ledger-approval-device')
   }
 
   async function readDevice(
@@ -321,7 +321,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         outcome: result.outcome
       })
     }
-    const client = await import('@/popup/services/ledger-signing-client')
+    const client = await import('@/services/hardware/ledger-signing-client')
     const view = await client.loadLedgerSigningView({ requestId: work.requestId })
     await client.submitLedgerSigningView(view, result.response)
     useSettingsStore.getState().setLedgerSigningTransport(walletId, USB)
@@ -330,7 +330,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
   async function signDurable(
     work: Extract<LedgerWalletWork, { kind: 'durable' }>
   ): Promise<string | undefined> {
-    const client = await import('@/popup/services/ledger-signing-client')
+    const client = await import('@/services/hardware/ledger-signing-client')
     const view = await client.loadLedgerSigningView({
       transactionId: work.transactionId,
       family: work.family
@@ -952,7 +952,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         .sendMessage({ type: 'CANCEL_LEDGER_INCOGNITO_REQUEST', requestId: work.requestId })
         .catch(() => {})
     } else if (work?.kind === 'durable') {
-      const client = await import('@/popup/services/ledger-signing-client')
+      const client = await import('@/services/hardware/ledger-signing-client')
       const view = await loadLedgerSigningView({
         transactionId: work.transactionId,
         family: work.family

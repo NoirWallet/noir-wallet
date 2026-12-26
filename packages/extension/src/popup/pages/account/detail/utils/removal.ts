@@ -1,5 +1,5 @@
 import type { WalletItem } from '@/types'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 
 export type RemovalConfirmDraft = {
   readonly titleKey: 'account.removeWallet' | 'account.removeAccount'

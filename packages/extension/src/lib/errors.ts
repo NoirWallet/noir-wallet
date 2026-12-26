@@ -7,7 +7,7 @@
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
 import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
-import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
+import { NO_SWAP_ROUTE_NOTICE } from '@/services/swap/rhea/rhea-swap-error'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { formatInsufficientBalance } from './format'
 

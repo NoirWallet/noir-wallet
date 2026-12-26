@@ -14,7 +14,7 @@ const {
   buildVisibleAccountList,
   hasAccountMenuAddAction,
   importedAccountPreferenceKeys
-} = await import('../../../src/popup/services/account-list-model.ts')
+} = await import('../../../src/services/account/account-list-model.ts')
 
 const wallet = {
   id: 'wallet-1',

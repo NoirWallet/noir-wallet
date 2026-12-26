@@ -4,7 +4,7 @@ import {
   resolveHomeDefaultTab,
   type HomeAssetDomain,
   type HomeDefaultTab
-} from '../../services/home-navigation'
+} from './utils/home-navigation'
 
 export function readHomeRoute(search: string): {
   readonly transactionId: string | null

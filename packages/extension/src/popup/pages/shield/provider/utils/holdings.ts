@@ -3,8 +3,8 @@ import type {
   NearConfidentialHolding,
   NearConfidentialSummary
 } from '@/core/portfolio/near-confidential-holdings'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { ShieldProvider, ShieldProviderGroup } from '@/popup/services/asset-domains'
+import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
+import type { ShieldProvider, ShieldProviderGroup } from '@/services/portfolio/asset-domains'
 
 export function matchManagedNearAsset(
   managedAssets: readonly IntentsManagedAsset[],

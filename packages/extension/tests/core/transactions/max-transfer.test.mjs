@@ -1,7 +1,7 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
-import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
+import { MaxTransferEstimateCache } from '../../../src/services/send/max-transfer-estimate-cache.ts'
 import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
 import {
   estimateNativeTransferMaximum,

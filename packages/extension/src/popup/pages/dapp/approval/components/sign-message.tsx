@@ -12,7 +12,7 @@ import {
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
 import { NETWORKS } from '@/config/networks'
 import type { Network } from '@/types'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 
 export function SignMessageReview({
   site,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+} from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -16,23 +16,26 @@ import {
   rheaSwapClient,
   getRheaSwapQuoteFailure,
   retrySwapRead
-} from '@/popup/services/rhea-swap-client'
-import { assertSwapReviewMatchesRequest } from '@/popup/services/swap-form-network-fee'
+} from '@/services/swap/rhea/rhea-swap-client'
+import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient
-} from '@/popup/services/quote-deposit-transfer-client'
-import { estimateRheaEvmReview, prepareWalletReview } from '@/popup/services/rhea-review'
+} from '@/services/swap/quote-deposit-transfer-client'
+import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
 import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
-import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
+import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import {
   confidentialQuoteTerms,
   nativeZecQuoteTerms,
   rheaQuoteTerms,
   shieldSwapPreviewTerms
-} from '@/popup/services/quote-review'
-import { confidentialFundingClient } from '@/popup/services/confidential-funding-client'
-import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/popup/services/shield-swap-form'
+} from '@/services/swap/quote-review'
+import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
+import {
+  buildShieldSwapRequest,
+  matchesShieldSwapReview
+} from '@/services/confidential/shield-swap-form'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'

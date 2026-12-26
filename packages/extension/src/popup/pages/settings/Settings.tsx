@@ -2,13 +2,13 @@ import { Icon } from '@iconify/react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { Button } from '../../components/ui/button'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { SidebarModeToggle } from '@/popup/components/shell/SidebarModeToggle'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useTranslation } from '@/i18n'
 import { taskWalletsEnabled } from '@/popup/hooks/useTaskWallets'
 import { useHasTasks } from '@/popup/hooks/useHasTasks'
-import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
+import { taskFeaturesEnabled } from '@/services/task/task-features'
 
 export function Settings() {
   const { navigate } = useNavigate()

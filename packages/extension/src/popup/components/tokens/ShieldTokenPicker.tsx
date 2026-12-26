@@ -5,7 +5,7 @@ import {
   listShieldTokenPickerNetworks,
   shieldTokenPickerBalance,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import { TokenPicker, type TokenPickerAdapter, type TokenSelectionItem } from './TokenPicker'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { NEAR_MAINNET_WRAPPED_ASSET_ID } from '@/core/chains/near/near-portfolio-assets'
@@ -13,7 +13,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TokenIcon } from './TokenIcon'
 import { TokenBalanceDisplay } from './TokenBalanceDisplay'
-import type { TokenPickerPolicy } from '@/popup/services/token-selector-visibility'
+import type { TokenPickerPolicy } from '@/services/tokens/token-selector-visibility'
 import type { Network } from '@/types'
 import { getZcashChainId } from '@/core/chains/registry'
 

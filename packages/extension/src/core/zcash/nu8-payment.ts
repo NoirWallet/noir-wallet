@@ -10,7 +10,7 @@ import type {
   Transaction
 } from '../../types/wallet.ts'
 import type { WebWallet } from '../../lib/wasm-pkg/zcash_wallet_wasm'
-import { isBonsaiNativeZecIntentsSwap } from '../services/native-zec-intents-swap.ts'
+import { isBonsaiNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap.ts'
 import { getBonsaiReceiverIndex, type BonsaiAccountProjection } from './bonsai.ts'
 import {
   isRecord,

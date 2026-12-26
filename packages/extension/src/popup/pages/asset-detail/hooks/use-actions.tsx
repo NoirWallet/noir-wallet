@@ -13,11 +13,17 @@ import {
   migrationEntryState,
   migrationPath,
   type MigrationSource
-} from '@/popup/services/quantum-safe-migration'
-import type { BalanceTransferIntent } from '@/popup/services/private-balance-transfer'
-import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
-import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/services/shield-funds-route'
-import type { AssetDomain, ShieldProvider } from '@/popup/services/asset-domains'
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
+import type { BalanceTransferIntent } from '@/services/confidential/private-balance-transfer'
+import {
+  buildShieldActionPath,
+  SHIELD_ACTIONS
+} from '@/services/confidential/shield-action-selection'
+import {
+  shieldFundsPath,
+  type ShieldFundsDirection
+} from '@/services/confidential/shield-funds-route'
+import type { AssetDomain, ShieldProvider } from '@/services/portfolio/asset-domains'
 import type { FundingSource } from '@/types/wallet'
 import type { AssetDetailBalances } from './use-balances'
 import type { AssetDetailScope } from './use-scope'

@@ -3,7 +3,7 @@ import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToa
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { ShieldedAddressHistorySheet } from '@/popup/components/zcash/ShieldedAddressHistorySheet'
 import { useResyncZcash } from '@/popup/hooks/useResyncZcash'
-import { receivingAddresses } from '@/popup/services/account-network-presentation'
+import { receivingAddresses } from '@/services/account/account-network-presentation'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashDerivationPaths } from '@/lib/zcash-derivation'
 import { AccountSummary } from './components/account-summary'

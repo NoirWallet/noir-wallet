@@ -1,13 +1,13 @@
 import nearLogo from '@/images/figma-near-confidential.svg'
 import zcashLogo from '@/images/figma-zcash-shield.svg'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import type { MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
-import { shieldSupportAdapters } from '@/popup/services/shield-provider-presentation'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import { shieldSupportAdapters } from '@/services/confidential/shield-provider-presentation'
 
 export const SHIELD_PROVIDERS: Readonly<
   Record<

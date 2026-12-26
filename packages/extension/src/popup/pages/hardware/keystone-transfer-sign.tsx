@@ -9,7 +9,7 @@ import {
   keystoneTransferAdapters,
   type KeystoneTransferAdapter,
   type KeystoneTransferFamily
-} from '@/popup/services/keystone-transfer-adapters'
+} from '@/services/hardware/keystone-transfer-adapters'
 import { Button } from '@/popup/components/ui/button'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { AnimatedQR } from '@/popup/components/hardware/AnimatedQR'
@@ -18,7 +18,7 @@ import { CenteredNotice } from '@/popup/components/hardware/CenteredNotice'
 import { HardwareSigningProgress } from '@/popup/components/hardware/HardwareSigningProgress'
 import { DetailRow } from '@/popup/components/common/DetailRow'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'

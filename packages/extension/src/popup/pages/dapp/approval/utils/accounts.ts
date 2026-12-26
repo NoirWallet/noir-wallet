@@ -1,5 +1,5 @@
 import type { ZcashProviderAddresses } from '@/types/wallet'
-import type { MultichainConnectionScope as MultichainScopeOption } from '@/popup/services/dapp-connection-presentation'
+import type { MultichainConnectionScope as MultichainScopeOption } from '@/services/dapp/dapp-connection-presentation'
 
 export interface BatchAccountOption {
   id: string

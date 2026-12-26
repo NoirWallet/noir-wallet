@@ -39,8 +39,8 @@ import {
   updateTaskDelivery,
   TASK_STEP_GAP_MAX_MS,
   TASK_STEP_GAP_MIN_MS
-} from '../../../src/core/services/task-funding/index.ts'
-import { taskStatus } from '../../../src/core/services/task-funding/task-wallets.ts'
+} from '../../../src/services/task/index.ts'
+import { taskStatus } from '../../../src/services/task/task-wallets.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   buildSolanaCloseAccountsTransaction,

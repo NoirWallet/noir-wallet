@@ -10,15 +10,15 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import {
   lookupSwapTokenForWalletAsset,
   resolvePortfolioAssetIconUrl
-} from '@/popup/services/portfolio-token-swap-icon'
+} from '@/services/swap/portfolio-token-swap-icon'
 import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
 import { getPortfolioAssetUsdValue } from '@/core/portfolio/portfolio-fiat'
-import { formatDisplayAmount } from '@/popup/services/portfolio-format'
+import { formatDisplayAmount } from '@/services/portfolio/portfolio-format'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { PortfolioUnitPrice } from './PortfolioUnitPrice'
 import {
@@ -26,8 +26,8 @@ import {
   getPortfolioAssetGroupUnitQuote,
   type PortfolioAssetGroup,
   type PortfolioAssetGroupEntry
-} from '@/popup/services/portfolio-presentation'
-import { publicZecRows, type AssetDomain } from '@/popup/services/asset-domains'
+} from '@/services/portfolio/portfolio-presentation'
+import { publicZecRows, type AssetDomain } from '@/services/portfolio/asset-domains'
 import type { FundingSource } from '@/types'
 import {
   addNearConfidentialZecFiat,

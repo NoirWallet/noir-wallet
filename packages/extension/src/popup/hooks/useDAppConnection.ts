@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { ConnectedDApp, SiteDisconnectedDApp } from '@/core/dapp/dapp-manager'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import { presentDAppSite, type DAppSite } from '@/popup/services/dapp-site'
+import { presentDAppSite, type DAppSite } from '@/services/dapp/dapp-site'
 
 export type { ConnectedDApp } from '@/core/dapp/dapp-manager'
 

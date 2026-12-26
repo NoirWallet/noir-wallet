@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { selectHomeActions } from '../../../src/popup/services/shield-action-selection.ts'
+import { selectHomeActions } from '../../../src/services/confidential/shield-action-selection.ts'
 
 import {
   homeAssetDomainPath,
   legacyShieldHomePath,
   resolveLegacyShieldFundsPath,
   resolveHomeDefaultTab
-} from '../../../src/popup/services/home-navigation.ts'
+} from '../../../src/popup/pages/home/utils/home-navigation.ts'
 
 test.describe('Home navigation', () => {
   test('opens Activity only for the explicit internal tab target', () => {

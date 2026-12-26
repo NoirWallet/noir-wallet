@@ -28,7 +28,7 @@ import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/por
 import type {
   RheaSwapNearTransactionBatchPlan,
   RheaSwapNearTransactionBatchReview
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea'
 import type { RheaSwapService } from './rhea-swap-service'
 import {
   isNearWrapSwapSource,
@@ -37,9 +37,9 @@ import {
   prepareRheaSwapNativeNearBatch,
   spendRheaSwapWrappedNear,
   type NearWrapTransaction
-} from '@/core/services/rhea-swap/rhea-swap-near-wrap'
-import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/services/rhea-swap/rhea-swap-near-private-route'
-import { getNearSwapTransactionLabel } from '@/core/services/rhea-swap/near-swap-transaction-label'
+} from '@/services/swap/rhea/rhea-swap-near-wrap'
+import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea/rhea-swap-near-private-route'
+import { getNearSwapTransactionLabel } from '@/services/swap/rhea/near-swap-transaction-label'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import {
   nearExpectedNetworkFeeFromConfig,

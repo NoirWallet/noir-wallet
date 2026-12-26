@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calculateSwapPriceImpact } from '../../../src/popup/services/swap-estimate.ts'
+import { calculateSwapPriceImpact } from '../../../src/services/swap/swap-estimate.ts'
 import {
   buildLiveSwapQuoteRequest,
   canEnableOrdinarySwapReceiveNetwork,
@@ -15,14 +15,14 @@ import {
   nearNativeSwapSpendableRaw,
   nearNativeSwapShortageMessage,
   isOrdinaryZcashSwapAmountInsufficient
-} from '../../../src/popup/services/swap-page-model.ts'
-import { resolveZcashTransferAvailability } from '../../../src/popup/services/transfer-availability.ts'
+} from '../../../src/services/swap/swap-page-model.ts'
+import { resolveZcashTransferAvailability } from '../../../src/services/send/transfer-availability.ts'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity,
   loadReversedSwapPair
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
 
 const zec = {
   assetId: 'nep141:zec.omft.near',

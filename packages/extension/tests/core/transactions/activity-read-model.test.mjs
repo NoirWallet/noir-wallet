@@ -21,7 +21,7 @@ import {
 import {
   filterActivityItems,
   groupActivityItemsByDate
-} from '../../../src/popup/services/activity-list-model.ts'
+} from '../../../src/services/activity/activity-list-model.ts'
 
 const scope = {
   keyDomainId: parseKeyDomainId('key-domain:activity'),

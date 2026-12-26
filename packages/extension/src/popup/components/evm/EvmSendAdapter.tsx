@@ -8,8 +8,8 @@ import {
 } from '@/popup/components/transaction/TransactionNotice'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatInsufficientBalance } from '@/lib/format'
-import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-quote-error-message'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
   GasStationNetworkFee,
@@ -23,7 +23,7 @@ import {
 import {
   getEvmSendNativeFeeError,
   resolveEvmSendNetworkFeeNotice
-} from '@/popup/services/evm-send-validation'
+} from '@/popup/lib/evm-send-validation'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
   SendFormActions,
@@ -36,7 +36,7 @@ import {
   NearConfidentialFeeChoice,
   NearConfidentialProviderLabel
 } from '@/popup/components/transaction/NearConfidentialFeeChoice'
-import { confidentialFeeCoverageAmounts } from '@/popup/services/near-confidential-send'
+import { confidentialFeeCoverageAmounts } from '@/services/confidential/near-confidential-send'
 import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'

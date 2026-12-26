@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { isZecToken } from '@/core/services/intents-api'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import { isZecToken } from '@/services/swap/intents/intents-api'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { findAssetPrice } from '@/core/prices'
@@ -22,25 +22,25 @@ import {
   createSwapTokenPreferenceScope,
   findSavedSwapToken,
   isSameSwapAsset
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/swap-token-selection'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useNativeZecSwapQuote } from '@/popup/hooks/useNativeZecSwapQuote'
-import type { PrepareNativeZecIntentsSwapInput } from '@/core/services/native-zec-intents-swap'
+import type { PrepareNativeZecIntentsSwapInput } from '@/services/swap/intents/native-zec-intents-swap'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { getQuoteDepositCapabilities } from '@/popup/services/quote-deposit-transfer-client'
+import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
 import {
   confidentialDestinationFormToken,
   resolveNativeZecIntentsDestination,
   type SwapSession
-} from '@/popup/services/swap-page-model'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
+} from '@/services/swap/swap-page-model'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import {
   listShieldFundingAssets,
   shieldFundingSources,
@@ -48,7 +48,7 @@ import {
   shieldFundingAvailableRaw,
   nearConfidentialHoldingSearchTerms,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import {
   buildShieldSwapPreviewRequest,
   buildShieldDestinationPickerRows,
@@ -56,19 +56,19 @@ import {
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
   shieldSwapPickerChain
-} from '@/popup/services/shield-swap-form'
+} from '@/services/confidential/shield-swap-form'
 import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/confidential/shield-swap-zec-sources'
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/popup/services/shield-login'
-import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { getSwapAmountValues } from '@/popup/services/swap-estimate'
-import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/services/confidential-funding'
+} from '@/services/confidential/shield-login'
+import { needsShieldHardwareTab } from '@/services/confidential/shield-hardware-tab'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { getSwapAmountValues } from '@/services/swap/swap-estimate'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential'
 import { getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
@@ -77,21 +77,21 @@ import {
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/confidential/confidential-funding-client'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
-import { getTransferDomainBalanceRaw } from '@/popup/services/private-balance-transfer'
+import { getTransferDomainBalanceRaw } from '@/services/confidential/private-balance-transfer'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
-import { resolveZcashTransferAvailability } from '@/popup/services/transfer-availability'
+import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
-import { getFundingAmountErrorCopy } from '@/popup/services/zcash-send-validation'
-import { isOrdinaryZcashSwapAmountInsufficient } from '@/popup/services/swap-page-model'
+import { getFundingAmountErrorCopy } from '@/services/send/zcash-send-validation'
+import { isOrdinaryZcashSwapAmountInsufficient } from '@/services/swap/swap-page-model'
 import type { FundingSource } from '@/types'
 
 export function usePrivateSwap(

@@ -5,7 +5,7 @@ import {
   getLendingMarket,
   loadLendingApr,
   readCachedLendingApr
-} from '@/popup/services/lending-market-rates'
+} from '@/services/chains/near/lending-market-rates'
 
 export function useLendingMarketRate(eligibleAssetId: string | undefined) {
   const market = eligibleAssetId ? getLendingMarket(eligibleAssetId) : undefined

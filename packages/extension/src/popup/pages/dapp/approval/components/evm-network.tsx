@@ -4,8 +4,8 @@ import {
   DAppNetworkCard,
   DAppRequestHeader
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
-import type { EvmAddNetworkApprovalSummary } from '@/popup/services/dapp-approval-summary'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { EvmAddNetworkApprovalSummary } from '@/services/dapp/dapp-approval-summary'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import { InvalidSigningRequest } from './invalid-signing'
 
 export function EvmNetworkReview({

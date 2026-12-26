@@ -3,12 +3,12 @@ import { expect } from '@playwright/test'
 import { encodeFunctionResult, parseAbi } from 'viem'
 
 import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance.ts'
-import { requiredRheaEvmApproval } from '../../../../src/popup/services/rhea-evm-approval.ts'
-import { createRheaSwapBinding } from '../../../../src/popup/services/quote-deposit-transfer-client.ts'
+import { requiredRheaEvmApproval } from '../../../../src/services/swap/rhea/rhea-evm-approval.ts'
+import { createRheaSwapBinding } from '../../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   estimateRheaEvmReview,
   prepareRheaEvmReview
-} from '../../../../src/popup/services/rhea-review.ts'
+} from '../../../../src/services/swap/rhea/rhea-review.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'

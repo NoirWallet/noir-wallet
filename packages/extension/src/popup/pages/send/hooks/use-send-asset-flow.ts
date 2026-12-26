@@ -1,8 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { needsHardwareWalletTab } from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning } from '@/popup/services/wallet-signing'
+import { needsHardwareWalletTab } from '@/services/confidential/shield-hardware-tab'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { isFundingSource } from '@/core/zcash/address'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
@@ -12,30 +12,30 @@ import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capabil
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSource } from '@/types'
-import { type ShieldProvider } from '@/popup/services/asset-domains'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { type ShieldProvider } from '@/services/portfolio/asset-domains'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   selectZecSendAlternatives,
   selectZecShieldSendProvider
-} from '@/popup/services/shield-action-selection'
+} from '@/services/confidential/shield-action-selection'
 import { type ShieldWithdrawSourcePickerState } from '@/popup/components/transaction/ConfidentialSendForm'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
   getIncognito,
   getNetworkExecutionCapabilities
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getZcashChainId } from '@/core/chains/registry'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useZcashBalance, useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
-import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
-import { resolveSendAssetSelection, type SendAsset } from '@/popup/services/send-asset-order'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
+import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
+import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
-import { parsePublicPrivateSendDraft } from '@/popup/services/public-private-send-preview'
+import { parsePublicPrivateSendDraft } from '@/services/confidential/public-private-send-preview'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
   createCrossChainSendCapabilities,
@@ -44,17 +44,17 @@ import {
   getCrossChainSendDestinationAssetId,
   listPublicSendRouteChains,
   type CrossChainSendDraft
-} from '@/popup/services/cross-chain-send-assets'
-import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
+} from '@/services/send/cross-chain-send-assets'
+import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import {
   resolvePublicSendNetworkAction,
   type PublicSendNetworkChain
-} from '@/popup/services/public-send-networks'
+} from '@/services/send/public-send-networks'
 import {
   getShieldTransferChainIds,
   getZcashTokenPickerChain,
   type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import type { SendDomainSession, SendSourcePicker, SendSubmission } from '@/popup/pages/send/types'
 import { usePublicSendDestinations } from '@/popup/pages/send/hooks/use-public-send-destinations'
 

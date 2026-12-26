@@ -20,15 +20,12 @@ import {
   type NearIntentsDepositAction
 } from '@/core/chains/near'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
-import {
-  confidentialQuoteAppFeeBps,
-  fingerprintConfidentialValue
-} from '@/core/services/confidential-funding'
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
+import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import { confidentialQuoteAppFeeBps, fingerprintConfidentialValue } from '@/services/confidential'
+import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
+import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
 import type { PublicConfidentialBuildScope } from '../swap/rhea/rhea-swap-catalog-client'
 import {
   getRheaSwapTokenRouteAddress,
@@ -36,19 +33,19 @@ import {
   publicConfidentialRefundViewer,
   rheaFeePurpose,
   RHEA_SWAP_CHAIN_CATALOG
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import {
   ONE_CLICK_CONFIDENTIAL_BRIDGE,
   chooseConfidentialOneClickViewer,
   confidentialOneClickViewerError
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import type {
   AssetRef,
   Quote,
   QuoteRequest,
   SwapBuildDataRaw,
   SwapQuoteDataRaw
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import {
   parseConfidentialOneClickStatus,
   readConfidentialQuoteAppFees,

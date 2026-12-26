@@ -12,9 +12,9 @@ import { useNavigate } from '@/popup/provider/Router'
 import {
   addIncognitoNetworkPath,
   zcashSettingsPath
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type { useActions } from './hooks/use-actions'
 import type { useCatalog } from './hooks/use-catalog'
 import type { useIncognito } from './hooks/use-incognito'

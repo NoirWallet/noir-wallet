@@ -14,17 +14,17 @@ import type {
   SendTransferViewState
 } from '@/popup/components/transaction/SendTransferView'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
-} from '@/popup/services/transfer-maximum'
-import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
-import { isWalletPopupHandoff } from '@/popup/services/wallet-signing'
+} from '@/services/send/transfer-maximum'
+import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
+import { formatSendReviewAmounts, parseSendAmount } from '@/services/send/send-transfer-model'
+import { isWalletPopupHandoff } from '@/services/hardware/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import {
@@ -36,7 +36,7 @@ import {
   useGasStationPayment,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
-import type { NearTransferReview } from '@/popup/services/near-wallet-client'
+import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 import { useTranslation } from '@/i18n'
 
 interface TransferReview {

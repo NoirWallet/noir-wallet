@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { getActivityTransferRecipient } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { getActivityTransferRecipient } from '../../../src/services/activity/multichain-activity-presentation.ts'
 import {
   getMissingZcashTransactionSource,
   getZcashTransactionRecipient
-} from '../../../src/popup/services/zcash-transaction-parties.ts'
+} from '../../../src/services/activity/zcash-transaction-parties.ts'
 
 const send = {
   id: 'restored-send',

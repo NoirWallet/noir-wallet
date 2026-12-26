@@ -7,8 +7,8 @@ import type {
   MultichainConnectionAccount,
   MultichainConnectionAccountOption,
   MultichainConnectionScope
-} from '@/popup/services/dapp-connection-presentation'
-import type { DAppSite } from '@/popup/services/dapp-site'
+} from '@/services/dapp/dapp-connection-presentation'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import { parseMultichainScopes } from '../utils/accounts'
 
 export function ConnectMultichain({

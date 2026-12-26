@@ -2,7 +2,7 @@ import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { TransactionResultDetailRow } from '@/popup/components/transaction/TransactionResult'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
-import type { MigrationContext } from '@/popup/services/quantum-safe-migration'
+import type { MigrationContext } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { formatMigrationFiat } from '../utils/format'
 
 export function MigrationDetails({

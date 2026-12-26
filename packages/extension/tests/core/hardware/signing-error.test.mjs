@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { signingFailureMessage } from '../../../src/popup/services/signing-error.ts'
+import { signingFailureMessage } from '../../../src/services/hardware/signing-error.ts'
 
 it('recognizes signing failures without classifying unrelated protocol errors as device failures', () => {
   assert.equal(

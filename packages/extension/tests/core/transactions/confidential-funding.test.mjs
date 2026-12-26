@@ -28,7 +28,7 @@ import {
 } from '../../../src/background/confidential/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
-import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
+import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
@@ -38,7 +38,7 @@ import {
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
-} from '../../../src/core/services/confidential-funding/confidential-external-deposit.ts'
+} from '../../../src/services/confidential/confidential-external-deposit.ts'
 
 import {
   aggregateConfidentialSettlement,
@@ -49,12 +49,12 @@ import {
   mergeConfidentialWithdrawObservation,
   scaleConfidentialBaseAmount,
   splitConfidentialFundingAmount
-} from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/services/confidential/confidential-funding-model.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
 import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
 import {
   createInitialProductChainRegistry,
@@ -63,7 +63,7 @@ import {
 import {
   listShieldReceiveTokens,
   resolveShieldReceiveSelection
-} from '../../../src/popup/services/shield-receive.ts'
+} from '../../../src/services/confidential/shield-receive.ts'
 import {
   availableDepositTokens,
   defaultDepositRefundAddress,
@@ -76,7 +76,7 @@ import {
   formatMinimumDepositPaymentAmount,
   formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
-} from '../../../src/popup/services/shield-deposit-options.ts'
+} from '../../../src/services/confidential/shield-deposit-options.ts'
 
 test('passive Confidential balance reads resolve the Shield account before the session', async () => {
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

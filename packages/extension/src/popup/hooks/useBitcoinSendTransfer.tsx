@@ -6,23 +6,23 @@ import {
   bitcoinWalletClient,
   type BitcoinTransferReview,
   type BitcoinTransferSubmission
-} from '@/popup/services/bitcoin-wallet-client'
+} from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import type { BitcoinTransferAmount } from '@/infrastructure/chains/bitcoin'
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import {
   completeHardwareExternalSignature,
   handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import {
   formatBitcoinInputAddressType,
   getBitcoinSendApprovalError,
   getBitcoinSendPrepareError,
   isBitcoinBalanceKnown,
   isBitcoinSendAmountValid
-} from '@/popup/services/bitcoin-send-model'
+} from '@/services/send/bitcoin-send-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
@@ -35,12 +35,12 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
-import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
+import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
-} from '@/popup/services/transfer-maximum'
+} from '@/services/send/transfer-maximum'
 import { useWalletStore } from '@/store/wallet-store'
 
 interface BitcoinSendAsset {

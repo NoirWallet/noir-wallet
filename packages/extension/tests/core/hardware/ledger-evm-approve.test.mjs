@@ -15,7 +15,7 @@ import {
   EvmTransferOrchestrator
 } from '../../../src/infrastructure/chains/evm/index.ts'
 import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
-import { loadLedgerSigningView } from '../../../src/popup/services/ledger-signing-view.ts'
+import { loadLedgerSigningView } from '../../../src/services/hardware/ledger-signing-view.ts'
 import { saveSwapApprovalContinuation } from '../../../src/background/swap/swap-approval-continuation.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'

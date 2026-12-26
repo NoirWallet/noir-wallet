@@ -4,19 +4,19 @@ import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
-import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
+import { resolveSwapTokenIconUrl } from '@/services/swap/intents/intents-api'
 import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/services/confidential/confidential-external-deposit'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   isSwapRouteUnavailable,
   NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import type { Network } from '@/types'
 import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -31,7 +31,7 @@ import {
 } from '@/popup/components/common/CopyToast'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Input } from '@/popup/components/ui/input'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -39,11 +39,11 @@ import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import {
   canPayShieldDeposit,
   defaultDepositRefundAddress,
@@ -54,14 +54,17 @@ import {
   formatDepositAmount,
   formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
-} from '@/popup/services/shield-deposit-options'
+} from '@/services/confidential/shield-deposit-options'
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/popup/services/confidential-funding-client'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { runWalletConfirm, usesWalletSigning } from '@/popup/services/wallet-signing'
+} from '@/services/confidential/confidential-funding-client'
+import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
+import {
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/services/confidential/shield-hardware-tab'
+import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 
 export interface ShieldReceiveAddressProps {
   readonly provider: ShieldProvider

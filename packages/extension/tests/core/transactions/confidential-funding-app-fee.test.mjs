@@ -10,11 +10,11 @@ import { serializeConfidentialFundingPlan } from '../../../src/background/confid
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection
-} from '../../../src/core/services/confidential-funding/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/services/confidential/index.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { getActivityFailureLabel } from '../../../src/popup/services/multichain-activity-presentation.ts'
+import { getActivityFailureLabel } from '../../../src/services/activity/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const signerId = '0x1111111111111111111111111111111111111111'

@@ -15,12 +15,12 @@ import {
   accountNetworkAddressLabel,
   accountNetworkIconChain,
   accountNetworkLabel
-} from '@/popup/services/account-network-presentation'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+} from '@/services/account/account-network-presentation'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { getAccountDisplayName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useWalletStore } from '@/store/wallet-store'
-import type { AccountNetworkAddressView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkAddressView } from '@/services/account/account-networks-client'
 import { isQuantumSafeQr, qrDialogOpen, type AddressQrTarget } from '../utils/qr'
 
 export function QrDialog({

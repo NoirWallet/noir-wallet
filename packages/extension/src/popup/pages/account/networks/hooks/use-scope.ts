@@ -11,7 +11,7 @@ import {
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { manageableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { manageableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { AccountData, Network, WalletItem } from '@/types'

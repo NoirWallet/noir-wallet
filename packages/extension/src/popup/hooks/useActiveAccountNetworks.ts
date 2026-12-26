@@ -3,7 +3,7 @@ import {
   accountNetworksClient,
   type AccountNetworksCatalogView,
   type AccountNetworksView
-} from '../services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'

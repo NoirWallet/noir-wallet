@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { PageTabsList, PageTabsTrigger } from '@/popup/components/common/PageTabs'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 
 export function DomainTabs({
   modes,

@@ -1,6 +1,6 @@
 import { DedupPromise } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 const BLOCK_TIME_CACHE_TTL_MS = 60_000
 const blockTimeCache = new Map<string, { timestamp: number; fetchedAt: number }>()

@@ -4,7 +4,7 @@ import { useTranslation } from '@/i18n'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
 import { DAppRequestHeader } from './ApprovalRequestPresentation'
 import { formatSortAddress } from '@/lib/format'
@@ -13,8 +13,8 @@ import {
   loadEvmGasFundingPreview,
   parseEvmGasFundingDetails,
   type EvmGasFundingPreview
-} from '@/popup/services/evm-gas-funding'
-import { buildPrivateGasFundingPath } from '@/popup/services/evm-send-validation'
+} from '@/services/send/evm-gas-funding'
+import { buildPrivateGasFundingPath } from '@/popup/lib/evm-send-validation'
 
 interface EvmGasFundingApprovalProps {
   readonly data: unknown

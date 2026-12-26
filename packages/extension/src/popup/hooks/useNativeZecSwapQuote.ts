@@ -6,8 +6,8 @@ import {
   resolveNativeZecSwapQuoteOutput,
   type NativeZecIntentsSwapReview,
   type PrepareNativeZecIntentsSwapInput
-} from '@/popup/services/native-zec-intents-swap-client'
-import { getRheaSwapQuoteFailure, retrySwapRead } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/intents/native-zec-intents-swap-client'
+import { getRheaSwapQuoteFailure, retrySwapRead } from '@/services/swap/rhea/rhea-swap-client'
 
 const QUOTE_DEBOUNCE_MS = 800
 

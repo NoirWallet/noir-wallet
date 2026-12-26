@@ -14,7 +14,7 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 import type { Network } from '@/types/wallet'
 import { FormSkeleton } from './components/form-skeleton'
 import { FieldContent, fieldClass } from './components/field'

@@ -2,12 +2,12 @@ import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { InlineEditableName } from '@/popup/components/account/InlineEditableName'
 import { HardwareWalletLogo } from '@/popup/components/hardware/HardwareWalletLogo'
-import { accountListKey } from '@/popup/services/account-list-model'
+import { accountListKey } from '@/services/account/account-list-model'
 import type {
   RegularAccountEntry,
   WalletAddAccountAction
-} from '@/popup/services/account-list-model'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+} from '@/services/account/account-list-model'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import type { AccountSwitchTarget } from '@/popup/hooks/useAccountSwitch'
 import { NativeAccountItem } from './native-account-item'

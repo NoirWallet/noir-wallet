@@ -5,13 +5,13 @@ import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-
 import {
   buildActivityPresentationCatalog,
   mergeActivityAssetMetadata
-} from '../../../src/popup/services/activity-presentation-catalog.ts'
+} from '../../../src/services/activity/activity-presentation-catalog.ts'
 import {
   getActivityDetailTitle,
   getActivityDisplayChanges,
   resolveActivityDisplayAmount
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { getActivityInteractionPresentation } from '../../../src/popup/services/activity-interaction-adapters.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { getActivityInteractionPresentation } from '../../../src/services/activity/activity-interaction-adapters.ts'
 
 const chainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'

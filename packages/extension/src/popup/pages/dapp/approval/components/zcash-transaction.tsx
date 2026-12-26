@@ -14,8 +14,8 @@ import { NETWORKS } from '@/config/networks'
 import type { FeeTier } from '@/config/fee'
 import type { AddressType } from '@/types/wallet'
 import type { Network } from '@/types'
-import { minimumShieldMessage } from '@/popup/services/zcash-send-validation'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import { minimumShieldMessage } from '@/services/send/zcash-send-validation'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { FeeEstimateState } from '@/popup/hooks/useFeeEstimate'
 
 export function ZcashTransactionReview({

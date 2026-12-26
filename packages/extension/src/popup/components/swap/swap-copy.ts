@@ -1,6 +1,6 @@
 import type { Translator } from '@/i18n'
 import { formatSymbol } from '@/lib/format'
-import { quoteReviewPrimaryAction, type QuoteTermsChange } from '@/popup/services/quote-review'
+import { quoteReviewPrimaryAction, type QuoteTermsChange } from '@/services/swap/quote-review'
 
 export function insufficientBalanceLabel(t: Translator, symbol?: string) {
   const displaySymbol = formatSymbol(symbol)

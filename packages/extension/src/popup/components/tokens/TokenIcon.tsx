@@ -1,4 +1,4 @@
-import { type SwapToken } from '@/core/services/intents-api'
+import { type SwapToken } from '@/services/swap/intents/intents-api'
 import { cn } from '@/lib/utils'
 import { formatSymbol } from '@/lib/format'
 import {
@@ -9,21 +9,21 @@ import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import {
   getTokenIconCandidates,
   isBundledEthIconIdentity
-} from '@/popup/services/token-icon-candidates'
+} from '@/services/tokens/token-icon-candidates'
 import {
   clearTokenIconUrlFailure,
   hasTokenIconUrlFailed,
   recordTokenIconUrlFailure
-} from '@/popup/services/token-icon-failure-cache'
+} from '@/services/tokens/token-icon-failure-cache'
 import { ChainIcon } from '../common/ChainIcon'
 import { Icon } from '@iconify/react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import {
   lookupTokenContractIcon,
   resolveAssetIdContractIconIdentity,
   resolveTokenContractIconIdentity
-} from '@/popup/services/token-contract-icon'
+} from '@/services/tokens/token-contract-icon'
 
 interface TokenIconProps {
   token?: SwapToken

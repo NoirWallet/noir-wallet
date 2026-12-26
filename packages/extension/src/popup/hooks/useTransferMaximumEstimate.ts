@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { QuoteDepositMaximum } from '@/popup/services/quote-deposit-transfer-client'
+import type { QuoteDepositMaximum } from '@/services/swap/quote-deposit-transfer-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { TransferMaximumEstimateCache } from '@/popup/services/transfer-maximum-cache'
+import { TransferMaximumEstimateCache } from '@/services/send/transfer-maximum-cache'
 
 export interface MaximumEstimateOptions {
   readonly enabled: boolean

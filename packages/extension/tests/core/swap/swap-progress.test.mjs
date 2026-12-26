@@ -5,11 +5,11 @@ import {
   getRheaSwapProgressStatus,
   getZcashRheaSwapProgress,
   mergeSwapProgressStatus
-} from '../../../src/core/services/swap-progress.ts'
+} from '../../../src/services/swap/swap-progress.ts'
 import {
   getOnchainResultAction,
   getOnchainResultExitOutcome
-} from '../../../src/popup/services/onchain-transaction-result.ts'
+} from '../../../src/services/activity/onchain-transaction-result.ts'
 
 const hash = (role, value, status = 'broadcast') => ({
   role,

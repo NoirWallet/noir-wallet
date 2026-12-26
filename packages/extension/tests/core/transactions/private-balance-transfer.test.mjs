@@ -6,7 +6,7 @@ import {
   buildZcashPublicPrivateSendPreviewRequest,
   parsePublicPrivateSendDraft,
   parsePublicPrivateSwapRoute
-} from '../../../src/popup/services/public-private-send-preview.ts'
+} from '../../../src/services/confidential/public-private-send-preview.ts'
 
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
@@ -21,11 +21,11 @@ import {
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
   selectDefaultTransferAssetId
-} from '../../../src/popup/services/private-balance-transfer.ts'
+} from '../../../src/services/confidential/private-balance-transfer.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { resolveManagedIntentsAssets } from '../../../src/core/services/intents-managed-assets.ts'
+import { resolveManagedIntentsAssets } from '../../../src/services/tokens/intents-managed-assets.ts'
 import {
   buildExternalShieldWithdrawRequest,
   buildShieldTransferRequest,
@@ -43,29 +43,29 @@ import {
   shieldFundingAvailableRaw,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '../../../src/popup/services/shield-transfer.ts'
+} from '../../../src/services/confidential/shield-transfer.ts'
 import {
   buildFixedShieldFundsRequest,
   matchesFixedShieldFundsRecipient
-} from '../../../src/popup/services/shield-funds-route.ts'
+} from '../../../src/services/confidential/shield-funds-route.ts'
 import {
   buildShieldSwapRequest,
   buildShieldSwapPreviewRequest,
   matchesShieldSwapReview
-} from '../../../src/popup/services/shield-swap-form.ts'
-import { initialBalanceTransferDraft } from '../../../src/popup/services/balance-transfer-draft.ts'
-import { estimateDirectTransfer } from '../../../src/popup/services/balance-transfer-estimate.ts'
+} from '../../../src/services/confidential/shield-swap-form.ts'
+import { initialBalanceTransferDraft } from '../../../src/services/send/balance-transfer-draft.ts'
+import { estimateDirectTransfer } from '../../../src/services/send/balance-transfer-estimate.ts'
 import {
   listBalanceTransferAssetPickerRows,
   listPrivateTransferDestinationAssets
-} from '../../../src/popup/services/balance-transfer-asset-picker.ts'
-import { rankTokenSearchFields } from '../../../src/popup/services/swap-token-selection.ts'
-import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
+} from '../../../src/services/send/balance-transfer-asset-picker.ts'
+import { rankTokenSearchFields } from '../../../src/services/swap/swap-token-selection.ts'
+import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 import {
   readShieldTransferPreference,
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey
-} from '../../../src/popup/services/shield-transfer-preference.ts'
+} from '../../../src/services/confidential/shield-transfer-preference.ts'
 
 test('labels a wNEAR Shield credit as NEAR and leaves other credits unchanged', () => {
   expect(

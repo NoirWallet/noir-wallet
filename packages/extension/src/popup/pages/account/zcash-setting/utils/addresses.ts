@@ -1,4 +1,4 @@
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 
 export function replaceShieldedAddress(
   network: AccountNetworkView | null,

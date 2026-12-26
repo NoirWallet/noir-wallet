@@ -33,9 +33,9 @@ import {
 import {
   getSafeRheaSwapRuntimeErrorMessage,
   RheaSwapHttpError
-} from '@/core/services/rhea-swap/rhea-swap-error'
-import { parseOmniAccountAction } from '@/core/services/rhea-swap/rhea-swap-runtime'
-import { resolveMcaWallet } from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-error'
+import { parseOmniAccountAction } from '@/services/swap/rhea/rhea-swap-runtime'
+import { resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
 import { omniReceiptStore } from '../../swap/rhea/rhea-swap-pending-store'
 import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {
@@ -45,7 +45,7 @@ import {
   resolveNewRheaQuoteFundingSource,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea/rhea-swap-model'
 import {
   parseRheaSwapTransactionBinding,
   parseTransactionId,

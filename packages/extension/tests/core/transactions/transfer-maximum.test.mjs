@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   estimateNearNativeSwapMaximum,
   estimateRheaRouteMaximum
-} from '../../../src/popup/services/transfer-maximum.ts'
+} from '../../../src/services/send/transfer-maximum.ts'
 import {
   createMaximumSelection,
   fallbackTransferMaximum,
@@ -14,9 +14,9 @@ import {
   isTransferAmountSpendable,
   spendableNativeMaximumRaw
 } from '../../../src/core/transactions/transfer-maximum.ts'
-import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
-import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache.ts'
-import { quickShieldSpendableRaw } from '../../../src/popup/services/quick-shield.ts'
+import { EvmWalletClientError } from '../../../src/services/chains/evm/evm-wallet-client.ts'
+import { TransferMaximumEstimateCache } from '../../../src/services/send/transfer-maximum-cache.ts'
+import { quickShieldSpendableRaw } from '../../../src/services/confidential/quick-shield.ts'
 test('quick Shield uses spendable public funds and rejects incomplete domain balances', () => {
   const asset = {
     asset: { chainId: 'eip155:1' },

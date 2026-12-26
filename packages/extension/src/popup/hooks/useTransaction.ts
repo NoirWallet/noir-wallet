@@ -1,74 +1,27 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import type {
-  FundingSource,
-  TransactionType,
-  Transaction,
-  QuoteBinding,
-  Nu8PaymentReview
-} from '@/types/wallet'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import type { Transaction } from '@/types/wallet'
 import { WALLET_CONFIG } from '@/config/wallet'
-import type { FeeTier } from '@/config/fee'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { sanitizeMemoForRecipient } from '@/lib/zcash-memo'
 import {
   getZcashTransactionFailureMessage,
   waitForZcashTxCompleted
-} from '@/popup/services/zcash-transaction-completion'
+} from '@/services/chains/zcash/zcash-transaction-completion'
 import { TimeoutError } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { toast } from '@/store/toast-store'
-import {
-  isZcashPreBroadcastError,
-  ZCASH_FEE_QUOTE_EXPIRED,
-  ZCASH_SYNC_REQUIRED
-} from '@/core/zcash/transfer-result'
+import { isZcashPreBroadcastError, ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
+import type {
+  SendTransactionParams,
+  TransactionResult
+} from '@/services/chains/zcash/zcash-transaction-types'
 
+export type { SendTransactionParams, TransactionResult }
 export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
-
-export interface SendTransactionParams {
-  to: string
-  amount: string
-  from: string
-  fromType: FundingSource
-  txType?: TransactionType
-  memo?: string
-  fee: string
-  /** ZIP-317 marginal fee per action (zatoshis); omitted = standard tier. */
-  marginalFeeZats?: number
-  feeQuoteId?: string
-  feeTier?: FeeTier
-  nu8?: Nu8PaymentReview
-  /** Expired transaction being retried by this send. */
-  replacesTransactionId?: string
-  /** Require this exact account to remain active until the send is dispatched. */
-  expectedAccountKey?: string
-  displayTo?: string
-  quoteBinding?: QuoteBinding
-  monitorParams?: {
-    depositAddress: string
-    tokenInSymbol: string
-    tokenOutSymbol: string
-    amountOut: string
-    actionName: string
-    originChain?: string
-    destinationChain?: string
-  }
-  onCreated?: (transaction: Transaction, accountKey: string) => void
-}
-
-export interface TransactionResult {
-  step: 'success' | 'pending' | 'failed'
-  txHash?: string
-  transactionId?: string
-  accountKey?: string
-  error?: string
-  failureCode?: typeof ZCASH_FEE_QUOTE_EXPIRED
-  timestamp?: number
-}
 
 type SendOutcome = TransactionResult | { step: 'sync-required' }
 

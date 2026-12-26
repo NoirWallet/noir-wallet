@@ -16,7 +16,7 @@ import {
   projectWalletNetwork,
   withNetworkAddresses
 } from '../../../../src/store/wallet-network-projection.ts'
-import { createAccountNetworksClient } from '../../../../src/popup/services/account-networks-client.ts'
+import { createAccountNetworksClient } from '../../../../src/services/account/account-networks-client.ts'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry,

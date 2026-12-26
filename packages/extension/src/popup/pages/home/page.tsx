@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { useAccountSwitch } from '../../hooks/useAccountSwitch'
-import { finishUnlockTiming } from '@/popup/services/unlock-timing'
+import { finishUnlockTiming } from '@/services/wallet/unlock-timing'
 import { useActions } from './hooks/use-actions'
 import { useDappMode } from './hooks/use-dapp-mode'
 import { useIncognito } from './hooks/use-incognito'

@@ -20,7 +20,7 @@ import {
   buildExplorerSelectionSettings,
   getExplorerPresets,
   getExplorerSelection
-} from '../../../../src/popup/services/explorer-settings-model.ts'
+} from '../../../../src/services/account/explorer-settings-model.ts'
 import { formatExplorerUrl } from '../../../../src/lib/format.ts'
 
 const option = network => ({

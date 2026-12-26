@@ -5,13 +5,10 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { SOLANA_USDC_MINT } from '@/core/chains/solana'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { TaskFundingAsset, TaskLegTokenAccount } from '@/core/services/task-funding'
-import {
-  createJupiterSwapClient,
-  WRAPPED_SOL_MINT
-} from '@/core/services/task-funding/jupiter-swap'
-import { createJupiterTokenInfoReader } from '@/core/services/task-funding/jupiter-tokens'
+import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { TaskFundingAsset, TaskLegTokenAccount } from '@/services/task'
+import { createJupiterSwapClient, WRAPPED_SOL_MINT } from '@/services/task/jupiter-swap'
+import { createJupiterTokenInfoReader } from '@/services/task/jupiter-tokens'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import { deriveSolanaAssociatedTokenAccount } from '@/infrastructure/chains/solana/solana-transaction-builder'
 import { SOLANA_TOKEN_PROGRAMS } from '@/infrastructure/chains/solana/solana-rpc-types'

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import Big from '@/lib/big'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { QuoteResult } from '@/core/services/intents-api'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { gasStationApi } from '../api/popup-client'
 import { ensureGasStationDepositRefundBound } from '../ensure-binding'
@@ -24,7 +24,7 @@ import {
 import {
   resolveWalletOwnedQuoteAsset,
   selectWalletOwnedQuoteAssetExecution
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/quote-deposit-transfer-client'
 import {
   approveGasStationDepositSend,
   prepareGasStationDepositSend,
@@ -121,7 +121,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     scope: string
   } | null>(null)
   const [catalog, setCatalog] = useState<
-    readonly import('@/core/services/intents-api').SwapToken[]
+    readonly import('@/services/swap/intents/intents-api').SwapToken[]
   >([])
   const [receiveTargets, setReceiveTargets] = useState<{
     scope: string

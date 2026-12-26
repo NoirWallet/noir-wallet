@@ -5,10 +5,10 @@ import { useSettingsStore } from '@/store/settings-store'
 import { startWalletRefresh } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useOnboardingStore } from '@/store/onboarding-store'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
 import { SecureStorage } from '@/core/wallet/secure-storage'
-import { accountNetworksClient } from '../services/account-networks-client'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
 import {
   didCredentialSessionEnd,
   didCredentialSessionStart
@@ -27,8 +27,8 @@ import {
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
-} from '@/popup/services/extension-prompt-surface'
-import { isPersistentHardwareWalletSurface } from '@/popup/services/shield-hardware-tab'
+} from '@/services/dapp/extension-prompt-surface'
+import { isPersistentHardwareWalletSurface } from '@/services/confidential/shield-hardware-tab'
 
 /**
  * Custom hook for application routing logic

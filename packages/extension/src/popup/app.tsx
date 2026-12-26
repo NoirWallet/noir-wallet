@@ -17,14 +17,17 @@ import { usePersistedExtensionContextSync } from './hooks/usePersistedExtensionC
 import { useWalletSurfaceNavigation } from './hooks/useWalletSurfaceNavigation'
 import { useBonsaiEnabled } from './hooks/usePortfolioSnapshot'
 import { ZcashFundingLabelsContext } from './components/zcash/ZcashFundingBadge'
-import { bonsaiFundingLabels, zcashFundingLabels } from './services/account-network-presentation'
+import {
+  bonsaiFundingLabels,
+  zcashFundingLabels
+} from '@/services/account/account-network-presentation'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   connectExtensionPromptSurface,
   isExtensionPromptPath,
   reportExtensionPromptRoute
-} from './services/extension-prompt-surface'
-import { resolveLegacyShieldFundsPath } from './services/home-navigation'
+} from '@/services/dapp/extension-prompt-surface'
+import { resolveLegacyShieldFundsPath } from './pages/home/utils/home-navigation'
 import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 
 // Pages
@@ -105,7 +108,7 @@ import { TaskAuthorizations } from './pages/settings/task-authorizations'
 import { TaskFunding } from './pages/settings/task-funding'
 import { TaskWallets } from './pages/task-wallets'
 import { taskWalletsEnabled } from './hooks/useTaskWallets'
-import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
+import { taskFeaturesEnabled } from '@/services/task/task-features'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { VotingRounds } from './pages/voting/voting-rounds'
 import { VotingRound } from './pages/voting/voting-round'
@@ -126,7 +129,7 @@ const LedgerConnect = lazy(() =>
   }))
 )
 const LedgerSign = lazy(() =>
-  import('./pages/hardware/ledger-sign').then(module => ({ default: module.LedgerSign }))
+  import('./pages/hardware/ledger-sign.tsx').then(module => ({ default: module.LedgerSign }))
 )
 const LedgerIncognito = lazy(() =>
   import('./pages/hardware/ledger-incognito').then(module => ({ default: module.LedgerIncognito }))

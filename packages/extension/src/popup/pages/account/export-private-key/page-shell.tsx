@@ -3,12 +3,12 @@ import { PageHeader } from '@/popup/components/common/PageHeader'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { Button } from '@/popup/components/ui/button'
 import { WalletPasswordField } from '@/popup/components/auth/WalletPasswordField'
-import type { AccountNetworkDisplayGroup } from '@/popup/services/account-network-presentation'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkDisplayGroup } from '@/services/account/account-network-presentation'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type {
   PrivateKeyExportFormat,
   PrivateKeyFooterAction
-} from '@/popup/services/private-key-export'
+} from '@/services/wallet/private-key-export'
 import { BitcoinTypePicker } from './components/bitcoin-type-picker'
 import { NetworkPicker } from './components/network-picker'
 import { RevealedKey } from './components/revealed-key'

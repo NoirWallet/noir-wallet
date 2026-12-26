@@ -12,7 +12,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { Popover, PopoverContent, PopoverTrigger } from '@/popup/components/ui/popover'
-import type { QuoteTermsChange } from '@/popup/services/quote-review'
+import type { QuoteTermsChange } from '@/services/swap/quote-review'
 
 const labels = {
   sourceAmount: 'swap.amountSent',

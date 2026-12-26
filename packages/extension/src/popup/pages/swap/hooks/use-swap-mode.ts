@@ -12,15 +12,15 @@ import {
   swapSearchWithDomain,
   type SwapBalanceDomain
 } from '@/popup/pages/swap/swap-route'
-import { resolveSwapEntry } from '@/popup/services/swap-page-model'
+import { resolveSwapEntry } from '@/services/swap/swap-page-model'
 import {
   parseShieldSwapZecSourceParam,
   resolveDefaultShieldZecSource
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/confidential/shield-swap-zec-sources'
 import {
   createSwapTokenPreferenceScope,
   resolveSharedSwapPair
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/swap-token-selection'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { PrivateSwapPath } from '@/popup/pages/swap/store/swap-page-store'
 

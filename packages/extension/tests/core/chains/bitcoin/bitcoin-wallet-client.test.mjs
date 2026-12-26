@@ -18,8 +18,8 @@ import {
   createBitcoinTransferGraph,
   selectBitcoinCoins
 } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { createBitcoinWalletClient } from '../../../../src/popup/services/bitcoin-wallet-client.ts'
-import { loadLedgerSigningView } from '../../../../src/popup/services/ledger-signing-view.ts'
+import { createBitcoinWalletClient } from '../../../../src/services/chains/bitcoin/bitcoin-wallet-client.ts'
+import { loadLedgerSigningView } from '../../../../src/services/hardware/ledger-signing-view.ts'
 
 initEccLib(secp256k1)
 

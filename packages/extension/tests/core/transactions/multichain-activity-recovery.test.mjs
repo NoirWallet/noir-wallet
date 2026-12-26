@@ -3,8 +3,8 @@ import { expect } from '@playwright/test'
 import {
   getActivityRecoveryAction,
   isActivityRecoveryTransition
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { readEvmActivityRecoveryReview } from '../../../src/popup/services/evm-activity-recovery.ts'
+} from '../../../src/services/activity/multichain-activity-presentation.ts'
+import { readEvmActivityRecoveryReview } from '../../../src/services/activity/evm-activity-recovery.ts'
 
 const chainId = 'eip155:11155111'
 const bitcoinChainId = 'bip122:000000000933ea01ad0ee984209779ba'

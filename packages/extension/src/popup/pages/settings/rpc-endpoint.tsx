@@ -33,24 +33,24 @@ import {
   DialogHeader,
   DialogTitle
 } from '../../components/ui/dialog'
-import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
+import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
 import { cn } from '@/lib/utils'
 import {
   buildRpcChainOptions,
   buildZcashRpcChainOption,
   type RpcChainOption
-} from '@/popup/services/chain-settings-options'
+} from '@/services/account/chain-settings-options'
 import {
   buildRpcSelectionSettings,
   getRpcAutoFirstEndpoint,
   getSavedRpcEndpoints,
   isSameRpcUrl
-} from '@/popup/services/rpc-endpoint-model'
+} from '@/services/account/rpc-endpoint-model'
 import {
   buildRpcProbeTargets,
   probeRpcTargets,
   rpcProbeKey
-} from '@/popup/services/rpc-endpoint-probe'
+} from '@/services/account/rpc-endpoint-probe'
 
 type PingResult =
   | { readonly status: 'pending' }

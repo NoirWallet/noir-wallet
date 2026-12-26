@@ -7,7 +7,7 @@ import {
   getActivityOriginHash,
   getActivityOriginStatus,
   getZcashIntentsOriginStatus
-} from '@/popup/services/transaction-progress'
+} from '@/services/swap/transaction-progress'
 
 export function resolveScopedReviewDetails(input: {
   readonly data: Extract<TransactionResultData, { type: 'swap' }>

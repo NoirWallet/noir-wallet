@@ -2,8 +2,8 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
-import type { ShieldProvider } from '@/popup/services/asset-domains'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import type { Network } from '@/types/wallet'
 import {
   readNearAccessKeyScope,

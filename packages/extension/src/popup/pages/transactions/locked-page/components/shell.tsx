@@ -13,7 +13,7 @@ import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
-import type { QuoteTermsChange } from '@/popup/services/quote-review'
+import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
 
 export function LockedQuoteShell({

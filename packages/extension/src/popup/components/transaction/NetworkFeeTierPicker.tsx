@@ -29,7 +29,7 @@ import {
   type FeeOption,
   type NetworkFeePreview,
   type NetworkFeePreviews
-} from '@/popup/services/network-fee-presentation'
+} from '@/services/send/network-fee-presentation'
 import { TransactionActionDetails, TransactionActionReview } from './TransactionActionReview'
 import { useTranslation } from '@/i18n'
 

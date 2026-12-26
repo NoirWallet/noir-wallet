@@ -4,7 +4,7 @@ import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SendAmountRow } from '@/popup/components/transaction/SendInputCards'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
-import type { MigrationContext } from '@/popup/services/quantum-safe-migration'
+import type { MigrationContext } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import { zecAsset } from '../utils/format'
 
 export function EditForm({

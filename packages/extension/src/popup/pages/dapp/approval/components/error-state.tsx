@@ -2,7 +2,7 @@ import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { Button } from '@/popup/components/ui/button'
-import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
+import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
 
 export function ErrorState({
   error,

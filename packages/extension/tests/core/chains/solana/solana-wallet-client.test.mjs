@@ -15,7 +15,7 @@ import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains
 import {
   createSolanaWalletClient,
   SolanaWalletClientError
-} from '../../../../src/popup/services/solana-wallet-client.ts'
+} from '../../../../src/services/chains/solana/solana-wallet-client.ts'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

@@ -1,4 +1,4 @@
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 

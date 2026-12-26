@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   createNativeHardwareWalletClient,
   NativeHardwareWalletClientError
-} from '../../../src/popup/services/native-hardware-wallet-client.ts'
+} from '../../../src/services/hardware/native-hardware-wallet-client.ts'
 
 test.describe('Native hardware Wallet Popup client', () => {
   test('renames and removes through exact trusted runtime messages', async () => {

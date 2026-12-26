@@ -12,7 +12,7 @@ import {
   projectLegacyShieldWithdrawActivityGraph,
   projectLegacyUnifiedZecSwapActivityGraph,
   projectShieldDepositSettlement
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { accountIdentityReaders } from '../account/account-networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'

@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { parsePendingApprovalResponse } from '../../../src/popup/services/dapp-approval-request.ts'
+import { parsePendingApprovalResponse } from '../../../src/services/dapp/dapp-approval-request.ts'
 import {
   parseEvmGasFundingDetails,
   resolveEvmGasFundingPreview
-} from '../../../src/popup/services/evm-gas-funding.ts'
+} from '../../../src/services/send/evm-gas-funding.ts'
 
 const requestId = 'approval-1'
 

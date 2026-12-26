@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useWalletBackupVerification } from '@/popup/hooks/useWalletBackupVerification'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'

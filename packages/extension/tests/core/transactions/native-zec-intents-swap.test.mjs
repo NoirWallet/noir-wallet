@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
-import { zatsToZec, zecToZats } from '../../../src/core/services/native-zec-intents-swap.ts'
+import { zatsToZec, zecToZats } from '../../../src/services/swap/intents/native-zec-intents-swap.ts'
 
 globalThis.location = {
   href: 'chrome-extension://test/src/background/index.js',

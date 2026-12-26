@@ -2,7 +2,7 @@ import {
   resolveEffectiveActiveAccountIdentity,
   type ActiveAccountIdentity
 } from '@/popup/lib/effective-active-account'
-import { accountNetworksClient } from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useWalletStore } from '@/store/wallet-store'
 

@@ -2,8 +2,8 @@ import { getResponseErrorMessage } from '@/lib/errors'
 import {
   isValidPrivateKeyExport,
   type PrivateKeyExportFormat
-} from '@/popup/services/private-key-export'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+} from '@/services/wallet/private-key-export'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import type { BitcoinAddressType } from './networks'
 
 export type ExportPrivateKeyMessage = {

@@ -10,7 +10,7 @@ import {
   DialogTitle,
   DialogTrigger
 } from '@/popup/components/ui/dialog'
-import { dappSiteLabel, type DAppSite } from '@/popup/services/dapp-site'
+import { dappSiteLabel, type DAppSite } from '@/services/dapp/dapp-site'
 
 export function ViewingKeyShareConfirmation({
   site,

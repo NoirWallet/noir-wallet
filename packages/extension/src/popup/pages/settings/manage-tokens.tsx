@@ -6,7 +6,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import { useSettingsStore } from '@/store/settings-store'
 import { toast } from '@/store/toast-store'
 import { NetworkFilter } from '../../components/common/NetworkFilter'
@@ -25,22 +25,22 @@ import {
   DialogTitle
 } from '../../components/ui/dialog'
 import { SearchInput } from '../../components/ui/input'
-import { isEvmTokenContractAddress } from '../../services/token-address-discovery'
-import { userEvmAssetsClient } from '../../services/user-evm-assets-client'
-import { swapTokenCatalogClient } from '../../services/swap-token-catalog-client'
+import { isEvmTokenContractAddress } from '@/services/tokens/token-address-discovery'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalog
-} from '../../services/intents-asset-manager-client'
+} from '@/services/tokens/intents-asset-manager-client'
 import {
   buildManagedNearTokens,
   buildManagedTokenRows,
   filterManagedTokenRows,
   type ManagedNearToken,
   type ManagedTokenRow
-} from '@/popup/services/managed-token-list'
+} from '@/services/tokens/managed-token-list'
 import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 
 export function ManageTokens() {
   const { t } = useTranslation()

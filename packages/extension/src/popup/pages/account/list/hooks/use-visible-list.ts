@@ -3,8 +3,8 @@ import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   buildVisibleAccountList,
   resolveAccountPortfolioValue
-} from '@/popup/services/account-list-model'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+} from '@/services/account/account-list-model'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'

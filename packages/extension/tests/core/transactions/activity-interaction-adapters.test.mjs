@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getActivityInteractionPresentation } from '../../../src/popup/services/activity-interaction-adapters.ts'
+import { getActivityInteractionPresentation } from '../../../src/services/activity/activity-interaction-adapters.ts'
 import { resolveActivityChainId } from '../../../src/core/activity/activity-chain.ts'
 
 function interactionItem(chainId, recipient = 'interaction-target') {

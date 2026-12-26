@@ -16,7 +16,7 @@ import {
   ledgerConnectSheetCopy,
   reduceLedgerAppAutoOpen,
   reduceLedgerApproval
-} from '../../../src/popup/services/ledger-approval-status.ts'
+} from '../../../src/services/hardware/ledger-approval-status.ts'
 
 function view(state, label = 'Confirm') {
   return ledgerApprovalView(state, label)

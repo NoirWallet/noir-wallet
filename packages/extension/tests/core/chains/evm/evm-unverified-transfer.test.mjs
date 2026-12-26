@@ -17,8 +17,8 @@ import {
   EvmTransactionError
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { mapEvmWalletRuntimeError } from '../../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
-import { getEvmSendPrepareError } from '../../../../src/popup/services/evm-send-validation.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
+import { getEvmSendPrepareError } from '../../../../src/popup/lib/evm-send-validation.ts'
+import { EvmWalletClientError } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 
 const chainId = parseChainId('eip155:1').id
 const tokenId = `${chainId}/erc20:0x3333333333333333333333333333333333333333`

@@ -5,7 +5,7 @@ import { zcashSubmissionFailure } from '../../../../src/core/zcash/wallet-rpc-er
 import { getConfirmationFailureResultCopy } from '../../../../src/lib/transaction-status-copy.ts'
 import { resolveMinedTransactionStatus } from '../../../../src/lib/transaction-status.ts'
 import { resolveZcashResultView } from '../../../../src/lib/transaction-result-model.ts'
-import { resolveScopedZcashActivityTransaction } from '../../../../src/popup/services/zcash-activity-detail.ts'
+import { resolveScopedZcashActivityTransaction } from '../../../../src/services/activity/zcash-activity-detail.ts'
 import { isWalletSnapshotIntegrityError } from '../../../../src/lib/wallet-snapshot-errors.ts'
 import { isWalletSnapshotRecoveryError, classifyError } from '../../../../src/lib/errors.ts'
 import {
@@ -16,22 +16,22 @@ import { getStoredTransparentAddressPath } from '../../../../src/lib/zcash-deriv
 import {
   getActivityTransactionReferences,
   isActivityTransactionHash
-} from '../../../../src/popup/services/activity-transaction-references.ts'
+} from '../../../../src/services/activity/activity-transaction-references.ts'
 import {
   buildMyAccountRecipientGroups,
   buildMyWalletRecipientGroups
-} from '../../../../src/popup/services/recipient-selector-model.ts'
+} from '../../../../src/services/send/recipient-selector-model.ts'
 import { formatWalletNameAtIndex } from '../../../../src/lib/format.ts'
 import { projectZcashV1Activity } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import {
   getActivityFailureLabel,
   getActivityProgressSteps,
   getActivityStatusPresentation
-} from '../../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../../src/services/activity/multichain-activity-presentation.ts'
 import {
   filterActivityItems,
   isActivityModelForScope
-} from '../../../../src/popup/services/activity-list-model.ts'
+} from '../../../../src/services/activity/activity-list-model.ts'
 
 const expiredSend = {
   id: 'tx-1',

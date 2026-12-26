@@ -3,7 +3,10 @@ import { useForm } from './hooks/use-form'
 import { useScope } from './hooks/use-scope'
 import { useStatus } from './hooks/use-status'
 import { PageShell } from './page-shell'
-import type { MigrationContext, MigrationDraft } from '@/popup/services/quantum-safe-migration'
+import type {
+  MigrationContext,
+  MigrationDraft
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 
 export function QuantumSafeMigrationPage() {
   const scope = useScope()

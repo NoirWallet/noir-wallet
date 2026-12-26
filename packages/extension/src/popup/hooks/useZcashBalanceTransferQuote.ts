@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteFailureMessage } from '@/services/swap/swap-quote-error-message'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
-import { zecToZats } from '@/core/services/native-zec-intents-swap'
+import { zecToZats } from '@/services/swap/intents/native-zec-intents-swap'
 import { safeBig } from '@/lib/big'
 import {
   cancelNativeZecIntentsSwap,
   prepareNativeZecIntentsSwap,
   type NativeZecIntentsSwapReview
-} from '@/popup/services/native-zec-intents-swap-client'
+} from '@/services/swap/intents/native-zec-intents-swap-client'
 import type { FundingSource, Network } from '@/types'
 import { useQuoteReview, useQuoteReviewTimer } from './useQuoteReview'
-import { nativeZecQuoteTerms } from '@/popup/services/quote-review'
+import { nativeZecQuoteTerms } from '@/services/swap/quote-review'
 
 type ZcashTransferQuoteScope = Readonly<{
   network: Network

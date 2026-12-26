@@ -12,7 +12,7 @@ import {
   type SwapBuildDataRaw,
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea/rhea-swap-protocol'
 import { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
 import {
   RheaSwapService,
@@ -32,7 +32,7 @@ import {
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope,
   type RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea'
 import { parseTransactionId, type TransactionGraph } from '@/core/transactions/domain'
 import {
   pendingSwapQuoteHandles,
@@ -100,7 +100,7 @@ import {
   NOIR_SWAP_REFERRAL
 } from '@/config/intents'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'

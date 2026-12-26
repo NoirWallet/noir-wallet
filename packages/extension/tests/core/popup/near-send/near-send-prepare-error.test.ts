@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { english } from '@/i18n/translator'
-import { NearWalletClientError } from '@/popup/services/near-wallet-client'
-import { describeNearSendPrepareError } from '@/popup/services/near-send-validation'
+import { NearWalletClientError } from '@/services/chains/near/near-wallet-client'
+import { describeNearSendPrepareError } from '../../../../src/services/send/near-send-validation'
 import {
   isNearAccessKeyUnavailableMessage,
   nearAccessKeyUnavailableNotice
-} from '@/popup/services/near-access-key-unavailable'
+} from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 
 test('a missing full-access key offers key management', () => {
   assert.deepEqual(

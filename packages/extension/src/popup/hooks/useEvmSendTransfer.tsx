@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
-import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
+import { formatSendFiatValue } from '@/services/send/send-transfer-model'
 import { InsufficientBalanceError } from '@/lib/errors'
 import {
   EvmWalletClientError,
   evmWalletClient,
   type EvmTransferReview,
   type EvmTransferSubmission
-} from '@/popup/services/evm-wallet-client'
+} from '@/services/chains/evm/evm-wallet-client'
 import {
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,
@@ -19,13 +19,13 @@ import {
   handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
-} from '@/popup/services/wallet-signing'
+} from '@/services/hardware/wallet-signing'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { useTranslation } from '@/i18n'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain'
-import { getEvmFeeTierPreviews } from '@/popup/services/network-fee-presentation'
+import { getEvmFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { useEvmConfirmationEstimate } from '@/popup/hooks/useEvmConfirmationEstimate'
@@ -33,7 +33,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
-} from '@/popup/services/transfer-maximum'
+} from '@/services/send/transfer-maximum'
 import {
   fallbackTransferMaximum,
   isTransferAmountSpendable
@@ -45,12 +45,12 @@ import {
   buildPrivateEvmTransferPath,
   resolveEvmNativeMaximumAmount,
   type EvmSendSourceMode
-} from '@/popup/services/evm-send-validation'
-import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
+} from '@/popup/lib/evm-send-validation'
+import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { rheaQuoteTerms } from '@/services/swap/quote-review'
+import { getShieldTransferChainIds } from '@/services/confidential/shield-transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -61,38 +61,38 @@ import {
   getEvmSendPrivacyWarning,
   resolveEvmSendAvailableRaw,
   resolveEvmSendRoute
-} from '@/popup/services/evm-send-routing'
+} from '@/services/send/evm-send-routing'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
   accountNetworksClient,
   getNetworkExecutionCapabilities,
   type AccountNetworksCatalogView,
   type AccountNetworksView
-} from '@/popup/services/account-networks-client'
-import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
+} from '@/services/account/account-networks-client'
+import { receiveTargetsClient } from '@/services/account/receive-targets-client'
+import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
 import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/popup/services/near-confidential-send'
+} from '@/services/confidential/near-confidential-send'
 import {
   buildPublicPrivateSendPath,
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
-} from '@/popup/services/public-private-send-preview'
-import type { RheaSwapQuoteView, RheaSwapToken } from '@/core/services/rhea-swap'
-import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
-import { createCrossChainSendCapabilities } from '@/popup/services/cross-chain-send-assets'
+} from '@/services/confidential/public-private-send-preview'
+import type { RheaSwapQuoteView, RheaSwapToken } from '@/services/swap/rhea'
+import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
+import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'
 import {
   supportsGasStation,
   useGasStationPayment,
@@ -101,7 +101,7 @@ import {
 import { currentGasStationChains } from '@/store/gas-station-store'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { usePublicPrivateSendFormFee } from '@/popup/hooks/usePublicPrivateSendFormFee'
-import { swapFormEvmTierPreviews } from '@/popup/services/swap-form-network-fee'
+import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
 
 interface EvmSendAsset {
   readonly asset: PortfolioAssetView

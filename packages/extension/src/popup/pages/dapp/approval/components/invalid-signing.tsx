@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { DAppRequestHeader } from '@/popup/components/dapp/ApprovalRequestPresentation'
-import type { DAppSite } from '@/popup/services/dapp-site'
+import type { DAppSite } from '@/services/dapp/dapp-site'
 
 export function InvalidSigningRequest({
   site,

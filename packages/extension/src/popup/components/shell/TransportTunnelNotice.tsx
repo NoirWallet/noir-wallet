@@ -12,7 +12,7 @@ import { useLocation, useNavigate } from '../../provider/Router'
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
-} from '../../services/extension-prompt-surface'
+} from '@/services/dapp/extension-prompt-surface'
 
 const SETTINGS_PATH = '/security-privacy'
 

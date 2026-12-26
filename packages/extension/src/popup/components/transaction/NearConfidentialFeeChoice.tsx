@@ -4,7 +4,7 @@ import {
   ConfidentialFeeCoverage,
   type ConfidentialFeeCoverageProps
 } from '@/popup/components/transaction/ConfidentialFeeCoverage'
-import { NEAR_CONFIDENTIAL_PROVIDER_LABEL } from '@/popup/services/near-confidential-send'
+import { NEAR_CONFIDENTIAL_PROVIDER_LABEL } from '@/services/confidential/near-confidential-send'
 
 export function NearConfidentialProviderLabel({ children }: { readonly children?: ReactNode }) {
   return (

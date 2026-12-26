@@ -14,7 +14,7 @@ import {
 import { TransactionNotice } from './TransactionNotice'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
-import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
+import type { ActivityTransactionView } from '@/services/activity/activity-transaction-model'
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null

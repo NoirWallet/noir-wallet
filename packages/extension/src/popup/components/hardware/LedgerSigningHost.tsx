@@ -8,8 +8,8 @@ import {
   rememberLedgerInlineRequest,
   subscribeLedgerWalletSession,
   unmarkLedgerWalletHostMounted
-} from '@/popup/services/ledger-wallet-session'
-import { canHostLedgerWalletSigning } from '@/popup/services/shield-hardware-tab'
+} from '@/services/hardware/ledger-wallet-session'
+import { canHostLedgerWalletSigning } from '@/services/confidential/shield-hardware-tab'
 
 const LedgerSigningHostRuntime = lazy(() =>
   import('./LedgerSigningHostRuntime').then(module => ({

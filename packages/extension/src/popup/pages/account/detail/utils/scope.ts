@@ -5,7 +5,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { AccountData, WalletItem } from '@/types'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { MenuItemDescriptor } from './menu'
 
 export type AccountRemovalPhase = 'idle' | 'confirming' | 'removing'

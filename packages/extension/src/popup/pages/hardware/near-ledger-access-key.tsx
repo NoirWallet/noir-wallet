@@ -28,7 +28,7 @@ import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { useLocation } from '@/popup/provider/Router'
-import { parseLedgerAccountIndex } from '@/popup/services/ledger-connect-model'
+import { parseLedgerAccountIndex } from '@/services/hardware/ledger-connect-model'
 import {
   pollNearAccessKeyOperation,
   requestNearAccessKeyAddHardware,

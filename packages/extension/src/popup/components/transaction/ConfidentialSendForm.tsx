@@ -2,11 +2,11 @@ import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioReadModel, PortfolioAssetView } from '@/core/portfolio'
 import { resolveEvmChainIconAlias } from '@/config/icons'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -22,9 +22,9 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
-import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
+import { formatSendFiatValue } from '@/services/send/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapPreferences } from '@/store/swap-store'
 import { SendFormView, SendFormActions } from '@/popup/components/transaction/SendInputCards'
@@ -37,9 +37,9 @@ import {
 } from '@/popup/components/transaction/ConfidentialFeeCoverage'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
-import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
+import type { ShieldTokenPickerItem } from '@/services/confidential/shield-transfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
+import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import {
   TransactionReviewExchangeSummary,
@@ -53,19 +53,19 @@ import {
   type TransactionNoticeContent
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
+import { needsShieldHardwareTab } from '@/services/confidential/shield-hardware-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
 import {
   getSwapQuoteNotice,
   getSwapQuoteFailureMessage,
   NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/swap-quote-error-message'
 import {
   NearAccessKeyUnavailableNotice,
   useNearAccessKeyUnavailableNotice
 } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   clusterNetworkFeeDetails,
@@ -73,9 +73,9 @@ import {
   previewClusterFeeTier,
   previewClusterNetworkFeeTiers,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+} from '@/services/confidential/confidential-funding-client'
+import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
+import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import {
   buildExternalShieldWithdrawRequest,
   canOpenShieldActivity,
@@ -91,18 +91,18 @@ import {
   selectDefaultShieldWithdrawSource,
   resolveShieldManagedAsset,
   type ShieldFundingAsset
-} from '@/popup/services/shield-transfer'
+} from '@/services/confidential/shield-transfer'
 import {
   normalizePrivateBalanceTransferInput,
   resolvePrivateBalanceTransferAmount
-} from '@/popup/services/private-balance-transfer'
-import { estimateConfidentialSendTime } from '@/popup/services/send-time-estimate'
+} from '@/services/confidential/private-balance-transfer'
+import { estimateConfidentialSendTime } from '@/services/send/send-time-estimate'
 import {
   insufficientBalanceLabel,
   localizedQuoteAction,
   quoteAcceptanceLabelFor
 } from '@/popup/components/swap/swap-copy'
-import { confidentialQuoteTerms } from '@/popup/services/quote-review'
+import { confidentialQuoteTerms } from '@/services/swap/quote-review'
 import {
   createGasStationPreview,
   GasStationNetworkFee,
@@ -114,7 +114,7 @@ import {
   nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
-import { getTransferDomainBalanceRaw } from '@/popup/services/private-balance-transfer'
+import { getTransferDomainBalanceRaw } from '@/services/confidential/private-balance-transfer'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'

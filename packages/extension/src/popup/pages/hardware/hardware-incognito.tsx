@@ -12,7 +12,7 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { HardwareWalletLogo } from '../../components/hardware/HardwareWalletLogo'
 import { QRScanner } from '../../components/hardware/QRScanner'
 import { Button } from '../../components/ui/button'
-import { filterKeystoneMultiAccountsPayload } from '../../services/keystone-chain-selection'
+import { filterKeystoneMultiAccountsPayload } from '@/services/hardware/keystone-chain-selection'
 
 export default function HardwareIncognito() {
   const { t } = useTranslation()

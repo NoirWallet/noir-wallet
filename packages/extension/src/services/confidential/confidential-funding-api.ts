@@ -9,12 +9,12 @@ import {
   type RheaAccessTokens,
   type RheaFeePurpose
 } from '@/config/intents'
-import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
+import { readRheaDestinationHash } from '@/services/swap/rhea/rhea-order-status'
 import {
   createOneClickOrder,
   parseOneClickDepositMemo,
   type OneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+} from '@/services/swap/intents/one-click-order'
 import {
   NOIR_APP_FEE_RECIPIENT,
   createOneClickQuoteRequest,
@@ -30,24 +30,24 @@ import type {
   ConfidentialQuote,
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import {
   assertConfidentialQuoteBinding,
   assertFlexibleExternalDepositQuoteBinding
-} from '@/core/services/confidential-funding'
+} from '@/services/confidential'
 import {
   isNearChainConfidentialProtocolAsset,
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
-} from '@/background/confidential/confidential-near-quote'
+} from '@/services/confidential/confidential-near-quote'
 import {
   ConfidentialFundingApiError,
   isRecord,
   optionalString,
   requestConfidential
-} from './confidential-http'
+} from '@/services/confidential/confidential-http'
 
-export { ConfidentialFundingApiError } from './confidential-http'
+export { ConfidentialFundingApiError } from '@/services/confidential/confidential-http'
 
 const MAX_CONFIDENTIAL_PROVIDER_FEE_BPS = 25
 const INTENTS_CONTRACT = 'intents.near'

@@ -9,7 +9,7 @@ import {
   ShieldProviderLogo,
   SHIELD_PROVIDERS
 } from '@/popup/components/portfolio/shield-providers'
-import { SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
+import { SHIELD_ACTIONS } from '@/services/confidential/shield-action-selection'
 import type { PortfolioChainView } from '@/core/portfolio'
 import {
   isShieldProviderActionDisabled,

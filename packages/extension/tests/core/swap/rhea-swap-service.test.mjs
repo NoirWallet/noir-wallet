@@ -10,18 +10,18 @@ import {
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import {
   readRheaDestinationHash,
   readRheaOrderSettlement
-} from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
+} from '../../../src/services/swap/rhea/rhea-order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
-} from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
-import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
+} from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
+import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
 import {
   EvmRpcError,
   EvmSequentialSimulationRevertedError
@@ -38,7 +38,7 @@ import {
   rheaSwapQuoteReferral,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
-} from '../../../src/core/services/rhea-swap/index.ts'
+} from '../../../src/services/swap/rhea/index.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',

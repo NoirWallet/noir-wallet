@@ -7,7 +7,7 @@ import {
   getSwapCatalogDisplaySeeds,
   loadTokenCatalogByChain,
   mergeTokenCatalogs
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/swap-catalog-loading.ts'
 
 const zcashChain = {
   id: 'bip122:00040fe8ec8471911baa1db1266ea15d',

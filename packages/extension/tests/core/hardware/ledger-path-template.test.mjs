@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { ledgerCandidatePaths } from '../../../src/popup/services/ledger-account-discovery-model.ts'
+import { ledgerCandidatePaths } from '../../../src/services/hardware/ledger-account-discovery-model.ts'
 import {
   ledgerPageStart,
   parseLedgerDerivationIndex,

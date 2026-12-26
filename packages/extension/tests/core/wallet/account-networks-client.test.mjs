@@ -5,7 +5,7 @@ import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '../../../src/core/chains/registry/index.ts'
-import { createAccountNetworksClient } from '../../../src/popup/services/account-networks-client.ts'
+import { createAccountNetworksClient } from '../../../src/services/account/account-networks-client.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
 import { isMainWalletWithdrawalAccount } from '../../../src/lib/gas-station-withdrawal-eligibility.ts'
 

@@ -1,7 +1,7 @@
 import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
+import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
 import type { GasStationChain } from '../api/endpoints'
 import { calculateGasFunding } from './requirement'

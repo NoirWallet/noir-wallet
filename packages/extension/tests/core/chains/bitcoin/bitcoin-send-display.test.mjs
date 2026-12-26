@@ -4,7 +4,7 @@ import {
   formatBitcoinInputAddressType,
   isBitcoinBalanceKnown,
   isBitcoinSendAmountValid
-} from '../../../../src/popup/services/bitcoin-send-model'
+} from '../../../../src/services/send/bitcoin-send-model'
 
 function input(scriptType) {
   return { scriptType }

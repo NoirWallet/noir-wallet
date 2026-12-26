@@ -1,6 +1,9 @@
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { evaluateIntentsStatusQuoteBinding, type SwapStatus } from '@/core/services/intents-api'
+import {
+  evaluateIntentsStatusQuoteBinding,
+  type SwapStatus
+} from '@/services/swap/intents/intents-api'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
 import { transactionRecorder } from './transaction-recorder'

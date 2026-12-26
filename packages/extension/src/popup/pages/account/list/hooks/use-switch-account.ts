@@ -1,7 +1,7 @@
 import { shouldSkipAccountListSwitch } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
 import type { AccountSwitchProps, AccountSwitchTarget } from '@/popup/hooks/useAccountSwitch'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { useWalletStore } from '@/store/wallet-store'
 
 export function useSwitchAccount(

@@ -18,7 +18,7 @@ const { decodeTransportRelayBody, encodeTransportRelayBody, setTransportPrivateF
 const { TRANSPORT_UNAVAILABLE_ERROR } = await import('../../../../src/core/transport/protocol.ts')
 const { RheaSwapApi } = await import('../../../../src/services/swap/rhea-swap-api.ts')
 const { getRheaSwapErrorMessage } =
-  await import('../../../../src/popup/services/rhea-swap-client.ts')
+  await import('../../../../src/services/swap/rhea/rhea-swap-client.ts')
 const { createEvmRpcClient } =
   await import('../../../../src/infrastructure/chains/evm/evm-rpc-client.ts')
 

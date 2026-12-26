@@ -3,7 +3,7 @@ import type {
   AccountNetworksCatalogView,
   AccountNetworksView,
   AccountNetworkView
-} from '@/popup/services/account-networks-client'
+} from '@/services/account/account-networks-client'
 
 export type ResolvedZcashCatalog =
   | {

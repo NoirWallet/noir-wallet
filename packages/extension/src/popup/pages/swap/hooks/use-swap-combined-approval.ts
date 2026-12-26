@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 
 export function useSwapCombinedApproval(onBroadcast: (swapHash: string, swapId: string) => void) {

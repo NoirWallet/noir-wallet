@@ -1,6 +1,6 @@
-import { isZecToken } from '@/core/services/intents-api'
+import { isZecToken } from '@/services/swap/intents/intents-api'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/popup/services/swap-estimate'
+import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/swap-estimate'
 import type { SwapPageState } from '@/popup/pages/swap/store/swap-page-store'
 
 export function presentSwapReviewAmounts(state: SwapPageState): {

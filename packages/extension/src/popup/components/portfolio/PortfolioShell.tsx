@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger
 } from '@/popup/components/ui/dropdown-menu'
 import { NetworkFilter, NetworkFilterToolbar } from '@/popup/components/common/NetworkFilter'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import { useTranslation, type Translator } from '@/i18n'
 import {
   PortfolioAssetGroupCard,
@@ -35,7 +35,7 @@ import {
   getPortfolioChainSection,
   type PortfolioAssetGroup,
   type PortfolioTokenRow
-} from '@/popup/services/portfolio-presentation'
+} from '@/services/portfolio/portfolio-presentation'
 
 type PortfolioViewMode = 'assets' | 'chains'
 

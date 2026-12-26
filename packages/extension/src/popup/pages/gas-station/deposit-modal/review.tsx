@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import type { QuoteResult } from '@/core/services/intents-api'
+import type { QuoteResult } from '@/services/swap/intents/intents-api'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { Button } from '@/popup/components/ui/button'
-import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
-import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
+import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
+import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
 import { GasStationReviewRow } from '../components/review-row'
 
 type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>

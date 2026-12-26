@@ -3,8 +3,8 @@ import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { ActivityTransactionBody } from '@/popup/components/transaction/ActivityTransactionBody'
 import { TransactionResultDetailRow } from '@/popup/components/transaction/TransactionResult'
-import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
-import { getOnchainTransactionFailureLabel } from '@/popup/services/onchain-transaction-result'
+import type { ActivityTransactionView } from '@/services/activity/activity-transaction-model'
+import { getOnchainTransactionFailureLabel } from '@/services/activity/onchain-transaction-result'
 import type { TransactionFailureCode, TransactionLifecycleStatus } from '@/core/transactions/domain'
 
 export function ResultBody({

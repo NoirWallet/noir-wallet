@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useDAppExecutionMode } from '@/popup/hooks/useDAppExecutionMode'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { useIncognitoSetupResume } from '@/popup/hooks/useIncognitoSetupResume'
-import { incognitoPresentation } from '@/popup/services/account-network-presentation'
-import { manageableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { incognitoPresentation } from '@/services/account/account-network-presentation'
+import { manageableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   canManageSoftwareNetworks,

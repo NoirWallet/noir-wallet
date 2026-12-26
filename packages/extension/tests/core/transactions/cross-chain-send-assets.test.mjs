@@ -14,10 +14,10 @@ import {
   resolveCrossChainSendDestinationSupport,
   resolveCrossChainSendRouteAssetDisplay,
   resolveCrossChainSendDraft
-} from '../../../src/popup/services/cross-chain-send-assets.ts'
+} from '../../../src/services/send/cross-chain-send-assets.ts'
 import { ALL_CHAIN_FEATURE_FLAGS } from '../../../src/config/multichain-feature-flags.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { getSwapDestinationTokens } from '../../../src/popup/services/swap-token-selection.ts'
+import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 import { MARKET_ASSETS } from '../../../src/config/asset-market-assets.ts'
 
 const eth = {

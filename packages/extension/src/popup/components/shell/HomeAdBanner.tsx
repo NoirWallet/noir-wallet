@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
-import { loadHomeAd, readCachedHomeAd } from '../../services/home-ad-client'
+import { loadHomeAd, readCachedHomeAd } from '../../pages/home/utils/home-ad-client'
 
 export function HomeAdBanner() {
   const { t } = useTranslation()

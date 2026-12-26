@@ -13,20 +13,20 @@ import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
 import { useShieldBalances } from '../../../hooks/useShieldBalances'
 import { useWalletAssets } from '../../../hooks/useWalletAssets'
 import { taskWalletsEnabled, useTaskWallets } from '../../../hooks/useTaskWallets'
-import { getAssetDomainRaw } from '../../../services/asset-domains'
+import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
 import {
   getHomeAssetBreakdown,
   resolveHomeCachedTotal,
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
-} from '../../../services/home-asset-breakdown'
-import type { HomeAssetDomain, HomeDefaultTab } from '../../../services/home-navigation'
-import { canSwapNativeShieldZec } from '../../../services/shield-swap-zec-sources'
+} from '@/services/portfolio/home-asset-breakdown'
+import type { HomeAssetDomain, HomeDefaultTab } from '../utils/home-navigation'
+import { canSwapNativeShieldZec } from '@/services/confidential/shield-swap-zec-sources'
 import {
   BNB_PRICE_ASSET_ID,
   summarizeTaskWallets,
   withTaskWalletsTotal
-} from '../../../services/task-wallets-presentation'
+} from '@/services/task/task-wallets-presentation'
 import type { useScope } from './use-scope'
 
 const canUseSharedPortfolioTotalCache = __ENABLED_CHAIN_FEATURE_FLAGS__.length > 1

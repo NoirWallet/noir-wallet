@@ -9,7 +9,7 @@ import {
   SOLANA_SHIELD_DEPOSIT_SOL_RESERVE_LAMPORTS,
   solanaShieldDepositMaximumRaw,
   solanaShieldRefundAddress
-} from '../../../src/popup/services/solana-shield-deposit.ts'
+} from '../../../src/services/confidential/solana-shield-deposit.ts'
 
 const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'

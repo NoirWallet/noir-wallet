@@ -3,16 +3,16 @@ import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { submitApprovalWindow } from '@/popup/services/approval-submit'
-import { downloadTextFile } from '@/popup/services/download-file'
-import { getPrivateKeyExportErrorMessage } from '@/popup/services/private-key-export'
-import { taskRequestLine } from '@/popup/services/task-authorizations'
+import { submitApprovalWindow } from '@/services/dapp/approval-submit'
+import { downloadTextFile } from '@/popup/lib/download-file'
+import { getPrivateKeyExportErrorMessage } from '@/services/wallet/private-key-export'
+import { taskRequestLine } from '@/services/task/task-authorizations'
 import {
   filePasswordProblem,
   readTaskKeyExportView,
   readTaskKeyFile,
   taskKeyFileName
-} from '@/popup/services/task-key-export'
+} from '@/services/task/task-key-export'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'

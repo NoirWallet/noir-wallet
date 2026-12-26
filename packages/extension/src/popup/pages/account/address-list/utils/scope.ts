@@ -1,10 +1,10 @@
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import type { AccountNetworkAddressView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkAddressView } from '@/services/account/account-networks-client'
 import {
   publicZcashSchemes,
   publicZcashSource
-} from '@/popup/services/account-network-presentation'
+} from '@/services/account/account-network-presentation'
 import type { Network } from '@/types'
 
 export type AddressMode = 'public' | 'private'

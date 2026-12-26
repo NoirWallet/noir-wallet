@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline
-} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+} from '@/services/swap/rhea/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getChainFromAssetId } from '@/lib/format'
@@ -13,23 +13,26 @@ import { useTransactionResultStore } from '@/store/transaction-result-store'
 import {
   quoteDepositTransferClient,
   submitZcashQuoteDeposit
-} from '@/popup/services/quote-deposit-transfer-client'
-import { confirmWalletReview } from '@/popup/services/rhea-review'
-import { rheaSwapClient, getSwapSubmissionErrorMessage } from '@/popup/services/rhea-swap-client'
+} from '@/services/swap/quote-deposit-transfer-client'
+import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
+import {
+  rheaSwapClient,
+  getSwapSubmissionErrorMessage
+} from '@/services/swap/rhea/rhea-swap-client'
 import {
   getNativeZecIntentsSwap,
   type NativeZecIntentsSwapReview
-} from '@/popup/services/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding } from '@/core/services/native-zec-intents-swap'
+} from '@/services/swap/intents/native-zec-intents-swap-client'
+import { sameNativeZecQuoteBinding } from '@/services/swap/intents/native-zec-intents-swap'
 import { selectDepositFee, resolveReviewedPayment } from '@/core/zcash/fee-policy'
-import { confidentialFundingClient } from '@/popup/services/confidential-funding-client'
-import { canOpenShieldActivity } from '@/popup/services/shield-transfer'
+import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
+import { canOpenShieldActivity } from '@/services/confidential/shield-transfer'
 import {
   runWalletConfirm,
   usesWalletSigning,
   handoffWalletConfirm
-} from '@/popup/services/wallet-signing'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+} from '@/services/hardware/wallet-signing'
+import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -41,19 +44,19 @@ import {
   isPreparedSwapFeeUnaffordable,
   resolveSwapResultReturnPaths,
   resolveSwapReviewAction
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/swap-page-model'
 import {
   nearGasStationPreviewFundingAmount,
   nearGasStationReviewDraft
 } from '@/popup/pages/gas-station/gas-panel'
-import { parseShieldSwapZecSourceParam } from '@/popup/services/shield-swap-zec-sources'
+import { parseShieldSwapZecSourceParam } from '@/services/confidential/shield-swap-zec-sources'
 import { finishQuoteDepositSubmission } from '@/popup/pages/swap/utils/quote-deposit-hardware'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
-import { createRheaSwapBinding } from '@/popup/services/quote-deposit-transfer-client'
+import { createRheaSwapBinding } from '@/services/swap/quote-deposit-transfer-client'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'

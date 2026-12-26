@@ -5,7 +5,7 @@ import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '../../../src/core/chains/registry/index.ts'
-import { createReceiveTargetsClient } from '../../../src/popup/services/receive-targets-client.ts'
+import { createReceiveTargetsClient } from '../../../src/services/account/receive-targets-client.ts'
 import {
   getActiveChainEndpointSettings,
   setActiveChainEndpointSettings
