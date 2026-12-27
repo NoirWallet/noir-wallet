@@ -1,4 +1,8 @@
-import type { ComponentProps } from 'react'
+import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
+import type { useDappMode } from '../hooks/use-dapp-mode'
+import type { useIncognito } from '../hooks/use-incognito'
+import type { HomePortfolio } from '../hooks/use-portfolio'
+import type { useScope } from '../hooks/use-scope'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { AccountTotalValue } from '../../../components/account/AccountTotalValue'
@@ -10,71 +14,67 @@ import { SidebarModeToggle } from '../../../components/shell/SidebarModeToggle'
 import { useNavigate } from '../../../provider/Router'
 import { GasStationEntry } from '../../gas-station/entry'
 
-type HeaderProps = Omit<ComponentProps<typeof AccountSwitcher>, 'renderAccountTotal'> & {
-  readonly scopeKey: string
-  readonly total: string | null
-  readonly totalPartial: boolean
-  readonly portfolioValues: Parameters<typeof resolveAccountPortfolioValue>[3]
-  readonly balances: Parameters<typeof resolveAccountPortfolioValue>[4]
-  readonly assetPrices: Parameters<typeof selectZcashUsdPrice>[0]
-  readonly network: Parameters<typeof resolveAccountPortfolioValue>[2]
-  readonly balancesHidden: boolean
-  readonly modeActionsReady: boolean
-  readonly modeSwitchPending: boolean
-  readonly showGasStationEntry: boolean
-  readonly onDAppClick: () => void | Promise<void>
-}
-
 export function Header({
-  scopeKey,
-  total,
-  totalPartial,
-  portfolioValues,
-  balances,
-  assetPrices,
-  network,
-  balancesHidden,
-  modeActionsReady,
-  modeSwitchPending,
-  showGasStationEntry,
-  onDAppClick,
-  ...switcherProps
-}: HeaderProps) {
+  switchingTo,
+  onSwitchAccount,
+  scope,
+  incognito,
+  portfolio: { balanceDisplay, portfolioValues, assets },
+  dappMode: { modeActionsReady, modeSwitchPending, handleDAppClick }
+}: Pick<ReturnType<typeof useAccountSwitch>, 'switchingTo' | 'onSwitchAccount'> & {
+  readonly scope: ReturnType<typeof useScope>
+  readonly incognito: Pick<ReturnType<typeof useIncognito>, 'balances' | 'walletMode'>
+  readonly portfolio: Pick<HomePortfolio, 'balanceDisplay' | 'portfolioValues' | 'assets'>
+  readonly dappMode: Pick<
+    ReturnType<typeof useDappMode>,
+    'modeActionsReady' | 'modeSwitchPending' | 'handleDAppClick'
+  >
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const switching = Boolean(switchingTo)
+  const total = balanceDisplay.totals.all
 
   return (
     <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
       <AccountSwitcher
-        key={scopeKey}
-        {...switcherProps}
+        key={scope.modeScopeKey}
+        switching={switching}
+        onSwitchAccount={onSwitchAccount}
+        accountName={scope.accountDisplayName}
+        accountIdentity={scope.effectiveAccount}
+        accountCatalog={switchingTo ? null : scope.accountCatalog}
+        publicAccountCatalog={switchingTo?.catalog ?? scope.publicAccountCatalog}
+        accountCatalogError={scope.accountNetworksError}
+        defaultEvmMode={incognito.walletMode}
+        className="min-w-0"
         renderAccountTotal={account => (
           <AccountTotalValue
             snapshot={
               account.active && total !== null
-                ? { totalUsd: total, complete: !totalPartial }
+                ? { totalUsd: total, complete: !balanceDisplay.partial.all }
                 : resolveAccountPortfolioValue(
                     account.walletId,
                     account.accountId,
-                    network,
+                    scope.currentNetwork,
                     portfolioValues,
-                    balances,
-                    selectZcashUsdPrice(assetPrices, network)
+                    incognito.balances,
+                    selectZcashUsdPrice(assets.prices, scope.currentNetwork)
                   )
             }
-            hidden={balancesHidden}
+            hidden={assets.balancesHidden}
             className="max-w-[65%] shrink-0 truncate text-right text-sm font-semibold"
           />
         )}
       />
       <div
         data-testid="home-header-actions"
-        inert={switcherProps.switching}
+        inert={switching}
         className="flex items-center justify-end gap-3"
       >
-        {showGasStationEntry ? (
+        {scope.showGasStationEntry ? (
           <GasStationEntry
-            switching={switcherProps.switching}
+            switching={switching}
             onClick={() => navigate.navigate('/gas-station')}
           />
         ) : null}
@@ -102,7 +102,7 @@ export function Header({
                 key={path}
                 type="button"
                 onClick={() =>
-                  path === '/dapp-connections' ? void onDAppClick() : navigate.navigate(path)
+                  path === '/dapp-connections' ? void handleDAppClick() : navigate.navigate(path)
                 }
                 disabled={path === '/dapp-connections' && (!modeActionsReady || modeSwitchPending)}
                 className="wallet-interactive flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm hover:bg-white/5 active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"

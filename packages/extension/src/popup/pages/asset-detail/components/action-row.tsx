@@ -2,72 +2,26 @@ import { useTranslation } from '@/i18n'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
-import type { AssetDomain } from '@/services/portfolio/asset-domains'
-import type { PublicZcashSource } from '../utils/display'
+import type { AssetDetailActions } from '../hooks/use-actions'
+import type { AssetDetailBalances } from '../hooks/use-balances'
+import type { ReadyAssetDetailScope } from '../hooks/use-scope'
 
 export function ActionRow({
-  detailMode,
-  canMovePrivate,
-  canSwapPrivate,
-  canUseNearConfidential,
-  confidentialOnly,
-  nativeCanSendShield,
-  nativeCanReceive,
-  nativeCanShield,
-  canSwapNativeZec,
-  canSend,
-  canReceive,
-  canSwap,
-  publicSourceUnavailable,
-  hasConfidentialCapability,
-  nearConfidentialAuthorized,
-  chainFamily,
-  isZcashAsset,
-  hasFundingSource,
-  publicSource,
-  nearKeyUnsupported,
-  walletId,
-  accountId,
-  hasEd25519Key,
-  onPrivateTransfer,
-  onSwap,
-  onShieldAction,
-  onSend,
-  onReceive,
-  onShieldFunds
+  scope,
+  balances,
+  actions
 }: {
-  readonly detailMode: AssetDomain
-  readonly canMovePrivate: boolean
-  readonly canSwapPrivate: boolean
-  readonly canUseNearConfidential: boolean
-  readonly confidentialOnly: boolean
-  readonly nativeCanSendShield: boolean
-  readonly nativeCanReceive: boolean
-  readonly nativeCanShield: boolean
-  readonly canSwapNativeZec: boolean
-  readonly canSend: boolean
-  readonly canReceive: boolean
-  readonly canSwap: boolean
-  readonly publicSourceUnavailable: boolean
-  readonly hasConfidentialCapability: boolean
-  readonly nearConfidentialAuthorized: boolean
-  readonly chainFamily: string
-  readonly isZcashAsset: boolean
-  readonly hasFundingSource: boolean
-  readonly publicSource: PublicZcashSource
-  readonly nearKeyUnsupported: boolean
-  readonly walletId: string | null
-  readonly accountId: string | null
-  readonly hasEd25519Key: boolean
-  readonly onPrivateTransfer: (intent: 'deposit' | 'withdraw') => void
-  readonly onSwap: (domain: 'public' | 'private', fundingSource?: PublicZcashSource) => void
-  readonly onShieldAction: (action: 'send' | 'receive' | 'swap') => void
-  readonly onSend: (source: PublicZcashSource) => void
-  readonly onReceive: (source?: PublicZcashSource) => void
-  readonly onShieldFunds: (direction: 'shield' | 'unshield') => void
+  readonly scope: ReadyAssetDetailScope
+  readonly balances: AssetDetailBalances
+  readonly actions: AssetDetailActions
 }) {
   const { t } = useTranslation()
+  const { detailMode, nativeZcash, publicSource, publicSourceUnavailable } = balances
   if (detailMode === 'all') return null
+  const shielded = detailMode === 'shield'
+  const confidentialOnly = Boolean(scope.confidentialOnlyDetail)
+  const receiveSource =
+    balances.isZcashAsset && scope.route.fundingSource !== null ? publicSource : undefined
   return (
     <>
       <div
@@ -75,94 +29,86 @@ export function ActionRow({
         className="wallet-action-row grid auto-cols-fr grid-flow-col items-start gap-2 pb-3"
       >
         {detailMode === 'private' ? (
-          <>
-            <WalletActionButton
-              icon={<WalletActionIcon action="deposit" />}
-              label={t('portfolio.deposit')}
-              disabled={!canMovePrivate}
-              onClick={() => onPrivateTransfer('deposit')}
-            />
-            <WalletActionButton
-              icon={<WalletActionIcon action="withdraw" />}
-              label={t('portfolio.withdraw')}
-              disabled={!canMovePrivate}
-              onClick={() => onPrivateTransfer('withdraw')}
-            />
-            <WalletActionButton
-              icon={<WalletActionIcon action="swap" />}
-              label={t('portfolio.swap')}
-              disabled={!canSwapPrivate}
-              onClick={() => onSwap('private')}
-            />
-          </>
+          actions
+            .accountActions('private')
+            .map(({ action, ...button }) => (
+              <WalletActionButton
+                key={action}
+                icon={<WalletActionIcon action={action} />}
+                {...button}
+              />
+            ))
         ) : (
           <>
             <WalletActionButton
-              icon={<WalletActionIcon action="send" shielded={detailMode === 'shield'} />}
+              icon={<WalletActionIcon action="send" shielded={shielded} />}
               label={t('common.send')}
               disabled={
-                detailMode === 'shield'
-                  ? !canUseNearConfidential && (confidentialOnly || !nativeCanSendShield)
-                  : !canSend || publicSourceUnavailable
+                shielded
+                  ? !scope.canUseNearConfidential &&
+                    (confidentialOnly || !nativeZcash.canSendShield)
+                  : !balances.canSend || publicSourceUnavailable
               }
               onClick={() => {
-                if (detailMode === 'shield') onShieldAction('send')
-                else onSend(publicSource)
+                if (shielded) actions.handleShieldAction('send')
+                else actions.handleSend('public', publicSource)
               }}
             />
             <WalletActionButton
-              icon={<WalletActionIcon action="receive" shielded={detailMode === 'shield'} />}
+              icon={<WalletActionIcon action="receive" shielded={shielded} />}
               label={t('portfolio.receive')}
               disabled={
-                detailMode === 'public'
-                  ? !canReceive
-                  : !canUseNearConfidential && (confidentialOnly || !nativeCanReceive)
+                shielded
+                  ? !scope.canUseNearConfidential && (confidentialOnly || !nativeZcash.canReceive)
+                  : !balances.canReceive
               }
               onClick={() =>
-                detailMode === 'shield'
-                  ? onShieldAction('receive')
-                  : onReceive(isZcashAsset && hasFundingSource ? publicSource : undefined)
+                shielded
+                  ? actions.handleShieldAction('receive')
+                  : actions.handleReceive(receiveSource)
               }
             />
             <WalletActionButton
               icon={<WalletActionIcon action="shield" />}
               label="Shield"
               disabled={
-                !hasConfidentialCapability &&
-                !nativeCanShield &&
-                !(nearConfidentialAuthorized && chainFamily === 'near')
+                !scope.hasConfidentialCapability &&
+                !nativeZcash.canShield &&
+                !(scope.nearConfidentialAuthorized && scope.chain.chain.family === 'near')
               }
-              onClick={() => onShieldFunds('shield')}
+              onClick={() => actions.handleShieldFunds('shield')}
             />
-            {detailMode === 'shield' && (
+            {shielded && (
               <WalletActionButton
                 icon={<WalletActionIcon action="unshield" />}
                 label="Unshield"
-                disabled={!canUseNearConfidential && !nativeCanSendShield}
-                onClick={() => onShieldFunds('unshield')}
+                disabled={!scope.canUseNearConfidential && !nativeZcash.canSendShield}
+                onClick={() => actions.handleShieldFunds('unshield')}
               />
             )}
             <WalletActionButton
               icon={<WalletActionIcon action="swap" />}
               label={t('portfolio.swap')}
               disabled={
-                detailMode === 'shield'
-                  ? !canUseNearConfidential && !canSwapNativeZec
-                  : !canSwap || publicSourceUnavailable
+                shielded
+                  ? !scope.canUseNearConfidential && !balances.canSwapNativeZec
+                  : !balances.canSwap || publicSourceUnavailable
               }
               onClick={() =>
-                detailMode === 'shield' ? onShieldAction('swap') : onSwap('public', publicSource)
+                shielded
+                  ? actions.handleShieldAction('swap')
+                  : actions.handleSwap('public', publicSource)
               }
             />
           </>
         )}
       </div>
-      {nearKeyUnsupported ? (
+      {scope.nearKeyUnsupported ? (
         <NearKeyUnsupportedHint
           className="pb-3"
-          walletId={walletId}
-          accountId={accountId}
-          hasEd25519Key={hasEd25519Key}
+          walletId={scope.effectiveWalletId}
+          accountId={scope.effectiveAccountId}
+          hasEd25519Key={scope.nearMessageKey?.ed25519KeyOnDevice === true}
         />
       ) : null}
     </>

@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { findAssetPrice } from '@/core/prices'
 import { formatExplorerUrl } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -34,7 +33,6 @@ import {
 } from '../utils/display'
 
 export function useBalances(scope: AssetDetailScope) {
-  const [searchParams] = useSearchParams()
   const {
     asset,
     chain,
@@ -61,14 +59,7 @@ export function useBalances(scope: AssetDetailScope) {
     route
   } = scope
 
-  const {
-    history: visibleHistory,
-    range: historyRange,
-    availableRanges: historyRanges,
-    status: historyStatus,
-    setRange: setHistoryRange,
-    retry: retryHistory
-  } = useAssetMarketHistory(asset?.asset.id)
+  const marketHistory = useAssetMarketHistory(asset?.asset.id)
   const bitcoinDetail = chain?.chain.family === 'bitcoin'
   const { catalog: bitcoinCatalog, setActiveAddressType } = useBitcoinBalanceCatalog(
     bitcoinDetail ? effectiveWalletId : null,
@@ -85,13 +76,14 @@ export function useBalances(scope: AssetDetailScope) {
       : undefined
   )
 
+  const quote = asset ? findAssetPrice(prices, asset.asset.id) : undefined
   const categories =
     asset && !waitingForNativeZcash
       ? getAssetDetailCategories(
           asset,
           visibleModel,
           Boolean(privateNetwork),
-          findAssetPrice(prices, asset.asset.id)?.priceUsd,
+          quote?.priceUsd,
           evmShieldEligible
         )
       : null
@@ -105,7 +97,6 @@ export function useBalances(scope: AssetDetailScope) {
   const actionDomain: 'public' | 'private' = detailMode === 'private' ? 'private' : 'public'
   const activityFilterDomain: Exclude<AssetDomain, 'all'> | undefined =
     detailMode === 'all' ? undefined : detailMode
-  const quote = asset ? findAssetPrice(prices, asset.asset.id) : undefined
   const explorerUrl =
     asset && chain ? formatExplorerUrl(chain.chain.id, asset.asset, 'asset', currentNetwork) : ''
   const zcashKeySource = zcash.keySource
@@ -176,11 +167,6 @@ export function useBalances(scope: AssetDetailScope) {
     : null
   const contractAddress = asset?.asset.kind === 'token' ? asset.asset.reference : null
   const hasPendingBalance = asset ? asset.balance.pendingRaw !== '0' : false
-  const {
-    change,
-    formattedChange,
-    direction: changeDirection
-  } = marketChangeView(quote?.marketChange?.percent24h)
   const preferredBitcoinAddress =
     bitcoinCatalog?.walletId === effectiveWalletId &&
     bitcoinCatalog.accountId === effectiveAccountId &&
@@ -216,7 +202,7 @@ export function useBalances(scope: AssetDetailScope) {
   const showSplitPublicZcashBalances =
     Boolean(isZcashAsset) && requestedChainEnabled && publicZcashBalances.length > 1
   const splitPublicZcashDetail = detailMode === 'public' && showSplitPublicZcashBalances
-  const publicSource = resolvePublicZcashSource(searchParams.get('fundingSource'))
+  const publicSource = resolvePublicZcashSource(route.fundingSource)
   const publicSourceUnavailable = isPublicZcashSourceUnavailable({
     isZcashAsset: Boolean(isZcashAsset),
     balances: publicZcashBalances,
@@ -235,12 +221,12 @@ export function useBalances(scope: AssetDetailScope) {
       : null
 
   return {
-    visibleHistory,
-    historyRange,
-    historyRanges,
-    historyStatus,
-    setHistoryRange,
-    retryHistory,
+    market: {
+      marketHistory,
+      quote,
+      change: marketChangeView(quote?.marketChange?.percent24h),
+      priceStatus: scope.priceStatus
+    },
     bitcoinCatalog,
     setActiveAddressType,
     zcashFundingLabels,
@@ -250,8 +236,7 @@ export function useBalances(scope: AssetDetailScope) {
     detailMode,
     actionDomain,
     activityFilterDomain,
-    quote,
-    explorerUrl,
+    tokenInfo: { preferredBitcoinAddress, contractAddress, explorerUrl, canReceive },
     zcashKeySource,
     zcashFundingSource,
     nativeZcash,
@@ -262,20 +247,21 @@ export function useBalances(scope: AssetDetailScope) {
     canSwapNativeZec,
     display,
     zcashDisplay,
-    chainAlias,
     isZcashAsset: Boolean(isZcashAsset),
     isTotalDetail,
-    displayRaw,
-    detailAmount,
-    detailBalanceLoading,
-    detailFiat,
-    contractAddress,
+    summary: {
+      chainAlias,
+      isZcashAsset,
+      confidentialOnly: Boolean(confidentialOnlyDetail),
+      displayRaw,
+      detailAmount,
+      detailBalanceLoading,
+      detailFiat,
+      priceStatus: scope.priceStatus
+    },
     hasPendingBalance,
-    change,
-    formattedChange,
-    changeDirection,
-    preferredBitcoinAddress,
-    accountNetwork,
+    shieldedAddress: accountNetwork?.addresses.find(address => address.privacy === 'shielded')
+      ?.value,
     publicAddress,
     evmIntentsAddress,
     publicZcashBalances,

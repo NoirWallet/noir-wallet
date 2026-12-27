@@ -5,41 +5,32 @@ import { PageHeader } from '@/popup/components/common/PageHeader'
 import { CopyFeedbackIcon, CopyToast } from '@/popup/components/common/CopyToast'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
+import type { AssetDetailActions } from '../hooks/use-actions'
+import type { AssetDetailBalances } from '../hooks/use-balances'
 
 export function TokenInfo({
   asset,
   chain,
-  preferredBitcoinAddress,
-  contractAddress,
-  explorerUrl,
-  showToast,
-  copyFailed,
-  isCopied,
-  canReceive,
-  onBack,
-  onCopyBitcoin,
-  onReceive,
-  onCopyContract
+  info: { preferredBitcoinAddress, contractAddress, explorerUrl, canReceive },
+  actions
 }: {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
-  readonly preferredBitcoinAddress: { readonly value: string } | undefined
-  readonly contractAddress: string | null
-  readonly explorerUrl: string
-  readonly showToast: boolean
-  readonly copyFailed: boolean
-  readonly isCopied: (label: string) => boolean
-  readonly canReceive: boolean
-  readonly onBack: () => void
-  readonly onCopyBitcoin: (address: string) => void
-  readonly onReceive: () => void
-  readonly onCopyContract: (address: string) => void
+  readonly info: AssetDetailBalances['tokenInfo']
+  readonly actions: Pick<
+    AssetDetailActions,
+    'showToast' | 'copyFailed' | 'isCopied' | 'copyAddress' | 'goBack' | 'handleReceive'
+  >
 }) {
   const { t } = useTranslation()
   return (
     <div className="page-container">
-      <CopyToast show={showToast} error={copyFailed} message={t('portfolio.addressCopied')} />
-      <PageHeader title={t('portfolio.tokenDetails')} showBack onBack={onBack} />
+      <CopyToast
+        show={actions.showToast}
+        error={actions.copyFailed}
+        message={t('portfolio.addressCopied')}
+      />
+      <PageHeader title={t('portfolio.tokenDetails')} showBack onBack={actions.goBack} />
       <div className="page-content">
         <div className="flex items-center gap-3 py-5">
           <TokenIcon
@@ -69,15 +60,17 @@ export function TokenInfo({
               <button
                 type="button"
                 aria-label={t('portfolio.copyNetworkAddress', { network: 'Bitcoin' })}
-                onClick={() => onCopyBitcoin(preferredBitcoinAddress.value)}
+                onClick={() =>
+                  actions.copyAddress(preferredBitcoinAddress.value, 'bitcoin-address')
+                }
                 className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
               >
-                <CopyFeedbackIcon copied={isCopied('bitcoin-address')} />
+                <CopyFeedbackIcon copied={actions.isCopied('bitcoin-address')} />
               </button>
               <button
                 type="button"
                 aria-label={t('portfolio.receiveBitcoin')}
-                onClick={onReceive}
+                onClick={() => actions.handleReceive()}
                 disabled={!canReceive}
                 className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
               >
@@ -94,10 +87,10 @@ export function TokenInfo({
               <button
                 type="button"
                 aria-label={t('portfolio.copyContractAddress')}
-                onClick={() => onCopyContract(contractAddress)}
+                onClick={() => actions.copyAddress(contractAddress, 'contract-address')}
                 className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
               >
-                <CopyFeedbackIcon copied={isCopied('contract-address')} />
+                <CopyFeedbackIcon copied={actions.isCopied('contract-address')} />
               </button>
             </div>
           )}
