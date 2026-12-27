@@ -68,18 +68,11 @@ import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProvide
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import { parseShieldProvider, type ShieldProvider } from '@/services/shield/provider-registry'
 import {
-  listExternalShieldReceiveAssets,
-  resolveShieldReceiveProvider,
-  shieldDepositSource
-} from '@/services/shield/deposit-route'
-import { ShieldReceiveAddress } from '@/popup/components/portfolio/ShieldReceiveAddress'
-import {
   BalanceTransferAccountCard,
   BalanceTransferAccounts,
   BalanceTransferAmount
 } from '@/popup/components/transaction/BalanceTransferFields'
 import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
-import type { FundingSource } from '@/types'
 import { canFundNativeZecConfidential } from '@/services/shield/swap-zec-sources'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
@@ -246,13 +239,7 @@ import { MethodCard } from '@/popup/components/deposit-withdraw/method-card'
 import { ZcashPublicAddressPicker } from '@/popup/components/deposit-withdraw/zcash-public-address-picker'
 import { NativeZcashMoveForm } from '@/popup/components/deposit-withdraw/native-zcash-move-form'
 
-export function DepositWithdraw({
-  receiveEntry = false,
-  fixedShield
-}: {
-  readonly receiveEntry?: boolean
-  readonly fixedShield?: ShieldFundsFormProps
-}) {
+export function DepositWithdraw({ fixedShield }: { readonly fixedShield?: ShieldFundsFormProps }) {
   const [params] = useSearchParams()
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
@@ -261,22 +248,10 @@ export function DepositWithdraw({
   const entryKey = fixedShield
     ? JSON.stringify([fixedShield.direction, fixedShield.assetId, fixedShield.provider])
     : params.toString()
-  return (
-    <DepositWithdrawForm
-      key={`${scope}:${entryKey}`}
-      receiveEntry={receiveEntry}
-      fixedShield={fixedShield}
-    />
-  )
+  return <DepositWithdrawForm key={`${scope}:${entryKey}`} fixedShield={fixedShield} />
 }
 
-function DepositWithdrawForm({
-  receiveEntry,
-  fixedShield
-}: {
-  readonly receiveEntry: boolean
-  readonly fixedShield?: ShieldFundsFormProps
-}) {
+function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFundsFormProps }) {
   const { t } = useTranslation()
   const [params] = useSearchParams()
   const swapSlippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
@@ -290,26 +265,16 @@ function DepositWithdrawForm({
   const [shieldSlippageBps, setShieldSlippageBps] = useState(1)
   const slippageBps = fixedDirection === 'shield' ? shieldSlippageBps : swapSlippageBps
   const fixedDomains = fixedDirection ? fixedShieldFundsDomains(fixedDirection) : null
-  const walletMode =
-    !fixedDirection &&
-    (params.get('mode') === 'private' || (receiveEntry && params.get('from') === 'private'))
-      ? 'private'
-      : 'public'
+  const walletMode = !fixedDirection && params.get('mode') === 'private' ? 'private' : 'public'
   const routeFrom = fixedDomains?.from ?? params.get('from')
-  const routeTo = fixedDomains?.to ?? (receiveEntry ? 'shield' : params.get('to'))
-  const intent = fixedDirection
-    ? null
-    : receiveEntry
-      ? 'deposit'
-      : resolveBalanceTransferIntent(params.get('intent'))
+  const routeTo = fixedDomains?.to ?? params.get('to')
+  const intent = fixedDirection ? null : resolveBalanceTransferIntent(params.get('intent'))
   const fixedSide = fixedTransferSide(intent)
   const routeAssetId = fixedShield ? (fixedShield.assetId ?? null) : params.get('assetId')
-  const startsWithPicker =
-    !receiveEntry && !routeAssetId && (fixedDirection === 'unshield' || intent === 'withdraw')
-  const entry = receiveEntry ? 'shield' : params.get('entry')
+  const startsWithPicker = !routeAssetId && (fixedDirection === 'unshield' || intent === 'withdraw')
+  const entry = params.get('entry')
   const shieldEntry =
     Boolean(fixedDirection) ||
-    receiveEntry ||
     (entry === 'shield' &&
       (params.get('provider') === null || params.get('provider') === 'near-confidential'))
   const { getPreviousPath, goBack, goBackSteps, navigate } = useNavigate()
@@ -336,7 +301,7 @@ function DepositWithdrawForm({
   )
   const scopeKey = `${currentNetwork}:${effective?.walletId ?? ''}:${effective?.accountId ?? ''}:${endpointRuntimeKey}`
   const preferenceKey =
-    shieldEntry && !receiveEntry && !fixedDirection && effective
+    shieldEntry && !fixedDirection && effective
       ? shieldTransferPreferenceKey(currentNetwork, effective.walletId, effective.accountId)
       : null
   const draftState = fixedDirection ? null : location.state
@@ -380,12 +345,6 @@ function DepositWithdrawForm({
   )
   const [domainPicker, setDomainPicker] = useState<'from' | 'to' | null>(null)
   const [providerPickerOpen, setProviderPickerOpen] = useState(false)
-  const [receiveExternal, setReceiveExternal] = useState(
-    () => shieldDepositSource(routeFrom) === 'external'
-  )
-  const [receiveFundingSource, setReceiveFundingSource] = useState<FundingSource>(() =>
-    routeFrom === 'zcash-shield' ? 'shielded' : 'transparent'
-  )
   const [preferredReceiveProvider, setPreferredReceiveProvider] = useState<ShieldProvider | null>(
     () => {
       if (fixedShield) return fixedShield.provider ?? null
@@ -402,9 +361,7 @@ function DepositWithdrawForm({
   const [selectedAssetId, setSelectedAssetId] = useState(initialDraft.assetId)
   const [from, setFrom] = useState<TransferDomain>(initialDraft.from)
   const [to, setTo] = useState<TransferDomain>(initialDraft.to)
-  const usesConfidentialBalances =
-    (from === 'shield' || to === 'shield') &&
-    (!receiveEntry || (!receiveExternal && preferredReceiveProvider !== 'zcash-shield'))
+  const usesConfidentialBalances = from === 'shield' || to === 'shield'
   const {
     model: portfolio,
     status: loadState,
@@ -461,10 +418,7 @@ function DepositWithdrawForm({
     canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet', nearMessageKey)
   const hardwareShield = canLoadShield && interactionRequired
   const shieldPickerOpen =
-    domainPicker !== null &&
-    !receiveEntry &&
-    !fixedDirection &&
-    pickerAccountId === effective?.accountId
+    domainPicker !== null && !fixedDirection && pickerAccountId === effective?.accountId
   const shieldBalanceKey = `${currentNetwork}:${effective?.walletId ?? ''}:${effective?.accountId ?? ''}`
   const {
     balances: shieldBalances,
@@ -847,7 +801,6 @@ function DepositWithdrawForm({
   const zcashPublicAddress = zcashMoveRecipients.find(
     item => item.privacy === 'transparent'
   )?.address
-  const zcashReceiveAddress = zcashMoveRecipients.find(item => item.privacy === 'shielded')?.address
   const currentZcashAccount = currentWallet?.accounts.find(
     account => account.id === currentAccountId
   )
@@ -899,7 +852,7 @@ function DepositWithdrawForm({
     zcashPublicAddress && !getFundingSourceUnavailableReason(zcash.keySource, 'transparent')
   )
   const supportsConfidentialZec =
-    (receiveEntry || fixedDirection === 'shield') &&
+    fixedDirection === 'shield' &&
     canLoadShield &&
     Boolean(zcashPublicAddress) &&
     canFundNativeZecConfidential({
@@ -907,29 +860,8 @@ function DepositWithdrawForm({
       network: currentNetwork,
       enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
       keySource: zcash.keySource,
-      fundingSource: fixedDirection === 'shield' ? fixedZcashSource : receiveFundingSource
+      fundingSource: fixedZcashSource
     })
-  const canSpendShieldedZec = Boolean(
-    zcashReceiveAddress &&
-    supportsConfidentialZec &&
-    !getFundingSourceUnavailableReason(zcash.keySource, 'shielded')
-  )
-  const defaultReceiveZec =
-    zcashReceiveAddress && (preferredReceiveProvider === 'zcash-shield' || !canLoadShield)
-  const receiveAssetId = receiveEntry
-    ? (selectedAssetId ?? (defaultReceiveZec ? zcashAssetId : defaultAssetId))
-    : null
-  const receiveZec = receiveAssetId === zcashAssetId
-  const shieldedZecReceive = receiveZec && receiveFundingSource === 'shielded' && !receiveExternal
-  const externalReceive =
-    receiveEntry && (receiveExternal || (receiveZec && !shieldedZecReceive && !canSpendPublicZec))
-  const receiveSource = externalReceive
-    ? 'external'
-    : shieldedZecReceive
-      ? 'zcash-shield'
-      : receiveZec
-        ? 'public'
-        : from
   const { assetId: fixedAssetId, provider: fixedProvider } = useReviewSnapshot(
     reviewScope,
     selectShieldFundsAsset({
@@ -975,20 +907,8 @@ function DepositWithdrawForm({
       : assets.find(
           item =>
             item.asset.asset.id ===
-            (fixedDirection
-              ? fixedAssetId
-              : receiveEntry
-                ? receiveAssetId
-                : (selectedAssetId ?? defaultAssetId))
+            (fixedDirection ? fixedAssetId : (selectedAssetId ?? defaultAssetId))
         )) ?? null
-  const externalAssets = useMemo(
-    () =>
-      receiveEntry && canLoadShield && activeAccount
-        ? listExternalShieldReceiveAssets(currentNetwork, catalogTokens)
-        : [],
-    [receiveEntry, canLoadShield, activeAccount, currentNetwork, catalogTokens, endpointRuntimeKey]
-  )
-  const externalAsset = externalAssets.find(item => item.assetId === receiveAssetId) ?? null
   useEffect(() => {
     setEvmMoveFee({ kind: 'tier', tier: 'standard' })
   }, [selected?.chain.chain.id])
@@ -1048,7 +968,7 @@ function DepositWithdrawForm({
               })
             ]
           : assets,
-        includeEmpty: receiveEntry || Boolean(fixedDirection || intent),
+        includeEmpty: Boolean(fixedDirection || intent),
         from,
         network: currentNetwork,
         prices: assetPrices,
@@ -1059,7 +979,6 @@ function DepositWithdrawForm({
       }),
     [
       assets,
-      receiveEntry,
       from,
       currentNetwork,
       assetPrices,
@@ -1082,8 +1001,7 @@ function DepositWithdrawForm({
     symbol: item.asset.metadata.symbol,
     iconUrl: item.asset.metadata.iconUrl,
     chainName: item.chain.chain.displayName,
-    subtitle:
-      !receiveEntry && from === 'shield' ? SHIELD_PROVIDERS['near-confidential'].name : undefined,
+    subtitle: from === 'shield' ? SHIELD_PROVIDERS['near-confidential'].name : undefined,
     chainId: item.chain.chain.id,
     badgeBlockchain: resolveChainIconAlias(
       item.chain.chain.family,
@@ -1096,48 +1014,6 @@ function DepositWithdrawForm({
     disabledReason:
       withdrawalPicker && BigInt(item.sourceRaw) === 0n ? t('swap.noBalance') : undefined
   }))
-  const receivePickerRows: ShieldTokenPickerItem[] = receiveEntry
-    ? [
-        ...(externalReceive
-          ? externalAssets
-              .filter(item => !zcashReceiveAddress || item.assetId !== zcashAssetId)
-              .map(item => ({
-                key: item.assetId,
-                assetId: item.assetId,
-                symbol: item.token.symbol,
-                chainName: item.chain.displayName,
-                chainId: item.chain.id,
-                badgeBlockchain: resolveChainIconAlias(
-                  item.chain.family,
-                  item.chain.displayName,
-                  item.chain.id
-                ),
-                decimals: item.token.decimals
-              }))
-          : evmShieldPickerRows),
-        ...(zcashReceiveAddress
-          ? [
-              {
-                key: zcashAssetId,
-                assetId: zcashAssetId,
-                symbol: 'ZEC',
-                ...getZcashTokenPickerChain(currentNetwork),
-                nativeIconChain: 'zcash',
-                decimals: ZEC_DECIMALS,
-                ...(externalReceive
-                  ? {}
-                  : {
-                      availableRaw: parseDisplayUnitAmount(
-                        getFundingBalance(zcashBalance, receiveFundingSource).available,
-                        ZEC_DECIMALS
-                      ),
-                      priceUsd: zecPrice
-                    })
-              }
-            ]
-          : [])
-      ]
-    : []
   const providerAssetRows: readonly ShieldTokenPickerItem[] = fixedDirection
     ? [
         ...evmShieldPickerRows,
@@ -1207,9 +1083,7 @@ function DepositWithdrawForm({
           } satisfies ShieldTokenPickerItem
         })
       ]
-    : receiveEntry
-      ? receivePickerRows
-      : evmShieldPickerRows
+    : evmShieldPickerRows
   const groupedAssetPicker = Boolean(fixedDirection || intent)
   const getTokenPickerBalance = (item: TransferPickerRow) =>
     'key' in item
@@ -1330,7 +1204,6 @@ function DepositWithdrawForm({
             }
           : null
   const shieldPair =
-    !externalReceive &&
     eligible &&
     isShieldTransferRoute(from, to) &&
     ((selected && shieldChainIds.includes(selected.chain.chain.id)) ||
@@ -1405,7 +1278,7 @@ function DepositWithdrawForm({
     if (!selected) return null
     return (
       resolveShieldManagedAsset(selected.asset, managedAssets, catalogTokens, currentNetwork) ??
-      (nearPublicPrivate && !receiveEntry
+      (nearPublicPrivate
         ? nearWrappedClusterAsset(
             {
               id: selected.asset.asset.id,
@@ -1424,25 +1297,8 @@ function DepositWithdrawForm({
     managedAssets,
     catalogTokens,
     currentNetwork,
-    nearPublicPrivate,
-    receiveEntry
+    nearPublicPrivate
   ])
-  const { available: receiveProviders, selected: receiveProvider } = resolveShieldReceiveProvider({
-    nativeZec: receiveZec,
-    preferred: preferredReceiveProvider,
-    canReceiveNativeZec:
-      !shieldedZecReceive && Boolean(zcashReceiveAddress) && (externalReceive || canSpendPublicZec),
-    nearSupportsAsset:
-      receiveEntry &&
-      canLoadShield &&
-      (externalReceive
-        ? Boolean(externalAsset)
-        : receiveZec
-          ? supportsConfidentialZec &&
-            (shieldedZecReceive ? canSpendShieldedZec : canSpendPublicZec)
-          : Boolean(managedAsset))
-  })
-  const nativeReceive = receiveEntry && receiveZec && !externalReceive && receiveProvider !== null
   const clusterAvailable = Boolean(clusterPair && managedAsset && effective)
   const destinationOptions = useMemo(() => {
     if (from !== 'shield' || !selected || !managedAsset) return []
@@ -2290,11 +2146,7 @@ function DepositWithdrawForm({
     if (fixedDirection && (domain === 'shield' || (domain === 'private' && !privateAddress))) return
     if (domain === (side === 'from' ? to : from)) return
     userEditedMove.current = true
-    if (receiveEntry) {
-      if (receiveAssetId) setSelectedAssetId(receiveAssetId)
-      setReceiveExternal(false)
-      setReceiveFundingSource('transparent')
-    } else if (selected) setSelectedAssetId(selected.asset.asset.id)
+    if (selected) setSelectedAssetId(selected.asset.asset.id)
     if (side === 'from') {
       setFrom(domain)
     } else {
@@ -2438,13 +2290,12 @@ function DepositWithdrawForm({
   )
   const pickerAsset = domainPicker === 'to' ? (targetAsset ?? selected) : selected
   const pickerNetwork = pickerAccount?.networks.find(
-    item =>
-      item.chain.id === (receiveZec ? getZcashChainId(currentNetwork) : pickerAsset?.chain.chain.id)
+    item => item.chain.id === pickerAsset?.chain.chain.id
   )
-  const pickerValue = receiveEntry ? receiveSource : domainPicker === 'from' ? from : to
+  const pickerValue = domainPicker === 'from' ? from : to
   const fromAddressFamily =
     domainPicker === 'from'
-      ? receiveZec || pickerNetwork?.chain.family === 'zcash'
+      ? pickerNetwork?.chain.family === 'zcash'
         ? 'zcash'
         : incognitoAddressFamilyLabel(pickerNetwork?.chain.family)
       : undefined
@@ -3507,33 +3358,18 @@ function DepositWithdrawForm({
     )
   }
 
-  const assetSymbol =
-    receiveZec || fixedZec
-      ? 'ZEC'
-      : symbol || formatSymbol(externalAsset?.token.symbol ?? pendingAssetHint?.symbol)
+  const assetSymbol = fixedZec ? 'ZEC' : symbol || formatSymbol(pendingAssetHint?.symbol)
   const assetIcon = (
     <TokenIcon
-      assetId={
-        selected?.asset.asset.id ?? receiveAssetId ?? fixedAssetId ?? selectedAssetId ?? undefined
-      }
+      assetId={selected?.asset.asset.id ?? fixedAssetId ?? selectedAssetId ?? undefined}
       symbol={assetSymbol}
       icon={selected?.asset.metadata.iconUrl ?? pendingAssetHint?.iconUrl}
       isNative={selected?.asset.asset.kind === 'native'}
       contractAddress={
         selected?.asset.asset.kind === 'token' ? selected.asset.asset.reference : null
       }
-      nativeChain={receiveZec || fixedZec ? 'zcash' : undefined}
-      blockchain={
-        receiveZec || fixedZec
-          ? 'zec'
-          : externalAsset
-            ? resolveChainIconAlias(
-                externalAsset.chain.family,
-                externalAsset.chain.displayName,
-                externalAsset.chain.id
-              )
-            : networkIcon
-      }
+      nativeChain={fixedZec ? 'zcash' : undefined}
+      blockchain={fixedZec ? 'zec' : networkIcon}
       size={26}
     />
   )
@@ -3541,7 +3377,7 @@ function DepositWithdrawForm({
     <button
       type="button"
       onClick={() => setAssetPickerOpen(true)}
-      disabled={!receiveEntry && !selected && !fixedZec && loadState === 'loading'}
+      disabled={!selected && !fixedZec && loadState === 'loading'}
       className="wallet-interactive flex h-9 max-w-full items-center gap-2 rounded-full bg-card px-2 text-base font-medium leading-[21px] hover:bg-wallet-selected active:brightness-95 focus-visible:outline-2 focus-visible:outline-primary"
       aria-label={t('swap.transferAsset')}
     >
@@ -3552,53 +3388,11 @@ function DepositWithdrawForm({
       <Icon icon="lucide:chevron-down" width={14} height={14} />
     </button>
   )
-  const receiveAccounts = receiveEntry && (
-    <div className="mt-3 space-y-2.5">
-      <BalanceTransferAccountCard
-        label="From"
-        accountName={accountName}
-        domain={shieldedZecReceive ? 'shield' : receiveSource === 'private' ? 'private' : 'public'}
-        address={
-          receiveZec
-            ? ((shieldedZecReceive ? zcashReceiveAddress : zcashPublicAddress) ?? '')
-            : addressFor(from)
-        }
-        networkName=""
-        network={receiveZec ? 'zec' : networkIcon}
-        onNetworkClick={() => setAssetPickerOpen(true)}
-        onAccountClick={() => openDomainPicker('from')}
-        external={externalReceive}
-        provider={shieldedZecReceive ? 'zcash-shield' : null}
-      />
-      <BalanceTransferAccountCard
-        label="To"
-        accountName={accountName}
-        domain="shield"
-        address=""
-        networkName=""
-        network="near"
-        onNetworkClick={() => setAssetPickerOpen(true)}
-        onAccountClick={() => setProviderPickerOpen(true)}
-        provider={receiveProvider}
-      />
-    </div>
-  )
-  const nativeRetryPath =
-    nativeReceive &&
-    receiveProvider &&
-    `/receive?${new URLSearchParams({
-      mode: 'shield',
-      provider: receiveProvider,
-      from: shieldedZecReceive ? 'zcash-shield' : 'public',
-      assetId: zcashAssetId,
-      walletId: currentWalletId ?? '',
-      accountId: currentAccountId ?? ''
-    })}`
   const fixedNativeRetryPath =
     fixedDirection && fixedZecForm && fixedProvider && fixedAvailableProviders[fixedProvider]
       ? shieldFundsPath(fixedDirection, zcashAssetId, fixedProvider)
       : null
-  const showNativeMove = Boolean(nativeRetryPath || fixedNativeRetryPath)
+  const showNativeMove = Boolean(fixedNativeRetryPath)
   const canChooseFixedProvider =
     fixedAvailableProviders['zcash-shield'] && fixedAvailableProviders['near-confidential']
   const openFixedProvider = canChooseFixedProvider ? () => setProviderPickerOpen(true) : undefined
@@ -3679,13 +3473,11 @@ function DepositWithdrawForm({
   }
 
   return (
-    <div className="page-container" data-wallet-mode={receiveEntry ? 'public' : walletMode}>
+    <div className="page-container" data-wallet-mode={walletMode}>
       {(!showNativeMove || !nativeReceiveState.reviewing) && (
         <PageHeader
           title={
-            receiveEntry ? (
-              t('portfolio.receive')
-            ) : !fixedDirection && (to === 'private' || from === 'private') ? (
+            !fixedDirection && (to === 'private' || from === 'private') ? (
               <span className="block text-center text-balance">
                 {to === 'private' ? t('swap.depositIncognito') : t('swap.withdrawIncognito')}
               </span>
@@ -3700,11 +3492,7 @@ function DepositWithdrawForm({
             (showNativeMove && nativeReceiveState.busy)
           }
           rightContent={
-            (
-              fixedDirection
-                ? shieldHasQuote
-                : !receiveEntry || receiveProvider === 'near-confidential'
-            ) ? (
+            !fixedDirection || shieldHasQuote ? (
               <SwapSettingsButton
                 disabled={preparingShield || confirmingShield || nativeReceiveState.busy}
                 shieldDraft={
@@ -3760,36 +3548,6 @@ function DepositWithdrawForm({
             fixedShield?.onBack ? location.pathname + location.search : '/?domain=shield'
           }
         />
-      ) : nativeRetryPath ? (
-        <NativeZcashMoveForm
-          key={`${receiveProvider}:${receiveFundingSource}`}
-          destination={receiveProvider === 'zcash-shield' ? 'shielded' : 'confidential'}
-          fundingSource={receiveFundingSource}
-          retryPath={nativeRetryPath}
-          asset={assetControl}
-          accounts={receiveAccounts}
-          onStateChange={setNativeReceiveState}
-        />
-      ) : externalReceive ? (
-        <>
-          <div className="page-content flex min-h-0 flex-col !px-4 !pb-2 !pt-3">
-            <BalanceTransferAmount asset={assetControl} />
-            {receiveAccounts}
-          </div>
-          <div className="page-footer">
-            <ShieldReceiveAddress
-              key={`${scopeKey}:${receiveProvider}:${receiveAssetId}`}
-              provider={receiveProvider ?? 'near-confidential'}
-              network={currentNetwork}
-              account={activeAccount}
-              accountCatalog={catalog}
-              asset={externalAsset}
-              zcashAddress={zcashReceiveAddress}
-              slippageBps={slippageBps}
-              enabled={Boolean(effective && receiveProvider)}
-            />
-          </div>
-        </>
       ) : (
         <>
           <div className="page-content flex min-h-0 flex-col !px-4 !pb-2 !pt-3">
@@ -3824,90 +3582,86 @@ function DepositWithdrawForm({
                   (!nativeFeeFromAsset && !selectableAmount)
               }}
             />
-            {receiveEntry ? (
-              receiveAccounts
-            ) : (
-              <BalanceTransferAccounts
-                className="mt-3 shrink-0"
-                privateMode={walletMode === 'private'}
-                disabled={!selected}
-                onReverse={
-                  fixedDirection || fixedSide
-                    ? undefined
-                    : () => {
-                        userEditedMove.current = true
-                        if (from === 'shield' && destination)
-                          setSelectedAssetId(destination.asset.asset.id)
-                        else if (crossChainPrivateTransfer && privateTransferDestination)
-                          setSelectedAssetId(privateTransferDestination.asset.asset.id)
-                        else if (selected) setSelectedAssetId(selected.asset.asset.id)
-                        setDestinationAssetId(null)
-                        setFrom(to)
-                        setTo(from)
-                        setAmount('')
-                        clearMaximum()
-                      }
-                }
-                source={
-                  <BalanceTransferAccountCard
-                    label="From"
-                    accountName={accountName}
-                    domain={from}
-                    address={addressFor(from)}
-                    networkName={selected?.chain.chain.displayName ?? ''}
-                    network={from === 'shield' ? 'near' : networkIcon}
-                    onNetworkClick={fixedDirection ? undefined : () => setAssetPickerOpen(true)}
-                    onAccountClick={
-                      fixedDirection
-                        ? from === 'shield'
-                          ? openFixedProvider
-                          : canPickAccountSide('from')
-                            ? () => openDomainPicker('from')
-                            : undefined
-                        : fixedSide === 'from'
-                          ? undefined
-                          : () => openDomainPicker('from')
+            <BalanceTransferAccounts
+              className="mt-3 shrink-0"
+              privateMode={walletMode === 'private'}
+              disabled={!selected}
+              onReverse={
+                fixedDirection || fixedSide
+                  ? undefined
+                  : () => {
+                      userEditedMove.current = true
+                      if (from === 'shield' && destination)
+                        setSelectedAssetId(destination.asset.asset.id)
+                      else if (crossChainPrivateTransfer && privateTransferDestination)
+                        setSelectedAssetId(privateTransferDestination.asset.asset.id)
+                      else if (selected) setSelectedAssetId(selected.asset.asset.id)
+                      setDestinationAssetId(null)
+                      setFrom(to)
+                      setTo(from)
+                      setAmount('')
+                      clearMaximum()
                     }
-                    provider={from === 'shield' ? 'near-confidential' : null}
-                    disabled={!selected}
-                  />
-                }
-                destination={
-                  <BalanceTransferAccountCard
-                    label="To"
-                    accountName={accountName}
-                    domain={to}
-                    address={to === 'shield' ? '' : targetAddress}
-                    networkName={
-                      targetAsset?.chain.chain.displayName ??
-                      (crossChainPrivateTransfer ? t('common.selectNetwork') : undefined)
-                    }
-                    network={
-                      targetAsset
-                        ? resolveChainIconAlias(
-                            targetAsset.chain.chain.family,
-                            targetAsset.chain.chain.displayName,
-                            targetAsset.chain.chain.id
-                          )
-                        : networkIcon
-                    }
-                    onNetworkClick={
-                      canSelectTargetNetwork ? () => setNetworkPickerOpen(true) : undefined
-                    }
-                    showNetwork={to !== 'shield'}
-                    onAccountClick={
-                      to === 'shield' && fixedDirection
+              }
+              source={
+                <BalanceTransferAccountCard
+                  label="From"
+                  accountName={accountName}
+                  domain={from}
+                  address={addressFor(from)}
+                  networkName={selected?.chain.chain.displayName ?? ''}
+                  network={from === 'shield' ? 'near' : networkIcon}
+                  onNetworkClick={fixedDirection ? undefined : () => setAssetPickerOpen(true)}
+                  onAccountClick={
+                    fixedDirection
+                      ? from === 'shield'
                         ? openFixedProvider
-                        : canPickAccountSide('to')
-                          ? () => openDomainPicker('to')
+                        : canPickAccountSide('from')
+                          ? () => openDomainPicker('from')
                           : undefined
-                    }
-                    provider={to === 'shield' ? 'near-confidential' : null}
-                    disabled={!selected}
-                  />
-                }
-              />
-            )}
+                      : fixedSide === 'from'
+                        ? undefined
+                        : () => openDomainPicker('from')
+                  }
+                  provider={from === 'shield' ? 'near-confidential' : null}
+                  disabled={!selected}
+                />
+              }
+              destination={
+                <BalanceTransferAccountCard
+                  label="To"
+                  accountName={accountName}
+                  domain={to}
+                  address={to === 'shield' ? '' : targetAddress}
+                  networkName={
+                    targetAsset?.chain.chain.displayName ??
+                    (crossChainPrivateTransfer ? t('common.selectNetwork') : undefined)
+                  }
+                  network={
+                    targetAsset
+                      ? resolveChainIconAlias(
+                          targetAsset.chain.chain.family,
+                          targetAsset.chain.chain.displayName,
+                          targetAsset.chain.chain.id
+                        )
+                      : networkIcon
+                  }
+                  onNetworkClick={
+                    canSelectTargetNetwork ? () => setNetworkPickerOpen(true) : undefined
+                  }
+                  showNetwork={to !== 'shield'}
+                  onAccountClick={
+                    to === 'shield' && fixedDirection
+                      ? openFixedProvider
+                      : canPickAccountSide('to')
+                        ? () => openDomainPicker('to')
+                        : undefined
+                  }
+                  provider={to === 'shield' ? 'near-confidential' : null}
+                  disabled={!selected}
+                />
+              }
+            />
             {!selected && !pendingAssetHint && loadState !== 'loading' && loadState !== 'error' && (
               <p role="status" className="mt-3 text-center text-sm text-muted">
                 {t('swap.noTransferableAssets')}
@@ -4202,9 +3956,7 @@ function DepositWithdrawForm({
               ? fixedNearZecWithdraw
                 ? `near-confidential:${zcashAssetId}`
                 : (fixedAssetId ?? undefined)
-              : receiveEntry
-                ? (receiveAssetId ?? undefined)
-                : selected?.asset.asset.id
+              : selected?.asset.asset.id
           }
           rows={selectionRows}
           adapter={transferAssetSearch}
@@ -4212,12 +3964,7 @@ function DepositWithdrawForm({
             loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
           }
           visibility={{
-            policy:
-              receiveEntry || !groupedAssetPicker
-                ? 'all'
-                : withdrawalPicker
-                  ? 'withdrawal'
-                  : 'grouped',
+            policy: !groupedAssetPicker ? 'all' : withdrawalPicker ? 'withdrawal' : 'grouped',
             balance: getTokenPickerBalance
           }}
           isDisabled={item =>
@@ -4308,16 +4055,10 @@ function DepositWithdrawForm({
               setAssetPickerOpen(false)
               return
             }
-            if (
-              receiveEntry
-                ? !receivePickerRows.some(item => item.key === key)
-                : !pickerRows.some(row => row.asset.asset.id === key)
-            )
-              return
+            if (!pickerRows.some(row => row.asset.asset.id === key)) return
             userEditedMove.current = true
             explicitAssetSelection.current = true
             setSelectedAssetId(key)
-            if (receiveEntry && key !== zcashAssetId) setReceiveFundingSource('transparent')
             setDestinationAssetId(null)
             setAmount('')
             setShieldError(null)
@@ -4381,13 +4122,7 @@ function DepositWithdrawForm({
                 const address =
                   domain === 'private'
                     ? pickerPrivateNetwork?.privateExecutionAddress
-                    : receiveZec
-                      ? zcashPublicAddress
-                      : pickerNetwork?.addresses.find(item => item.preferredForReceive)?.value
-                const nativeRaw =
-                  receiveZec && domain === 'public'
-                    ? getFundingBalance(zcashBalance, 'transparent').available
-                    : null
+                    : pickerNetwork?.addresses.find(item => item.preferredForReceive)?.value
                 return (
                   <TransferBalanceOption
                     key={domain}
@@ -4400,59 +4135,16 @@ function DepositWithdrawForm({
                     icon={<ExecutionAccountIcon mode={domain === 'private' ? 'private' : 'main'} />}
                     address={address ?? ''}
                     addressFamily={address ? fromAddressFamily : undefined}
-                    balance={
-                      nativeRaw !== null
-                        ? `${formatTokenQuantity(nativeRaw)} ZEC`
-                        : pickerBalance(
-                            pickerAsset
-                              ? getTransferDomainBalanceRaw(pickerAsset.asset, domain)
-                              : null
-                          )
-                    }
-                    disabled={
-                      !pickerIsActive ||
-                      !address ||
-                      (receiveZec && (domain === 'private' || !canSpendPublicZec))
-                    }
+                    balance={pickerBalance(
+                      pickerAsset ? getTransferDomainBalanceRaw(pickerAsset.asset, domain) : null
+                    )}
+                    disabled={!pickerIsActive || !address}
                     selected={pickerIsActive && pickerValue === domain}
                     onSelect={() => domainPicker && selectDomain(domain, domainPicker)}
                   />
                 )
               })}
-            {receiveEntry && domainPicker === 'from' && receiveZec && canSpendShieldedZec && (
-              <TransferBalanceOption
-                label={SHIELD_PROVIDERS['zcash-shield'].detailName}
-                icon={<ShieldProviderLogo provider="zcash-shield" size={18} />}
-                address={zcashReceiveAddress ?? ''}
-                addressFamily={zcashReceiveAddress ? fromAddressFamily : undefined}
-                balance={`${formatTokenQuantity(getFundingBalance(zcashBalance, 'shielded').available)} ZEC`}
-                selected={pickerIsActive && shieldedZecReceive}
-                disabled={!pickerIsActive}
-                onSelect={() => {
-                  if (!pickerIsActive) return
-                  setSelectedAssetId(zcashAssetId)
-                  setReceiveExternal(false)
-                  setReceiveFundingSource('shielded')
-                  setPreferredReceiveProvider('near-confidential')
-                  setDomainPicker(null)
-                }}
-              />
-            )}
-            {receiveEntry && domainPicker === 'from' && (
-              <TransferBalanceOption
-                label={t('swap.externalTransfer')}
-                icon={<Icon icon="lucide:qr-code" width={20} height={20} />}
-                selected={externalReceive}
-                disabled={!pickerIsActive || (!canLoadShield && !zcashReceiveAddress)}
-                onSelect={() => {
-                  if (receiveAssetId) setSelectedAssetId(receiveAssetId)
-                  setReceiveExternal(true)
-                  setReceiveFundingSource('transparent')
-                  setDomainPicker(null)
-                }}
-              />
-            )}
-            {!receiveEntry && !fixedDirection && (
+            {!fixedDirection && (
               <div
                 role="group"
                 aria-labelledby="transfer-shield-providers"
@@ -4484,26 +4176,19 @@ function DepositWithdrawForm({
           </div>
         </DialogContent>
       </Dialog>
-      {(receiveEntry || canChooseFixedProvider) && (
+      {canChooseFixedProvider && (
         <ShieldProviderDialog
           open={providerPickerOpen}
           onClose={() => setProviderPickerOpen(false)}
-          selected={fixedDirection ? fixedProvider : receiveProvider}
-          available={fixedDirection ? fixedAvailableProviders : receiveProviders}
+          selected={fixedProvider}
+          available={fixedAvailableProviders}
           onSelect={provider => {
-            if (fixedDirection) {
-              if (!fixedAvailableProviders[provider]) return
-              setSelectedAssetId(zcashAssetId)
-              setPreferredReceiveProvider(provider)
-              setAmount('')
-              clearMaximum()
-              setShieldError(null)
-              setProviderPickerOpen(false)
-              return
-            }
-            if (!receiveProviders[provider]) return
-            if (receiveAssetId) setSelectedAssetId(receiveAssetId)
+            if (!fixedDirection || !fixedAvailableProviders[provider]) return
+            setSelectedAssetId(zcashAssetId)
             setPreferredReceiveProvider(provider)
+            setAmount('')
+            clearMaximum()
+            setShieldError(null)
             setProviderPickerOpen(false)
           }}
           networks={portfolio?.chains.map(item => item.chain) ?? []}
