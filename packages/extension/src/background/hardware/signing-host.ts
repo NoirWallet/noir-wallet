@@ -1,5 +1,5 @@
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 export type SigningHostBinding = {
   readonly hostTabId?: number

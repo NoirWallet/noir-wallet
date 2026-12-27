@@ -6,9 +6,9 @@ import { CustomGasDialog } from '@/popup/components/transaction/NetworkFeeTierPi
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import { GasStationPanel, type GasStationFeeView } from './panel'
 import { useNavigate } from '../../../provider/Router'
-import type { GasStationQuoteTarget } from './operation'
+import type { GasStationQuoteTarget } from '@/services/gas-station/operation'
 
-export type { GasStationQuoteTarget } from './operation'
+export type { GasStationQuoteTarget } from '@/services/gas-station/operation'
 
 export interface GasStationCustomGasDialog {
   readonly selection: EvmFeeSelection

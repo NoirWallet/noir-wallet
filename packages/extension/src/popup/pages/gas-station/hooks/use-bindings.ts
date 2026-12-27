@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import type { GasStationApi } from '../api/endpoints'
+import type { GasStationApi } from '@/services/gas-station/api/endpoints'
 
 type BindingResult = Awaited<ReturnType<GasStationApi['bindings']>>
 type BindBody = Parameters<GasStationApi['bind']>[0]

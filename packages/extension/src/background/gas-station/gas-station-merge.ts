@@ -1,5 +1,5 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { shareInFlight } from '@/lib/async-utils'
 import {
   hasMergeableGasStationBalance,
@@ -12,7 +12,7 @@ import {
   type GasStationBalance,
   type MergePartyProof,
   type MergeRecord
-} from '@/popup/pages/gas-station/api/endpoints'
+} from '@/services/gas-station/api/endpoints'
 import { NoirApiError } from '@/services/api/noir-api-client'
 import { credentialSession } from '../wallet/credential-session'
 import {

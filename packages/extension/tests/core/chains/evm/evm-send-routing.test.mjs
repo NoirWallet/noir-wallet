@@ -26,9 +26,9 @@ import {
 import { createQuoteDepositTransferClient } from '../../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../../src/background/swap/rhea/rhea-swap-service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
+  RheaSwapSessionCoordinator
+} from '../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { RheaSwapCatalogClient } from '../../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import { createEvmWalletClient } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 
 const chain = { id: 'eip155:1', family: 'evm', network: { kind: 'mainnet' } }
@@ -102,11 +102,11 @@ it('matches contracts case-insensitively, never by symbol, catalog ID, or anothe
 
 it('retains usable rows while marking a malformed catalog as partial', async () => {
   const row = { ...token(), chain: '1', address: 'native', raw: {} }
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     { getFromTokens: async () => [row, { ...row, tokenListChainId: 999999 }] },
     new MemoryRheaSwapQuoteSessionStore()
   )
-  const result = await service.listTokens({ direction: 'from', tokenListChainIds: [1] })
+  const result = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [1] })
   assert.equal(result.tokens.length, 1)
   assert.deepEqual(result.failedChainIds, [1])
   assert.equal(support(result), 'unknown')
@@ -379,12 +379,12 @@ it('does not let SDK row filtering or missing metadata prove exclusion', async (
       )
     }
   })
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
   const request = { direction: 'from', tokenListChainIds: [1] }
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  assert.equal(support(await service.listTokens(request)), 'unknown')
-  const supported = await service.listTokens(request)
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  assert.equal(support(await service.catalog.listTokens(request)), 'unknown')
+  const supported = await service.catalog.listTokens(request)
   assert.equal(support(supported), 'supported')
   assert.equal(calls, 4)
 })

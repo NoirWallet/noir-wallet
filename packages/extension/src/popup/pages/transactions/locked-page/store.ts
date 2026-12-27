@@ -4,7 +4,7 @@ import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit
 import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
 import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
 import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
-import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
+import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
 
 export type LockedQuoteViewStep = 'input' | 'review' | 'approval-pending'
 

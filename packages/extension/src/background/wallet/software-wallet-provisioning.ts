@@ -1,3 +1,13 @@
+import type {
+  AddSoftwareWalletInput,
+  AddSoftwareWalletResult,
+  MatchedSoftwareWallet,
+  MatchingSoftwareWallet,
+  ProvisionPrimarySoftwareWalletInput,
+  SoftwareWalletAddressPreview,
+  SoftwareWalletAddressPreviewResult,
+  SoftwareWalletProvisioningMode
+} from '@/core/wallet/software-wallet-preview'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
@@ -57,50 +67,6 @@ import {
   parseRawEncryptedVault,
   readRecord
 } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
-
-export type SoftwareWalletProvisioningMode = 'create' | 'import'
-
-export interface AddSoftwareWalletInput {
-  readonly mode: SoftwareWalletProvisioningMode
-  readonly mnemonic: string
-  readonly accountName: string
-  readonly birthdayHeight?: number
-  readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-}
-
-export interface AddSoftwareWalletResult {
-  readonly walletId: string
-  readonly credentialStatus: string
-  readonly nearCreateRoute: 'named' | 'congratulations'
-  readonly reimportedAccountId?: string
-}
-
-export interface ProvisionPrimarySoftwareWalletInput {
-  readonly mode: SoftwareWalletProvisioningMode
-  readonly mnemonic: string
-  readonly password: string
-  readonly accountName: string
-  readonly birthdayHeight?: number
-  readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-}
-
-export type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
-import type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
-
-export type MatchedSoftwareWallet = {
-  readonly walletId: string
-  readonly walletName: string
-}
-
-export type MatchingSoftwareWallet = MatchedSoftwareWallet & {
-  readonly nearAccountId: string | null
-}
-
-export type SoftwareWalletAddressPreviewResult = {
-  readonly status: 'ready'
-  readonly addresses: readonly SoftwareWalletAddressPreview[]
-  readonly matchingWallet: MatchingSoftwareWallet | null
-}
 
 export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddressPreviewResult): {
   readonly addresses: readonly SoftwareWalletAddressPreview[]

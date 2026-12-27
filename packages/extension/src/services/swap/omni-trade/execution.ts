@@ -1,7 +1,7 @@
 import { base58, base64 } from '@scure/base'
 import { VersionedTransaction } from '@solana/web3.js'
 import { decodeFunctionData, encodeFunctionData, erc20Abi, parseAbi, zeroAddress } from 'viem'
-import { isEvmNativeQuoteAddress } from '@/services/swap/rhea/rhea-swap-model'
+import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import {
   assertSingleStepSwap,

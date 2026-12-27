@@ -1,9 +1,7 @@
 import type { MnemonicWordCount } from '@/config/wallet'
 import { getResponseErrorMessage } from '@/lib/errors'
-import type { AccountNetworkFamily } from './account-network-selection'
+import type { AddSoftwareWalletInput } from './software-wallet-preview'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
-
-type SoftwareWalletProvisioningMode = 'create' | 'import'
 
 function responseRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -25,13 +23,7 @@ export async function generateAddWalletMnemonic(wordCount: MnemonicWordCount): P
   return words
 }
 
-export async function provisionAdditionalSoftwareWallet(input: {
-  readonly mode: SoftwareWalletProvisioningMode
-  readonly mnemonic: string
-  readonly accountName: string
-  readonly birthdayHeight?: number
-  readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-}): Promise<{
+export async function provisionAdditionalSoftwareWallet(input: AddSoftwareWalletInput): Promise<{
   readonly walletId: string
   readonly nearCreateRoute: NearMnemonicCreateRouteName
 }> {

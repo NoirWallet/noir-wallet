@@ -5,7 +5,7 @@ import type { RheaSwapToken } from '@/services/swap/rhea'
 import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   SwapCatalogTokenPicker,
   type TokenSelectorExtraItem,

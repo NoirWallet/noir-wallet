@@ -25,22 +25,22 @@ import {
   type NearMnemonicSavedKey
 } from '../../../../src/core/chains/near/mnemonic-create.ts'
 import { NearAccountCreationVaultError } from '../../../../src/background/chains/near/near-account-creation-key.ts'
-import {
-  createNearAccountCreationController,
-  type NearAccountCreationIntent
-} from '../../../../src/background/chains/near/near-named-account.ts'
+import { createNearAccountCreationController } from '../../../../src/background/chains/near/near-named-account.ts'
+import type { NearAccountCreationIntent } from '@/core/chains/near/account-creation'
 import {
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState
 } from '../../../../src/popup/components/near/near-account-ui-model.ts'
 import {
   namedAccountCreationView,
-  namedAccountRecoveryPath,
+  namedAccountRecoveryPath
+} from '@/popup/pages/near/near-named-account-view'
+import {
   nearNamedAccountAbandonMessage,
   nearNamedAccountCheckMessage,
   nearNamedAccountCreateMessage,
   nearNamedAccountStatusMessage
-} from '../../../../src/popup/pages/near/near-named-account-client.ts'
+} from '@/services/chains/near/near-named-account-client'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
   reduceNearNamedAccountForm

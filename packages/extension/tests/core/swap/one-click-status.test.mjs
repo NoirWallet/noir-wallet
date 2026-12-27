@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   OneClickStatusClient,
   oneClickTokenKey
-} from '../../../src/background/swap/one-click/one-click-status-client.ts'
+} from '../../../src/services/swap/intents/one-click-status-client.ts'
 import { nearOneClickSigningAccount } from '../../../src/background/swap/one-click/one-click-status-signing.ts'
 import {
   OneClickUnsupportedWalletError,

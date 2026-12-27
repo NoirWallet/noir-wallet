@@ -22,7 +22,7 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/services/confidential/confidential-funding-client'
-import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
+import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
 import {
   buildZcashSwapRows,
   type NativeZecSwapRow

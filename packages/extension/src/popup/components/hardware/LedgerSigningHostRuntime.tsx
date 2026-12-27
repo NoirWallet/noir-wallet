@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
 import { waitForHardwareSignResult } from '@/lib/hardware-sign-result'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { LedgerDeviceSheets } from '@/popup/components/hardware/ledger-approval/LedgerDeviceSheets'
 import { LedgerSignDrawer } from '@/popup/components/hardware/ledger-approval/LedgerSignDrawer'
 import {

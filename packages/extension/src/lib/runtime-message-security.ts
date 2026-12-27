@@ -40,22 +40,13 @@ import {
   isSupportedTransferFundingSource
 } from '@/core/zcash/address'
 
-export interface RuntimeMessageSenderLike {
-  readonly id?: string
-  readonly documentId?: string
-  readonly documentLifecycle?: string
-  readonly origin?: string
-  readonly url?: string
-  readonly documentUrl?: string
-  readonly frameId?: number
-  readonly tab?: {
-    readonly id?: number
-    readonly url?: string
-    readonly windowId?: number
-  }
-}
-
-export type OwnExtensionSenderContext = 'service-worker' | 'offscreen-document' | 'extension-page'
+import {
+  getOwnExtensionSenderContext,
+  getOwnExtensionSenderUrl,
+  parseSenderUrl,
+  type OwnExtensionSenderContext,
+  type RuntimeMessageSenderLike
+} from './runtime-sender'
 
 export const ZCASH_DAPP_RUNTIME_METHODS = Object.freeze([
   'zcash_getAccounts',
@@ -1848,65 +1839,6 @@ function copyRuntimeRecord(
   return copied
 }
 
-function parseUrl(value: string | undefined): URL | null {
-  if (!value) return null
-  try {
-    return new URL(value)
-  } catch {
-    return null
-  }
-}
-
-function isOwnExtensionUrl(url: URL | null, extensionId: string): url is URL {
-  return url?.protocol === 'chrome-extension:' && url.hostname === extensionId
-}
-
-export function getOwnExtensionSenderUrl(
-  sender: RuntimeMessageSenderLike,
-  extensionId: string
-): URL | null {
-  if (sender.id !== extensionId) return null
-
-  const explicitUrls = [sender.url, sender.documentUrl, sender.tab?.url].filter(
-    (value): value is string => typeof value === 'string' && value.length > 0
-  )
-  if (explicitUrls.length > 0) {
-    const parsed = explicitUrls.map(parseUrl)
-    if (parsed.some(url => !isOwnExtensionUrl(url, extensionId))) {
-      return null
-    }
-    return parsed[0]
-  }
-
-  const originUrl = parseUrl(sender.origin)
-  return isOwnExtensionUrl(originUrl, extensionId) ? originUrl : null
-}
-
-export function isTrustedExtensionSender(
-  sender: RuntimeMessageSenderLike,
-  extensionId: string
-): boolean {
-  return getOwnExtensionSenderUrl(sender, extensionId) !== null
-}
-
-export function getOwnExtensionSenderContext(
-  sender: RuntimeMessageSenderLike,
-  extensionId: string
-): OwnExtensionSenderContext | null {
-  const url = getOwnExtensionSenderUrl(sender, extensionId)
-  if (!url) return null
-  if (sender.tab === undefined && url.pathname === '/service-worker-loader.js') {
-    return 'service-worker'
-  }
-  if (sender.tab === undefined && url.pathname === '/src/offscreen/index.html') {
-    return 'offscreen-document'
-  }
-  if (url.pathname === '/index.html') {
-    return 'extension-page'
-  }
-  return null
-}
-
 export function isTrustedRuntimeMessageSender(
   messageType: string,
   sender: RuntimeMessageSenderLike,
@@ -1939,9 +1871,9 @@ export function getEmbeddedDappSender(sender: RuntimeMessageSenderLike, extensio
   )
     return null
 
-  const child = parseUrl(sender.url)
-  const top = parseUrl(tab?.url)
-  const document = sender.documentUrl === undefined ? child : parseUrl(sender.documentUrl)
+  const child = parseSenderUrl(sender.url)
+  const top = parseSenderUrl(tab?.url)
+  const document = sender.documentUrl === undefined ? child : parseSenderUrl(sender.documentUrl)
   if (
     !isDappPageUrl(child) ||
     !isDappPageUrl(top) ||
@@ -1971,7 +1903,7 @@ export function getContentScriptSenderOrigin(
   if (candidates.length === 0) return null
 
   const origins = candidates.map(value => {
-    const url = parseUrl(value)
+    const url = parseSenderUrl(value)
     return isDappPageUrl(url) ? url.origin : null
   })
   if (origins.some(origin => origin === null)) return null
@@ -1993,7 +1925,7 @@ export function isOwnExtensionRouteSender(
   // Chrome omits fragments from MessageSender.url. The top-level tab URL
   // supplies the route only when it describes this exact extension document.
   if (!url.hash && sender.frameId === 0 && Number.isInteger(sender.tab?.id)) {
-    const tabUrl = parseUrl(sender.tab?.url)
+    const tabUrl = parseSenderUrl(sender.tab?.url)
     if (tabUrl && tabUrl.href.split('#')[0] === url.href) routeUrl = tabUrl
   }
   const hashRoute = routeUrl.hash.slice(1).split('?')[0]

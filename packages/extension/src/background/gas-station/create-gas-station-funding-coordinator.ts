@@ -37,7 +37,7 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
       readActiveScope: readActiveWalletScope,
       router: () => backgroundState.evmTransferRouter,
       near: () => backgroundState.nearTransferController,
-      rhea: backgroundServices.rheaSwapService,
+      rhea: backgroundServices.rheaSwapSessions,
       rheaActions: () => backgroundState.swapActions,
       combined: backgroundServices.combinedEvmSwap,
       confidential: () => backgroundState.confidentialFundingCoordinator,

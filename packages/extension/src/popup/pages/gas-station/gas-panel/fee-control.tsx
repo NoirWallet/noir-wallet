@@ -3,7 +3,7 @@ import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import type { EvmFeeDefaults, NetworkFeePreviews } from '@/services/send/network-fee-presentation'
-import { formatGasStationFeeUsd } from './fee-display'
+import { formatGasStationFeeUsd } from '@/services/gas-station/fee-display'
 import { GasStationPanelPreview, type GasStationPanelPreviewModel } from './preview'
 
 export function GasStationFeeUsd({

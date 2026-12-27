@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GasStationApi } from '../api/endpoints'
-import { gasStationApi } from '../api/popup-client'
-import { applyHistoryPoll, mergeHistoryPage } from '../history-page'
+import type { GasStationApi } from '@/services/gas-station/api/endpoints'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
+import { applyHistoryPoll, mergeHistoryPage } from '@/services/gas-station/history-page'
 
 type History = Awaited<ReturnType<GasStationApi['history']>>
 

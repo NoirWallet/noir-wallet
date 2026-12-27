@@ -35,10 +35,12 @@ import {
   createNearAccountCreationController,
   createNearAccountCreationIntentStore,
   type NearAccountCreationChain,
-  type NearAccountCreationController,
-  type NearAccountCreationResult,
-  type NearAccountScope
+  type NearAccountCreationController
 } from './near-named-account'
+import type {
+  NearAccountCreationResult,
+  NearAccountScope
+} from '@/core/chains/near/account-creation'
 
 const NAMED_MESSAGE_KEYS = ['type', 'walletId', 'accountId', 'nearAccountId']
 const SCOPE_MESSAGE_KEYS = ['type', 'walletId', 'accountId']

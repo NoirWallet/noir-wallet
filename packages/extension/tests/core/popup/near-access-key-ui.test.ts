@@ -19,7 +19,7 @@ import {
   AccessKeyPhraseConfirm
 } from '@/popup/pages/near/access-keys/access-key-phrase-panels'
 import { rememberCreatedAccessKeyLabel } from '@/core/chains/near/access-keys/labels'
-import { nearAccessKeyMessageKey } from '@/popup/pages/near/access-keys/access-key-client'
+import { nearAccessKeyMessageKey } from '@/services/chains/near/near-access-key-client'
 import { nearAccessKeyMessages } from '@/i18n/messages/near-access-key'
 import {
   mlDsa65PublicKeyHash,

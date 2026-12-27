@@ -1,21 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '../localize'
+import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { useSettingsStore } from '@/store/settings-store'
 import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
-import { gasStationApi } from '../api/popup-client'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import { useChains } from '../hooks/use-chains'
-import { confirmWithGasStation } from './confirm'
-import { defaultGasPayer, supportsGasStation, type GasStationTransactionSupport } from './dispatch'
-import { openEvmGasStationReview, type GasStationReview } from './evm'
-import { openNearGasStationReview } from './near'
-import { startGasStationFunding, waitForGasStationFundingTask } from './funding-client'
+import { confirmWithGasStation } from '@/services/gas-station/confirm'
+import {
+  defaultGasPayer,
+  supportsGasStation,
+  type GasStationTransactionSupport
+} from '@/services/gas-station/dispatch'
+import {
+  openEvmGasStationReview,
+  openNearGasStationReview,
+  type GasStationReview
+} from '@/services/gas-station/review'
+import {
+  startGasStationFunding,
+  waitForGasStationFundingTask
+} from '@/services/gas-station/funding-client'
 import type {
   GasStationFundingActivityIntent,
   GasStationFundingContinuation,
   GasStationFundingTask
-} from '@/background/gas-station/gas-station-funding-task'
+} from '@/core/gas-station/funding-task'
 
 export function useGasStationCatalog(transaction: GasStationTransactionSupport): {
   readonly supported: boolean

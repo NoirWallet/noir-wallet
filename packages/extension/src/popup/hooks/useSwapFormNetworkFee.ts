@@ -26,7 +26,7 @@ import {
   type SwapFormBitcoinFeePreview,
   type SwapFormEvmFeePreview,
   type SwapFormNearFeePreview
-} from '@/popup/lib/swap-form-network-fee'
+} from '@/services/swap/swap-network-fee'
 
 export interface SwapFormNetworkFeeState {
   readonly review: RheaSwapReviewView | null

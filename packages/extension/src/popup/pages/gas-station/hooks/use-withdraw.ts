@@ -1,61 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CreateWithdrawalRequest } from '../api/endpoints'
-
-export type WithdrawalIntent = Pick<
-  CreateWithdrawalRequest,
-  'chain' | 'token' | 'recipient' | 'amount'
->
-// Chrome does not provide MessageSender.documentId for every extension popup.
-const pageId = crypto.randomUUID()
-class WithdrawalCommandError extends Error {
-  constructor(
-    message: string,
-    readonly retryable: boolean
-  ) {
-    super(message)
-  }
-}
-async function command(
-  action: 'prepare' | 'recover' | 'confirm' | 'cancel' | 'dismiss',
-  fields: Record<string, unknown>
-) {
-  let response: unknown
-  try {
-    response = await chrome.runtime.sendMessage({
-      type: 'GAS_STATION_WITHDRAWAL',
-      pageId,
-      action,
-      ...fields
-    })
-  } catch {
-    throw new WithdrawalCommandError('Withdrawal result unknown. Retry the same withdrawal.', true)
-  }
-  if (!response || typeof response !== 'object' || !('result' in response))
-    throw new WithdrawalCommandError(
-      response &&
-        typeof response === 'object' &&
-        'error' in response &&
-        typeof response.error === 'string'
-        ? response.error
-        : 'Withdrawal unavailable',
-      (!!response &&
-        typeof response === 'object' &&
-        'retryable' in response &&
-        response.retryable === true) ||
-        !response
-    )
-  return response.result
-}
-
-function dismissRecoveredSubmission(recovered: unknown) {
-  if (!recovered || typeof recovered !== 'object' || !('submission' in recovered)) return false
-  const recoveryId =
-    'recoveryId' in recovered && typeof recovered.recoveryId === 'string'
-      ? recovered.recoveryId
-      : null
-  if (recoveryId) void command('dismiss', { id: recoveryId }).catch(() => {})
-  return true
-}
+import type { GasStationWithdrawalIntent as WithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
+import {
+  dismissRecoveredSubmission,
+  sendWithdrawalCommand,
+  WithdrawalCommandError
+} from '@/services/gas-station/withdrawal-client'
 
 export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: () => void) {
   const [review, setReview] = useState<{ id: string; intent: WithdrawalIntent } | null>(null)
@@ -77,12 +26,12 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
       setBusy(true)
       setError(null)
       try {
-        const value = (await command('prepare', { intent })) as {
+        const value = (await sendWithdrawalCommand('prepare', { intent })) as {
           id: string
           intent: WithdrawalIntent
         }
         if (activeScope.current !== scope || !enabledRef.current) {
-          void command('cancel', { id: value.id }).catch(() => {})
+          void sendWithdrawalCommand('cancel', { id: value.id }).catch(() => {})
           return
         }
         reviewId.current = value.id
@@ -90,7 +39,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
       } catch (cause) {
         if (activeScope.current === scope && enabledRef.current) {
           try {
-            const recovered = await command('recover', {})
+            const recovered = await sendWithdrawalCommand('recover', {})
             if (activeScope.current !== scope || !enabledRef.current) return
             if (dismissRecoveredSubmission(recovered)) {
               onUpdateRef.current?.()
@@ -120,7 +69,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     reviewId.current = null
     setReview(null)
     setRetryPending(false)
-    if (id && !inFlight.current) void command('cancel', { id }).catch(() => {})
+    if (id && !inFlight.current) void sendWithdrawalCommand('cancel', { id }).catch(() => {})
   }, [])
   const confirm = useCallback(async () => {
     if (inFlight.current) return false
@@ -137,18 +86,18 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     setError(null)
     try {
       setRetryPending(true)
-      await command('confirm', { id })
+      await sendWithdrawalCommand('confirm', { id })
       if (activeScope.current !== scope || !enabledRef.current) return false
       reviewId.current = null
       setRetryPending(false)
-      void command('dismiss', { id }).catch(() => {})
+      void sendWithdrawalCommand('dismiss', { id }).catch(() => {})
       onUpdateRef.current?.()
       return true
     } catch (cause) {
       if (activeScope.current === scope) {
         if (cause instanceof WithdrawalCommandError && cause.retryable) {
           try {
-            const recovered = await command('recover', {})
+            const recovered = await sendWithdrawalCommand('recover', {})
             if (activeScope.current !== scope || !enabledRef.current) return false
             if (dismissRecoveredSubmission(recovered)) {
               reviewId.current = null
@@ -180,7 +129,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
   useEffect(() => {
     if (!scope || !enabled) return
     let cancelled = false
-    void command('recover', {})
+    void sendWithdrawalCommand('recover', {})
       .then(result => {
         if (cancelled || !result || reviewId.current) return
         if (dismissRecoveredSubmission(result)) {
@@ -204,7 +153,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
   useEffect(
     () => () => {
       const id = reviewId.current
-      if (id && !inFlight.current) void command('cancel', { id }).catch(() => {})
+      if (id && !inFlight.current) void sendWithdrawalCommand('cancel', { id }).catch(() => {})
     },
     [scope]
   )

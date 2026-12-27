@@ -38,14 +38,13 @@ import {
   fallbackTransferMaximum,
   isTransferAmountSpendable
 } from '@/core/transactions/transfer-maximum'
+import { getEvmSendPrepareError } from '@/popup/lib/evm-send-feedback'
 import {
   getEvmTransferBalanceError,
-  getEvmSendPrepareError,
   getEvmTokenFeeBalanceError,
-  buildPrivateEvmTransferPath,
   resolveEvmNativeMaximumAmount,
   type EvmSendSourceMode
-} from '@/popup/lib/evm-send-validation'
+} from '@/services/send/evm-send-validation'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
@@ -56,6 +55,7 @@ import {
   resolveEvmAddressRole
 } from '@/core/accounts/evm-address-role'
 import {
+  buildPrivateEvmTransferPath,
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
@@ -101,7 +101,7 @@ import {
 import { currentGasStationChains } from '@/store/gas-station-store'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { usePublicPrivateSendFormFee } from '@/popup/hooks/usePublicPrivateSendFormFee'
-import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
+import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 
 interface EvmSendAsset {
   readonly asset: PortfolioAssetView

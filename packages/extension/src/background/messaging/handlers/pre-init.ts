@@ -15,11 +15,11 @@ import {
   submitKeystoneEvmSigningResponse
 } from '../../hardware/keystone-evm-message-signing'
 import {
-  getOwnExtensionSenderContext,
   hasExactRuntimeKeys,
   isOwnExtensionRouteSender,
   isRuntimeRecord
 } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 type RuntimeSendResponse = (response?: unknown) => void
 

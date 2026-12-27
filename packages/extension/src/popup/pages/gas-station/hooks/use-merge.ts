@@ -1,37 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isGasStationMergeSourceWallet } from '@/lib/gas-station-merge-eligibility'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import type { GasStationBalance } from '../api/endpoints'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
+import {
+  GasStationMergeCommandError,
+  mergeGasStationBalance,
+  readGasStationSourceBalance
+} from '@/services/gas-station/merge-client'
 import { useGasStationAccountScope } from './use-gas-station-account-scope'
-
-type SourceBalanceResult = { mergeable: false } | { mergeable: true; balance: GasStationBalance }
-
-async function readSourceBalance(
-  walletId: string,
-  mainWalletId: string
-): Promise<SourceBalanceResult> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'GAS_STATION_SOURCE_BALANCE',
-    walletId,
-    mainWalletId
-  })
-  if (
-    !response ||
-    typeof response !== 'object' ||
-    !('result' in response) ||
-    !response.result ||
-    typeof response.result !== 'object'
-  ) {
-    throw new Error('Gas Station merge unavailable')
-  }
-  const result = response.result as SourceBalanceResult
-  if (result.mergeable === false) return { mergeable: false }
-  if (result.mergeable === true && result.balance && typeof result.balance.balance === 'string') {
-    return result
-  }
-  throw new Error('Gas Station merge unavailable')
-}
 
 export function useGasStationMerge(onMerged?: () => void) {
   const { network, walletId, accountId, catalog, activeAccount, contextChanging } =
@@ -62,7 +38,7 @@ export function useGasStationMerge(onMerged?: () => void) {
     }
     const requestId = ++sequence.current
     try {
-      const result = await readSourceBalance(walletId, mainWalletId)
+      const result = await readGasStationSourceBalance(walletId, mainWalletId)
       if (requestId !== sequence.current) return
       setSourceBalance(result.mergeable ? result.balance.balance : null)
     } catch {
@@ -102,28 +78,7 @@ export function useGasStationMerge(onMerged?: () => void) {
     setErrorCode(null)
     if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID()
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'GAS_STATION_MERGE',
-        walletId,
-        mainWalletId,
-        idempotency_key: idempotencyKey.current
-      })
-      if (!response || typeof response !== 'object' || !('result' in response)) {
-        const code =
-          response && typeof response === 'object' && 'code' in response
-            ? (response.code as string | number | null)
-            : null
-        setErrorCode(code)
-        throw new Error(
-          response &&
-            typeof response === 'object' &&
-            'error' in response &&
-            typeof response.error === 'string'
-            ? response.error
-            : 'Unable to merge this balance. Try again.'
-        )
-      }
-      const result = response.result as { status?: string; error?: string | null }
+      const result = await mergeGasStationBalance(walletId, mainWalletId, idempotencyKey.current)
       if (result.status === 'REJECTED') {
         setError(result.error || 'Unable to merge this balance. Try again.')
         return false
@@ -136,6 +91,7 @@ export function useGasStationMerge(onMerged?: () => void) {
       onMergedRef.current?.()
       return true
     } catch (caught) {
+      if (caught instanceof GasStationMergeCommandError) setErrorCode(caught.code)
       setError(
         caught instanceof Error ? caught.message : 'Unable to merge this balance. Try again.'
       )

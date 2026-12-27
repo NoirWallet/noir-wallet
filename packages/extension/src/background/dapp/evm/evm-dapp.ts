@@ -29,7 +29,7 @@ import {
   dappMessageExecution
 } from '../dapp-execution-mode'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
-import type { RheaSwapService } from '../../swap/rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from '../../swap/rhea/rhea-swap-session-coordinator'
 import type { RheaOrderExecution } from '../../swap/rhea/rhea-swap-order'
 import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
 import { EVM_TRANSACTION_MONITOR_ALARM } from '../../chains/evm/evm-transaction-monitor'
@@ -80,7 +80,7 @@ export function createBackgroundEvmDAppHandler(
     tabInfo: EvmDAppTabInfo
   ) => Promise<void>,
   rhea?: Readonly<{
-    service: RheaSwapService
+    service: RheaSwapSessionCoordinator
     signatureCoordinator: RheaOrderExecution
   }>
 ): BackgroundEvmDAppHandler {

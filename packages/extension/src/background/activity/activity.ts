@@ -30,10 +30,8 @@ import {
   ActivityCoordinator,
   createConfiguredActivityHistorySources
 } from '@/infrastructure/activity'
-import {
-  gasStationFundingIncomingHashes,
-  readGasStationFundingTasks
-} from '../gas-station/gas-station-funding-task'
+import { gasStationFundingIncomingHashes } from '@/core/gas-station/funding-task'
+import { readGasStationFundingTasks } from '../gas-station/gas-station-funding-task'
 import {
   BITCOIN_ACTIVITY_HISTORY_LIMITS,
   IndexedDbBitcoinDiscoveryRepository,

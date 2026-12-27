@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
-import { gasStationApi } from './api/popup-client'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import { useBalance } from './hooks/use-balance'
 import { useGasStationAccountScope } from './hooks/use-gas-station-account-scope'
 import { GasStationIcon } from './icons/pump'

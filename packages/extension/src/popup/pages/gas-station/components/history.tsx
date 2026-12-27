@@ -5,11 +5,14 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useWalletStore } from '@/store/wallet-store'
 
-import type { HistoryPage } from '../api/endpoints'
-import { gasStationApi } from '../api/popup-client'
+import type { HistoryPage } from '@/services/gas-station/api/endpoints'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import { useChains } from '../hooks/use-chains'
 import { gasStationHistoryExplorerUrl } from '../history-explorer'
-import { isGasStationHistoryFailed, isGasStationHistoryPending } from '../history-status'
+import {
+  isGasStationHistoryFailed,
+  isGasStationHistoryPending
+} from '@/services/gas-station/history-status'
 
 import { GasStationHistoryItem } from './history-item'
 

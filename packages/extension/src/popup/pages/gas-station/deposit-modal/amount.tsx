@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { DepositAsset } from './deposit-assets'
+import type { DepositAsset } from '@/services/gas-station/deposit-assets'
 
 interface GasStationDepositAmountProps {
   amount: string

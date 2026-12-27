@@ -18,7 +18,7 @@ import {
   resolveRheaPrivateTransferToken,
   type RheaSwapSubmissionView
 } from '@/services/swap/rhea'
-import type { RheaSwapService } from '../../swap/rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from '../../swap/rhea/rhea-swap-session-coordinator'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {
   ChromeSessionEvmPendingTransferStore,
@@ -326,8 +326,8 @@ export class ChromeEvmDAppPrivateTransferStore implements PrivateTransferSubmiss
 export interface EvmDAppPrivateTransferCoordinatorOptions {
   readonly network: EvmNetworkConfig
   readonly service: Pick<
-    RheaSwapService,
-    | 'listTokens'
+    RheaSwapSessionCoordinator,
+    | 'catalog'
     | 'quote'
     | 'prepare'
     | 'readEvmTransactionPlan'
@@ -532,7 +532,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
     )
     if (!descriptor)
       throw new Eip1193ProviderError(4200, 'Confidential transfer route is unavailable.')
-    const catalog = await this.options.service.listTokens({
+    const catalog = await this.options.service.catalog.listTokens({
       direction: 'from',
       tokenListChainIds: [descriptor.tokenListChainId]
     })
@@ -866,7 +866,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
         'Confidential transfers are unavailable on this network.'
       )
     }
-    const catalog = await this.options.service.listTokens({
+    const catalog = await this.options.service.catalog.listTokens({
       direction: 'from',
       tokenListChainIds: [descriptor.tokenListChainId]
     })

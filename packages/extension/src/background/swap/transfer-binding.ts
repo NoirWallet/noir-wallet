@@ -1,6 +1,6 @@
 import type { ChainAccountScope } from '@/core/accounts/domain'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
-import { isEvmNativeQuoteAddress } from '@/services/swap/rhea/rhea-swap-model'
+import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
 import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   assertNearIntentsTransferBinding,
@@ -15,7 +15,7 @@ import type {
   EvmTransferIntent,
   PeaEvmExecutionAccount
 } from '@/infrastructure/chains/evm'
-import { createBackgroundRheaSwapService } from './rhea/rhea-swap'
+import { getRheaSwapSessionCoordinator } from './rhea/rhea-swap'
 
 export interface TransferBindingOptions {
   readonly validateRheaSwapQuote?: (
@@ -38,7 +38,7 @@ function sameAddress(chain: string, left: string, right: string) {
 }
 
 export async function readBoundSwapBuild(
-  service: NonNullable<ReturnType<typeof createBackgroundRheaSwapService>>,
+  service: NonNullable<ReturnType<typeof getRheaSwapSessionCoordinator>>,
   binding: RheaSwapTransactionBinding
 ) {
   const { quoteHandle, origin, destination } = binding
@@ -80,7 +80,7 @@ async function authorizeQuote(
     ? await options.validateRheaSwapQuote?.(quoteHandle, mode, binding, account)
     : binding
   if (!verified) throw new Error('Swap quote authorization is unavailable')
-  const service = createBackgroundRheaSwapService()
+  const service = getRheaSwapSessionCoordinator()
   if (!service) throw new Error('Swap quote is unavailable')
   const { request, owner, build } = await readBoundSwapBuild(service, binding)
   if (

@@ -16,10 +16,10 @@ import { createWalletDAppConnection } from '../dapp/create-wallet-dapp-connectio
 import { createGasStationFundingCoordinator } from '../gas-station/create-gas-station-funding-coordinator'
 import { createBackgroundTransportRoutingSettings } from '../settings/create-transport-routing-settings'
 import { createCombinedEvmSwap } from '../swap/create-combined-evm-swap'
-import { createRheaSwapService } from '../swap/rhea/create-rhea-swap-service'
+import { getRheaSwapSessionCoordinator } from '../swap/rhea/rhea-swap'
 import { createRheaSwapTransactionMonitor } from '../swap/rhea/create-rhea-swap-transaction-monitor'
 import { readSwapDestinationReceipt } from '../swap/swap-receipt'
-import { refreshLegacySwapReceipt } from '../swap/swap-runtime'
+import { refreshLegacySwapReceipt, resolvePrivateWithdrawViewer } from '../swap/swap-runtime'
 import { createTaskAuthorizations } from '../task/create-task-authorizations'
 import { transactionMonitor } from '../transactions/transaction-monitor'
 import { createAutoLockCoordinator } from '../wallet/create-auto-lock'
@@ -36,7 +36,10 @@ export function mountBackgroundServices(): void {
 }
 
 export function mountNetworkBackgroundServices(): void {
-  backgroundServices.rheaSwapService = createRheaSwapService()
+  backgroundServices.rheaSwapSessions =
+    DEFAULT_NETWORK === 'mainnet'
+      ? getRheaSwapSessionCoordinator(resolvePrivateWithdrawViewer)
+      : null
   backgroundServices.combinedEvmSwap = createCombinedEvmSwap()
   backgroundServices.gasStationFundingCoordinator = createGasStationFundingCoordinator()
   backgroundServices.rheaSwapTransactionMonitor = createRheaSwapTransactionMonitor()

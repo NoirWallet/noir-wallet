@@ -10,7 +10,7 @@ import type {
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { isOmniTrade, resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
-import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
+import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
 import { isSwapRouteUnavailable } from '@/services/swap/swap-quote-error-message'
 
 const ROUTE_RETRIES = 3

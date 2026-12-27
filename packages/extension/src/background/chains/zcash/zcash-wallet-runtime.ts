@@ -115,7 +115,7 @@ import {
   type Nu8PaymentSource
 } from '@/core/zcash/nu8-payment'
 import {
-  createBackgroundRheaSwapService,
+  getRheaSwapSessionCoordinator,
   readRheaZcashTransferDeadline
 } from '../../swap/rhea/rhea-swap'
 import {
@@ -3290,7 +3290,7 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Invalid Bonsai payment fee review.')
     }
     if (quote?.provider === 'rhea-cross-chain-dex') {
-      const service = createBackgroundRheaSwapService()
+      const service = getRheaSwapSessionCoordinator()
       if (!service || !quote.quoteHandle) {
         throw new Error('Invalid RHEA payment request.')
       }

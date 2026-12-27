@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GasStationApi } from '../api/endpoints'
-import { GAS_REQUEST_TERMINAL, gasRequestPollDelay } from '../gas-panel/request-gas'
+import type { GasStationApi } from '@/services/gas-station/api/endpoints'
+import { GAS_REQUEST_TERMINAL, gasRequestPollDelay } from '@/services/gas-station/request-gas'
 
 type Submission = Awaited<ReturnType<GasStationApi['createGasRequest']>>
 type GasRequest = Awaited<ReturnType<GasStationApi['gasRequest']>>

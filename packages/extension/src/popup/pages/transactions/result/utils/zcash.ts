@@ -4,7 +4,7 @@ import {
   getStandardTransactionResultCopy
 } from '@/lib/transaction-status-copy'
 import type { TransactionRecoveryAction } from '@/lib/transaction-replacement'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 import type { TransactionResultData } from '@/store/transaction-result-store'
 import type { Transaction } from '@/types'
 

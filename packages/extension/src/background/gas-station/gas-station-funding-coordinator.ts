@@ -2,7 +2,7 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { DedupPromise } from '@/lib/async-utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
@@ -10,9 +10,9 @@ import {
   gasRequestPollDelay,
   gasStationErrorMessage,
   GasRequestStopped
-} from '@/popup/pages/gas-station/gas-panel/request-gas'
+} from '@/services/gas-station/request-gas'
 import { NoirApiError } from '@/services/api/noir-api-client'
-import type { CreateGasRequest, GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
+import type { CreateGasRequest, GasStationApi } from '@/services/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,
   failGasStationFundingActivity
@@ -26,22 +26,13 @@ import {
 import {
   GAS_STATION_FUNDING_ALARM,
   readGasStationFundingTasks,
-  writeGasStationFundingTasks,
-  type GasStationFundingActivityIntent,
-  type GasStationFundingContinuation,
-  type GasStationFundingTask
+  writeGasStationFundingTasks
 } from './gas-station-funding-task'
-
-export interface GasStationFundingStartInput {
-  readonly chainId: string
-  readonly chain: string
-  readonly recipient: string
-  readonly amount: string
-  readonly intentKey: string
-  readonly expiresAt: number
-  readonly continuation: GasStationFundingContinuation
-  readonly activity: GasStationFundingActivityIntent
-}
+import type {
+  GasStationFundingResult,
+  GasStationFundingStartInput,
+  GasStationFundingTask
+} from '@/core/gas-station/funding-task'
 
 interface Scope {
   readonly network: Network
@@ -64,9 +55,7 @@ export interface GasStationFundingCoordinatorOptions {
     readonly idempotency_key: string
   }) => Promise<Pick<CreateGasRequest, 'time' | 'signature' | 'signer_family' | 'signer_address'>>
   readonly continuation: GasStationFundingContinuationDeps
-  readonly continueTask?: (
-    task: GasStationFundingTask
-  ) => Promise<import('./gas-station-funding-task').GasStationFundingResult>
+  readonly continueTask?: (task: GasStationFundingTask) => Promise<GasStationFundingResult>
   readonly now?: () => number
   readonly createId?: () => string
   readonly storage?: Pick<typeof chrome.storage.local, 'get' | 'set'>

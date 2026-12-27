@@ -3,17 +3,15 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { withTimeout } from '@/lib/async-utils'
-import {
-  getOwnExtensionSenderContext,
-  parseTrustedExtensionRuntimeMessage
-} from '@/lib/runtime-message-security'
+import { parseTrustedExtensionRuntimeMessage } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   buildWalletKey,
   useAccountDataStore,
   waitForAccountDataHydration,
   type SyncState
 } from '@/store/account-data-store'
-import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useSettingsStore } from '@/store/settings-store'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'

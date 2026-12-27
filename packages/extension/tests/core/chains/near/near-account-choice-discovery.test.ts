@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
-import { requestNearAccountChoiceDiscover } from '../../../../src/popup/pages/near/near-import-account-client.ts'
+import { requestNearAccountChoiceDiscover } from '@/services/chains/near/near-import-account-client'
 
 const IMPLICIT = 'ab'.repeat(32)
 

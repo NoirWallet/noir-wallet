@@ -1,6 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from '@/i18n'
-import type { SwapApprovalContinuation } from '@/background/swap/swap-approval-continuation'
+import type {
+  SubmittedSwapApproval as RecordedSwapApproval,
+  SwapApprovalContinuation,
+  SwapApprovalIntent,
+  SwapApprovalReview
+} from '@/core/swap/swap-approval-types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { RheaSwapQuoteView } from '@/services/swap/rhea'
@@ -17,10 +22,7 @@ import {
   hasSubmittedSwapApprovalAllowance,
   readSubmittedSwapApprovalStatus,
   reconcileSwapApproval,
-  swapApprovalContinuationClient,
-  type SubmittedSwapApproval as RecordedSwapApproval,
-  type SwapApprovalIntent,
-  type SwapApprovalReview
+  swapApprovalContinuationClient
 } from '@/services/swap/swap-approval-continuation-client'
 
 export interface SubmittedSwapApproval extends RecordedSwapApproval {

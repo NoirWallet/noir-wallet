@@ -7,7 +7,7 @@ import { displayedTransactionNetworkFee, parseTransactionId } from '@/core/trans
 import { loadTransactions } from '@/lib/indexed-db'
 import { getTransactionRecoveryAction } from '@/lib/transaction-replacement'
 import { cn } from '@/lib/utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import type { Network, Transaction } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'

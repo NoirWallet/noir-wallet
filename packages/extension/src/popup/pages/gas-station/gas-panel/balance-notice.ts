@@ -1,6 +1,6 @@
 import { formatInsufficientBalance } from '@/lib/format'
 import { english, type Translator } from '@/i18n/translator'
-import { exceedsGasStationBalance } from './fee-display'
+import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
 
 /** Fee-only balance notice; transfer principal is checked by the owning form. */
 export function resolveGasPayerBalanceNotice(

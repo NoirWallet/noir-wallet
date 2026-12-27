@@ -11,7 +11,7 @@ import {
 } from '@/popup/components/transaction/TransactionModeDropdown'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
-import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
+import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { SwapApprovalSubmittedView } from '@/popup/components/transaction/SwapApprovalSubmittedView'
 import { SwapStatusDisplay } from '@/popup/components/swap/SwapStatus'

@@ -31,7 +31,7 @@ import { MultichainActivityRow } from './MultichainActivityRow'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import {
@@ -55,7 +55,7 @@ import {
   getConfidentialFundingPlanId
 } from '@/services/confidential/confidential-funding-client'
 import { getClusterSettledDestination } from '@/services/activity/multichain-activity-presentation'
-import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useWalletStore } from '@/store/wallet-store'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 

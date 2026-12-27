@@ -52,19 +52,21 @@ import {
   requestNearImportAccountDiscoverPhrase,
   type NearImportAccountPageData,
   type NearImportExistingAccount
-} from './near-import-account-client'
+} from '@/services/chains/near/near-import-account-client'
+import { namedAccountCreationView } from '@/popup/pages/near/near-named-account-view'
+import type {
+  NearAccountCreationResult,
+  NearAccountScope
+} from '@/core/chains/near/account-creation'
 import {
-  namedAccountCreationView,
-  nearNamedAccountCheckMessage,
-  nearNamedAccountCreateMessage,
-  nearNamedAccountStatusMessage,
+  requestNearNamedAccountCheck,
+  requestNearNamedAccountCreate,
+  requestNearNamedAccountStatus,
   requestNearChainOpenAbort,
   requestNearChainOpenAccount,
   requestNearChainOpenPhrase,
-  requestNearNamedAccount,
-  requestNearNamedAccountNameAvailable,
-  type NearNamedAccountMessageScope
-} from './near-named-account-client'
+  requestNearNamedAccountNameAvailable
+} from '@/services/chains/near/near-named-account-client'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
@@ -96,7 +98,7 @@ export function NearImportAccountPage({
   const [localWrite, setLocalWrite] = useState<NearOpenPageWrite>('idle')
   const [chainCreated, setChainCreated] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const scope = useRef<NearNamedAccountMessageScope | null>(null)
+  const scope = useRef<NearAccountScope | null>(null)
   const localWriteRef = useRef<NearOpenPageWrite>('idle')
   const phraseInMemory = useOnboardingStore(state => state.importedSeedPhrase.trim().length > 0)
   const successPath = useRef<string | null>(null)
@@ -392,7 +394,7 @@ export function NearImportAccountPage({
     const timer = window.setInterval(() => {
       const current = scope.current
       if (!current) return
-      void requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+      void requestNearNamedAccountStatus(current)
         .then(result => {
           if (cancelled || left.current) return
           const view = namedAccountCreationView(result)
@@ -430,9 +432,7 @@ export function NearImportAccountPage({
       dispatch({ type: 'checking' })
       const request =
         current && !choice
-          ? requestNearNamedAccount(
-              nearNamedAccountCheckMessage({ ...current, nearAccountId: accountId })
-            )
+          ? requestNearNamedAccountCheck({ ...current, nearAccountId: accountId })
           : requestNearNamedAccountNameAvailable(accountId)
       void request
         .then(result => {
@@ -478,7 +478,7 @@ export function NearImportAccountPage({
     dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
   }
 
-  const settleNamedImport = async (result: Awaited<ReturnType<typeof requestNearNamedAccount>>) => {
+  const settleNamedImport = async (result: NearAccountCreationResult) => {
     if (left.current) return
     const creation = namedAccountCreationView(result)
     if (creation.type === 'success') {
@@ -490,15 +490,15 @@ export function NearImportAccountPage({
     else dispatch({ type: 'ended' })
   }
 
-  const sendNamedImportCreate = (current: NearNamedAccountMessageScope, nearAccountId: string) => {
-    void requestNearNamedAccount(nearNamedAccountCreateMessage({ ...current, nearAccountId }))
+  const sendNamedImportCreate = (current: NearAccountScope, nearAccountId: string) => {
+    void requestNearNamedAccountCreate({ ...current, nearAccountId })
       .then(result => settleNamedImport(result))
       .catch(() => {
         if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
       })
   }
 
-  const rememberImportedScope = (): NearNamedAccountMessageScope | null => {
+  const rememberImportedScope = (): NearAccountScope | null => {
     const wallet = useWalletStore.getState()
     const walletId = wallet.currentWalletId
     const record = walletId ? wallet.getWallet(walletId) : undefined

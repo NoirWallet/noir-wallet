@@ -1,3 +1,4 @@
+import { isOmniTrade } from '@/core/transactions/rhea-swap-binding'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
@@ -26,9 +27,7 @@ interface OmniQuoteOptions {
   }
 }
 
-export function isOmniTrade(router: unknown): boolean {
-  return typeof router === 'string' && router.trim().toLowerCase() === 'omnitrade'
-}
+export { isOmniTrade }
 
 type OmniRoute = Pick<SwapQuoteRequestRaw, 'fromChain' | 'toChain' | 'sender' | 'recipient'>
 

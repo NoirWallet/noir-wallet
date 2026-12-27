@@ -57,7 +57,6 @@ export type {
 export {
   buildConfidentialPortfolioView,
   combineConfidentialSignerBalances,
-  confidentialAvailableByProtocolAsset,
   filterConfidentialPortfolioMappings,
   projectConfidentialOnlyEvmAssets
 } from './confidential-funding-portfolio'

@@ -1,3 +1,5 @@
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+export type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   DEFAULT_NETWORK_FEE_TIER,
   parseNetworkFeeTier,
@@ -50,16 +52,6 @@ export interface EvmFeeTierQuote {
   readonly maxFeePerGas: bigint
   readonly maxPriorityFeePerGas: bigint
 }
-
-export type EvmFeeSelection =
-  | Readonly<{ kind: 'tier'; tier: NetworkFeeTier }>
-  | Readonly<{ kind: 'legacy'; gasPriceWei: string; gasLimit?: string }>
-  | Readonly<{
-      kind: 'custom'
-      maxPriorityFeePerGasWei: string
-      maxFeePerGasWei?: string
-      gasLimit?: string
-    }>
 
 const GWEI_IN_WEI = 1_000_000_000n
 export const MAX_CUSTOM_PRIORITY_FEE_GWEI = 10_000n

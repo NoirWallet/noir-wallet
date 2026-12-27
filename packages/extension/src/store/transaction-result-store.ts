@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import { mergeSwapProgressStatus } from '@/services/swap/swap-progress'
 import type { CreateAddressBookContactInput } from '@/core/address-book/address-book'

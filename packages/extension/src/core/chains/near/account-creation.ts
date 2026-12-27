@@ -1,0 +1,54 @@
+import type { NearAccessKeySigner } from './access-keys'
+
+export type NearAccountCreationKind = 'named' | 'implicit'
+
+export type NearAccountCreationRejectionReason =
+  | 'evm-address'
+  | 'private-execution-address'
+  | 'named-account'
+  | 'implicit-account'
+  | 'ml-dsa-implicit'
+  | 'implicit-key-mismatch'
+
+export type NearAccountCreationResult =
+  | { readonly status: 'available' }
+  | { readonly status: 'taken' }
+  | { readonly status: 'created'; readonly accountId: string }
+  | { readonly status: 'confirming'; readonly nearAccountId: string }
+  | { readonly status: 'pending'; readonly nearAccountId: string }
+  | { readonly status: 'rejected' }
+  | { readonly status: 'unavailable' }
+  | { readonly status: 'timeout' }
+  | { readonly status: 'invalid'; readonly reason: NearAccountCreationRejectionReason }
+  | { readonly status: 'unsupported' }
+  | { readonly status: 'idle' }
+  | { readonly status: 'abandoned' }
+
+export interface NearAccountScope {
+  readonly walletId: string
+  readonly accountId: string
+}
+
+export interface NearNamedAccountRequest extends NearAccountScope {
+  readonly nearAccountId: string
+}
+
+export interface NearAccountCreationIntentKey {
+  readonly scheme: 'ed25519' | 'ml-dsa-65'
+  readonly publicKey: string
+  readonly signer: NearAccessKeySigner
+}
+
+export interface NearAccountCreationIntent extends NearAccountScope {
+  readonly version: 1 | 2
+  readonly network: 'mainnet'
+  readonly kind: NearAccountCreationKind
+  readonly nearAccountId: string
+  readonly keys: readonly NearAccountCreationIntentKey[]
+  readonly implicitAddress: string | null
+  readonly phase: 'unsent' | 'submitted' | 'rejected'
+  readonly transactionHash: string | null
+  readonly signerId: string | null
+  readonly startedAt: number
+  readonly submittedAt: number | null
+}

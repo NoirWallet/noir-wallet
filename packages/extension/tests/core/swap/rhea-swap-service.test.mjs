@@ -4,7 +4,7 @@ import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/dapp/near/near-dapp-codecs.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/confidential/public-confidential-transfer.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
@@ -28,8 +28,8 @@ import {
 } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
+  RheaSwapSessionCoordinator
+} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
@@ -172,7 +172,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       publicConfidentialTransfer: adapter
     })
     const sessions = new MemoryRheaSwapQuoteSessionStore()
-    const service = new RheaSwapService(client, sessions)
+    const service = new RheaSwapSessionCoordinator(client, sessions)
     const scope = { walletId: 'wallet', accountId: 'account' }
     for (const [purpose, expectedReferral] of [
       ['public-private-send', 'noir_privately'],
@@ -208,7 +208,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       const sourceHash = `0x${'10'.repeat(32)}`
       const destinationHash = `0x${'20'.repeat(32)}`
       await service.recordTransactionSubmission(quote.quoteHandle, sourceHash)
-      const restarted = new RheaSwapService(client, sessions)
+      const restarted = new RheaSwapSessionCoordinator(client, sessions)
       await expect(restarted.reportSubmission(quote.quoteHandle)).resolves.toMatchObject({
         reportStatus: 'reported',
         orderId: depositAddress
@@ -267,7 +267,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
         transaction: { from: request.sender }
       })
       await service.recordTransactionSubmission(quote.quoteHandle, `0x${'30'.repeat(32)}`)
-      const restarted = new RheaSwapService(client, sessions)
+      const restarted = new RheaSwapSessionCoordinator(client, sessions)
       status = { status: 'REFUNDED' }
       await restarted.reportSubmission(quote.quoteHandle)
       await expect(restarted.getOrderStatus(quote.quoteHandle)).resolves.toMatchObject({
@@ -415,7 +415,7 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
       publicConfidentialTransfer: adapter
     })
-    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const quote = await service.quote(request, undefined, {
       walletId: 'wallet',
       accountId: 'account',
@@ -545,7 +545,7 @@ test('names the Shield account on a live NEAR Directly withdraw quote', async ()
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
       publicConfidentialTransfer: adapter
     })
-    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const scope = {
       walletId: 'wallet',
       accountId: 'account',
@@ -628,7 +628,7 @@ test('Quantum-Safe RHEA funding uses the selected receiver for refunds and the e
       }
     )
   })
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
   const zecToken = { ...sourceAsset, address: 'zec' }
   const request = {
     ...quoteRequest,
@@ -847,7 +847,7 @@ test('Zcash Swap quotes bind the funding scope, account, and selected build', as
   let buildRequest = null
   let depositAddress = `${quantumSafe.slice(0, -1)}q`
   const sessions = new MemoryRheaSwapQuoteSessionStore()
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async quote(request) {
         return normalizeQuote(request, raw, 1_000)
@@ -1575,7 +1575,7 @@ test('public cross-chain cover quotes through 1click with the same-chain cover b
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
       publicConfidentialTransfer: adapter
     })
-    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const quote = await service.quote(request, undefined, {
       walletId: 'wallet',
       accountId: 'account',
@@ -1609,7 +1609,7 @@ test('ZEC payouts preserve provider routes for valid addresses on the active net
   }
   const allQuotes = [{ ...bestQuote, router: 'alternate' }]
   const scope = { walletId: 'wallet-1', accountId: 'account-1', purpose: 'wallet-swap' }
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async quote(normalizedRequest) {
         return normalizeQuote(normalizedRequest, { bestQuote, allQuotes }, 1_000)
@@ -1815,8 +1815,8 @@ test('catalog loading limits concurrency and isolates a failed chain', async () 
       throw new Error('unexpected')
     }
   }
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
-  const result = await service.listTokens({
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
+  const result = await service.catalog.listTokens({
     direction: 'from',
     tokenListChainIds: [1, 10, 56, 137, 8453, 42161]
   })
@@ -1855,9 +1855,9 @@ test('catalog loading deduplicates native EVM address aliases after canonicaliza
       throw new Error('unexpected')
     }
   }
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
 
-  const result = await service.listTokens({ direction: 'from', tokenListChainIds: [56] })
+  const result = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [56] })
 
   expect(result.tokens).toHaveLength(1)
   expect(result.tokens[0]).toMatchObject({
@@ -1885,7 +1885,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     raw: { address: 'wrap.near', assetId: 'nep141:wrap.near' }
   }
   const serviceFor = rows =>
-    new RheaSwapService(
+    new RheaSwapSessionCoordinator(
       {
         async getFromTokens() {
           return rows
@@ -1896,7 +1896,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
       },
       new MemoryRheaSwapQuoteSessionStore()
     )
-  const persisted = await serviceFor([wrapRow]).listTokens({
+  const persisted = await serviceFor([wrapRow]).catalog.listTokens({
     direction: 'from',
     tokenListChainIds: [900001]
   })
@@ -1939,7 +1939,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     })
   ).toThrow('RHEA Swap catalog contains duplicates')
 
-  const destination = await serviceFor([wrapRow]).listTokens({
+  const destination = await serviceFor([wrapRow]).catalog.listTokens({
     direction: 'cross-chain-to',
     tokenListChainIds: [900001]
   })
@@ -1954,7 +1954,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
   const existing = await serviceFor([
     wrapRow,
     { ...wrapRow, symbol: 'NEAR', isNative: true, contractAddress: null }
-  ]).listTokens({ direction: 'from', tokenListChainIds: [900001] })
+  ]).catalog.listTokens({ direction: 'from', tokenListChainIds: [900001] })
   expect(existing.tokens).toHaveLength(2)
   expect(parseRheaSwapCatalogResult(existing)).toEqual(existing)
   expect(existing.tokens.map(token => [token.symbol, token.isNative])).toEqual([
@@ -1962,7 +1962,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     ['NEAR', true]
   ])
 
-  const coarse = await serviceFor([{ ...wrapRow, decimals: 18 }]).listTokens({
+  const coarse = await serviceFor([{ ...wrapRow, decimals: 18 }]).catalog.listTokens({
     direction: 'from',
     tokenListChainIds: [900001]
   })
@@ -2045,7 +2045,7 @@ test('prepared BNB swaps accept native address aliases while binding the custom 
     }
   }
   await sessions.put(record)
-  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  const service = new RheaSwapSessionCoordinator({}, sessions, { now: () => 2_000 })
   await expect(service.readPreparedBuild(quoteHandle)).resolves.toMatchObject({
     tokenIn: { address: rawBuild.tokenIn.address },
     tokenOut: { address: tokenOut }
@@ -2148,7 +2148,7 @@ test('cross-chain Withdraw rejects a non-cross-chain build when reading the sign
     }
   }
   const sessions = new MemoryRheaSwapQuoteSessionStore()
-  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  const service = new RheaSwapSessionCoordinator({}, sessions, { now: () => 2_000 })
   await sessions.put(record)
   await expect(service.readEvmTransactionPlan(record.quoteHandle)).resolves.toMatchObject({
     transaction: { chainId: 1, from: request.sender }
@@ -2226,7 +2226,7 @@ test('cross-chain Withdraw from NEAR keeps the NEAR batch execution', async () =
     }
   }
   const sessions = new MemoryRheaSwapQuoteSessionStore()
-  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  const service = new RheaSwapSessionCoordinator({}, sessions, { now: () => 2_000 })
   await sessions.put(record)
   await expect(service.readNearTransactionBatchPlan(record.quoteHandle)).resolves.toMatchObject({
     transactions: [{ receiverId: 'wrap.near' }]
@@ -2257,7 +2257,7 @@ test('prioritizes the persisted Intents order and only falls back to order-level
   let orderStatus = { status: 'PROCESSING' }
   let recordStatus = sourceReceipt
   let recordReads = 0
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async getOrderStatusRaw(request) {
         if ('recordId' in request) {
@@ -2478,7 +2478,7 @@ test('quote and build remain bound across a session-store reload', async () => {
   const quoteGate = new Promise(resolve => {
     finishQuote = resolve
   })
-  const resetService = new RheaSwapService(
+  const resetService = new RheaSwapSessionCoordinator(
     {
       async quote() {
         quoteStarted()
@@ -2496,7 +2496,7 @@ test('quote and build remain bound across a session-store reload', async () => {
   await expect(oldQuote).rejects.toThrow('session was cleared')
   expect(await resetSessions.get('rhea-quote:reset-overlap')).toBeNull()
 
-  const replacedRecipientService = new RheaSwapService(
+  const replacedRecipientService = new RheaSwapSessionCoordinator(
     {
       async quote() {
         return {
@@ -2515,7 +2515,7 @@ test('quote and build remain bound across a session-store reload', async () => {
   )
   for (const field of ['estimatedOut', 'minAmountOut']) {
     const emptyOutputSessions = new MemoryRheaSwapQuoteSessionStore()
-    const emptyOutputService = new RheaSwapService(
+    const emptyOutputService = new RheaSwapSessionCoordinator(
       {
         async quote() {
           return { ...quote, [field]: '0' }
@@ -2529,7 +2529,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     )
     expect(await emptyOutputSessions.get('rhea-quote:empty-output')).toBeNull()
   }
-  const replacedBuildService = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore(), {
+  const replacedBuildService = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore(), {
     now: () => 2_000
   })
   const replacedBuildQuote = await replacedBuildService.quote(confidentialQuoteRequest)
@@ -2548,7 +2548,7 @@ test('quote and build remain bound across a session-store reload', async () => {
       field === 'estimatedOut'
         ? (BigInt(quote.estimatedOut) + 1n).toString()
         : (BigInt(quote.minAmountOut) - 1n).toString()
-    const driftedBuildService = new RheaSwapService(
+    const driftedBuildService = new RheaSwapSessionCoordinator(
       {
         ...client,
         async buildSwap(input) {
@@ -2577,7 +2577,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     ['estimatedOut', '1'],
     ['minAmountOut', '0']
   ]) {
-    const invalidBuildService = new RheaSwapService(
+    const invalidBuildService = new RheaSwapSessionCoordinator(
       {
         ...client,
         async buildSwap(input) {
@@ -2594,7 +2594,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     )
   }
   for (const field of ['tokenIn', 'tokenOut']) {
-    const driftedBuildService = new RheaSwapService(
+    const driftedBuildService = new RheaSwapSessionCoordinator(
       {
         ...client,
         async buildSwap(input) {
@@ -2618,7 +2618,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     )
   }
   let now = 2_000
-  const service = new RheaSwapService(client, sessions, {
+  const service = new RheaSwapSessionCoordinator(client, sessions, {
     now: () => now,
     createHandle: () => 'fixed'
   })
@@ -2643,7 +2643,7 @@ test('quote and build remain bound across a session-store reload', async () => {
       fundingSource: 'bonsai'
     })
   ).rejects.toThrow(/funding source/i)
-  const walletSwapService = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore(), {
+  const walletSwapService = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore(), {
     now: () => 2_000,
     createHandle: () => 'wallet-swap-source'
   })
@@ -2687,7 +2687,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     orderId: 'order-1',
     reportStatus: 'pending'
   })
-  const restored = new RheaSwapService(client, sessions, { now: () => 40_000 })
+  const restored = new RheaSwapSessionCoordinator(client, sessions, { now: () => 40_000 })
   await expect(restored.hasRecordedOrder(quoteView.quoteHandle)).resolves.toBe(true)
   await expect(restored.readPrivateSwapRequest(quoteView.quoteHandle)).resolves.toMatchObject({
     scope: privateSwapScope,
@@ -2703,14 +2703,14 @@ test('quote and build remain bound across a session-store reload', async () => {
     sourceHash: 'source-hash',
     reportStatus: 'reported'
   })
-  const afterReportRestart = new RheaSwapService(client, sessions, { now: () => 40_000 })
+  const afterReportRestart = new RheaSwapSessionCoordinator(client, sessions, { now: () => 40_000 })
   await expect(afterReportRestart.getOrderStatus(quoteView.quoteHandle)).resolves.toMatchObject({
     status: 'completed',
     destinationHash: `0x${'ab'.repeat(32)}`
   })
   expect(calls).toEqual([['status', { orderId: 'order-1', router: 'nearintents' }]])
 
-  const publicRouteService = new RheaSwapService(
+  const publicRouteService = new RheaSwapSessionCoordinator(
     {
       ...client,
       async quote() {
@@ -2744,7 +2744,7 @@ test('Solana v1 payloads are rejected before a signing plan is returned', async 
     1_000
   )
   const quoteHandle = 'rhea-quote:solana-v1'
-  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  const service = new RheaSwapSessionCoordinator({}, sessions, { now: () => 2_000 })
   for (const tx of [{ version: 'v1', transaction: 'AQAA' }, { transaction: 'gQAA' }]) {
     await sessions.put({
       schemaVersion: 1,
@@ -2859,7 +2859,7 @@ async function createEvmPlanFixture(chainId = 1) {
     expiresAt: 31_000,
     build: { executionId: 'execution-evm', request, raw }
   })
-  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  const service = new RheaSwapSessionCoordinator({}, sessions, { now: () => 2_000 })
   return { sessions, service, sender, token, spender, router, amount, approvalData, request, raw }
 }
 
@@ -3012,7 +3012,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
   await sessions.put(cowRecord)
 
   let submittedOrders = 0
-  const submissionService = new RheaSwapService(
+  const submissionService = new RheaSwapSessionCoordinator(
     {
       async submitOrderRaw(input) {
         expect(input).toMatchObject({

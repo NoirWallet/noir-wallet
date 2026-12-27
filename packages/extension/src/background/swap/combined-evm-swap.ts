@@ -9,7 +9,7 @@ import type {
   TransactionAccountScope,
   TransactionGraph
 } from '@/core/transactions/domain'
-import type { RheaSwapService } from './rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea/rhea-swap-session-coordinator'
 import type { SigningSummary } from '@/core/keyring/domain'
 import { KeyringError } from '@/core/keyring/ports'
 import {
@@ -31,12 +31,7 @@ import type {
   CombinedEvmSwapInput,
   CombinedEvmSwapProgress,
   CombinedReviewReason
-} from '@/services/swap/swap-approval-types'
-
-export type {
-  CombinedEvmSwapInput,
-  CombinedEvmSwapProgress
-} from '@/services/swap/swap-approval-types'
+} from '@/core/swap/swap-approval-types'
 
 export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'
@@ -83,7 +78,7 @@ interface RecordEntry {
 
 interface Options {
   readonly router: () => BackgroundEvmTransferRouter | null
-  readonly quote: RheaSwapService | null
+  readonly quote: RheaSwapSessionCoordinator | null
   readonly readAccount: () => Promise<AccountContext>
   readonly readGraph: (
     scope: TransactionAccountScope,

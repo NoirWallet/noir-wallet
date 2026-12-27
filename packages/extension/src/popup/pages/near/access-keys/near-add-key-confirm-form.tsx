@@ -2,7 +2,7 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { WalletPasswordField } from '@/popup/components/auth/WalletPasswordField'
 import { Button } from '@/popup/components/ui/button'
 import { useTranslation } from '@/i18n'
-import type { NearAccessKeyCopyKey } from './access-key-client'
+import type { NearAccessKeyCopyKey } from '@/services/chains/near/near-access-key-client'
 
 export function NearAddKeyConfirmForm({
   password,

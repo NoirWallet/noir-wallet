@@ -1,10 +1,10 @@
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
-import { gasStationApi } from '../api/popup-client'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
-import { createGasStationQuote } from './operation'
-import { gasTokenUsd, referenceTierFreezeUsd } from './fee-display'
+import { createGasStationQuote } from '@/services/gas-station/operation'
+import { gasTokenUsd, referenceTierFreezeUsd } from '@/services/gas-station/fee-display'
 import { useGasFundingPreview } from './use-funding-preview'
 
 export function useGasStationFormFeeBalance(input: {

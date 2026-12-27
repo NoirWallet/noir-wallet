@@ -25,8 +25,9 @@ import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { confidentialQuoteAppFeeBps, fingerprintConfidentialValue } from '@/services/confidential'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
-import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
-import type { PublicConfidentialBuildScope } from '../swap/rhea/rhea-swap-catalog-client'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
+import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
+import type { PublicConfidentialBuildScope } from '@/services/swap/rhea/rhea-swap-catalog-client'
 import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,

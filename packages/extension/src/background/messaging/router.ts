@@ -5,12 +5,11 @@ import { routeConfidentialFundingMessage } from '../dapp/shield/shield-runtime'
 import { handleDiagnosticLogMessage } from '@/lib/logger'
 import { isRuntimeNetworkInitialized } from '@/lib/runtime-network'
 import {
-  getOwnExtensionSenderContext,
   isRuntimeRecord,
   isTrustedRuntimeMessageSender,
-  isTrustedExtensionSender,
   parseTrustedExtensionRuntimeMessage
 } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext, isTrustedExtensionSender } from '@/lib/runtime-sender'
 import { routeTaskFundingMessage } from '../task/task-funding'
 import { handleActiveWalletPresenceMessage, handlePreInitRuntimeMessage } from './handlers/pre-init'
 import { contentScriptHandlers } from './handlers/content-script'

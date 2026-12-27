@@ -5,7 +5,7 @@ import {
   type AccountNetworksView
 } from '@/services/account/account-networks-client'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
 import { getAccountDisplayName } from '@/lib/format'
 import { waitForDelayOrAbort } from '@/lib/async-utils'

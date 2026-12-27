@@ -20,10 +20,8 @@ import {
   resolveGasPayerBalanceNotice,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
-import {
-  getEvmSendNativeFeeError,
-  resolveEvmSendNetworkFeeNotice
-} from '@/popup/lib/evm-send-validation'
+import { resolveEvmSendNetworkFeeNotice } from '@/popup/lib/evm-send-feedback'
+import { getEvmSendNativeFeeError } from '@/services/send/evm-send-validation'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
   SendFormActions,

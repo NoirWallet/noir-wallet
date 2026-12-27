@@ -9,9 +9,12 @@ import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { DepositAsset } from '../deposit-assets'
-import { listDepositAssets, resolveDepositAssetAvailable } from '../deposit-assets'
-import { resolveGasStationDepositOrigin } from '../quote'
+import type { DepositAsset } from '@/services/gas-station/deposit-assets'
+import {
+  listDepositAssets,
+  resolveDepositAssetAvailable
+} from '@/services/gas-station/deposit-assets'
+import { resolveGasStationDepositOrigin } from '@/services/gas-station/deposit-quote'
 
 export interface DepositTokenRow {
   readonly id: string

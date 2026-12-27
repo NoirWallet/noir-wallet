@@ -7,10 +7,8 @@ import {
   request
 } from '@/lib/fetch'
 import { logger } from '@/lib/logger'
-import {
-  getRheaSwapMinimumAmountMessage,
-  NO_SWAP_ROUTE_NOTICE
-} from '@/services/swap/rhea/rhea-swap-error'
+import { getRheaSwapMinimumAmountMessage } from '@/services/swap/rhea/rhea-swap-error'
+import { NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
 import {

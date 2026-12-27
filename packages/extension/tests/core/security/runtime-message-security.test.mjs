@@ -1,22 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import {
-  getContentScriptSenderOrigin,
-  getEmbeddedDappSender,
-  getOwnExtensionSenderContext,
-  isOwnExtensionRouteSender,
-  isOwnExtensionServiceWorkerSender,
-  isTrustedExtensionSender,
-  isTrustedRuntimeMessageSender,
-  parseDAppApprovalResultMessage,
-  parseDAppRuntimeRequestMessage,
-  parseHardwareSignResultMessage,
-  parseKeyringWorkerRpcRuntimeMessage,
-  parseNoirRuntimeEventMessage,
-  parseTrustedExtensionRuntimeMessage,
-  parseWorkerRpcRuntimeMessage
-} from '../../../src/lib/runtime-message-security.ts'
+import { getContentScriptSenderOrigin, getEmbeddedDappSender, isOwnExtensionRouteSender, isOwnExtensionServiceWorkerSender, isTrustedRuntimeMessageSender, parseDAppApprovalResultMessage, parseDAppRuntimeRequestMessage, parseHardwareSignResultMessage, parseKeyringWorkerRpcRuntimeMessage, parseNoirRuntimeEventMessage, parseTrustedExtensionRuntimeMessage, parseWorkerRpcRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
+import { getOwnExtensionSenderContext, isTrustedExtensionSender } from '../../../src/lib/runtime-sender.ts'
 
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
 

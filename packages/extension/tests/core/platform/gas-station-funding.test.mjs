@@ -4,22 +4,22 @@ import {
   calculateGasFunding,
   calculateNearGasFunding,
   validateGasFundingRange
-} from '../../../src/popup/pages/gas-station/gas-panel/requirement.ts'
+} from '../../../src/services/gas-station/requirement.ts'
 import {
   resolveGasStationFunding,
   createGasStationOperation
-} from '../../../src/popup/pages/gas-station/gas-panel/operation.ts'
+} from '../../../src/services/gas-station/operation.ts'
 import {
   defaultGasPayer,
   resolveGasStationFamily,
   supportsGasStation,
   swapFormStationPaysGas
-} from '../../../src/popup/pages/gas-station/gas-panel/dispatch.ts'
-import { previewGasFunding } from '../../../src/popup/pages/gas-station/gas-panel/funding.ts'
+} from '../../../src/services/gas-station/dispatch.ts'
+import { previewGasFunding } from '../../../src/services/gas-station/funding.ts'
 import {
   requestGasThenContinue,
   gasRequestPollDelay
-} from '../../../src/popup/pages/gas-station/gas-panel/request-gas.ts'
+} from '../../../src/services/gas-station/request-gas.ts'
 import {
   exceedsGasStationBalance,
   feeGwei,
@@ -27,18 +27,16 @@ import {
   gasTokenUsd,
   indicativeFreezeUsd,
   referenceTierFreezeUsd
-} from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
+} from '../../../src/services/gas-station/fee-display.ts'
 import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
-import {
-  openEvmGasStationReview,
-  createEvmGasStationPreview
-} from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
-import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
+import { createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import { openEvmGasStationReview } from '../../../src/services/gas-station/review.ts'
+import { confirmWithGasStation } from '../../../src/services/gas-station/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
 import {
   ensureGasStationAddressBound,
   ensureGasStationDepositRefundBound
-} from '../../../src/popup/pages/gas-station/ensure-binding.ts'
+} from '../../../src/services/gas-station/ensure-binding.ts'
 import {
   gasStationBalanceScope,
   useGasStationBindingStore,

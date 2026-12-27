@@ -6,8 +6,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearAddKeyConfirmForm } from '@/popup/pages/near/access-keys/near-add-key-confirm-form'
-import { submitNearAccessKeySetPrimary } from '@/popup/pages/near/access-keys/access-key-client'
-import type { ParsedNearAccessKeyList } from '@/popup/pages/near/access-keys/access-key-client'
+import { submitNearAccessKeySetPrimary } from '@/services/chains/near/near-access-key-client'
+import type { ParsedNearAccessKeyList } from '@/services/chains/near/near-access-key-client'
 import {
   nearAccessKeyAddAllowed,
   nearAccessKeysScreen,

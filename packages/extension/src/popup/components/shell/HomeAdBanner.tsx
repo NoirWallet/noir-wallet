@@ -1,7 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
-import { loadHomeAd, readCachedHomeAd } from '../../pages/home/utils/home-ad-client'
+import { loadHomeAd, readCachedHomeAd } from '@/services/api/home-ad-client'
+
+async function decodeImage(blob: Blob): Promise<string> {
+  const imageSrc = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  const image = new Image()
+  image.src = imageSrc
+  await image.decode()
+  return imageSrc
+}
 
 export function HomeAdBanner() {
   const { t } = useTranslation()
@@ -10,7 +23,7 @@ export function HomeAdBanner() {
 
   useEffect(() => {
     let active = true
-    void loadHomeAd(next => {
+    void loadHomeAd(decodeImage, next => {
       if (active) setAd(next)
     }).catch(() => {})
     return () => {

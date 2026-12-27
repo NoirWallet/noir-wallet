@@ -1,4 +1,4 @@
-import { createGasStationQuote } from './operation'
+import { createGasStationQuote } from '@/services/gas-station/operation'
 import { createEvmGasStationPreview } from './evm'
 import { createNearGasStationPreview } from './near'
 import type { GasStationPanelPreviewModel } from './preview'

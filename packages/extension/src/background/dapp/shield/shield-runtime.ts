@@ -10,7 +10,7 @@ import { ExternalShieldDepositError } from '@/services/confidential/confidential
 import type { ZcashReceiverLookup } from '@/core/zcash/account-addresses'
 import { logger } from '@/lib/logger'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-http'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from '../../account/account-context-transition'

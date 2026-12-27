@@ -1,9 +1,9 @@
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
-import { localizeGasStationMessage } from '../localize'
+import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { Button } from '@/popup/components/ui/button'
 import { GasStationReviewRow } from '../components/review-row'
-import type { WithdrawalIntent } from '../hooks/use-withdraw'
+import type { GasStationWithdrawalIntent as WithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
 
 interface GasStationWithdrawReviewProps {
   intent: WithdrawalIntent

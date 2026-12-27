@@ -27,7 +27,7 @@ import {
   type NearAccessKeySchemeName,
   type NearAccessKeyScope,
   type ParsedAddOption
-} from './access-key-client'
+} from '@/services/chains/near/near-access-key-client'
 import { NEAR_ACCESS_KEY_SECRET_CLEAR_MS } from './access-key-screen'
 import { AccessKeyPhraseBackup, AccessKeyPhraseConfirm } from './access-key-phrase-panels'
 

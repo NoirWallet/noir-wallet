@@ -12,7 +12,7 @@ import {
   requestNearAccessKeyExport,
   requestNearAccessKeyList,
   type NearAccessKeyCopyKey
-} from './access-key-client'
+} from '@/services/chains/near/near-access-key-client'
 import {
   NEAR_ACCESS_KEY_SECRET_CLEAR_MS,
   nearAccessKeysScreen,

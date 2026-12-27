@@ -6,7 +6,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashChainId } from '@/core/chains/registry'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 import {
   getStandardTransactionResultCopy,
   type TransactionResultCopy

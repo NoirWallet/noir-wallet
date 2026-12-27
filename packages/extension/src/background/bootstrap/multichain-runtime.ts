@@ -393,9 +393,9 @@ export async function reloadMultichainRuntime(
   backgroundState.solanaTransferController = solanaOperationsEnabled
     ? createBackgroundSolanaTransferController(backgroundState.intentsProtocolAssets, settings)
     : null
-  backgroundState.swapActions = backgroundServices.rheaSwapService
+  backgroundState.swapActions = backgroundServices.rheaSwapSessions
     ? createRheaSwapActions(
-        backgroundServices.rheaSwapService,
+        backgroundServices.rheaSwapSessions,
         settings,
         { solana: solanaOperationsEnabled, near: nearOperationsEnabled },
         async ({ scope: { keyDomainId, accountId }, chainIds }) => {
@@ -419,9 +419,9 @@ export async function reloadMultichainRuntime(
     backgroundState.evmTransferController,
     activeEvm,
     handleEvmDAppNetworkRequest,
-    backgroundServices.rheaSwapService && backgroundState.swapActions
+    backgroundServices.rheaSwapSessions && backgroundState.swapActions
       ? {
-          service: backgroundServices.rheaSwapService,
+          service: backgroundServices.rheaSwapSessions,
           signatureCoordinator: backgroundState.swapActions.order
         }
       : undefined
@@ -444,9 +444,9 @@ export async function reloadMultichainRuntime(
         evmTransferRuntime?.controllers.get(chainId) ?? null,
         network,
         handleEvmDAppNetworkRequest,
-        backgroundServices.rheaSwapService && backgroundState.swapActions
+        backgroundServices.rheaSwapSessions && backgroundState.swapActions
           ? {
-              service: backgroundServices.rheaSwapService,
+              service: backgroundServices.rheaSwapSessions,
               signatureCoordinator: backgroundState.swapActions.order
             }
           : undefined

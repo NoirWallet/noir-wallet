@@ -18,7 +18,7 @@ import {
   prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormEvmFeePreview
-} from '@/popup/lib/swap-form-network-fee'
+} from '@/services/swap/swap-network-fee'
 
 export interface PublicPrivateSendFormFeeState {
   readonly evm: SwapFormEvmFeePreview | null

@@ -1,6 +1,9 @@
 import { getConfidentialFundingNetworkConfig } from '@/config/intents'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
-import { OneClickStatusClient, type OneClickAccount } from './one-click-status-client'
+import {
+  OneClickStatusClient,
+  type OneClickAccount
+} from '@/services/swap/intents/one-click-status-client'
 import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
 import { hasOneClickWalletAccount, resolveOneClickSigner } from './one-click-status-signing'
 import { oneClickStatusTokens } from './one-click-status-tokens'

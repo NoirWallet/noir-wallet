@@ -1,3 +1,4 @@
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { registerZcashOneClickSync } from '../chains/zcash/zcash-one-click-access'
@@ -18,24 +19,8 @@ import type { SyncOutcome } from '../chains/zcash/zcash-wallet-runtime'
 import { hasPendingZcashTxForWallet } from '../../core/wallet/pending-zcash-tx'
 import { shouldResumeInterruptedSync } from './passive-sync-policy'
 import { isRpcEndpointError } from '@/lib/errors'
-import type { Network, SyncReason, ZcashBalance } from '@/types'
+import type { Network } from '@/types'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
-
-export type SyncStateSnapshot = {
-  network?: Network
-  syncEnabled?: boolean
-  isSyncing: boolean
-  syncProgress: number
-  currentHeight?: number
-  lastPersistedHeight?: number | null
-  latestHeight?: number
-  walletId?: string
-  accountId?: string
-  etaMs?: number | null
-  syncReason?: SyncReason | null
-  transactionHistoryRefreshFailed?: boolean
-  balance?: ZcashBalance | null
-}
 
 export const SYNC_KEEPALIVE_ALARM = 'sync-keepalive'
 const SETTLEMENT_SYNC_BUDGET_MS = 15_000

@@ -1,5 +1,5 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import type { RheaSwapEvmSignatureReview } from '@/services/swap/rhea'
 import { parseChainId } from '@/core/chains/registry'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
@@ -84,7 +84,7 @@ export function parsePendingOrder(value: unknown): PendingSignature {
 
 interface OrderOptions {
   readonly service: Pick<
-    RheaSwapService,
+    RheaSwapSessionCoordinator,
     'readEvmSignaturePlan' | 'submitSignedOrder' | 'reportSubmission' | 'discard'
   >
   readonly execution: Pick<
@@ -232,7 +232,7 @@ export function createRheaOrderExecution(options: OrderOptions) {
     async submit(pending) {
       const { quoteHandle, signature } = pending
       if (!signature) throw new Error('RHEA Swap signature is missing')
-      let submission: Awaited<ReturnType<RheaSwapService['submitSignedOrder']>>
+      let submission: Awaited<ReturnType<RheaSwapSessionCoordinator['submitSignedOrder']>>
       try {
         submission = await options.service.submitSignedOrder(
           quoteHandle,

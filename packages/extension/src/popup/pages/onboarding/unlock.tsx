@@ -4,11 +4,9 @@ import { UnlockForm } from '../../components/auth/UnlockForm'
 import { useNavigate, useLocation } from '../../provider/Router'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
-import {
-  NEAR_NAMED_ACCOUNT_PATH,
-  namedAccountRecoveryPath,
-  readRecoverableNamedAccount
-} from '@/popup/pages/near/near-named-account-client'
+import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
+import { namedAccountRecoveryPath } from '@/popup/pages/near/near-named-account-view'
+import { readRecoverableNamedAccount } from '@/services/chains/near/near-named-account-client'
 import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
 import type { UnlockTiming } from '@/services/wallet/unlock-timing'
 

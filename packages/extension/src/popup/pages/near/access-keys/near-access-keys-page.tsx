@@ -30,7 +30,7 @@ import {
   type NearAccessKeyOpPhaseName,
   type ParsedAddOption,
   type ParsedNearAccessKeyList
-} from './access-key-client'
+} from '@/services/chains/near/near-access-key-client'
 import {
   NEAR_ACCESS_KEY_SECRET_CLEAR_MS,
   nearAccessKeyAddAllowed,

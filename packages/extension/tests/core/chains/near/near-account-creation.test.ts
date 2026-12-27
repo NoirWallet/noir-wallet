@@ -30,7 +30,6 @@ import {
   type NearChainOpenKeys
 } from '../../../../src/background/chains/near/near-chain-open.ts'
 import {
-  NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY,
   NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS,
   createNearAccountCreationController,
   createNearAccountCreationIntentStore,
@@ -40,6 +39,7 @@ import {
   type NearAccountCreationDiagnosticStage,
   type NearAccountCreationKeyMaterial
 } from '../../../../src/background/chains/near/near-named-account.ts'
+import { NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY } from '@/infrastructure/persistence/near-account-creation-intent-reader'
 import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'

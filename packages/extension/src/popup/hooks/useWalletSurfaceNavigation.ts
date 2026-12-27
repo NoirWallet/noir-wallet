@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
-import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
+import { isRuntimeRecord } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
 import { useLocation, useNavigate } from '../provider/Router'
 

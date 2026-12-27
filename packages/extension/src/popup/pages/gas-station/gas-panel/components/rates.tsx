@@ -1,5 +1,5 @@
 import { useTranslation } from '@/i18n'
-import { feeGwei, fixedFour } from '../fee-display'
+import { feeGwei, fixedFour } from '@/services/gas-station/fee-display'
 import { SelectedIcon } from '../icons/selected'
 import { ChevronRightIcon } from '../icons/chevron-right'
 

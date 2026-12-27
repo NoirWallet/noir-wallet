@@ -17,7 +17,7 @@ import {
   supportsGasStationSigning
 } from '../../../src/background/gas-station/gas-station-signer-model.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
-import { AccountTokenClient } from '../../../src/popup/pages/gas-station/api/account-token.ts'
+import { AccountTokenClient } from '../../../src/services/gas-station/api/account-token.ts'
 
 const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1)
 

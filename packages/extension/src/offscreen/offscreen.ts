@@ -65,9 +65,9 @@ import {
   hasExactRuntimeKeys,
   isOwnExtensionServiceWorkerSender,
   isRuntimeRecord,
-  isTrustedExtensionSender,
   parseKeyringWorkerRpcRuntimeMessage
 } from '@/lib/runtime-message-security'
+import { isTrustedExtensionSender } from '@/lib/runtime-sender'
 import { MultichainWorkerHost } from '@/infrastructure/keyring/multichain/worker-host'
 import { decodeChromeRuntimeCommand } from '@/infrastructure/keyring/multichain/chrome-runtime-codec'
 import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
