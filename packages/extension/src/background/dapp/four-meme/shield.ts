@@ -16,17 +16,15 @@ import { type FourMemeBuild } from '@/core/dapp/four-meme/digest'
 import { fourMemeBuildDigest } from '@/core/dapp/four-meme/digest'
 import { deriveFourMemeReceivingAddress } from './keyring'
 import { FOUR_MEME_BSC_ZEC_DECIMALS, FOUR_MEME_CHAIN_ID } from '@/core/dapp/four-meme/origin'
-import { parseFourMemeUnits } from '@/core/dapp/four-meme/units'
 import {
   estimateFourMemeReceivingNativeCost,
   fourMemeShieldFailure
 } from '@/services/dapp/four-meme/gas-estimate'
 import {
-  isFourMemeOmniTradeFailed,
+  fourMemeEstimatedOutRaw,
   readFourMemeOmniTradeStatus,
   reportFourMemeOmniTrade
 } from '@/services/dapp/four-meme/order-status'
-import { readFourMemeMcaAccountId } from '@/services/dapp/four-meme/mca-lookup'
 import { isGasStationBalanceError } from '@/services/dapp/four-meme/gas'
 import { fourMemeApprovalSessionKey, readFourMemeApproval, writeFourMemeApproval } from './session'
 import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
@@ -114,18 +112,6 @@ export async function persistStatus(
     record,
     observation
   )
-}
-
-function fourMemeEstimatedOutRaw(
-  direction: FourMemeDirection,
-  estimatedReceived: string | undefined
-): string | undefined {
-  if (!estimatedReceived) return undefined
-  try {
-    return parseFourMemeUnits(estimatedReceived, direction === 'shield' ? 8 : 18)
-  } catch {
-    return undefined
-  }
 }
 
 async function recoverVisibleAddresses(scope: FourMemeScope, accountIndex: number): Promise<void> {
@@ -296,14 +282,8 @@ async function refreshFourMemeStatus(input: {
       stored: input.stored
     }))
   if (!reportRecordId) return input.stored.status
-  let orderStatus
-  try {
-    orderStatus = await readFourMemeOmniTradeStatus(reportRecordId)
-  } catch {
-    return input.stored.status
-  }
-  if (orderStatus === 'completed' || isFourMemeOmniTradeFailed(orderStatus)) {
-    const status = orderStatus === 'completed' ? 'completed' : 'failed'
+  const status = await readFourMemeOmniTradeStatus(reportRecordId).catch(() => undefined)
+  if (status) {
     await persistStatus(
       input.scope,
       input.direction,
@@ -357,21 +337,14 @@ async function submitFourMemeReport(input: FourMemeReportContext): Promise<strin
       fourMeme: input.params
     })
     const shielded = await readShieldedAddress(input.scope)
-    let mcaAccountId: string | null = null
-    try {
-      mcaAccountId = await readFourMemeMcaAccountId(receiving.address)
-    } catch {
-      mcaAccountId = null
-    }
     const reportRecordId = await reportFourMemeOmniTrade({
       direction: input.direction,
       ...(input.stored.amount ? { amount: input.stored.amount } : {}),
-      sender: input.direction === 'shield' ? receiving.address : shielded,
-      recipient: input.direction === 'shield' ? shielded : receiving.address,
+      receiving: receiving.address,
+      shielded,
       sourceHash: input.stored.transactionHash,
       ...(input.stored.depositAddress ? { depositAddress: input.stored.depositAddress } : {}),
       ...(input.stored.estimatedOut ? { estimatedOut: input.stored.estimatedOut } : {}),
-      mcaAccountId,
       quoteId: input.quoteId
     })
     if (reportRecordId) {

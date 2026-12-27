@@ -22,10 +22,9 @@ import {
   fourMemeMcaSetupPreviewMessage,
   quoteFourMemeMcaSetupPayment
 } from '@/services/dapp/four-meme/one-click'
-import { FOUR_MEME_BSC_ZEC, FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
 import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
 import { assertFourMemePrivacyRoute } from '@/core/dapp/four-meme/privacy'
-import { postFourMemeRheaJson } from '@/services/dapp/four-meme/rhea'
+import { fourMemeParticipants, fourMemeRoute, postFourMemeRheaJson } from './rhea'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import {
   formatFourMemeUnits,
@@ -33,8 +32,6 @@ import {
   parseFourMemeUnits
 } from '@/core/dapp/four-meme/units'
 
-const FOUR_MEME_ZCASH_CHAIN = 'zcash'
-const FOUR_MEME_ZCASH_DECIMALS = 8
 const FOUR_MEME_SLIPPAGE_BPS = 50
 const FOUR_MEME_BNB_DECIMALS = 18
 const FOUR_MEME_MCA_FEE_DECIMALS = 8
@@ -177,8 +174,7 @@ export function serializeFourMemeQuoteRequest(input: {
   readonly mcaAccountId: string | null
   readonly identityKey: string
 }): Record<string, unknown> {
-  const sourceDecimals =
-    input.direction === 'shield' ? FOUR_MEME_BSC_ZEC_DECIMALS : FOUR_MEME_ZCASH_DECIMALS
+  const { source, destination } = fourMemeRoute(input.direction)
   return {
     omniTradeConfidentiality: 'basic',
     ...(input.refund ? { refund: input.refund } : {}),
@@ -195,13 +191,13 @@ export function serializeFourMemeQuoteRequest(input: {
           }
         }
       : {}),
-    fromChain: input.direction === 'shield' ? '56' : FOUR_MEME_ZCASH_CHAIN,
-    toChain: input.direction === 'shield' ? FOUR_MEME_ZCASH_CHAIN : '56',
-    tokenIn: input.direction === 'shield' ? FOUR_MEME_BSC_ZEC : 'zec',
-    tokenOut: input.direction === 'shield' ? 'zec' : FOUR_MEME_BSC_ZEC,
+    fromChain: source.chain,
+    toChain: destination.chain,
+    tokenIn: source.token,
+    tokenOut: destination.token,
     amountIn: (() => {
       try {
-        return parseFourMemeUnits(input.amount, sourceDecimals)
+        return parseFourMemeUnits(input.amount, source.decimals)
       } catch {
         throw new ShieldProviderError(-32602, 'Shield amount is invalid.')
       }
@@ -267,29 +263,24 @@ async function buildQuotedSwap(input: FourMemeQuoteInput): Promise<FourMemeQuote
     fourMeme: input.params
   })
   const shielded = await input.wallet.readShieldedAddress(input.scope)
-  const sender = input.direction === 'shield' ? receiving.address : shielded
-  const recipient = input.direction === 'shield' ? shielded : receiving.address
+  const { sender, recipient } = fourMemeParticipants(input.direction, receiving.address, shielded)
+  const { source, destination } = fourMemeRoute(input.direction)
   const refund =
     input.direction === 'unshield' ? await input.wallet.readLegacyAddress(input.scope) : undefined
   if (input.direction === 'unshield') {
     const shieldedBalance = await input.wallet.readShieldedBalance(input.scope)
     if (
-      fourMemeDecimalToRaw(shieldedBalance, FOUR_MEME_ZCASH_DECIMALS) <
-      fourMemeTokenAmountRaw(input.amount, FOUR_MEME_ZCASH_DECIMALS)
+      fourMemeDecimalToRaw(shieldedBalance, source.decimals) <
+      fourMemeTokenAmountRaw(input.amount, source.decimals)
     ) {
       throw new ShieldProviderError(-32602, 'Shielded ZEC balance is too low for this unshield.')
     }
   } else {
     const receivingBalance = await readFourMemeZecBalance(createFourMemeBscRpc(), receiving.address)
-    if (
-      BigInt(receivingBalance.raw) <
-      fourMemeTokenAmountRaw(input.amount, FOUR_MEME_BSC_ZEC_DECIMALS)
-    ) {
+    if (BigInt(receivingBalance.raw) < fourMemeTokenAmountRaw(input.amount, source.decimals)) {
       throw new ShieldProviderError(-32602, 'Shield amount exceeds the receiving address balance.')
     }
   }
-  const destDecimals =
-    input.direction === 'shield' ? FOUR_MEME_ZCASH_DECIMALS : FOUR_MEME_BSC_ZEC_DECIMALS
   let mcaAccountId: string | null = null
   try {
     mcaAccountId = await readFourMemeMcaAccountId(receiving.address)
@@ -327,7 +318,7 @@ async function buildQuotedSwap(input: FourMemeQuoteInput): Promise<FourMemeQuote
   } catch {
     throw new ShieldProviderError(4900, 'Privacy Mode is unavailable for this quote.')
   }
-  const estimatedReceived = formatFourMemeUnits(route.amountOut, destDecimals)
+  const estimatedReceived = formatFourMemeUnits(route.amountOut, destination.decimals)
   let mcaSetupFeeZec: string | undefined
   let mcaSetupFeeBnb: string | undefined
   let payerAddress: string | undefined
