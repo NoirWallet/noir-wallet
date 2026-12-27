@@ -29,11 +29,11 @@ import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-f
 import Big from '@/lib/big'
 import { isAddress, zeroAddress } from 'viem'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import type { ExternalShieldDeposit } from './confidential-funding-client'
+import type { ExternalShieldDeposit } from './funding/client'
 import {
   hasExternalShieldDepositFunding,
   isExternalShieldDepositExpired
-} from '@/services/confidential/confidential-external-deposit'
+} from '@/services/shield/funding/external-deposit'
 
 const bundledAssetMappings = getAssetProtocolSourceMappings(
   'mainnet',

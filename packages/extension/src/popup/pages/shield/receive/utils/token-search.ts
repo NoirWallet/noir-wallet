@@ -1,4 +1,4 @@
-import type { ShieldReceiveToken } from '@/services/confidential/shield-receive'
+import type { ShieldReceiveToken } from '@/services/shield/receive'
 
 export function matchesShieldReceiveToken(token: ShieldReceiveToken, query: string): boolean {
   if (!query) return true

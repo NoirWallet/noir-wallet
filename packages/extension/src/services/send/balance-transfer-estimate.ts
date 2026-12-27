@@ -18,7 +18,7 @@ import {
   preferWalletEvmQuoteToken,
   toWalletEvmQuoteToken
 } from '@/services/tokens/token-address-discovery'
-import type { ConfidentialFundingPreview } from '@/services/confidential'
+import type { ConfidentialFundingPreview } from '@/services/shield'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { evmWalletClient, type EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'

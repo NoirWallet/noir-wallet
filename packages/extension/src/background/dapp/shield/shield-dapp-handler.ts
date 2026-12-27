@@ -8,11 +8,11 @@ import {
   readShieldTransferRequest
 } from '@/services/shield/dapp/requests'
 import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
-import type { ExternalShieldDepositScope as ShieldScope } from '@/services/confidential/confidential-external-deposit'
+import type { ExternalShieldDepositScope as ShieldScope } from '@/services/shield/funding/external-deposit'
 import type { ConfidentialFundingCoordinator } from '../../confidential/confidential-funding-coordinator'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import type { ShieldDappOperationReport } from '@/services/confidential/shield-dapp-projection'
+import type { ShieldDappOperationReport } from '@/services/shield/dapp/projection'
 import {
   hasFourMemeExecutionScope,
   hasFourMemeQuoteScope,

@@ -8,9 +8,9 @@ export {
   canSignChainAction,
   selectNativeZcashActions
 } from '@/services/shield/providers/zcash-shield'
-import type { ShieldTokenPickerItem } from './shield-transfer'
+import type { ShieldTokenPickerItem } from './transfer'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
-import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './shield-swap-zec-sources'
+import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './swap-zec-sources'
 import { hasTokenPickerBalance } from '@/services/tokens/token-selector-visibility'
 
 export const SHIELD_ACTIONS = [

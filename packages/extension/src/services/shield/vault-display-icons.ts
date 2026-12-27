@@ -6,7 +6,7 @@ import {
   availableDepositTokens,
   depositSourceNetworks,
   depositTokenChainId
-} from './shield-deposit-options'
+} from './deposit-options'
 
 export function nearConfidentialVaultSupport(directoryTokens: readonly SwapToken[] | null) {
   if (!directoryTokens) return { networks: [], tokens: null }

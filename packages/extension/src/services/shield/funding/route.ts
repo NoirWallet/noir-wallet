@@ -15,7 +15,7 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import { isPositiveRaw } from '@/core/transactions/confidential-funding-binding'
 import { isAddress } from 'viem'
-import { isValidExternalRecipient } from './confidential-funding-recipient'
+import { isValidExternalRecipient } from './recipient'
 import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID } from '@/services/clients/near-intents/confidential/near-quote'
 import type { Network } from '@/types'
@@ -25,7 +25,7 @@ import {
   fingerprintDirectConfidentialApproval,
   type ConfidentialFundingPlan,
   type ConfidentialQuote
-} from './confidential-funding-model'
+} from './model'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/confidential/funding-api'
 

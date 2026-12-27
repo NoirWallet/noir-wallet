@@ -14,7 +14,7 @@ import {
   type ConfidentialFundingReview,
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit
-} from '@/services/confidential'
+} from '@/services/shield'
 import {
   addTaskTopUp,
   approveTaskFundingLoop,

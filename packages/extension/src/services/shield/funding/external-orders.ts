@@ -1,4 +1,4 @@
-import type { ConfidentialFundingPlan, ConfidentialQuote } from './confidential-funding-model'
+import type { ConfidentialFundingPlan, ConfidentialQuote } from './model'
 import { isPositiveRaw, isRawAmount } from '@/core/transactions/confidential-funding-binding'
 import { normalizeStatus } from '@/core/transactions/confidential-balance'
 import {
@@ -11,7 +11,7 @@ import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { ConfidentialPortfolioAssetMapping } from '@/core/portfolio/confidential-balances'
-import { isBoundedLabel } from './confidential-funding-route'
+import { isBoundedLabel } from './route'
 import type { Network } from '@/types'
 import { NOIR_RECEIVE_REFERRAL } from '@/config/intents'
 import {
@@ -22,7 +22,7 @@ import {
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit,
   type ExternalShieldDepositScope
-} from './confidential-external-deposit'
+} from './external-deposit'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
@@ -38,8 +38,8 @@ import {
   isNearChainConfidentialProtocolAsset,
   normalizeNearConfidentialQuote
 } from '@/services/clients/near-intents/confidential/near-quote'
-import type { ConfidentialFundingQuotes } from './confidential-funding-quotes'
-import { isValidExternalRecipient } from './confidential-funding-recipient'
+import type { ConfidentialFundingQuotes } from './quotes'
+import { isValidExternalRecipient } from './recipient'
 
 const EXTERNAL_DEPOSIT_STATUS_BACKOFF_INITIAL_MS = 10_000
 

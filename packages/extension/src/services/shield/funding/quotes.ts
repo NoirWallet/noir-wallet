@@ -20,7 +20,7 @@ import {
   type ConfidentialFundingPreview,
   type ConfidentialQuote,
   type ConfidentialQuoteBinding
-} from './confidential-funding-model'
+} from './model'
 import {
   type ConfidentialFundingApi,
   ConfidentialFundingApiError,
@@ -39,7 +39,7 @@ import {
   keepsFrozenConfidentialQuote,
   withdrawalReferral,
   type PrepareConfidentialFundingInput
-} from './confidential-funding-route'
+} from './route'
 
 const CLUSTER_DEPOSIT_PREFETCH_MS = 60_000
 

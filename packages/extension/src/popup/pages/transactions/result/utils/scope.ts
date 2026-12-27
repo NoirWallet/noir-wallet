@@ -1,7 +1,7 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import type { ActivityItem } from '@/core/activity'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { isWalletSnapshotRecoveryError } from '@/lib/errors'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'

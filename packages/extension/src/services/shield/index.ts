@@ -28,7 +28,7 @@ export {
   type ConfidentialSignedPayload,
   type ConfidentialWithdrawRequest,
   type ConfidentialWithdrawRow
-} from './confidential-funding-model'
+} from './funding/model'
 export { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/transactions/confidential-funding-binding'
 export {
   createConfidentialFundingGraph,
@@ -39,23 +39,23 @@ export {
   projectLegacyShieldWithdrawActivityGraph,
   projectLegacyUnifiedZecSwapActivityGraph,
   projectShieldDepositSettlement
-} from './confidential-funding-graph'
+} from './funding/graph'
 export {
   createExternalShieldDepositGraph,
   hasExternalShieldDepositFunding,
   projectExternalShieldDepositActivityGraph
-} from './confidential-external-deposit'
+} from './funding/external-deposit'
 export type {
   CreateExternalShieldDepositInput,
   ExternalShieldDeposit,
   ExternalShieldDepositScope
-} from './confidential-external-deposit'
+} from './funding/external-deposit'
 export {
   buildConfidentialPortfolioView,
   combineConfidentialSignerBalances,
   filterConfidentialPortfolioMappings,
   projectConfidentialOnlyEvmAssets
-} from './confidential-funding-portfolio'
+} from './funding/portfolio'
 export {
   CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID,
   confidentialPrivateTokenId,
@@ -83,4 +83,4 @@ export {
   type ShieldDappOperationStatus,
   type ShieldDappStatusProjection,
   type ShieldDappToken
-} from './shield-dapp-projection'
+} from './dapp/projection'

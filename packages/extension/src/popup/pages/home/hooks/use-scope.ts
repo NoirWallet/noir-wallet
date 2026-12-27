@@ -8,7 +8,7 @@ import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
 import { useHomeZcashTipProbe } from '../../../hooks/useHomeZcashTipProbe'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { resolveHomeActionAvailability } from '../utils/home-action-availability'
-import { selectHomeActions } from '@/services/confidential/shield-action-selection'
+import { selectHomeActions } from '@/services/shield/action-selection'
 import {
   resolveHomeAccountDisplayName,
   resolveHomeEffectiveAccount,

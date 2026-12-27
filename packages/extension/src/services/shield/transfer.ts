@@ -34,14 +34,14 @@ import {
 import type { FundingSource, Network } from '@/types'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
-import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
+import type { PrepareConfidentialFundingRequest } from './funding/client'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   scaleConfidentialBaseAmount,
   type ConfidentialFundingPlan,
   type ConfidentialFundingReview
-} from '@/services/confidential'
-import { getConfidentialAvailableForAsset } from '@/services/confidential'
+} from '@/services/shield'
+import { getConfidentialAvailableForAsset } from '@/services/shield'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { nearWrappedClusterAsset } from '@/core/chains/near/near-incognito-move'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'

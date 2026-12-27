@@ -9,7 +9,7 @@ import { resolveShieldSolanaAsset } from '@/services/tokens/intents-wallet-asset
 import type { Network } from '@/types'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
-import { getShieldTransferChainIds } from './shield-transfer'
+import { getShieldTransferChainIds } from './transfer'
 
 // Leave room for the transfer fee and keep the Solana address rent-exempt.
 export const SOLANA_SHIELD_DEPOSIT_SOL_RESERVE_LAMPORTS = 10_000_000n

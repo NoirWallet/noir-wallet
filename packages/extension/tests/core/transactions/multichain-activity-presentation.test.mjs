@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
 import { getActivityAction } from '../../../src/services/activity/activity-action-label.ts'
 import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
-import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/services/confidential/confidential-funding-graph.ts'
+import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/services/shield/funding/graph.ts'
 import { getNearSwapTransactionLabel } from '../../../src/services/swap/rhea/near-swap-transaction-label.ts'
 import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 

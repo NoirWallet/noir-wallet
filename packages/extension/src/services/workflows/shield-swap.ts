@@ -15,13 +15,13 @@ import {
   type SwapSelection
 } from '@/services/swap/swap-page-model'
 import type { QuoteTerms } from '@/services/swap/quote-review'
-import type { ConfidentialFundingPreview, ConfidentialFundingReview } from '@/services/confidential'
+import type { ConfidentialFundingPreview, ConfidentialFundingReview } from '@/services/shield'
 import {
   parseShieldSwapZecSourceParam,
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/services/confidential/shield-swap-zec-sources'
-import type { ShieldFundingAsset } from '@/services/confidential/shield-transfer'
+} from '@/services/shield/swap-zec-sources'
+import type { ShieldFundingAsset } from '@/services/shield/transfer'
 
 export function resolveSwapEntry(path: string, params: URLSearchParams): SwapSession | null {
   const shield = path === '/shield-swap' || params.get('balanceDomain') === 'shield'

@@ -13,7 +13,7 @@ import { resolveSwapEntry } from '@/services/workflows/shield-swap'
 import {
   parseShieldSwapZecSourceParam,
   resolveDefaultShieldZecSource
-} from '@/services/confidential/shield-swap-zec-sources'
+} from '@/services/shield/swap-zec-sources'
 import { resolveSharedSwapPair } from '@/services/swap/swap-token-selection'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { PrivateSwapPath, SwapPageState } from '@/popup/pages/swap/swap-state'

@@ -7,7 +7,7 @@ import {
   depositSourceAssetId,
   depositSourceNetworks,
   depositTokenChainId
-} from './shield-deposit-options'
+} from './deposit-options'
 
 export type ShieldDepositSource = 'public' | 'private' | 'external'
 

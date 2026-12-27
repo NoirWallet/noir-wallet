@@ -2,15 +2,12 @@ import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types'
-import { getConfidentialAvailableForAsset } from '@/services/confidential'
+import { getConfidentialAvailableForAsset } from '@/services/shield'
 import {
   getTransferDomainBalanceRaw,
   type TransferDomain
 } from '@/services/portfolio/asset-domains'
-import {
-  listNearShieldPickerAssets,
-  resolveShieldManagedAsset
-} from '@/services/confidential/shield-transfer'
+import { listNearShieldPickerAssets, resolveShieldManagedAsset } from '@/services/shield/transfer'
 
 // Keep the persisted key readable by existing wallet installations.
 const STORAGE_PREFIX = 'shield_move_preference_v1:'

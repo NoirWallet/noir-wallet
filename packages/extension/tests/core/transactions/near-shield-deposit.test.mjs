@@ -21,7 +21,7 @@ import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { createConfidentialFundingClient } from '../../../src/services/confidential/confidential-funding-client.ts'
+import { createConfidentialFundingClient } from '../../../src/services/shield/funding/client.ts'
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',

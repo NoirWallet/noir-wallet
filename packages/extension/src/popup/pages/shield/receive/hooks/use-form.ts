@@ -11,7 +11,7 @@ import {
   listShieldReceiveTokens,
   resolveShieldReceiveSelection,
   type ShieldReceiveToken
-} from '@/services/confidential/shield-receive'
+} from '@/services/shield/receive'
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { useSwapPreferences } from '@/store/swap-store'
 import type { Network } from '@/types/wallet'

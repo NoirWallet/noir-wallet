@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
+import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import {
   hasNativeZecConfidentialSwapRoute,
   resolveShieldNativeZecSwapAvailable
-} from '@/services/confidential/shield-swap-zec-sources'
+} from '@/services/shield/swap-zec-sources'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
-import { needsHardwareWalletTab } from '@/services/confidential/shield-hardware-tab'
-import { nearShieldKeyUnsupported } from '@/services/confidential/shield-login'
+import { needsHardwareWalletTab } from '@/services/shield/hardware-tab'
+import { nearShieldKeyUnsupported } from '@/services/shield/login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getIncognito } from '@/services/account/account-networks-client'

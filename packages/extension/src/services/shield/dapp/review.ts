@@ -3,8 +3,8 @@ import {
   confidentialQuoteAppFeeBps,
   type ConfidentialFundingReview,
   type ExternalShieldDeposit
-} from '@/services/confidential'
-import { shieldSameDecimalsQuoteDifferenceRaw } from '@/services/confidential/shield-dapp-projection'
+} from '@/services/shield'
+import { shieldSameDecimalsQuoteDifferenceRaw } from '@/services/shield/dapp/projection'
 import type { buildShieldDepositFunding, ShieldReceiveRoute, ShieldTransferRoute } from './routes'
 
 type DepositRoute = Extract<ShieldReceiveRoute, { kind: 'zcash' }>

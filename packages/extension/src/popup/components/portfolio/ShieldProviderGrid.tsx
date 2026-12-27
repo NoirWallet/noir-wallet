@@ -11,12 +11,12 @@ import { useNavigate } from '@/popup/provider/Router'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { buildShieldProviderGroups } from '@/services/portfolio/asset-domains'
 import type { PortfolioSnapshot } from '@/store/balance'
-import { formatShieldProviderFiat } from '@/services/confidential/shield-provider-presentation'
+import { formatShieldProviderFiat } from '@/services/shield/provider-presentation'
 import {
   nearConfidentialVaultSupport,
   shieldVaultChainIcons
-} from '@/services/confidential/shield-vault-display-icons'
-import { resolveShieldZcashVaultEntry } from '@/services/confidential/shield-zcash-entry'
+} from '@/services/shield/vault-display-icons'
+import { resolveShieldZcashVaultEntry } from '@/services/shield/zcash-entry'
 import { accountNetworksPath } from '@/lib/wallet-entry'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'

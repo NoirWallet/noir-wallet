@@ -48,7 +48,7 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 
-import { getShieldTransferChainIds } from '@/services/confidential/shield-transfer'
+import { getShieldTransferChainIds } from '@/services/shield/transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -81,7 +81,7 @@ import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/services/confidential/near-confidential-send'
+} from '@/services/shield/near-confidential-send'
 import {
   buildPublicPrivateSendPath,
   buildPublicPrivateSendPreviewRequest,

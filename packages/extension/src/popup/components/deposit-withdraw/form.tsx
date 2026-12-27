@@ -54,10 +54,7 @@ import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/N
 import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import {
-  needsHardwareWalletTab,
-  needsShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/services/shield/hardware-tab'
 import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
@@ -66,10 +63,7 @@ import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
 import { TokenPicker } from '@/popup/components/tokens/TokenPicker'
 import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenPicker'
-import {
-  shieldTokenPickerBalance,
-  type ShieldTokenPickerItem
-} from '@/services/confidential/shield-transfer'
+import { shieldTokenPickerBalance, type ShieldTokenPickerItem } from '@/services/shield/transfer'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
@@ -77,7 +71,7 @@ import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider,
   shieldDepositSource
-} from '@/services/confidential/shield-deposit-route'
+} from '@/services/shield/deposit-route'
 import { ShieldReceiveAddress } from '@/popup/components/portfolio/ShieldReceiveAddress'
 import {
   BalanceTransferAccountCard,
@@ -86,7 +80,7 @@ import {
 } from '@/popup/components/transaction/BalanceTransferFields'
 import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import type { FundingSource } from '@/types'
-import { canFundNativeZecConfidential } from '@/services/confidential/shield-swap-zec-sources'
+import { canFundNativeZecConfidential } from '@/services/shield/swap-zec-sources'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
 import { Button } from '@/popup/components/ui/button'
@@ -123,7 +117,7 @@ import {
   previewClusterFeeTier,
   previewReviewedConfidentialDepositFeeTiers,
   type PrepareConfidentialFundingRequest
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import {
   createGasStationPreview,
   GasStationFeeUsd,
@@ -138,11 +132,11 @@ import {
   nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
-import type { ConfidentialFundingPlan, ConfidentialFundingReview } from '@/services/confidential'
+import type { ConfidentialFundingPlan, ConfidentialFundingReview } from '@/services/shield'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   getConfidentialAvailableForAsset
-} from '@/services/confidential'
+} from '@/services/shield'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
@@ -168,8 +162,8 @@ import {
   shieldPortfolioBalances,
   shieldCreditDisplaySymbol,
   shieldQuoteFeeRaw
-} from '@/services/confidential/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
+} from '@/services/shield/transfer'
+import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
@@ -227,7 +221,7 @@ import {
   selectShieldFundsAsset,
   shieldFundsPath,
   type ShieldFundsFormProps
-} from '@/services/confidential/shield-funds-route'
+} from '@/services/shield/funds-route'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import {
@@ -235,7 +229,7 @@ import {
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
-} from '@/services/confidential/shield-transfer-preference'
+} from '@/services/shield/transfer-preference'
 import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/clients/near-intents/confidential/near-quote'
 import {
   nearDirectQuoteAsset,

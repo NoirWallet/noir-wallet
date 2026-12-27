@@ -10,7 +10,7 @@ import { serializeConfidentialFundingPlan } from '../../../src/background/confid
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection
-} from '../../../src/services/confidential/index.ts'
+} from '../../../src/services/shield/index.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'

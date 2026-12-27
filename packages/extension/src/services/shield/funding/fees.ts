@@ -2,9 +2,9 @@ import type { ChainId } from '@/core/chains/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import { estimateEvmTransferFee, type EvmTransactionRpc } from '@/infrastructure/chains/evm'
 import type { NearConfidentialDepositDebit } from '@/infrastructure/chains/near'
-import type { ConfidentialFundingReview, ConfidentialQuote } from './confidential-funding-model'
-import { quoteDeadline } from './confidential-funding-quotes'
-import type { PrepareConfidentialFundingInput } from './confidential-funding-route'
+import type { ConfidentialFundingReview, ConfidentialQuote } from './model'
+import { quoteDeadline } from './quotes'
+import type { PrepareConfidentialFundingInput } from './route'
 
 export type FundingNetworkFee = NonNullable<ConfidentialFundingReview['sourceNetworkFee']> &
   Partial<NonNullable<ConfidentialFundingReview['sourceEvmFee']>> & {

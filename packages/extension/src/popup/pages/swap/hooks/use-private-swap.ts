@@ -38,7 +38,7 @@ import {
   shieldFundingAvailableRaw,
   nearConfidentialHoldingSearchTerms,
   type ShieldTokenPickerItem
-} from '@/services/confidential/shield-transfer'
+} from '@/services/shield/transfer'
 import {
   buildShieldSwapPreviewRequest,
   buildShieldDestinationPickerRows,
@@ -46,18 +46,18 @@ import {
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
   shieldSwapPickerChain
-} from '@/services/confidential/shield-swap-form'
+} from '@/services/shield/swap-form'
 import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows
-} from '@/services/confidential/shield-swap-zec-sources'
+} from '@/services/shield/swap-zec-sources'
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/services/confidential/shield-login'
-import { needsShieldHardwareTab } from '@/services/confidential/shield-hardware-tab'
+} from '@/services/shield/login'
+import { needsShieldHardwareTab } from '@/services/shield/hardware-tab'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
-import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
 import { getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
@@ -66,7 +66,7 @@ import {
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,

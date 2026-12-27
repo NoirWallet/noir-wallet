@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { needsHardwareWalletTab } from '@/services/confidential/shield-hardware-tab'
+import { needsHardwareWalletTab } from '@/services/shield/hardware-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { isFundingSource } from '@/core/zcash/address'
 import { useNavigate } from '@/popup/provider/Router'
@@ -13,12 +13,12 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSource } from '@/types'
 import { type ShieldProvider } from '@/services/portfolio/asset-domains'
-import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
+import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   selectZecSendAlternatives,
   selectZecShieldSendProvider
-} from '@/services/confidential/shield-action-selection'
+} from '@/services/shield/action-selection'
 import { type ShieldWithdrawSourcePickerState } from '@/popup/components/transaction/ConfidentialSendForm'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
@@ -54,7 +54,7 @@ import {
   getShieldTransferChainIds,
   getZcashTokenPickerChain,
   type ShieldTokenPickerItem
-} from '@/services/confidential/shield-transfer'
+} from '@/services/shield/transfer'
 import type { SendDomainSession, SendSourcePicker, SendSubmission } from '@/popup/pages/send/types'
 import { usePublicSendDestinations } from '@/popup/pages/send/hooks/use-public-send-destinations'
 

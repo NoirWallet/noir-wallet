@@ -34,7 +34,7 @@ import {
 } from '@/services/activity/activity-balance-route'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatActivityTokenAmount } from '@/services/portfolio/portfolio-format'
-import type { ConfidentialFundingPlan, ConfidentialWithdrawRow } from '@/services/confidential'
+import type { ConfidentialFundingPlan, ConfidentialWithdrawRow } from '@/services/shield'
 import { getActivityInteractionPresentation } from '@/services/activity/activity-interaction-adapters'
 import { displayNearAccessKey } from '@/services/chains/near/display-near-access-key'
 import { getActivityAddressAlias } from '@/services/activity/activity-address-alias'

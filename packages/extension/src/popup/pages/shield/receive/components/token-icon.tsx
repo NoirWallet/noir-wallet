@@ -1,7 +1,7 @@
 import { formatShieldSymbol } from '@/lib/format'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { ShieldReceiveToken } from '@/services/confidential/shield-receive'
+import type { ShieldReceiveToken } from '@/services/shield/receive'
 
 export function ReceiveTokenIcon({ token }: { readonly token: ShieldReceiveToken }) {
   return token.id === 'native-zec' ? (

@@ -1,7 +1,7 @@
 import type { Network } from '@/types'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { ConfidentialPortfolioAssetMapping } from '@/services/confidential'
+import type { ConfidentialPortfolioAssetMapping } from '@/services/shield'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
@@ -14,11 +14,11 @@ import {
   type AssetRegistry,
   selectAdditionalEvmNetworks
 } from '@/core/chains/registry'
-import { filterConfidentialPortfolioMappings } from '@/services/confidential/confidential-funding-portfolio'
+import { filterConfidentialPortfolioMappings } from '@/services/shield/funding/portfolio'
 import {
   projectShieldDappCatalog,
   selectShieldSameTokenAsset
-} from '@/services/confidential/shield-dapp-projection'
+} from '@/services/shield/dapp/projection'
 
 interface ShieldCatalogOptions {
   readonly network: Network

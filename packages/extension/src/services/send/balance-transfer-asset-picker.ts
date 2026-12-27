@@ -2,7 +2,7 @@ import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from 
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import { getConfidentialAvailableForAsset } from '@/services/confidential'
+import { getConfidentialAvailableForAsset } from '@/services/shield'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
@@ -10,7 +10,7 @@ import {
   getTransferDomainBalanceRaw,
   type TransferDomain
 } from '@/services/portfolio/asset-domains'
-import { resolveShieldManagedAsset } from '@/services/confidential/shield-transfer'
+import { resolveShieldManagedAsset } from '@/services/shield/transfer'
 import {
   getCrossChainSendDestinationAssetId,
   getPrivateCrossChainTransferAssetGroup

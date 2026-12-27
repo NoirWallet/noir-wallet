@@ -43,16 +43,16 @@ import {
   shieldFundingAvailableRaw,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '../../../src/services/confidential/shield-transfer.ts'
+} from '../../../src/services/shield/transfer.ts'
 import {
   buildFixedShieldFundsRequest,
   matchesFixedShieldFundsRecipient
-} from '../../../src/services/confidential/shield-funds-route.ts'
+} from '../../../src/services/shield/funds-route.ts'
 import {
   buildShieldSwapRequest,
   buildShieldSwapPreviewRequest,
   matchesShieldSwapReview
-} from '../../../src/services/confidential/shield-swap-form.ts'
+} from '../../../src/services/shield/swap-form.ts'
 import { initialBalanceTransferDraft } from '../../../src/services/send/balance-transfer-draft.ts'
 import { estimateDirectTransfer } from '../../../src/services/send/balance-transfer-estimate.ts'
 import {
@@ -65,7 +65,7 @@ import {
   readShieldTransferPreference,
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey
-} from '../../../src/services/confidential/shield-transfer-preference.ts'
+} from '../../../src/services/shield/transfer-preference.ts'
 
 test('labels a wNEAR Shield credit as NEAR and leaves other credits unchanged', () => {
   expect(

@@ -3,7 +3,7 @@ import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import { getZcashChainId } from '@/core/chains/registry'
 import { getConfidentialAvailableForAsset } from '@/core/portfolio/confidential-balances'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { ShieldFundingAsset } from '@/services/confidential/shield-transfer'
+import type { ShieldFundingAsset } from '@/services/shield/transfer'
 import type { Network } from '@/types/wallet'
 import {
   matchesShieldScope,

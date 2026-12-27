@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import { getConfidentialFundingProgress } from '@/core/transactions/confidential-funding-progress'
 import { findSwapTransaction, getSwapResultProgress } from '@/core/swap/swap-progress'
 import { loadTransactions } from '@/lib/indexed-db'
@@ -13,7 +13,7 @@ import { selectActivityObservation } from '@/services/activity/activity-observat
 import {
   confidentialFundingClient,
   getConfidentialFundingResult
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { useTransactionResultStore } from '@/store/transaction-result-store'

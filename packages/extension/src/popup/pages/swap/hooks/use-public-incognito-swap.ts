@@ -71,7 +71,7 @@ import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
-import { buildZcashSwapRows } from '@/services/confidential/shield-swap-zec-sources'
+import { buildZcashSwapRows } from '@/services/shield/swap-zec-sources'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,

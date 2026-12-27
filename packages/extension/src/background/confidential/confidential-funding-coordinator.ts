@@ -12,11 +12,8 @@ import {
   shieldDepositHasArrived,
   shieldDepositWaitNeedsHold,
   validateExternalShieldDepositRequest
-} from '@/services/confidential/confidential-external-orders'
-import {
-  previewFundingNetworkFee,
-  type FundingNetworkFee
-} from '@/services/confidential/confidential-funding-fees'
+} from '@/services/shield/funding/external-orders'
+import { previewFundingNetworkFee, type FundingNetworkFee } from '@/services/shield/funding/fees'
 import {
   ClusterWithdrawFeeUnrepresentable,
   ConfidentialFundingQuotes,
@@ -26,7 +23,7 @@ import {
   projectDepositFundingPreview,
   projectDirectFundingPreview,
   quoteDeadline
-} from '@/services/confidential/confidential-funding-quotes'
+} from '@/services/shield/funding/quotes'
 import {
   buildClusterFundingPlan,
   buildDirectFundingPlan,
@@ -34,7 +31,7 @@ import {
   directApprovalIntent,
   isNearConfidentialDeposit,
   reviewFromPlan
-} from '@/services/confidential/confidential-funding-review'
+} from '@/services/shield/funding/review'
 import {
   confidentialIntentStandard,
   confidentialSignerFamily,
@@ -48,7 +45,7 @@ import {
   spendsShieldBalance,
   type ParsedConfidentialFundingInput,
   type PrepareConfidentialFundingInput
-} from '@/services/confidential/confidential-funding-route'
+} from '@/services/shield/funding/route'
 import {
   isPositiveRaw,
   isRawAmount,
@@ -81,7 +78,7 @@ import {
   ExternalShieldDepositError,
   type ExternalShieldDepositFailureStage,
   type ReviewedShieldZcashDeposit
-} from '@/services/confidential/confidential-external-deposit'
+} from '@/services/shield/funding/external-deposit'
 import { isAddress, toHex } from 'viem'
 import {
   planNearIncognitoCluster,
@@ -98,7 +95,7 @@ import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import {
   externalRecipientsMatch,
   isValidExternalRecipient
-} from '@/services/confidential/confidential-funding-recipient'
+} from '@/services/shield/funding/recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
@@ -147,7 +144,7 @@ import {
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit,
   type ExternalShieldDepositScope
-} from '@/services/confidential'
+} from '@/services/shield'
 import {
   parseTransactionEventId,
   parseTransactionId,
@@ -221,7 +218,7 @@ import {
   ShieldDappCoordinator,
   shieldDappSiteFingerprint
 } from '../dapp/shield/shield-dapp-coordinator'
-import type { ShieldDappOperationReport } from '@/services/confidential/shield-dapp-projection'
+import type { ShieldDappOperationReport } from '@/services/shield/dapp/projection'
 import {
   authorizeOneClickOrderOwner,
   type queryOneClickOrderStatus
@@ -238,7 +235,7 @@ export {
   confidentialSigningChainId,
   spendsShieldBalance,
   type PrepareConfidentialFundingInput
-} from '@/services/confidential/confidential-funding-route'
+} from '@/services/shield/funding/route'
 
 const SESSION_REFRESH_BUFFER_MS = 60_000
 // Every EVM signer shares the unsuffixed balance record.

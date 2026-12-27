@@ -8,8 +8,8 @@ import {
 import {
   estimateShieldSendRouteFee,
   shieldTokenPickerBalance
-} from '../../../src/services/confidential/shield-transfer.ts'
-import { selectZecShieldSendProvider } from '../../../src/services/confidential/shield-action-selection.ts'
+} from '../../../src/services/shield/transfer.ts'
+import { selectZecShieldSendProvider } from '../../../src/services/shield/action-selection.ts'
 import {
   hasTokenPickerBalance,
   isExtraTokenPickerAsset,

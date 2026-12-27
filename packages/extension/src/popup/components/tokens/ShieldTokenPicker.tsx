@@ -5,7 +5,7 @@ import {
   listShieldTokenPickerNetworks,
   shieldTokenPickerBalance,
   type ShieldTokenPickerItem
-} from '@/services/confidential/shield-transfer'
+} from '@/services/shield/transfer'
 import { TokenPicker, type TokenPickerAdapter, type TokenSelectionItem } from './TokenPicker'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { NEAR_MAINNET_WRAPPED_ASSET_ID } from '@/core/chains/near/near-portfolio-assets'

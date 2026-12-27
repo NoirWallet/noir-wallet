@@ -10,9 +10,9 @@ import {
 import {
   listShieldFundingAssets,
   shieldPortfolioBalances
-} from '../../../src/services/confidential/shield-transfer.ts'
-import { getQuickShieldAssets } from '../../../src/services/confidential/quick-shield.ts'
-import { hasNativeZecConfidentialSwapRoute } from '../../../src/services/confidential/shield-swap-zec-sources.ts'
+} from '../../../src/services/shield/transfer.ts'
+import { getQuickShieldAssets } from '../../../src/services/shield/quick-shield.ts'
+import { hasNativeZecConfidentialSwapRoute } from '../../../src/services/shield/swap-zec-sources.ts'
 
 const FLAGS = ['chain.evm', 'chain.near']
 const NEAR_ID = 'near:mainnet/slip44:397'

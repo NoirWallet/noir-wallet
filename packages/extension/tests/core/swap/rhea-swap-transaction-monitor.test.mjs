@@ -21,7 +21,7 @@ import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/ac
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
 import { getRheaSwapProgressStatus } from '../../../src/core/swap/swap-progress.ts'
-import { getShieldFundsNotice } from '../../../src/services/confidential/shield-transfer.ts'
+import { getShieldFundsNotice } from '../../../src/services/shield/transfer.ts'
 import { getActivityTransactionReferences } from '../../../src/services/activity/activity-transaction-references.ts'
 import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 

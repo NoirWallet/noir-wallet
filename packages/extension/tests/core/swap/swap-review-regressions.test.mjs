@@ -43,7 +43,7 @@ import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows,
   resolveDefaultShieldZecSource
-} from '../../../src/services/confidential/shield-swap-zec-sources.ts'
+} from '../../../src/services/shield/swap-zec-sources.ts'
 import { getFundingSourceOptions } from '../../../src/core/wallet/funding-source.ts'
 import { resolveNativeZecSwapQuoteOutput } from '../../../src/services/swap/intents/native-zec-intents-swap-client.ts'
 import {
@@ -54,7 +54,7 @@ import {
   resolveShieldFormCatalogToken,
   resolveShieldFormDisplayToken,
   shieldFormDisplaySymbol
-} from '../../../src/services/confidential/shield-swap-form.ts'
+} from '../../../src/services/shield/swap-form.ts'
 import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 import {
   getRheaSwapErrorMessage,

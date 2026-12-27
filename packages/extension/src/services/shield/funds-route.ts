@@ -1,13 +1,13 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
-import type { ConfidentialFundingReview } from '@/services/confidential'
-import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
+import type { ConfidentialFundingReview } from '@/services/shield'
+import type { PrepareConfidentialFundingRequest } from './funding/client'
 import {
   buildExternalShieldWithdrawRequest,
   buildOwnSolanaShieldWithdrawRequest,
   buildShieldTransferRequest
-} from './shield-transfer'
+} from './transfer'
 
 export type ShieldFundsDirection = 'shield' | 'unshield'
 

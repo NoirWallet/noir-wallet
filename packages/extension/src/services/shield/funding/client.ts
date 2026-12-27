@@ -4,17 +4,17 @@ import {
   type ConfidentialFundingPlan,
   type ConfidentialFundingPreview,
   type ConfidentialFundingReview
-} from '@/services/confidential'
+} from '@/services/shield'
 import type { ConfidentialFundingPhase } from '@/core/transactions/confidential-funding-progress'
 import type {
   CreateExternalShieldDepositInput,
   ExternalShieldDeposit as StoredExternalShieldDeposit,
   ExternalShieldDepositScope
-} from '@/services/confidential'
+} from '@/services/shield'
 import type { SwapStatus } from '@/core/swap/swap-progress'
 import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { PrepareConfidentialFundingInput } from './confidential-funding-route'
+import type { PrepareConfidentialFundingInput } from './route'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
@@ -83,7 +83,7 @@ export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Rea
   })
 }
 
-export { getConfidentialFundingPlanId } from '@/services/confidential/confidential-funding-graph'
+export { getConfidentialFundingPlanId } from '@/services/shield/funding/graph'
 
 const PHASES = new Set<ConfidentialFundingPhase>([
   'prepared',

@@ -4,8 +4,8 @@ import { parseDisplayUnitAmount } from '@/lib/number-format'
 import type {
   CreateExternalShieldDepositInput,
   ExternalShieldDepositScope
-} from '@/services/confidential'
-import type { PrepareConfidentialFundingInput } from '@/services/confidential/confidential-funding-route'
+} from '@/services/shield'
+import type { PrepareConfidentialFundingInput } from '@/services/shield/funding/route'
 import type { ShieldCatalogToken, ShieldDappCatalog } from './catalog'
 import type { readShieldReceiveRequest, readShieldTransferRequest } from './requests'
 

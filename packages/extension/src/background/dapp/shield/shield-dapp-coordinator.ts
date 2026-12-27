@@ -27,11 +27,11 @@ import {
   type ConfidentialQuote,
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit
-} from '@/services/confidential'
+} from '@/services/shield'
 import {
   buildConfidentialPortfolioView,
   filterConfidentialPortfolioMappings
-} from '@/services/confidential/confidential-funding-portfolio'
+} from '@/services/shield/funding/portfolio'
 import {
   projectShieldDappBalances,
   projectShieldDappDepositStatus,
@@ -44,7 +44,7 @@ import {
   type ShieldDappBalance,
   type ShieldDappOperationDetails,
   type ShieldDappOperationReport
-} from '@/services/confidential/shield-dapp-projection'
+} from '@/services/shield/dapp/projection'
 import type { ConfidentialSigningIdentity } from '../../confidential/confidential-funding-signer'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type {

@@ -13,8 +13,8 @@ import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import { buildShieldProviderGroups } from '@/services/portfolio/asset-domains'
-import { nearConfidentialVaultSupport } from '@/services/confidential/shield-vault-display-icons'
-import { resolveShieldZcashVaultEntry } from '@/services/confidential/shield-zcash-entry'
+import { nearConfidentialVaultSupport } from '@/services/shield/vault-display-icons'
+import { resolveShieldZcashVaultEntry } from '@/services/shield/zcash-entry'
 import {
   resolveCanManageNear,
   resolveCanSpendNativeZec,

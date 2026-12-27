@@ -2,7 +2,7 @@ import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { isAccountScopeForNetwork, type AccountScope } from '@/core/wallet/account-scope'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { ShieldFundingAsset } from '@/services/confidential/shield-transfer'
+import type { ShieldFundingAsset } from '@/services/shield/transfer'
 import type { KeySource, Network } from '@/types/wallet'
 
 export type ShieldOperation = 'send' | 'receive' | 'swap' | 'shield' | 'unshield'

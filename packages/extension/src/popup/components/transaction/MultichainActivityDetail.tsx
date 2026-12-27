@@ -25,7 +25,7 @@ import {
   currentWalletRoute,
   needsShieldHardwareTab,
   openShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+} from '@/services/shield/hardware-tab'
 import {
   usesWalletSigning,
   runWalletConfirm,
@@ -34,12 +34,12 @@ import {
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import {
   canRetryConfidentialSubmission,
   needsConfidentialSubmissionCheck,
   type ConfidentialFundingPlan
-} from '@/services/confidential'
+} from '@/services/shield'
 import { toast } from '@/store/toast-store'
 import { DetailRow } from '../common/DetailRow'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'

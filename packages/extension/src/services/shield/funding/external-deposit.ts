@@ -6,7 +6,7 @@ import {
   assertFlexibleExternalDepositQuoteBinding,
   type ConfidentialQuote,
   type ConfidentialQuoteBinding
-} from './confidential-funding-model'
+} from './model'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'

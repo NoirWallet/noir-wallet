@@ -13,7 +13,7 @@ import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/services/confidential/near-confidential-send'
+} from '@/services/shield/near-confidential-send'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 

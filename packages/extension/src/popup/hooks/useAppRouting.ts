@@ -26,7 +26,7 @@ import {
   isExtensionPromptOpen,
   isExtensionPromptPath
 } from '@/services/dapp/extension-prompt-surface'
-import { isPersistentHardwareWalletSurface } from '@/services/confidential/shield-hardware-tab'
+import { isPersistentHardwareWalletSurface } from '@/services/shield/hardware-tab'
 
 /**
  * Custom hook for application routing logic

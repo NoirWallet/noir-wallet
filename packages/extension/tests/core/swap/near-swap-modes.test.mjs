@@ -32,7 +32,7 @@ import {
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource
 } from '../../../src/services/swap/swap-page-model.ts'
-import { listShieldFundingAssets } from '../../../src/services/confidential/shield-transfer.ts'
+import { listShieldFundingAssets } from '../../../src/services/shield/transfer.ts'
 
 const MAIN = 'alice.near'
 const PEA = 'ab'.repeat(32)

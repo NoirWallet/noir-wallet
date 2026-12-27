@@ -5,7 +5,7 @@ import { buildZcashPublicPrivateSendPreviewRequest } from '@/services/workflows/
 import { rheaSwapClient, getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
 import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
-import type { NearIntentsSwapType } from '@/services/confidential/near-confidential-send'
+import type { NearIntentsSwapType } from '@/services/shield/near-confidential-send'
 
 export function useZcashPrivateSendPreview({
   enabled,

@@ -1,6 +1,6 @@
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import type { ReviewedShieldZcashDeposit } from '@/services/confidential/confidential-external-deposit'
+import type { ReviewedShieldZcashDeposit } from '@/services/shield/funding/external-deposit'
 import { NEAR_CONFIDENTIAL_LAYER } from './requests'
 
 export function shieldDepositFee(payment: ReviewedShieldZcashDeposit) {

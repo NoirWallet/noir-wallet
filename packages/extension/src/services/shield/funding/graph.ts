@@ -9,7 +9,7 @@ import {
 import { getZcashChainId } from '@/core/chains/registry'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { Network } from '@/types'
-import type { ConfidentialFundingPlan } from './confidential-funding-model'
+import type { ConfidentialFundingPlan } from './model'
 
 const CONFIDENTIAL_TRANSACTION_PREFIX = 'tx:confidential:'
 

@@ -20,7 +20,7 @@ import {
   fingerprintDirectConfidentialApproval,
   normalizeConfidentialWithdrawRequest,
   projectLegacyUnifiedZecSwapActivityGraph
-} from '../../../src/services/confidential/index.ts'
+} from '../../../src/services/shield/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
@@ -29,9 +29,9 @@ import { parseTransactionGraph } from '../../../src/core/transactions/domain/ind
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfig } from '../../../src/config/networks.ts'
-import { createConfidentialFundingClient } from '../../../src/services/confidential/confidential-funding-client.ts'
+import { createConfidentialFundingClient } from '../../../src/services/shield/funding/client.ts'
 import { getActivityAction } from '../../../src/services/activity/activity-action-label.ts'
-import { getShieldFundsNotice } from '../../../src/services/confidential/shield-transfer.ts'
+import { getShieldFundsNotice } from '../../../src/services/shield/transfer.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle

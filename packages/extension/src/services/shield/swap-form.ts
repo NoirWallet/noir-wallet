@@ -15,13 +15,13 @@ import {
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
-import type { ConfidentialFundingReview } from '@/services/confidential'
+import type { ConfidentialFundingReview } from '@/services/shield'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol } from '@/lib/format'
 import type { Translator } from '@/i18n/translator'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
-import type { NativeZecSwapRow } from './shield-swap-zec-sources'
+import type { PrepareConfidentialFundingRequest } from './funding/client'
+import type { NativeZecSwapRow } from './swap-zec-sources'
 import {
   buildExternalShieldWithdrawRequest,
   getZcashTokenPickerChain,
@@ -30,7 +30,7 @@ import {
   shieldFundingAvailableRaw,
   type ShieldFundingAsset,
   type ShieldTokenPickerItem
-} from './shield-transfer'
+} from './transfer'
 
 export const nativeZecDestinationKey = (source: FundingSource) => `native-zec-destination:${source}`
 

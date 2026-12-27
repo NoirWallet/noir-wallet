@@ -3,7 +3,7 @@ import type { SwapReviewDetails } from '@/core/swap/swap-approval-types'
 import { displayedTransactionNetworkFee } from '@/core/transactions/domain/transaction'
 import { english, type Translator } from '@/i18n/translator'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
 import {
@@ -32,7 +32,7 @@ import {
   isDirectAccountMove,
   resolveActivityChainMetadata
 } from './multichain-activity-presentation'
-import { getShieldFundsNotice } from '@/services/confidential/shield-transfer'
+import { getShieldFundsNotice } from '@/services/shield/transfer'
 
 type ActivitySwap = NonNullable<ReturnType<typeof getActivitySwapPresentation>>
 type ActivityStatus = ReturnType<typeof getActivityStatusPresentation>

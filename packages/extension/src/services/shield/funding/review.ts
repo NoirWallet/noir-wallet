@@ -5,17 +5,10 @@ import {
   type ConfidentialFundingPlan,
   type ConfidentialFundingReview,
   type ConfidentialQuote
-} from './confidential-funding-model'
+} from './model'
 import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/confidential/funding-api'
-import {
-  quoteDeadline,
-  sumFundingQuoteOutputs,
-  validQuoteTimeEstimateSeconds
-} from './confidential-funding-quotes'
-import {
-  keepsFrozenConfidentialQuote,
-  type PrepareConfidentialFundingInput
-} from './confidential-funding-route'
+import { quoteDeadline, sumFundingQuoteOutputs, validQuoteTimeEstimateSeconds } from './quotes'
+import { keepsFrozenConfidentialQuote, type PrepareConfidentialFundingInput } from './route'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import { parsePreparedEvmTransfer } from '@/infrastructure/chains/evm'
 import { parsePreparedNearConfidentialDeposit } from '@/infrastructure/chains/near'
