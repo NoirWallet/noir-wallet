@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { loadActiveReceiveWalletSet } from '@/core/accounts/application/active-wallet-set'
 import type { AccountId } from '@/core/accounts/domain'
 import type { AddressGatedChainRegistry, AssetRegistry } from '@/core/chains/registry'
@@ -162,24 +163,6 @@ function failedSource(
     status: 'error',
     errorCode: 'unknown'
   })
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  concurrency: number,
-  operation: (value: T) => Promise<R>
-): Promise<readonly R[]> {
-  const results: R[] = new Array(values.length)
-  let nextIndex = 0
-  const worker = async () => {
-    while (nextIndex < values.length) {
-      const index = nextIndex
-      nextIndex += 1
-      results[index] = await operation(values[index])
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()))
-  return Object.freeze(results)
 }
 
 export class UnifiedPortfolioCoordinator {

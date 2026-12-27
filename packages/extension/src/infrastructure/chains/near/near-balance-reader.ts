@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { NEAR_PORTFOLIO_INVENTORY_LIMIT } from '@/core/chains/near/near-portfolio-assets'
 import { createAssetId, parseChainId } from '@/core/chains/registry'
@@ -127,26 +128,6 @@ function nearContractAssetReference(contractId: string): string {
   return contractId.replace(/_/g, '%5F')
 }
 
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  mapper: (value: T) => Promise<R>
-): Promise<readonly R[]> {
-  const results = new Array<R>(values.length)
-  let nextIndex = 0
-  const workers = Array.from(
-    { length: Math.min(MAXIMUM_CONCURRENT_TOKEN_READS, values.length) },
-    async () => {
-      while (nextIndex < values.length) {
-        const index = nextIndex
-        nextIndex += 1
-        results[index] = await mapper(values[index])
-      }
-    }
-  )
-  await Promise.all(workers)
-  return Object.freeze(results)
-}
-
 export async function readNearBalances(
   input: ReadNearBalancesInput
 ): Promise<NearBalanceReadModel> {
@@ -194,11 +175,36 @@ export async function readNearBalances(
   // NEP-141 balances live on the token contract, so a missing implicit account can
   // still hold them. A successful index is complete: omitted tokens are zero, and
   // ft_balance_of runs only when the index is unavailable or a row has no amount.
-  const tokens = await mapWithConcurrency(tokenDefinitions, async definition => {
-    const indexedBalance = indexedTokenBalances?.get(definition.contractId)
-    const indexedAmount = indexedBalance?.amountRaw
-    const useIndexedAmount = indexedTokenBalances !== null && indexedAmount !== null
-    if (useIndexedAmount) {
+  const tokens = await mapWithConcurrency(
+    tokenDefinitions,
+    MAXIMUM_CONCURRENT_TOKEN_READS,
+    async definition => {
+      const indexedBalance = indexedTokenBalances?.get(definition.contractId)
+      const indexedAmount = indexedBalance?.amountRaw
+      const useIndexedAmount = indexedTokenBalances !== null && indexedAmount !== null
+      if (useIndexedAmount) {
+        return Object.freeze({
+          assetId: createAssetId(
+            parsedChainId.id,
+            'nep141',
+            nearContractAssetReference(definition.contractId)
+          ),
+          contractId: definition.contractId,
+          symbol: definition.symbol,
+          decimals: definition.decimals,
+          amountRaw: indexedAmount ?? '0',
+          blockHash: native.blockHash,
+          blockHeight: indexedBalance?.lastUpdateBlockHeight ?? native.blockHeight
+        })
+      }
+      const balance = await input.rpc.getFungibleTokenBalance(
+        definition.contractId,
+        accountId,
+        input.signal
+      )
+      if (balance.contractId !== definition.contractId || balance.accountId !== accountId) {
+        throw new Error('NEAR fungible token response identity mismatch')
+      }
       return Object.freeze({
         assetId: createAssetId(
           parsedChainId.id,
@@ -208,33 +214,12 @@ export async function readNearBalances(
         contractId: definition.contractId,
         symbol: definition.symbol,
         decimals: definition.decimals,
-        amountRaw: indexedAmount ?? '0',
-        blockHash: native.blockHash,
-        blockHeight: indexedBalance?.lastUpdateBlockHeight ?? native.blockHeight
+        amountRaw: balance.amountRaw,
+        blockHash: balance.blockHash,
+        blockHeight: balance.blockHeight
       })
     }
-    const balance = await input.rpc.getFungibleTokenBalance(
-      definition.contractId,
-      accountId,
-      input.signal
-    )
-    if (balance.contractId !== definition.contractId || balance.accountId !== accountId) {
-      throw new Error('NEAR fungible token response identity mismatch')
-    }
-    return Object.freeze({
-      assetId: createAssetId(
-        parsedChainId.id,
-        'nep141',
-        nearContractAssetReference(definition.contractId)
-      ),
-      contractId: definition.contractId,
-      symbol: definition.symbol,
-      decimals: definition.decimals,
-      amountRaw: balance.amountRaw,
-      blockHash: balance.blockHash,
-      blockHeight: balance.blockHeight
-    })
-  })
+  )
   const updatedAt = (input.now ?? Date.now)()
   if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) {
     throw new Error('Invalid NEAR balance timestamp')
