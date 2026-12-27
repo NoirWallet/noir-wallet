@@ -14,7 +14,8 @@ import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selec
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { FundingSource } from '@/types'
-import type { RheaSwapRouteView, RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap-client'
 import type { ConfidentialFundingReview } from '@/services/confidential'
 import type { RheaEvmFeeEstimate } from '@/services/swap/rhea/rhea-review'
@@ -90,8 +91,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   isZecDestination: boolean
   providerName: string | undefined
   routerName: string | undefined
-  providerAlternatives: readonly RheaSwapRouteView[]
-  providerSelectedAmountRaw: string | undefined
+  providerAlternatives: readonly SwapRouteOption[]
   networkFee: string | undefined
   maxDisabled: boolean
   sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
@@ -198,7 +198,6 @@ const initialState: SwapPageState = {
   providerName: undefined,
   routerName: undefined,
   providerAlternatives: [],
-  providerSelectedAmountRaw: undefined,
   networkFee: undefined,
   maxDisabled: false,
   sourceNetworkFee: null,

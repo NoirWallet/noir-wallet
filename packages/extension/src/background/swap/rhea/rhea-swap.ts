@@ -116,9 +116,9 @@ import {
   prepareOneClickOrderSigner
 } from '../one-click/one-click-status-signing'
 import {
-  PublicConfidentialTransfer,
+  OneClickSwapProvider,
   type ResolvePrivateWithdrawViewer
-} from '@/services/confidential/public-confidential-transfer'
+} from '@/services/swap/providers/one-click/provider'
 import { backgroundSwapTokenCatalog } from '../swap-token-catalog'
 import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
@@ -1178,7 +1178,7 @@ export function getRheaSwapSessionCoordinator(
     loadViewerChoice: loadConfidentialViewerChoice,
     ...(confidentialConfig
       ? {
-          publicConfidentialTransfer: new PublicConfidentialTransfer(
+          oneClick: new OneClickSwapProvider(
             new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             queryOneClickOrderStatus,
             () => backgroundSwapTokenCatalog.refresh().catch(() => []),

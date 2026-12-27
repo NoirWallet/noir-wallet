@@ -43,8 +43,6 @@ import {
   confidentialOneClickViewerError
 } from '@/services/swap/rhea/rhea-swap-protocol'
 import type {
-  LoadConfidentialViewerChoice,
-  Quote,
   QuoteRequest,
   SwapBuildDataRaw,
   SwapQuoteDataRaw
@@ -55,6 +53,7 @@ import {
   type ConfidentialFundingApi
 } from '@/services/confidential/confidential-funding-api'
 import type { FundingSource } from '@/types/wallet'
+import type { SwapBuildInput, SwapPricingProvider } from '../../quote-routing'
 import { RHEA_SWAP_CHAIN_CATALOG, type AssetRef } from '@/core/swap/rhea-swap-request'
 
 const ROUTER = 'nearintents'
@@ -176,7 +175,7 @@ function conservativeNearDepositActions(
   }).actions
 }
 
-export class PublicConfidentialTransfer {
+export class OneClickSwapProvider implements SwapPricingProvider {
   constructor(
     private readonly api: Pick<ConfidentialFundingApi, 'quote'>,
     private readonly queryStatus: (input: OneClickStatusQuery) => Promise<unknown>,
@@ -223,12 +222,12 @@ export class PublicConfidentialTransfer {
     }
   }
 
-  async build(
-    quote: Quote,
-    signal?: AbortSignal,
-    scope?: RheaSwapQuoteScope,
-    loadViewerChoice?: LoadConfidentialViewerChoice
-  ): Promise<SwapBuildDataRaw> {
+  async build({
+    quote,
+    signal,
+    scope,
+    loadViewerChoice
+  }: SwapBuildInput): Promise<SwapBuildDataRaw> {
     const { request, bridge } = quote.buildContext
     const { origin, destination } = await this.resolveAssets(quote, signal)
     if (

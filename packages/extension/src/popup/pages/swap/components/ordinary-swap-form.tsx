@@ -42,7 +42,6 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       providerName={provider.providerName}
       routerName={state.routerName}
       providerAlternatives={state.providerAlternatives}
-      providerSelectedAmountRaw={state.providerSelectedAmountRaw}
       providerIsBestPrice={state.providerIsBestPrice}
       showProviderCard={provider.showProviderCard}
       hideAccountDetails

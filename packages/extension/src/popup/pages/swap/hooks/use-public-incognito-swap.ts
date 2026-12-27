@@ -92,6 +92,7 @@ import {
   NO_SWAP_ROUTE_NOTICE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
+import { compareSwapRoutes } from '@/services/swap/quote-routing'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 
 export function usePublicIncognitoSwap(
@@ -1101,15 +1102,7 @@ export function usePublicIncognitoSwap(
       quoteError,
       providerName: quote?.router,
       routerName: quote?.routerName,
-      providerAlternatives: quote?.alternatives ?? [],
-      providerSelectedAmountRaw: quote?.estimatedOut,
-      providerIsBestPrice: Boolean(
-        quote &&
-        isRheaSwapQuoteFresh(quote) &&
-        (quote.alternatives ?? []).every(
-          route => BigInt(quote.estimatedOut) >= BigInt(route.estimatedOut)
-        )
-      ),
+      ...compareSwapRoutes(quote),
       maxDisabled: maximum.selectableAmount === null,
       maxDisabledReason:
         maximum.selectableAmount === null

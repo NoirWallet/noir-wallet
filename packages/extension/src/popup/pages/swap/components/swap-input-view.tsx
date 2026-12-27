@@ -7,7 +7,7 @@ import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { RheaSwapRouteView } from '@/services/swap/rhea'
+import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
   formatBaseUnitDecimalAmount,
@@ -121,8 +121,7 @@ interface SwapInputViewProps {
   rate: string
   providerName?: string
   routerName?: string
-  providerAlternatives?: readonly RheaSwapRouteView[]
-  providerSelectedAmountRaw?: string
+  providerAlternatives?: readonly SwapRouteOption[]
   showProviderCard?: boolean
   providerIsBestPrice?: boolean
   onSelectProviderRoute?: (index: number) => void
@@ -592,7 +591,6 @@ export function SwapInputView({
   providerName,
   routerName,
   providerAlternatives = [],
-  providerSelectedAmountRaw,
   showProviderCard = false,
   providerIsBestPrice = false,
   onSelectProviderRoute,
@@ -1101,15 +1099,11 @@ export function SwapInputView({
                     size={28}
                     className="text-sm font-medium"
                   />
-                  {providerSelectedAmountRaw &&
-                    BigInt(route.estimatedOut) >= BigInt(providerSelectedAmountRaw) &&
-                    providerAlternatives.every(
-                      other => BigInt(route.estimatedOut) >= BigInt(other.estimatedOut)
-                    ) && (
-                      <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
-                        {t('swap.bestPrice')}
-                      </span>
-                    )}
+                  {route.isBestPrice && (
+                    <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 text-[10px] text-success">
+                      {t('swap.bestPrice')}
+                    </span>
+                  )}
                   <span className="ml-auto min-w-0 truncate text-right text-sm font-medium">
                     {tokenOut
                       ? formatTokenQuantity(
