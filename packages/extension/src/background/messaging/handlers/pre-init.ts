@@ -5,7 +5,7 @@ import { handleWalletSurfaceReadyMessage } from '../../surface/wallet-surface'
 import { handleEvmWalletChoiceMessage } from '../../chains/evm/evm-wallet-choice'
 import { deliverDappEvent } from '../../dapp/dapp-document'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
-import { refreshExtensionUpdateNotice } from '../../surface/extension-update'
+import { handleExtensionUpdateMessage } from '../../surface/extension-update'
 import { waitForHydration } from '@/store/wallet-store'
 import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { enqueueWalletSessionTransition } from '../../wallet/session-transitions'
@@ -112,21 +112,15 @@ export function handlePreInitRuntimeMessage(
       )
     return true
   }
-  if (isRuntimeRecord(message) && message.type === 'REFRESH_EXTENSION_UPDATE') {
-    if (
-      !__EXTENSION_UPDATES_ENABLED__ ||
-      !hasExactRuntimeKeys(message, ['type']) ||
-      getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page'
-    ) {
-      sendResponse({ success: false })
-      return false
-    }
-    void refreshExtensionUpdateNotice().then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false })
+  if (
+    handleExtensionUpdateMessage(
+      message,
+      sender,
+      sendResponse,
+      () => !backgroundState.networkRestartRequired && !backgroundState.walletLockCleanupPending
     )
+  )
     return true
-  }
 
   if (mempool.handleMessage(message, sender, sendResponse)) return true
 

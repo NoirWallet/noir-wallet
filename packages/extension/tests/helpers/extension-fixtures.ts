@@ -29,9 +29,6 @@ type ExtensionFixtures = {
 export const e2eNetworkMode = resolveBuildNetwork(process.env.NETWORK_MODE)
 export const e2eBuildProfile = resolveE2eProfile(e2eNetworkMode, process.env.E2E_BUILD_PROFILE)
 const extensionPackageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const extensionPackage = JSON.parse(
-  readFileSync(path.resolve(extensionPackageDir, 'package.json'), 'utf8')
-) as { version?: unknown }
 
 interface E2EBuildProfileMetadata {
   schemaVersion?: unknown
@@ -71,12 +68,6 @@ export const e2eEnabledChainFeatureFlags = parseEnabledChainFeatureFlags(
 )
 
 export const extensionDir = resolveExtensionDir(e2eBuildProfile, e2eEnabledChainFeatureFlags)
-
-if (typeof extensionPackage.version !== 'string') {
-  throw new Error('Extension package version is missing')
-}
-
-export const mockReleaseNotesVersion = extensionPackage.version
 
 export async function selectImportedZcashHistory(
   page: Page,

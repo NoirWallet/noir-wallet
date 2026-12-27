@@ -5,10 +5,10 @@ import { useNavigate } from '../../provider/Router'
 
 export function ExtensionUpdateBanner({ inert }: { inert: boolean }) {
   const { t } = useTranslation()
-  const { state, isLoading } = useExtensionUpdate()
+  const { state } = useExtensionUpdate('automatic')
   const { navigate } = useNavigate()
 
-  if (isLoading || state?.status !== 'available') return null
+  if (!state) return null
 
   return (
     <div inert={inert} className="home-wallet-header shrink-0 px-4 pt-2">
