@@ -173,12 +173,7 @@ function SwapWorkflow() {
         patch({ reverseError: message, quoteError: message })
       }
       if (publicActive) {
-        void publicSwap.swap
-          .switchTokens({
-            isCancelled: () => false,
-            onReversed: () => publicSwap.reverseZecSelection()
-          })
-          .catch(reportFailure)
+        void publicSwap.switchTokens().catch(reportFailure)
       } else {
         try {
           privateSwap.switchAssets()

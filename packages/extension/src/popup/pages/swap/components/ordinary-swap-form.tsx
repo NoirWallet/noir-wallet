@@ -57,8 +57,8 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       availableBalance={state.availableBalance}
       pendingBalance={state.pendingBalance}
       slippage={state.slippage}
-      networkFee={state.networkFee}
-      networkFeeControl={<SwapFeeControl actions={actions} />}
+      networkFee={state.tokenIn ? state.networkFee : undefined}
+      networkFeeControl={state.tokenIn ? <SwapFeeControl actions={actions} /> : undefined}
       quoteFee={
         state.appFee && state.tokenIn ? (
           <QuoteFeeAmount
