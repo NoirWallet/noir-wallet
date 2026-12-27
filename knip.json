@@ -10,6 +10,7 @@
         "src/background/index.ts",
         "src/content-script/index.ts",
         "src/content-script/inject-provider.ts",
+        "src/infrastructure/transport/providers/*/index.ts",
         "src/popup/main.tsx",
         "src/offscreen/offscreen.ts"
       ],

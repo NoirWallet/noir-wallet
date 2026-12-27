@@ -3,13 +3,15 @@ import type { ActivityItem } from '@/core/activity'
 import { useNavigate } from '@/popup/provider/Router'
 import { openModal } from '@/popup/provider/ModalManager'
 import { MultichainActivityDetail } from '@/popup/components/transaction/MultichainActivityDetail'
-import { buildShieldActionPath } from '@/services/shield/action-selection'
+import {
+  buildShieldActionPath,
+  type ShieldProviderAction
+} from '@/services/shield/action-selection'
 import { accountNetworksPath } from '@/lib/wallet-entry'
 import {
   nearAccessKeysPath,
   type NearAccessKeyScope
 } from '@/popup/pages/near/access-keys/access-key-screen'
-import type { ShieldProviderAction } from '../utils/availability'
 import type { ShieldProviderDetailState } from './use-detail'
 import type { ShieldProviderScope } from './use-scope'
 
@@ -23,7 +25,7 @@ export function useActions(scope: ShieldProviderScope, detail: ShieldProviderDet
     [navigate, scope.mode]
   )
   const openAction = (action: ShieldProviderAction) => {
-    if (!scope.provider) return
+    if (!scope.provider || !scope.account || !detail.actions.includes(action)) return
     navigate(
       buildShieldActionPath(action, {
         provider: scope.provider,

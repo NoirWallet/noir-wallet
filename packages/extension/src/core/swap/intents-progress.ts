@@ -4,10 +4,6 @@ import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 
 export const INTENTS_PROGRESS_STALE_MS = 60 * 60 * 1000
 
-export function getIntentsExplorerUrl(depositAddress: string): string {
-  return `https://explorer.near-intents.org/transactions/${encodeURIComponent(depositAddress)}`
-}
-
 export function getZcashDestinationCatchUpThreshold(confirmations: number): number {
   if (!Number.isSafeInteger(confirmations) || confirmations <= 0) return 0
   return confirmations >= ZCASH_CONFIRMATIONS ? ZCASH_CONFIRMATIONS : 1

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { openHardwareWalletTab, openShieldHardwareTab } from '@/services/shield/hardware-tab'
+import { openHardwareWalletTab, openShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { TransactionNotice } from './TransactionNotice'
 
 export function ShieldHardwareTabNotice({

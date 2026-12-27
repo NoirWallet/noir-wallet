@@ -75,7 +75,7 @@ export function AssetsPanel({
             )
           })}
         </div>
-      ) : scope.provider === 'zcash-shield' && detail.hasZcashHoldings && detail.group ? (
+      ) : scope.provider !== 'near-confidential' && detail.hasGroupHoldings && detail.group ? (
         <div className="divide-y divide-white/[0.08]">
           {detail.group.entries.map(entry => (
             <PortfolioChainAssetRow

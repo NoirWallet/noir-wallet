@@ -172,10 +172,13 @@ export function getNearNetworkConfigs(): readonly NearNetworkConfig[] {
   return Object.freeze([NEAR_NETWORKS.mainnet, NEAR_NETWORKS.testnet])
 }
 
+export type EvmFeeModel = 'standard' | 'op-stack'
+
 export interface EvmNetworkConfig {
   readonly networkMode: Network
   readonly chainId: `eip155:${string}`
   readonly numericChainId: number
+  readonly feeModel?: EvmFeeModel
   readonly networkName: string
   readonly displayName: string
   readonly iconChain: string
@@ -203,9 +206,10 @@ interface DefaultEvmNetworkConfig extends EvmNetworkConfig {
 
 function defineNetwork<const T extends Omit<EvmNetworkConfig, 'rpcUrl'>>(
   config: T
-): Readonly<T & { rpcUrl: string }> {
+): Readonly<T & { rpcUrl: string; feeModel: EvmFeeModel }> {
   return Object.freeze({
     ...config,
+    feeModel: config.feeModel ?? 'standard',
     nativeCurrency: Object.freeze({ ...config.nativeCurrency }),
     rpcUrl: getDefaultEvmRpcEndpoint(config.networkMode, config.chainId).url
   })
@@ -286,6 +290,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
       networkMode: 'mainnet',
       chainId: 'eip155:8453',
       numericChainId: 8_453,
+      feeModel: 'op-stack',
       networkName: 'base-mainnet',
       displayName: 'Base',
       iconChain: 'base',
@@ -376,6 +381,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
       networkMode: 'testnet',
       chainId: 'eip155:84532',
       numericChainId: 84_532,
+      feeModel: 'op-stack',
       networkName: 'base-sepolia',
       displayName: 'Base Sepolia',
       iconChain: 'base',
@@ -522,6 +528,13 @@ export function findBuiltinEvmNetworkConfig(
   chainId: string
 ): EvmNetworkConfig | undefined {
   return BUILTIN_EVM_NETWORKS[network].find(config => config.chainId === chainId)
+}
+
+export function getEvmFeeModel(chainId: string): EvmFeeModel {
+  const config =
+    findBuiltinEvmNetworkConfig('mainnet', chainId) ??
+    findBuiltinEvmNetworkConfig('testnet', chainId)
+  return config?.feeModel ?? 'standard'
 }
 
 export function getEvmNetworkConfig(network: Network): DefaultEvmNetworkConfig {

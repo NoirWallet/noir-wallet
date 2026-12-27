@@ -1,9 +1,8 @@
 import { serializeTransaction, type Hex } from 'viem'
-
-const OP_STACK_CHAIN_IDS = new Set(['eip155:8453', 'eip155:84532'])
+import { getEvmFeeModel } from '@/config/networks'
 
 export function isOpStackEvmChain(chainId: string): boolean {
-  return OP_STACK_CHAIN_IDS.has(chainId)
+  return getEvmFeeModel(chainId) === 'op-stack'
 }
 
 export function addEvmL1FeeWei(maximumFeeWei: string, l1FeeWei?: string | null): string {

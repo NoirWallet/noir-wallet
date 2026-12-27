@@ -316,6 +316,59 @@ test('a batch canceled before dispatch leaves the concurrent caller for the same
   expect(cache.records.get('eip155:1').successfulSyncAt).toBe(10_000)
 })
 
+test('17 due chains refresh in bounded requests and isolate a failed batch', async () => {
+  const configured = Array.from({ length: 17 }, (_, index) => {
+    const chainId = `eip155:${index + 1}`
+    return { chainId, nativeAssetId: `${chainId}/slip44:60` }
+  })
+  const targets = configured.map(({ chainId }) => ({ chainId, scope, address: ADDRESS }))
+  const requests = []
+  let failLast = false
+  const client = createEvmHistoryClient(
+    'https://history.example/',
+    configured,
+    async (_url, init) => {
+      const { chainIds, kind } = JSON.parse(init.body)
+      requests.push({ chainIds, kind })
+      if (failLast && chainIds.includes('eip155:17')) throw new Error('upstream unavailable')
+      return response({
+        items: kind === 'transactions' ? chainIds.map(chainId => tx(chainId)) : []
+      })
+    }
+  )
+  const cache = memoryCache()
+  let now = 10_000
+  const reader = createCachedEvmHistoryBatchSource({
+    source: client,
+    cache: cache.repository,
+    now: () => now
+  })
+
+  await expect(client.readAddressActivities(targets)).rejects.toThrow('Invalid EVM history batch')
+  const first = await reader.readAddressActivities(targets)
+  for (const kind of ['transactions', 'transfers']) {
+    const batches = requests
+      .filter(request => request.kind === kind)
+      .map(request => request.chainIds)
+    expect(batches.map(batch => batch.length)).toEqual([16, 1])
+    expect(batches.flat()).toEqual(configured.map(chain => chain.chainId))
+  }
+  for (const { chainId } of targets) {
+    expect(first.get(chainId)).toHaveLength(1)
+    expect(cache.records.get(chainId)).toMatchObject({ scope, successfulSyncAt: now })
+  }
+  expect(await reader.readAddressActivities(targets)).toEqual(first)
+  expect(requests).toHaveLength(4)
+
+  now += 6 * 60_000
+  failLast = true
+  const refreshed = await reader.readAddressActivities(targets)
+  expect(refreshed.get('eip155:17')).toEqual(first.get('eip155:17'))
+  expect(cache.records.get('eip155:17').successfulSyncAt).toBe(10_000)
+  expect(cache.records.get('eip155:1').successfulSyncAt).toBe(now)
+  expect(requests).toHaveLength(8)
+})
+
 test('an uncached chain omitted by a partial shared page is fetched automatically by chain', async () => {
   const requests = []
   const client = createEvmHistoryClient('https://history.example/', chains, async (_url, init) => {

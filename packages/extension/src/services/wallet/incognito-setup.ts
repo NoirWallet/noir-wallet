@@ -5,7 +5,7 @@ import {
   needsHardwareWalletTab,
   openHardwareWalletTab,
   walletRouteWithQuery
-} from '@/services/shield/hardware-tab'
+} from '@/services/hardware/wallet-tab'
 import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { subscribePortfolioUpdates } from '@/store/balance'

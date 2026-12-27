@@ -7,9 +7,7 @@ export function matchesShieldReceiveToken(token: ShieldReceiveToken, query: stri
       value?.toLowerCase().includes(query)
     ) ||
     token.routes.some(
-      route =>
-        route.provider === 'near-confidential' &&
-        route.asset.token.contractAddress?.toLowerCase().includes(query)
+      route => 'asset' in route && route.asset.token.contractAddress?.toLowerCase().includes(query)
     )
   )
 }

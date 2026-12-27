@@ -15,7 +15,7 @@ import {
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { ShieldFundsForm } from '@/popup/pages/shield/form'
 import type { ShieldFundsFormState } from '@/services/shield/funds-route'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { TokenSelectorContent } from '@/popup/components/tokens/TokenSelectorDialog'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'

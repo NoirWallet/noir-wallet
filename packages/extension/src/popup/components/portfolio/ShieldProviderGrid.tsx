@@ -2,6 +2,7 @@ import { useTranslation } from '@/i18n'
 import { useMemo } from 'react'
 import { Icon } from '@iconify/react'
 import { getZcashChainId } from '@/core/chains/registry'
+import { registeredShieldProviders } from '@/services/shield/provider-registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { summarizeNearConfidentialHoldings } from '@/core/portfolio/near-confidential-holdings'
 import type { AssetPriceReadModel } from '@/core/prices'
@@ -9,7 +10,7 @@ import type { Network } from '@/types'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useNavigate } from '@/popup/provider/Router'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import { buildShieldProviderGroups } from '@/services/portfolio/asset-domains'
+import { buildShieldProviderGroups } from '@/services/shield/vault-balances'
 import type { PortfolioSnapshot } from '@/store/balance'
 import { formatShieldProviderFiat } from '@/services/shield/provider-presentation'
 import {
@@ -49,9 +50,7 @@ export function HomeShieldProviders({
     account?.networks
       .map(entry => entry.chain)
       .filter(chain => chain.id === getZcashChainId(network)) ?? []
-  const zcash = model
-    ? buildShieldProviderGroups(model, prices).find(group => group.id === 'zcash-shield')
-    : undefined
+  const groups = model ? buildShieldProviderGroups(model, prices) : []
   const { navigate } = useNavigate()
   const directoryTokens = useSwapTokenCatalog(network === 'mainnet')
   const nearSupport = useMemo(
@@ -69,23 +68,20 @@ export function HomeShieldProviders({
     zcashEntry.canEnableZcash && account
       ? accountNetworksPath(account.walletId, account.accountId)
       : null
-  const cards = [
-    {
-      provider: 'near-confidential',
-      fiat: near.fiat,
-      loading: near.status !== 'ready' && (loading || loadingShieldBalances),
-      networks: network === 'mainnet' ? nearSupport.networks : []
-    },
-    {
-      provider: 'zcash-shield',
-      fiat: zcash?.fiat ?? null,
-      loading: loading || pricesLoading,
-      networks: zcashChains
-    }
-  ] as const
-  const visibleCards = cards.filter(
-    card => card.provider !== 'zcash-shield' || zcashEntry.showVaultCard
-  )
+  const visibleCards = registeredShieldProviders.flatMap(provider => {
+    const vault = provider.vault({
+      account,
+      network,
+      near,
+      directory: nearSupport.networks,
+      zcash: zcashEntry,
+      loading,
+      loadingShieldBalances,
+      pricesLoading,
+      groupFiat: groups.find(group => group.id === provider.id)?.fiat ?? null
+    })
+    return vault.visible ? [{ provider: provider.id, ...vault }] : []
+  })
 
   return (
     <div className="px-4 pt-5 pb-5">
@@ -102,10 +98,11 @@ export function HomeShieldProviders({
         {visibleCards.map(card => {
           const { provider } = card
           const { name, tint } = SHIELD_PROVIDERS[provider]
-          const needsZcash = provider === 'zcash-shield' && !zcashEntry.hasActiveZcash
-          const enablePath = needsZcash ? enableZcashPath : null
-          const label = needsZcash ? '—' : formatShieldProviderFiat(card.fiat, balancesHidden)
-          const showSkeleton = !needsZcash && !balancesHidden && card.fiat == null && card.loading
+          const { needsActivation } = card
+          const enablePath = needsActivation ? enableZcashPath : null
+          const label = needsActivation ? '—' : formatShieldProviderFiat(card.fiat, balancesHidden)
+          const showSkeleton =
+            !needsActivation && !balancesHidden && card.fiat == null && card.loading
           const networks = shieldVaultChainIcons(card.networks)
 
           return (

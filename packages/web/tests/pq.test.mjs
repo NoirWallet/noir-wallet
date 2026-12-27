@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../extension/src/core/swap/rhea-swap-request.ts'
 import { fetchMarket } from '../src/home/privacy/market.ts'
 import {
   COMING_SOON,
@@ -121,17 +122,9 @@ test('the chains in Noir and coming soon match the extension', () => {
 })
 
 test('the Swap chains are the ones the extension lets users choose', () => {
-  const model = readFileSync(
-    new URL('../../extension/src/services/swap/rhea/rhea-swap-model.ts', import.meta.url),
-    'utf8'
+  const evm = RHEA_SWAP_CHAIN_CATALOG.filter(entry => entry.walletFamily === 'evm').map(
+    entry => entry.tokenListChainId
   )
-  const start = model.indexOf('export const RHEA_SWAP_CHAIN_CATALOG')
-  const catalog = model.slice(start, model.indexOf('\n])', start))
-  // The default build offers only the EVM entries (isSelectableSwapBlockchain)
-  const evm = [...catalog.matchAll(/\{[^{}]*\}/g)]
-    .map(([entry]) => entry)
-    .filter(entry => entry.includes("walletFamily: 'evm'"))
-    .map(entry => Number(entry.match(/tokenListChainId: (\d+)/)[1]))
   const builtIn = [1, 56, 137, 8453, 42161]
   const SWAP_IDS = {
     10: 'optimism',

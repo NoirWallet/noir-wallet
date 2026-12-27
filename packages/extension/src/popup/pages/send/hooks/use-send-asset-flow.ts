@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { needsHardwareWalletTab } from '@/services/shield/hardware-tab'
+import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { isFundingSource } from '@/core/zcash/address'
 import { useNavigate } from '@/popup/provider/Router'
@@ -12,7 +12,7 @@ import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capabil
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSource } from '@/types'
-import { type ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
@@ -34,6 +34,7 @@ import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
 import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -491,10 +492,7 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       const chain = chainById.get(asset.asset.chainId)
       return chain &&
         isSelectableChainFamily(chain.chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) &&
-        (chain.chain.family === 'evm' ||
-          chain.chain.family === 'bitcoin' ||
-          chain.chain.family === 'solana' ||
-          chain.chain.family === 'near') &&
+        CHAIN_FAMILY_POLICY[chain.chain.family].multichainSend &&
         (mainSendChainIds.has(chain.chain.id) ||
           (privateSource &&
             incognito.transactionNetworks.some(item => item.chain.id === chain.chain.id)))

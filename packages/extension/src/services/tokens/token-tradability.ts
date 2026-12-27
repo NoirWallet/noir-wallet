@@ -1,7 +1,8 @@
 import { isRecord } from '@/lib/record'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { DetectedEvmAssetRecord } from '@/core/chains/user-assets'
-import { resolveSwapTokenAssetIds } from '@/services/tokens/intents-managed-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
+import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import type { RheaSwapToken } from '@/services/swap/rhea/rhea-swap-model'
 import { DedupPromise, InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
@@ -14,6 +15,44 @@ const EVM_ASSET_ID = /^eip155:[1-9]\d*\/erc20:0x[0-9a-f]{40}$/
 
 type EvmTokenIdentity = Pick<DetectedEvmAssetRecord, 'assetId' | 'chainId' | 'contractAddress'>
 type Decisions = Map<string, { readonly approved: boolean; readonly checkedAt: number }>
+
+export function resolveSwapTokenAssetIds(
+  tokens: readonly RheaSwapToken[],
+  network: Network,
+  evmNetworks: readonly EvmNetworkConfig[]
+): ReadonlySet<string> {
+  if (network !== 'mainnet') return new Set()
+  const chains = new Set<string>(evmNetworks.map(chain => chain.chainId))
+  const assetIds = new Set<string>()
+  for (const token of tokens) {
+    if (
+      token.isNative ||
+      token.isDisplaySeed ||
+      token.sources.length === 0 ||
+      isDeprecatedIntentsToken(token)
+    )
+      continue
+    if (/^[1-9]\d*$/.test(token.rheaChainId)) {
+      const chainId = `eip155:${token.rheaChainId}`
+      const address = token.rheaAddress.toLowerCase()
+      if (!chains.has(chainId) || !/^0x[0-9a-f]{40}$/.test(address) || /^0x0{40}$/.test(address))
+        continue
+      if (token.contractAddress && token.contractAddress.toLowerCase() !== address) continue
+      assetIds.add(`${chainId}/erc20:${address}`)
+    } else if (
+      (token.rheaChainId === 'solana' && token.blockchain === 'sol') ||
+      (token.rheaChainId === 'near' && token.blockchain === 'near')
+    ) {
+      if (token.contractAddress && token.contractAddress !== token.rheaAddress) continue
+      const asset = resolveIntentsWalletAsset(
+        { ...token, contractAddress: token.rheaAddress },
+        network
+      )
+      if (asset?.kind === 'token') assetIds.add(asset.assetId)
+    }
+  }
+  return assetIds
+}
 
 function isAllowedAssetId(
   assetId: string,

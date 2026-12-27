@@ -11,11 +11,8 @@ import {
 } from '@/popup/components/portfolio/shield-providers'
 import { SHIELD_ACTIONS } from '@/services/shield/action-selection'
 import type { PortfolioChainView } from '@/core/portfolio'
-import {
-  isShieldProviderActionDisabled,
-  shouldUseIronwoodDescription,
-  type ShieldProviderAction
-} from '../utils/availability'
+import type { ShieldProviderAction } from '@/services/shield/action-selection'
+import { isIronwoodActiveAtHeight } from '@/services/shield/vault-display-icons'
 import type { ReadyShieldProviderScope } from '../hooks/use-scope'
 import type { ShieldProviderDetailState } from '../hooks/use-detail'
 
@@ -32,13 +29,11 @@ export function Header({
 }) {
   const { t } = useTranslation()
   const info = SHIELD_PROVIDERS[scope.provider]
-  const description = shouldUseIronwoodDescription(
-    scope.provider,
-    scope.currentNetwork,
-    detail.zcashHeight
-  )
-    ? t('portfolio.ironwoodDescription')
-    : t(info.descriptionKey)
+  const description =
+    scope.provider === 'zcash-shield' &&
+    isIronwoodActiveAtHeight(scope.currentNetwork, detail.zcashHeight)
+      ? t('portfolio.ironwoodDescription')
+      : t(info.descriptionKey)
 
   return (
     <header
@@ -75,15 +70,7 @@ export function Header({
             key={action}
             icon={<WalletActionIcon action={action} shielded />}
             label={t(labelKey)}
-            disabled={isShieldProviderActionDisabled({
-              hasAccount: Boolean(scope.account),
-              provider: scope.provider,
-              action,
-              canManageNear: detail.canManageNear,
-              canSpendNativeZec: detail.canSpendNativeZec,
-              hasZcashAccount: detail.hasZcashAccount,
-              canSwapNativeZec: detail.canSwapNativeZec
-            })}
+            disabled={!scope.account || !detail.actions.includes(action)}
             onClick={() => onAction(action)}
           />
         ))}

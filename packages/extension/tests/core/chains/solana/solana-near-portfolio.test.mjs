@@ -416,9 +416,10 @@ test.describe('Solana and NEAR address-only Portfolio', () => {
       storageRepository,
       chains,
       assets,
-      solanaPortfolio,
-      nearPortfolio,
-      readZcashState: () => ({ balance: null, status: 'loading', updatedAt: 0 })
+      readers: [
+        { chainId: solanaChainId, reader: solanaPortfolio },
+        { chainId: nearChainId, reader: nearPortfolio }
+      ]
     }).refreshActive()
 
     expect(model).toMatchObject({

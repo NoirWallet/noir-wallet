@@ -14,7 +14,6 @@ export interface NearAccessKeyScope {
 }
 
 export type NearAccessKeySchemeName = 'ed25519' | 'ml-dsa-65'
-export type NearAccessKeyAddSourceName = 'wallet-seed' | 'draft'
 export type NearAccessKeyPresenceName = 'on-chain' | 'not-added' | 'not-on-device'
 export type NearAccessKeyPermissionName = 'full-access' | 'function-call'
 export type NearAccessKeyActionName = 'set-primary' | 'export' | 'revoke'

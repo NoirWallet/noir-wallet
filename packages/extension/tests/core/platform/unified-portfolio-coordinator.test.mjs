@@ -1,3 +1,7 @@
+import {
+  bitcoinBalanceReader,
+  zcashBalanceReader
+} from '../../../src/infrastructure/chains/chain-adapters.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -135,9 +139,31 @@ function evmSource(status = 'ready') {
   }
 }
 
-function coordinator(overrides = {}) {
+function coordinator({ readers: publicReaders, readState: localState, ...overrides } = {}) {
   const cached = evmSource('loading')
   const refreshed = evmSource('ready')
+  const readState = () => ({
+    balance: {
+      transparent: '0.25',
+      shielded: '1.25',
+      total: '1.5',
+      spendable: '1.2',
+      available: '1.19',
+      shieldable: '0.2',
+      pending: { shielded: '0.05', transparent: '0.01', total: '0.06' }
+    },
+    status: 'ready',
+    updatedAt: 2_000
+  })
+  const readers = [
+    {
+      chainId: evmChainId,
+      reader: {
+        readCachedActiveSource: async () => cached,
+        refreshActiveSource: async () => refreshed
+      }
+    }
+  ]
   return new UnifiedPortfolioCoordinator({
     storageRepository: {
       getActivePointer: async () => pointer,
@@ -145,28 +171,16 @@ function coordinator(overrides = {}) {
     },
     chains,
     assets,
-    evmPortfolios: [
+    readers: [
       {
-        chainId: evmChainId,
-        portfolio: {
-          readCachedActiveSource: async () => cached,
-          refreshActiveSource: async () => refreshed
-        }
-      }
-    ],
-    readZcashState: () => ({
-      balance: {
-        transparent: '0.25',
-        shielded: '1.25',
-        total: '1.5',
-        spendable: '1.2',
-        available: '1.19',
-        shieldable: '0.2',
-        pending: { shielded: '0.05', transparent: '0.01', total: '0.06' }
+        chainId: (overrides.chains ?? chains).list().find(chain => chain.family === 'zcash').id,
+        reader: zcashBalanceReader(
+          { chains: overrides.chains ?? chains, assets: overrides.assets ?? assets },
+          localState ?? readState
+        )
       },
-      status: 'ready',
-      updatedAt: 2_000
-    }),
+      ...(publicReaders ?? readers)
+    ],
     ...overrides
   })
 }
@@ -177,10 +191,10 @@ test.describe('Unified active Portfolio coordinator', () => {
     let reads = 0
     const portfolio = coordinator({
       isNetworkEnabled: (_scope, family) => family !== 'evm' || evmEnabled,
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => {
               reads += 1
               return evmSource()
@@ -319,7 +333,7 @@ test.describe('Unified active Portfolio coordinator', () => {
             addresses: [snapshot.addresses[0]]
           })
         },
-        readZcashState: () => ({ balance, status: 'ready', updatedAt: 2_000 })
+        readState: () => ({ balance, status: 'ready', updatedAt: 2_000 })
       })
       const model = parsePortfolioReadModel(
         structuredClone(await portfolio.readCachedActive()),
@@ -350,10 +364,10 @@ test.describe('Unified active Portfolio coordinator', () => {
   test('keeps local ZEC visible when a public-chain cache is absent or fails', async () => {
     let failed = false
     const uncached = coordinator({
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => {
               if (failed) throw new Error('Cache unavailable')
               return null
@@ -387,10 +401,10 @@ test.describe('Unified active Portfolio coordinator', () => {
 
   test('keeps the first home balance batch pending through intermediate cache reads', async () => {
     const portfolio = coordinator({
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => null,
             refreshActiveSource: async () => evmSource()
           }
@@ -468,10 +482,10 @@ test.describe('Unified active Portfolio coordinator', () => {
     let cachedReads = 0
     let refreshes = 0
     const selective = coordinator({
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => {
               cachedReads += 1
               return evmSource('loading')
@@ -550,10 +564,10 @@ test.describe('Unified active Portfolio coordinator', () => {
       },
       chains,
       assets,
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => ethereum,
             refreshActiveSource: async () => {
               ethereumRefreshes += 1
@@ -565,7 +579,7 @@ test.describe('Unified active Portfolio coordinator', () => {
         },
         {
           chainId: arbitrumChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => arbitrum,
             refreshActiveSource: async () => {
               requestedArbitrum = true
@@ -574,9 +588,16 @@ test.describe('Unified active Portfolio coordinator', () => {
               return arbitrum
             }
           }
+        },
+        {
+          chainId: zcashChainId,
+          reader: zcashBalanceReader({ chains, assets }, () => ({
+            balance: null,
+            status: 'loading',
+            updatedAt: 0
+          }))
         }
-      ],
-      readZcashState: () => ({ balance: null, status: 'loading', updatedAt: 0 })
+      ]
     })
     const scope = { network: 'mainnet', generationId, keyDomainId, accountId, runtimeKey: 'rpc-1' }
     const service = new BackgroundPortfolioService({
@@ -629,10 +650,10 @@ test.describe('Unified active Portfolio coordinator', () => {
   test('fails closed when the EVM source races or mismatches the active ChainAccount', async () => {
     await expect(
       coordinator({
-        evmPortfolios: [
+        readers: [
           {
             chainId: evmChainId,
-            portfolio: {
+            reader: {
               readCachedActiveSource: async () => ({
                 ...evmSource(),
                 generationId: 'metadata:generation:next'
@@ -646,10 +667,10 @@ test.describe('Unified active Portfolio coordinator', () => {
 
     await expect(
       coordinator({
-        evmPortfolios: [
+        readers: [
           {
             chainId: evmChainId,
-            portfolio: {
+            reader: {
               readCachedActiveSource: async () => ({
                 ...evmSource(),
                 chainAccount: { ...evmChainAccount, id: 'chain-account:evm:wrong' }
@@ -729,15 +750,17 @@ test.describe('Unified active Portfolio coordinator', () => {
       },
       chains: bitcoinChains,
       assets: bitcoinAssets,
-      bitcoinPortfolio: {
-        readCachedActiveSource: async () => bitcoinSource,
-        refreshActiveSource: async () => bitcoinSource
-      },
-      readZcashState: () => ({
-        balance: null,
-        status: 'loading',
-        updatedAt: 0
-      })
+      readers: [
+        {
+          chainId: bitcoinChainId,
+          reader: bitcoinBalanceReader({
+            portfolio: {
+              readCachedActiveSource: async () => bitcoinSource,
+              refreshActiveSource: async () => bitcoinSource
+            }
+          })
+        }
+      ]
     }).refreshActive()
 
     expect(model).not.toBeNull()
@@ -838,26 +861,38 @@ test.describe('Unified active Portfolio coordinator', () => {
       },
       chains: releaseChains,
       assets: releaseAssets,
-      evmPortfolios: [
+      readers: [
         {
           chainId: evmChainId,
-          portfolio: {
+          reader: {
             readCachedActiveSource: async () => evmSource('loading'),
             refreshActiveSource: async () => evmSource('ready')
           }
+        },
+        {
+          chainId: bitcoinChainId,
+          reader: bitcoinBalanceReader({
+            portfolio: {
+              readCachedActiveSource: async () => cachedBitcoinSource,
+              refreshActiveSource: async () => {
+                backgroundRefreshStarted = true
+                return bitcoinRefresh
+              }
+            },
+            onSettled: source => {
+              backgroundRefreshSettled = source === refreshedBitcoinSource
+            }
+          })
+        },
+        {
+          chainId: zcashChainId,
+          reader: zcashBalanceReader({ chains: releaseChains, assets: releaseAssets }, () => ({
+            balance: null,
+            status: 'loading',
+            updatedAt: 0
+          }))
         }
-      ],
-      bitcoinPortfolio: {
-        readCachedActiveSource: async () => cachedBitcoinSource,
-        refreshActiveSource: async () => {
-          backgroundRefreshStarted = true
-          return bitcoinRefresh
-        }
-      },
-      onBackgroundBitcoinRefreshSettled: source => {
-        backgroundRefreshSettled = source === refreshedBitcoinSource
-      },
-      readZcashState: () => ({ balance: null, status: 'loading', updatedAt: 0 })
+      ]
     })
 
     const cachedModel = await coordinator.readCachedActive()

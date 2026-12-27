@@ -54,7 +54,7 @@ import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/N
 import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/services/shield/hardware-tab'
+import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
@@ -66,7 +66,7 @@ import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenP
 import { shieldTokenPickerBalance, type ShieldTokenPickerItem } from '@/services/shield/transfer'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import { parseShieldProvider, type ShieldProvider } from '@/services/shield/provider-registry'
 import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider,
@@ -137,7 +137,7 @@ import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   getConfidentialAvailableForAsset
 } from '@/services/shield'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import {
@@ -394,8 +394,7 @@ export function DepositWithdrawForm({
   const [preferredReceiveProvider, setPreferredReceiveProvider] = useState<ShieldProvider | null>(
     () => {
       if (fixedShield) return fixedShield.provider ?? null
-      const provider = params.get('provider')
-      return provider === 'zcash-shield' || provider === 'near-confidential' ? provider : null
+      return parseShieldProvider(params.get('provider'))
     }
   )
   const [nativeReceiveState, setNativeReceiveState] = useState({ reviewing: false, busy: false })
@@ -950,7 +949,7 @@ export function DepositWithdrawForm({
     })
   )
   const fixedZec = fixedAssetId === zcashAssetId
-  const fixedAvailableProviders = {
+  const fixedAvailableProviders: Partial<Record<ShieldProvider, boolean>> = {
     'zcash-shield': fixedZec && fixedZcashNativeAvailable,
     'near-confidential':
       fixedZec &&

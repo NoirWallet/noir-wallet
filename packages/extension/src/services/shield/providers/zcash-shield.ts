@@ -1,4 +1,9 @@
+import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
+import { getConfidentialZcashTransferRecipients } from '@/services/chains/zcash/zcash-self-transfer'
+import { ZEC_DECIMALS } from '@/config/wallet'
 import { getEvmNetworkConfigs } from '@/config/networks'
+import { domainBalanceFamily } from '@/core/portfolio/domain-balance-policy'
+import type { ShieldProviderDefinition, ShieldVault } from '../provider-types'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { getZcashChainId } from '@/core/chains/registry'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
@@ -166,8 +171,62 @@ function isEligible(request: ShieldEligibility): boolean {
   }
 }
 
+const zcashChainIds = new Set<string>([getZcashChainId('mainnet'), getZcashChainId('testnet')])
+
 export const zcashShieldProvider = {
   id: 'zcash-shield',
+  operations: ['send', 'receive', 'swap', 'shield', 'unshield'],
+  receiveAddress({ account, network }) {
+    if (!account) return null
+    const chain = account.networks.find(item => item.chain.id === getZcashChainId(network))?.chain
+    const address = getConfidentialZcashTransferRecipients(account, network).find(
+      item => item.privacy === 'shielded'
+    )?.address
+    if (!chain || !address) return null
+    return {
+      chain,
+      address,
+      assetId: `${chain.id}/slip44:133`,
+      tokenId: 'native-zec',
+      name: 'Zcash',
+      symbol: 'ZEC',
+      decimals: ZEC_DECIMALS
+    }
+  },
+  pickerOrder: 10,
+  matchesChain: chain => chain.family === 'zcash',
+  readBalance(asset) {
+    if (domainBalanceFamily(asset) !== 'zcash') return null
+    return { raw: getAssetDomainRaw(asset, 'shield'), known: true }
+  },
+  matchesActivity: (item, chainId, _selected, confidential) =>
+    !confidential &&
+    zcashChainIds.has(chainId) &&
+    (item.source === 'zcash-v1' ||
+      item.segments.some(
+        segment => segment.target.kind === 'onchain' && zcashChainIds.has(segment.target.chainId)
+      )),
+  vault({ account, network, keySource, enabledFlags, zcash, groupFiat, loading, pricesLoading }) {
+    const actions: Array<ShieldVault['actions'][number]> = []
+    if (zcash.hasActiveZcash) {
+      if (!getFundingSourceUnavailableReason(keySource, 'shielded')) actions.push('send')
+      actions.push('receive')
+      if (enabledFlags && canSwapNativeShieldZec({ account, network, keySource, enabledFlags }))
+        actions.push('swap')
+    }
+    return {
+      visible: zcash.showVaultCard,
+      available: zcash.showVaultCard,
+      needsActivation: !zcash.hasActiveZcash,
+      networks:
+        account?.networks
+          .map(item => item.chain)
+          .filter(chain => chain.id === getZcashChainId(network)) ?? [],
+      fiat: groupFiat,
+      loading: loading || pricesLoading,
+      actions
+    }
+  },
   isEligible,
   fundingOptions(options: readonly FundingSourceOption[]) {
     return options.filter(option => !option.disabledReason && option.address)
@@ -199,4 +258,4 @@ export const zcashShieldProvider = {
       ) ?? null
     )
   }
-} as const
+} as const satisfies ShieldProviderDefinition & Record<string, unknown>

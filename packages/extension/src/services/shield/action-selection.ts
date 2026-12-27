@@ -9,7 +9,7 @@ export {
   selectNativeZcashActions
 } from '@/services/shield/providers/zcash-shield'
 import type { ShieldTokenPickerItem } from './transfer'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './swap-zec-sources'
 import { hasTokenPickerBalance } from '@/services/tokens/token-selector-visibility'
 
@@ -19,7 +19,7 @@ export const SHIELD_ACTIONS = [
   { action: 'swap', labelKey: 'portfolio.swap' }
 ] as const
 
-type ShieldAction = (typeof SHIELD_ACTIONS)[number]['action']
+export type ShieldProviderAction = (typeof SHIELD_ACTIONS)[number]['action']
 
 export function selectZecShieldSendProvider(input: {
   readonly requested: string | null
@@ -42,7 +42,7 @@ export function selectZecSendAlternatives(
 }
 
 export function buildShieldActionPath(
-  action: ShieldAction,
+  action: ShieldProviderAction,
   options: {
     readonly provider?: ShieldProvider
     readonly assetId?: string | null
@@ -91,7 +91,7 @@ export function selectHomeActions(
   const canSendPublic =
     nativeZcash.canSendPublic ||
     otherPublicChains.some(chain => canSignChainAction(chain, 'native-transfer'))
-  const providersFor = (operation: ShieldAction): readonly ShieldProvider[] =>
+  const providersFor = (operation: ShieldProviderAction): readonly ShieldProvider[] =>
     eligibleShieldProviders({ ...context, operation })
   return {
     canManageNear,

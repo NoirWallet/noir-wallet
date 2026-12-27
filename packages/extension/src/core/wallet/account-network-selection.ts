@@ -1,4 +1,5 @@
 import type { ChainDefinition } from '@/core/chains/registry'
+import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import type { AccountData, Network, WalletItem } from '@/types'
 import { isZcashHardwareKeySource } from './hardware-wallet-data'
 
@@ -21,15 +22,10 @@ export function firstProjectedAccount(wallets: readonly WalletItem[], visibleOnl
 
 export type AccountNetworkFamily = ChainDefinition['family']
 
-const FAMILIES = new Set<AccountNetworkFamily>([
-  'zcash',
-  'evm',
-  'bitcoin',
-  'solana',
-  'tron',
-  'near'
-])
-const DEFAULT_FAMILIES = Object.freeze([...FAMILIES].filter(family => family !== 'near'))
+const FAMILIES = new Set(CHAIN_FAMILIES)
+const DEFAULT_FAMILIES = Object.freeze(
+  CHAIN_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].legacy)
+)
 
 export function parseSelectedNetworkFamilies(value: unknown): readonly AccountNetworkFamily[] {
   if (

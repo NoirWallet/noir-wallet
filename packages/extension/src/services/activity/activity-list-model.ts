@@ -8,7 +8,7 @@ import {
 import { normalizeHexHash } from '@/core/activity/activity-read-model'
 import { english, type Translator } from '@/i18n/translator'
 import type { WalletLocale } from '@/i18n/locale'
-import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
+import { parseAssetId } from '@/core/chains/registry'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import {
   activityAddressKey,
@@ -18,7 +18,7 @@ import {
 import { isActivityTransactionHash } from './activity-transaction-references'
 import { getDirectSwapOrigin } from './multichain-activity-presentation'
 
-const ZCASH_CHAIN_IDS = new Set([getZcashChainId('mainnet'), getZcashChainId('testnet')])
+import { shieldProviders, type ShieldProvider } from '@/services/shield/provider-registry'
 
 export const activityStatusLabels = {
   all: 'activity.all',
@@ -188,7 +188,7 @@ export function filterActivityItems(input: {
   readonly accountMode?: 'main' | 'private'
   readonly confidentialIntentsOnly?: boolean
   readonly includeAllConfidentialChains?: boolean
-  readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
+  readonly shieldProvider?: ShieldProvider
 }): readonly ActivityItem[] {
   const selectedChainIdSet = new Set(input.selectedChainIds)
   let requestedAssetChainId: string | undefined
@@ -230,27 +230,26 @@ export function filterActivityItems(input: {
       segment =>
         segment.target.kind === 'protocol' && segment.target.provider === 'Confidential Intents'
     )
-    const providerMatches =
-      input.shieldProvider === undefined ||
-      (input.shieldProvider === 'near-confidential'
-        ? hasConfidentialIntentsSegment
-        : !hasConfidentialIntentsSegment &&
-          (item.source === 'zcash-v1' ||
-            item.segments.some(
-              segment =>
-                segment.target.kind === 'onchain' && ZCASH_CHAIN_IDS.has(segment.target.chainId)
-            )))
+    if (chainId === undefined) return false
+    const selected = Boolean(
+      input.confidentialIntentsOnly ||
+      (input.includeAllConfidentialChains &&
+        domain === 'shield' &&
+        hasConfidentialIntentsSegment) ||
+      selectedChainIdSet.has(chainId)
+    )
+    const matches =
+      input.shieldProvider === undefined
+        ? selected
+        : shieldProviders[input.shieldProvider]?.matchesActivity?.(
+            item,
+            chainId,
+            selected,
+            hasConfidentialIntentsSegment
+          )
     return (
-      providerMatches &&
+      Boolean(matches) &&
       (!input.confidentialIntentsOnly || hasConfidentialIntentsSegment) &&
-      chainId !== undefined &&
-      (input.confidentialIntentsOnly ||
-        (input.includeAllConfidentialChains &&
-          domain === 'shield' &&
-          hasConfidentialIntentsSegment) ||
-        (input.shieldProvider === 'zcash-shield'
-          ? ZCASH_CHAIN_IDS.has(chainId)
-          : selectedChainIdSet.has(chainId))) &&
       originMatchesAsset
     )
   })

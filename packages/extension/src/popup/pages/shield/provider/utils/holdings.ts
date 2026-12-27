@@ -1,10 +1,7 @@
 import Big from '@/lib/big'
-import type {
-  NearConfidentialHolding,
-  NearConfidentialSummary
-} from '@/core/portfolio/near-confidential-holdings'
+import type { NearConfidentialHolding } from '@/core/portfolio/near-confidential-holdings'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
-import type { ShieldProvider, ShieldProviderGroup } from '@/services/portfolio/asset-domains'
+import type { ShieldProviderGroup } from '@/services/shield/vault-balances'
 
 export function matchManagedNearAsset(
   managedAssets: readonly IntentsManagedAsset[],
@@ -21,28 +18,8 @@ export function hasNearHoldings(entries: readonly NearConfidentialHolding[]): bo
   return entries.some(entry => !Big(entry.asset.availableRaw).eq(0))
 }
 
-export function hasZcashHoldings(group: ShieldProviderGroup | null | undefined): boolean {
+export function hasGroupHoldings(group: ShieldProviderGroup | null | undefined): boolean {
   return Boolean(
     group?.entries.length && group.entries.some(entry => BigInt(entry.asset.balance.totalRaw) > 0n)
   )
-}
-
-export function resolveProviderFiat(
-  provider: ShieldProvider | null,
-  near: NearConfidentialSummary,
-  group: ShieldProviderGroup | null | undefined
-): string | null | undefined {
-  return provider === 'near-confidential' ? near.fiat : group?.fiat
-}
-
-export function resolveProviderLoading(input: {
-  readonly provider: ShieldProvider | null
-  readonly nearStatus: NearConfidentialSummary['status']
-  readonly status: string
-  readonly loadingShieldBalances: boolean
-  readonly pricesLoading: boolean
-}): boolean {
-  return input.provider === 'near-confidential'
-    ? input.nearStatus !== 'ready' && (input.status === 'loading' || input.loadingShieldBalances)
-    : input.status === 'loading' || input.pricesLoading
 }

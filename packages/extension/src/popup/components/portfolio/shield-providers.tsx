@@ -6,7 +6,7 @@ import type { MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { shieldSupportAdapters } from '@/services/shield/provider-presentation'
 
 export const SHIELD_PROVIDERS: Readonly<

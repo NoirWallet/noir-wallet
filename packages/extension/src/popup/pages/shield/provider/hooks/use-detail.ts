@@ -12,21 +12,13 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
-import { buildShieldProviderGroups } from '@/services/portfolio/asset-domains'
+import { buildShieldProviderGroups } from '@/services/shield/vault-balances'
 import { nearConfidentialVaultSupport } from '@/services/shield/vault-display-icons'
 import { resolveShieldZcashVaultEntry } from '@/services/shield/zcash-entry'
-import {
-  resolveCanManageNear,
-  resolveCanSpendNativeZec,
-  resolveCanSwapNativeZec,
-  resolveProviderAvailable
-} from '../utils/availability'
-import {
-  hasNearHoldings,
-  hasZcashHoldings,
-  resolveProviderFiat,
-  resolveProviderLoading
-} from '../utils/holdings'
+import { canManageNearShield } from '@/services/shield/providers/near-confidential'
+import { shieldProviders, supportsShieldOperation } from '@/services/shield/provider-registry'
+import type { ShieldVault } from '@/services/shield/provider-types'
+import { hasNearHoldings, hasGroupHoldings } from '../utils/holdings'
 import type { ShieldProviderScope } from './use-scope'
 
 export function useDetail(scope: ShieldProviderScope) {
@@ -61,7 +53,7 @@ export function useDetail(scope: ShieldProviderScope) {
     [directoryTokens]
   )
   const nearMessageKey = useNearMessageKeyFacts(scope.activeAccount)
-  const canManageNear = resolveCanManageNear(
+  const canManageNear = canManageNearShield(
     scope.activeAccount,
     scope.currentNetwork,
     nearMessageKey
@@ -89,15 +81,9 @@ export function useDetail(scope: ShieldProviderScope) {
     hasPortfolioZcash: hasZcashAccount,
     enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
   })
-  const providerAvailable = resolveProviderAvailable({
-    provider: scope.provider,
-    zcashVaultEntry,
-    canManageNear,
-    nearEntryCount: near.entries.length
-  })
   const group = useMemo(
     () =>
-      model && scope.provider === 'zcash-shield'
+      model && scope.provider
         ? buildShieldProviderGroups(model, prices).find(item => item.id === scope.provider)
         : null,
     [model, prices, scope.provider]
@@ -116,18 +102,30 @@ export function useDetail(scope: ShieldProviderScope) {
     appliedAssetSelection.current = selectionKey
     openAssetDetail(assetId, true)
   }, [model, near.entries, openAssetDetail, scope.provider, scope.requestedAssetId, scope.scopeKey])
-  const networks = model?.chains.filter(chain => chain.chain.family === 'zcash') ?? []
+  const networks =
+    model?.chains.filter(
+      ({ chain }) => scope.provider && shieldProviders[scope.provider].matchesChain(chain)
+    ) ?? []
   const nearSupport = useMemo(
     () => nearConfidentialVaultSupport(directoryTokens),
     [directoryTokens]
   )
-  const canSpendNativeZec = resolveCanSpendNativeZec(hasZcashAccount, currentWallet?.keySource)
-  const canSwapNativeZec = resolveCanSwapNativeZec({
-    account: scope.activeAccount,
-    network: scope.currentNetwork,
-    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
-    keySource: currentWallet?.keySource
-  })
+  const vault: ShieldVault | null = scope.provider
+    ? shieldProviders[scope.provider].vault({
+        account: scope.activeAccount,
+        network: scope.currentNetwork,
+        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+        keySource: currentWallet?.keySource,
+        facts: nearMessageKey,
+        near,
+        zcash: zcashVaultEntry,
+        groupFiat: group?.fiat ?? null,
+        directory: nearSupport.networks,
+        loading: status === 'loading',
+        loadingShieldBalances,
+        pricesLoading
+      })
+    : null
 
   return {
     model,
@@ -137,28 +135,23 @@ export function useDetail(scope: ShieldProviderScope) {
     managedAssets,
     group,
     hasNearHoldings: hasNearHoldings(near.entries),
-    hasZcashHoldings: hasZcashHoldings(group),
+    hasGroupHoldings: hasGroupHoldings(group),
     networks,
     nearSupport,
-    providerFiat: resolveProviderFiat(scope.provider, near, group),
-    providerLoading: resolveProviderLoading({
-      provider: scope.provider,
-      nearStatus: near.status,
-      status,
-      loadingShieldBalances,
-      pricesLoading
-    }),
+    providerFiat: vault?.fiat,
+    providerLoading: vault?.loading,
     balancesHidden,
     hasZcashAccount,
-    canManageNear,
-    canSpendNativeZec,
-    canSwapNativeZec,
+    actions:
+      vault?.actions.filter(
+        action => scope.provider && supportsShieldOperation(scope.provider, action)
+      ) ?? [],
     connecting,
     needsHardwareAuthorization,
     refreshShieldBalances,
     zcashVaultEntry,
     zcashHeight,
-    providerAvailable
+    providerAvailable: vault?.available ?? false
   }
 }
 

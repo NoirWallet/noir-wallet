@@ -5,7 +5,7 @@ import {
   resolveShieldNativeZecSwapAvailable
 } from '@/services/shield/swap-zec-sources'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
-import { needsHardwareWalletTab } from '@/services/shield/hardware-tab'
+import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
 import { nearShieldKeyUnsupported } from '@/services/shield/login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'

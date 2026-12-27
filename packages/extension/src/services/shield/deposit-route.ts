@@ -1,7 +1,10 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types/wallet'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
-import { selectShieldProvider } from '@/services/shield/provider-registry'
+import {
+  selectShieldProvider,
+  shieldPickerOrder,
+  type ShieldProvider
+} from '@/services/shield/provider-registry'
 import {
   availableDepositTokens,
   depositSourceAssetId,
@@ -21,13 +24,11 @@ export function resolveShieldReceiveProvider(input: {
   readonly nearSupportsAsset: boolean
   readonly preferred: ShieldProvider | null
 }) {
-  const available = {
+  const available: Partial<Record<ShieldProvider, boolean>> = {
     'near-confidential': input.nearSupportsAsset,
     'zcash-shield': input.nativeZec && input.canReceiveNativeZec
   }
-  const providers: ShieldProvider[] = []
-  if (available['zcash-shield']) providers.push('zcash-shield')
-  if (available['near-confidential']) providers.push('near-confidential')
+  const providers = shieldPickerOrder.filter(provider => available[provider])
   const selected = selectShieldProvider(providers, input.preferred, 'zcash-shield')
   return { available, selected }
 }

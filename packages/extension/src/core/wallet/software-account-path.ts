@@ -8,7 +8,6 @@ export type SoftwareAccountPathFamily = 'zcash' | 'evm' | 'near' | 'bitcoin' | '
 export type SoftwareAccountPathNetwork = 'mainnet' | 'testnet'
 
 export const SOFTWARE_ACCOUNT_INDEX_ERROR = `Enter an index from 0 to ${MAX_SELECTABLE_ACCOUNT_INDEX}.`
-export const SOFTWARE_ACCOUNT_PATH_LOCKED_MESSAGE = 'Only the index can be changed.'
 
 export type SoftwareAccountIndexParseResult =
   | { readonly ok: true; readonly index: SoftwareAccountIndex }

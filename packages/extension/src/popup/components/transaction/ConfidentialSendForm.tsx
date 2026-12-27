@@ -53,7 +53,7 @@ import {
   type TransactionNoticeContent
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/services/shield/hardware-tab'
+import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { buildShieldActionPath } from '@/services/shield/action-selection'
 import {
@@ -75,7 +75,7 @@ import {
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
   buildExternalShieldWithdrawRequest,
   canOpenShieldActivity,

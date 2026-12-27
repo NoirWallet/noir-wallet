@@ -1494,6 +1494,58 @@ test('RHEA Swap quote sends the Noir Swap referral', () => {
   expect(serializeQuoteRequest(request)).toMatchObject({ referral: 'noir_swap' })
 })
 
+function zcashSwapBuild(quote) {
+  return {
+    isCrossChain: true,
+    chainType: 'zcash',
+    router: 'nearintents',
+    fromChain: 'zcash',
+    toChain: 'near',
+    tokenIn: { address: sourceAsset.address, symbol: 'ZEC', decimals: 8 },
+    tokenOut: { address: destinationAsset.address, symbol: 'NEAR', decimals: 24 },
+    amountIn: quote.amountIn,
+    estimatedOut: quote.estimatedOut,
+    minAmountOut: quote.minAmountOut,
+    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: zcashDeposit },
+    deposit: { depositAddress: zcashDeposit, timeEstimate: '35' },
+    approve: null,
+    orderId: 'order-1',
+    statusRouter: 'nearintents'
+  }
+}
+
+test('restored quotes require the original pricing provider or an unchanged legacy registry', async () => {
+  const request = toRheaSwapProtocolRequest(parseRheaSwapQuoteRequest(quoteRequest))
+  const raw = { bestQuote: { router: 'nearintents', amountOut: '100', minAmountOut: '99' } }
+  const legacy = structuredClone(normalizeQuote(request, raw, 1000))
+  const build = test.mock.fn(async () => zcashSwapBuild(legacy))
+  const fetch = test.mock.fn(async () => Response.json({ code: 0, data: await build() }))
+  const client = (pricingRoutes = []) =>
+    new RheaSwapCatalogClient({
+      baseUrl: 'https://dex.invalid',
+      accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
+      now: () => 1000,
+      fetch,
+      pricingRoutes
+    })
+  const route = { id: 'original', matches: () => true, provider: { quote: async () => raw, build } }
+  const quote = structuredClone(await client([route]).quote(request))
+  const expired = { code: 'QUOTE_EXPIRED' }
+  await expect(
+    client([{ ...route, id: 'replacement' }]).buildSwap({ quote })
+  ).rejects.toMatchObject(expired)
+  await expect(client().buildSwap({ quote })).rejects.toMatchObject(expired)
+  await expect(
+    client([{ ...route, matches: () => false }]).buildSwap({ quote: legacy })
+  ).rejects.toMatchObject(expired)
+  expect(build.mock.callCount()).toBe(0)
+
+  await expect(client().buildSwap({ quote: legacy })).resolves.toMatchObject({
+    execution: { kind: 'zcash-transfer', depositAddress: zcashDeposit }
+  })
+  expect(fetch.mock.callCount()).toBe(1)
+})
+
 test('public cross-chain cover quotes through 1click with the same-chain cover body', async () => {
   const usdcAddress = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
   const arbitrumAddress = '0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -2412,23 +2464,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     preSwap: null,
     bridge: null
   }
-  const rawBuild = {
-    isCrossChain: true,
-    chainType: 'zcash',
-    router: 'nearintents',
-    fromChain: 'zcash',
-    toChain: 'near',
-    tokenIn: { address: sourceAsset.address, symbol: 'ZEC', decimals: 8 },
-    tokenOut: { address: destinationAsset.address, symbol: 'NEAR', decimals: 24 },
-    amountIn: quote.amountIn,
-    estimatedOut: quote.estimatedOut,
-    minAmountOut: quote.minAmountOut,
-    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: zcashDeposit },
-    deposit: { depositAddress: zcashDeposit, timeEstimate: '35' },
-    approve: null,
-    orderId: 'order-1',
-    statusRouter: 'nearintents'
-  }
+  const rawBuild = zcashSwapBuild(quote)
   let buildRecipient = 'alice.near'
   const client = {
     async quote(request) {

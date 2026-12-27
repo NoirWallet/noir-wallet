@@ -1,9 +1,9 @@
 import { test } from 'node:test'
+import { resolveSwapTokenAssetIds } from '../../../src/services/tokens/token-tradability.ts'
 import { expect } from '@playwright/test'
 import {
   resolveManagedIntentsAsset,
-  resolveManagedIntentsAssets,
-  resolveSwapTokenAssetIds
+  resolveManagedIntentsAssets
 } from '../../../src/services/tokens/intents-managed-assets.ts'
 import {
   buildManagedTokenRows,
