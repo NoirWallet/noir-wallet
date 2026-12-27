@@ -5,7 +5,9 @@ import {
   FetchResponseTooLargeError,
   FetchTimeoutError,
   PUBLIC_ASSET_OPTIONS,
-  request
+  request,
+  retryFetchRead,
+  type ReadRetryOptions
 } from '@/lib/fetch'
 import {
   classifyRheaBuildFailure,
@@ -21,14 +23,13 @@ import {
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES = 8 * 1024 * 1024
-const DEFAULT_RETRIES = 2
 
 interface RheaSwapApiConfig {
   baseUrl: string
   apiKey?: string
   timeoutMs?: number
   fetch?: typeof fetch
-  retry?: { maxRetries?: number; baseDelayMs?: number; maxDelayMs?: number; jitter?: boolean }
+  retry?: ReadRetryOptions
 }
 
 interface RequestOptions {
@@ -120,32 +121,28 @@ export class RheaSwapApi {
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value))
     }
-    const maxRetries = this.config.retry?.maxRetries ?? DEFAULT_RETRIES
-    if (!Number.isSafeInteger(maxRetries) || maxRetries < 0) {
+    const maxRetries = this.config.retry?.maxRetries
+    if (maxRetries !== undefined && (!Number.isSafeInteger(maxRetries) || maxRetries < 0)) {
       throw new RheaSwapHttpError('INVALID_REQUEST', stage, 'Invalid retry configuration')
     }
-    for (let attempt = 0; ; attempt++) {
+    const send = async () => {
       try {
         return await this.requestOnce(url, stage, method, options)
       } catch (failure) {
-        if (!(failure instanceof RheaSwapHttpError)) throw failure
-        if (!options.signal?.aborted)
+        if (failure instanceof RheaSwapHttpError && !options.signal?.aborted) {
           logger.error(`[Swap] ${stage} request failed`, undefined, undefined, failure)
-        if (
-          !options.retryable ||
-          !failure.retryable ||
-          attempt >= maxRetries ||
-          options.signal?.aborted
-        ) {
-          throw failure
         }
-        const baseDelay = this.config.retry?.baseDelayMs ?? 250
-        const maxDelay = this.config.retry?.maxDelayMs ?? 2_000
-        const jitter = this.config.retry?.jitter ?? true
-        const exponential = Math.min(maxDelay, baseDelay * 2 ** attempt)
-        const delay = jitter ? Math.min(maxDelay, exponential * (0.5 + Math.random())) : exponential
-        await this.waitForRetry(delay, options.signal, stage)
+        throw failure
       }
+    }
+    if (!options.retryable) return send()
+    try {
+      return await retryFetchRead(send, { ...this.config.retry, signal: options.signal })
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
+      }
+      throw error
     }
   }
 
@@ -271,27 +268,5 @@ export class RheaSwapApi {
         error
       )
     }
-  }
-
-  private waitForRetry(
-    delay: number,
-    signal: AbortSignal | undefined,
-    stage: RheaSwapErrorStage
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted'))
-        return
-      }
-      const onAbort = () => {
-        clearTimeout(timer)
-        reject(new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted'))
-      }
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort)
-        resolve()
-      }, delay)
-      signal?.addEventListener('abort', onAbort, { once: true })
-    })
   }
 }

@@ -145,6 +145,40 @@ test('protected submissions distinguish blocked and unknown delivery without a d
   assert.equal(direct.mock.callCount(), 0)
 })
 
+test('routed reads retain their retry budget and submissions send once on HTTP errors', async t => {
+  const relay = t.mock.fn(async () => ({ ...reply(null), status: 503 }))
+  const direct = route(t, ['estimate', 'broadcast'], relay)
+  const api = new RheaSwapApi({ baseUrl: nodeRpcUrl, retry: { baseDelayMs: 0 } })
+  await assert.rejects(api.quote({}), { code: 'HTTP_ERROR', stage: 'quote', retryable: true })
+  assert.equal(relay.mock.callCount(), 3)
+  await assert.rejects(api.orderStatus({}), { code: 'HTTP_ERROR', stage: 'status' })
+  assert.equal(relay.mock.callCount(), 6)
+  await assert.rejects(api.submitOrder({}), { code: 'HTTP_ERROR', stage: 'submit' })
+  assert.equal(relay.mock.callCount(), 7)
+  assert.equal(direct.mock.callCount(), 0)
+})
+
+test('a routed quote uses the relay deadline and cancellation stops its retry delay', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const controller = new AbortController()
+  const relay = t.mock.fn(async () => {
+    t.mock.timers.tick(30)
+    return { ...reply(null), status: 429 }
+  })
+  const direct = route(t, ['estimate'], relay)
+  const api = new RheaSwapApi({ baseUrl: nodeRpcUrl, timeoutMs: 20, retry: { baseDelayMs: 1000 } })
+  const cancelled = assert.rejects(api.quote({}, controller.signal), {
+    code: 'REQUEST_ABORTED',
+    retryable: false
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await cancelled
+  t.mock.timers.tick(2000)
+  assert.equal(relay.mock.callCount(), 1)
+  assert.equal(direct.mock.callCount(), 0)
+})
+
 test('only an unanswered order submission needs recovery, without retrying or going direct', async t => {
   const api = new RheaSwapApi({ baseUrl: nodeRpcUrl })
   let reason = TRANSPORT_UNAVAILABLE_ERROR

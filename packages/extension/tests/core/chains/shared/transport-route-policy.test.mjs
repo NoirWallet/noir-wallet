@@ -89,6 +89,8 @@ test('a transaction request is routed with its kind and group', () => {
       'history'
     ],
     [post(`${FASTNEAR}/v0/transfers`, '{"account_id":"a.near"}'), 'nearHistory', 'history'],
+    [get('https://api.nearblocks.io/v1/account/a.near/txns?page=1'), 'nearHistory', 'history'],
+    [get('https://api.nearblocks.io/v3/txns/hash'), 'nearHistory', 'history'],
     [post(`${RHEA}/crosschain/swap/quote`, '{}'), 'swapQuote', 'estimate'],
     [get('https://lite-api.jup.ag/swap/v1/quote?inputMint=token'), 'swapQuote', 'estimate'],
     [post('https://lite-api.jup.ag/swap/v1/swap', '{}'), 'swapPreparation', 'broadcast'],
@@ -202,6 +204,8 @@ test('a request that is not about a transaction is sent directly', () => {
     get('https://1click.chaindefuser.com/v0/account/balances'),
     get(`${RHEA}/v3/private/orders?signer_id=0x1`),
     post(`${RHEA}/api/swap/history/auth/challenge`, '{}'),
+    get('https://api.nearblocks.io/v3/keys/hash'),
+    get(`${NODE}/v3/txns/hash`),
     get(`${NODE}/v1/history/capabilities`),
     get(`${RHEA}/api/swap/confidential-app-fee`),
     get(`${RHEA}/get_chain_prices?chain=near`),
