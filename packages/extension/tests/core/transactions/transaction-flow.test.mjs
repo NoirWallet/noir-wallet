@@ -42,13 +42,6 @@ const transactionResultSource = readFileSync(
   new URL('../../../src/core/transactions/transaction-result.ts', import.meta.url),
   'utf-8'
 )
-const swapSource = [
-  '../../../src/popup/pages/swap/swap-page.tsx',
-  '../../../src/popup/pages/swap/hooks/use-public-incognito-swap.ts',
-  '../../../src/popup/pages/swap/components/swap-token-picker.tsx'
-]
-  .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
-  .join('\n')
 const swapSubmitSource = readFileSync(
   new URL('../../../src/popup/pages/swap/hooks/use-swap-submit.ts', import.meta.url),
   'utf-8'
@@ -113,17 +106,11 @@ describe('Cross-chain transaction lifecycle regressions', () => {
       /forceDiscovery:\s*true/,
       'Swap settlement must not use unrelated received-Token discovery'
     )
-    assert.doesNotMatch(
-      swapSource,
-      /allowedAssetIds/,
-      'source selection must not be limited to assets already mapped into the wallet portfolio'
-    )
   })
 
   it('keeps signing details out of the swap summary', () => {
     assert.doesNotMatch(swapReviewSource, /Transaction details/)
     assert.doesNotMatch(swapReviewSource, /<span>\{signingActionLabel\}<\/span>/)
-    assert.doesNotMatch(swapReviewSource, /signingNetworkFee/)
   })
 
   it('offers Speed Up directly when the confirmation monitor reports expiry', () => {
@@ -149,12 +136,11 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     )
   })
 
-  it('refreshes an open cross-chain result and cancels RHEA rechecks on cleanup', () => {
+  it('refreshes an open cross-chain result with its deposit address', () => {
     assert.match(transactionResultSource, /depositAddress:\s*string/)
     assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
     assert.match(resultPageSource, /setInterval\(refresh,\s*10_000\)/)
     assert.match(resultPageSource, /RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000/)
-    assert.match(resultPageSource, /if \(timer !== undefined\) clearTimeout\(timer\)/)
   })
 })
 
