@@ -33,6 +33,7 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 import { initializeAddressBook, useAddressBookStore } from '@/store/address-book-store'
+import { toast } from '@/store/toast-store'
 import {
   ALL_EVM_NETWORKS_CHAIN_ID,
   type AddressBookContact
@@ -106,10 +107,14 @@ export function AddressBook() {
     setName(contact.name)
   }
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!editing || !name.trim()) return
-    renameContact(editing.id, name)
-    setEditing(null)
+    try {
+      await renameContact(editing.id, name)
+      setEditing(null)
+    } catch {
+      toast.error(t('settings.contactSaveFailed'))
+    }
   }
 
   return (
@@ -268,9 +273,13 @@ export function AddressBook() {
             </Button>
             <Button
               variant="destructive"
-              onClick={() => {
-                if (deleting) removeContact(deleting.id)
-                setDeleting(null)
+              onClick={async () => {
+                try {
+                  if (deleting) await removeContact(deleting.id)
+                  setDeleting(null)
+                } catch {
+                  toast.error(t('settings.requestFailed'))
+                }
               }}
             >
               {t('common.delete')}
