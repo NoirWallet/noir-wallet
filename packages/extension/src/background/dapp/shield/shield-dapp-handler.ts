@@ -16,7 +16,7 @@ import {
   hasFourMemeQuoteScope,
   isFourMemeMcaMethod,
   isFourMemeQueryMethod
-} from '../four-meme/params'
+} from '@/core/dapp/four-meme/params'
 import {
   approveFourMemeShield,
   executeApprovedFourMemeMcaFunding,
@@ -44,11 +44,12 @@ import {
   requireOrigin,
   requireSoftwareAccount
 } from '../four-meme/shield'
-import { quoteFourMeme, buildFourMemeExecution } from '../four-meme/quote'
+import { fourMemeQuoteWallet } from '../four-meme/quote-wallet'
+import { quoteFourMeme, buildFourMemeExecution } from '@/services/dapp/four-meme/quote'
 import {
   quoteFourMemeMcaSetupPayment,
   readFourMemeMcaSetupPaymentStatus
-} from '../four-meme/one-click'
+} from '@/services/dapp/four-meme/one-click'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'
 const CATALOG_KEYS = new Set([
@@ -407,6 +408,7 @@ export async function handleShieldDAppRequest(input: {
       requireOrigin(origin)
       await requireSoftwareAccount(scope)
       return quoteFourMeme({
+        wallet: fourMemeQuoteWallet,
         origin,
         scope,
         direction: quote.direction,
@@ -520,6 +522,7 @@ export async function handleShieldDAppRequest(input: {
     })
     if (reusable) return reusable
     const prepared = await buildFourMemeExecution({
+      wallet: fourMemeQuoteWallet,
       origin,
       scope,
       direction,

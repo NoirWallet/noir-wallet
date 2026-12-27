@@ -1,6 +1,6 @@
 import { decodeFunctionData, parseAbi } from 'viem'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
-import type { FourMemeUnsignedTx } from './digest'
+import type { FourMemeUnsignedTx } from '@/core/dapp/four-meme/digest'
 
 const BRIDGE_ABI = parseAbi([
   'function initTransfer(address,uint128,uint128,uint128,string,string)'

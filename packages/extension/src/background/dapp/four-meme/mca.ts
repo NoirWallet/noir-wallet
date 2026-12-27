@@ -2,10 +2,10 @@ import { parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { credentialSession } from '../../wallet/credential-session'
-import type { FourMemeBscRpc } from './bsc'
-import { readFourMemeNativeBalance } from './bsc'
+import type { FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
+import { readFourMemeNativeBalance } from '@/services/dapp/four-meme/bsc'
 import { readFourMemeMcaFundingReceipt, writeFourMemeMcaFundingReceipt } from './store'
-import type { FourMemeDirection } from './store'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })

@@ -1,26 +1,36 @@
 import { RHEA_API_URL } from '@/config/intents'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
-import { useAccountDataStore } from '@/store/account-data-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { createFourMemeBscRpc, fourMemeTokenAmountRaw, readFourMemeZecBalance } from './bsc'
-import { fourMemeBuildDigest, type FourMemeDigestBuild } from './digest'
-import type { FourMemeBuild } from './execute'
+import {
+  createFourMemeBscRpc,
+  fourMemeTokenAmountRaw,
+  readFourMemeZecBalance
+} from '@/services/dapp/four-meme/bsc'
+import {
+  fourMemeBuildDigest,
+  type FourMemeDigestBuild,
+  type FourMemeBuild
+} from '@/core/dapp/four-meme/digest'
+
 import {
   fourMemeMcaPaymentRaw,
   readFourMemeMcaAccountId,
   readFourMemeMcaCreateFee,
   readFourMemeMcaNearValue
-} from './mca-lookup'
-import { fourMemeMcaSetupPreviewMessage, quoteFourMemeMcaSetupPayment } from './one-click'
-import { FOUR_MEME_BSC_ZEC, FOUR_MEME_BSC_ZEC_DECIMALS } from './origin'
-import type { FourMemeParams, FourMemeScope } from './params'
-import { resolveFourMemePayerAccount } from './payer'
-import { assertFourMemePrivacyRoute } from './privacy'
-import { postFourMemeRheaJson } from './rhea'
-import { getFourMemeReceivingAddress, readShieldedAddress } from './shield'
-import type { FourMemeDirection } from './store'
-import { formatFourMemeUnits, fourMemeDecimalToRaw, parseFourMemeUnits } from './units'
+} from '@/services/dapp/four-meme/mca-lookup'
+import {
+  fourMemeMcaSetupPreviewMessage,
+  quoteFourMemeMcaSetupPayment
+} from '@/services/dapp/four-meme/one-click'
+import { FOUR_MEME_BSC_ZEC, FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
+import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
+import { assertFourMemePrivacyRoute } from '@/core/dapp/four-meme/privacy'
+import { postFourMemeRheaJson } from '@/services/dapp/four-meme/rhea'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
+import {
+  formatFourMemeUnits,
+  fourMemeDecimalToRaw,
+  parseFourMemeUnits
+} from '@/core/dapp/four-meme/units'
 
 const FOUR_MEME_ZCASH_CHAIN = 'zcash'
 const FOUR_MEME_ZCASH_DECIMALS = 8
@@ -234,47 +244,40 @@ export function extractFourMemeSwapBuild(
   })
 }
 
-async function readLegacyAddress(scope: FourMemeScope): Promise<string> {
-  const account = useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
-  const transparent = account?.addresses?.transparent
-  if (typeof transparent !== 'string' || transparent.length === 0) {
-    throw new ShieldProviderError(4100, 'The current account has no legacy Zcash address.')
-  }
-  return transparent
-}
-
-async function readShieldedBalance(scope: FourMemeScope): Promise<string> {
-  try {
-    await backgroundZcashWalletRuntime.refreshBalances(scope.keyDomainId, {
-      canApply: () => true
-    })
-  } catch {
-    // Use the last cached shielded balance when a refresh cannot run.
-  }
-  const cached = useAccountDataStore
-    .getState()
-    .getBalance(scope.network, scope.keyDomainId, scope.accountId)
-  return typeof cached?.shielded === 'string' ? cached.shielded : '0'
-}
-
-async function buildQuotedSwap(input: {
+interface FourMemeQuoteInput {
   readonly origin: string
   readonly scope: FourMemeScope
   readonly direction: FourMemeDirection
   readonly amount: string
   readonly params: FourMemeParams
-}): Promise<FourMemeQuotedSwap> {
-  const receiving = await getFourMemeReceivingAddress({
+  readonly wallet: FourMemeQuoteWallet
+}
+
+export interface FourMemeQuoteWallet {
+  getFourMemeReceivingAddress(input: {
+    origin: string
+    scope: FourMemeScope
+    fourMeme: FourMemeParams
+  }): Promise<{ readonly address: string }>
+  readShieldedAddress(scope: FourMemeScope): Promise<string>
+  readLegacyAddress(scope: FourMemeScope): Promise<string>
+  readShieldedBalance(scope: FourMemeScope): Promise<string>
+  resolveFourMemePayerAccount(scope: FourMemeScope): Promise<{ readonly address: string }>
+}
+
+async function buildQuotedSwap(input: FourMemeQuoteInput): Promise<FourMemeQuotedSwap> {
+  const receiving = await input.wallet.getFourMemeReceivingAddress({
     origin: input.origin,
     scope: input.scope,
     fourMeme: input.params
   })
-  const shielded = await readShieldedAddress(input.scope)
+  const shielded = await input.wallet.readShieldedAddress(input.scope)
   const sender = input.direction === 'shield' ? receiving.address : shielded
   const recipient = input.direction === 'shield' ? shielded : receiving.address
-  const refund = input.direction === 'unshield' ? await readLegacyAddress(input.scope) : undefined
+  const refund =
+    input.direction === 'unshield' ? await input.wallet.readLegacyAddress(input.scope) : undefined
   if (input.direction === 'unshield') {
-    const shieldedBalance = await readShieldedBalance(input.scope)
+    const shieldedBalance = await input.wallet.readShieldedBalance(input.scope)
     if (
       fourMemeDecimalToRaw(shieldedBalance, FOUR_MEME_ZCASH_DECIMALS) <
       fourMemeTokenAmountRaw(input.amount, FOUR_MEME_ZCASH_DECIMALS)
@@ -341,7 +344,7 @@ async function buildQuotedSwap(input: {
       mcaFee = '0'
     }
     if (mcaFee !== '0') {
-      const payer = await resolveFourMemePayerAccount(input.scope)
+      const payer = await input.wallet.resolveFourMemePayerAccount(input.scope)
       const nearValue = await readFourMemeMcaNearValue()
       const paymentAmount = fourMemeMcaPaymentRaw(mcaFee, nearValue)
       const setupQuote = await quoteFourMemeMcaSetupPayment({
@@ -384,13 +387,7 @@ async function buildQuotedSwap(input: {
 }
 
 /** Quote a four.meme Privacy Mode Shield or Unshield. */
-export async function quoteFourMeme(input: {
-  readonly origin: string
-  readonly scope: FourMemeScope
-  readonly direction: FourMemeDirection
-  readonly amount: string
-  readonly params: FourMemeParams
-}): Promise<FourMemeQuote> {
+export async function quoteFourMeme(input: FourMemeQuoteInput): Promise<FourMemeQuote> {
   const quoted = await buildQuotedSwap(input)
   return quoted.quote
 }
@@ -406,7 +403,6 @@ function buildSwapBody(
   }
   const request: Record<string, unknown> = {
     ...quoted.request,
-    ...(refund ? { refund } : {}),
     omniTradeConfidentiality: 'basic',
     ...(refund ? { refund } : {})
   }
@@ -432,13 +428,7 @@ function buildSwapBody(
 }
 
 /** Quote, then build the unsigned Privacy Mode swap the wallet will approve. */
-export async function buildFourMemeExecution(input: {
-  readonly origin: string
-  readonly scope: FourMemeScope
-  readonly direction: FourMemeDirection
-  readonly amount: string
-  readonly params: FourMemeParams
-}): Promise<{
+export async function buildFourMemeExecution(input: FourMemeQuoteInput): Promise<{
   readonly quote: FourMemeQuote
   readonly build: FourMemeBuild
   readonly review: FourMemeReview

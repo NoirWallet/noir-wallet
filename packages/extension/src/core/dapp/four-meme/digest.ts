@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@/lib/bytes'
-import type { FourMemeDirection } from './store'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
 export interface FourMemeUnsignedTx {
   readonly to: string
@@ -32,6 +32,10 @@ export interface FourMemeDigestBuild {
     readonly to: string
     readonly amount: string
   }
+}
+
+export interface FourMemeBuild extends FourMemeDigestBuild {
+  readonly digest: string
 }
 
 /** Canonical SHA-256 of the unsigned build. Wallet and SDK must hash the same field order. */

@@ -5,7 +5,7 @@ import { GAS_REQUEST_TERMINAL, gasRequestPollDelay } from '@/services/gas-statio
 import { getNoirAccountToken } from '../../wallet/noir-account-token'
 import { signGasStationGasRequest } from '../../gas-station/gas-station-signer'
 import type { Network } from '@/types'
-import type { FourMemeDirection } from './store'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
 function apiFor(scope: { network: Network; keyDomainId: string }): GasStationApi {
   return new GasStationApi({

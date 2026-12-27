@@ -1,7 +1,7 @@
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import type { Network } from '@/types'
-import { FOUR_MEME_BSC_ZEC, FOUR_MEME_CHAIN_ID } from './origin'
-import type { FourMemeDirection } from './store'
+import { FOUR_MEME_BSC_ZEC, FOUR_MEME_CHAIN_ID } from '@/core/dapp/four-meme/origin'
+export type FourMemeDirection = 'shield' | 'unshield'
 
 const FOUR_MEME_TOKEN = `eip155:56/erc20:${FOUR_MEME_BSC_ZEC}`
 
