@@ -7,7 +7,8 @@ import {
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type { Transaction } from '@/types'
 import type { StorageV2ReadRepository, TransactionRepository } from '@/ports/repositories'
-import { projectZcashV1Activity } from './zcash-v1-activity-source'
+import { resolveZcashHistory } from '@/infrastructure/chains/chain-adapters'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 
 type ActivityStorageRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
 
@@ -78,15 +79,14 @@ export class ActivityCoordinator {
       throw new Error('Confidential Activity page count is invalid')
     }
     const confidentialLimit = confidentialPageCount * 200
-    const [storedLocalGraphs, zcashTransactions, supplementalItems] = await Promise.all([
+    const readHistory = resolveZcashHistory(DEFAULT_NETWORK, scope)
+    const [storedLocalGraphs, zcash, supplementalItems] = await Promise.all([
       this.options.transactionRepository.list({
         scope,
         limit: options.protocolProvider ? 10_000 : 200,
         ...(options.protocolProvider ? { protocolProvider: options.protocolProvider } : {})
       }),
-      options.protocolProvider
-        ? Promise.resolve([])
-        : this.options.loadZcashTransactions(scope, options),
+      readHistory(scope, options, this.options.loadZcashTransactions),
       options.protocolProvider
         ? Promise.resolve([])
         : this.loadSupplementalItems(scope, accountMode, options)
@@ -98,7 +98,7 @@ export class ActivityCoordinator {
     const localGraphs = this.options.filterLocalGraphs
       ? await this.options.filterLocalGraphs(scope, storedLocalGraphs, privateExecutionAddresses)
       : storedLocalGraphs
-    const zcashActivity = projectZcashV1Activity(zcashTransactions, scope, options.forDisplay)
+    const { transactions: zcashTransactions, activity: zcashActivity } = zcash
     const hasMore = options.protocolProvider
       ? confidentialPageCount < 10 && localGraphs.length > confidentialLimit
       : await this.options

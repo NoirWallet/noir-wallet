@@ -14,22 +14,20 @@ import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selec
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { FundingSource } from '@/types'
-import type { RheaSwapRouteView, RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap-client'
-import type { ConfidentialFundingReview } from '@/services/confidential'
+import type { ConfidentialFundingReview } from '@/services/shield'
 import type { RheaEvmFeeEstimate } from '@/services/swap/rhea/rhea-review'
-import type { ShieldTokenPickerItem } from '@/services/confidential/shield-transfer'
+import type { ShieldTokenPickerItem } from '@/services/shield/transfer'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
-import type { PrepareConfidentialFundingRequest } from '@/services/confidential/confidential-funding-client'
-import {
-  buildZcashSwapRows,
-  type NativeZecSwapRow
-} from '@/services/confidential/shield-swap-zec-sources'
+import type { PrepareConfidentialFundingRequest } from '@/services/shield/funding/client'
+import { buildZcashSwapRows, type NativeZecSwapRow } from '@/services/shield/swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
   type NetworkFeeTier
@@ -90,8 +88,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   isZecDestination: boolean
   providerName: string | undefined
   routerName: string | undefined
-  providerAlternatives: readonly RheaSwapRouteView[]
-  providerSelectedAmountRaw: string | undefined
+  providerAlternatives: readonly SwapRouteOption[]
   networkFee: string | undefined
   maxDisabled: boolean
   sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
@@ -198,7 +195,6 @@ const initialState: SwapPageState = {
   providerName: undefined,
   routerName: undefined,
   providerAlternatives: [],
-  providerSelectedAmountRaw: undefined,
   networkFee: undefined,
   maxDisabled: false,
   sourceNetworkFee: null,

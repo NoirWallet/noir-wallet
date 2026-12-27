@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { Button } from '@/popup/components/ui/button'

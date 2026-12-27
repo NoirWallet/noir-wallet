@@ -49,12 +49,12 @@ import {
   selectWalletOwnedQuoteAssetExecution,
   submitZcashQuoteDeposit
 } from '@/services/swap/quote-deposit-transfer-client'
+import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
 import {
   buildLiveSwapQuoteRequest,
   filterConfidentialFundingSourceTokens,
   resolveLockedWalletSwapSourceToken,
   resolveSwapPrivateNetworks,
-  resolveSwapResultReturnPaths,
   type SwapSession
 } from '@/services/swap/swap-page-model'
 import { prepareWalletReview } from '@/services/swap/rhea/rhea-review'

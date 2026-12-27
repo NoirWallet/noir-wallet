@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
-import { shieldSupportAdapters } from '@/services/confidential/shield-provider-presentation'
+import { shieldSupportAdapters } from '@/services/shield/provider-presentation'
 
 export const SHIELD_PROVIDERS: Readonly<
   Record<

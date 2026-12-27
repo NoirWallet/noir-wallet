@@ -1,5 +1,5 @@
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
-import type { ShieldReceiveRoute, ShieldReceiveToken } from '@/services/confidential/shield-receive'
+import type { ShieldReceiveRoute, ShieldReceiveToken } from '@/services/shield/receive'
 
 export type ShieldReceivePicker = 'token' | 'network' | 'provider'
 

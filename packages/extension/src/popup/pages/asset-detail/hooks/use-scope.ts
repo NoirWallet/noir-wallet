@@ -26,11 +26,8 @@ import { getIncognito } from '@/services/account/account-networks-client'
 import { incognitoPresentation } from '@/services/account/account-network-presentation'
 import { getNativeZcashDetailFallback } from '@/services/portfolio/asset-detail-balance'
 import { resolveHomeActionAvailability } from '@/popup/pages/home/utils/home-action-availability'
-import {
-  getShieldTransferChainIds,
-  isNearIncognitoCatalogAsset
-} from '@/services/confidential/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
+import { getShieldTransferChainIds, isNearIncognitoCatalogAsset } from '@/services/shield/transfer'
+import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { readAssetDetailRoute } from '../route'
 import { parseRequestedAsset, resolveInitialDomain } from '../utils/route'

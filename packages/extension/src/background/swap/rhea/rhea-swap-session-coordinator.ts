@@ -48,7 +48,7 @@ import {
   type LoadConfidentialViewerChoice,
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import {
   type OmniAccountResult,
   resolveNewRheaQuoteFundingSource,

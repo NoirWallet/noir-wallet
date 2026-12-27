@@ -11,10 +11,10 @@ import {
   getQuickShieldAssets,
   getQuickShieldTotalUsd,
   type QuickShieldAsset
-} from '@/services/confidential/quick-shield'
+} from '@/services/shield/quick-shield'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { ShieldFundsForm } from '@/popup/pages/shield/form'
-import type { ShieldFundsFormState } from '@/services/confidential/shield-funds-route'
+import type { ShieldFundsFormState } from '@/services/shield/funds-route'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { TokenSelectorContent } from '@/popup/components/tokens/TokenSelectorDialog'

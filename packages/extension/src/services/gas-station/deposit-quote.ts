@@ -9,7 +9,10 @@ import {
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { resolveIntentsEvmChainId, isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
-import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
+import type {
+  QuoteParams,
+  QuoteResult
+} from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
@@ -17,7 +20,7 @@ import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { resolveProtocolAssetIdForWalletAsset } from '@/services/swap/portfolio-token-swap-icon'
-import { fetchQuote } from '@/services/swap/one-click-swap-quote'
+import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL } from '@/config/intents'
 
 // Temporary Gas Station quote override for the private indexer.

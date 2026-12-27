@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FeeTier } from '@/config/fee'
 import { safeBig } from '@/lib/big'
-import { buildZcashPublicPrivateSendPreviewRequest } from '@/services/confidential/public-private-send-preview'
+import { buildZcashPublicPrivateSendPreviewRequest } from '@/services/workflows/send-privately'
 import { rheaSwapClient, getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
 import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
-import type { NearIntentsSwapType } from '@/services/confidential/near-confidential-send'
+import type { NearIntentsSwapType } from '@/services/shield/near-confidential-send'
 
 export function useZcashPrivateSendPreview({
   enabled,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { externalShieldDepositFailureMessage } from '@/services/confidential/confidential-external-deposit'
+import { externalShieldDepositFailureMessage } from '@/services/shield/funding/external-deposit'
 import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -15,15 +15,15 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/services/confidential/confidential-funding-client'
-import type { ShieldFundsFormState } from '@/services/confidential/shield-funds-route'
+} from '@/services/shield/funding/client'
+import type { ShieldFundsFormState } from '@/services/shield/funds-route'
 import {
   canShieldSolanaFromPublic,
   listSolanaShieldDepositAssets,
   solanaShieldDepositMaximumRaw,
   solanaShieldRefundAddress,
   type SolanaShieldDepositAsset
-} from '@/services/confidential/solana-shield-deposit'
+} from '@/services/shield/solana-shield-deposit'
 import {
   solanaWalletClient,
   type SolanaTransferReview
@@ -36,10 +36,7 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import {
-  currentWalletRoute,
-  needsHardwareWalletTab
-} from '@/services/confidential/shield-hardware-tab'
+import { currentWalletRoute, needsHardwareWalletTab } from '@/services/shield/hardware-tab'
 
 const SOL_DECIMALS = 9
 

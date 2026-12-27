@@ -2,7 +2,6 @@ import type {
   NativeZecIntentsSwapReview,
   PrepareNativeZecIntentsSwapInput
 } from '@/core/transactions/native-zec-intents-swap'
-import type { SwapStatus } from '@/core/swap/swap-progress'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 const QUOTE_EXPIRY_BUFFER_MS = 5_000
@@ -53,10 +52,6 @@ export function prepareNativeZecIntentsSwap(
 
 export function getNativeZecIntentsSwap(quoteId: string): Promise<NativeZecIntentsSwapReview> {
   return request({ type: 'GET_NATIVE_ZEC_INTENTS_SWAP', quoteId })
-}
-
-export function getNativeZecIntentsSwapStatus(quoteId: string): Promise<SwapStatus | null> {
-  return request({ type: 'GET_NATIVE_ZEC_INTENTS_SWAP_STATUS', quoteId })
 }
 
 export function cancelNativeZecIntentsSwap(quoteId: string): Promise<boolean> {

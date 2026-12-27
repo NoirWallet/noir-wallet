@@ -1,10 +1,10 @@
+import { type TransferDomain } from '@/services/portfolio/asset-domains'
 import {
   fixedTransferSide,
   normalizePrivateBalanceTransferInput,
   resolveBalanceTransferIntent,
-  resolveTransferDomains,
-  type TransferDomain
-} from '@/services/confidential/private-balance-transfer'
+  resolveTransferDomains
+} from '@/services/workflows/private-balance-transfer'
 
 export interface BalanceTransferDraft {
   readonly scope: string

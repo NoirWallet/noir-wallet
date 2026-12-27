@@ -9,7 +9,7 @@ import type {
   SwapBuild,
   SwapExecution,
   SwapTokenListItem
-} from './rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'

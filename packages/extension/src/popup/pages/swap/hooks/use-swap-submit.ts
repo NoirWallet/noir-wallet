@@ -24,8 +24,8 @@ import {
   type NativeZecIntentsSwapReview
 } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { sameNativeZecQuoteBinding } from '@/core/transactions/native-zec-intents-swap'
-import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
-import { canOpenShieldActivity } from '@/services/confidential/shield-transfer'
+import { confidentialFundingClient } from '@/services/shield/funding/client'
+import { canOpenShieldActivity } from '@/services/shield/transfer'
 import {
   runWalletConfirm,
   usesWalletSigning,
@@ -33,13 +33,13 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
+import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
 import {
   isPreparedSwapFeeUnaffordable,
-  resolveSwapResultReturnPaths,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
 import { nearGasStationReviewDraft } from '@/popup/pages/gas-station/gas-panel'
-import { parseShieldSwapZecSourceParam } from '@/services/confidential/shield-swap-zec-sources'
+import { parseShieldSwapZecSourceParam } from '@/services/shield/swap-zec-sources'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'

@@ -21,17 +21,10 @@ import {
 import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
 import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
-import {
-  confidentialQuoteTerms,
-  nativeZecQuoteTerms,
-  rheaQuoteTerms,
-  shieldSwapPreviewTerms
-} from '@/services/swap/quote-review'
-import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
-import {
-  buildShieldSwapRequest,
-  matchesShieldSwapReview
-} from '@/services/confidential/shield-swap-form'
+import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
+import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
+import { confidentialFundingClient } from '@/services/shield/funding/client'
+import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/swap-form'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'

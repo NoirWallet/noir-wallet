@@ -5,7 +5,7 @@ import {
   nearEd25519MessageBlocked
 } from '@/core/chains/near/key-capabilities'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
-import type { ConfidentialOneClickViewerChoice } from '@/services/swap/rhea/rhea-swap-protocol'
+import type { ConfidentialOneClickViewerChoice } from '@/services/clients/crosschain-dex/protocol'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 

@@ -4,7 +4,13 @@ import {
   parseBoundedString,
   readExactEvmApproval
 } from '@/core/transactions/rhea-swap-binding'
-import type { EvmApproval, EvmTx, Quote, QuoteRequest, SwapBuild } from './rhea-swap-protocol'
+import type {
+  EvmApproval,
+  EvmTx,
+  Quote,
+  QuoteRequest,
+  SwapBuild
+} from '@/services/clients/crosschain-dex/protocol'
 import {
   toRheaSwapExecutionView,
   type RheaSwapEvmCallView,

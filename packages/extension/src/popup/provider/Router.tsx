@@ -27,7 +27,7 @@ import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import {
   isPersistentHardwareWalletSurface,
   isShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+} from '@/services/shield/hardware-tab'
 
 export { useLocation }
 

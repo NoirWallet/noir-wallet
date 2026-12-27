@@ -1,4 +1,4 @@
-import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'

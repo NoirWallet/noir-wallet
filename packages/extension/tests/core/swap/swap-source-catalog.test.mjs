@@ -6,8 +6,8 @@ import {
 } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import { toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
-import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { normalizeFromTokenList } from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog

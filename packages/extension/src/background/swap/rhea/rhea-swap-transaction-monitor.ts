@@ -18,7 +18,7 @@ import { loadTransactions } from '@/lib/indexed-db'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
 import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
-import type { OrderStatus } from '@/services/swap/rhea/rhea-swap-protocol'
+import type { OrderStatus } from '@/services/clients/crosschain-dex/protocol'
 import {
   assessRheaOrderDestination,
   getRheaOriginSettlement,

@@ -7,19 +7,16 @@ import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import {
   externalRecipientsMatch,
   isValidExternalRecipient
-} from '@/services/confidential/confidential-funding-recipient'
+} from '@/services/shield/funding/recipient'
 import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
-import {
-  CONFIDENTIAL_FUNDING_PURPOSES,
-  type ConfidentialFundingPlan
-} from '@/services/confidential'
-import type { ExternalShieldDeposit } from '@/services/confidential'
-import { getConfidentialFundingPlanId } from '@/services/confidential/confidential-funding-graph'
+import { CONFIDENTIAL_FUNDING_PURPOSES, type ConfidentialFundingPlan } from '@/services/shield'
+import type { ExternalShieldDeposit } from '@/services/shield'
+import { getConfidentialFundingPlanId } from '@/services/shield/funding/graph'
 import type {
   ConfidentialBalance,
   ConfidentialOrderAuthToken,
   ConfidentialSession
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 
 function canonicalConfidentialSigner(signerId: string): string {
   return isConfidentialEvmSigner(signerId) ? signerId.toLowerCase() : signerId

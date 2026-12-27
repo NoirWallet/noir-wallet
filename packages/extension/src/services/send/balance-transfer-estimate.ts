@@ -18,13 +18,13 @@ import {
   preferWalletEvmQuoteToken,
   toWalletEvmQuoteToken
 } from '@/services/tokens/token-address-discovery'
-import type { ConfidentialFundingPreview } from '@/services/confidential'
+import type { ConfidentialFundingPreview } from '@/services/shield'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { evmWalletClient, type EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiredRheaEvmApproval } from '@/services/swap/rhea/rhea-evm-approval'
-import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/confidential/confidential-funding-api'
+import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/clients/near-intents/confidential/funding-api'
 import { formatIntentsConfirmationTime } from './confirmation-time-format'
 import { readSwapErrorReason } from '@/services/swap/swap-quote-error-message'
 

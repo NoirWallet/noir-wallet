@@ -6,7 +6,7 @@ import {
   refreshDetectedEvmAssetsForActiveAccount
 } from '@/background/bootstrap/multichain-runtime'
 import { credentialSession } from '@/background/wallet/credential-session'
-import { refreshConfidentialBalanceSource } from '@/services/confidential/balance-source'
+import { refreshConfidentialBalanceSource } from '@/services/shield/balance-source'
 import { BalanceStore } from '@/store/balance/background'
 import { BitcoinAddressBalancesCoordinator } from '../chains/bitcoin/bitcoin-address-balances'
 import { mapEvmWalletRuntimeError } from '../chains/evm/evm-wallet-runtime-error'

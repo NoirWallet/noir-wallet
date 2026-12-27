@@ -53,7 +53,7 @@ import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import { getClusterSettledDestination } from '@/services/activity/multichain-activity-presentation'
 import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useWalletStore } from '@/store/wallet-store'

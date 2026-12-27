@@ -16,7 +16,7 @@ import {
   currentWalletRoute,
   needsHardwareWalletTab,
   openHardwareWalletTab
-} from '@/services/confidential/shield-hardware-tab'
+} from '@/services/shield/hardware-tab'
 
 export function usesWalletSigning(
   source:

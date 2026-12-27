@@ -1,6 +1,6 @@
 import type { ActivityItem } from '@/core/activity'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
-import { buildAccountKey } from '@/store/account-data-store'
+import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type { Network, Transaction } from '@/types'
 import { getActivityOriginHash, getActivityOriginStatus } from '@/core/swap/transaction-progress'

@@ -21,7 +21,7 @@ import {
 } from '@/services/portfolio/home-asset-breakdown'
 import type { HomeDefaultTab } from '../utils/home-navigation'
 import type { useIncognito } from './use-incognito'
-import { canSwapNativeShieldZec } from '@/services/confidential/shield-swap-zec-sources'
+import { canSwapNativeShieldZec } from '@/services/shield/swap-zec-sources'
 import {
   BNB_PRICE_ASSET_ID,
   summarizeTaskWallets,

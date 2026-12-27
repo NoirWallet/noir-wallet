@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createBatchExecution } from '../../../src/background/swap/rhea/rhea-swap-batch.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/services/confidential/confidential-near-quote.ts'
+import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential/near-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
@@ -32,7 +32,7 @@ import {
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource
 } from '../../../src/services/swap/swap-page-model.ts'
-import { listShieldFundingAssets } from '../../../src/services/confidential/shield-transfer.ts'
+import { listShieldFundingAssets } from '../../../src/services/shield/transfer.ts'
 
 const MAIN = 'alice.near'
 const PEA = 'ab'.repeat(32)

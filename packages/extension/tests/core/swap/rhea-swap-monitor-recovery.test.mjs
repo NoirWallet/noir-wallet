@@ -21,9 +21,9 @@ import { resolveOmniAccount } from '../../../src/services/swap/omni-trade/accoun
 import { RHEA_MCA_MANAGER } from '../../../src/config/intents.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+import { normalizeOrderStatus } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import { parseOmniAccountResult } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
-import { parseConfidentialOneClickStatus } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/transactions/rhea-swap-asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,

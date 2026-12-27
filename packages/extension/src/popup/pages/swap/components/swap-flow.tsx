@@ -12,8 +12,8 @@ import { ConfidentialActivityView } from '@/popup/components/transaction/Confide
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/confidential/confidential-funding-client'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
+} from '@/services/shield/funding/client'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'

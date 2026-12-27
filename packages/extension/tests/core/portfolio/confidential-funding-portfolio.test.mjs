@@ -3,10 +3,10 @@ import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
 
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
-import { fingerprintConfidentialValue } from '../../../src/services/confidential/confidential-funding-model.ts'
-import { buildConfidentialPortfolioView, filterConfidentialPortfolioMappings, projectConfidentialOnlyEvmAssets } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { fingerprintConfidentialValue } from '../../../src/services/shield/funding/model.ts'
+import { buildConfidentialPortfolioView, filterConfidentialPortfolioMappings, projectConfidentialOnlyEvmAssets } from '../../../src/services/shield/funding/portfolio.ts'
 import { excludeDeprecatedConfidentialAssets, confidentialPrivateTokenId, getConfidentialAvailableForAsset, mergeConfidentialBalancesIntoPortfolio } from '../../../src/core/portfolio/confidential-balances.ts'
 import {
   projectShieldDappBalances,
@@ -17,7 +17,7 @@ import {
   projectShieldDappQuote,
   selectShieldSameTokenAsset,
   shieldSameDecimalsQuoteDifferenceRaw
-} from '../../../src/services/confidential/shield-dapp-projection.ts'
+} from '../../../src/services/shield/dapp/projection.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -595,7 +595,7 @@ test(
       runtime: { sendMessage: async message => updates.push(message) }
     }
     const { refreshConfidentialBalanceSource: handler } =
-      await import('../../../src/services/confidential/balance-source.ts')
+      await import('../../../src/services/shield/balance-source.ts')
     const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     const message = { scope, authorize: true }
     const { AccountContextTransitionCoordinator } =
@@ -719,7 +719,7 @@ test(
 
 test('classifies a missing Shield login key separately from an unavailable account', async () => {
   const { refreshConfidentialBalanceSource: handler } =
-    await import('../../../src/services/confidential/balance-source.ts')
+    await import('../../../src/services/shield/balance-source.ts')
   const { NearTransferError } =
     await import('../../../src/infrastructure/chains/near/near-transfer-preparer.ts')
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

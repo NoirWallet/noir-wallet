@@ -1,6 +1,6 @@
 import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import type { ConfidentialFundingPreview, ConfidentialFundingReview } from '@/services/confidential'
+
 import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
 
 export function isCurrentRheaSwapQuote(
@@ -27,30 +27,6 @@ export function rheaQuoteTerms(quote: RheaSwapQuoteView): QuoteTerms {
     route: quote.router,
     ...(quote.appFeeBps !== undefined ? { appFeeBps: quote.appFeeBps } : {})
   }
-}
-
-export function confidentialQuoteTerms(
-  quote: ConfidentialFundingPreview | ConfidentialFundingReview
-): QuoteTerms {
-  return 'planId' in quote
-    ? {
-        expected: quote.expectedOutputRaw,
-        minimum: quote.minimumOutputRaw,
-        appFeeBps: quote.quoteAppFeeBps,
-        withdrawFee: quote.quoteWithdrawFeeRaw
-      }
-    : {
-        expected: quote.amountOutRaw,
-        minimum: quote.minimumOutputRaw,
-        appFeeBps: quote.appFeeBps
-      }
-}
-
-export function shieldSwapPreviewTerms(
-  preview: ConfidentialFundingPreview,
-  operation: ConfidentialFundingReview['operation']
-): QuoteTerms {
-  return operation === 'swap' ? { appFeeBps: preview.appFeeBps } : confidentialQuoteTerms(preview)
 }
 
 export function nativeZecQuoteTerms(quote: NativeZecIntentsSwapReview): QuoteTerms {

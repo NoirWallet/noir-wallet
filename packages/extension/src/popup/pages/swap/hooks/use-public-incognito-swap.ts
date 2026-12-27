@@ -5,7 +5,7 @@ import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { requiresOmniAccount } from '@/services/swap/rhea/rhea-swap-protocol'
+import { requiresOmniAccount } from '@/services/clients/crosschain-dex/protocol'
 import { findAssetPrice } from '@/core/prices'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -71,7 +71,7 @@ import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
-import { buildZcashSwapRows } from '@/services/confidential/shield-swap-zec-sources'
+import { buildZcashSwapRows } from '@/services/shield/swap-zec-sources'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
@@ -92,6 +92,7 @@ import {
   NO_SWAP_ROUTE_NOTICE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
+import { compareSwapRoutes } from '@/services/swap/quote-routing'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 
 export function usePublicIncognitoSwap(
@@ -1101,15 +1102,7 @@ export function usePublicIncognitoSwap(
       quoteError,
       providerName: quote?.router,
       routerName: quote?.routerName,
-      providerAlternatives: quote?.alternatives ?? [],
-      providerSelectedAmountRaw: quote?.estimatedOut,
-      providerIsBestPrice: Boolean(
-        quote &&
-        isRheaSwapQuoteFresh(quote) &&
-        (quote.alternatives ?? []).every(
-          route => BigInt(quote.estimatedOut) >= BigInt(route.estimatedOut)
-        )
-      ),
+      ...compareSwapRoutes(quote),
       maxDisabled: maximum.selectableAmount === null,
       maxDisabledReason:
         maximum.selectableAmount === null

@@ -35,7 +35,7 @@ import {
   NearConfidentialFeeChoice,
   NearConfidentialProviderLabel
 } from '@/popup/components/transaction/NearConfidentialFeeChoice'
-import { confidentialFeeCoverageAmounts } from '@/services/confidential/near-confidential-send'
+import { confidentialFeeCoverageAmounts } from '@/services/shield/near-confidential-send'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'
 import { useTranslation, type Translator } from '@/i18n'

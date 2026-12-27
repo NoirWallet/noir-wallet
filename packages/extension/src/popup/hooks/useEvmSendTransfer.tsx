@@ -48,7 +48,7 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 
-import { getShieldTransferChainIds } from '@/services/confidential/shield-transfer'
+import { getShieldTransferChainIds } from '@/services/shield/transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -81,14 +81,14 @@ import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/services/confidential/near-confidential-send'
+} from '@/services/shield/near-confidential-send'
 import {
   buildPublicPrivateSendPath,
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import type { RheaSwapQuoteView, RheaSwapToken } from '@/services/swap/rhea'
 import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'

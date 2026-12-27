@@ -2,10 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types/wallet'
-import {
-  needsShieldHardwareTab,
-  openShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/hardware-tab'
 import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { usePortfolioSnapshot } from './usePortfolioSnapshot'
 import { useActiveAccountNetworks } from './useActiveAccountNetworks'

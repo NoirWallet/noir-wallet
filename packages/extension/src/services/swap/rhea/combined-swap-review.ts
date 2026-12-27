@@ -2,7 +2,7 @@ import { inflateGasStationGas } from '@/core/chains/evm/fee-selection'
 import type { EvmTransactionSummary } from '@/core/keyring/domain'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain/protocol'
 import type { RheaSwapEvmTransactionPlan, RheaSwapQuoteView } from './rhea-swap-model'
-import type { SwapBuild } from './rhea-swap-protocol'
+import type { SwapBuild } from '@/services/clients/crosschain-dex/protocol'
 import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 
 export interface CombinedSwapFeeLimit {

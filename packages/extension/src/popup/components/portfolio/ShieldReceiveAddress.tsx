@@ -10,7 +10,7 @@ import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
-} from '@/services/confidential/confidential-external-deposit'
+} from '@/services/shield/funding/external-deposit'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
@@ -54,16 +54,13 @@ import {
   formatDepositAmount,
   formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
-} from '@/services/confidential/shield-deposit-options'
+} from '@/services/shield/deposit-options'
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/services/confidential/confidential-funding-client'
-import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
-import {
-  needsShieldHardwareTab,
-  openShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+} from '@/services/shield/funding/client'
+import { buildShieldActionPath } from '@/services/shield/action-selection'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/hardware-tab'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 
 export interface ShieldReceiveAddressProps {

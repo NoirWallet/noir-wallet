@@ -1,7 +1,7 @@
 import type {
   CreateExternalShieldDepositInput,
   ExternalShieldDepositScope
-} from '@/services/confidential'
+} from '@/services/shield'
 import type { AccountContextTransitionCoordinator } from '../account/account-context-transition'
 import type { PrepareNativeZecIntentsSwapInput } from '@/core/transactions/native-zec-intents-swap'
 import type {

@@ -43,7 +43,7 @@ import {
   getAssetDetailCategories,
   sumZcashDetailBalanceRaw
 } from '../../../src/services/portfolio/asset-detail-balance.ts'
-import { resolveShieldZcashVaultEntry } from '../../../src/services/confidential/shield-zcash-entry.ts'
+import { resolveShieldZcashVaultEntry } from '../../../src/services/shield/zcash-entry.ts'
 
 test('Zcash Shield requires the active V2 account source and network capability', () => {
   const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__

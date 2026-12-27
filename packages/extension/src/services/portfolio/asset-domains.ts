@@ -1,4 +1,5 @@
 import Big from '@/lib/big'
+import { readNearMoveDomainRaw } from '@/core/chains/near/near-incognito-move'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
@@ -21,6 +22,25 @@ import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 
 export type AssetDomain = PortfolioDomain
+export type TransferDomain = Exclude<AssetDomain, 'all'>
+
+export function getTransferDomainBalanceRaw(
+  asset: PortfolioAssetView,
+  domain: TransferDomain
+): string | null {
+  if (asset.asset.chainId.startsWith('near:')) {
+    return readNearMoveDomainRaw(asset.balance, domain)
+  }
+  if (
+    domain === 'shield' &&
+    asset.asset.chainId.startsWith('eip155:') &&
+    asset.balance.confidentialRaw === undefined
+  ) {
+    return null
+  }
+  return getAssetDomainRaw(asset, domain)
+}
+
 export type ShieldProvider = 'near-confidential' | 'zcash-shield'
 
 export function getAssetShieldProvider(asset: PortfolioAssetView): ShieldProvider | null {

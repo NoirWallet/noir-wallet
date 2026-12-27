@@ -1,22 +1,20 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/dapp/near/near-dapp-codecs.ts'
-import { PublicConfidentialTransfer } from '../../../src/services/confidential/public-confidential-transfer.ts'
+import { OneClickSwapProvider } from '../../../src/services/swap/providers/one-click/provider.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+} from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import {
-  readRheaDestinationHash,
-  readRheaOrderSettlement
-} from '../../../src/services/swap/rhea/rhea-order-status.ts'
+import { readRheaDestinationHash } from '../../../src/services/clients/crosschain-dex/order-response.ts'
+import { readRheaOrderSettlement } from '../../../src/services/swap/rhea/rhea-order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
@@ -154,7 +152,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   try {
     let status = null
     const reads = []
-    const adapter = new PublicConfidentialTransfer(
+    const adapter = new OneClickSwapProvider(
       new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
       async input => {
         reads.push(input)
@@ -171,7 +169,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     const client = new RheaSwapCatalogClient({
       baseUrl: config.rheaSwapApiUrl,
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
-      publicConfidentialTransfer: adapter
+      oneClick: adapter
     })
     const sessions = new MemoryRheaSwapQuoteSessionStore()
     const service = new RheaSwapSessionCoordinator(client, sessions)
@@ -405,7 +403,7 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
     })
   }
   try {
-    const adapter = new PublicConfidentialTransfer(
+    const adapter = new OneClickSwapProvider(
       new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
       async () => {
         throw new Error('Order status is not read while quoting a NEAR confidential deposit')
@@ -415,7 +413,7 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
     const client = new RheaSwapCatalogClient({
       baseUrl: config.rheaSwapApiUrl,
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
-      publicConfidentialTransfer: adapter
+      oneClick: adapter
     })
     const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const quote = await service.quote(request, undefined, {
@@ -533,7 +531,7 @@ test('names the Shield account on a live NEAR Directly withdraw quote', async ()
     })
   }
   try {
-    const adapter = new PublicConfidentialTransfer(
+    const adapter = new OneClickSwapProvider(
       new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
       async () => {
         throw new Error('Order status is not read while quoting a NEAR confidential withdraw')
@@ -545,7 +543,7 @@ test('names the Shield account on a live NEAR Directly withdraw quote', async ()
     const client = new RheaSwapCatalogClient({
       baseUrl: config.rheaSwapApiUrl,
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
-      publicConfidentialTransfer: adapter
+      oneClick: adapter
     })
     const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const scope = {
@@ -604,7 +602,7 @@ test('Quantum-Safe RHEA funding uses the selected receiver for refunds and the e
   const client = new RheaSwapCatalogClient({
     baseUrl: 'https://example.test',
     accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
-    publicConfidentialTransfer: new PublicConfidentialTransfer(
+    oneClick: new OneClickSwapProvider(
       {
         async quote(input) {
           pricingRequests.push(input)
@@ -1559,7 +1557,7 @@ test('public cross-chain cover quotes through 1click with the same-chain cover b
     })
   }
   try {
-    const adapter = new PublicConfidentialTransfer(
+    const adapter = new OneClickSwapProvider(
       new ConfidentialFundingApi(
         {
           oneClickApiUrl: 'https://example.test/1click',
@@ -1575,7 +1573,7 @@ test('public cross-chain cover quotes through 1click with the same-chain cover b
     const client = new RheaSwapCatalogClient({
       baseUrl: 'https://example.test',
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
-      publicConfidentialTransfer: adapter
+      oneClick: adapter
     })
     const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
     const quote = await service.quote(request, undefined, {

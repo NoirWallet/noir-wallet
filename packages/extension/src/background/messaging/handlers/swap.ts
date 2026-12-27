@@ -33,8 +33,8 @@ import {
 import {
   getSafeRheaSwapRuntimeErrorMessage,
   RheaSwapHttpError
-} from '@/services/swap/rhea/rhea-swap-error'
-import { resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/error'
+import { resolveMcaWallet } from '@/services/clients/crosschain-dex/protocol'
 import { omniReceiptStore } from '../../swap/rhea/rhea-swap-pending-store'
 import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {

@@ -1,7 +1,7 @@
 import { assertQuoteMatchesRequest, isWalletSwap } from '@/core/transactions/rhea-swap-binding'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import type { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
-import { RheaSwapHttpError } from './rhea-swap-error'
+import { RheaSwapHttpError } from '@/services/clients/crosschain-dex/error'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   isRheaQuoteFundingScopeValid,
@@ -17,7 +17,7 @@ import {
   type Quote,
   type QuoteRequest,
   type SwapQuoteDataRaw
-} from './rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 interface QuoteSnapshot {

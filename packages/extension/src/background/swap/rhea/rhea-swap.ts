@@ -14,7 +14,7 @@ import {
   type SwapBuildDataRaw,
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import { RheaSwapCatalogClient } from '@/services/swap/rhea/rhea-swap-catalog-client'
 import {
   RheaSwapSessionCoordinator,
@@ -104,7 +104,7 @@ import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-mon
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
-import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { ConfidentialFundingApi } from '@/services/clients/near-intents/confidential/funding-api'
 import {
   authorizeOneClickOrderOwner,
   needsOneClickOrderAuthorization,
@@ -116,9 +116,9 @@ import {
   prepareOneClickOrderSigner
 } from '../one-click/one-click-status-signing'
 import {
-  PublicConfidentialTransfer,
+  OneClickSwapProvider,
   type ResolvePrivateWithdrawViewer
-} from '@/services/confidential/public-confidential-transfer'
+} from '@/services/swap/providers/one-click/provider'
 import { backgroundSwapTokenCatalog } from '../swap-token-catalog'
 import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
@@ -1178,7 +1178,7 @@ export function getRheaSwapSessionCoordinator(
     loadViewerChoice: loadConfidentialViewerChoice,
     ...(confidentialConfig
       ? {
-          publicConfidentialTransfer: new PublicConfidentialTransfer(
+          oneClick: new OneClickSwapProvider(
             new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             queryOneClickOrderStatus,
             () => backgroundSwapTokenCatalog.refresh().catch(() => []),

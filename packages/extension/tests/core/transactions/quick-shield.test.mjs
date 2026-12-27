@@ -2,8 +2,17 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { getQuickShieldAssets } from '../../../src/services/confidential/quick-shield.ts'
-import { hasNativeZecConfidentialSwapRoute } from '../../../src/services/confidential/shield-swap-zec-sources.ts'
+import { buildAccountKey } from '../../../src/core/wallet/account-scope.ts'
+import {
+  eligibleShieldProviders,
+  shieldProviders
+} from '../../../src/services/shield/provider-registry.ts'
+import {
+  listShieldFundingAssets,
+  shieldPortfolioBalances
+} from '../../../src/services/shield/transfer.ts'
+import { getQuickShieldAssets } from '../../../src/services/shield/quick-shield.ts'
+import { hasNativeZecConfidentialSwapRoute } from '../../../src/services/shield/swap-zec-sources.ts'
 
 const FLAGS = ['chain.evm', 'chain.near']
 const NEAR_ID = 'near:mainnet/slip44:397'
@@ -225,4 +234,85 @@ test('native ZEC cannot switch the Shield principal to another enabled Ledger ch
     expect(hasNativeZecConfidentialSwapRoute(current, 'mainnet', [enabled])).toBe(true)
     expect(hasNativeZecConfidentialSwapRoute(current, 'mainnet', [other])).toBe(false)
   }
+})
+
+test('selects scoped ZEC funding without mixing native and confidential balances', t => {
+  const previous = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  const enabledFlags = [...FLAGS, 'chain.zcash']
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = enabledFlags
+  t.after(() => {
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previous
+  })
+  const current = account({ walletSource: software })
+  const chain = registry.list().find(item => item.family === 'zcash')
+  const assetId = `${chain.id}/slip44:133`
+  const protocolAssetId = 'nep141:zec.omft.near'
+  const model = {
+    ...portfolio(),
+    scope: { keyDomainId: current.walletId, accountId: current.accountId },
+    confidential: {
+      status: 'ready',
+      assets: [{ tokenId: protocolAssetId, protocolAssetId, availableRaw: '4200' }]
+    }
+  }
+  const confidentialAssets = listShieldFundingAssets(
+    model,
+    [],
+    [{ assetId: protocolAssetId, blockchain: 'zec', symbol: 'ZEC', decimals: 8 }],
+    'mainnet'
+  )
+  const option = { type: 'shielded', address: 'shielded-address', available: '1', pending: '0.25' }
+  const context = {
+    account: current,
+    network: 'mainnet',
+    enabledFlags,
+    scope: {
+      walletId: current.walletId,
+      accountId: current.accountId,
+      accountKey: buildAccountKey('mainnet', current.walletId, current.accountId)
+    }
+  }
+  const native = shieldProviders['zcash-shield']
+  const confidential = shieldProviders['near-confidential']
+  const balances = shieldPortfolioBalances(model)
+  const [holding] = confidentialAssets
+  expect(confidential.selectSwapSource(context, confidentialAssets, assetId)).toBe(holding)
+  expect(
+    confidential.selectFundingAsset(confidentialAssets, protocolAssetId, balances)?.availableRaw
+  ).toBe('4200')
+  expect(native.selectSwapSource(context, [option], 'shielded')).toBeNull()
+  current.networks.push({ chain, addresses: [] })
+  expect(native.selectSwapSource(context, [option], 'shielded')).toBe(option)
+  expect(
+    native.selectSwapSource(context, [{ ...option, disabledReason: 'disabled' }], 'shielded')
+  ).toBeNull()
+  expect(native.selectSwapSource(context, [option], 'shielded', 'removed-address')).toBeNull()
+  expect(native.selectSwapSource(context, [option], 'transparent')).toBeNull()
+  expect(confidential.selectSwapSource(context, confidentialAssets, USDC_ID)).toBeNull()
+  expect(confidential.selectSwapSource(context, confidentialAssets, null)).toBe(holding)
+  expect(confidential.selectSwapSource(context, [], null)).toBeNull()
+  expect(confidential.fundedAssets(confidentialAssets, [])).toEqual([])
+  expect(confidential.selectSwapSource(context, confidentialAssets, protocolAssetId)).toBe(holding)
+  for (const mismatch of [
+    { walletId: 'other', accountKey: buildAccountKey('mainnet', 'other', current.accountId) },
+    { accountId: 'other', accountKey: buildAccountKey('mainnet', current.walletId, 'other') },
+    { accountKey: buildAccountKey('testnet', current.walletId, current.accountId) }
+  ]) {
+    const stale = { ...context, scope: { ...context.scope, ...mismatch } }
+    expect(native.selectSwapSource(stale, [option], 'shielded')).toBeNull()
+    expect(confidential.selectSwapSource(stale, confidentialAssets, assetId)).toBeNull()
+  }
+  const testnet = {
+    ...context,
+    network: 'testnet',
+    scope: {
+      ...context.scope,
+      accountKey: buildAccountKey('testnet', current.walletId, current.accountId)
+    }
+  }
+  expect(native.selectSwapSource(testnet, [option], 'shielded')).toBeNull()
+  expect(confidential.selectSwapSource(testnet, confidentialAssets, assetId)).toBeNull()
+  expect(
+    eligibleShieldProviders({ ...context, operation: 'swap', asset: holding, enabledFlags: [] })
+  ).toEqual(['near-confidential'])
 })

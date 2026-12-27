@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import {
   createNearShieldDeposit,
@@ -15,13 +15,13 @@ import {
 } from '../../../src/core/chains/registry/index.ts'
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
-import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { createConfidentialFundingClient } from '../../../src/services/confidential/confidential-funding-client.ts'
+import { createConfidentialFundingClient } from '../../../src/services/shield/funding/client.ts'
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',

@@ -18,7 +18,7 @@ import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '../../../src/services/confidential/confidential-funding-api.ts'
+} from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { readNativeZecActiveAccountSnapshot } from '../../../src/background/chains/zcash/native-zec-active-account.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'
@@ -38,7 +38,7 @@ import {
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
-} from '../../../src/services/confidential/confidential-external-deposit.ts'
+} from '../../../src/services/shield/funding/external-deposit.ts'
 
 import {
   aggregateConfidentialSettlement,
@@ -49,7 +49,7 @@ import {
   mergeConfidentialWithdrawObservation,
   scaleConfidentialBaseAmount,
   splitConfidentialFundingAmount
-} from '../../../src/services/confidential/confidential-funding-model.ts'
+} from '../../../src/services/shield/funding/model.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import {
   getActivityDetailTitle,
@@ -63,7 +63,7 @@ import {
 import {
   listShieldReceiveTokens,
   resolveShieldReceiveSelection
-} from '../../../src/services/confidential/shield-receive.ts'
+} from '../../../src/services/shield/receive.ts'
 import {
   availableDepositTokens,
   defaultDepositRefundAddress,
@@ -76,7 +76,7 @@ import {
   formatMinimumDepositPaymentAmount,
   formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
-} from '../../../src/services/confidential/shield-deposit-options.ts'
+} from '../../../src/services/shield/deposit-options.ts'
 
 test('passive Confidential balance reads resolve the Shield account before the session', async () => {
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

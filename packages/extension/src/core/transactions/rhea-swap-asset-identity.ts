@@ -53,6 +53,13 @@ const byProtocolId = new Map(
 )
 const EVM_BRIDGED_TOKEN = /^nep141:([a-z0-9]+)-(0x[0-9a-fA-F]{40})\.(?:omft|omdep)\.near$/
 
+export function isSameSwapAsset(assetId: string, preferredId?: string | null): boolean {
+  if (assetId === preferredId) return true
+  if (!preferredId) return false
+  const canonical = resolveRheaSwapCanonicalAssetId(assetId)
+  return Boolean(canonical && canonical === resolveRheaSwapCanonicalAssetId(preferredId))
+}
+
 export function resolveRheaSwapCanonicalAssetId(
   protocolAssetId: string,
   network: Network = 'mainnet'

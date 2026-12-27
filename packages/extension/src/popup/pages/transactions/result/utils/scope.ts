@@ -1,9 +1,7 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import type { ActivityItem } from '@/core/activity'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
-import type { SwapStatus } from '@/core/swap/swap-progress'
-import { getZcashRheaSwapProgress } from '@/core/swap/swap-progress'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { isWalletSnapshotRecoveryError } from '@/lib/errors'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
@@ -15,8 +13,7 @@ import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/z
 import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
 import { resolveSwapStatusPollingProvider } from '@/services/swap/swap-page-model'
-import { waitsForSwapZcashDestination } from '@/services/swap/swap-status-model'
-import { buildAccountKey } from '@/store/account-data-store'
+import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type { Network, Transaction, WalletItem } from '@/types'
 
@@ -196,36 +193,6 @@ export function resolveSwapProgress(input: {
   const swapZcashTransaction = data?.type === 'swap' ? resultTransaction : undefined
   const swapDepositAddress = data?.type === 'swap' ? data.depositAddress : undefined
   const rheaQuoteHandle = data?.type === 'swap' ? data.rheaQuoteHandle : undefined
-  const reportedStatus = data?.type === 'swap' ? data.status : null
-  const zcashRheaProgress = getZcashRheaSwapProgress(
-    swapZcashTransaction,
-    rheaQuoteHandle,
-    reportedStatus
-  )
-  const swapStatus: SwapStatus | null = zcashRheaProgress ?? reportedStatus
-  const providerSettlesDestination = Boolean(
-    zcashRheaProgress &&
-    swapZcashTransaction?.fromType === 'transparent' &&
-    swapZcashTransaction.quoteBinding?.userAction === 'transfer'
-  )
-  const nativeIntentsInternalDestination =
-    data?.type === 'swap' && data.nativeIntentsInternalDestination === true
-  const nativeIntentsQuoteHandle =
-    nativeIntentsInternalDestination && data.type === 'swap'
-      ? data.nativeIntentsQuoteHandle
-      : undefined
-  const waitsForZcashDestination =
-    data?.type === 'swap' &&
-    waitsForSwapZcashDestination(
-      swapStatus,
-      data.destinationChain,
-      nativeIntentsInternalDestination,
-      providerSettlesDestination
-    )
-  const destinationZcashTxHash =
-    waitsForZcashDestination && swapStatus?.swapDetails?.destinationChainTxHashes?.length
-      ? swapStatus.swapDetails.destinationChainTxHashes[0].hash
-      : undefined
   const swapStatusPollingProvider = resolveSwapStatusPollingProvider({
     depositAddress: swapDepositAddress,
     rheaQuoteHandle
@@ -238,14 +205,6 @@ export function resolveSwapProgress(input: {
     sourceExecutionMode: data?.type === 'swap' ? (data.sourceExecutionMode ?? 'main') : 'main',
     swapDepositAddress,
     rheaQuoteHandle,
-    reportedStatus,
-    zcashRheaProgress,
-    swapStatus,
-    providerSettlesDestination,
-    nativeIntentsInternalDestination,
-    nativeIntentsQuoteHandle,
-    waitsForZcashDestination,
-    destinationZcashTxHash,
     swapStatusPollingProvider,
     recoveryAction: getTransactionRecoveryAction(resultTransaction)
   }

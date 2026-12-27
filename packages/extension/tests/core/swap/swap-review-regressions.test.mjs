@@ -9,13 +9,16 @@ import {
   getCombinedSwapReviewIssue
 } from '../../../src/services/swap/rhea/combined-swap-review.ts'
 import {
-  buildLiveSwapQuoteRequest,
   confidentialDestinationFormToken,
   resolveNativeZecIntentsDestination,
+  resolveSwapEntry,
+  shieldSwapPreviewTerms
+} from '../../../src/services/workflows/shield-swap.ts'
+import {
+  buildLiveSwapQuoteRequest,
   resolveReviewedZcashDepositAmount,
   resolveScopedSwapZcashRecipient,
   resolveShieldDomainZecFundingSource,
-  resolveSwapEntry,
   swapSessionReducer
 } from '../../../src/services/swap/swap-page-model.ts'
 import {
@@ -30,7 +33,6 @@ import {
   canReviewQuote,
   compareQuoteTerms,
   isQuoteReviewAccepted,
-  shieldSwapPreviewTerms,
   stageQuoteReview
 } from '../../../src/services/swap/quote-review.ts'
 import {
@@ -41,7 +43,7 @@ import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows,
   resolveDefaultShieldZecSource
-} from '../../../src/services/confidential/shield-swap-zec-sources.ts'
+} from '../../../src/services/shield/swap-zec-sources.ts'
 import { getFundingSourceOptions } from '../../../src/core/wallet/funding-source.ts'
 import { resolveNativeZecSwapQuoteOutput } from '../../../src/services/swap/intents/native-zec-intents-swap-client.ts'
 import {
@@ -52,7 +54,7 @@ import {
   resolveShieldFormCatalogToken,
   resolveShieldFormDisplayToken,
   shieldFormDisplaySymbol
-} from '../../../src/services/confidential/shield-swap-form.ts'
+} from '../../../src/services/shield/swap-form.ts'
 import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 import {
   getRheaSwapErrorMessage,
@@ -71,8 +73,8 @@ import {
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/services/swap/rhea/rhea-swap-error.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+} from '../../../src/services/clients/crosschain-dex/error.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { reconcileSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
@@ -89,7 +91,7 @@ import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
-} from '../../../src/services/confidential/public-private-send-preview.ts'
+} from '../../../src/services/workflows/send-privately.ts'
 
 it('preserves a Swap approval that is submitted before cancellation takes effect', async () => {
   for (const status of ['signed', 'broadcast', 'confirming', 'final']) {

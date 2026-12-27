@@ -14,10 +14,7 @@ import { toast } from '@/store/toast-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { homeActivityPath } from '@/lib/wallet-entry'
-import {
-  needsShieldHardwareTab,
-  openShieldHardwareTab
-} from '@/services/confidential/shield-hardware-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/hardware-tab'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
@@ -25,17 +22,17 @@ import { selectActivityObservation } from '@/services/activity/activity-observat
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/confidential/confidential-funding-client'
+} from '@/services/shield/funding/client'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
 import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
 import type { ActivityPerspective } from '@/services/activity/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
-import type { ConfidentialFundingPlan } from '@/services/confidential'
+import type { ConfidentialFundingPlan } from '@/services/shield'
 import type { Network } from '@/types'
 import { getActivityStatusPresentation } from '@/services/activity/multichain-activity-presentation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
 import { useTranslation } from '@/i18n'
-import { getShieldFundsNotice } from '@/services/confidential/shield-transfer'
+import { getShieldFundsNotice } from '@/services/shield/transfer'
 import { TransactionNotice } from './TransactionNotice'
 
 export interface ConfidentialActivityTarget {

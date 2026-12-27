@@ -1,7 +1,7 @@
 import {
   oneClickTokenKey,
   type OneClickTokenStore
-} from '@/services/swap/intents/one-click-status-client'
+} from '@/services/clients/near-intents/one-click/status-client'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 
 const DATABASE = 'noir-one-click-status'

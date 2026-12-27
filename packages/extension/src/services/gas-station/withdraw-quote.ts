@@ -1,11 +1,14 @@
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
-import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
+import type {
+  QuoteParams,
+  QuoteResult
+} from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import type { Network } from '@/types'
-import { fetchQuote } from '@/services/swap/one-click-swap-quote'
+import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 import type { ChainToken, GasStationChain } from '@/core/gas-station/catalog-types'
 import { gasStationWalletChainId } from '@/core/gas-station/supported-chains'
 import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'

@@ -24,7 +24,7 @@ import {
   EvmWalletClientError
 } from '../../../src/services/chains/evm/evm-wallet-client.ts'
 import { isSwapQuotePriceMoved } from '../../../src/services/swap/swap-quote-error-message.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/swap/rhea-swap-request.ts'

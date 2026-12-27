@@ -16,7 +16,7 @@ import {
   type SwapOrderStatusDataRaw,
   type SwapQuoteDataRaw,
   type SwapReportRequestRaw
-} from './rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 
 type OrderStatusClient = Pick<RheaSwapCatalogClient, 'getOrderStatusRaw'> &
   Partial<Pick<RheaSwapCatalogClient, 'getPublicConfidentialTransferStatus'>>

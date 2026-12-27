@@ -4,7 +4,6 @@ import type {
 } from '@/core/transactions/confidential-funding-progress'
 import type { SwapStatus } from '@/core/swap/swap-progress'
 import { isRheaIntentsRoute } from '@/core/transactions/domain'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
 import type {
   TransactionResultCopy,
   TransactionResultStatus
@@ -21,16 +20,11 @@ export type ConfidentialFundingStatusView = ConfidentialFundingProgress &
 
 export function waitsForSwapZcashDestination(
   status: SwapStatus | null | undefined,
-  destinationChain: string | undefined,
+  _destinationChain: string | undefined,
   internalDestination: boolean,
   providerSettlesDestination: boolean
 ): boolean {
-  return (
-    !internalDestination &&
-    !providerSettlesDestination &&
-    status?.status === 'SUCCESS' &&
-    isZcashDestination({ destinationAsset: status.destinationAsset, destinationChain })
-  )
+  return status?.status === 'SUCCESS' && !internalDestination && !providerSettlesDestination
 }
 
 export function getSwapResultStatus(

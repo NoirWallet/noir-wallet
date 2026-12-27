@@ -6,7 +6,11 @@ import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
 import { EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { resolveRheaSwapCanonicalAssetId, type RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import {
+  isSameSwapAsset,
+  resolveRheaSwapCanonicalAssetId
+} from '@/core/transactions/rhea-swap-asset-identity'
 
 import { swapTokenBalanceKey } from './swap-page-model'
 
@@ -221,13 +225,6 @@ export function createSwapTokenPreferenceScope(
   network?: string
 ): string | null {
   return walletId && accountId ? [network, walletId, accountId].filter(Boolean).join(':') : null
-}
-
-export function isSameSwapAsset(assetId: string, preferredId?: string | null): boolean {
-  if (assetId === preferredId) return true
-  if (!preferredId) return false
-  const canonical = resolveRheaSwapCanonicalAssetId(assetId)
-  return Boolean(canonical && canonical === resolveRheaSwapCanonicalAssetId(preferredId))
 }
 
 function tokenIsNative(token: SwapToken | null | undefined): boolean {

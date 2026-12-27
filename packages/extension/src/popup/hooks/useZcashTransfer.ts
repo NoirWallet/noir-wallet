@@ -5,7 +5,7 @@ import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
   getPublicPrivateSendRouteCost
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import { useZcashBalanceTransferQuote } from '@/popup/hooks/useZcashBalanceTransferQuote'
 import { useZcashPrivateSendPreview } from '@/popup/hooks/useZcashPrivateSendPreview'
 import {
@@ -13,7 +13,7 @@ import {
   feeCoverageSwapType,
   quotedDebitRaw,
   swapTypeFeeCoverage
-} from '@/services/confidential/near-confidential-send'
+} from '@/services/shield/near-confidential-send'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 

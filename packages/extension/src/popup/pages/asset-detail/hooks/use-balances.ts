@@ -13,11 +13,8 @@ import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import { useLendingMarketRate } from '@/popup/hooks/useLendingMarketRate'
 import { useZcashFundingLabels } from '@/popup/components/zcash/ZcashFundingBadge'
 import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
-import {
-  canSignChainAction,
-  selectNativeZcashActions
-} from '@/services/confidential/shield-action-selection'
-import { canSwapNativeShieldZec } from '@/services/confidential/shield-swap-zec-sources'
+import { canSignChainAction, selectNativeZcashActions } from '@/services/shield/action-selection'
+import { canSwapNativeShieldZec } from '@/services/shield/swap-zec-sources'
 import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { AssetDetailScope } from './use-scope'
 import { resolveDetailMode, visibleDetailModes } from '../utils/domain'

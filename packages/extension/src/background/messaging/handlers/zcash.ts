@@ -21,6 +21,13 @@ import { acceptsHardwarePcztSender } from '../sender-guards'
 import { dappHandler } from '../../dapp/dapp-handler'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { createZcashCommands } from '@/infrastructure/chains/chain-adapters'
+import {
+  createBuildAddressGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '@/core/chains/registry'
+import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
+import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 import { logger, traceDebugStage } from '@/lib/logger'
 import { bindHardwarePcztSubmission } from '@/infrastructure/keyring/zcash-device-adapter'
 import { toHardwarePcztError } from '@/infrastructure/keyring/hardware-pczt'
@@ -53,17 +60,32 @@ import { TimeoutError } from '@/lib/async-utils'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
+function activeZcashCommands() {
+  return createZcashCommands({
+    network: DEFAULT_NETWORK,
+    chains: createBuildAddressGatedChainRegistry(
+      createInitialProductChainRegistry(DEFAULT_NETWORK)
+    ),
+    repository: new IndexedDbStorageV2Repository(),
+    isNetworkEnabled: ({ keyDomainId, accountId, network, chainId }) =>
+      isStoredAccountNetworkEnabled(keyDomainId, accountId, network, 'zcash', chainId)
+  })
+}
+
+async function resyncActiveZcash(walletId: string, accountId: string, birthdayHeight: number) {
+  const recovery = createZcashRecoveryScope(walletId, accountId)
+  await activeZcashCommands().resync({
+    recovery,
+    birthdayHeight,
+    schedule: (id, run) => syncScheduler.runRecoveryStep(id, run),
+    resync: resyncZcashWallet
+  })
+}
+
 const handleResyncZcashWallet: RuntimeHandler = (message, _sender, sendResponse) => {
-  const scope = createZcashRecoveryScope(message.walletId, message.accountId)
   return respondToAction(
     sendResponse,
-    scope
-      .assertCurrent()
-      .then(() =>
-        syncScheduler.runRecoveryStep(scope.walletId, () =>
-          resyncZcashWallet(scope, message.birthdayHeight)
-        )
-      ),
+    resyncActiveZcash(message.walletId, message.accountId, message.birthdayHeight),
     'Zcash resync failed'
   )
 }
@@ -415,11 +437,18 @@ export const zcashHandlers: RuntimeHandlerMap = {
     respondToAction(
       sendResponse,
       withZcashAccountOperation(message.walletId, async () => {
-        await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-        await prepareWalletCoreForTx(message.walletId, message.accountId)
-        const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
+        if (backgroundZcashWalletRuntime.getNetwork() !== DEFAULT_NETWORK) {
+          throw new Error('Zcash address rotation is unavailable')
+        }
+        const addresses = await activeZcashCommands().rotate(
           message.walletId,
-          message.accountId
+          message.accountId,
+          assertActiveBackgroundAccountScope,
+          {
+            prepare: prepareWalletCoreForTx,
+            rotate: (walletId, accountId) =>
+              backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(walletId, accountId)
+          }
         )
         await dappHandler.notifyAccountAddressesChanged({
           walletId: message.walletId,

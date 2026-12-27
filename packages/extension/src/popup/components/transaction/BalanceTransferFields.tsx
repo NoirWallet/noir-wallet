@@ -4,10 +4,8 @@ import { Icon } from '@iconify/react'
 import { formatTokenQuantity } from '@/lib/number-format'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import {
-  balanceTransferDomainLabel,
-  type TransferDomain
-} from '@/services/confidential/private-balance-transfer'
+import { type TransferDomain } from '@/services/portfolio/asset-domains'
+import { balanceTransferDomainLabel } from '@/services/workflows/private-balance-transfer'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import { ChainIcon } from '../common/ChainIcon'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '../portfolio/shield-providers'

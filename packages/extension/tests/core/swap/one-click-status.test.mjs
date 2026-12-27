@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import {
   OneClickStatusClient,
   oneClickTokenKey
-} from '../../../src/services/swap/intents/one-click-status-client.ts'
+} from '../../../src/services/clients/near-intents/one-click/status-client.ts'
 import { nearOneClickSigningAccount } from '../../../src/background/swap/one-click/one-click-status-signing.ts'
 import {
   OneClickUnsupportedWalletError,
   parseOneClickChallenge
-} from '../../../src/services/swap/one-click-status-api.ts'
+} from '../../../src/services/clients/near-intents/one-click/status-api.ts'
 import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch/index.ts'
 
 const now = Date.parse('2026-11-25T00:00:00Z')
@@ -190,7 +190,7 @@ test('only an explicit 1Click review can authorize the bound sender or Shield re
     await import('../../../src/infrastructure/keyring/evm-message-signing.ts')
   const { oneClickStatusTokens } =
     await import('../../../src/background/swap/one-click/one-click-status-tokens.ts')
-  const { OneClickStatusApi } = await import('../../../src/services/swap/one-click-status-api.ts')
+  const { OneClickStatusApi } = await import('../../../src/services/clients/near-intents/one-click/status-api.ts')
   const { IndexedDbStorageV2Repository, IndexedDbTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/index.ts')
   const active = { keyDomainId: scope.walletId, accountId: scope.accountId }
