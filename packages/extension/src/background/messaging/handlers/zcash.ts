@@ -72,20 +72,15 @@ function activeZcashCommands() {
   })
 }
 
-async function resyncActiveZcash(walletId: string, accountId: string, birthdayHeight: number) {
-  const recovery = createZcashRecoveryScope(walletId, accountId)
-  await activeZcashCommands().resync({
-    recovery,
-    birthdayHeight,
-    schedule: (id, run) => syncScheduler.runRecoveryStep(id, run),
-    resync: resyncZcashWallet
-  })
-}
-
 const handleResyncZcashWallet: RuntimeHandler = (message, _sender, sendResponse) => {
   return respondToAction(
     sendResponse,
-    resyncActiveZcash(message.walletId, message.accountId, message.birthdayHeight),
+    activeZcashCommands().resync({
+      recovery: createZcashRecoveryScope(message.walletId, message.accountId),
+      birthdayHeight: message.birthdayHeight,
+      schedule: (id, run) => syncScheduler.runRecoveryStep(id, run),
+      resync: resyncZcashWallet
+    }),
     'Zcash resync failed'
   )
 }

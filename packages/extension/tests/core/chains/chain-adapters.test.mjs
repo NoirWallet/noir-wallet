@@ -74,6 +74,14 @@ test('rotation and resync bind the operation to the active account and recovery 
     }
   }
   await assert.rejects(wallet.resync({ ...request, recovery: { ...recovery, network: 'testnet' } }), /scope/)
+  await assert.rejects(
+    wallet.resync({
+      ...request,
+      schedule: async () => { throw new Error('Sync is still active') },
+      resync: () => assert.fail('Cannot reset a wallet while sync is active')
+    }),
+    /Sync is still active/
+  )
   await wallet.resync(request)
 })
 
