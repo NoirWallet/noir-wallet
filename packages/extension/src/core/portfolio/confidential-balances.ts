@@ -57,6 +57,34 @@ export function getConfidentialAvailableForAsset(
   return row && /^(0|[1-9][0-9]*)$/.test(row.available) ? row.available : null
 }
 
+export function confidentialBalanceChoice(
+  balances: readonly ConfidentialPortfolioBalance[]
+): ReadonlyMap<string, Readonly<{ amount: bigint; tokenId: string; priority: number }>> {
+  const byProtocol = new Map<string, { amount: bigint; tokenId: string; priority: number }>()
+  for (const balance of balances) {
+    if (!/^(0|[1-9][0-9]*)$/.test(balance.available)) {
+      throw new Error('Invalid Confidential balance')
+    }
+    const protocolAssetId = confidentialProtocolAssetId(balance.tokenId)
+    if (!protocolAssetId) throw new Error('Invalid Confidential token ID')
+    const priority = balance.tokenId.startsWith(`imt:${CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID}:`)
+      ? 1
+      : 0
+    const current = byProtocol.get(protocolAssetId)
+    if (current && current.priority === priority) {
+      throw new Error('Duplicate Confidential balance')
+    }
+    if (!current || priority > current.priority) {
+      byProtocol.set(protocolAssetId, {
+        amount: BigInt(balance.available),
+        tokenId: balance.tokenId,
+        priority
+      })
+    }
+  }
+  return byProtocol
+}
+
 function mergeAsset(
   asset: PortfolioAssetView,
   mappings: readonly ConfidentialPortfolioAssetMapping[],

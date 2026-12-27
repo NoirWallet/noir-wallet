@@ -1,9 +1,13 @@
+import { isConfidentialEvmSigner } from '@/core/transactions/confidential-balance'
 import type { Network } from '@/types'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { getZcashChainId } from '@/core/chains/registry'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import { externalRecipientsMatch, isValidExternalRecipient } from './confidential-funding-recipient'
+import {
+  externalRecipientsMatch,
+  isValidExternalRecipient
+} from '@/services/confidential/confidential-funding-recipient'
 import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import {
   CONFIDENTIAL_FUNDING_PURPOSES,
@@ -16,10 +20,6 @@ import type {
   ConfidentialOrderAuthToken,
   ConfidentialSession
 } from '@/services/confidential/confidential-funding-api'
-
-export function isConfidentialEvmSigner(signerId: string): boolean {
-  return /^0x[0-9a-fA-F]{40}$/.test(signerId)
-}
 
 function canonicalConfidentialSigner(signerId: string): string {
   return isConfidentialEvmSigner(signerId) ? signerId.toLowerCase() : signerId
