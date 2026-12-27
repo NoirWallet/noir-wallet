@@ -1,6 +1,12 @@
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { isConfidentialZecAsset } from '@/services/shield/providers/near-confidential'
+import {
+  isConfidentialZecAsset,
+  matchesConfidentialSwapAsset,
+  nearConfidentialProvider
+} from '@/services/shield/providers/near-confidential'
+import type { ShieldSwapSourceContext } from './provider-types'
+import { getEvmNetworkConfigs } from '@/config/networks'
 import type { FundingSource, Network } from '@/types'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
@@ -27,12 +33,64 @@ import {
   getZcashTokenPickerChain,
   matchesExternalShieldWithdrawReview,
   nearConfidentialHoldingSearchTerms,
+  selectDefaultShieldWithdrawSource,
   shieldFundingAvailableRaw,
   type ShieldFundingAsset,
   type ShieldTokenPickerItem
 } from './transfer'
 
 export const nativeZecDestinationKey = (source: FundingSource) => `native-zec-destination:${source}`
+
+export function resolveConfidentialSwapPair(input: {
+  readonly context: ShieldSwapSourceContext
+  readonly choices: readonly ShieldFundingAsset[]
+  readonly options: readonly ShieldFundingAsset[]
+  readonly balances: readonly Readonly<{ tokenId: string; available: string }>[] | null
+  readonly prices: AssetPriceReadModel | null
+  readonly sourceId: string | null
+  readonly destinationId: string | null
+  readonly nativeZecDestination: FundingSource | null
+  readonly loading: boolean
+}) {
+  const { context, choices, options, balances, prices, sourceId, destinationId } = input
+  let from: ShieldFundingAsset | null = null
+  if (sourceId !== null) {
+    from = nearConfidentialProvider.selectSwapSource(context, choices, sourceId)
+  } else if (!input.loading) {
+    const candidates = choices.filter(item => item.asset.asset.id !== destinationId)
+    const preferred = selectDefaultShieldWithdrawSource(options, balances, prices, context.network)
+    const selected = candidates.find(item => item === preferred) ?? candidates[0]
+    if (selected) {
+      from = nearConfidentialProvider.selectSwapSource(context, candidates, selected.asset.asset.id)
+    }
+  }
+  if (input.nativeZecDestination) {
+    return {
+      from,
+      to: options.find(item => item.managed.protocolAssetId === ZEC_ZCASH_ASSET) ?? null
+    }
+  }
+  if (destinationId !== null) {
+    return {
+      from,
+      to: options.find(item => matchesConfidentialSwapAsset(item, destinationId)) ?? null
+    }
+  }
+  const destinations = options.filter(item => item.asset.asset.id !== from?.asset.asset.id)
+  const ethereum = destinations.filter(item => item.asset.asset.chainId === 'eip155:1')
+  const usdc = getEvmNetworkConfigs(context.network)
+    .find(config => config.chainId === 'eip155:1')
+    ?.usdcContract?.toLowerCase()
+  const to =
+    ethereum.find(
+      item =>
+        item.asset.asset.namespace === 'erc20' && item.asset.asset.reference.toLowerCase() === usdc
+    ) ??
+    ethereum.find(item => item.asset.asset.kind === 'native') ??
+    destinations[0] ??
+    null
+  return { from, to }
+}
 
 type ShieldCatalogMatch = {
   readonly assetId: string
@@ -103,6 +161,13 @@ export function shieldFormDisplaySymbol(
 ): string | undefined {
   const symbol = asset?.asset.metadata.symbol
   return symbol ? formatShieldSymbol(symbol) : undefined
+}
+
+export function shieldSwapReference(asset: ShieldFundingAsset) {
+  return {
+    assetId: asset.managed.protocolAssetId,
+    symbol: shieldFormDisplaySymbol(asset) ?? asset.asset.metadata.symbol
+  }
 }
 
 export function shieldSwapPickerChain(asset: ShieldFundingAsset) {

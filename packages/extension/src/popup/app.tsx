@@ -76,6 +76,7 @@ import { Receive } from './pages/receive/page'
 
 // Swap Page
 import { SwapRoute } from './pages/swap/page'
+import { swapSearchWithDomain } from './pages/swap/swap-route'
 import { GasStation } from './pages/gas-station/page'
 
 // Hardware Wallet Pages (full-tab flows)
@@ -154,6 +155,12 @@ const evmNetworkSettingsEnabled = resolveEvmFeatureRuntimePolicy(
 function LegacyShieldFundsRedirect() {
   const { search } = useLocation()
   return <Navigate replace to={resolveLegacyShieldFundsPath(search)} />
+}
+
+function LegacyShieldSwapRedirect() {
+  const { search, state } = useLocation()
+  const params = swapSearchWithDomain(new URLSearchParams(search), 'shield')
+  return <Navigate replace to={`/swap?${params}`} state={state} />
 }
 
 // Entry component for adding wallet (sets flowMode and redirects)
@@ -327,6 +334,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/dapp-connections" element={<DAppConnections />} />
       <Route path="/shield-provider" element={<ShieldProviderDetail />} />
       <Route path="/shield-funds" element={<LegacyShieldFundsRedirect />} />
+      <Route path="/shield-swap" element={<LegacyShieldSwapRedirect />} />
       <Route path="/receive" element={<Receive />} />
       <Route path="/gas-station" element={<GasStation />} />
       <Route path="/settings" element={<Settings />} />

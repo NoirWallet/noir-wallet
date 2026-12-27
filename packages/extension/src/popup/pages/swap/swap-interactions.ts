@@ -10,6 +10,10 @@ export interface SwapCatalogFilter {
 export interface SwapInteractions {
   setAmountIn: (value: string) => void
   selectToken: (side: 'in' | 'out') => void
+  filterCatalogTokens: (
+    side: 'in' | 'out',
+    tokens: readonly RheaSwapToken[]
+  ) => readonly RheaSwapToken[]
   applyCatalogToken: (side: 'in' | 'out', token: RheaSwapToken) => void
   loadCatalogTokens: (
     side: 'in' | 'out',
@@ -32,7 +36,7 @@ export interface SwapInteractions {
   retryFee: () => void
   retryPreparation: () => void
   invalidateQuote: () => void
-  selectZecSource: (fundingSource: import('@/types').FundingSource) => void
+  selectZecSource: (fundingSource: import('@/types').FundingSource, address: string) => void
   selectZecDestination: (fundingSource: import('@/types').FundingSource) => void
   continueApproval: () => void
   setGasPayer: (payer: 'token' | 'station') => void

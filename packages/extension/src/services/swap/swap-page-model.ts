@@ -12,6 +12,8 @@ import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { resolveManagedIntentsCatalogAsset } from '@/services/tokens/intents-asset-manager-client'
+import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getSwapChainCatalog, isSwapNetworkEnabled } from './swap-catalog-loading'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
@@ -36,6 +38,7 @@ import {
   resolvePrivateQuoteAddress,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
+  selectWalletOwnedQuoteAssetExecution,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
@@ -701,6 +704,37 @@ export function isSelectableNearIncognitoSource(input: {
     input.blockchain === 'near' &&
     Boolean(pea && main && NEAR_IMPLICIT_ACCOUNT.test(pea) && pea !== main)
   )
+}
+
+export function isIncognitoSwapSourceSupported(
+  token: RheaSwapToken,
+  portfolio: PortfolioReadModel | null,
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  privateAddresses: ReadonlyMap<string, string>,
+  hasShieldedSource: boolean
+): boolean {
+  if (isZecToken(token)) return hasShieldedSource
+  if (!portfolio) return false
+  const target = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
+  if (token.blockchain === 'near') {
+    const near =
+      target?.kind === 'near'
+        ? target
+        : receiveTargets?.targets.find(
+            item => item.kind === 'near' && item.chain.id === NEAR_MAINNET_CHAIN_ID
+          )
+    return isSelectableNearIncognitoSource({
+      blockchain: token.blockchain,
+      privateExecutionAddress: resolvePrivateQuoteAddress(near ?? null, privateAddresses),
+      mainAddress: near?.address
+    })
+  }
+  if (target?.kind !== 'evm' || !resolvePrivateQuoteAddress(target, privateAddresses)) return false
+  const source = resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets)
+  if (source)
+    return Boolean(selectWalletOwnedQuoteAssetExecution(source, 'private', privateAddresses))
+  const managed = resolveManagedIntentsCatalogAsset([token], token.assetId)
+  return managed?.management === 'evm' && managed.chainId === target.chain.id
 }
 
 export function filterSwapDestinationTokens(

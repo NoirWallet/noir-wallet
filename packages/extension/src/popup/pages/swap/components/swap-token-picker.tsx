@@ -16,11 +16,7 @@ import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility
 import { shieldTokenPickerBalance } from '@/services/shield/transfer'
 import type { TokenSelectorExtraItem } from '@/popup/pages/swap/components/swap-catalog-token-picker'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
-import {
-  isOrdinarySwapDestinationEnabled,
-  isOrdinarySwapSourceCatalogToken,
-  resolveSwapSelectorBalanceMode
-} from '@/services/swap/swap-page-model'
+import { resolveSwapSelectorBalanceMode } from '@/services/swap/swap-page-model'
 
 export function SwapTokenPicker({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
@@ -37,14 +33,11 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
     currentNetwork,
     currentWalletId,
     currentAccountId,
-    currentAccount,
-    activeAccount,
     effective: effectiveAccount,
     walletId,
     accountId,
     walletSourcesScope,
-    zcashBalance,
-    zcashOptions
+    zcashBalance
   } = useSwapAccount()
   const enabledChains = useSwapWorkflowState(state => state.enabledChains)
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
@@ -55,7 +48,7 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
   const privatePath = useSwapWorkflowState(state => state.privatePath)
   const fundingSource = useSwapWorkflowState(state => state.fundingSource)
   const isZecSource = useSwapWorkflowState(state => state.isZecSource)
-  const sessionSelection = useSwapWorkflowState(state => state.session.selection)
+  const selectedZecSource = useSwapWorkflowState(state => state.selectedZecSource)
   const open = picker !== null
   const selected = picker === 'in' ? tokenIn : tokenOut
   const tokens = picker === 'in' ? sourceTokens : destinationTokens
@@ -71,9 +64,9 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
           ...shieldTokenSelectionItem(row, balancesHidden),
           blockchain: 'zec',
           searchTerms: row.searchTerms,
-          selected: isZecSource && row.zcashFundingSource === fundingSource,
+          selected: isZecSource && row.key === selectedZecSource?.key,
           onSelect: () => {
-            actions.selectZecSource(row.zcashFundingSource)
+            actions.selectZecSource(row.zcashFundingSource, row.option.address)
           }
         }))
       : []
@@ -94,16 +87,8 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
         : zecDestinationType
   const zcashAvailable =
     picker === 'in'
-      ? (zcashOptions.find(option => option.type === selectorZcashFundingSource)?.available ??
-        getFundingBalance(zcashBalance, selectorZcashFundingSource).available)
+      ? (selectedZecSource?.option.available ?? '0')
       : getFundingBalance(zcashBalance, selectorZcashFundingSource).available
-  const hasManagedZcashDestination = Boolean(
-    currentAccount?.addresses.shielded &&
-    currentAccount.addresses.transparent &&
-    currentWalletId === activeAccount?.walletId &&
-    currentAccountId === activeAccount.accountId &&
-    activeAccount.networks.some(network => network.chain.family === 'zcash')
-  )
 
   if (pickerKind === 'shield') {
     return (
@@ -116,13 +101,7 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
             balancesHidden={balancesHidden}
             selectedKey={
               picker === 'in' && privatePath === 'native-zec'
-                ? (zecSourceRows.find(
-                    row =>
-                      row.zcashFundingSource === fundingSource &&
-                      (sessionSelection?.kind !== 'native-zec' ||
-                        !sessionSelection.address ||
-                        row.option.address === sessionSelection.address)
-                  )?.key ?? selected?.assetId)
+                ? selectedZecSource?.key
                 : selected?.assetId
             }
             onSelect={({ key }) => actions.applyShieldPickerKey(picker, key)}
@@ -133,11 +112,12 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
   }
 
   return (
-    <TokenSelectorDialog open={open} onOpenChange={next => !next && close()}>
+    <TokenSelectorDialog position="bottom" open={open} onOpenChange={next => !next && close()}>
       {open && picker && (
         <SwapTokenSelector
           scopeNetwork={currentNetwork}
           spotPriceNetwork={currentNetwork}
+          zcashFundingSource={selectorZcashFundingSource}
           openingWalletPointer={{ walletId: currentWalletId, accountId: currentAccountId }}
           accountScope={effectiveAccount}
           onScopeInvalidated={close}
@@ -160,25 +140,10 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
             label: formatChainName(chain.blockchain),
             iconChain: chain.blockchain
           }))}
-          unavailableNetworks={getUnavailableSwapNetworks()}
+          unavailableNetworks={getUnavailableSwapNetworks(enabledChains)}
           selectedToken={selected ?? undefined}
           extraItems={extraItems}
-          filterLocalTokens={
-            domain === 'shield'
-              ? undefined
-              : picker === 'out'
-                ? tokens =>
-                    tokens.filter(token =>
-                      isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
-                    )
-                : tokens =>
-                    tokens.filter(token =>
-                      isOrdinarySwapSourceCatalogToken(token, {
-                        zecSourceRowCount: zecSourceRows.length,
-                        hasManagedZcashDestination
-                      })
-                    )
-          }
+          filterLocalTokens={tokens => actions.filterCatalogTokens(picker, tokens)}
           resolveItems={
             picker === 'out' && domain !== 'shield'
               ? catalogTokens => {

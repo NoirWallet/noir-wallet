@@ -16,6 +16,9 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   getDefaultSwapSourceAssetId,
+  matchesSavedSwapHolding,
+  presentSharedSwapPair,
+  resolveSharedSwapPair,
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
 } from '@/services/swap/swap-token-selection'
@@ -57,7 +60,8 @@ import {
   isOrdinarySwapDestinationEnabled,
   isOrdinaryZcashSwapAmountInsufficient,
   isPrivateSwapDestinationSupported,
-  isSelectableNearIncognitoSource,
+  isIncognitoSwapSourceSupported,
+  isOrdinarySwapSourceCatalogToken,
   isSwapSourceAmountInsufficient,
   nearNativeSwapShortageMessage,
   nearNativeSwapSpendableRaw,
@@ -71,7 +75,7 @@ import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
-import { buildZcashSwapRows } from '@/services/shield/swap-zec-sources'
+import { buildZcashSwapRows, selectZcashSwapSource } from '@/services/shield/swap-zec-sources'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
@@ -149,6 +153,10 @@ export function usePublicIncognitoSwap(
   const requestedDestinationAssetId = useEntryPair ? params.get('destination') : null
   const restoreSavedSwapPair =
     !requestedSourceAssetId && !requestedDestinationAssetId && !params.has('assetId')
+  const displayPair = useMemo(() => {
+    if (!restoreSavedSwapPair || !session.hydrated || !preferenceScope) return undefined
+    return presentSharedSwapPair(resolveSharedSwapPair(session.saved, enabledChains), false)
+  }, [restoreSavedSwapPair, session.hydrated, preferenceScope, session.saved, enabledChains])
   useEffect(() => {
     if (!active || (domain !== 'public' && domain !== 'private')) return
     if (session.state.domain !== domain) session.dispatch({ type: 'domain', domain })
@@ -224,8 +232,8 @@ export function usePublicIncognitoSwap(
       enabledChainsError: accountError,
       sourceAssetId: requestedSourceAssetId,
       destinationAssetId: requestedDestinationAssetId,
-      savedSourceAssetId: session.saved?.tokenInId,
-      savedDestinationAssetId: session.saved?.tokenOutId,
+      savedSourceAssetId: displayPair?.tokenInId,
+      savedDestinationAssetId: displayPair?.tokenOutId,
       defaultSourceChainId:
         domain === 'private' && !session.saved ? privateSwapChainId : defaultSwapChainId
     },
@@ -234,6 +242,16 @@ export function usePublicIncognitoSwap(
     session
   )
 
+  const sourceMatches = matchesSavedSwapHolding(
+    swap.tokenIn,
+    displayPair?.tokenInId,
+    displayPair?.tokenInNative
+  )
+  const destinationMatches = matchesSavedSwapHolding(
+    swap.tokenOut,
+    displayPair?.tokenOutId,
+    displayPair?.tokenOutNative
+  )
   const prices = useAssetPrices(currentNetwork, active)
   const walletZecPrice = findAssetPrice(
     prices,
@@ -250,15 +268,16 @@ export function usePublicIncognitoSwap(
     currentAccountId === activeAccount.accountId &&
     activeAccount.networks.some(network => network.chain.family === 'zcash')
   )
+  const walletSelection =
+    session.state.selection?.kind === 'wallet' ? session.state.selection : null
   const fundingSource =
-    domain === 'private'
-      ? 'shielded'
-      : session.state.selection?.kind === 'wallet'
-        ? session.state.selection.fundingSource
-        : 'shielded'
-  const selectedZecSource = zecSourceRows.find(row => row.zcashFundingSource === fundingSource)
-  const zcashSource =
-    selectedZecSource?.option ?? zcashOptions.find(option => option.type === fundingSource)
+    domain === 'private' ? 'shielded' : (walletSelection?.fundingSource ?? 'shielded')
+  const selectedZecSource = selectZcashSwapSource(
+    zecSourceRows,
+    fundingSource,
+    walletSelection?.fundingSource === fundingSource ? walletSelection.address : undefined
+  )
+  const zcashSource = selectedZecSource?.option
 
   const selectedEvmAsset = useMemo(
     () =>
@@ -418,7 +437,7 @@ export function usePublicIncognitoSwap(
       ? (destinationPrivateAddress ?? '')
       : (destinationTarget?.address ?? '')
   const refundAddress = swap.isZecSource
-    ? (selectedZecSource?.refundAddress ?? zcashSource?.address ?? '')
+    ? (selectedZecSource?.refundAddress ?? '')
     : (walletOwnedSource?.refundAddress ?? '')
   const reverseUnavailableReason =
     !swap.tokenIn || !swap.tokenOut
@@ -476,6 +495,8 @@ export function usePublicIncognitoSwap(
         : {}),
       blocked:
         !swap.selectionReady ||
+        !sourceMatches ||
+        !destinationMatches ||
         swap.tokenIn?.isDisplaySeed === true ||
         swap.tokenOut?.isDisplaySeed === true ||
         !recipientAddress ||
@@ -490,6 +511,8 @@ export function usePublicIncognitoSwap(
   }, [
     active,
     destinationPrivateAddress,
+    destinationMatches,
+    sourceMatches,
     domain,
     fundingSource,
     nearDirectExchange,
@@ -804,62 +827,72 @@ export function usePublicIncognitoSwap(
     onOmniFinalized
   )
 
+  const hasShieldedSource =
+    hasManagedZcashDestination && zcashOptions.some(option => option.type === 'shielded')
+  const isSupportedSource = useCallback(
+    (token: (typeof swap.sourceTokens)[number]) =>
+      domain !== 'private' ||
+      isIncognitoSwapSourceSupported(
+        token,
+        portfolio,
+        receiveTargets,
+        privateExecutionAddresses,
+        hasShieldedSource
+      ),
+    [domain, portfolio, receiveTargets, privateExecutionAddresses, hasShieldedSource]
+  )
   const sourceTokens = useMemo(() => {
     const listed = listWalletSwapSourceTokens(swap.sourceTokens, portfolio, receiveTargets, {
       includeZcash: Boolean(currentAccount?.addresses)
     })
-    if (domain !== 'private') return listed
-    return listed.filter(token => {
-      if (isZecToken(token)) return Boolean(currentAccount?.addresses.shielded)
-      if (!portfolio) return false
-      const target = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
-      if (token.blockchain === 'near') {
-        return isSelectableNearIncognitoSource({
-          blockchain: token.blockchain,
-          privateExecutionAddress: resolvePrivateQuoteAddress(target, privateExecutionAddresses),
-          mainAddress: target?.address
-        })
-      }
-      return Boolean(target && resolvePrivateQuoteAddress(target, privateExecutionAddresses))
-    })
-  }, [
-    currentAccount,
-    domain,
-    portfolio,
-    privateExecutionAddresses,
-    receiveTargets,
-    swap.sourceTokens
-  ])
+    return domain === 'private' ? listed.filter(isSupportedSource) : listed
+  }, [currentAccount, domain, isSupportedSource, portfolio, receiveTargets, swap.sourceTokens])
 
-  const destinationTokens = useMemo(() => {
-    const tokens = [...swap.destinationTokens].filter(token =>
-      isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
-    )
-    if (domain !== 'private') return tokens
-    return tokens.filter(
-      token =>
-        isIncognitoSwapDestinationChain(token, swap.tokenIn) &&
-        isIncognitoSwapDestinationToken(token) &&
-        isPrivateSwapDestinationSupported(
-          token,
-          portfolio,
-          receiveTargets,
-          privateExecutionAddresses,
-          'private',
-          currentAccount?.addresses
+  const filterDestinations = useCallback(
+    (catalog: typeof swap.destinationTokens) => {
+      const tokens = catalog.filter(token =>
+        isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
+      )
+      if (domain !== 'private') return tokens
+      return tokens.filter(
+        token =>
+          isIncognitoSwapDestinationChain(token, swap.tokenIn) &&
+          isIncognitoSwapDestinationToken(token) &&
+          isPrivateSwapDestinationSupported(
+            token,
+            portfolio,
+            receiveTargets,
+            privateExecutionAddresses,
+            'private',
+            currentAccount?.addresses
+          )
+      )
+    },
+    [
+      currentAccount,
+      currentNetwork,
+      domain,
+      enabledChains,
+      portfolio,
+      privateExecutionAddresses,
+      receiveTargets,
+      swap.tokenIn
+    ]
+  )
+  const destinationTokens = useMemo(
+    () => filterDestinations(swap.destinationTokens),
+    [filterDestinations, swap.destinationTokens]
+  )
+  const filterCatalogTokens = (side: 'in' | 'out', tokens: typeof swap.sourceTokens) =>
+    side === 'out'
+      ? filterDestinations(tokens)
+      : tokens.filter(
+          token =>
+            isOrdinarySwapSourceCatalogToken(token, {
+              zecSourceRowCount: zecSourceRows.length,
+              hasManagedZcashDestination
+            }) && isSupportedSource(token)
         )
-    )
-  }, [
-    currentAccount,
-    currentNetwork,
-    domain,
-    enabledChains,
-    portfolio,
-    privateExecutionAddresses,
-    receiveTargets,
-    swap.destinationTokens,
-    swap.tokenIn
-  ])
 
   const requestedSourceToken = useMemo(() => {
     if (!requestedSourceAssetId) return null
@@ -879,8 +912,7 @@ export function usePublicIncognitoSwap(
 
   useEffect(() => {
     if (!active || !session.hydrated || !swap.selectionReady || resumeApprovalId) return
-    if (swap.catalogError && !requestedSourceToken && !session.saved) return
-    const savedSelection = restoreSavedSwapPair ? session.saved : undefined
+    const savedSelection = displayPair ?? session.saved
     const resolved = resolveSwapTokenSelection({
       tokens: swap.sourceTokens,
       sourceTokens: swap.sourceTokens,
@@ -895,7 +927,7 @@ export function usePublicIncognitoSwap(
       preferredSourceAssetId: getDefaultSwapSourceAssetId(
         domain === 'private' ? sourceTokens : swap.sourceTokens
       ),
-      allowUnownedDefaultSource: !swap.catalogError,
+      allowUnownedDefaultSource: true,
       preferStableDestination: domain === 'private',
       enabledChains
     })
@@ -923,6 +955,7 @@ export function usePublicIncognitoSwap(
   }, [
     active,
     destinationTokens,
+    displayPair,
     domain,
     enabledChains,
     requestedDestinationAssetId,
@@ -1062,8 +1095,9 @@ export function usePublicIncognitoSwap(
           formFee.error ??
           swap.quoteError)
     patch({
-      tokenIn: swap.tokenIn,
-      tokenOut: swap.tokenOut,
+      tokenIn: sourceMatches ? swap.tokenIn : null,
+      tokenOut: destinationMatches ? swap.tokenOut : null,
+      displayPair,
       sourceTokens,
       destinationTokens,
       amountIn: swap.amountIn,
@@ -1072,9 +1106,9 @@ export function usePublicIncognitoSwap(
       toFiat: swap.toFiat,
       rate: nearDirectExchange ? '1' : swap.rate,
       slippage: swap.slippage,
-      catalogError: Boolean(swap.catalogError),
-      tokensLoading: swap.areTokensLoading,
-      destinationLoading: swap.destinationTokensLoading,
+      catalogError: Boolean(swap.catalogError && !swap.tokenIn),
+      tokensLoading: swap.areTokensLoading && swap.sourceTokens.length === 0,
+      destinationLoading: swap.destinationTokensLoading && swap.destinationTokens.length === 0,
       recipientAddress,
       refundAddress,
       isZecSource: swap.isZecSource,
@@ -1125,6 +1159,7 @@ export function usePublicIncognitoSwap(
         : canRetryWithLowFee || storeState.quoteRetryable,
       pickerKind: 'catalog',
       zecSourceRows,
+      selectedZecSource,
       zecDestinationRows: hasManagedZcashDestination ? zecDestinationRows : [],
       canEnableReceiveNetwork: canEnableOrdinarySwapReceiveNetwork({
         tokenOut: swap.tokenOut,
@@ -1153,6 +1188,9 @@ export function usePublicIncognitoSwap(
     currentNetwork,
     depositCapabilities.zcash.bonsai,
     destinationTokens,
+    displayPair,
+    destinationMatches,
+    sourceMatches,
     domain,
     enabledChains,
     fundingSource,
@@ -1192,11 +1230,13 @@ export function usePublicIncognitoSwap(
     walletOwnedSource,
     zecDestinationRows,
     zecSourceRows,
+    selectedZecSource,
     t
   ])
 
   return {
     swap,
+    filterCatalogTokens,
     liveQuoteRequest,
     walletOwnedSource,
     sourceMode,
