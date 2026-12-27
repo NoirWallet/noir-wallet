@@ -1,4 +1,4 @@
-import { isZecToken } from '@/services/swap/intents/intents-api'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/swap-estimate'
 import type { SwapPageState } from '@/popup/pages/swap/store/swap-page-store'

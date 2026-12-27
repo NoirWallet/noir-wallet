@@ -22,11 +22,9 @@ import {
   type AssetRegistry
 } from '@/core/chains/registry'
 import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmAssets
-} from '@/services/tokens/intents-evm-assets'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
 import { resolveShieldSolanaAsset } from '@/services/tokens/intents-wallet-assets'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'

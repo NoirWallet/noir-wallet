@@ -13,11 +13,8 @@ import {
   type ChainDefinition
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmChainId
-} from '@/services/tokens/intents-evm-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveManagedIntentsCatalogAsset } from '@/services/tokens/intents-asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'

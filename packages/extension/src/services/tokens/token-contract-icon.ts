@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { getEvmNetworkConfigs } from '@/config/networks'
 
 export function resolveAssetIdContractIconIdentity(assetId: string | undefined): string | null {

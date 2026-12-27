@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import {
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_MAINNET_WRAPPED_ASSET_ID,

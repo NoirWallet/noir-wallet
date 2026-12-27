@@ -1,10 +1,10 @@
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { ConfidentialPortfolioView } from '@/core/portfolio'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import type { Network } from '@/types'
-import type { ConfidentialPortfolioAssetMapping } from './confidential-funding-portfolio'
+import type { ConfidentialPortfolioAssetMapping } from '@/core/portfolio/confidential-balances'
 
 export interface ShieldDappBalance {
   readonly symbol: string

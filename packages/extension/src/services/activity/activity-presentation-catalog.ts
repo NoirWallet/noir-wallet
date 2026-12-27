@@ -8,7 +8,7 @@ import {
   parseAssetDisplayMetadata,
   type AssetRegistryEntry
 } from '@/core/chains/registry'
-import { resolveSwapTokenIconUrl, type SwapToken } from '@/services/swap/intents/intents-api'
+import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import {

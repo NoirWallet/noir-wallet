@@ -14,7 +14,7 @@ import {
   createOneClickOrder,
   parseOneClickDepositMemo,
   type OneClickViewer
-} from '@/services/swap/intents/one-click-order'
+} from '@/core/transactions/one-click-order'
 import {
   NOIR_APP_FEE_RECIPIENT,
   createOneClickQuoteRequest,

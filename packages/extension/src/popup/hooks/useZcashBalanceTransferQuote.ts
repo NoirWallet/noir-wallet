@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { getSwapQuoteFailureMessage } from '@/services/swap/swap-quote-error-message'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
-import { zecToZats } from '@/services/swap/intents/native-zec-intents-swap'
+import { zecToZats } from '@/core/transactions/native-zec-intents-swap'
 import { safeBig } from '@/lib/big'
 import {
   cancelNativeZecIntentsSwap,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 

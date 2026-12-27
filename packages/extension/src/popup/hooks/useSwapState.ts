@@ -1,8 +1,8 @@
 import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'react'
-import { isZecToken } from '@/services/swap/intents/intents-api'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { type RheaSwapToken } from '@/services/swap/rhea'
 import { findAssetPrice } from '@/core/prices/asset-price'
-import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
 import {
   normalizeSavedSwapTokenSelection,

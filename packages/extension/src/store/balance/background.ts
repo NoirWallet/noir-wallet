@@ -19,17 +19,18 @@ import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { BitcoinAddressBalancesCoordinator } from '@/background/chains/bitcoin/bitcoin-address-balances'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import {
   balanceRetryDelay,
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
 } from '@/core/portfolio/refresh-policy'
-import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-source'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential/confidential-funding-coordinator'
-import { mapEvmWalletRuntimeError } from '@/background/chains/evm/evm-wallet-runtime-error'
-import { createBackgroundPortfolioCoordinator } from '@/background/portfolio/portfolio'
-import { runWithSigningHost } from '@/background/hardware/signing-host'
+import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
+import type { BackgroundPortfolioServiceOptions } from '@/infrastructure/portfolio'
+import type { EvmWalletRuntimeError } from '@/core/chains/evm'
+import {
+  refreshConfidentialBalanceSource,
+  type ConfidentialBalanceSource
+} from '@/store/balance/confidential-source'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -87,13 +88,28 @@ function parseBalanceDemand(value: unknown): BalanceDemand | null {
 }
 
 type BalanceScope = PortfolioReadModel['scope']
-type PortfolioConfiguration = Parameters<typeof createBackgroundPortfolioCoordinator>
+interface BitcoinBalanceSource {
+  readActive(): Promise<BitcoinAddressBalanceCatalog | null>
+  setActive(input: {
+    walletId: string
+    accountId: string
+    addressType: unknown
+  }): Promise<BitcoinAddressBalanceCatalog | null>
+}
 
 interface BalanceStoreOptions {
+  readonly bitcoin: BitcoinBalanceSource
+  readonly runWithSigningHost: <Result>(
+    sender: chrome.runtime.MessageSender,
+    read: () => Promise<Result>
+  ) => Promise<Result>
+  readonly mapRequestError: (error: unknown) => EvmWalletRuntimeError
   readonly bitcoinAddressBalancesEnabled: boolean
   readonly ready: () => Promise<unknown>
   readonly hasUnlockSession: () => Promise<boolean>
-  readonly readConfidentialSource: () => ConfidentialFundingCoordinator | null
+  readonly readConfidentialSource: () =>
+    | (ConfidentialBalanceSource & { enrichPortfolio: BackgroundPortfolioServiceOptions['enrich'] })
+    | null
   readonly readTokenDisplayPolicy: () => Promise<TokenDisplayPolicy>
   readonly readAssetInventory: (model: PortfolioReadModel | null) => {
     readonly userAssets: readonly unknown[]
@@ -106,8 +122,10 @@ interface BalanceStoreOptions {
 
 export class BalanceStore {
   private coordinator: BackgroundPortfolioService | null = null
-  private readonly bitcoin = new BitcoinAddressBalancesCoordinator()
-  private readonly bitcoinReads = new Map<string, ReturnType<typeof this.bitcoin.readActive>>()
+  private readonly bitcoinReads = new Map<
+    string,
+    ReturnType<typeof this.options.bitcoin.readActive>
+  >()
   private readonly ports = new Map<chrome.runtime.Port, BalanceDemand>()
   private wakeTimer?: ReturnType<typeof setTimeout>
   private wakeTime = Infinity
@@ -146,24 +164,16 @@ export class BalanceStore {
   }
 
   configure(
-    networks: PortfolioConfiguration[0],
-    customNetworks: PortfolioConfiguration[1],
-    userAssets: PortfolioConfiguration[2],
-    protocolAssets: PortfolioConfiguration[3],
-    settings: PortfolioConfiguration[4],
-    nearPortfolioOptions?: PortfolioConfiguration[5]
+    createCoordinator: (
+      enrich: BackgroundPortfolioServiceOptions['enrich'],
+      schedule: NonNullable<BackgroundPortfolioServiceOptions['schedule']>
+    ) => BackgroundPortfolioService
   ): void {
     this.portfolioRecovery.reset()
     this.clearWake()
     this.confidentialRecovery.reset()
     this.coordinator?.dispose()
-    this.coordinator = createBackgroundPortfolioCoordinator(
-      networks,
-      customNetworks,
-      userAssets,
-      protocolAssets,
-      settings,
-      nearPortfolioOptions,
+    this.coordinator = createCoordinator(
       async (model, refresh) => {
         try {
           return (
@@ -213,8 +223,8 @@ export class BalanceStore {
     return this.coordinator?.isActiveAccount(scope) ?? Promise.resolve(false)
   }
 
-  async setBitcoinAddressType(input: Parameters<typeof this.bitcoin.setActive>[0]) {
-    const result = await this.bitcoin.setActive(input)
+  async setBitcoinAddressType(input: Parameters<typeof this.options.bitcoin.setActive>[0]) {
+    const result = await this.options.bitcoin.setActive(input)
     this.bitcoinReads.delete(JSON.stringify([input.walletId, input.accountId]))
     return result
   }
@@ -224,7 +234,7 @@ export class BalanceStore {
     const key = JSON.stringify([currentWalletId, currentAccountId])
     const pending = this.bitcoinReads.get(key)
     if (pending) return pending
-    const read = this.bitcoin.readActive().finally(() => {
+    const read = this.options.bitcoin.readActive().finally(() => {
       if (this.bitcoinReads.get(key) === read) this.bitcoinReads.delete(key)
     })
     this.bitcoinReads.set(key, read)
@@ -309,7 +319,7 @@ export class BalanceStore {
       return true
     }
     const read = () => this.readRequest(coordinator, message)
-    void (sender ? runWithSigningHost(sender, read) : read())
+    void (sender ? this.options.runWithSigningHost(sender, read) : read())
       .then(sendResponse)
       .catch(error => sendResponse(this.mapRequestError(error)))
     return true
@@ -560,6 +570,6 @@ export class BalanceStore {
     } else {
       console.error('[Portfolio] Request failed:', error)
     }
-    return { error: mapEvmWalletRuntimeError(error) }
+    return { error: this.options.mapRequestError(error) }
   }
 }

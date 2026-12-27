@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isZecToken } from '@/services/swap/intents/intents-api'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import type { PrivateQuotePurpose, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline
-} from '@/services/swap/rhea/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'

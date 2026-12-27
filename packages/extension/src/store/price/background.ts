@@ -27,7 +27,6 @@ import {
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
-import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { IntentsProtocolAssetPriceMapping } from '@/services/tokens/intents-wallet-assets'
 import type { EvmNetworkConfig } from '@/config/networks'
@@ -42,7 +41,6 @@ import {
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import { backgroundSwapTokenCatalog } from '@/background/swap/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
@@ -67,6 +65,7 @@ interface AssetPriceStoreConfiguration {
 }
 
 interface AssetPriceStoreOptions {
+  readonly readOneClickCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog']
   readonly createSources?: (
     configuration: AssetPriceStoreConfiguration,
     isCurrent: () => boolean
@@ -300,7 +299,7 @@ export class AssetPriceStore {
         userEvmAssets,
         protocolAssets,
         protocolPriceMappings,
-        backgroundSwapTokenCatalog.readOneClickCatalog,
+        this.options.readOneClickCatalog,
         batchRequests && (ids => batchRequests.read(ids))
       )
     this.history = createBackgroundAssetMarketHistoryService(
@@ -637,23 +636,4 @@ export class AssetPriceStore {
       })
       .catch(() => {})
   }
-}
-
-export function createBackgroundAssetPriceStore(
-  network: Network,
-  readPortfolio?: AssetPriceStoreOptions['readPortfolio']
-): AssetPriceStore {
-  if (network !== 'mainnet') return new AssetPriceStore(network, { readPortfolio })
-  return new AssetPriceStore(network, {
-    readPortfolio,
-    readBatchPrices,
-    readSwapPrice: readDefiLlamaSwapPrice,
-    readCatalog: () =>
-      backgroundSwapTokenCatalog.getCachedTokens().map(token => ({
-        assetId: resolveCatalogPriceAssetId(token, network, 'confidential'),
-        priceUsd: token.price,
-        updatedAt: token.priceUpdatedAt
-      })),
-    subscribeCatalog: listener => backgroundSwapTokenCatalog.setPriceListener(listener)
-  })
 }

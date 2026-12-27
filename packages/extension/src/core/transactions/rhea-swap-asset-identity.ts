@@ -14,7 +14,7 @@ import {
   parseChainId
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
-import { resolveIntentsEvmChainId } from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import type { AssetId } from '@/core/chains/domain'
 import type { Network } from '@/types'
 

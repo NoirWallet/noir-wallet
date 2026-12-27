@@ -6,7 +6,7 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-key
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { RheaSwapRouteView } from '@/services/swap/rhea'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {

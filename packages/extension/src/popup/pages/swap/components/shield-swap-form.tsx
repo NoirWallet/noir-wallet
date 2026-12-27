@@ -3,11 +3,14 @@ import { localizedQuoteAction, quoteAcceptanceLabelFor } from '@/popup/component
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { findCatalogPrice, resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import {
+  findCatalogPrice,
+  resolveCatalogPriceAssetId
+} from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SwapSessionAction } from '@/services/swap/swap-page-model'
 import { Icon } from '@iconify/react'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview

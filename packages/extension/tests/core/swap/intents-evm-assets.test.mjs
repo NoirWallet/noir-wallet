@@ -6,10 +6,8 @@ import {
   buildManagedTokenRows,
   filterManagedTokenRows
 } from '../../../src/services/tokens/managed-token-list.ts'
-import {
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '../../../src/services/tokens/intents-evm-assets.ts'
+import { resolveIntentsEvmAssets } from '../../../src/services/tokens/intents-evm-assets.ts'
+import { resolveIntentsEvmChainId } from '../../../src/core/chains/intents-assets.ts'
 
 const updatedAt = '2026-08-25T00:00:00.000Z'
 

@@ -6,7 +6,7 @@ import {
   parseOneClickViewer,
   type OneClickOrder,
   type OneClickViewer
-} from '@/services/swap/intents/one-click-order'
+} from '@/core/transactions/one-click-order'
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
 

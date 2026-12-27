@@ -8,7 +8,7 @@ import {
   isZcashPaymentAddress,
   normalizeZcashTransparentRecipient
 } from '@/core/zcash/address'
-import { isZecToken, type SwapToken } from '@/services/swap/intents/intents-api'
+import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
@@ -336,7 +336,7 @@ export function resolveSwapRefreshChainId(
 export {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/services/swap/rhea/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap-quote-validity'
 
 export function resolveShieldDomainZecFundingSource(input: {
   readonly isZecSource: boolean

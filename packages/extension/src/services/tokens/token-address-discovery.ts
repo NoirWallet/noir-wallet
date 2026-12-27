@@ -10,7 +10,7 @@ import {
 import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { PortfolioAssetView } from '@/core/portfolio'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/services/swap/rhea'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { readPancakeSwapTokens } from '@/services/tokens/pancakeswap'

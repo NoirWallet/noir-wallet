@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline
-} from '@/services/swap/rhea/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getChainFromAssetId } from '@/lib/format'
@@ -23,7 +23,7 @@ import {
   getNativeZecIntentsSwap,
   type NativeZecIntentsSwapReview
 } from '@/services/swap/intents/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding } from '@/services/swap/intents/native-zec-intents-swap'
+import { sameNativeZecQuoteBinding } from '@/core/transactions/native-zec-intents-swap'
 import { selectDepositFee, resolveReviewedPayment } from '@/core/zcash/fee-policy'
 import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
 import { canOpenShieldActivity } from '@/services/confidential/shield-transfer'

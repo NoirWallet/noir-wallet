@@ -3,7 +3,7 @@ import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain/protocol'
 import type { RheaSwapEvmTransactionPlan, RheaSwapQuoteView } from './rhea-swap-model'
 import type { SwapBuild } from './rhea-swap-protocol'
-import { getRheaSwapQuoteDeadline } from './rhea-swap-quote-validity'
+import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 
 export interface CombinedSwapFeeLimit {
   readonly approvalFeeWei: bigint

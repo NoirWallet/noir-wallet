@@ -5,7 +5,7 @@ import {
 import { NearTransferError } from '@/infrastructure/chains/near/near-transfer-preparer'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential/confidential-funding-coordinator'
+import type { ConfidentialBalance } from '@/services/confidential/confidential-funding-api'
 import type { ConfidentialBalanceErrorCode } from '@/store/balance/transport'
 
 function classifyBalanceReadError(error: unknown): ConfidentialBalanceErrorCode {
@@ -30,9 +30,17 @@ function classifyBalanceReadError(error: unknown): ConfidentialBalanceErrorCode 
   return 'balance_unavailable'
 }
 
-type BalanceRefresh = ReturnType<ConfidentialFundingCoordinator['refreshBalances']>
+type BalanceRefresh = Promise<readonly ConfidentialBalance[]>
+export interface ConfidentialBalanceSource {
+  refreshBalances(
+    scope: ExternalShieldDepositScope,
+    authorize: boolean,
+    notifyPortfolio: boolean,
+    allowInteraction?: boolean
+  ): BalanceRefresh
+}
 type BalanceContext = Readonly<{
-  coordinator: ConfidentialFundingCoordinator
+  coordinator: ConfidentialBalanceSource
   isCurrentBalanceScope: (scope: ExternalShieldDepositScope) => Promise<boolean>
 }>
 type BalanceRequest = Readonly<{
@@ -41,7 +49,7 @@ type BalanceRequest = Readonly<{
   automatic?: boolean
 }>
 
-const automaticReads = new WeakMap<ConfidentialFundingCoordinator, Map<string, BalanceRefresh>>()
+const automaticReads = new WeakMap<ConfidentialBalanceSource, Map<string, BalanceRefresh>>()
 const balanceRetryDelays = [2_000, 4_000, 8_000] as const
 
 function recoverConfidentialBalances(

@@ -55,18 +55,20 @@ export type {
   ExternalShieldDepositScope
 } from './confidential-external-deposit'
 export {
-  CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID,
-  confidentialPrivateTokenId,
   buildConfidentialPortfolioView,
   combineConfidentialSignerBalances,
   confidentialAvailableByProtocolAsset,
   filterConfidentialPortfolioMappings,
+  projectConfidentialOnlyEvmAssets
+} from './confidential-funding-portfolio'
+export {
+  CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID,
+  confidentialPrivateTokenId,
   getConfidentialAvailableForAsset,
   mergeConfidentialBalancesIntoPortfolio,
-  projectConfidentialOnlyEvmAssets,
   type ConfidentialPortfolioAssetMapping,
   type ConfidentialPortfolioBalance
-} from './confidential-funding-portfolio'
+} from '@/core/portfolio/confidential-balances'
 export {
   projectShieldDappBalances,
   projectShieldDappCatalog,

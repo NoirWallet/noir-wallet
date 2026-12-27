@@ -4,7 +4,7 @@ import {
   getBundledInitialProductAssetDefinitions
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
-import { resolveSwapTokenIconUrl, type SwapToken } from '@/services/swap/intents/intents-api'
+import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 const protocolSourceMappings = getAssetProtocolSourceMappings(

@@ -1,7 +1,7 @@
 import type { RheaSwapQuoteView } from '@/services/swap/rhea'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import type { ConfidentialFundingPreview, ConfidentialFundingReview } from '@/services/confidential'
-import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap'
+import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
 
 export function isCurrentRheaSwapQuote(
   quote: RheaSwapQuoteView | null,

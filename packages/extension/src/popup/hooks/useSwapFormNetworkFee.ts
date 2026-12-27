@@ -9,7 +9,7 @@ import type {
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient,

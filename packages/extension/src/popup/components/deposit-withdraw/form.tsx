@@ -102,7 +102,7 @@ import {
 } from '@/popup/components/ui/dialog'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { toWalletEvmQuoteToken } from '@/services/tokens/token-address-discovery'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import {
   createNativeTransferSource,

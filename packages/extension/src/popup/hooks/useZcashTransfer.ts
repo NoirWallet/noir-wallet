@@ -1,9 +1,6 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
-import {
-  sameNativeZecQuoteBinding,
-  zecToZats
-} from '@/services/swap/intents/native-zec-intents-swap'
+import { sameNativeZecQuoteBinding, zecToZats } from '@/core/transactions/native-zec-intents-swap'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,

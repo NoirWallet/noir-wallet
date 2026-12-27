@@ -1,7 +1,7 @@
 import type {
   NativeZecIntentsSwapReview,
   PrepareNativeZecIntentsSwapInput
-} from '@/services/swap/intents/native-zec-intents-swap'
+} from '@/core/transactions/native-zec-intents-swap'
 import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 

@@ -1,11 +1,11 @@
 import { useTranslation } from '@/i18n'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import { resolveSwapTokenIconUrl } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { resolveSwapTokenIconUrl } from '@/core/chains/swap-token-catalog'
 import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,

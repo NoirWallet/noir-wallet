@@ -26,7 +26,7 @@ import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/e
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { buildActivityReadModel } from '../../../src/core/activity/index.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfig } from '../../../src/config/networks.ts'
 import { createConfidentialFundingClient } from '../../../src/services/confidential/confidential-funding-client.ts'

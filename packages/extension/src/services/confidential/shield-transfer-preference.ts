@@ -1,6 +1,6 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types'
 import { getConfidentialAvailableForAsset } from '@/services/confidential'
 import {

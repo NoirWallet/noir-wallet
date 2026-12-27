@@ -15,7 +15,7 @@ const { parseOmniAccountResult, parseRheaSwapReviewView } =
 const { prepareOmniTradeExecution } =
   await import('../../../src/services/swap/omni-trade/execution.ts')
 const { RHEA_SWAP_MAX_QUOTE_AGE_MS } =
-  await import('../../../src/services/swap/rhea/rhea-swap-quote-validity.ts')
+  await import('../../../src/core/transactions/rhea-swap-quote-validity.ts')
 
 const account = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const mcaAccountId = 'test.multica.near'

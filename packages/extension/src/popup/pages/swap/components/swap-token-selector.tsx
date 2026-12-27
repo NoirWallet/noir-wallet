@@ -1,8 +1,8 @@
 import { useTranslation } from '@/i18n'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RheaSwapToken } from '@/services/swap/rhea'
-import { isZecToken, type SwapToken } from '@/services/swap/intents/intents-api'
+import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -25,7 +25,7 @@ import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/core/transactions/rhea-swap-asset-identity'
 import {
   getSwapChainCatalog,
   mergeTokenCatalogs,

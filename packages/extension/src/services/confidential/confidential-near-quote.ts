@@ -1,7 +1,7 @@
 import { isAddress } from 'viem'
 import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
-import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 
 export const NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID = 'nep141:wrap.near'
 export const NEAR_CONFIDENTIAL_CHAIN_ASSET_ID = 'near:mainnet/slip44:397'

@@ -58,7 +58,7 @@ import {
   type PrivateQuotePurpose
 } from '@/services/swap/rhea/rhea-swap-model'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
-import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
 import {
@@ -69,7 +69,7 @@ import {
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/services/swap/rhea/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import type { FundingSource } from '@/types/wallet'

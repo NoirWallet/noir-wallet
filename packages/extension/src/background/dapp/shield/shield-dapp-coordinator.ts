@@ -45,7 +45,7 @@ import {
   type ShieldDappOperationReport
 } from '@/services/confidential/shield-dapp-projection'
 import type { ConfidentialSigningIdentity } from '../../confidential/confidential-funding-signer'
-import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type {
   ConfidentialFundingCoordinatorOptions,
   PrepareConfidentialFundingInput

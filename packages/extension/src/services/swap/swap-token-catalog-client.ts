@@ -1,4 +1,4 @@
-import { parseSwapTokenCatalogResponse, type SwapToken } from '@/services/swap/intents/intents-api'
+import { parseSwapTokenCatalogResponse, type SwapToken } from '@/core/chains/swap-token-catalog'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot

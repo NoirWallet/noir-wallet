@@ -14,7 +14,7 @@ import {
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'

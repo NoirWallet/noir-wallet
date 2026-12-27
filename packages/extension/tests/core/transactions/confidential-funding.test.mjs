@@ -50,7 +50,7 @@ import {
   scaleConfidentialBaseAmount,
   splitConfidentialFundingAmount
 } from '../../../src/services/confidential/confidential-funding-model.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle

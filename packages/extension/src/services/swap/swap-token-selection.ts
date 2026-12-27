@@ -1,4 +1,4 @@
-import { isZecToken, type SwapToken } from '@/services/swap/intents/intents-api'
+import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { ChainDefinition } from '@/core/chains/registry'
