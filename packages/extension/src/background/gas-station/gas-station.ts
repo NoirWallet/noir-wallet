@@ -38,7 +38,7 @@ import {
 
 const scopedApis = new Map<string, GasStationApi>()
 
-function scopedGasStationApi(scope: Scope): GasStationApi {
+export function scopedGasStationApi(scope: Scope): GasStationApi {
   const key = `${scope.network}:${scope.keyDomainId}`
   const existing = scopedApis.get(key)
   if (existing) return existing
@@ -684,76 +684,6 @@ async function signAddress(
     throw new Error('Refund address does not belong to active NEAR account')
   }
   throw new Error('Address binding unavailable')
-}
-
-export async function bindActiveGasStationAddress(input: {
-  readonly network: Network
-  readonly family: 'evm' | 'solana' | 'near'
-  readonly address: string
-  readonly readActiveScope: () => Promise<Scope | null>
-  readonly isUnavailable: () => boolean
-}): Promise<void> {
-  if (input.isUnavailable()) throw new Error('Address binding unavailable')
-  const scope = await input.readActiveScope()
-  if (!scope || scope.network !== input.network) throw new Error('Active account changed')
-  const epoch = (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch
-  const assertActive = async () => {
-    const latest = await input.readActiveScope()
-    if (
-      input.isUnavailable() ||
-      latest?.network !== scope.network ||
-      latest.keyDomainId !== scope.keyDomainId ||
-      latest.accountId !== scope.accountId ||
-      (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch !== epoch
-    )
-      throw new Error('Active account changed during binding')
-  }
-  const api = scopedGasStationApi(scope)
-  const address = normalizeBindAddress(input.family, input.address)
-  const existing = await api.bindings([`${input.family}:${address}`])
-  if (
-    existing.items.some(
-      item => item.chain_family === input.family && item.address === address && item.bound
-    )
-  ) {
-    await assertActive()
-    return
-  }
-  await assertActive()
-  const time = Date.now()
-  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${address}`)))
-  const batch = await signBindingBatch(scope, epoch, time, itemsHash)
-  const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${input.family}\nAddress: ${address}\nTime: ${time}`
-  const signed = await signAddress(scope, input.family, address, ownMessage)
-  await assertActive()
-  await api.bind({
-    time,
-    base_signature: batch.base_signature,
-    ...bindRequestFields(batch),
-    items: [
-      {
-        chain_family: input.family,
-        address,
-        time,
-        signature: signed.signature,
-        ...(signed.public_key && signed.nonce
-          ? { public_key: signed.public_key, nonce: signed.nonce }
-          : {})
-      }
-    ]
-  })
-  await assertActive()
-  const verified = await api.bindings([`${input.family}:${address}`])
-  if (
-    !verified.items.some(
-      item => item.chain_family === input.family && item.address === address && item.bound
-    )
-  )
-    throw new Error('Address binding could not be verified')
-}
-
-export function scopedGasStationApiFor(scope: Scope): GasStationApi {
-  return scopedGasStationApi(scope)
 }
 
 export function handleGasStationBinding(

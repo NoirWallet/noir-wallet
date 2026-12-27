@@ -97,6 +97,7 @@ export function useRequest(requestId: string | null) {
   }, [isSend, isShield, walletReady, approvalBinding])
 
   return {
+    requestId,
     request,
     site,
     action,
@@ -105,8 +106,7 @@ export function useRequest(requestId: string | null) {
     setData,
     error,
     setError,
-    loadAttempt,
-    setLoadAttempt,
+    retryLoad: () => setLoadAttempt(value => value + 1),
     canRetryLoad,
     setCanRetryLoad,
     isLoading,
@@ -120,3 +120,5 @@ export function useRequest(requestId: string | null) {
     fetchedRequestId
   }
 }
+
+export type ApprovalRequestState = ReturnType<typeof useRequest>

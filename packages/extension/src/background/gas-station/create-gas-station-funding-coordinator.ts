@@ -5,7 +5,7 @@ import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
 import { credentialSession } from '../wallet/credential-session'
-import { scopedGasStationApiFor } from './gas-station'
+import { scopedGasStationApi } from './gas-station'
 import {
   GAS_STATION_FUNDING_ALARM,
   GasStationFundingCoordinator
@@ -26,7 +26,7 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
         : credentialSession.hasUnlockSession(),
     isUnavailable: () =>
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
-    apiFor: scopedGasStationApiFor,
+    apiFor: scopedGasStationApi,
     signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
     continuation: {
       now: Date.now,
