@@ -1,5 +1,6 @@
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
+import { readRheaSwapReportRecordId } from '@/services/clients/crosschain-dex/protocol'
 
 export const FOUR_MEME_STATUSES = Object.freeze([
   'awaiting-deposit',
@@ -33,6 +34,10 @@ export interface FourMemeStatusRecord {
   readonly requestId?: string
   readonly transactionHash?: string
   readonly receivingBalanceRaw?: string
+  readonly reportRecordId?: string
+  readonly depositAddress?: string
+  readonly amount?: string
+  readonly estimatedOut?: string
   readonly updatedAt: number
 }
 
@@ -53,8 +58,8 @@ const IN_FLIGHT_STATUSES = new Set<FourMemeStatusName>([
 ])
 
 /**
- * A leftover approval wait or MCA setup record must not block the next Shield
- * request. Those calls have already returned to the dApp when a retry arrives.
+ * A leftover approval wait, gas wait, or MCA setup record must not block the next
+ * Shield request. Those calls have already returned to the dApp when a retry arrives.
  */
 export function isBlockingFourMemeRequest(
   latest: { status: FourMemeStatusName; requestId?: string } | null,
@@ -63,7 +68,11 @@ export function isBlockingFourMemeRequest(
   if (!latest || latest.requestId === requestId) return false
   if (!IN_FLIGHT_STATUSES.has(latest.status)) return false
   if (!latest.requestId) return false
-  if (latest.status === 'awaiting-approval' || latest.status === 'setting-up-account') {
+  if (
+    latest.status === 'awaiting-approval' ||
+    latest.status === 'awaiting-gas' ||
+    latest.status === 'setting-up-account'
+  ) {
     return false
   }
   return true
@@ -119,16 +128,14 @@ async function withBatchLock<T>(key: string, operation: () => Promise<T>): Promi
   const current = new Promise<void>(resolve => {
     release = resolve
   })
-  locks.set(
-    key,
-    previous.then(() => current)
-  )
+  const pending = previous.then(() => current)
+  locks.set(key, pending)
   await previous
   try {
     return await operation()
   } finally {
     release()
-    if (locks.get(key) === current) locks.delete(key)
+    if (locks.get(key) === pending) locks.delete(key)
   }
 }
 
@@ -211,6 +218,18 @@ function parseStatusRecord(value: unknown): FourMemeStatusRecord | null {
     ...(typeof record.receivingBalanceRaw === 'string'
       ? { receivingBalanceRaw: record.receivingBalanceRaw }
       : {}),
+    ...(readRheaSwapReportRecordId(record.reportRecordId)
+      ? { reportRecordId: readRheaSwapReportRecordId(record.reportRecordId) }
+      : {}),
+    ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
+      ? { depositAddress: record.depositAddress }
+      : {}),
+    ...(typeof record.amount === 'string' && record.amount.length > 0
+      ? { amount: record.amount }
+      : {}),
+    ...(typeof record.estimatedOut === 'string' && record.estimatedOut.length > 0
+      ? { estimatedOut: record.estimatedOut }
+      : {}),
     updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
   })
 }
@@ -253,20 +272,75 @@ export async function writeFourMemeStatus(
   keyDomainId: string,
   accountId: string,
   direction: FourMemeDirection,
-  record: Omit<FourMemeStatusRecord, 'updatedAt'>
+  record: Omit<FourMemeStatusRecord, 'updatedAt'>,
+  observation = false
 ): Promise<FourMemeStatusRecord> {
-  const stored = Object.freeze({ ...record, updatedAt: Date.now() })
-  const writes: Record<string, unknown> = {
-    [statusKey(network, keyDomainId, accountId, direction, record.referenceId, record.requestId)]:
-      stored
-  }
-  if (record.requestId) {
-    writes[latestStatusKey(network, keyDomainId, accountId, direction, record.referenceId)] =
-      record.requestId
-    writes[statusKey(network, keyDomainId, accountId, direction, record.referenceId)] = stored
-  }
-  await chrome.storage.local.set(writes)
-  return stored
+  const latestKey = latestStatusKey(network, keyDomainId, accountId, direction, record.referenceId)
+  const requestKey = statusKey(
+    network,
+    keyDomainId,
+    accountId,
+    direction,
+    record.referenceId,
+    record.requestId
+  )
+  return withBatchLock(latestKey, async () => {
+    const previous = await readStoredStatus(requestKey)
+    if (
+      previous?.status === 'completed' ||
+      (previous?.status === 'failed' && (observation || previous.transactionHash))
+    ) {
+      return previous
+    }
+    const stored = Object.freeze({ ...previous, ...record, updatedAt: Date.now() })
+    const writes: Record<string, unknown> = { [requestKey]: stored }
+    if (observation) {
+      if (!previous || previous.transactionHash !== record.transactionHash)
+        return previous ?? stored
+      const latest = await chrome.storage.local.get(latestKey)
+      if (latest[latestKey] !== record.requestId) {
+        if (record.requestId) await chrome.storage.local.set(writes)
+        return stored
+      }
+    }
+    if (record.requestId) {
+      writes[latestKey] = record.requestId
+      writes[statusKey(network, keyDomainId, accountId, direction, record.referenceId)] = stored
+    }
+    await chrome.storage.local.set(writes)
+    return stored
+  })
+}
+
+/**
+ * Drop a Shield request that never reached the chain. A leftover awaiting-gas
+ * record would otherwise keep the next request blocked.
+ */
+export async function deleteFourMemeStatus(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string,
+  requestId?: string
+): Promise<void> {
+  const requestKey = statusKey(network, keyDomainId, accountId, direction, referenceId, requestId)
+  const legacyKey = statusKey(network, keyDomainId, accountId, direction, referenceId)
+  const latestKey = latestStatusKey(network, keyDomainId, accountId, direction, referenceId)
+  await withBatchLock(latestKey, async () => {
+    const previous = await readStoredStatus(requestKey)
+    if (previous?.transactionHash || previous?.status === 'completed') return
+    const keys = [requestKey]
+    const legacy = await readStoredStatus(legacyKey)
+    if (!requestId || !legacy || legacy.requestId === requestId) {
+      keys.push(legacyKey)
+    }
+    const latest = await chrome.storage.local.get(latestKey)
+    if (!requestId || latest[latestKey] === requestId) {
+      keys.push(latestKey)
+    }
+    await chrome.storage.local.remove([...new Set(keys)])
+  })
 }
 
 export async function readFourMemeMcaFundingReceipt(
@@ -299,10 +373,6 @@ export interface FourMemeExecutionDiagnostic {
   readonly updatedAt: number
   readonly httpStatus?: number
   readonly envelopeCode?: number | null
-  readonly apiMessage?: string
-  readonly dataKeys?: readonly string[]
-  readonly txKind?: string | null
-  readonly depositPrefix?: string | null
 }
 
 /** Persist the last Privacy Mode execution failure without signatures or tokens. */

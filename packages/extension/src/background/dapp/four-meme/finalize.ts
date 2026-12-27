@@ -3,7 +3,6 @@ import { RHEA_API_URL } from '@/config/intents'
 import { FourMemeRheaError, postFourMemeRheaJson } from '@/services/dapp/four-meme/rhea'
 import {
   readFinalizedFourMemeExecution,
-  summarizeFinalizedFourMemePayload,
   type FourMemeFinalizedExecution
 } from '@/services/dapp/four-meme/finalize-parse'
 import { writeFourMemeExecutionDiagnostic } from './store'
@@ -48,8 +47,7 @@ export async function finalizeFourMemeOmniTrade(input: {
       ...(rhea
         ? {
             httpStatus: rhea.status,
-            envelopeCode: rhea.code,
-            apiMessage: rhea.apiMessage
+            envelopeCode: rhea.code
           }
         : {})
     })
@@ -62,13 +60,9 @@ export async function finalizeFourMemeOmniTrade(input: {
     }
     return finalized
   } catch (error) {
-    const summary = summarizeFinalizedFourMemePayload(data)
     await writeFourMemeExecutionDiagnostic({
       stage: 'finalize-parse',
-      message: error instanceof Error ? error.message : 'Privacy Mode finalize failed.',
-      dataKeys: summary.dataKeys,
-      txKind: summary.txKind,
-      depositPrefix: summary.depositPrefix
+      message: 'Privacy Mode finalize failed.'
     })
     throw error
   }

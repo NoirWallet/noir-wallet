@@ -9,13 +9,10 @@ import {
   type EvmRpcCall,
   type EvmSenderBalanceOverride
 } from '@/infrastructure/chains/evm/evm-rpc-client'
-import { readFourMemeNativeBalance, type FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
-import { fundFourMemeReceivingAddress, isGasStationBalanceError } from './gas'
+import { publicShieldRpcMessage, ShieldProviderError } from '@/core/dapp/shield-provider'
+import { readFourMemeNativeBalance, type FourMemeBscRpc } from './bsc'
+import { isGasStationBalanceError } from './gas'
 import type { FourMemeUnsignedTx } from '@/core/dapp/four-meme/digest'
-import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
-import type { Network } from '@/types'
-
-export type FourMemeGasStage = 'mca' | 'execute'
 
 /** Public Shield error when the receiving address still cannot pay gas plus the bridge value. */
 export const FOUR_MEME_ADD_BNB_HINT =
@@ -30,16 +27,37 @@ function txValueRaw(value: string): string {
   return value.startsWith('0x') ? BigInt(value).toString() : BigInt(value || '0').toString()
 }
 
+function readRpcMessage(error: unknown): string {
+  if (!error || typeof error !== 'object' || !('rpcMessage' in error)) return ''
+  return typeof error.rpcMessage === 'string' ? error.rpcMessage : ''
+}
+
 function readErrorText(error: unknown): string {
   if (!(error instanceof Error)) return ''
-  const rpcMessage =
-    'rpcMessage' in error && typeof error.rpcMessage === 'string' ? error.rpcMessage : ''
-  return `${error.message} ${rpcMessage}`
+  return `${error.message} ${readRpcMessage(error)}`
 }
 
 /** BSC estimateGas fails before Gas Station funding when the bridge call attaches native value. */
 export function isFourMemeInsufficientNativeFunds(error: unknown): boolean {
-  return /insufficient funds/i.test(readErrorText(error))
+  return /insufficient funds|out[\s_-]*of[\s_-]*funds/i.test(readErrorText(error))
+}
+
+export function fourMemePublicRpcMessage(error: unknown): string | null {
+  return publicShieldRpcMessage(readRpcMessage(error))
+}
+
+/** Map a receiving-address failure onto the Shield error the dApp should see. */
+export function fourMemeShieldFailure(error: unknown): unknown {
+  if (error instanceof ShieldProviderError) return error
+  if (
+    isFourMemeInsufficientNativeFunds(error) ||
+    (error instanceof Error && error.message === FOUR_MEME_ADD_BNB_HINT)
+  ) {
+    return new ShieldProviderError(4900, FOUR_MEME_ADD_BNB_HINT)
+  }
+  const publicMessage = fourMemePublicRpcMessage(error)
+  if (publicMessage) return new ShieldProviderError(4900, publicMessage)
+  return error
 }
 
 /** Native BNB attached to receiving-address transactions, including the Omni Bridge relayer fee. */
@@ -68,15 +86,36 @@ async function estimateCallGas(
   stateOverride: EvmSenderBalanceOverride
 ): Promise<bigint> {
   const estimate = async (override?: EvmSenderBalanceOverride) => {
+    // The follow-up bridge call reverts until the preceding approve lands, so
+    // estimate that second transaction from the sequential simulation first.
     if (preceding) {
       const sequential = await rpc.estimateGasAfterCall(preceding, call, undefined, override)
       if (sequential) {
-        return inflateGasStationGas(padEvmGasEstimate(BigInt(sequential)))
+        let padded = BigInt(sequential)
+        try {
+          const isolated = padEvmGasEstimate(
+            BigInt(await rpc.estimateGas(call, undefined, override))
+          )
+          if (isolated > padded) padded = isolated
+        } catch (error) {
+          if (isEvmStateOverrideUnsupported(error)) throw error
+        }
+        return inflateGasStationGas(padded)
       }
     }
-    return inflateGasStationGas(
-      padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
-    )
+    try {
+      // estimateGasAfterCall already returns a 20% padded limit from simulation gasUsed.
+      const estimated = padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
+      return inflateGasStationGas(estimated)
+    } catch (error) {
+      if (isEvmStateOverrideUnsupported(error)) throw error
+      // Sequential simulation was unavailable, and the isolated follow-up call
+      // still reverts until approve lands. Keep a conservative signed limit.
+      if (preceding && BigInt(call.valueRaw) > 0n) {
+        return inflateGasStationGas(padEvmGasEstimate(FOUR_MEME_VALUE_TX_FALLBACK_GAS))
+      }
+      throw error
+    }
   }
   try {
     try {
@@ -93,27 +132,61 @@ async function estimateCallGas(
   }
 }
 
+async function estimateCallGasLimit(
+  rpc: FourMemeBscRpc,
+  from: string,
+  tx: FourMemeUnsignedTx,
+  preceding: FourMemeUnsignedTx | undefined
+): Promise<bigint> {
+  const call = receivingCall(from, tx)
+  const nativeBalance = await readFourMemeNativeBalance(rpc, from)
+  const stateOverride = {
+    address: from,
+    balanceRaw: evmStationEstimateOverrideBalance(nativeBalance, BigInt(call.valueRaw))
+  }
+  return estimateCallGas(
+    rpc,
+    call,
+    preceding ? receivingCall(from, preceding) : undefined,
+    stateOverride
+  )
+}
+
+/** Padded gas limit used for both Gas Station funding and signing. */
+export async function estimateFourMemeTransactionGasLimit(
+  rpc: FourMemeBscRpc,
+  from: string,
+  tx: FourMemeUnsignedTx,
+  preceding?: FourMemeUnsignedTx
+): Promise<bigint> {
+  return estimateCallGasLimit(rpc, from, tx, preceding)
+}
+
 /** Fee for the receiving-address transactions, using padded gas limits and the current gas price. */
 export async function estimateFourMemeReceivingGasFee(
   rpc: FourMemeBscRpc,
   from: string,
-  transactions: readonly FourMemeUnsignedTx[]
+  transactions: readonly FourMemeUnsignedTx[],
+  precedingTx?: FourMemeUnsignedTx
 ): Promise<bigint> {
   if (transactions.length === 0) return 0n
   const gasPrice = BigInt(await rpc.getGasPrice())
-  const nativeBalance = await readFourMemeNativeBalance(rpc, from)
   let totalGas = 0n
-  let preceding: EvmRpcCall | undefined
+  let preceding = precedingTx
   for (const tx of transactions) {
-    const call = receivingCall(from, tx)
-    const stateOverride = {
-      address: from,
-      balanceRaw: evmStationEstimateOverrideBalance(nativeBalance, BigInt(call.valueRaw))
-    }
-    totalGas += await estimateCallGas(rpc, call, preceding, stateOverride)
-    preceding = call
+    totalGas += await estimateCallGasLimit(rpc, from, tx, preceding)
+    preceding = tx
   }
   return totalGas * gasPrice
+}
+
+/** Native cost of the gas limit that will actually be signed, plus attached value. */
+export function fourMemeSignedNativeCost(
+  gasLimit: bigint,
+  gasPrice: bigint,
+  transactionValue: bigint
+): bigint {
+  return gasLimit * gasPrice + transactionValue
 }
 
 /** Gas plus attached native value. The receiving address must hold this before broadcast. */
@@ -150,15 +223,8 @@ async function waitForFourMemeNativeBalance(
 
 async function fundFourMemeNativeShortfall(input: {
   readonly rpc: FourMemeBscRpc
-  readonly network: Network
-  readonly keyDomainId: string
-  readonly accountIndex: number
-  readonly addressIndex: number
+  readonly fund: (amount: string) => Promise<void>
   readonly address: string
-  readonly direction: FourMemeDirection
-  readonly referenceId: string
-  readonly requestId?: string
-  readonly stage: FourMemeGasStage
   readonly fundedRequired: bigint
   readonly required: bigint
   readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
@@ -168,17 +234,7 @@ async function fundFourMemeNativeShortfall(input: {
   if (shortfall === 0n) return native
   await input.onStatus('funding-gas')
   try {
-    await fundFourMemeReceivingAddress({
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      address: input.address,
-      amount: shortfall.toString(),
-      direction: input.direction,
-      referenceId: input.referenceId,
-      requestId: input.requestId,
-      stage: input.stage,
-      onStatus: () => undefined
-    })
+    await input.fund(shortfall.toString())
   } catch (error) {
     if (isGasStationBalanceError(error)) {
       await input.onStatus('awaiting-gas')
@@ -191,22 +247,36 @@ async function fundFourMemeNativeShortfall(input: {
 
 export async function ensureFourMemeGas(input: {
   readonly rpc: FourMemeBscRpc
-  readonly network: Network
-  readonly keyDomainId: string
-  readonly accountIndex: number
-  readonly addressIndex: number
+  readonly fund: (amount: string) => Promise<void>
   readonly address: string
-  readonly direction: FourMemeDirection
-  readonly referenceId: string
-  readonly requestId?: string
-  readonly stage: FourMemeGasStage
   readonly transactions: readonly FourMemeUnsignedTx[]
+  readonly preceding?: FourMemeUnsignedTx
   readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
 }): Promise<void> {
-  const gasFee = await estimateFourMemeReceivingGasFee(input.rpc, input.address, input.transactions)
+  const gasFee = await estimateFourMemeReceivingGasFee(
+    input.rpc,
+    input.address,
+    input.transactions,
+    input.preceding
+  )
   const value = fourMemeTransactionValue(input.transactions)
-  const required = gasFee + value
-  const fundedRequired = fourMemeFundedNativeCost(gasFee, value)
+  await ensureFourMemeNativeCost({
+    ...input,
+    gasFee,
+    value
+  })
+}
+
+async function ensureFourMemeNativeCost(input: {
+  readonly rpc: FourMemeBscRpc
+  readonly fund: (amount: string) => Promise<void>
+  readonly address: string
+  readonly gasFee: bigint
+  readonly value: bigint
+  readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
+}): Promise<void> {
+  const required = input.gasFee + input.value
+  const fundedRequired = fourMemeFundedNativeCost(input.gasFee, input.value)
   let native = await fundFourMemeNativeShortfall({
     ...input,
     fundedRequired,
@@ -223,4 +293,25 @@ export async function ensureFourMemeGas(input: {
   if (native < required) {
     throw new Error(FOUR_MEME_ADD_BNB_HINT)
   }
+}
+
+/**
+ * Recheck the exact signed limit and bridge value. Top up when the receiving
+ * address cannot cover gasLimit * gasPrice + value.
+ */
+export async function ensureFourMemeSignedGas(input: {
+  readonly rpc: FourMemeBscRpc
+  readonly fund: (amount: string) => Promise<void>
+  readonly address: string
+  readonly transaction: FourMemeUnsignedTx
+  readonly gasLimit: bigint
+  readonly gasPrice: bigint
+  readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
+}): Promise<void> {
+  const value = fourMemeTransactionValue([input.transaction])
+  await ensureFourMemeNativeCost({
+    ...input,
+    gasFee: input.gasLimit * input.gasPrice,
+    value
+  })
 }
