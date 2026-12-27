@@ -101,7 +101,12 @@ export function withTaskWalletsTotal(
   display: HomeAssetDomainDisplay,
   summary: TaskWalletsSummary | null
 ): HomeAssetDomainDisplay {
-  if (!summary?.holding || display.totals.all === null) return display
+  if (!summary?.holding) return display
+  if (display.totals.all === null) {
+    // A priced task can supply the only known subtotal when other holdings have no quotes.
+    if (!display.partial.all || summary.usd <= 0) return display
+    return { ...display, totals: { ...display.totals, all: summary.usd.toString() } }
+  }
   const base = Number(display.totals.all)
   if (!Number.isFinite(base)) return display
   return {

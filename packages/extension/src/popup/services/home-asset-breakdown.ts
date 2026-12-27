@@ -162,11 +162,10 @@ export function resolveHomeAssetDomainDisplay(input: {
         chain.chain.family === 'evm' && (chain.status === 'loading' || chain.status === 'partial')
     )
   }
+  const live = input.totalStatus === 'ready' || input.totalStatus === 'partial'
+  const unpriced = live && input.fiat.pricedAssetCount === 0 && input.fiat.missingAssetCount > 0
   const totals: Record<AssetDomain, string | null> = {
-    all:
-      input.totalStatus === 'ready' || input.totalStatus === 'partial'
-        ? input.fiat.totalUsd
-        : (input.cachedTotalUsd ?? null),
+    all: unpriced ? null : live ? input.fiat.totalUsd : (input.cachedTotalUsd ?? null),
     public: null,
     shield: null,
     private: null
@@ -178,7 +177,7 @@ export function resolveHomeAssetDomainDisplay(input: {
     private: false
   }
   const partial = {
-    all: input.totalStatus === 'partial',
+    all: input.totalStatus === 'partial' || unpriced,
     public: false,
     shield: false,
     private: false
