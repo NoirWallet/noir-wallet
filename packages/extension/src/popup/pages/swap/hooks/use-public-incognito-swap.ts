@@ -16,6 +16,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   getDefaultSwapSourceAssetId,
+  isSameSavedSwapHolding,
   matchesSavedSwapHolding,
   presentSharedSwapPair,
   resolveSharedSwapPair,
@@ -24,6 +25,7 @@ import {
 } from '@/services/swap/swap-token-selection'
 import {
   canReverseSwapPair,
+  getSwapCatalogChainForAsset,
   isSameSwapTokenRouteIdentity,
   isSwapAssetOnEnabledChain
 } from '@/services/swap/swap-catalog-loading'
@@ -439,8 +441,15 @@ export function usePublicIncognitoSwap(
   const refundAddress = swap.isZecSource
     ? (selectedZecSource?.refundAddress ?? '')
     : (walletOwnedSource?.refundAddress ?? '')
+  const reverseSavedPair =
+    domain === 'public' && displayPair && !resumeApprovalId ? displayPair : null
+  const canReverseSavedPair = Boolean(
+    reverseSavedPair?.tokenInId &&
+    reverseSavedPair.tokenOutId &&
+    !isSameSavedSwapHolding(reverseSavedPair)
+  )
   const reverseUnavailableReason =
-    !swap.tokenIn || !swap.tokenOut
+    reverseSavedPair || !swap.tokenIn || !swap.tokenOut
       ? null
       : !refundAddress
         ? t('swap.walletSourceRequired')
@@ -1094,6 +1103,12 @@ export function usePublicIncognitoSwap(
           swapGasBalanceNotice ??
           formFee.error ??
           swap.quoteError)
+    const displayedZecSource = sourceMatches
+      ? swap.isZecSource
+      : getSwapCatalogChainForAsset(displayPair?.tokenInId)?.blockchain === 'zec'
+    const displayedZecDestination = destinationMatches
+      ? isZecToken(swap.tokenOut)
+      : getSwapCatalogChainForAsset(displayPair?.tokenOutId)?.blockchain === 'zec'
     patch({
       tokenIn: sourceMatches ? swap.tokenIn : null,
       tokenOut: destinationMatches ? swap.tokenOut : null,
@@ -1109,35 +1124,45 @@ export function usePublicIncognitoSwap(
       catalogError: Boolean(swap.catalogError && !swap.tokenIn),
       tokensLoading: swap.areTokensLoading && swap.sourceTokens.length === 0,
       destinationLoading: swap.destinationTokensLoading && swap.destinationTokens.length === 0,
-      recipientAddress,
-      refundAddress,
-      isZecSource: swap.isZecSource,
-      isZecDestination: isZecToken(swap.tokenOut),
-      sourceBadge: swap.isZecSource ? fundingSource : domain === 'private' ? 'Incognito' : 'Public',
-      destinationBadge: isZecToken(swap.tokenOut)
+      recipientAddress: destinationMatches ? recipientAddress : '',
+      refundAddress: sourceMatches ? refundAddress : '',
+      isZecSource: displayedZecSource,
+      isZecDestination: displayedZecDestination,
+      sourceBadge: displayedZecSource
+        ? fundingSource
+        : domain === 'private'
+          ? 'Incognito'
+          : 'Public',
+      destinationBadge: displayedZecDestination
         ? zecDestinationType
         : domain === 'private'
           ? 'Incognito'
           : 'Public',
       destinationIsConfidential: false,
-      spendableBalance: spendable,
-      availableBalance: swap.isZecSource ? (zcashSource?.available ?? spendable) : spendable,
-      pendingBalance: swap.isZecSource ? (zcashSource?.pending ?? '0') : '0',
-      fundingSource: swap.isZecSource ? fundingSource : null,
+      spendableBalance: sourceMatches ? spendable : '0',
+      availableBalance: !sourceMatches
+        ? '0'
+        : swap.isZecSource
+          ? (zcashSource?.available ?? spendable)
+          : spendable,
+      pendingBalance: sourceMatches && swap.isZecSource ? (zcashSource?.pending ?? '0') : '0',
+      fundingSource: displayedZecSource ? fundingSource : null,
       zecDestinationType,
       insufficient,
       insufficientMessage: zcashAmountErrorCopy ?? nearNativeSwapShortageNotice ?? null,
-      canGetQuote: quoteReady && !insufficient,
-      canSwitchTokens: Boolean(
-        swap.tokenIn && swap.tokenOut && !swap.isSwitchingTokens && !reverseUnavailableReason
-      ),
+      canGetQuote: sourceMatches && destinationMatches && quoteReady && !insufficient,
+      canSwitchTokens:
+        !swap.isSwitchingTokens &&
+        (reverseSavedPair
+          ? canReverseSavedPair
+          : Boolean(swap.tokenIn && swap.tokenOut && !reverseUnavailableReason)),
       reverseUnavailableReason,
       quoting: swap.isQuoting,
       quoteError,
       providerName: quote?.router,
       routerName: quote?.routerName,
       ...compareSwapRoutes(quote),
-      maxDisabled: maximum.selectableAmount === null,
+      maxDisabled: !sourceMatches || !destinationMatches || maximum.selectableAmount === null,
       maxDisabledReason:
         maximum.selectableAmount === null
           ? t('swap.noBalance')
@@ -1213,6 +1238,8 @@ export function usePublicIncognitoSwap(
     recipientAddress,
     refundAddress,
     reverseUnavailableReason,
+    reverseSavedPair,
+    canReverseSavedPair,
     sourceTokens,
     spendable,
     swap,
@@ -1245,7 +1272,41 @@ export function usePublicIncognitoSwap(
     selectedZecSource,
     recipientAddress,
     refundAddress,
-    reverseZecSelection,
+    switchTokens: async () => {
+      const isCancelled = () =>
+        getState().scopeKey !== walletSourcesScope || getState().domain !== domain
+      if (isCancelled()) return
+      if (!reverseSavedPair) {
+        return swap.switchTokens({ isCancelled, onReversed: reverseZecSelection })
+      }
+      const { tokenInId, tokenOutId, tokenInSymbol, tokenOutSymbol } = reverseSavedPair
+      if (!canReverseSavedPair || !tokenInId || !tokenOutId) return
+      const from = sourceMatches ? swap.tokenIn : null
+      const to = destinationMatches ? swap.tokenOut : null
+      reviewRefreshTarget.current = null
+      patch({
+        quote: null,
+        quoteKey: null,
+        review: null,
+        amountOut: '',
+        depositAddress: '',
+        quoteError: null
+      })
+      reverseZecSelection()
+      if (from && to) swap.selectTokenPair(to, from)
+      else swap.resetSwap()
+      session.dispatch({
+        type: 'pair',
+        from: { assetId: tokenOutId, symbol: to?.symbol ?? tokenOutSymbol ?? '' },
+        to: { assetId: tokenInId, symbol: from?.symbol ?? tokenInSymbol ?? '' }
+      })
+      if (
+        getSwapCatalogChainForAsset(tokenInId)?.apiChainId !==
+        getSwapCatalogChainForAsset(tokenOutId)?.apiChainId
+      ) {
+        swap.retryTokenCatalog()
+      }
+    },
     formFee,
     feeEstimate,
     estimateDeposit,
