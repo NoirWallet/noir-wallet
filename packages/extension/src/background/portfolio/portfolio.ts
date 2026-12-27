@@ -8,15 +8,11 @@ import {
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId,
-  parseChainId,
   type AssetDefinitionInput
 } from '@/core/chains/registry'
-import { EvmPortfolioCoordinator } from '@/infrastructure/chains/evm'
+import { createChainAdapters, registerBalanceReaders } from '@/infrastructure/chains/chain-adapters'
 import { createNearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
-import {
-  SingleChainPortfolioCoordinator,
-  UnifiedPortfolioCoordinator
-} from '@/infrastructure/portfolio'
+import { UnifiedPortfolioCoordinator } from '@/infrastructure/portfolio'
 import {
   BackgroundPortfolioService,
   type BackgroundPortfolioServiceOptions
@@ -87,11 +83,13 @@ export function createBackgroundPortfolioCoordinator(
     ),
     chains
   )
+  const adapters = createChainAdapters(DEFAULT_NETWORK, chains)
   const isNetworkEnabled = (
     scope: { readonly keyDomainId: string; readonly accountId: string },
     family: Parameters<typeof isStoredAccountNetworkEnabled>[3],
     chainId: string
   ) =>
+    Boolean(adapters.resolve({ ...scope, network: DEFAULT_NETWORK, chainId }, family)) &&
     isStoredAccountNetworkEnabled(
       scope.keyDomainId,
       scope.accountId,
@@ -99,81 +97,22 @@ export function createBackgroundPortfolioCoordinator(
       family,
       chainId
     )
-  const evmPortfolios = evmNetworks.flatMap(evmNetwork => {
-    const chainId = parseChainId(evmNetwork.chainId).id
-    if (!chains.get(chainId)) return []
-    return [
-      Object.freeze({
-        chainId,
-        portfolio: new EvmPortfolioCoordinator({
-          canCommit: () => runtimeActive,
-          storageRepository,
-          cacheRepository,
-          chainId,
-          chains,
-          assets,
-          ...createEvmBalanceRpc(DEFAULT_NETWORK, evmNetwork, chainId),
-          ...accountIdentityReaders
-        })
-      })
-    ]
-  })
-  const bitcoinPortfolio = chains.list().some(chain => chain.family === 'bitcoin')
-    ? createBackgroundBitcoinPortfolioCoordinator()
-    : undefined
-  const solanaSource = createSolanaBalanceSource(DEFAULT_NETWORK, endpointSettings)
-  const solanaPortfolio = chains.get(parseChainId(solanaSource.chainId).id)
-    ? new SingleChainPortfolioCoordinator({
-        canCommit: () => runtimeActive,
-        storageRepository,
-        cacheRepository,
-        chains,
-        assets,
-        ...solanaSource,
-        family: 'solana',
-        isNetworkEnabled
-      })
-    : undefined
-  const nearSource = createNearBalanceSource(
-    DEFAULT_NETWORK,
-    endpointSettings,
-    nearPortfolioOptions
-  )
-  const nearPortfolio = chains.get(parseChainId(nearSource.chainId).id)
-    ? new SingleChainPortfolioCoordinator({
-        canCommit: () => runtimeActive,
-        storageRepository,
-        cacheRepository,
-        chains,
-        assets,
-        ...nearSource,
-        family: 'near',
-        isNetworkEnabled
-      })
-    : undefined
-
-  const coordinator = new UnifiedPortfolioCoordinator({
-    storageRepository,
-    chains,
-    assets,
-    isNetworkEnabled,
-    evmPortfolios,
-    bitcoinPortfolio,
-    solanaPortfolio,
-    nearPortfolio,
-    onBackgroundBitcoinRefreshError: error => {
-      const { currentWalletId, currentAccountId } = useWalletStore.getState()
-      logger.warn(
-        `Bitcoin portfolio refresh failed: ${formatLogError(error)}`,
-        currentWalletId ?? undefined,
-        currentAccountId ?? undefined
-      )
+  const readers = registerBalanceReaders(adapters, {
+    common: {
+      storageRepository,
+      cacheRepository,
+      chains,
+      assets,
+      isNetworkEnabled,
+      canCommit: () => runtimeActive
     },
-    onBackgroundBitcoinRefreshSettled: source => {
-      if (!source) return
-      void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
-    },
-    readZcashState: scope => {
+    evmNetworks,
+    evmRpc: (config, chainId) => createEvmBalanceRpc(DEFAULT_NETWORK, config, chainId),
+    identityReaders: accountIdentityReaders,
+    bitcoin: createBackgroundBitcoinPortfolioCoordinator,
+    solana: () => createSolanaBalanceSource(DEFAULT_NETWORK, endpointSettings),
+    near: () => createNearBalanceSource(DEFAULT_NETWORK, endpointSettings, nearPortfolioOptions),
+    zcash: scope => {
       const wallet = useWalletStore.getState()
       if (
         wallet.currentWalletId !== scope.keyDomainId ||
@@ -196,6 +135,25 @@ export function createBackgroundPortfolioCoordinator(
         return { balance, status: 'loading', updatedAt }
       }
       return { balance, status: 'ready', updatedAt }
+    }
+  })
+  const coordinator = new UnifiedPortfolioCoordinator({
+    storageRepository,
+    chains,
+    assets,
+    isNetworkEnabled,
+    ...readers,
+    onBackgroundBitcoinRefreshError: error => {
+      const { currentWalletId, currentAccountId } = useWalletStore.getState()
+      logger.warn(
+        `Bitcoin portfolio refresh failed: ${formatLogError(error)}`,
+        currentWalletId ?? undefined,
+        currentAccountId ?? undefined
+      )
+    },
+    onBackgroundBitcoinRefreshSettled: source => {
+      if (!source) return
+      void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
     }
   })
   let progressTimer: ReturnType<typeof setTimeout> | undefined
