@@ -15,41 +15,45 @@ import {
 } from '@/services/confidential/confidential-funding-client'
 import type { ConfidentialFundingPlan } from '@/services/confidential'
 import { useNavigate } from '@/popup/provider/Router'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
-import { SwapInputViewHost } from '@/popup/pages/swap/components/swap-input-view-host'
-import { SwapReviewViewHost } from '@/popup/pages/swap/components/swap-review-view-host'
-import { SwapTokenPickerHost } from '@/popup/pages/swap/components/swap-token-picker-host'
+import {
+  OrdinarySwapInput,
+  OrdinarySwapReview
+} from '@/popup/pages/swap/components/ordinary-swap-form'
+import { SwapTokenPicker } from '@/popup/pages/swap/components/swap-token-picker'
 import { OmniTradeAccountDialog } from '@/popup/pages/swap/components/omni-trade-account-dialog'
-import { SwapApprovalPendingHost } from '@/popup/pages/swap/components/swap-approval-pending-host'
+import { SwapApprovalPending } from '@/popup/pages/swap/components/swap-approval-pending'
 import { useSettingsStore } from '@/store/settings-store'
 import type { useOmniTrade } from '@/popup/hooks/useOmniTrade'
 
-export function SwapPageShell({
+export function SwapFlow({
+  actions,
   available,
+  hardwarePath,
   omniDialog
 }: {
+  readonly actions: SwapInteractions
+  readonly hardwarePath?: string
   readonly available: readonly SwapBalanceDomain[]
   readonly omniDialog: ReturnType<typeof useOmniTrade>['dialog'] | null
 }) {
   const { t } = useTranslation()
   const { goBack, navigate } = useNavigate()
-  const domain = useSwapPageStore(state => state.domain)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const preparing = useSwapPageStore(state => state.preparing)
-  const sending = useSwapPageStore(state => state.sending)
-  const hardwareTabRequired = useSwapPageStore(state => state.hardwareTabRequired)
-  const hardwarePath = useSwapPageStore(state => state.hardwarePath)
-  const confidentialActivityId = useSwapPageStore(state => state.confidentialActivityId)
-  const tokenIn = useSwapPageStore(state => state.tokenIn)
-  const tokenOut = useSwapPageStore(state => state.tokenOut)
-  const amountIn = useSwapPageStore(state => state.amountIn)
-  const patch = useSwapPageStore(state => state.patch)
+  const domain = useSwapWorkflowState(state => state.domain)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const preparing = useSwapWorkflowState(state => state.preparing)
+  const sending = useSwapWorkflowState(state => state.sending)
+  const confidentialActivityId = useSwapWorkflowState(state => state.confidentialActivityId)
+  const tokenIn = useSwapWorkflowState(state => state.tokenIn)
+  const tokenOut = useSwapWorkflowState(state => state.tokenOut)
+  const amountIn = useSwapWorkflowState(state => state.amountIn)
+  const patch = useSwapWorkflowState(state => state.patch)
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const busy = preparing || sending
 
-  if (hardwareTabRequired) {
+  if (hardwarePath) {
     return (
       <div className="page-container">
         <PageHeader title={t('portfolio.swap')} showBack onBack={() => goBack()} />
@@ -60,7 +64,7 @@ export function SwapPageShell({
 
   if (confidentialActivityId) {
     return (
-      <ConfidentialActivityHost
+      <ConfidentialSwapActivity
         transactionId={confidentialActivityId}
         onDone={() => patch({ confidentialActivityId: null, viewStep: 'input' })}
         onView={() =>
@@ -83,7 +87,7 @@ export function SwapPageShell({
             type="button"
             aria-label={t('common.close')}
             disabled={sending}
-            onClick={() => getSwapPageActions().cancelReview()}
+            onClick={actions.cancelReview}
             className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background hover:bg-accent"
           >
             <Icon icon="lucide:x" width={22} height={22} />
@@ -99,26 +103,21 @@ export function SwapPageShell({
               labels={swapModeLabels(t)}
               value={domain}
               options={available}
-              onChange={next => getSwapPageActions().changeDomain(next)}
+              onChange={actions.changeDomain}
               disabled={busy}
             />
           }
           showBack
           onBack={() => goBack()}
-          rightContent={
-            <SwapSettingsButton
-              disabled={busy}
-              onChange={() => getSwapPageActions().invalidateQuote()}
-            />
-          }
+          rightContent={<SwapSettingsButton disabled={busy} onChange={actions.invalidateQuote} />}
         />
       )}
       {viewStep === 'approval-pending' ? (
-        <SwapApprovalPendingHost />
+        <SwapApprovalPending actions={actions} />
       ) : viewStep === 'review' ? (
-        <SwapReviewViewHost />
+        <OrdinarySwapReview actions={actions} />
       ) : (
-        <SwapInputViewHost />
+        <OrdinarySwapInput actions={actions} />
       )}
       {omniDialog && tokenIn && tokenOut && (
         <OmniTradeAccountDialog
@@ -129,12 +128,12 @@ export function SwapPageShell({
           balancesHidden={balancesHidden}
         />
       )}
-      <SwapTokenPickerHost />
+      <SwapTokenPicker actions={actions} />
     </div>
   )
 }
 
-function ConfidentialActivityHost({
+function ConfidentialSwapActivity({
   transactionId,
   onDone,
   onView

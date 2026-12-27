@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
-import type { PrivateQuotePurpose, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
+import type { PrivateQuotePurpose, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline
@@ -93,7 +93,7 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { previewFeeZats, resolveReviewedPayment, selectDepositFee } from '@/core/zcash/fee-policy'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
-import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
+import { useLockedQuoteState } from './use-locked-quote-state'
 import {
   resolveLockedDestinationToken,
   type LockedDestinationMatch
@@ -148,14 +148,17 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const quoteReview = useQuoteReview()
   const { sendTransaction } = useTransaction()
   const setResult = useTransactionResultStore(state => state.setResult)
-  const patch = useLockedQuoteStore(state => state.patch)
-  const viewStep = useLockedQuoteStore(state => state.viewStep)
-  const recoveringApproval = useLockedQuoteStore(state => state.recoveringApproval)
-  const quote = useLockedQuoteStore(state => state.quote)
-  const quoteKey = useLockedQuoteStore(state => state.quoteKey)
-  const reviewedQuote = useLockedQuoteStore(state => state.review)
-  const preparing = useLockedQuoteStore(state => state.preparing)
-  const sending = useLockedQuoteStore(state => state.sending)
+  const { state, readState, patch, reset } = useLockedQuoteState()
+  const {
+    viewStep,
+    recoveringApproval,
+    quote,
+    quoteKey,
+    review: reviewedQuote,
+    preparing,
+    sending,
+    preparedTransfer
+  } = state
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -223,7 +226,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
 
   useEffect(() => {
-    useLockedQuoteStore.getState().reset()
+    reset()
     initialized.current = null
     quoteReview.reset()
     reviewedFeeEdit.current = undefined
@@ -236,7 +239,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     config.destinationAssetId,
     config.destinationChain,
     config.purpose,
-    quoteReview.reset
+    quoteReview.reset,
+    reset
   ])
 
   useEffect(() => {
@@ -415,54 +419,12 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     swap.tokenIn,
     swap.tokenOut
   ])
-
-  const setQuote = useCallback((value: typeof quote) => patch({ quote: value }), [patch])
-  const setReview = useCallback(
-    (value: RheaSwapReviewView | null) => patch({ review: value }),
-    [patch]
-  )
-  const setQuoteKey = useCallback((key: string | null) => patch({ quoteKey: key }), [patch])
-  const setAmountOut = useCallback(
-    (amount: string) => {
-      swap.setAmountOut(amount)
-      patch({ amountOut: amount })
-    },
-    [patch, swap.setAmountOut]
-  )
-  const setDepositAddress = useCallback(
-    (address: string) => {
-      swap.setDepositAddress(address)
-      patch({ depositAddress: address })
-    },
-    [patch, swap.setDepositAddress]
-  )
-  const setQuoteError = useCallback(
-    (message: string | null) => {
-      swap.setQuoteError(message)
-      patch({ quoteError: message })
-    },
-    [patch, swap.setQuoteError]
-  )
-  const setQuoteRetryable = useCallback((retryable: boolean) => {
-    setQuoteRetryableState(retryable)
-  }, [])
   const retryQuote = useCallback(() => {
     setRefreshTick(current => current + 1)
   }, [])
-  const setIsQuoting = useCallback(
-    (quoting: boolean) => {
-      swap.setIsQuoting(quoting)
-      patch({ quoting })
-    },
-    [patch, swap.setIsQuoting]
-  )
-  const setTransferPreparationError = useCallback(
-    (message: string | null) => patch({ preparationError: message }),
-    [patch]
-  )
 
   useRheaSwapQuote({
-    viewStep: viewStep === 'approval-pending' ? 'approval-pending' : viewStep,
+    viewStep: viewStep,
     recoveringApproval,
     scopeKey: walletSourcesScope ?? '',
     request: liveQuoteRequest,
@@ -477,15 +439,9 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     lastRequestedKey,
     reviewRefreshTarget,
     autoReviewStartedScope,
-    setQuote,
-    setReview,
-    setQuoteKey,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setQuoteRetryable,
-    setIsQuoting,
-    setTransferPreparationError
+    swap,
+    patch,
+    setQuoteRetryable: setQuoteRetryableState
   })
 
   const estimateDeposit = useCallback(
@@ -643,7 +599,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       readonly feeTier?: NetworkFeeTier
       readonly feeEdit?: Readonly<{ approval: boolean; selection: EvmFeeSelection }>
     }) => {
-      const state = useLockedQuoteStore.getState()
+      const state = readState()
       if (config.quoteBlocked && state.viewStep === 'input') return
       if (!liveQuoteRequest || !swap.tokenIn || !swap.tokenOut || state.preparing) return
       if (options?.feeTier && !options.feeEdit) {
@@ -809,6 +765,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       portfolio,
       quoteReview.begin,
       quoteReview.stage,
+      readState,
       setFeeTier,
       sourceCapabilities,
       swap,
@@ -816,7 +773,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     ]
   )
 
-  const preparedTransfer = useLockedQuoteStore(state => state.preparedTransfer)
   const preparedFeeUnaffordable = !stationPaysGas && isPreparedSwapFeeUnaffordable(preparedTransfer)
   const reviewBalanceSymbol =
     preparedFeeUnaffordable && preparedTransfer?.family === 'evm'
@@ -853,15 +809,15 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   })
 
   const acceptQuote = useCallback(() => {
-    const state = useLockedQuoteStore.getState()
+    const state = readState()
     if (state.preparing || state.sending) return
     if (!quoteReview.accept(state.quoteKey, lockedQuoteReviewId(state.review))) {
       void review()
     }
-  }, [quoteReview.accept, review])
+  }, [quoteReview.accept, readState, review])
 
   const returnToInput = useCallback(() => {
-    const state = useLockedQuoteStore.getState()
+    const state = readState()
     if (state.sending) return
     sequence.current += 1
     quoteReview.reset()
@@ -886,12 +842,12 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       preparationError: null,
       preparing: false
     })
-  }, [patch, quoteReview.reset])
+  }, [patch, quoteReview.reset, readState])
 
   useEffect(() => {
     if (!config.autoReview || config.quoteBlocked || config.resumeApproval || viewStep !== 'input')
       return
-    const state = useLockedQuoteStore.getState()
+    const state = readState()
     if (!state.canGetQuote || state.quoting || state.preparing) return
     const scope = [
       walletSourcesScope,
@@ -906,6 +862,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     config.autoReview,
     config.quoteBlocked,
     config.resumeApproval,
+    readState,
     review,
     swap.amountIn,
     swap.tokenIn?.assetId,
@@ -916,7 +873,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
 
   const navigateToResult = useCallback(
     (txHash?: string, activityTransactionId?: string) => {
-      const state = useLockedQuoteStore.getState()
+      const state = readState()
       const { resultReturnPath } = resolveSwapResultReturnPaths({
         sourceAssetId: config.sourceAssetId ?? state.tokenIn?.assetId,
         originPath: config.originPath ?? null,
@@ -957,13 +914,13 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       )
       navigate('/transaction-result', { replace: true })
     },
-    [accountId, config, navigate, setResult, walletId]
+    [accountId, config, navigate, readState, setResult, walletId]
   )
 
   const confirm = useCallback(async () => {
     if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
-    const state = useLockedQuoteStore.getState()
+    const state = readState()
     const requestKey = liveQuoteRequest?.key ?? null
     const reviewId = lockedQuoteReviewId(state.review)
     if (
@@ -1109,7 +1066,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
                 preparedTransfer: null,
                 pendingApproval: null,
                 combinedProgress: progress,
-                combinedNetworkName: source.chain.chain.displayName,
                 viewStep: 'approval-pending'
               })
               return
@@ -1228,7 +1184,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           preparedTransfer: null,
           pendingApproval: null,
           combinedProgress: progress,
-          combinedNetworkName: preparedTransfer.source.chain.chain.displayName,
           viewStep: 'approval-pending'
         })
         return
@@ -1316,6 +1271,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     patch,
     portfolio,
     quoteReview.isAccepted,
+    readState,
     review,
     sendTransaction,
     sourceCapabilities,
@@ -1327,6 +1283,15 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   ])
 
   return {
+    state,
+    readState,
+    patch,
+    walletId,
+    accountId,
+    currentNetwork,
+    walletSourcesScope,
+    sourceCapabilities,
+    portfolio,
     swap,
     review,
     confirm,

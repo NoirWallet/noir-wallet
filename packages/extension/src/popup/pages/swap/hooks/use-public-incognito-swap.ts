@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
+
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { requiresOmniAccount } from '@/services/swap/rhea/rhea-swap-protocol'
 import { findAssetPrice } from '@/core/prices'
@@ -14,16 +14,8 @@ import { safeBig } from '@/lib/big'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import {
-  usePortfolioSnapshot,
-  useZcashBalance,
-  useZcashFundingOptions
-} from '@/popup/hooks/usePortfolioSnapshot'
-import {
-  createSwapTokenPreferenceScope,
   getDefaultSwapSourceAssetId,
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
@@ -103,50 +95,41 @@ import {
   NO_SWAP_ROUTE_NOTICE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 
 export function usePublicIncognitoSwap(
   entry: SwapSession | null,
   active: boolean,
   onOmniFinalized: (trade: FinalizedOmniTrade) => void
 ) {
-  const domain = useSwapPageStore(state => state.domain)
+  const domain = useSwapWorkflowState(state => state.domain)
   const { t } = useTranslation()
-  const patch = useSwapPageStore(state => state.patch)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const recoveringApproval = useSwapPageStore(state => state.recoveringApproval)
-  const quote = useSwapPageStore(state => state.quote)
-  const quoteKey = useSwapPageStore(state => state.quoteKey)
+  const { getState } = useSwapStore()
+  const patch = useSwapWorkflowState(state => state.patch)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const recoveringApproval = useSwapWorkflowState(state => state.recoveringApproval)
+  const quote = useSwapWorkflowState(state => state.quote)
+  const quoteKey = useSwapWorkflowState(state => state.quoteKey)
   const quoteMode = useSwapPreferences(state => state.quoteMode)
   const feeTier = useSettingsStore(state => state.feeTier)
-  const networkFeeTier = useSwapPageStore(state => state.networkFeeTier)
+  const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
   const activeEvmChainId = useSettingsStore(state => state.chainEndpointSettings.activeEvmChainId)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentAccount = useWalletStore(state => state.getCurrentAccount())
-  const chainEndpointRuntimeKey = useSettingsStore(state =>
-    getChainEndpointRuntimeKey(state.chainEndpointSettings)
-  )
-  const { activeAccount, error: accountError } = useActiveAccountNetworks({
-    retryOnError: true
-  })
-  const effective = resolveEffectiveActiveAccountIdentity({
+  const {
+    currentNetwork,
     currentWalletId,
     currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
-  const preferenceScope = createSwapTokenPreferenceScope(walletId, accountId, currentNetwork)
-  const walletSourcesScope =
-    walletId && accountId
-      ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
-      : null
-  const portfolioSnapshot = usePortfolioSnapshot(walletId, accountId)
-  const portfolio = portfolioSnapshot.model
-  const gasCustomFee = useSwapPageStore(state => state.gasCustomFee)
-  const zcashBalance = useZcashBalance(currentNetwork, walletId, accountId)
+    currentAccount,
+    activeAccount,
+    accountError,
+    walletId,
+    accountId,
+    preferenceScope,
+    walletSourcesScope,
+    portfolioSnapshot,
+    portfolio,
+    zcashBalance
+  } = useSwapAccount()
+  const gasCustomFee = useSwapWorkflowState(state => state.gasCustomFee)
   const enabledChains = useMemo(
     () => activeAccount?.networks.map(network => network.chain),
     [activeAccount]
@@ -160,7 +143,7 @@ export function usePublicIncognitoSwap(
   const [params] = useSearchParams()
   const resumeApprovalId = params.get('resumeApproval')
   const session = useSwapPageSession(active ? preferenceScope : null)
-  const scopeKey = useSwapPageStore(state => state.scopeKey)
+  const scopeKey = useSwapWorkflowState(state => state.scopeKey)
   // Domain sync increments revision without creating a pair, so treat a missing pair as no draft.
   const useEntryPair = !session.state.pair || Boolean(resumeApprovalId)
   const requestedSourceAssetId = useEntryPair
@@ -533,23 +516,6 @@ export function usePublicIncognitoSwap(
     swap.tokenIn,
     swap.tokenOut
   ])
-
-  const setQuote = useCallback(
-    (value: RheaSwapQuoteView | null) => patch({ quote: value }),
-    [patch]
-  )
-  const setReview = useCallback(
-    (value: RheaSwapReviewView | null) => patch({ review: value }),
-    [patch]
-  )
-  const setQuoteKey = useCallback((key: string | null) => patch({ quoteKey: key }), [patch])
-  const setAmountOut = useCallback(
-    (amount: string) => {
-      swap.setAmountOut(amount)
-      patch({ amountOut: amount })
-    },
-    [patch, swap.setAmountOut]
-  )
   const setDepositAddress = useCallback(
     (address: string) => {
       swap.setDepositAddress(address)
@@ -557,36 +523,9 @@ export function usePublicIncognitoSwap(
     },
     [patch, swap.setDepositAddress]
   )
-  const setQuoteError = useCallback(
-    (message: string | null) => {
-      swap.setQuoteError(message)
-      patch({ quoteError: message })
-    },
-    [patch, swap.setQuoteError]
-  )
-  const setQuoteRetryable = useCallback(
-    (retryable: boolean) => patch({ quoteRetryable: retryable }),
-    [patch]
-  )
-  const setIsQuoting = useCallback(
-    (quoting: boolean) => {
-      swap.setIsQuoting(quoting)
-      patch({ quoting })
-    },
-    [patch, swap.setIsQuoting]
-  )
-  const setTransferPreparationError = useCallback(
-    (message: string | null) => patch({ preparationError: message }),
-    [patch]
-  )
 
   useRheaSwapQuote({
-    viewStep:
-      viewStep === 'progress'
-        ? 'input'
-        : viewStep === 'approval-pending'
-          ? 'approval-pending'
-          : viewStep,
+    viewStep: viewStep === 'progress' ? 'input' : viewStep,
     recoveringApproval,
     scopeKey: walletSourcesScope ?? '',
     request: liveQuoteRequest,
@@ -601,15 +540,9 @@ export function usePublicIncognitoSwap(
     lastRequestedKey,
     reviewRefreshTarget,
     autoReviewStartedScope,
-    setQuote,
-    setReview,
-    setQuoteKey,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setQuoteRetryable,
-    setIsQuoting,
-    setTransferPreparationError
+    swap,
+    patch,
+    setQuoteRetryable: quoteRetryable => patch({ quoteRetryable })
   })
 
   useEffect(() => {
@@ -840,7 +773,7 @@ export function usePublicIncognitoSwap(
     amount: swap.amountIn,
     onAmountChange: amount => swap.updateAmountIn(amount)
   })
-  const gasPayer = useSwapPageStore(state => state.gasPayer)
+  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
   const previewFormNearFundingAmount =
     formFee.near && walletOwnedSource?.family === 'near'
       ? nearGasStationPreviewFundingAmount({
@@ -1121,7 +1054,7 @@ export function usePublicIncognitoSwap(
       safeBig(swap.amountIn).gt(0) &&
       Boolean(swap.tokenOut) &&
       !liveQuoteRequest
-    const storeState = useSwapPageStore.getState()
+    const storeState = getState()
     const currentSwapFeeError =
       storeState.swapFeeError &&
       quoteReady &&
@@ -1209,7 +1142,6 @@ export function usePublicIncognitoSwap(
           route => BigInt(quote.estimatedOut) >= BigInt(route.estimatedOut)
         )
       ),
-      showProviderCard: true,
       maxDisabled: maximum.selectableAmount === null,
       maxDisabledReason:
         maximum.selectableAmount === null
@@ -1242,7 +1174,6 @@ export function usePublicIncognitoSwap(
         network: currentNetwork
       }),
       connectRequired: false,
-      omniDialog: omni.dialog,
       gasStationSupported: gasStationCatalog.supported,
       gasChainId: gasStationChainId,
       gasFamily:
@@ -1322,7 +1253,7 @@ export function usePublicIncognitoSwap(
     destinationTokens,
     receiveTargets,
     refreshQuote: () => {
-      if (useSwapPageStore.getState().viewStep === 'review') {
+      if (getState().viewStep === 'review') {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)
         if (!target) return

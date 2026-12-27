@@ -1,16 +1,16 @@
 import { useEffect } from 'react'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 
 export function useSwapGasStationPayment() {
-  const gasStationSupported = useSwapPageStore(state => state.gasStationSupported)
-  const gasChainId = useSwapPageStore(state => state.gasChainId)
-  const quote = useSwapPageStore(state => state.quote)
-  const quoteKey = useSwapPageStore(state => state.quoteKey)
-  const domain = useSwapPageStore(state => state.domain)
-  const confidentialIntentKey = useSwapPageStore(state => state.confidentialIntentKey)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const patch = useSwapPageStore(state => state.patch)
+  const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
+  const gasChainId = useSwapWorkflowState(state => state.gasChainId)
+  const quote = useSwapWorkflowState(state => state.quote)
+  const quoteKey = useSwapWorkflowState(state => state.quoteKey)
+  const domain = useSwapWorkflowState(state => state.domain)
+  const confidentialIntentKey = useSwapWorkflowState(state => state.confidentialIntentKey)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const patch = useSwapWorkflowState(state => state.patch)
   const gas = useGasStationPayment({
     active: gasStationSupported && (viewStep === 'input' || viewStep === 'review'),
     intentKey: domain === 'shield' ? confidentialIntentKey : (quote?.quoteHandle ?? quoteKey ?? ''),

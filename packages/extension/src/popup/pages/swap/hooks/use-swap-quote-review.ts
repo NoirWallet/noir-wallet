@@ -4,10 +4,6 @@ import {
   isRheaSwapQuoteFresh
 } from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { useWalletStore } from '@/store/wallet-store'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
@@ -36,7 +32,7 @@ import {
   buildShieldSwapRequest,
   matchesShieldSwapReview
 } from '@/services/confidential/shield-swap-form'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
 import type { FinalizedOmniTrade } from '@/popup/hooks/useOmniTrade'
@@ -46,35 +42,25 @@ type PrivateSwap = ReturnType<typeof usePrivateSwap>
 
 export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: PrivateSwap | null) {
   const { t } = useTranslation()
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
-  const effective = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
-  const patch = useSwapPageStore(state => state.patch)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const quote = useSwapPageStore(state => state.quote)
-  const quoteKey = useSwapPageStore(state => state.quoteKey)
-  const reviewState = useSwapPageStore(state => state.review)
-  const nativeReview = useSwapPageStore(state => state.nativeReview)
-  const confidentialReview = useSwapPageStore(state => state.confidentialReview)
-  const quoting = useSwapPageStore(state => state.quoting)
-  const sending = useSwapPageStore(state => state.sending)
+  const { currentNetwork, walletId, accountId, portfolio } = useSwapAccount()
+  const { getState } = useSwapStore()
+  const patch = useSwapWorkflowState(state => state.patch)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const quote = useSwapWorkflowState(state => state.quote)
+  const quoteKey = useSwapWorkflowState(state => state.quoteKey)
+  const reviewState = useSwapWorkflowState(state => state.review)
+  const nativeReview = useSwapWorkflowState(state => state.nativeReview)
+  const confidentialReview = useSwapWorkflowState(state => state.confidentialReview)
+  const quoting = useSwapWorkflowState(state => state.quoting)
+  const sending = useSwapWorkflowState(state => state.sending)
   const quoteReview = useQuoteReview()
   const preparing = useRef(false)
-  const feeTier = useSwapPageStore(state => state.networkFeeTier)
+  const feeTier = useSwapWorkflowState(state => state.networkFeeTier)
 
   const reviewPublic = useCallback(
     async (finalized?: FinalizedOmniTrade) => {
       if (!publicSwap || preparing.current) return
-      const state = useSwapPageStore.getState()
+      const state = getState()
       if (state.insufficient) return
       if (publicSwap.nearDirectExchange && publicSwap.swap.tokenIn && publicSwap.swap.tokenOut) {
         if (!publicSwap.refundAddress || publicSwap.walletOwnedSource?.family !== 'near') {
@@ -184,7 +170,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             review,
             confidentiality: liveQuoteRequest.request.confidentiality
           })
-          const current = useSwapPageStore.getState()
+          const current = getState()
           const stationPaysGas = current.gasStationSupported && current.gasPayer === 'station'
           const reviewInput = {
             source: publicSwap.walletOwnedSource,
@@ -308,7 +294,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         }
       }
     },
-    [feeTier, patch, publicSwap, quoteReview, portfolio]
+    [feeTier, getState, patch, publicSwap, quoteReview, portfolio]
   )
 
   const reviewNativeZec = useCallback(async () => {
@@ -376,7 +362,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         nativeZecFundingSource: confidential.nativeZecDestination ?? undefined,
         slippageBps: confidential.slippageBps
       })
-      const current = useSwapPageStore.getState()
+      const current = getState()
       const request =
         current.gasStationSupported && current.gasFeeSelection
           ? {
@@ -405,7 +391,6 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             },
             confidentialReview: null,
             viewStep: 'review',
-            minAmountOut: confidential.preview.minimumOutputRaw,
             sourceNetworkFee: {
               amount: formatBaseUnitDecimalAmount(fee.raw, fee.decimals),
               symbol: fee.symbol
@@ -451,10 +436,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         patch({ preparing: false })
       }
     }
-  }, [patch, privateSwap, quoteReview, accountId, currentNetwork, walletId])
+  }, [getState, patch, privateSwap, quoteReview, accountId, currentNetwork, walletId])
 
   const cancelReview = useCallback(() => {
-    const state = useSwapPageStore.getState()
+    const state = getState()
     if (publicSwap) {
       publicSwap.sequence.current += 1
       publicSwap.reviewRefreshTarget.current = null
@@ -493,10 +478,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       confidentialStationPayment: null,
       swapFeeError: null
     })
-  }, [patch, privateSwap, publicSwap, quoteReview])
+  }, [getState, patch, privateSwap, publicSwap, quoteReview])
 
   const getQuote = useCallback(() => {
-    const state = useSwapPageStore.getState()
+    const state = getState()
     if (state.domain === 'shield') {
       if (state.privatePath === 'native-zec') void reviewNativeZec()
       else void reviewConfidential()
@@ -507,7 +492,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       return
     }
     void reviewPublic()
-  }, [publicSwap, reviewConfidential, reviewNativeZec, reviewPublic])
+  }, [getState, publicSwap, reviewConfidential, reviewNativeZec, reviewPublic])
 
   useResumeRheaSwapReview({
     target: publicSwap?.reviewRefreshTarget ?? { current: null },
@@ -578,11 +563,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     getQuote,
     cancelReview,
     reviewPublic,
-    reviewNativeZec,
-    reviewConfidential,
-    preparing,
     reviewScope,
-    reviewId,
-    reviewStatus
+    reviewId
   }
 }

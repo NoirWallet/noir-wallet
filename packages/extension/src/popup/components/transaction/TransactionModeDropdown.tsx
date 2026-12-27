@@ -1,6 +1,6 @@
 import { useTranslation, type Translator } from '@/i18n'
 import { Icon } from '@iconify/react'
-import type { BalanceDomain } from '@/popup/components/account/BalanceDomainTabs'
+import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,9 +13,9 @@ export const sendModeLabels = {
   public: 'Public',
   private: 'Incognito',
   shield: 'Shield'
-} satisfies Record<BalanceDomain, string>
+} satisfies Record<HomeAssetDomain, string>
 
-export function swapModeLabels(t: Translator): Record<BalanceDomain, string> {
+export function swapModeLabels(t: Translator): Record<HomeAssetDomain, string> {
   return {
     public: t('swap.publicMode'),
     private: t('swap.incognitoMode'),

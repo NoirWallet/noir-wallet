@@ -7,11 +7,12 @@ export interface SwapCatalogFilter {
   readonly network: string
 }
 
-export interface SwapPageActions {
+export interface SwapInteractions {
   setAmountIn: (value: string) => void
   selectToken: (side: 'in' | 'out') => void
   applyCatalogToken: (side: 'in' | 'out', token: RheaSwapToken) => void
   loadCatalogTokens: (
+    side: 'in' | 'out',
     filter: SwapCatalogFilter,
     onTokens: (tokens: readonly RheaSwapToken[]) => void,
     isCancelled: () => boolean
@@ -36,47 +37,4 @@ export interface SwapPageActions {
   continueApproval: () => void
   setGasPayer: (payer: 'token' | 'station') => void
   applyGasFeeSelection: (selection: EvmFeeSelection) => void
-}
-
-const noop = () => {}
-
-const idleActions: SwapPageActions = {
-  setAmountIn: noop,
-  selectToken: noop,
-  applyCatalogToken: noop,
-  loadCatalogTokens: async () => {},
-  applyShieldPickerKey: noop,
-  switchTokens: noop,
-  getQuote: noop,
-  confirm: noop,
-  cancelReview: noop,
-  refreshQuote: noop,
-  retryCatalog: noop,
-  selectMaximum: noop,
-  selectProviderRoute: noop,
-  acceptNewPrice: noop,
-  changeDomain: noop,
-  connect: noop,
-  retryFee: noop,
-  retryPreparation: noop,
-  invalidateQuote: noop,
-  selectZecSource: noop,
-  selectZecDestination: noop,
-  continueApproval: noop,
-  setGasPayer: noop,
-  applyGasFeeSelection: noop
-}
-
-let currentActions: SwapPageActions = idleActions
-
-export function setSwapPageActions(actions: SwapPageActions): void {
-  currentActions = actions
-}
-
-export function getSwapPageActions(): SwapPageActions {
-  return currentActions
-}
-
-export function resetSwapPageActions(): void {
-  currentActions = idleActions
 }

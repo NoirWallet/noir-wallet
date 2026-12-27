@@ -2,8 +2,6 @@ import { useTranslation } from '@/i18n'
 import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { useSettingsStore } from '@/store/settings-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import {
   getSwapDisplayChains,
@@ -11,9 +9,8 @@ import {
 } from '@/services/swap/swap-catalog-loading'
 import { formatChainName } from '@/lib/format'
 import { SwapTokenSelector } from '@/popup/pages/swap/components/swap-token-selector'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import { useSwapTokenPickers } from '@/popup/pages/swap/hooks/use-swap-token-pickers'
-import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
+import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenPicker'
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { shieldTokenPickerBalance } from '@/services/confidential/shield-transfer'
@@ -24,40 +21,33 @@ import {
   isOrdinarySwapSourceCatalogToken,
   resolveSwapSelectorBalanceMode
 } from '@/services/swap/swap-page-model'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { useZcashBalance, useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
+import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
 
-export function SwapTokenPickerHost() {
+export function SwapTokenPicker({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
-  const { picker, pickerKind, close, selectCatalog, selectShield } = useSwapTokenPickers()
-  const sourceTokens = useSwapPageStore(state => state.sourceTokens)
-  const destinationTokens = useSwapPageStore(state => state.destinationTokens)
-  const shieldPickerRows = useSwapPageStore(state => state.shieldPickerRows)
-  const tokenIn = useSwapPageStore(state => state.tokenIn)
-  const tokenOut = useSwapPageStore(state => state.tokenOut)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const enabledChains = useSwapPageStore(state => state.enabledChains)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentAccount = useWalletStore(state => state.getCurrentAccount())
-  const chainEndpointRuntimeKey = useSettingsStore(state =>
-    getChainEndpointRuntimeKey(state.chainEndpointSettings)
-  )
-  const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
-  const effectiveAccount = resolveEffectiveActiveAccountIdentity({
+  const picker = useSwapWorkflowState(state => state.picker)
+  const pickerKind = useSwapWorkflowState(state => state.pickerKind)
+  const patch = useSwapWorkflowState(state => state.patch)
+  const close = () => patch({ picker: null })
+  const sourceTokens = useSwapWorkflowState(state => state.sourceTokens)
+  const destinationTokens = useSwapWorkflowState(state => state.destinationTokens)
+  const shieldPickerRows = useSwapWorkflowState(state => state.shieldPickerRows)
+  const tokenIn = useSwapWorkflowState(state => state.tokenIn)
+  const tokenOut = useSwapWorkflowState(state => state.tokenOut)
+  const {
+    currentNetwork,
     currentWalletId,
     currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effectiveAccount?.walletId ?? null
-  const accountId = effectiveAccount?.accountId ?? null
-  const walletSourcesScope =
-    walletId && accountId
-      ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
-      : null
-  const zcashBalance = useZcashBalance(currentNetwork, walletId, accountId)
+    currentAccount,
+    activeAccount,
+    effective: effectiveAccount,
+    walletId,
+    accountId,
+    walletSourcesScope,
+    zcashBalance
+  } = useSwapAccount()
+  const enabledChains = useSwapWorkflowState(state => state.enabledChains)
   const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
   const zcashOptions = useZcashFundingOptions(
     zcashBalance,
@@ -67,14 +57,14 @@ export function SwapTokenPickerHost() {
     depositCapabilities.zcash.bonsai
   )
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
-  const zecSourceRows = useSwapPageStore(state => state.zecSourceRows)
-  const zecDestinationRows = useSwapPageStore(state => state.zecDestinationRows)
-  const zecDestinationType = useSwapPageStore(state => state.zecDestinationType)
-  const domain = useSwapPageStore(state => state.domain)
-  const privatePath = useSwapPageStore(state => state.privatePath)
-  const fundingSource = useSwapPageStore(state => state.fundingSource)
-  const isZecSource = useSwapPageStore(state => state.isZecSource)
-  const sessionSelection = useSwapPageStore(state => state.session.selection)
+  const zecSourceRows = useSwapWorkflowState(state => state.zecSourceRows)
+  const zecDestinationRows = useSwapWorkflowState(state => state.zecDestinationRows)
+  const zecDestinationType = useSwapWorkflowState(state => state.zecDestinationType)
+  const domain = useSwapWorkflowState(state => state.domain)
+  const privatePath = useSwapWorkflowState(state => state.privatePath)
+  const fundingSource = useSwapWorkflowState(state => state.fundingSource)
+  const isZecSource = useSwapWorkflowState(state => state.isZecSource)
+  const sessionSelection = useSwapWorkflowState(state => state.session.selection)
   const open = picker !== null
   const selected = picker === 'in' ? tokenIn : tokenOut
   const tokens = picker === 'in' ? sourceTokens : destinationTokens
@@ -92,7 +82,7 @@ export function SwapTokenPickerHost() {
           searchTerms: row.searchTerms,
           selected: isZecSource && row.zcashFundingSource === fundingSource,
           onSelect: () => {
-            getSwapPageActions().selectZecSource(row.zcashFundingSource)
+            actions.selectZecSource(row.zcashFundingSource)
           }
         }))
       : []
@@ -144,7 +134,7 @@ export function SwapTokenPickerHost() {
                   )?.key ?? selected?.assetId)
                 : selected?.assetId
             }
-            onSelect={({ key }) => selectShield(key)}
+            onSelect={({ key }) => actions.applyShieldPickerKey(picker, key)}
           />
         )}
       </TokenSelectorDialog>
@@ -222,7 +212,7 @@ export function SwapTokenPickerHost() {
                           Boolean(tokenOut && isZecToken(tokenOut)) &&
                           zecDestinationType === row.zcashFundingSource,
                         onSelect: () => {
-                          getSwapPageActions().selectZecDestination(row.zcashFundingSource)
+                          actions.selectZecDestination(row.zcashFundingSource)
                         }
                       })
                     )
@@ -232,12 +222,9 @@ export function SwapTokenPickerHost() {
           }
           emptyMessage={picker === 'in' ? t('swap.noSource') : t('swap.noDestination')}
           loadTokens={(filter, onTokens, isCancelled) =>
-            getSwapPageActions().loadCatalogTokens(filter, onTokens, isCancelled)
+            actions.loadCatalogTokens(picker, filter, onTokens, isCancelled)
           }
-          onSelect={token => {
-            selectCatalog(token)
-            getSwapPageActions().applyCatalogToken(picker, token)
-          }}
+          onSelect={token => actions.applyCatalogToken(picker, token)}
         />
       )}
     </TokenSelectorDialog>

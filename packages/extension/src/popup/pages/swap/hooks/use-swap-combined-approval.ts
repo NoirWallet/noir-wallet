@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 
 export function useSwapCombinedApproval(onBroadcast: (swapHash: string, swapId: string) => void) {
-  const combinedProgress = useSwapPageStore(state => state.combinedProgress)
-  const patch = useSwapPageStore(state => state.patch)
+  const combinedProgress = useSwapWorkflowState(state => state.combinedProgress)
+  const patch = useSwapWorkflowState(state => state.patch)
   const approvalId = combinedProgress?.approvalId
   const pending =
     combinedProgress?.status === 'approving' || combinedProgress?.status === 'submitting'
@@ -39,6 +39,6 @@ export function useSwapCombinedApproval(onBroadcast: (swapHash: string, swapId: 
   useEffect(() => {
     if (combinedProgress?.status !== 'broadcast') return
     onBroadcast(combinedProgress.swapHash, combinedProgress.swapId)
-    patch({ combinedProgress: null, combinedNetworkName: null })
+    patch({ combinedProgress: null })
   }, [combinedProgress, onBroadcast, patch])
 }

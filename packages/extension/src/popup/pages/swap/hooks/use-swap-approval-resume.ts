@@ -1,106 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from '@/i18n'
-import { parseAccountId } from '@/core/accounts/domain'
-import { parseKeyDomainId } from '@/core/keyring/domain'
-import { parseTransactionId } from '@/core/transactions/domain'
-import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
-import { useSwapApprovalContinuation } from '@/popup/hooks/useSwapApprovalContinuation'
-import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
+import {
+  useApprovalRestore,
+  useSwapApprovalContinuation
+} from '@/popup/hooks/useSwapApprovalContinuation'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { useWalletStore } from '@/store/wallet-store'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
-import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
-import type { TransactionGraph } from '@/core/transactions/domain'
 
 type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type QuoteReview = ReturnType<typeof useSwapQuoteReview>
 
 export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: QuoteReview) {
   const { t } = useTranslation()
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
-  const effective = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
-  const [params] = useSearchParams()
-  const resumeApprovalId = params.get('resumeApproval')
-  const patch = useSwapPageStore(state => state.patch)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const submittedApproval = useSwapPageStore(state => state.submittedApproval)
-  const quote = useSwapPageStore(state => state.quote)
-  const quoteKey = useSwapPageStore(state => state.quoteKey)
-  const tokenIn = useSwapPageStore(state => state.tokenIn)
-  const tokenOut = useSwapPageStore(state => state.tokenOut)
-  const amountIn = useSwapPageStore(state => state.amountIn)
-  const recipientAddress = useSwapPageStore(state => state.recipientAddress)
-  const domain = useSwapPageStore(state => state.domain)
-  const [continuation, setContinuation] = useState<SwapApprovalContinuation | undefined>(undefined)
-  const [restore, setRestore] = useState<{
-    record: SwapApprovalContinuation
-    graph: TransactionGraph
-  } | null>(null)
-  const restoredId = useRef<string | null>(null)
+  const { currentNetwork, walletId, accountId } = useSwapAccount()
+  const patch = useSwapWorkflowState(state => state.patch)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const submittedApproval = useSwapWorkflowState(state => state.submittedApproval)
+  const quote = useSwapWorkflowState(state => state.quote)
+  const quoteKey = useSwapWorkflowState(state => state.quoteKey)
+  const tokenIn = useSwapWorkflowState(state => state.tokenIn)
+  const tokenOut = useSwapWorkflowState(state => state.tokenOut)
+  const amountIn = useSwapWorkflowState(state => state.amountIn)
+  const recipientAddress = useSwapWorkflowState(state => state.recipientAddress)
+  const domain = useSwapWorkflowState(state => state.domain)
+  const { restore, restoredId } = useApprovalRestore(
+    currentNetwork,
+    walletId,
+    accountId,
+    'swap',
+    patch
+  )
   const preparing = useRef(false)
   const sourceMode = publicSwap?.sourceMode ?? (domain === 'private' ? 'private' : 'main')
-
-  useEffect(() => {
-    if (!resumeApprovalId) {
-      setContinuation(undefined)
-      setRestore(null)
-      restoredId.current = null
-      return
-    }
-    let cancelled = false
-    void swapApprovalContinuationClient
-      .get(resumeApprovalId)
-      .then(async record => {
-        if (cancelled) return
-        if (
-          !record ||
-          record.purpose === 'public-private-send' ||
-          record.network !== currentNetwork ||
-          record.walletId !== walletId ||
-          record.accountId !== accountId
-        ) {
-          if (record?.purpose !== 'public-private-send') {
-            patch({ quoteError: t('swap.resumeFailed') })
-          }
-          setContinuation(undefined)
-          return
-        }
-        const graph = await new IndexedDbTransactionRepository().get(
-          {
-            keyDomainId: parseKeyDomainId(record.walletId),
-            accountId: parseAccountId(record.accountId)
-          },
-          parseTransactionId(record.transactionId)
-        )
-        if (cancelled) return
-        if (!graph) {
-          patch({ quoteError: t('swap.resumeFailed') })
-          return
-        }
-        setContinuation(record)
-        setRestore({ record, graph })
-      })
-      .catch(() => {
-        if (!cancelled) patch({ quoteError: t('swap.resumeFailed') })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [accountId, currentNetwork, patch, resumeApprovalId, t, walletId])
 
   useEffect(() => {
     if (!restore || !publicSwap || restoredId.current === restore.record.transactionId) return
@@ -118,14 +51,7 @@ export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: Quo
     }
     restoredId.current = restore.record.transactionId
     patch({
-      submittedApproval: {
-        graph: restore.graph,
-        token: restore.record.token,
-        spender: restore.record.spender,
-        amountRaw: restore.record.amountRaw,
-        owner: restore.record.owner,
-        executionMode: restore.record.sourceMode
-      },
+      submittedApproval: restore.submittedApproval,
       viewStep: 'approval-pending',
       domain: restore.record.sourceMode === 'private' ? 'private' : 'public'
     })
@@ -134,7 +60,7 @@ export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: Quo
   const continueAfterApproval = useSwapApprovalContinuation({
     phase: viewStep === 'progress' ? 'input' : viewStep,
     approval: submittedApproval,
-    continuation,
+    continuation: restore?.record,
     walletId,
     accountId,
     intent: {

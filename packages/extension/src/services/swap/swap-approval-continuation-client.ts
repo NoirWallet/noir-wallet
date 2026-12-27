@@ -108,18 +108,51 @@ export function getSubmittedSwapApprovalChainId(approval: SubmittedSwapApproval 
   return origin?.target.kind === 'onchain' ? origin.target.chainId : null
 }
 
-export async function readSubmittedSwapApprovalStatus(input: {
-  walletId: string
-  accountId: string
-  transactionId: string
-}): Promise<
-  | { status: 'failed'; failure: TransactionGraph['root']['failure'] }
-  | { status: 'pending' | 'final' }
-> {
-  const graph = await new IndexedDbTransactionRepository().get(
+type ApprovalKey = Pick<SwapApprovalContinuation, 'walletId' | 'accountId' | 'transactionId'>
+
+function readApprovalGraph(input: ApprovalKey) {
+  return new IndexedDbTransactionRepository().get(
     { keyDomainId: parseKeyDomainId(input.walletId), accountId: parseAccountId(input.accountId) },
     parseTransactionId(input.transactionId)
   )
+}
+
+export async function restoreSwapApproval(
+  transactionId: string,
+  scope: {
+    network: SwapApprovalContinuation['network']
+    walletId: string | null
+    accountId: string | null
+  },
+  purpose: 'swap' | 'transfer' | 'public-private-send'
+) {
+  const record = await swapApprovalContinuationClient.get(transactionId)
+  if (purpose === 'swap' && record?.purpose === 'public-private-send') return null
+  if (
+    !record ||
+    record.network !== scope.network ||
+    record.walletId !== scope.walletId ||
+    record.accountId !== scope.accountId ||
+    (purpose === 'public-private-send') !== (record.purpose === 'public-private-send')
+  ) {
+    throw new Error('Swap approval does not match the active account or operation')
+  }
+  const graph = await readApprovalGraph(record)
+  if (!graph) throw new Error('Swap approval transaction unavailable')
+  const { token, spender, amountRaw, owner, sourceMode } = record
+  return {
+    record,
+    submittedApproval: { graph, token, spender, amountRaw, owner, executionMode: sourceMode }
+  }
+}
+
+export async function readSubmittedSwapApprovalStatus(
+  input: ApprovalKey
+): Promise<
+  | { status: 'failed'; failure: TransactionGraph['root']['failure'] }
+  | { status: 'pending' | 'final' }
+> {
+  const graph = await readApprovalGraph(input)
   if (graph?.root.status === 'failed') return { status: 'failed', failure: graph.root.failure }
   return { status: graph?.root.status === 'final' ? 'final' : 'pending' }
 }

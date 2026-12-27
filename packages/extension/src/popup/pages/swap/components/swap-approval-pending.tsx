@@ -6,14 +6,14 @@ import { getChainFromAssetId } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 
-export function SwapApprovalPendingHost() {
+export function SwapApprovalPending({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
   const { goBack, navigate } = useNavigate()
   const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const state = useSwapPageStore()
+  const state = useSwapWorkflowState()
   const activityDomain = state.domain === 'shield' ? 'shield' : state.domain
   const combined = state.combinedProgress
   const broadcast = combined?.status === 'broadcast' ? combined : null
@@ -26,22 +26,22 @@ export function SwapApprovalPendingHost() {
           ? {
               kind: 'approval-failed' as const,
               error: combined.message ?? t('swap.approveAgain'),
-              onEdit: () => getSwapPageActions().cancelReview()
+              onEdit: actions.cancelReview
             }
           : combined.status === 'review-required'
             ? {
                 kind: 'review-required' as const,
                 error: combined.message ?? t('swap.checkDetails'),
                 continueDisabled: state.preparing,
-                onContinue: () => getSwapPageActions().retryPreparation()
+                onContinue: actions.retryPreparation
               }
             : state.approvalError
               ? {
                   kind: 'retry' as const,
                   error: state.approvalError,
-                  onEdit: () => getSwapPageActions().cancelReview(),
+                  onEdit: () => actions.cancelReview(),
                   disabled: state.preparing,
-                  onRetry: () => getSwapPageActions().retryPreparation()
+                  onRetry: actions.retryPreparation
                 }
               : { kind: 'submitting' as const }
     return (
@@ -58,7 +58,7 @@ export function SwapApprovalPendingHost() {
         originTxHash={broadcast?.swapHash}
         router={state.review?.router}
         beforeSubmission={beforeSubmission}
-        onClose={broadcast ? goBack : () => getSwapPageActions().cancelReview()}
+        onClose={broadcast ? goBack : actions.cancelReview}
         onViewActivity={() =>
           navigate(homeActivityPath(activityDomain, broadcast?.swapId ?? combined.approvalId))
         }
@@ -77,7 +77,7 @@ export function SwapApprovalPendingHost() {
         loading={state.preparing}
         disabled={state.preparing}
         awaitingHardwareSignature={state.submittedApproval.awaitingHardwareSignature === true}
-        onContinue={() => getSwapPageActions().continueApproval()}
+        onContinue={actions.continueApproval}
         onOpenActivity={() =>
           navigate(homeActivityPath(activityDomain, state.submittedApproval!.graph.root.id))
         }
@@ -99,7 +99,7 @@ export function SwapApprovalPendingHost() {
         destinationChain={state.tokenOut.blockchain}
         router={state.review?.router}
         beforeSubmission={{ kind: 'submitting' }}
-        onClose={() => getSwapPageActions().cancelReview()}
+        onClose={actions.cancelReview}
         onViewActivity={() => navigate(homeActivityPath(activityDomain))}
       />
     )

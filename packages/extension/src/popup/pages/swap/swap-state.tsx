@@ -1,4 +1,12 @@
-import { create } from 'zustand'
+import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createStore, useStore } from 'zustand'
+import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
+import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selection'
+import { useSettingsStore } from '@/store/settings-store'
+import { useWalletStore } from '@/store/wallet-store'
 import type { FundingSource } from '@/types'
 import type {
   RheaSwapQuoteView,
@@ -103,22 +111,14 @@ export interface SwapPageState {
   approvalError: string | null
   actionLabel: string
   connectRequired: boolean
-  hardwareTabRequired: boolean
-  hardwarePath: string
-  omniDialog: unknown
   isZecSource: boolean
   isZecDestination: boolean
   providerName: string | undefined
   routerName: string | undefined
   providerAlternatives: readonly RheaSwapRouteView[]
   providerSelectedAmountRaw: string | undefined
-  showProviderCard: boolean
   networkFee: string | undefined
   maxDisabled: boolean
-  reviewAmountIn: string
-  reviewAmountOut: string
-  minAmountOut: string
-  priceImpact: number | undefined
   sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
   feeUnavailable: boolean
   feeError: boolean
@@ -165,20 +165,17 @@ export interface SwapPageState {
   networkFeeTier: NetworkFeeTier
   confidentialActivityId: string | null
   combinedProgress: CombinedEvmSwapProgress | null
-  combinedNetworkName: string | null
   recoveringApproval: boolean
-  approvalRecoveryError: string | null
   gasPayer: 'token' | 'station'
   zecSourceRows: readonly NativeZecSwapRow[]
   zecDestinationRows: ReturnType<typeof buildZcashSwapRows>['destinations']
   canEnableReceiveNetwork: boolean
   session: SwapSession
-  sessionHydrated: boolean
   sessionSnapshotScope: string | null
   sessionSnapshotPair: SavedSwapTokenSelection | undefined
 }
 
-export const EMPTY_SWAP_SESSION: SwapSession = {
+const EMPTY_SWAP_SESSION: SwapSession = {
   domain: null,
   selection: null,
   pair: null,
@@ -246,22 +243,14 @@ const initialState: SwapPageState = {
   approvalError: null,
   actionLabel: '',
   connectRequired: false,
-  hardwareTabRequired: false,
-  hardwarePath: '/swap',
-  omniDialog: null,
   isZecSource: false,
   isZecDestination: false,
   providerName: undefined,
   routerName: undefined,
   providerAlternatives: [],
   providerSelectedAmountRaw: undefined,
-  showProviderCard: false,
   networkFee: undefined,
   maxDisabled: false,
-  reviewAmountIn: '',
-  reviewAmountOut: '',
-  minAmountOut: '',
-  priceImpact: undefined,
   sourceNetworkFee: null,
   feeUnavailable: false,
   feeError: false,
@@ -293,15 +282,12 @@ const initialState: SwapPageState = {
   networkFeeTier: DEFAULT_NETWORK_FEE_TIER,
   confidentialActivityId: null,
   combinedProgress: null,
-  combinedNetworkName: null,
   recoveringApproval: false,
-  approvalRecoveryError: null,
   gasPayer: 'token',
   zecSourceRows: [],
   zecDestinationRows: [],
   canEnableReceiveNetwork: false,
   session: EMPTY_SWAP_SESSION,
-  sessionHydrated: false,
   sessionSnapshotScope: null,
   sessionSnapshotPair: undefined
 }
@@ -312,23 +298,102 @@ interface SwapPageStore extends SwapPageState {
   reset: (scopeKey: string | null, domain: SwapBalanceDomain) => void
 }
 
-export const useSwapPageStore = create<SwapPageStore>(set => ({
-  ...initialState,
-  patch: partial => set(partial),
-  dispatchSession: action =>
-    set(state => ({
-      session: swapSessionReducer(state.session, action)
-    })),
-  reset: (scopeKey, domain) =>
-    set({
-      ...initialState,
-      scopeKey,
-      domain,
-      sourceBadge:
-        domain === 'private' ? 'Incognito' : domain === 'shield' ? 'Confidential' : 'Public',
-      destinationBadge:
-        domain === 'private' ? 'Incognito' : domain === 'shield' ? 'Confidential' : 'Public',
-      destinationIsConfidential: domain === 'shield',
-      pickerKind: domain === 'shield' ? 'shield' : 'catalog'
-    })
-}))
+const createSwapStore = () =>
+  createStore<SwapPageStore>(set => ({
+    ...initialState,
+    patch: partial => set(partial),
+    dispatchSession: action =>
+      set(state => ({
+        session: swapSessionReducer(state.session, action)
+      })),
+    reset: (scopeKey, domain) =>
+      set({
+        ...initialState,
+        scopeKey,
+        domain,
+        sourceBadge:
+          domain === 'private' ? 'Incognito' : domain === 'shield' ? 'Confidential' : 'Public',
+        destinationBadge:
+          domain === 'private' ? 'Incognito' : domain === 'shield' ? 'Confidential' : 'Public',
+        destinationIsConfidential: domain === 'shield',
+        pickerKind: domain === 'shield' ? 'shield' : 'catalog'
+      })
+  }))
+
+const SwapStateContext = createContext<ReturnType<typeof createSwapStore> | null>(null)
+
+function useSwapAccountSnapshot() {
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const currentWalletId = useWalletStore(state => state.currentWalletId)
+  const currentAccountId = useWalletStore(state => state.currentAccountId)
+  const currentAccount = useWalletStore(state => state.getCurrentAccount())
+  const chainEndpointRuntimeKey = useSettingsStore(state =>
+    getChainEndpointRuntimeKey(state.chainEndpointSettings)
+  )
+  const {
+    activeAccount,
+    error: accountError,
+    refresh: refreshAccountNetworks
+  } = useActiveAccountNetworks({ retryOnError: true })
+  const effective = resolveEffectiveActiveAccountIdentity({
+    currentWalletId,
+    currentAccountId,
+    nativeAccount: activeAccount
+  })
+  const walletId = effective?.walletId ?? null
+  const accountId = effective?.accountId ?? null
+  const portfolioSnapshot = usePortfolioSnapshot(walletId, accountId)
+  const zcashBalance = useZcashBalance(currentNetwork, walletId, accountId)
+  return {
+    currentNetwork,
+    currentWalletId,
+    currentAccountId,
+    currentAccount,
+    activeAccount,
+    accountError,
+    refreshAccountNetworks,
+    effective,
+    walletId,
+    accountId,
+    portfolioSnapshot,
+    portfolio: portfolioSnapshot.model,
+    zcashBalance,
+    preferenceScope: createSwapTokenPreferenceScope(walletId, accountId, currentNetwork),
+    walletSourcesScope:
+      walletId && accountId
+        ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
+        : null
+  }
+}
+
+const SwapAccountContext = createContext<ReturnType<typeof useSwapAccountSnapshot> | null>(null)
+
+export function useSwapAccount() {
+  const account = useContext(SwapAccountContext)
+  if (!account) throw new Error('Swap account requires a SwapStateProvider')
+  return account
+}
+
+export function SwapStateProvider({ children }: { readonly children: ReactNode }) {
+  const [store] = useState(createSwapStore)
+  const account = useSwapAccountSnapshot()
+  return (
+    <SwapStateContext.Provider value={store}>
+      <SwapAccountContext.Provider value={account}>{children}</SwapAccountContext.Provider>
+    </SwapStateContext.Provider>
+  )
+}
+
+export function useSwapStore() {
+  const store = useContext(SwapStateContext)
+  if (!store) throw new Error('Swap state requires a SwapStateProvider')
+  return store
+}
+
+export function useSwapWorkflowState(): SwapPageStore
+export function useSwapWorkflowState<Selected>(
+  selector: (state: SwapPageStore) => Selected
+): Selected
+export function useSwapWorkflowState(selector?: (state: SwapPageStore) => unknown): unknown {
+  return useStore(useSwapStore(), selector ?? (state => state))
+}

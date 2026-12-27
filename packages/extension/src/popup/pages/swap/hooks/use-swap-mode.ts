@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useNavigate } from '@/popup/provider/Router'
-import type { BalanceDomain } from '@/popup/components/account/BalanceDomainTabs'
-import { useWalletStore } from '@/store/wallet-store'
 import { useSwapPreferences } from '@/store/swap-store'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import {
   resolveSwapBalanceDomain,
   swapSearchWithDomain,
@@ -17,15 +13,12 @@ import {
   parseShieldSwapZecSourceParam,
   resolveDefaultShieldZecSource
 } from '@/services/confidential/shield-swap-zec-sources'
-import {
-  createSwapTokenPreferenceScope,
-  resolveSharedSwapPair
-} from '@/services/swap/swap-token-selection'
+import { resolveSharedSwapPair } from '@/services/swap/swap-token-selection'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
-import type { PrivateSwapPath } from '@/popup/pages/swap/store/swap-page-store'
+import type { PrivateSwapPath, SwapPageState } from '@/popup/pages/swap/swap-state'
 
 export function useSwapMode(
-  available: readonly BalanceDomain[],
+  available: readonly SwapBalanceDomain[],
   shieldDefault: {
     readonly confidentialAvailable: boolean
     readonly nativeZecAvailable: boolean
@@ -34,26 +27,12 @@ export function useSwapMode(
 ) {
   const [params] = useSearchParams()
   const { navigate } = useNavigate()
-  const domain = useSwapPageStore(state => state.domain)
-  const privatePath = useSwapPageStore(state => state.privatePath)
-  const session = useSwapPageStore(state => state.session)
-  const sessionHydrated = useSwapPageStore(state => state.sessionHydrated)
-  const sessionSnapshotScope = useSwapPageStore(state => state.sessionSnapshotScope)
-  const patch = useSwapPageStore(state => state.patch)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
-  const effective = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const preferenceScope = createSwapTokenPreferenceScope(
-    effective?.walletId ?? null,
-    effective?.accountId ?? null,
-    currentNetwork
-  )
+  const domain = useSwapWorkflowState(state => state.domain)
+  const privatePath = useSwapWorkflowState(state => state.privatePath)
+  const session = useSwapWorkflowState(state => state.session)
+  const sessionSnapshotScope = useSwapWorkflowState(state => state.sessionSnapshotScope)
+  const patch = useSwapWorkflowState(state => state.patch)
+  const { effective, preferenceScope } = useSwapAccount()
   const savedSelection = useSwapPreferences(state =>
     preferenceScope ? state.tokenSelections[preferenceScope] : undefined
   )
@@ -87,7 +66,6 @@ export function useSwapMode(
   })
   const shieldPathReady =
     Boolean(preferenceScope) &&
-    sessionHydrated &&
     sessionSnapshotScope === preferenceScope &&
     shieldDefault.enabledChains !== undefined
 
@@ -158,15 +136,14 @@ export function useSwapMode(
     domain,
     entry,
     shieldSource,
-    changeDomain,
-    available
+    changeDomain
   }
 }
 
 function resolveShieldPrivatePath(input: {
   readonly next: SwapBalanceDomain
   readonly shieldSource: ReturnType<typeof parseShieldSwapZecSourceParam>
-  readonly sessionSelection: ReturnType<typeof useSwapPageStore.getState>['session']['selection']
+  readonly sessionSelection: SwapPageState['session']['selection']
   readonly defaultShieldSource: ReturnType<typeof resolveDefaultShieldZecSource>
   readonly shieldPathReady: boolean
 }): PrivateSwapPath {

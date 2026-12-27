@@ -7,30 +7,30 @@ import {
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 
-export function SwapFeeControlHost() {
-  const isZecSource = useSwapPageStore(state => state.isZecSource)
-  const networkFee = useSwapPageStore(state => state.networkFee)
-  const feeByTier = useSwapPageStore(state => state.feeByTier)
-  const feeLoadingByTier = useSwapPageStore(state => state.feeLoadingByTier)
-  const feeFastAvailable = useSwapPageStore(state => state.feeFastAvailable)
-  const feeUnavailable = useSwapPageStore(state => state.feeUnavailable)
-  const sourceNetworkFee = useSwapPageStore(state => state.sourceNetworkFee)
-  const feeFamily = useSwapPageStore(state => state.feeFamily)
-  const gasStationSupported = useSwapPageStore(state => state.gasStationSupported)
-  const gasChainId = useSwapPageStore(state => state.gasChainId)
-  const gasFamily = useSwapPageStore(state => state.gasFamily)
-  const gasFeeAmountRaw = useSwapPageStore(state => state.gasFeeAmountRaw)
-  const gasDisplayTierFeeWei = useSwapPageStore(state => state.gasDisplayTierFeeWei)
-  const gasFeeLoading = useSwapPageStore(state => state.gasFeeLoading)
-  const gasNativeDecimals = useSwapPageStore(state => state.gasNativeDecimals)
-  const gasNativeSymbol = useSwapPageStore(state => state.gasNativeSymbol)
-  const gasFeeSelection = useSwapPageStore(state => state.gasFeeSelection)
-  const gasFeeDetails = useSwapPageStore(state => state.gasFeeDetails)
-  const gasPayer = useSwapPageStore(state => state.gasPayer)
-  const networkFeeTier = useSwapPageStore(state => state.networkFeeTier)
+export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions }) {
+  const isZecSource = useSwapWorkflowState(state => state.isZecSource)
+  const networkFee = useSwapWorkflowState(state => state.networkFee)
+  const feeByTier = useSwapWorkflowState(state => state.feeByTier)
+  const feeLoadingByTier = useSwapWorkflowState(state => state.feeLoadingByTier)
+  const feeFastAvailable = useSwapWorkflowState(state => state.feeFastAvailable)
+  const feeUnavailable = useSwapWorkflowState(state => state.feeUnavailable)
+  const sourceNetworkFee = useSwapWorkflowState(state => state.sourceNetworkFee)
+  const feeFamily = useSwapWorkflowState(state => state.feeFamily)
+  const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
+  const gasChainId = useSwapWorkflowState(state => state.gasChainId)
+  const gasFamily = useSwapWorkflowState(state => state.gasFamily)
+  const gasFeeAmountRaw = useSwapWorkflowState(state => state.gasFeeAmountRaw)
+  const gasDisplayTierFeeWei = useSwapWorkflowState(state => state.gasDisplayTierFeeWei)
+  const gasFeeLoading = useSwapWorkflowState(state => state.gasFeeLoading)
+  const gasNativeDecimals = useSwapWorkflowState(state => state.gasNativeDecimals)
+  const gasNativeSymbol = useSwapWorkflowState(state => state.gasNativeSymbol)
+  const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection)
+  const gasFeeDetails = useSwapWorkflowState(state => state.gasFeeDetails)
+  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
+  const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
   const walletId = useWalletStore(state => state.currentWalletId)
@@ -59,7 +59,7 @@ export function SwapFeeControlHost() {
           tier={feeTier}
           onTierChange={tier => {
             setFeeTier(tier)
-            getSwapPageActions().invalidateQuote()
+            actions.invalidateQuote()
           }}
           feeByTier={feeByTier}
           loadingByTier={feeLoadingByTier ?? undefined}
@@ -90,15 +90,13 @@ export function SwapFeeControlHost() {
             nativeDecimals: gasNativeDecimals,
             nativeSymbol: gasNativeSymbol,
             payer: gasPayer,
-            onPayerChange: payer => getSwapPageActions().setGasPayer(payer),
+            onPayerChange: payer => actions.setGasPayer(payer),
             onSelectSpeed:
               gasFamily === 'evm'
-                ? tier => getSwapPageActions().applyGasFeeSelection({ kind: 'tier', tier })
+                ? tier => actions.applyGasFeeSelection({ kind: 'tier', tier })
                 : () => undefined,
             onFeeSelectionChange:
-              gasFamily === 'evm'
-                ? selection => getSwapPageActions().applyGasFeeSelection(selection)
-                : () => undefined
+              gasFamily === 'evm' ? actions.applyGasFeeSelection : () => undefined
           })}
           amount={sourceNetworkFee?.amount}
           symbol={sourceNetworkFee?.symbol ?? gasNativeSymbol}
@@ -129,8 +127,8 @@ export function SwapFeeControlHost() {
           symbol={sourceNetworkFee.symbol}
           customDefaults={gasFeeDetails}
           disabled={gasFeeLoading}
-          onTierChange={tier => getSwapPageActions().applyGasFeeSelection({ kind: 'tier', tier })}
-          onSelectionChange={selection => getSwapPageActions().applyGasFeeSelection(selection)}
+          onTierChange={tier => actions.applyGasFeeSelection({ kind: 'tier', tier })}
+          onSelectionChange={actions.applyGasFeeSelection}
           loadTierPreviews={
             gasFeeDetails && 'chainId' in gasFeeDetails
               ? () =>
@@ -166,7 +164,7 @@ export function SwapFeeControlHost() {
           amount={sourceNetworkFee.amount}
           symbol={sourceNetworkFee.symbol}
           disabled={gasFeeLoading}
-          onTierChange={tier => getSwapPageActions().applyGasFeeSelection({ kind: 'tier', tier })}
+          onTierChange={tier => actions.applyGasFeeSelection({ kind: 'tier', tier })}
         />
       </div>
     )
