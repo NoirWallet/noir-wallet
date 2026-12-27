@@ -8,6 +8,7 @@ import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
+import { presentSwapApproval, presentSwapReviewDetails } from '../utils/swap-view-model'
 
 export function SwapApprovalPending({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
@@ -18,32 +19,57 @@ export function SwapApprovalPending({ actions }: { readonly actions: SwapInterac
   const combined = state.combinedProgress
   const broadcast = combined?.status === 'broadcast' ? combined : null
 
-  if (combined && state.tokenIn && state.tokenOut) {
-    const beforeSubmission =
-      combined.status === 'broadcast'
-        ? undefined
-        : combined.status === 'approval-failed'
-          ? {
-              kind: 'approval-failed' as const,
-              error: combined.message ?? t('swap.approveAgain'),
-              onEdit: actions.cancelReview
-            }
-          : combined.status === 'review-required'
-            ? {
-                kind: 'review-required' as const,
-                error: combined.message ?? t('swap.checkDetails'),
-                continueDisabled: state.preparing,
-                onContinue: actions.retryPreparation
-              }
-            : state.approvalError
-              ? {
-                  kind: 'retry' as const,
-                  error: state.approvalError,
-                  onEdit: () => actions.cancelReview(),
-                  disabled: state.preparing,
-                  onRetry: actions.retryPreparation
-                }
-              : { kind: 'submitting' as const }
+  if (state.submittedApproval?.awaitingHardwareSignature && state.tokenIn) {
+    return (
+      <SwapApprovalSubmittedView
+        approval={state.submittedApproval}
+        token={state.tokenIn}
+        network={currentNetwork}
+        isSend={false}
+        error={state.approvalError}
+        loading={state.preparing}
+        disabled={state.preparing}
+        awaitingHardwareSignature
+        onContinue={actions.continueApproval}
+        onOpenActivity={() =>
+          navigate(homeActivityPath(activityDomain, state.submittedApproval!.graph.root.id))
+        }
+      />
+    )
+  }
+
+  if (state.tokenIn && state.tokenOut) {
+    const disabled = state.preparing || !actions.canContinueApproval
+    const beforeSubmission = () => {
+      if (broadcast) return undefined
+      if (state.approvalFailed || combined?.status === 'approval-failed') {
+        return {
+          kind: 'approval-failed' as const,
+          error:
+            (combined?.status === 'approval-failed' ? combined.message : state.approvalError) ??
+            t('swap.approveAgain'),
+          onEdit: actions.cancelReview
+        }
+      }
+      if (state.approvalError) {
+        return {
+          kind: 'retry' as const,
+          error: state.approvalError,
+          onEdit: actions.cancelReview,
+          onRetry: actions.continueApproval,
+          disabled: disabled || (state.recoveringApproval && (state.quoting || state.insufficient))
+        }
+      }
+      if (combined?.status === 'review-required' && !combined.reason && !state.recoveringApproval) {
+        return {
+          kind: 'review-required' as const,
+          error: combined.message ?? t('swap.checkDetails'),
+          continueDisabled: disabled,
+          onContinue: actions.continueApproval
+        }
+      }
+      return { kind: 'submitting' as const }
+    }
     return (
       <SwapStatusDisplay
         network={currentNetwork}
@@ -56,61 +82,16 @@ export function SwapApprovalPending({ actions }: { readonly actions: SwapInterac
         originChain={state.tokenIn.blockchain || getChainFromAssetId(state.tokenIn.assetId)}
         destinationChain={state.tokenOut.blockchain}
         originTxHash={broadcast?.swapHash}
-        router={state.review?.router}
-        beforeSubmission={beforeSubmission}
-        onClose={broadcast ? goBack : actions.cancelReview}
-        onViewActivity={() =>
-          navigate(homeActivityPath(activityDomain, broadcast?.swapId ?? combined.approvalId))
+        router={state.quote?.router ?? state.review?.router}
+        reviewDetails={presentSwapReviewDetails(state)}
+        approvalProgress={presentSwapApproval(state)}
+        beforeSubmission={beforeSubmission()}
+        onClose={
+          combined?.status === 'approving' || combined?.status === 'submitting'
+            ? goBack
+            : actions.cancelReview
         }
-      />
-    )
-  }
-
-  if (state.submittedApproval && state.tokenIn) {
-    return (
-      <SwapApprovalSubmittedView
-        approval={state.submittedApproval}
-        token={state.tokenIn}
-        network={currentNetwork}
-        isSend={false}
-        error={state.approvalError}
-        loading={state.preparing}
-        disabled={state.preparing}
-        awaitingHardwareSignature={state.submittedApproval.awaitingHardwareSignature === true}
-        onContinue={actions.continueApproval}
-        onOpenActivity={() =>
-          navigate(homeActivityPath(activityDomain, state.submittedApproval!.graph.root.id))
-        }
-      />
-    )
-  }
-
-  if (state.tokenIn && state.tokenOut) {
-    return (
-      <SwapStatusDisplay
-        network={currentNetwork}
-        status={null}
-        actionName="Swap"
-        tokenInSymbol={state.tokenIn.symbol}
-        tokenOutSymbol={state.tokenOut.symbol}
-        amountIn={state.amountIn}
-        amountOut={state.amountOut}
-        originChain={state.tokenIn.blockchain || getChainFromAssetId(state.tokenIn.assetId)}
-        destinationChain={state.tokenOut.blockchain}
-        router={state.review?.router}
-        beforeSubmission={
-          state.recoveringApproval && state.approvalError
-            ? {
-                kind: 'retry',
-                error: state.approvalError,
-                onEdit: actions.cancelReview,
-                onRetry: actions.continueApproval,
-                disabled: state.preparing || state.quoting || state.insufficient
-              }
-            : { kind: 'submitting' }
-        }
-        onClose={actions.cancelReview}
-        onViewActivity={() => navigate(homeActivityPath(activityDomain))}
+        onViewActivity={() => navigate(homeActivityPath(activityDomain, broadcast?.swapId))}
       />
     )
   }

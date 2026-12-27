@@ -51,6 +51,7 @@ export type SwapPickerKind = 'catalog' | 'shield'
 export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'> {
   scopeKey: string | null
   approvalRecoveryKey: string | null
+  approvalFailed: boolean
   domain: SwapBalanceDomain
   privatePath: PrivateSwapPath
   picker: SwapPickerSide
@@ -161,6 +162,7 @@ const initialState: SwapPageState = {
   ...initialQuoteState,
   scopeKey: null,
   approvalRecoveryKey: null,
+  approvalFailed: false,
   domain: 'public',
   privatePath: 'confidential',
   picker: null,

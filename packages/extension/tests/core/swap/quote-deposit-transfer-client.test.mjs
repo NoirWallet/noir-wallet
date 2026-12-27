@@ -31,6 +31,7 @@ import {
   filterConfidentialFundingSourceTokens,
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
+  canRestoreSwapApprovalSource,
   resolveSwapApprovalDestination,
   resolveSwapReviewAction
 } from '../../../src/services/swap/swap-page-model.ts'
@@ -1403,6 +1404,33 @@ test.describe('quote deposit transfer client', () => {
         new Map([[EVM_CHAIN_ID, '0x1111111111111111111111111111111111111111']])
       )
     ).toBe(false)
+  })
+
+  test('restores an approval only for its original EVM owner and an approval-capable chain', () => {
+    const asset = { ...token(USER_TOKEN_PROTOCOL_ASSET, 'eth', 6), rheaChainId: '1' }
+    const account = {
+      ...depositAccount({ kind: 'software' }),
+      networks: [{ chain: ethereum, addresses: [] }]
+    }
+    const record = {
+      owner: receiveTargets.targets[0].address,
+      chainId: EVM_CHAIN_ID,
+      network: 'mainnet',
+      sourceMode: 'main'
+    }
+    const restore = (changes, current = account) =>
+      canRestoreSwapApprovalSource(
+        { ...record, ...changes },
+        asset,
+        current,
+        portfolio(),
+        receiveTargets,
+        new Map()
+      )
+    expect(restore({})).toBe(true)
+    expect(restore({ owner: `0x${'ab'.repeat(20)}` })).toBe(false)
+    expect(restore({ chainId: BSC_CHAIN_ID })).toBe(false)
+    expect(restore({}, { ...account, networks: [] })).toBe(false)
   })
 
   test('restores only the reviewed managed recipient for a private swap approval', () => {

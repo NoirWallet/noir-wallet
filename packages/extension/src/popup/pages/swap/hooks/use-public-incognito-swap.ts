@@ -98,12 +98,14 @@ import {
   NO_SWAP_ROUTE_NOTICE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
+import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
 import { compareSwapRoutes } from '@/services/swap/quote-routing'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 
 export function usePublicIncognitoSwap(
   entry: SwapSession | null,
   active: boolean,
+  approval: SwapApprovalContinuation | undefined,
   onOmniFinalized: (trade: FinalizedOmniTrade) => void
 ) {
   const domain = useSwapWorkflowState(state => state.domain)
@@ -149,10 +151,11 @@ export function usePublicIncognitoSwap(
   const scopeKey = useSwapWorkflowState(state => state.scopeKey)
   // Domain sync increments revision without creating a pair, so treat a missing pair as no draft.
   const useEntryPair = !session.state.pair || Boolean(resumeApprovalId)
-  const requestedSourceAssetId = useEntryPair
-    ? (params.get('assetId') ?? params.get('source'))
-    : null
-  const requestedDestinationAssetId = useEntryPair ? params.get('destination') : null
+  const requestedSourceAssetId =
+    approval?.sourceAssetId ??
+    (useEntryPair ? (params.get('assetId') ?? params.get('source')) : null)
+  const requestedDestinationAssetId =
+    approval?.destinationAssetId ?? (useEntryPair ? params.get('destination') : null)
   const restoreSavedSwapPair =
     !requestedSourceAssetId && !requestedDestinationAssetId && !params.has('assetId')
   const displayPair = useMemo(() => {

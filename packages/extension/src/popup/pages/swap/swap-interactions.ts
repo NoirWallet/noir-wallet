@@ -39,6 +39,7 @@ export interface SwapInteractions {
   selectZecSource: (fundingSource: import('@/types').FundingSource, address: string) => void
   selectZecDestination: (fundingSource: import('@/types').FundingSource) => void
   continueApproval: () => void
+  canContinueApproval: boolean
   setGasPayer: (payer: 'token' | 'station') => void
   applyGasFeeSelection: (selection: EvmFeeSelection) => void
 }

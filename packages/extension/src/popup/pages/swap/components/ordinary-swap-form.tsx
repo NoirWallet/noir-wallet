@@ -23,6 +23,7 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
   const state = useSwapWorkflowState()
   const { navigate } = useNavigate()
   const provider = presentSwapProvider(state)
+  const hasFundingSource = state.isZecSource || Boolean(state.refundAddress)
   const currentWalletId = useWalletStore(store => store.currentWalletId)
   const currentAccountId = useWalletStore(store => store.currentAccountId)
   return (
@@ -53,7 +54,7 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       addressType={state.zecDestinationType}
       destinationIsConfidential={state.destinationIsConfidential}
       destinationAddress={state.recipientAddress}
-      spendableBalance={state.spendableBalance}
+      spendableBalance={hasFundingSource ? state.spendableBalance : '—'}
       availableBalance={state.availableBalance}
       pendingBalance={state.pendingBalance}
       slippage={state.slippage}
@@ -91,7 +92,7 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       maxDisabledReason={state.maxDisabledReason ?? undefined}
       focusAmountOnMount
       onAmountInChange={actions.setAmountIn}
-      onMaxClick={actions.selectMaximum}
+      onMaxClick={hasFundingSource ? actions.selectMaximum : undefined}
       onSelectToken={actions.selectToken}
       onSwitchTokens={actions.switchTokens}
       onRetryTokenCatalog={actions.retryCatalog}

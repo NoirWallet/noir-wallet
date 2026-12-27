@@ -104,9 +104,14 @@ function SwapWorkflow() {
   const reviewPublicRef = useRef<
     (trade?: Parameters<ReturnType<typeof useSwapQuoteReview>['reviewPublic']>[0]) => void
   >(() => {})
-  const publicSwap = usePublicIncognitoSwap(mode.entry, publicActive, trade => {
-    reviewPublicRef.current(trade)
-  })
+  const publicSwap = usePublicIncognitoSwap(
+    mode.entry,
+    publicActive,
+    mode.restore?.record,
+    trade => {
+      reviewPublicRef.current(trade)
+    }
+  )
   const privateSwap = usePrivateSwap(mode.entry, !publicActive, mode.shieldSource)
   const review = useSwapQuoteReview(
     publicActive ? publicSwap : null,
@@ -269,6 +274,7 @@ function SwapWorkflow() {
         zecDestinationType: domain === 'private' ? 'shielded' : fundingSource
       })
     },
+    canContinueApproval: approvalResume.canContinue,
     continueApproval: () => {
       void approvalResume.continueAfterApproval()
     },

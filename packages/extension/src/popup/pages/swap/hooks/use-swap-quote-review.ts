@@ -317,7 +317,12 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           quote: resultToReview,
           quoteKey: liveQuoteRequest.key,
           review,
-          ...(recovery && { recoveringApproval: false, approvalRecoveryKey: null }),
+          ...(recovery && {
+            recoveringApproval: false,
+            approvalRecoveryKey: null,
+            submittedApproval: null,
+            combinedProgress: null
+          }),
           amountOut: formatBaseUnitDecimalAmount(
             review.estimatedOut,
             publicSwap.swap.tokenOut.decimals
@@ -603,7 +608,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     patch({
       viewStep: 'input',
       preparing: false,
-      ...(state.recoveringApproval && {
+      ...(state.viewStep === 'approval-pending' && {
+        submittedApproval: null,
+        combinedProgress: null,
+        approvalFailed: false,
         recoveringApproval: false,
         approvalRecoveryKey: null,
         approvalError: null,
