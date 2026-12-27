@@ -6,10 +6,16 @@ import {
   refreshDetectedEvmAssetsForActiveAccount
 } from '@/background/bootstrap/multichain-runtime'
 import { credentialSession } from '@/background/wallet/credential-session'
-import { BalanceStore } from './background'
+import { BalanceStore } from '@/store/balance/background'
+import { BitcoinAddressBalancesCoordinator } from '../chains/bitcoin/bitcoin-address-balances'
+import { mapEvmWalletRuntimeError } from '../chains/evm/evm-wallet-runtime-error'
+import { runWithSigningHost } from '../hardware/signing-host'
 
 export function createBalanceStore(): BalanceStore {
   return new BalanceStore({
+    bitcoin: new BitcoinAddressBalancesCoordinator(),
+    runWithSigningHost,
+    mapRequestError: mapEvmWalletRuntimeError,
     bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
     ready: () => backgroundServices.multichainStartupReady,
     hasUnlockSession: () =>

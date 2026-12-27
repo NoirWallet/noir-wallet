@@ -1,3 +1,4 @@
+import { createBackgroundPortfolioCoordinator } from '../portfolio/portfolio'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
@@ -279,21 +280,25 @@ export async function reloadMultichainRuntime(
         )
         .catch(() => [])
     : []
-  backgroundServices.balanceStore.configure(
-    catalog,
-    customEvmNetworks,
-    userAssets.definitions,
-    backgroundState.intentsProtocolAssets,
-    settings,
-    {
-      detectedAssets: detectedNearAssets,
-      resolvePrivateExecutionAddress: (chainAccount: ChainAccount) =>
-        readDirectoryNearPrivateExecutionAddress(
-          chainAccount.scope.keyDomainId,
-          chainAccount.scope.accountId,
-          chainAccount.scope.chainId
-        )
-    }
+  backgroundServices.balanceStore.configure((enrich, schedule) =>
+    createBackgroundPortfolioCoordinator(
+      catalog,
+      customEvmNetworks,
+      userAssets.definitions,
+      backgroundState.intentsProtocolAssets,
+      settings,
+      {
+        detectedAssets: detectedNearAssets,
+        resolvePrivateExecutionAddress: (chainAccount: ChainAccount) =>
+          readDirectoryNearPrivateExecutionAddress(
+            chainAccount.scope.keyDomainId,
+            chainAccount.scope.accountId,
+            chainAccount.scope.chainId
+          )
+      },
+      enrich,
+      schedule
+    )
   )
   backgroundState.activityCoordinator = createBackgroundActivityCoordinator(
     scope => zcashTxMonitor.loadLocalReceiptContext(scope),

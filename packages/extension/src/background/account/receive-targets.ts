@@ -16,7 +16,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
-import type { BitcoinAddressBalanceCatalog } from '../chains/bitcoin/bitcoin-address-balances'
+import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
 import {
   DEFAULT_BITCOIN_ADDRESS_TYPE,
   getBitcoinAccountPreferences
