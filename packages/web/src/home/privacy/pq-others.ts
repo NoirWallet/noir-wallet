@@ -683,8 +683,7 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'INJ',
     status: 'research',
     address: 'planned',
-    text: 'Not available yet. Injective is developing quantum-safe accounts that would keep the same address. A vote on launching Frontier, its first public test network for them, ends on 27 Dec 2026.',
-    recheck: '2026-12-27',
+    text: 'Not available yet. Injective is developing quantum-safe accounts that would keep the same address. A vote on 27 Dec 2026 approved launching Frontier, its first public test network for them. No launch date.',
     step: { title: 'Frontier test network', when: 'No date' },
     sources: [
       {
@@ -692,7 +691,7 @@ export const OTHER_PQ: readonly OtherChain[] = [
         url: 'https://x.com/injective/status/2128854796216226150'
       },
       {
-        label: 'Injective: Vote on the test network',
+        label: 'Injective: Vote result',
         url: 'https://sentry.lcd.injective.network/cosmos/gov/v1/proposals/729'
       }
     ]
