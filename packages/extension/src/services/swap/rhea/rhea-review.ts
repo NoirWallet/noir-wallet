@@ -5,7 +5,6 @@ import {
   assessCombinedSwapFee,
   type CombinedSwapFeeLimit
 } from '@/services/swap/rhea/combined-swap-review'
-import { getNearSwapTransactionLabel } from '@/services/swap/rhea/near-swap-transaction-label'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
@@ -17,7 +16,6 @@ import {
 } from '@/services/swap/quote-deposit-transfer-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
 import { rheaSwapClient, type RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
-import type { TransactionProgressStep } from '@/services/swap/transaction-progress'
 
 export interface PendingRheaEvmAfterApproval {
   readonly approval: Readonly<{ token: string; spender: string; amountRaw: string }>
@@ -48,12 +46,14 @@ interface RheaEvmReviewInput {
   readonly measureRead: MeasureStage
 }
 
-type RheaEvmReviewResult =
-  | {
-      kind: 'prepared'
-      transfer: PreparedEvmReview
-      afterApproval: PendingRheaEvmAfterApproval | null
-    }
+export interface RheaEvmFeeEstimate {
+  readonly maximumNetworkFee: string
+  readonly feeEstimate: EvmFeeEstimate
+  readonly feeSelection: EvmFeeSelection
+  readonly afterApproval: PendingRheaEvmAfterApproval | null
+}
+
+type ReviewStop =
   | {
       kind: 'blocked'
       notice: string
@@ -61,6 +61,29 @@ type RheaEvmReviewResult =
     }
   | { kind: 'signature-required' }
   | { kind: 'cancelled' }
+
+type RheaEvmReviewResult =
+  | ReviewStop
+  | {
+      kind: 'prepared'
+      transfer: PreparedEvmReview
+      afterApproval: PendingRheaEvmAfterApproval | null
+    }
+
+type EstimateInput = RheaEvmReviewInput & { readonly stationPaysGas?: boolean }
+type EstimateResult = ReviewStop | { kind: 'estimated'; estimate: RheaEvmFeeEstimate }
+type ReviewedAction =
+  | { kind: 'prepared'; transfer: PreparedEvmReview }
+  | { kind: 'estimated'; feeEstimate: EvmFeeEstimate }
+
+function approvalFeeFields(action: ReviewedAction) {
+  if (action.kind === 'prepared') {
+    const { summary } = action.transfer.review.review
+    return summary.schema === 'evm.transaction.v1' ? summary.fields : null
+  }
+  const { maximumFeeWei, maxFeePerGasWei, gasPriceWei } = action.feeEstimate
+  return { maximumFeeWei, maxFeePerGasWei, gasPriceWei: gasPriceWei ?? null }
+}
 
 type ReviewClients = {
   rhea: Pick<typeof rheaSwapClient, 'getEvmTransactionPlan' | 'getEvmSignaturePlan'>
@@ -75,14 +98,33 @@ type ReviewClients = {
   reject: typeof quoteDepositTransferClient.reject
 }
 
-export async function prepareRheaEvmReview(
+export function prepareRheaEvmReview(input: RheaEvmReviewInput, clients?: ReviewClients) {
+  return reviewEvm('prepare', input, clients)
+}
+
+export function estimateRheaEvmReview(input: EstimateInput, clients?: ReviewClients) {
+  return reviewEvm('estimate', input, clients)
+}
+
+function reviewEvm(
+  mode: 'prepare',
   input: RheaEvmReviewInput,
+  clients?: ReviewClients
+): Promise<RheaEvmReviewResult>
+function reviewEvm(
+  mode: 'estimate',
+  input: EstimateInput,
+  clients?: ReviewClients
+): Promise<EstimateResult>
+async function reviewEvm(
+  mode: 'prepare' | 'estimate',
+  input: EstimateInput,
   { rhea, wallet, reject }: ReviewClients = {
     rhea: rheaSwapClient,
     wallet: evmWalletClient,
     reject: quoteDepositTransferClient.reject
   }
-): Promise<RheaEvmReviewResult> {
+): Promise<RheaEvmReviewResult | EstimateResult> {
   const { source, execution, binding, executionMode, debugRequestId, measure, measureRead } = input
   const { quoteHandle } = binding
   const chainId = source.chain.chain.id
@@ -116,92 +158,140 @@ export async function prepareRheaEvmReview(
     if (input.customFee?.approval === forApproval) return input.customFee.selection
     return { kind: 'tier', tier: input.feeTier }
   }
-  const callIntent = (call: RheaSwapEvmCallView) => ({
-    chainId,
-    contractAddress: call.to,
-    valueRaw: call.value,
-    calldata: call.data
-  })
-  const prepared = (review: PreparedEvmReview['review']): PreparedEvmReview =>
-    Object.freeze({ family: 'evm', source, review })
 
-  if (!requiredApproval) {
+  let transaction: RheaSwapEvmCallView
+  let swapPlan = null
+  if (requiredApproval) {
+    if (!capabilities.approval) {
+      return {
+        kind: 'blocked',
+        notice: 'This route requires a token approval that is unavailable.'
+      }
+    }
+    swapPlan = input.allowCombinedApproval && capabilities.combinedApproval ? plan : null
+    if (swapPlan?.transaction.value === '0') {
+      swapPlan = await measureRead('evm-estimate-swap-gas-after-approval', () =>
+        rhea.getEvmTransactionPlan(quoteHandle, { binding, executionMode })
+      )
+      if (!input.isCurrent()) return { kind: 'cancelled' }
+    }
+    transaction = requiredApproval.transaction
+  } else {
     if (!plan) return { kind: 'signature-required' }
-    const { transaction } = plan
+    transaction = plan.transaction
+  }
+
+  const nativeTransfer =
+    !requiredApproval && source.asset.asset.kind === 'native' && transaction.data === '0x'
+  const transferIntent = () => ({
+    assetId: source.asset.asset.id,
+    recipient: transaction.to,
+    amountRaw: transaction.value
+  })
+  const callIntent = () => ({
+    chainId,
+    contractAddress: transaction.to,
+    valueRaw: transaction.value,
+    calldata: transaction.data
+  })
+  const stationPaysGas = mode === 'estimate' && input.stationPaysGas === true
+  const estimate = () => {
+    const options = {
+      feeSelection: feeSelection(Boolean(requiredApproval)),
+      executionMode,
+      ...(stationPaysGas ? { stationPaysGas: true } : {})
+    }
+    return nativeTransfer
+      ? wallet.estimateTransferFee(transferIntent(), options)
+      : wallet.estimateContractCallFee(callIntent(), options)
+  }
+  const prepare = () => {
+    if (requiredApproval) {
+      return measure('evm-prepare-approval', () =>
+        wallet.prepareContractCall(callIntent(), {
+          feeSelection: feeSelection(true),
+          executionMode,
+          debugRequestId
+        })
+      )
+    }
     const options = {
       rheaSwapBinding: binding,
       feeSelection: feeSelection(false),
       executionMode,
       debugRequestId
     }
-    const review =
-      source.asset.asset.kind === 'native' && transaction.data === '0x'
-        ? await measure('evm-prepare-transfer', () =>
-            wallet.prepareTransfer(
-              {
-                assetId: source.asset.asset.id,
-                recipient: transaction.to,
-                amountRaw: transaction.value
-              },
-              options
-            )
-          )
-        : await measure('evm-prepare-contract-call', () =>
-            wallet.prepareContractCall(callIntent(transaction), options)
-          )
-    return { kind: 'prepared', transfer: prepared(review), afterApproval: null }
+    return nativeTransfer
+      ? measure('evm-prepare-transfer', () => wallet.prepareTransfer(transferIntent(), options))
+      : measure('evm-prepare-contract-call', () =>
+          wallet.prepareContractCall(callIntent(), options)
+        )
   }
 
-  if (!capabilities.approval) {
-    return { kind: 'blocked', notice: 'This route requires a token approval that is unavailable.' }
-  }
-  let swapPlan = input.allowCombinedApproval && capabilities.combinedApproval ? plan : null
-  if (swapPlan?.transaction.value === '0') {
-    swapPlan = await measureRead('evm-estimate-swap-gas-after-approval', () =>
-      rhea.getEvmTransactionPlan(quoteHandle, { binding, executionMode })
-    )
-    if (!input.isCurrent()) return { kind: 'cancelled' }
-  }
-  const approvalReview = await measure('evm-prepare-approval', () =>
-    wallet.prepareContractCall(callIntent(requiredApproval.transaction), {
-      feeSelection: feeSelection(true),
-      executionMode,
-      debugRequestId
-    })
-  )
-  const transfer = prepared(approvalReview)
-  const afterApproval = {
-    approval: Object.freeze({
-      token: requiredApproval.transaction.to,
-      spender: requiredApproval.spender,
-      amountRaw: requiredApproval.amountRaw
-    })
-  }
-  if (!swapPlan) return { kind: 'prepared', transfer, afterApproval }
-
-  const summary = approvalReview.review.summary
-  const fee =
-    summary.schema === 'evm.transaction.v1'
-      ? assessCombinedSwapFee(swapPlan, summary.fields, source.networkFeeAsset.balance.availableRaw)
-      : null
-  if (!fee || fee.kind === 'blocked') {
-    await reject(transfer).catch(() => {})
-    return {
-      kind: 'blocked',
-      reason: fee?.reason,
-      notice:
-        fee?.reason === 'insufficient-funds'
-          ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`
-          : 'Could not prepare the token approval fee. Try again.'
+  const result: ReviewedAction =
+    mode === 'prepare'
+      ? {
+          kind: 'prepared',
+          transfer: Object.freeze({ family: 'evm' as const, source, review: await prepare() })
+        }
+      : {
+          kind: 'estimated',
+          feeEstimate: await measure(
+            requiredApproval ? 'evm-estimate-approval' : 'evm-estimate-swap',
+            estimate
+          )
+        }
+  let afterApproval: PendingRheaEvmAfterApproval | null = null
+  if (requiredApproval) {
+    afterApproval = {
+      approval: Object.freeze({
+        token: requiredApproval.transaction.to,
+        spender: requiredApproval.spender,
+        amountRaw: requiredApproval.amountRaw
+      })
     }
   }
-  if (fee.kind === 'separate') return { kind: 'prepared', transfer, afterApproval }
+  if (swapPlan && afterApproval) {
+    const fields = approvalFeeFields(result)
+    const fee =
+      fields === null
+        ? null
+        : assessCombinedSwapFee(
+            swapPlan,
+            fields,
+            source.networkFeeAsset.balance.availableRaw,
+            stationPaysGas
+          )
+    if (!fee || fee.kind === 'blocked') {
+      if (result.kind === 'prepared') await reject(result.transfer).catch(() => {})
+      return {
+        kind: 'blocked',
+        reason: fee?.reason,
+        notice:
+          fee?.reason === 'insufficient-funds'
+            ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`
+            : 'Could not prepare the token approval fee. Try again.'
+      }
+    }
+    if (fee.kind === 'combined') {
+      afterApproval = {
+        ...afterApproval,
+        combined: { limit: fee.limit, binding, feeSelection: feeSelection(false) }
+      }
+    }
+  }
+  if (result.kind === 'prepared') return { ...result, afterApproval }
+  const { feeEstimate } = result
+  const limit = afterApproval?.combined?.limit
   return {
-    kind: 'prepared',
-    transfer,
-    afterApproval: {
-      ...afterApproval,
-      combined: { limit: fee.limit, binding, feeSelection: feeSelection(false) }
+    kind: 'estimated',
+    estimate: {
+      maximumNetworkFee: limit
+        ? (limit.approvalFeeWei + limit.swapFeeWei).toString()
+        : feeEstimate.maximumFeeWei,
+      feeEstimate,
+      feeSelection: feeSelection(Boolean(requiredApproval)),
+      afterApproval
     }
   }
 }
@@ -258,22 +348,6 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   return { kind: 'signing', signing }
 }
 
-export function getRheaSubmissionSteps(
-  signing: RheaExecutionReview
-): TransactionProgressStep[] | null {
-  if (signing.kind !== 'batch') return null
-  return signing.review.summaries.map((summary, index) => ({
-    id: `near-swap-origin-${index}`,
-    label:
-      summary.schema === 'near.transaction.v1'
-        ? getNearSwapTransactionLabel(summary)
-        : 'NEAR transaction',
-    detail: 'NEAR',
-    state: index === 0 ? 'active' : 'pending',
-    statusLabel: index === 0 ? 'Submitting' : 'Pending'
-  }))
-}
-
 export async function confirmWalletReview({ kind, review }: RheaExecutionReview) {
   const result = await rheaSwapClient.confirmExecution(
     review.quoteHandle,
@@ -292,181 +366,5 @@ export async function confirmWalletReview({ kind, review }: RheaExecutionReview)
     transactionId: result.graph.root.id,
     signedOrder: kind === 'message',
     initialActivity: kind === 'batch' ? mapTransactionGraphToActivityItem(result.graph) : undefined
-  }
-}
-
-export interface RheaEvmFeeEstimate {
-  readonly maximumNetworkFee: string
-  readonly feeEstimate: EvmFeeEstimate
-  readonly feeSelection: EvmFeeSelection
-  readonly afterApproval: PendingRheaEvmAfterApproval | null
-}
-
-export async function estimateRheaEvmReview(
-  input: RheaEvmReviewInput & { readonly stationPaysGas?: boolean },
-  { rhea, wallet }: ReviewClients = {
-    rhea: rheaSwapClient,
-    wallet: evmWalletClient,
-    reject: quoteDepositTransferClient.reject
-  }
-): Promise<
-  | { kind: 'estimated'; estimate: RheaEvmFeeEstimate }
-  | {
-      kind: 'blocked'
-      notice: string
-      reason?: 'insufficient-funds' | 'approval-fee-unavailable'
-    }
-  | { kind: 'signature-required' }
-  | { kind: 'cancelled' }
-> {
-  const { source, execution, binding, executionMode, measure, measureRead } = input
-  if (
-    execution === 'evm-signature' ? !input.capabilities.typedData : !input.capabilities.transaction
-  ) {
-    return { kind: 'blocked', notice: 'This account cannot sign this route. Choose another route.' }
-  }
-  const { quoteHandle } = binding
-  const chainId = source.chain.chain.id
-  const plan =
-    execution === 'evm-transaction'
-      ? await measureRead('rhea-evm-plan', () => rhea.getEvmTransactionPlan(quoteHandle))
-      : null
-  const approval = plan
-    ? plan.approval
-    : (await measureRead('rhea-evm-signature-plan', () => rhea.getEvmSignaturePlan(quoteHandle)))
-        .approval
-  if (!input.isCurrent()) return { kind: 'cancelled' }
-  const requiredApproval = await measureRead('evm-check-allowance', () =>
-    requiredRheaEvmApproval({
-      approval,
-      chainId,
-      owner: source.refundAddress,
-      executionMode,
-      getTokenAllowance: wallet.getTokenAllowance
-    })
-  )
-  if (!input.isCurrent()) return { kind: 'cancelled' }
-
-  const feeSelection = (forApproval: boolean): EvmFeeSelection => {
-    if (input.feeEdit?.approval === forApproval) return input.feeEdit.selection
-    if (input.customFee?.approval === forApproval) return input.customFee.selection
-    return { kind: 'tier', tier: input.feeTier }
-  }
-  const callIntent = (call: RheaSwapEvmCallView) => ({
-    chainId,
-    contractAddress: call.to,
-    valueRaw: call.value,
-    calldata: call.data
-  })
-  const estimateCall = (
-    transaction: RheaSwapEvmCallView,
-    forApproval: boolean
-  ): Promise<EvmFeeEstimate> => {
-    const options = {
-      feeSelection: feeSelection(forApproval),
-      executionMode,
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
-    }
-    return source.asset.asset.kind === 'native' && transaction.data === '0x' && !forApproval
-      ? wallet.estimateTransferFee(
-          {
-            assetId: source.asset.asset.id,
-            recipient: transaction.to,
-            amountRaw: transaction.value
-          },
-          options
-        )
-      : wallet.estimateContractCallFee(callIntent(transaction), options)
-  }
-
-  if (!requiredApproval) {
-    if (!plan) return { kind: 'signature-required' }
-    const feeEstimate = await measure('evm-estimate-swap', () =>
-      estimateCall(plan.transaction, false)
-    )
-    return {
-      kind: 'estimated',
-      estimate: {
-        maximumNetworkFee: feeEstimate.maximumFeeWei,
-        feeEstimate,
-        feeSelection: feeSelection(false),
-        afterApproval: null
-      }
-    }
-  }
-
-  if (!input.capabilities.approval) {
-    return { kind: 'blocked', notice: 'This route requires a token approval that is unavailable.' }
-  }
-  let swapPlan = input.allowCombinedApproval && input.capabilities.combinedApproval ? plan : null
-  if (swapPlan?.transaction.value === '0') {
-    swapPlan = await measureRead('evm-estimate-swap-gas-after-approval', () =>
-      rhea.getEvmTransactionPlan(quoteHandle, { binding, executionMode })
-    )
-    if (!input.isCurrent()) return { kind: 'cancelled' }
-  }
-  const approvalEstimate = await measure('evm-estimate-approval', () =>
-    estimateCall(requiredApproval.transaction, true)
-  )
-  const afterApproval: PendingRheaEvmAfterApproval = {
-    approval: Object.freeze({
-      token: requiredApproval.transaction.to,
-      spender: requiredApproval.spender,
-      amountRaw: requiredApproval.amountRaw
-    })
-  }
-  if (!swapPlan) {
-    return {
-      kind: 'estimated',
-      estimate: {
-        maximumNetworkFee: approvalEstimate.maximumFeeWei,
-        feeEstimate: approvalEstimate,
-        feeSelection: feeSelection(true),
-        afterApproval
-      }
-    }
-  }
-  const fee = assessCombinedSwapFee(
-    swapPlan,
-    {
-      maximumFeeWei: approvalEstimate.maximumFeeWei,
-      maxFeePerGasWei: approvalEstimate.maxFeePerGasWei,
-      gasPriceWei: approvalEstimate.gasPriceWei ?? null
-    },
-    source.networkFeeAsset.balance.availableRaw,
-    input.stationPaysGas === true
-  )
-  if (!fee || fee.kind === 'blocked') {
-    return {
-      kind: 'blocked',
-      reason: fee?.reason,
-      notice:
-        fee?.reason === 'insufficient-funds'
-          ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`
-          : 'Could not prepare the token approval fee. Try again.'
-    }
-  }
-  if (fee.kind === 'separate') {
-    return {
-      kind: 'estimated',
-      estimate: {
-        maximumNetworkFee: approvalEstimate.maximumFeeWei,
-        feeEstimate: approvalEstimate,
-        feeSelection: feeSelection(true),
-        afterApproval
-      }
-    }
-  }
-  return {
-    kind: 'estimated',
-    estimate: {
-      maximumNetworkFee: (fee.limit.approvalFeeWei + fee.limit.swapFeeWei).toString(),
-      feeEstimate: approvalEstimate,
-      feeSelection: feeSelection(true),
-      afterApproval: {
-        ...afterApproval,
-        combined: { limit: fee.limit, binding, feeSelection: feeSelection(false) }
-      }
-    }
   }
 }
