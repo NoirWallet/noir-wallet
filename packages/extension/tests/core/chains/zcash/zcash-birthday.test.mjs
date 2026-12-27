@@ -6,6 +6,7 @@ import {
   getFullZcashRecoveryBirthdayHeight,
   getSafeNewWalletBirthdayHeight,
   getSafeTransactionBirthdayHeight,
+  hasExternalBirthdayReceipt,
   isValidZcashBirthdayHeight,
   parseZcashBirthdayHeightInput,
   selectCachedChainTipHeight
@@ -16,6 +17,7 @@ import {
   getBirthdayDateFromBlockTimestamp,
   getUtcDayStartTimestamp
 } from '../../../../src/lib/zcash-birthday.ts'
+import { syncBirthdayRegistry } from '../../../../src/services/birthday-registry/api.ts'
 
 test.describe('Zcash birthday height', () => {
   test('selects the newest safe cached chain height', () => {
@@ -75,5 +77,239 @@ test.describe('Zcash birthday height', () => {
     expect(getUtcDayStartTimestamp(dayjs('2024-02-29T23:45:00'))).toBe(
       Date.UTC(2024, 1, 29) / 1_000
     )
+  })
+})
+
+const registryOrigin = 'https://birthday.test'
+const registryAddress = `t1${'A'.repeat(33)}`
+const localHeight = 2_800_000
+const historicalRecord = {
+  address: registryAddress,
+  timestamp: 1_796_745_600,
+  signature: `1f${'aa'.repeat(64)}`,
+  ciphertext: 'encrypted-birthday'
+}
+
+function registryFixture(responses, overrides = {}) {
+  const requests = []
+  const sign = timestamp => ({
+    address: registryAddress,
+    timestamp,
+    signature: `1f${timestamp.toString(16).padStart(128, '0')}`
+  })
+  const run = (baseUrl = registryOrigin) =>
+    syncBirthdayRegistry(
+      {
+        network: 'mainnet',
+        tip: 3_000_000,
+        height: localHeight,
+        signal: new AbortController().signal,
+        query: async timestamp => sign(timestamp),
+        open: async () => localHeight + 1,
+        register: async (height, timestamp) => ({
+          ...sign(timestamp),
+          ciphertext: `encrypted-${height}`
+        }),
+        ...overrides
+      },
+      {
+        baseUrl,
+        fetch: async (url, init) => {
+          const body = JSON.parse(init.body)
+          requests.push({ url, init, body })
+          const response = responses.shift()
+          if (typeof response === 'function') return response(body, init)
+          if (!response) throw new Error('Unexpected Registry request')
+          return response
+        }
+      }
+    )
+  return { run, requests }
+}
+
+const registryFound = (record = historicalRecord) => Response.json({ code: 0, data: record })
+const registryFailure = status =>
+  Response.json({ code: status, message: 'Registry error' }, { status })
+const registryRegistered = ({ address, timestamp }) =>
+  Response.json({ code: 0, data: { address, timestamp } })
+
+test.describe('Zcash Birthday Registry V1', () => {
+  test('only a mined external receipt can establish the first known transaction', () => {
+    const receipt = {
+      status: 'mined',
+      mined_height: 500_001,
+      kind: 'receive',
+      amount_zatoshis: 1,
+      txid: Array(32).fill(1)
+    }
+    const eligible = (entries, local = [], spends = []) =>
+      hasExternalBirthdayReceipt(500_000, 510_000, entries, local, new Set(spends))
+    expect(eligible([receipt])).toBe(true)
+    expect(eligible([])).toBe(false)
+    expect(eligible([{ ...receipt, status: 'pending' }])).toBe(false)
+    expect(eligible([receipt], [], ['01'.repeat(32)])).toBe(false)
+    expect(eligible([receipt], [{ type: 'unshield', blockHeight: 500_000 }])).toBe(false)
+    for (const kind of ['send', 'shield', 'unknown']) {
+      expect(
+        eligible([
+          receipt,
+          { ...receipt, kind, mined_height: 500_000, transparent_received_zatoshis: 1 }
+        ])
+      ).toBe(false)
+    }
+  })
+
+  test('uploads only signed public fields after a valid not-found response', async () => {
+    const { run, requests } = registryFixture([registryFailure(404), registryRegistered])
+    expect(await run()).toBe(localHeight)
+    expect(requests.map(({ url }) => url)).toEqual([
+      `${registryOrigin}/v1/birthday/query`,
+      `${registryOrigin}/v1/birthday/register`
+    ])
+    for (const { init, body } of requests) {
+      const headers = new Headers(init.headers)
+      expect(init.method).toBe('POST')
+      expect(init.redirect).toBe('error')
+      expect(init.credentials).toBe('omit')
+      expect(headers.get('content-type')).toBe('application/json')
+      expect(headers.has('authorization')).toBe(false)
+      expect(body.address).toBe(registryAddress)
+    }
+    expect(Object.keys(requests[0].body).sort()).toEqual(['address', 'signature', 'timestamp'])
+    expect(Object.keys(requests[1].body).sort()).toEqual([
+      'address',
+      'ciphertext',
+      'signature',
+      'timestamp'
+    ])
+    expect(requests[1].body.ciphertext).toBe(`encrypted-${localHeight}`)
+  })
+
+  test('restores a historical testnet record without uploading and rejects a mainnet identity', async () => {
+    const address = `tm${'A'.repeat(33)}`
+    const record = { ...historicalRecord, address }
+    const { run, requests } = registryFixture([registryFound(record)], {
+      height: undefined,
+      network: 'testnet',
+      query: async timestamp => ({ address, timestamp, signature: record.signature }),
+      open: async received => {
+        expect(received).toEqual(record)
+        return 280_000
+      }
+    })
+    expect(await run()).toBe(280_000)
+    expect(requests).toHaveLength(1)
+    expect(await registryFixture([registryFailure(404)], { height: undefined }).run()).toBeNull()
+
+    const wrongNetwork = registryFixture([], { height: undefined, network: 'testnet' })
+    await expect(wrongNetwork.run()).rejects.toThrow('Birthday Registry request failed')
+    expect(wrongNetwork.requests).toHaveLength(0)
+  })
+
+  test('preserves confirmed earlier and equal birthdays and updates only a later one', async () => {
+    for (const height of [localHeight - 1, localHeight, localHeight + 1]) {
+      const { run, requests } = registryFixture([registryFound(), registryRegistered], {
+        open: async () => height
+      })
+      expect(await run()).toBe(Math.min(height, localHeight))
+      expect(requests).toHaveLength(height > localHeight ? 2 : 1)
+    }
+  })
+
+  test('fails closed on ambiguous absence, invalid records, or unconfirmed writes', async () => {
+    for (const response of [
+      new Response('not found', { status: 404 }),
+      Response.json({ code: 404 }, { status: 404 }),
+      Response.json({ code: 404, message: 'not found' }),
+      registryFailure(503),
+      registryFound({ ...historicalRecord, ciphertext: 'invalid ciphertext' }),
+      registryFound({ ...historicalRecord, address: `t1${'B'.repeat(33)}` })
+    ]) {
+      const { run, requests } = registryFixture([response, registryRegistered])
+      await expect(run()).rejects.toThrow('Birthday Registry request failed')
+      expect(requests).toHaveLength(1)
+    }
+
+    for (const open of [
+      async () => 3_000_001,
+      async () => 419_199,
+      async () => {
+        throw new Error('private worker diagnostic')
+      }
+    ]) {
+      const { run, requests } = registryFixture([registryFound(), registryRegistered], { open })
+      await expect(run()).rejects.toThrow(/^Birthday Registry request failed$/)
+      expect(requests).toHaveLength(1)
+    }
+
+    const { run } = registryFixture([registryFailure(404), registryFound()])
+    await expect(run()).rejects.toThrow('Birthday Registry request failed')
+  })
+
+  test('on conflict compares the new record and uses a fresh signature for each attempt', async context => {
+    context.mock.method(Date, 'now', () => 1_796_745_601_000)
+    const conflicts = [
+      { height: localHeight - 1, responses: [], count: 3 },
+      { height: localHeight + 1, responses: [registryRegistered], count: 4 },
+      { height: localHeight + 1, responses: [registryFailure(409)], count: 4 }
+    ]
+    for (const { height, responses, count } of conflicts) {
+      const { run, requests } = registryFixture(
+        [registryFailure(404), registryFailure(409), registryFound(), ...responses],
+        { open: async () => height }
+      )
+      if (responses[0]?.status === 409) {
+        await expect(run()).rejects.toThrow('Birthday Registry request failed')
+      } else {
+        expect(await run()).toBe(Math.min(height, localHeight))
+      }
+      expect(requests.map(({ url }) => new URL(url).pathname.split('/').pop())).toEqual(
+        count === 4 ? ['query', 'register', 'query', 'register'] : ['query', 'register', 'query']
+      )
+      expect(new Set(requests.map(({ body }) => body.timestamp)).size).toBe(count)
+      expect(new Set(requests.map(({ body }) => body.signature)).size).toBe(count)
+    }
+  })
+
+  test('backs off once on rate limiting and re-signs the retry', async () => {
+    const { run, requests } = registryFixture([registryFailure(429), registryFailure(429)])
+    await expect(run()).rejects.toThrow('Birthday Registry request failed')
+    expect(requests).toHaveLength(2)
+    expect(requests[1].url).toBe(requests[0].url)
+    expect(requests[1].body.timestamp).toBeGreaterThan(requests[0].body.timestamp)
+    expect(requests[1].body.signature).not.toBe(requests[0].body.signature)
+  })
+
+  test('rejects HTTP and never sends a request if aborted during signing', async () => {
+    const insecure = registryFixture([])
+    await expect(insecure.run('http://birthday.test')).rejects.toThrow(
+      'Birthday Registry request failed'
+    )
+    expect(insecure.requests).toEqual([])
+
+    const controller = new AbortController()
+    const cancelled = registryFixture([], {
+      signal: controller.signal,
+      query: async timestamp => {
+        controller.abort(new Error('private cancellation reason'))
+        return { ...historicalRecord, timestamp }
+      }
+    })
+    await expect(cancelled.run()).rejects.toThrow(/^Birthday Registry request aborted$/)
+    expect(cancelled.requests).toEqual([])
+  })
+
+  test('abandons a timed-out request without retrying or writing', async context => {
+    const timeout = new AbortController()
+    context.mock.method(AbortSignal, 'timeout', () => timeout.signal)
+    const { run, requests } = registryFixture([
+      () => {
+        timeout.abort(new DOMException('Timed out', 'TimeoutError'))
+        return new Promise(() => {})
+      }
+    ])
+    await expect(run()).rejects.toThrow('Birthday Registry request failed')
+    expect(requests).toHaveLength(1)
+    expect(requests[0].init.signal.aborted).toBe(true)
   })
 })

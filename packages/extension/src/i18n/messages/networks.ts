@@ -242,6 +242,28 @@ export const networksMessages = {
   birthdayDate: ['Birthday date', '시작 날짜', '起始日期'],
   birthdayHeight: ['Birthday height', '시작 블록 높이', '起始區塊高度'],
   copyBirthdayHeight: ['Copy birthday height', '시작 블록 높이 복사', '複製起始區塊高度'],
+  birthdayBackup: ['Birthday Backup', '동기화 시작점 백업', '同步起點備份'],
+  birthdayBackupOn: [
+    'Birthday Backup is on by default',
+    '동기화 시작점 백업은 기본으로 켜져 있습니다',
+    '同步起點備份預設開啟'
+  ],
+  birthdayBackupPrivacy: [
+    'The server stores your encrypted sync start and cannot read it. The server can see your transparent address and IP address. Your recovery phrase, private keys, and viewing keys are never sent. Turning off backup does not delete saved data.',
+    '서버는 암호화된 동기화 시작점을 저장하며 그 내용을 읽을 수 없습니다. 서버에는 투명 주소와 IP 주소가 표시됩니다. 복구 구문, 개인 키, 조회 키는 전송되지 않습니다. 백업을 꺼도 저장된 데이터는 삭제되지 않습니다.',
+    '伺服器會儲存加密的同步起點，且無法讀取其內容。伺服器可見您的透明地址及 IP 位址。助記詞、私鑰和檢視金鑰不會傳送。關閉備份不會刪除已儲存的資料。'
+  ],
+  manageBirthdayBackup: ['Manage backup', '백업 관리', '管理備份'],
+  birthdayBackupLoadFailed: [
+    'Could not load your backup setting.',
+    '백업 설정을 불러오지 못했습니다.',
+    '無法載入備份設定。'
+  ],
+  birthdayBackupSaveFailed: [
+    'Could not change your backup setting. Try again.',
+    '백업 설정을 변경하지 못했습니다. 다시 시도하세요.',
+    '無法變更備份設定。請再試一次。'
+  ],
   copyAddressWithValue: [
     'Copy {type} address: {address}',
     '{type} 주소 복사: {address}',

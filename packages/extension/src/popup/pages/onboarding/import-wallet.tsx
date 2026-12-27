@@ -21,8 +21,6 @@ export function ImportWallet() {
     mnemonicWordCount,
     importedSeedPhrase,
     setImportedSeedPhrase,
-    setBirthdayHeight,
-    setImportZcashHistorySelection,
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
     setNearImportPreview,
@@ -112,8 +110,6 @@ export function ImportWallet() {
     const attempt = continueAttempts.current.begin()
     setSelectedNetworkFamilies(selected)
     setImportedSeedPhrase(seedPhrase)
-    setBirthdayHeight(undefined)
-    setImportZcashHistorySelection(null)
     setChecking(true)
     setBlockedWalletName(null)
     setPreviewFailed(false)

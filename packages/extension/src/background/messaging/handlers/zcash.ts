@@ -50,6 +50,7 @@ import {
   isZcashPreBroadcastError
 } from '@/core/zcash/transfer-result'
 import { credentialSession } from '../../wallet/credential-session'
+import { handleBirthdayMessage } from '@/services/birthday-registry/registry'
 import { readRheaZcashTransferDeadline } from '../../swap/rhea/rhea-swap'
 import { accountContextTransition } from '../../account/account-context-transition'
 import { handleZcashVotingMessage } from '../../chains/zcash/zcash-voting-messages'
@@ -328,7 +329,19 @@ export const zcashExtensionHandlers: RuntimeHandlerMap = {
   }
 }
 
+const handleBirthday: RuntimeHandler = (message, _sender, sendResponse) => {
+  void handleBirthdayMessage(message, credentialSession).then(sendResponse, () =>
+    sendResponse({ error: 'Birthday Backup unavailable' })
+  )
+  return true
+}
+
 export const zcashHandlers: RuntimeHandlerMap = {
+  RECOVER_ZCASH_BIRTHDAY: handleBirthday,
+  RECOVER_ZCASH_ACCOUNT_BIRTHDAY: handleBirthday,
+  ACK_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
+  GET_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
+  SET_ZCASH_BIRTHDAY_BACKUP: handleBirthday,
   RESYNC_ZCASH_WALLET: handleResyncZcashWallet,
   GET_ZCASH_SEED_PHRASE: (message, _sender, sendResponse) =>
     respondToAction(

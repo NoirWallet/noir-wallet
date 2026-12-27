@@ -73,6 +73,7 @@ import {
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from '@/core/worker/commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '@/core/wallet/birthday-height'
+import { createBirthdayIdentity } from './birthday-identity'
 import {
   isTransactionSubmissionUnknown,
   isWasmTransferQuoteId,
@@ -768,7 +769,6 @@ async function createWalletAccount(
       try {
         const blockBigInt = await w.get_latest_block()
         effectiveBirthdayHeight = getSafeNewWalletBirthdayHeight(Number(blockBigInt))
-        console.log(`[Worker] Using safe new-wallet birthday: ${effectiveBirthdayHeight}`)
       } catch (error) {
         console.warn('[Worker] Failed to get network latest block, using undefined', error)
         effectiveBirthdayHeight = undefined
@@ -1733,7 +1733,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           if (!effectiveBirthdayHeight || effectiveBirthdayHeight <= 0) {
             const blockBigInt = await w.get_latest_block()
             effectiveBirthdayHeight = getSafeNewWalletBirthdayHeight(Number(blockBigInt))
-            console.log(`[Worker] Using safe new-wallet UFVK birthday: ${effectiveBirthdayHeight}`)
           }
 
           const newAccountId = await w.create_account_ufvk(
@@ -2265,6 +2264,41 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
 
       // --- Message Signing ---
+      case 'credential.birthdayQuery':
+      case 'credential.birthdayOpen':
+      case 'credential.birthdayRegister': {
+        const input = payload as RPCSchema[typeof method]['request']
+        const credential = 'walletId' in input ? sessionCredentials.get(input.walletId) : null
+        const session = 'walletId' in input ? sessionPublicKeys.get(input.walletId) : null
+        if (
+          'walletId' in input &&
+          (!credential ||
+            credential.keyDomainId !== input.walletId ||
+            credential.globalUnlockEpoch !== input.globalUnlockEpoch ||
+            credential.credentialGenerationId !== input.credentialGenerationId ||
+            session?.network !== input.network ||
+            session.globalUnlockEpoch !== input.globalUnlockEpoch ||
+            session.credentialGenerationId !== input.credentialGenerationId)
+        )
+          throw new Error('Birthday credential unavailable')
+        const mnemonic = 'mnemonic' in input ? input.mnemonic : credential?.mnemonic
+        if (!mnemonic) throw new Error('Birthday identity unavailable')
+        const identity = createBirthdayIdentity(mnemonic, input.network, input.accountIndex)
+        if ('record' in input) result = await identity.open(input.record)
+        else if ('height' in input) {
+          if (
+            !credential ||
+            session?.accounts.get(input.accountIndex)?.current.address !== identity.address
+          ) {
+            throw new Error('Birthday account unavailable')
+          }
+          result = await identity.register(input.height, input.timestamp)
+        } else result = identity.query(input.timestamp)
+        if ('walletId' in input && sessionCredentials.get(input.walletId) !== credential) {
+          throw new Error('Birthday credential changed')
+        }
+        break
+      }
       case 'credential.getBonsaiSigningAddress': {
         const input = payload as RPCSchema['credential.getBonsaiSigningAddress']['request']
         result = getBonsaiSigningAddress(input, sessionPublicKeys.get(input.walletId))

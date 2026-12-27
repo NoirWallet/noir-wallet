@@ -102,8 +102,8 @@ export async function importOnboardingWallet(flowMode: FlowMode): Promise<string
   setState({ isLoading: true, error: null })
   try {
     const state = getState()
-    const { importedSeedPhrase, password, birthdayHeight, accountName, selectedNetworkFamilies } =
-      state
+    const { importedSeedPhrase, password, accountName, selectedNetworkFamilies } = state
+    const birthdayHeight = state.importZcashHistorySelection?.height
     await stageNearMnemonicImportChoice(
       resolveNearMnemonicImportChoice({
         nearSelected: selectedNetworkFamilies?.includes('near') ?? false,
