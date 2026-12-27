@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import type { HistoryPage } from '@/services/gas-station/api/endpoints'
+import type { useHistory } from './hooks/use-history'
 import { GasStationBalance } from './components/balance'
 import { GasStationHeader } from './components/header'
 import { GasStationHistory } from './components/history'
@@ -19,13 +19,7 @@ export function GasStationNonEmpty({
   onHistoryUpdate
 }: {
   balance: string
-  history: {
-    result: HistoryPage | null
-    loading: boolean
-    loadingMore: boolean
-    error: unknown
-    loadMore: () => Promise<void>
-  }
+  history: ReturnType<typeof useHistory>
   onHistoryUpdate: () => void
 }) {
   const [depositOpen, setDepositOpen] = useState(false)
@@ -45,19 +39,8 @@ export function GasStationNonEmpty({
       <div className="flex h-full min-h-0 w-full flex-col bg-[#12121C] text-white">
         <GasStationHeader />
         <main className="min-h-0 flex-1 overflow-y-auto px-4">
-          <GasStationBalance
-            available={balance}
-            onMerged={() => {
-              onHistoryUpdate()
-            }}
-          />
-          <GasStationHistory
-            result={history.result}
-            loading={history.loading}
-            loadingMore={history.loadingMore}
-            error={history.error}
-            loadMore={history.loadMore}
-          />
+          <GasStationBalance available={balance} onMerged={onHistoryUpdate} />
+          <GasStationHistory {...history} />
         </main>
         <div className="shrink-0 px-4 pt-4 pb-[19px]">
           {lowBalance && (

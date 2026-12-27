@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { SwapStatusType } from '@/services/swap/intents/intents-api'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 
@@ -42,10 +43,6 @@ const STATUSES = new Set<SwapStatusType>([
   'REFUNDED',
   'FAILED'
 ])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined

@@ -73,19 +73,6 @@ export async function resolvePrimaryGasStationSigner(
   }
 }
 
-export async function resolveActiveGasStationSigner(
-  keyDomainId: string,
-  network: Network,
-  storage: Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'> = repository
-): Promise<GasStationSigner> {
-  const snapshot = await readActiveStorageV2Snapshot(storage)
-  const active = snapshot?.manifest.activeAccount
-  if (!snapshot || !active || active.keyDomainId !== keyDomainId) {
-    throw new Error('Active account changed during Gas Station signing')
-  }
-  return resolveGasStationSignerFromSnapshot(snapshot, keyDomainId, active.accountId, network)
-}
-
 export async function resolveGasStationWalletSigner(
   keyDomainId: string,
   accountId: string,

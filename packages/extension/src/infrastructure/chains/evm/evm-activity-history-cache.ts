@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
   mergeActivityHistoryItems,
   parseActivityReadModel,
@@ -73,24 +74,6 @@ export async function listEvmHistoryCacheByScope(
   } finally {
     database.close()
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
 }
 
 function parseAddress(value: unknown): string {

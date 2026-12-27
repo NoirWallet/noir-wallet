@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseChainId } from '@/core/chains/registry'
 import type { AccountRef } from './dapp-manager'
 import { getDAppSessionScopeLimit } from './first-party-policy'
@@ -74,12 +75,6 @@ const MAX_NOTIFICATION_LENGTH = 128
 const MAX_PROPERTIES = 64
 const MAX_PROPERTY_KEY_LENGTH = 128
 const MAX_STORED_ACCOUNT_REFS = 100
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   const allowed = new Set(keys)

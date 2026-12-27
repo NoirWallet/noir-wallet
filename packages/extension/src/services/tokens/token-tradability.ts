@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { DetectedEvmAssetRecord } from '@/core/chains/user-assets'
 import { resolveSwapTokenAssetIds } from '@/services/tokens/intents-managed-assets'
@@ -20,10 +21,6 @@ function isAllowedAssetId(
   decisions: ReadonlyMap<string, { readonly approved: boolean }> | null
 ): boolean {
   return catalogAssetIds.has(assetId) || decisions?.get(assetId)?.approved === true
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function readApprovedTokens(value: unknown, requested: ReadonlyMap<string, ReadonlySet<string>>) {

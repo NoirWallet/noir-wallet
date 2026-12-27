@@ -2,8 +2,8 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
-import { FOUR_MEME_CHAIN_ID } from './origin'
-import type { FourMemeScope } from './params'
+import { FOUR_MEME_CHAIN_ID } from '@/core/dapp/four-meme/origin'
+import type { FourMemeScope } from '@/core/dapp/four-meme/params'
 
 const repository = new IndexedDbStorageV2Repository()
 

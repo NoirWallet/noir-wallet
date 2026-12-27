@@ -5,7 +5,7 @@ import { ZEC_DECIMALS } from '@/config/wallet'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { swapFormEvmTierMaximumFeeWei } from '@/services/swap/swap-network-fee'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
 
@@ -13,9 +13,9 @@ type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type PrivateSwap = ReturnType<typeof usePrivateSwap>
 
 export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: PrivateSwap | null) {
-  const patch = useSwapPageStore(state => state.patch)
-  const domain = useSwapPageStore(state => state.domain)
-  const isZecSource = useSwapPageStore(state => state.isZecSource)
+  const patch = useSwapWorkflowState(state => state.patch)
+  const domain = useSwapWorkflowState(state => state.domain)
+  const isZecSource = useSwapWorkflowState(state => state.isZecSource)
   const feeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
   const feeEstimate = domain === 'shield' ? privateSwap?.feeEstimate : publicSwap?.feeEstimate
   const formFee = publicSwap?.formFee

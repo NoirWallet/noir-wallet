@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { KeyringCommand, KeyringErrorCode } from '@/core/keyring/ports'
 import { MultichainWorkerRuntime } from './worker-runtime'
 import {
@@ -21,10 +22,6 @@ interface WorkerResponse {
 interface DedicatedWorkerScope {
   addEventListener(type: 'message', listener: (event: MessageEvent<unknown>) => void): void
   postMessage(message: WorkerResponse): void
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parseWorkerRequest(value: unknown): WorkerRequest {

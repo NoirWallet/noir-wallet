@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 const STORAGE_KEY = 'popup_automatic_refresh_attempts_v1'
 const STORAGE_LOCK = 'noir-popup-automatic-refresh-attempts'
 const SCHEMA_VERSION = 1
@@ -12,10 +13,6 @@ interface SessionStorageArea {
 interface RefreshAttemptRecord {
   readonly schemaVersion: typeof SCHEMA_VERSION
   readonly attempts: Readonly<Record<string, number>>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parseAttempts(value: unknown, now: number): Map<string, number> {
@@ -209,5 +206,3 @@ export class AutomaticRefreshSession {
     return operation
   }
 }
-
-export const automaticRefreshSession = new AutomaticRefreshSession()

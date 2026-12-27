@@ -1,7 +1,6 @@
-import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/swap-estimate'
-import type { SwapPageState } from '@/popup/pages/swap/store/swap-page-store'
+import type { SwapPageState } from '@/popup/pages/swap/swap-state'
 
 export function presentSwapReviewAmounts(state: SwapPageState): {
   readonly amountIn: string
@@ -93,8 +92,4 @@ export function presentSwapProvider(state: SwapPageState): {
     providerName: state.quote?.router,
     showProviderCard: true
   }
-}
-
-export function isZecSwapToken(token: SwapPageState['tokenIn']): boolean {
-  return Boolean(token && isZecToken(token))
 }

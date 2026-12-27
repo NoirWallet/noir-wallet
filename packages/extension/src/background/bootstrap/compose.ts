@@ -117,58 +117,26 @@ export function registerAccountContextInvalidators(): void {
       await backgroundState.swapActions?.invalidate(request)
     }
   })
-  accountContextTransition.registerInvalidator({
-    invalidate: async request => {
-      const scope = {
-        keyDomainId: parseKeyDomainId(request.scope.walletId),
-        accountId: parseAccountId(request.scope.accountId)
+  for (const key of [
+    'evmTransferRouter',
+    'nearTransferController',
+    'solanaTransferController',
+    'bitcoinTransferController'
+  ] as const) {
+    accountContextTransition.registerInvalidator({
+      invalidate: async request => {
+        const scope = {
+          keyDomainId: parseKeyDomainId(request.scope.walletId),
+          accountId: parseAccountId(request.scope.accountId)
+        }
+        const controller = backgroundState[key]
+        if (!controller) return
+        await (request.mode === 'scope'
+          ? controller.cancelAwaitingApprovalsForScope(scope)
+          : controller.cancelAwaitingApprovalsExceptScope(scope))
       }
-      const controller = backgroundState.evmTransferRouter
-      if (!controller) return
-      await (request.mode === 'scope'
-        ? controller.cancelAwaitingApprovalsForScope(scope)
-        : controller.cancelAwaitingApprovalsExceptScope(scope))
-    }
-  })
-  accountContextTransition.registerInvalidator({
-    invalidate: async request => {
-      const scope = {
-        keyDomainId: parseKeyDomainId(request.scope.walletId),
-        accountId: parseAccountId(request.scope.accountId)
-      }
-      const controller = backgroundState.nearTransferController
-      if (!controller) return
-      await (request.mode === 'scope'
-        ? controller.cancelAwaitingApprovalsForScope(scope)
-        : controller.cancelAwaitingApprovalsExceptScope(scope))
-    }
-  })
-  accountContextTransition.registerInvalidator({
-    invalidate: async request => {
-      const scope = {
-        keyDomainId: parseKeyDomainId(request.scope.walletId),
-        accountId: parseAccountId(request.scope.accountId)
-      }
-      const controller = backgroundState.solanaTransferController
-      if (!controller) return
-      await (request.mode === 'scope'
-        ? controller.cancelAwaitingApprovalsForScope(scope)
-        : controller.cancelAwaitingApprovalsExceptScope(scope))
-    }
-  })
-  accountContextTransition.registerInvalidator({
-    invalidate: async request => {
-      const scope = {
-        keyDomainId: parseKeyDomainId(request.scope.walletId),
-        accountId: parseAccountId(request.scope.accountId)
-      }
-      const controller = backgroundState.bitcoinTransferController
-      if (!controller) return
-      await (request.mode === 'scope'
-        ? controller.cancelAwaitingApprovalsForScope(scope)
-        : controller.cancelAwaitingApprovalsExceptScope(scope))
-    }
-  })
+    })
+  }
 }
 
 export function mountWalletCleanupCoordinator(): void {

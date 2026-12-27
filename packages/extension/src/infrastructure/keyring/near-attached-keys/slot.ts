@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseNearAnyPublicKey } from '@/core/chains/near'
 import {
   CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
@@ -540,12 +541,6 @@ function base64url(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
@@ -8,42 +8,17 @@ import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { readShieldDepositFee } from '@/services/dapp/dapp-approval-request'
 import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
-import type { DAppSite } from '@/services/dapp/dapp-site'
 import { MULTI_ACCOUNT_CONNECT_ACTIONS, type ApprovalActionFlags } from '../utils/actions'
+import type { useFees } from './use-fees'
+import type { usePrivacy } from './use-privacy'
+import type { ApprovalRequestState } from './use-request'
 
-export function useDecision(input: {
-  readonly requestId: string | null
-  readonly site: DAppSite | null
-  readonly viewingKeyReview: unknown
-  readonly action: string
-  readonly flags: ApprovalActionFlags
-  readonly data: any
-  readonly isLoading: boolean
-  readonly setIsLoading: (value: boolean) => void
-  readonly setError: (value: string | { key: import('@/i18n').MessageKey }) => void
-  readonly setCanRetryLoad: (value: boolean) => void
-  readonly walletReady: boolean
-  readonly isBonsai: boolean
-  readonly bonsaiFee: { feeZats: number } | null
-  readonly privacyUpdateError: string
-  readonly privacyRevisionReady: boolean
-  readonly sendPrivately: boolean
-  readonly privateTransferReady: boolean
-  readonly privacyTransferEligible: boolean
-  readonly hasShieldDepositFee: boolean
-  readonly applyShieldFee: (fee: ReturnType<typeof readShieldDepositFee>) => void
-  readonly abortShieldFeeSubscription: () => void
-  readonly fetchedRequestId: MutableRefObject<string | null>
-  readonly selectedIds: string[]
-  readonly selectedScopes: Record<string, string[]>
-  readonly recheckTieredFee: () => Promise<{
-    marginalFeeZats: number
-    feeQuoteId: string
-    feeTier: string
-    feeZats: number
-  } | null>
-  readonly retryFeeEstimate: () => void
-}) {
+export function useDecision(
+  input: ApprovalRequestState,
+  flags: ApprovalActionFlags,
+  fees: ReturnType<typeof useFees>,
+  privacy: ReturnType<typeof usePrivacy>
+) {
   const { t } = useTranslation()
   const { setResult, updateStep, data: resultData, clear } = useTransactionResultStore()
   const [showResult, setShowResult] = useState(false)
@@ -75,15 +50,15 @@ export function useDecision(input: {
     if (
       approved &&
       (input.isLoading ||
-        (input.isBonsai && (!input.walletReady || !input.bonsaiFee)) ||
-        !!input.privacyUpdateError ||
-        !input.privacyRevisionReady ||
-        (input.sendPrivately && !input.privateTransferReady))
+        (fees.isBonsai && (!input.walletReady || !fees.bonsaiFee)) ||
+        !!privacy.privacyUpdateError ||
+        !privacy.privacyRevisionReady ||
+        (privacy.sendPrivately && !privacy.privateTransferReady))
     )
       return false
     if (decisionInFlight.current) return false
     decisionInFlight.current = true
-    input.abortShieldFeeSubscription()
+    fees.abortShieldFeeSubscription()
 
     if (!approved) {
       input.setIsLoading(true)
@@ -102,7 +77,7 @@ export function useDecision(input: {
 
     input.setIsLoading(true)
     try {
-      if (input.flags.requiresZcashAccountReady) {
+      if (flags.requiresZcashAccountReady) {
         const response = await chrome.runtime.sendMessage({
           type: 'GET_PENDING_REQUEST',
           requestId: input.requestId
@@ -111,7 +86,7 @@ export function useDecision(input: {
           throw new Error(getResponseErrorMessage(response) || 'Request not found or expired')
         }
         if (
-          input.isBonsai &&
+          fees.isBonsai &&
           (response.request.action !== input.action ||
             response.request.data?.fundingSource !== 'bonsai' ||
             response.request.data.bonsaiFeeZats !== input.data.bonsaiFeeZats ||
@@ -123,12 +98,12 @@ export function useDecision(input: {
         }
       }
 
-      if (input.flags.isSend || input.flags.isShield) {
-        const approvalFee = input.isBonsai
-          ? input.bonsaiFee && { feeZats: input.bonsaiFee.feeZats }
-          : await input.recheckTieredFee()
+      if (flags.isSend || flags.isShield) {
+        const approvalFee = fees.isBonsai
+          ? fees.bonsaiFee && { feeZats: fees.bonsaiFee.feeZats }
+          : await fees.recheckTieredFee()
         if (!approvalFee) {
-          input.retryFeeEstimate()
+          fees.feeEstimate.retry()
           input.setIsLoading(false)
           decisionInFlight.current = false
           return false
@@ -178,22 +153,22 @@ export function useDecision(input: {
           requestId: input.requestId,
           success: true,
           ...(options?.inlineSigning ? { inlineSigning: true } : {}),
-          ...(input.hasShieldDepositFee
+          ...(fees.hasShieldDepositFee
             ? { feeZats: readShieldDepositFee(input.data).feeZats }
             : {}),
-          ...(input.privacyTransferEligible
+          ...(privacy.privacyTransferEligible
             ? { transferPrivacyRevision: input.data.transferPrivacyRevision }
             : {}),
           ...(MULTI_ACCOUNT_CONNECT_ACTIONS.has(input.action) &&
           (input.data.accounts?.length ?? 0) > 0
             ? { selectedIds: input.selectedIds }
             : {}),
-          ...(input.flags.isMultichainConnect ? { selectedScopes: input.selectedScopes } : {})
+          ...(flags.isMultichainConnect ? { selectedScopes: input.selectedScopes } : {})
         })) as { success?: boolean; error?: string; review?: unknown } | undefined
-        if (input.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
+        if (fees.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
           return false
-        if (input.hasShieldDepositFee && response?.review !== undefined) {
-          input.applyShieldFee(readShieldDepositFee(response.review))
+        if (fees.hasShieldDepositFee && response?.review !== undefined) {
+          fees.applyShieldFee(readShieldDepositFee(response.review))
         } else if (response?.success !== true) {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
@@ -208,7 +183,7 @@ export function useDecision(input: {
         }
       }
     } catch (err) {
-      if (input.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
+      if (fees.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
         return false
       if (resultListenerRef.current) {
         chrome.runtime.onMessage.removeListener(resultListenerRef.current)
@@ -216,7 +191,7 @@ export function useDecision(input: {
       }
       if (input.action === 'exportViewingKey') {
         input.setError({ key: 'dapp.shareKeyFailed' })
-      } else if (input.hasShieldDepositFee) {
+      } else if (fees.hasShieldDepositFee) {
         toast.error(classifyError(err).userMessage)
       } else {
         console.error('Failed to send decision:', err)

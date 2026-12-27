@@ -1,50 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
-import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
-import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
-import { isFundingSource, isZcashPaymentAddress } from '@/core/zcash/address'
-import { isZecToken } from '@/core/chains/swap-token-catalog'
-import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
-import type { NetworkFeeTier } from '@/core/transactions/domain'
+import { isFundingSource } from '@/core/zcash/address'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { parseEvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { quotedDebitRaw } from '@/services/confidential/near-confidential-send'
-import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
   readPublicPrivacySwapType
 } from '@/services/confidential/public-private-send-preview'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
-import {
-  getNearBatchNetworkFee,
-  getPreparedSwapNetworkFee,
-  resolveSwapRecipientChainId,
-  resolveSwapSourceExecutionTarget
-} from '@/services/swap/swap-page-model'
-import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
-import { ZEC_DECIMALS } from '@/config/wallet'
-import { openModal } from '@/popup/provider/ModalManager'
-import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
-import {
-  nearGasStationPreviewFundingAmount,
-  resolveGasPayerBalanceNotice,
-  swapFormStationPaysGas,
-  useGasStationFormFeeBalance
-} from '@/popup/pages/gas-station/gas-panel'
+import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
+import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'
+import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
+import { usePublicSendRecipient } from './use-public-send-recipient'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
-import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 
 function readCarriedPrivacySendState(state: unknown): {
   readonly gasPayer: 'token' | 'station' | null
@@ -70,20 +47,7 @@ export function usePublicPrivacySend() {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const savedFeeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
-  const setSavedFeeTier = useSettingsStore(state => state.setFeeTier)
   const carried = useMemo(() => readCarriedPrivacySendState(location.state), [location.state])
-  const [feeTier, setFeeTier] = useState<NetworkFeeTier>(
-    carried.feeSelection?.kind === 'tier' ? carried.feeSelection.tier : savedFeeTier
-  )
-  const [formFeeEdit, setFormFeeEdit] = useState<Readonly<{
-    approval: boolean
-    selection: EvmFeeSelection
-  }> | null>(
-    carried.feeSelection && carried.feeSelection.kind !== 'tier'
-      ? { approval: false, selection: carried.feeSelection }
-      : null
-  )
   const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
   const effective = resolveEffectiveActiveAccountIdentity({
     currentWalletId,
@@ -92,7 +56,6 @@ export function usePublicPrivacySend() {
   })
   const walletId = effective?.walletId ?? null
   const accountId = effective?.accountId ?? null
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
   const resumeApprovalId = params.get('resumeApproval')
   const autoReviewRequested = params.get('review') === '1' && !resumeApprovalId
   const [quoteBlocked, setQuoteBlocked] = useState(true)
@@ -183,97 +146,24 @@ export function usePublicPrivacySend() {
     ]
   )
   const flow = useLockedQuoteFlow(config, Boolean(route) || Boolean(resumeApprovalId))
-  const amountIn = useLockedQuoteStore(state => state.amountIn)
-  const tokenIn = useLockedQuoteStore(state => state.tokenIn)
-  const tokenOut = useLockedQuoteStore(state => state.tokenOut)
-  const quote = useLockedQuoteStore(state => state.quote)
-  const quoteKey = useLockedQuoteStore(state => state.quoteKey)
-  const review = useLockedQuoteStore(state => state.review)
-  const preparedTransfer = useLockedQuoteStore(state => state.preparedTransfer)
-  const signingReview = useLockedQuoteStore(state => state.signingReview)
-  const recipientAddress = useLockedQuoteStore(state => state.recipientAddress)
-  const amountOut = useLockedQuoteStore(state => state.amountOut)
-  const viewStep = useLockedQuoteStore(state => state.viewStep)
-  const quoteError = useLockedQuoteStore(state => state.quoteError)
-  const storeCanGetQuote = useLockedQuoteStore(state => state.canGetQuote)
-  const refundAddress = useLockedQuoteStore(state => state.refundAddress)
-  const pendingApproval = useLockedQuoteStore(state => state.pendingApproval)
-  const sourceCapabilities = getNetworkExecutionCapabilities(
-    activeAccount,
-    flow.walletOwnedSource?.chain.chain.id,
-    'main',
-    currentNetwork
-  )
-  const selectFormFee = (selection: EvmFeeSelection) => {
-    if (selection.kind === 'tier') {
-      setFeeTier(selection.tier)
-      setFormFeeEdit(null)
-      if (selection.tier !== 'low') setSavedFeeTier(selection.tier)
-    } else {
-      setFormFeeEdit({
-        approval: Boolean(useLockedQuoteStore.getState().pendingApproval),
-        selection
-      })
-    }
-  }
-  const formFee = useSwapFormNetworkFee({
-    purpose: route ? 'public-private-send' : null,
-    quote,
-    quoteKey,
-    liveQuoteKey: flow.liveQuoteRequest?.key ?? null,
-    swapType: flow.liveQuoteRequest?.request.swapType,
-    requestedAmount: flow.liveQuoteRequest?.amount,
+  const {
+    amountIn,
     tokenIn,
     tokenOut,
-    portfolio,
-    walletOwnedSource: flow.walletOwnedSource,
-    isZecSource: flow.swap.isZecSource,
-    executionMode: 'main',
-    feeTier,
-    customFee: formFeeEdit,
-    stationPaysGas: swapFormStationPaysGas({
-      supported: flow.gasStationSupported,
-      payer: flow.gas.payer
-    }),
-    gasStationCatalogLoading: flow.gasStationCatalogLoading,
-    capabilities: sourceCapabilities,
-    confidentiality: 'basic',
-    setDepositAddress: address => {
-      flow.swap.setDepositAddress(address)
-    }
-  })
-  const formSourceNetworkFee = flow.swap.isZecSource
-    ? (() => {
-        const selected = selectDepositFee(flow.feeEstimate, savedFeeTier)
-        const feeZats =
-          selected.feeZats ??
-          previewFeeZats(savedFeeTier, flow.feeEstimate.feeByTier[savedFeeTier] ?? null)
-        return {
-          amount: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS),
-          symbol: 'ZEC'
-        }
-      })()
-    : formFee.evm
-      ? { amount: formFee.evm.amount, symbol: formFee.evm.symbol }
-      : formFee.near
-        ? { amount: formFee.near.amount, symbol: formFee.near.symbol }
-        : formFee.bitcoin
-          ? { amount: formFee.bitcoin.amount, symbol: formFee.bitcoin.symbol }
-          : null
-  const preparedNetworkFee = getPreparedSwapNetworkFee(preparedTransfer)
-  const nearSigningReview =
-    signingReview?.kind === 'batch' || signingReview?.kind === 'exchange' ? signingReview : null
-  const nearBatchNetworkFee =
-    nearSigningReview && flow.walletOwnedSource
-      ? getNearBatchNetworkFee(nearSigningReview.review.networkFeeYocto, {
-          decimals: flow.walletOwnedSource.networkFeeAsset.metadata.decimals,
-          symbol: flow.walletOwnedSource.networkFeeAsset.metadata.symbol
-        })
-      : null
-  const sourceNetworkFee =
-    viewStep === 'review'
-      ? (preparedNetworkFee ?? nearBatchNetworkFee ?? formSourceNetworkFee)
-      : formSourceNetworkFee
+    quote,
+    quoteKey,
+    review,
+    preparedTransfer,
+    signingReview,
+    recipientAddress,
+    amountOut,
+    quoteError,
+    canGetQuote: storeCanGetQuote,
+    refundAddress,
+    pendingApproval
+  } = flow.state
+  const { formFee, feeTier, formFeeEdit, selectFormFee, sourceNetworkFee, formAppFee } =
+    usePublicSendFee(flow, route ? 'public-private-send' : null, 'basic', carried.feeSelection)
   const previewFormNearFundingAmount =
     formFee.near && flow.walletOwnedSource?.family === 'near'
       ? nearGasStationPreviewFundingAmount({
@@ -294,34 +184,12 @@ export function usePublicPrivacySend() {
         preparedTransfer.review.review.summary.schema === 'evm.transaction.v1'
           ? preparedTransfer.review.review.summary.fields.maximumFeeWei
           : null))
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: flow.gasStationSupported && Boolean(stationFeeAmountRaw),
-    walletId,
-    networkMode: currentNetwork,
-    chainId: flow.walletOwnedSource?.chain.chain.id ?? '',
-    feeAmountRaw: stationFeeAmountRaw,
-    nativeDecimals:
-      flow.walletOwnedSource?.family === 'evm' || flow.walletOwnedSource?.family === 'near'
-        ? flow.walletOwnedSource.networkFeeAsset.metadata.decimals
-        : undefined,
-    feeLoading: formFee.loading,
-    payer: flow.gas.payer
-  })
-  const gasBalanceNotice =
-    flow.gasStationSupported && flow.walletOwnedSource
-      ? resolveGasPayerBalanceNotice(
-          {
-            payer: flow.gas.payer,
-            nativeSymbol: flow.walletOwnedSource.networkFeeAsset.metadata.symbol,
-            nativeAvailableRaw: flow.walletOwnedSource.networkFeeAsset.balance.availableRaw,
-            feeRaw: stationFeeAmountRaw,
-            l1FeeWei: formFee.evm?.feeEstimate.l1FeeWei ?? null,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
-        )
-      : null
+  const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
+    flow,
+    formFee.loading,
+    stationFeeAmountRaw,
+    formFee.evm?.feeEstimate.l1FeeWei ?? null
+  )
   const formFeePending =
     Boolean(quote) &&
     quoteKey === (flow.liveQuoteRequest?.key ?? null) &&
@@ -336,19 +204,6 @@ export function usePublicPrivacySend() {
   }, [nextQuoteBlocked])
   const canGetQuote = storeCanGetQuote && !nextQuoteBlocked
   const inputQuoteError = gasBalanceNotice ?? formFee.error ?? quoteError
-  const activeQuote =
-    quote && quoteKey === flow.liveQuoteRequest?.key && isRheaSwapQuoteFresh(quote) ? quote : null
-  const quotedSourceRaw = flow.liveQuoteRequest
-    ? quotedDebitRaw(
-        flow.liveQuoteRequest.request.swapType,
-        flow.liveQuoteRequest.amount,
-        activeQuote?.amountIn
-      )
-    : undefined
-  const formAppFee =
-    activeQuote?.appFeeBps && quotedSourceRaw
-      ? { sourceAmountRaw: quotedSourceRaw, bps: activeQuote.appFeeBps }
-      : undefined
   const sourceAccountName = activeAccount?.accountDisplayName
   const sourceTransferDetails = flow.walletOwnedSource
     ? {
@@ -392,50 +247,10 @@ export function usePublicPrivacySend() {
     review?.appFeeBps && review.amountIn
       ? { sourceAmountRaw: review.amountIn, bps: review.appFeeBps }
       : undefined
-  const recipientChainId = resolveSwapRecipientChainId(tokenOut, currentNetwork)
-  const recipientNetworkSupported = Boolean(
-    recipientChainId &&
-    getInitialProductChainDefinitions(currentNetwork).some(chain => chain.id === recipientChainId)
+  const { recipientNetworkSupported, selectRecipient } = usePublicSendRecipient(
+    flow,
+    JSON.stringify([walletId, accountId])
   )
-  const recipientContext = JSON.stringify([walletId, accountId, tokenOut?.assetId])
-  const activeRecipientContext = useRef(recipientContext)
-  activeRecipientContext.current = recipientContext
-  const selectRecipient = useCallback(async () => {
-    if (!recipientChainId || !recipientNetworkSupported) return
-    const context = recipientContext
-    await openModal({
-      title: t('send.selectRecipient'),
-      showCloseButton: true,
-      scroll: 'body',
-      fixedHeight: true,
-      body: (_resolve, close) => (
-        <RecipientSelector
-          chainId={recipientChainId}
-          includeCurrentAccount
-          includeUnavailableAccounts
-          recipientExecutionMode="main"
-          onSelect={address => {
-            if (
-              activeRecipientContext.current !== context ||
-              (isZecToken(tokenOut) && !isZcashPaymentAddress(address, currentNetwork))
-            ) {
-              return
-            }
-            flow.swap.setRecipientAddress(address)
-            close()
-          }}
-        />
-      )
-    })
-  }, [
-    currentNetwork,
-    flow.swap,
-    recipientChainId,
-    recipientContext,
-    recipientNetworkSupported,
-    t,
-    tokenOut
-  ])
   const maxDisabled = !recipientAddress || flow.maximum.selectableAmount === null
   const maxDisabledReason =
     flow.walletOwnedSource && BigInt(flow.walletOwnedSource.asset.balance.availableRaw) === 0n

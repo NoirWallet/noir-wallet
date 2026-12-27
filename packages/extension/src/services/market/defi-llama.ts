@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { parseAssetId } from '@/core/chains/registry'
 import { request } from '@/lib/fetch'
 import type { MarketAssetId } from '@/core/prices'
@@ -58,10 +59,6 @@ interface RequestOptions {
   readonly fetcher?: typeof fetch
   readonly timeoutMs: number
   readonly maxBytes: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 async function readCoins(

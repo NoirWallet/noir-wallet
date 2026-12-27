@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { ReactNode } from 'react'
 import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
@@ -32,10 +33,6 @@ interface TaskAuthorizationView {
   readonly tokenCaps: readonly { readonly mint: string; readonly amountRaw: string }[]
   readonly maxPriorityFeeLamports: string
   readonly durationMs: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isDecimal(value: unknown): value is string {

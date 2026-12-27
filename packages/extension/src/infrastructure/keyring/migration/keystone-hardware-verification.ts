@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { V1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 import { parseV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 
@@ -93,12 +94,6 @@ export function assertKeystoneZcashVerificationMatches(
   ) {
     throw new Error('Keystone Zcash verification anchor mismatch')
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function readString(value: unknown, label: string, maxLength = 4096): string {

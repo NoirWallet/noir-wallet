@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 export const WALLET_PERSISTENCE_QUARANTINE_STORE_NAME = 'walletPersistenceQuarantine'
 
 export const WALLET_PERSISTENCE_QUARANTINE_REASONS = [
@@ -36,10 +37,6 @@ export function isRecoverableSyncJournal(
     record.reasons.length === 1 &&
     record.reasons[0] === 'journal-replay-failed'
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parseString(value: unknown, label: string): string {

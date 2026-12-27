@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 import { RHEA_API_URL } from '@/config/intents'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
@@ -477,12 +478,6 @@ export async function readRheaZcashTransferDeadline(
 
 const RECORD_PREFIX = 'rhea_swap_quote:'
 const MAXIMUM_RECORDS = 16
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function parseStoredReportRequest(value: unknown): SwapReportRequestRaw {
   if (!isRecord(value)) throw new Error('Stored RHEA Swap report request is invalid')

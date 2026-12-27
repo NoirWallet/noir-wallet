@@ -25,29 +25,20 @@ import {
   readFeePreviewRaw,
   readNativeCurrency
 } from '../utils/fees'
+import type { ApprovalActionFlags } from '../utils/actions'
+import type { ApprovalRequestState } from './use-request'
 
-export function useFees(input: {
-  readonly requestId: string | null
-  readonly requestAction: string | undefined
-  readonly requestData: unknown
-  readonly data: any
-  readonly setData: (value: any | ((previous: any) => any)) => void
-  readonly isLoading: boolean
-  readonly setIsLoading: (value: boolean) => void
-  readonly error: string | { key: string }
-  readonly walletReady: boolean
-  readonly isSend: boolean
-  readonly isShield: boolean
-}) {
+export function useFees(input: ApprovalRequestState, { isSend, isShield }: ApprovalActionFlags) {
   const { t } = useTranslation()
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
   const shieldFeeSubscription = useRef<AbortController | null>(null)
+  const requestData = input.request?.data
   const hasShieldDepositFee =
-    input.requestAction === 'shieldReceive' &&
-    typeof input.requestData === 'object' &&
-    input.requestData !== null &&
-    'networkFeeExpiresAt' in input.requestData
+    input.request?.action === 'shieldReceive' &&
+    typeof requestData === 'object' &&
+    requestData !== null &&
+    'networkFeeExpiresAt' in requestData
   const shieldFeeDeadline = hasShieldDepositFee ? Number(input.data.networkFeeExpiresAt) || 0 : null
   const applyShieldFee = useCallback(
     (fee: ReturnType<typeof readShieldDepositFee>) => {
@@ -76,11 +67,11 @@ export function useFees(input: {
   const fundingSource: AddressType = isFundingSource(input.data.fundingSource)
     ? input.data.fundingSource
     : 'shielded'
-  const isBonsai = (input.isSend || input.isShield) && fundingSource === 'bonsai'
+  const isBonsai = (isSend || isShield) && fundingSource === 'bonsai'
   const bonsaiFee = isBonsai ? readBonsaiApprovalFee(input.data.bonsaiFeeZats) : null
-  const usesFeeTiers = (input.isSend || input.isShield) && !isBonsai
+  const usesFeeTiers = (isSend || isShield) && !isBonsai
   const hasEnoughShieldingBalance =
-    !input.isShield || isBonsai || hasEnoughTransparentBalanceToShield(input.data.amount)
+    !isShield || isBonsai || hasEnoughTransparentBalanceToShield(input.data.amount)
 
   const estimateApprovalFee = useCallback(
     async (tier: FeeTier): Promise<QuotedFeeEstimate> => {
@@ -108,7 +99,7 @@ export function useFees(input: {
   )
 
   const feeEstimate = useFeeEstimate({
-    type: input.isShield ? 'shield' : 'send',
+    type: isShield ? 'shield' : 'send',
     to: input.data.to,
     amount: input.data.amount,
     memo: input.data.memo,

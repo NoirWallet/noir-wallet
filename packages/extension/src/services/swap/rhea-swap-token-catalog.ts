@@ -1,10 +1,7 @@
+import { isRecord } from '@/lib/record'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea/rhea-swap-model'
 import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
 import type { SwapTokenListItem } from '@/services/swap/rhea/rhea-swap-protocol'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null

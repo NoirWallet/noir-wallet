@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseAccount, parseAccountId, type Account, type AccountId } from '@/core/accounts/domain'
 import {
   parseKeyDomain,
@@ -28,22 +29,6 @@ export interface WalletSetCatalogInput {
 export interface RegisterProvisionedWalletSetInput {
   readonly keyDomain: KeyDomain
   readonly initialAccount: Account
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
 }
 
 function parseActiveAccount(value: unknown): ActiveAccountSelection | null {

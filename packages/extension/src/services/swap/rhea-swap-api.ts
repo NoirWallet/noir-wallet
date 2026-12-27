@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { RHEA_CATALOG_BASE_URL } from '@/config/intents'
 import {
   FetchError,
@@ -35,10 +36,6 @@ interface RequestOptions {
   query?: Record<string, string | number | undefined>
   body?: unknown
   retryable?: boolean
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function safeProviderMessage(value: unknown): string | null {

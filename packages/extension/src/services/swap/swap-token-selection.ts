@@ -7,12 +7,7 @@ import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog
 import { EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveRheaSwapCanonicalAssetId, type RheaSwapToken } from '@/services/swap/rhea'
-import type { PortfolioReadModel } from '@/core/portfolio'
-import type { ManagedTokenRow } from '@/services/tokens/managed-token-list'
-import {
-  toManagedEvmSwapToken,
-  toWalletEvmQuoteToken
-} from '@/services/tokens/token-address-discovery'
+
 import { swapTokenBalanceKey } from './swap-page-model'
 
 function managedAssetId(token: RheaSwapToken): string | null {
@@ -228,23 +223,6 @@ export function createSwapTokenPreferenceScope(
   return walletId && accountId ? [network, walletId, accountId].filter(Boolean).join(':') : null
 }
 
-export function isRheaSwapPickerToken(token: SwapToken): token is RheaSwapToken {
-  return (
-    'rheaChainId' in token &&
-    typeof token.rheaChainId === 'string' &&
-    'rheaAddress' in token &&
-    typeof token.rheaAddress === 'string' &&
-    'tokenListChainId' in token &&
-    typeof token.tokenListChainId === 'number' &&
-    'decimals' in token &&
-    typeof token.decimals === 'number' &&
-    'isNative' in token &&
-    typeof token.isNative === 'boolean' &&
-    'sources' in token &&
-    Array.isArray(token.sources)
-  )
-}
-
 export function isSameSwapAsset(assetId: string, preferredId?: string | null): boolean {
   if (assetId === preferredId) return true
   if (!preferredId) return false
@@ -422,20 +400,6 @@ export function resolveNativeShieldDestination<T extends SwapToken>(input: {
   if (current || !canFallback) return current
   if (input.restrictedDestinations) return tokens[0]
   return tokens.find(token => token.blockchain === 'eth' && isNativeToken(token)) ?? tokens[0]
-}
-
-export function resolveSavedWalletSwapToken(
-  assetId: string | null | undefined,
-  portfolio: PortfolioReadModel | null,
-  managedAssets: readonly ManagedTokenRow[],
-  hiddenAssetIds: ReadonlySet<string>
-) {
-  if (!assetId?.startsWith('eip155:') || hiddenAssetIds.has(assetId)) return null
-  const managed = managedAssets.find(asset => asset.assetId === assetId)
-  const owned = portfolio?.assets.find(asset => asset.asset.id === assetId)
-  return (
-    (owned && toWalletEvmQuoteToken(owned)) ?? (managed ? toManagedEvmSwapToken(managed) : null)
-  )
 }
 
 export function shouldWaitForSwapDestination(input: {

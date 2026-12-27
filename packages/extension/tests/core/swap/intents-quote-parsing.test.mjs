@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap/swap-token-catalog.ts'
+import { SwapTokenCatalog } from '../../../src/services/swap/swap-token-catalog.ts'
 import { evaluateIntentsStatusQuoteBinding } from '../../../src/services/swap/intents/intents-api.ts'
 import { parseSwapTokenCatalogResponse } from '../../../src/core/chains/swap-token-catalog.ts'
 import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
@@ -29,7 +29,7 @@ function installCatalogStorage(testContext) {
   testContext.after(() => {
     globalThis.chrome = original
   })
-  return new BackgroundSwapTokenCatalog()
+  return new SwapTokenCatalog()
 }
 
 Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
@@ -69,7 +69,7 @@ test('Intents token directory stays cached for one hour across Background restar
     expect(first).toEqual(parallel)
     expect(raw).toEqual([token])
     await catalog.refreshIcons()
-    const restarted = new BackgroundSwapTokenCatalog()
+    const restarted = new SwapTokenCatalog()
     now += catalogTtl - 1
     expect(await restarted.refresh()).toEqual(first)
     expect(calls).toBe(1)
@@ -496,7 +496,7 @@ test.describe('CoinGecko token icon parsing', () => {
         { ...goodToken, icon: rheaIcon, coingeckoIcon: null },
         { ...unavailableToken, coingeckoIcon: null }
       ])
-      const restarted = new BackgroundSwapTokenCatalog()
+      const restarted = new SwapTokenCatalog()
       await restarted.refresh()
       await restarted.refreshIcons()
       now += 60_000

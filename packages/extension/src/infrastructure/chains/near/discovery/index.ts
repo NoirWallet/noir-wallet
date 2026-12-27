@@ -1,3 +1,4 @@
+import { isRecord as isDiscoveryRecord } from '@/lib/record'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearAccountId,
@@ -553,10 +554,6 @@ async function fetchFastNearAccounts(
     throw error
   }
   return parseFastNearAccounts(body, publicKey)
-}
-
-function isDiscoveryRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function fastNearLookupFailureCategory(error: unknown): string {

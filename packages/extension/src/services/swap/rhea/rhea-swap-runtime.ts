@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { base58 } from '@scure/base'
 import type { AssetRef, ChainRef } from './rhea-swap-protocol'
 import { parseSigningSummary } from '@/core/keyring/domain'
@@ -29,12 +30,6 @@ import {
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function assertKeys(
   value: Record<string, unknown>,

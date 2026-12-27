@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseChainId } from '@/core/chains/registry'
@@ -61,12 +62,6 @@ export interface BitcoinTransactionMonitorResult {
 const MAXIMUM_ACCOUNT_SCOPES = 100
 const DEFAULT_CONCURRENCY = 4
 const MAXIMUM_CONCURRENCY = 8
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function normalizeScopes(scopes: readonly TransactionAccountScope[]): {
   readonly key: string

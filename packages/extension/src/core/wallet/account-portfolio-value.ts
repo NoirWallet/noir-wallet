@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import Big from 'big.js'
 
 export interface AccountPortfolioValueSnapshot {
@@ -5,12 +6,6 @@ export interface AccountPortfolioValueSnapshot {
   readonly totalUsd: string
   readonly updatedAt: number
   readonly complete: boolean
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export function parseAccountPortfolioValueSnapshot(

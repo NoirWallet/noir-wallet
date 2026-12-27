@@ -1,3 +1,4 @@
+import { asRecord as record } from '@/lib/record'
 import type { EvmDAppReadRpc } from '@/infrastructure/chains/evm/evm-rpc-client'
 
 export interface EvmConfirmationEstimateRequest {
@@ -22,12 +23,6 @@ function isEvmConfirmationFeeCap(value: unknown): value is string {
 
 function quantity(value: unknown): bigint | null {
   return typeof value === 'string' && quantityPattern.test(value) ? BigInt(value) : null
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
 }
 
 export async function estimateEvmFirstConfirmation(

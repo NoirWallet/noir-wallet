@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
   deviceOperations,
   zcashDeviceOperations,
@@ -78,24 +79,6 @@ export const HARDWARE_SIGN_REQUEST_TTL_MS = 10 * 60 * 1000
 const SIGN_REQUEST_PREFIX = 'hw_sign_'
 const PREPARED_SIGN_REQUEST_PREFIX = 'hw_sign_prepared_'
 const MAX_PCZT_BASE64_LENGTH = 3 * 1024 * 1024
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseString(value: unknown, label: string, maximumLength: number): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > maximumLength) {

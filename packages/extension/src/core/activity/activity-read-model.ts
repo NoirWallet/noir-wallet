@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
@@ -45,24 +46,6 @@ const SOURCE_PRIORITY: Readonly<Record<ActivitySource, number>> = Object.freeze(
 const ACTIVITY_COMPLETENESS = Object.freeze(['complete', 'partial'] as const)
 const ACTIVITY_STRING_LIMIT = 512
 const ACTIVITY_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseBoundedString(value: unknown, label: string): string {
   if (

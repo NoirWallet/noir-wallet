@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@/lib/record'
 import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { address, initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
@@ -35,12 +36,6 @@ function ensureBitcoinEcc(): void {
   if (eccInitialized) return
   initEccLib(secp256k1)
   eccInitialized = true
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasExactKeys(

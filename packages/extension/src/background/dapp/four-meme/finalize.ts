@@ -1,11 +1,11 @@
-import { FOUR_MEME_BSC_ZEC } from './origin'
+import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { RHEA_API_URL } from '@/config/intents'
-import { FourMemeRheaError, postFourMemeRheaJson } from './rhea'
+import { FourMemeRheaError, postFourMemeRheaJson } from '@/services/dapp/four-meme/rhea'
 import {
   readFinalizedFourMemeExecution,
   summarizeFinalizedFourMemePayload,
   type FourMemeFinalizedExecution
-} from './finalize-parse'
+} from '@/services/dapp/four-meme/finalize-parse'
 import { writeFourMemeExecutionDiagnostic } from './store'
 
 const OMNI_TRADE_FINALIZE_URL = `${RHEA_API_URL}/crosschain/swap/omnitrade/finalize`

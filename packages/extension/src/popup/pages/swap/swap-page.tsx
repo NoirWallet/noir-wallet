@@ -10,19 +10,12 @@ import { needsHardwareWalletTab } from '@/services/confidential/shield-hardware-
 import { nearShieldKeyUnsupported } from '@/services/confidential/shield-login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
-import { useWalletStore } from '@/store/wallet-store'
-import { useSettingsStore } from '@/store/settings-store'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { getIncognito } from '@/services/account/account-networks-client'
 import { resolveSwapPrivateNetworks } from '@/services/swap/swap-page-model'
 import { useSwapMode } from '@/popup/pages/swap/hooks/use-swap-mode'
 import { useHydrateSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
-import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selection'
 import { useSearchParams } from 'react-router-dom'
 import {
   isOrdinarySwapDestinationEnabled,
@@ -34,34 +27,37 @@ import { useSwapApprovalResume } from '@/popup/pages/swap/hooks/use-swap-approva
 import { useSwapCombinedApproval } from '@/popup/pages/swap/hooks/use-swap-combined-approval'
 import { useSwapFeeControls } from '@/popup/pages/swap/hooks/use-swap-fee-controls'
 import { useSwapGasStationPayment } from '@/popup/pages/swap/hooks/use-swap-gas-station-payment'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
-import { resetSwapPageActions, setSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
-import { SwapPageShell } from '@/popup/pages/swap/swap-page-shell'
+import {
+  SwapStateProvider,
+  useSwapAccount,
+  useSwapWorkflowState,
+  useSwapStore
+} from '@/popup/pages/swap/swap-state'
+import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
+import { SwapFlow } from '@/popup/pages/swap/components/swap-flow'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 
 export function SwapPage() {
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentAccount = useWalletStore(state => state.getCurrentAccount())
-  const chainEndpointRuntimeKey = useSettingsStore(state =>
-    getChainEndpointRuntimeKey(state.chainEndpointSettings)
+  return (
+    <SwapStateProvider>
+      <SwapWorkflow />
+    </SwapStateProvider>
   )
-  const { activeAccount, refresh: refreshAccountNetworks } = useActiveAccountNetworks({
-    retryOnError: true
-  })
-  const effective = resolveEffectiveActiveAccountIdentity({
+}
+
+function SwapWorkflow() {
+  const { getState } = useSwapStore()
+  const {
+    currentNetwork,
     currentWalletId,
     currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
-  const walletSourcesScope =
-    walletId && accountId
-      ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
-      : null
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
+    currentAccount,
+    activeAccount,
+    refreshAccountNetworks,
+    walletSourcesScope,
+    portfolio,
+    preferenceScope
+  } = useSwapAccount()
   const enabledChains = useMemo(
     () => activeAccount?.networks.map(network => network.chain),
     [activeAccount]
@@ -108,8 +104,8 @@ export function SwapPage() {
     nativeZecAvailable,
     enabledChains
   })
-  const domain = useSwapPageStore(state => state.domain)
-  const zecSourceRows = useSwapPageStore(state => state.zecSourceRows)
+  const { domain } = mode
+  const zecSourceRows = useSwapWorkflowState(state => state.zecSourceRows)
   const hasManagedZcashDestination = Boolean(
     currentAccount?.addresses.shielded &&
     currentAccount.addresses.transparent &&
@@ -117,10 +113,9 @@ export function SwapPage() {
     currentAccountId === activeAccount.accountId &&
     activeAccount.networks.some(network => network.chain.family === 'zcash')
   )
-  const reset = useSwapPageStore(state => state.reset)
-  const patch = useSwapPageStore(state => state.patch)
+  const reset = useSwapWorkflowState(state => state.reset)
+  const patch = useSwapWorkflowState(state => state.patch)
   const publicActive = domain !== 'shield'
-  const preferenceScope = createSwapTokenPreferenceScope(walletId, accountId, currentNetwork)
   const [params] = useSearchParams()
   useHydrateSwapPageSession(preferenceScope, !params.get('resumeApproval'))
   const reviewPublicRef = useRef<
@@ -151,230 +146,202 @@ export function SwapPage() {
   useSwapFeeControls(publicActive ? publicSwap : null, !publicActive ? privateSwap : null)
 
   useEffect(() => {
-    const state = useSwapPageStore.getState()
+    const state = getState()
     if (state.scopeKey === walletSourcesScope) {
       patch({ enabledChains })
       return
     }
     reset(walletSourcesScope, domain)
     patch({ enabledChains })
-  }, [domain, enabledChains, patch, reset, walletSourcesScope])
+  }, [domain, enabledChains, getState, patch, reset, walletSourcesScope])
 
-  useEffect(() => {
-    setSwapPageActions({
-      setAmountIn: value => {
-        if (publicActive) publicSwap.swap.updateAmountIn(value)
-        else patch({ amountIn: value.replace(/[^0-9.]/g, ''), amountOut: '' })
-      },
-      selectToken: side => patch({ picker: side }),
-      loadCatalogTokens: async (filter, onTokens, isCancelled) => {
-        const swapState = publicActive ? publicSwap.swap : privateSwap.swap
-        const side = useSwapPageStore.getState().picker
-        if (!swapState || !side) {
-          onTokens(
-            side === 'in'
-              ? useSwapPageStore.getState().sourceTokens
-              : useSwapPageStore.getState().destinationTokens
-          )
-          return
-        }
-        await swapState.loadSelectorTokens(
-          side === 'in' ? 'from' : 'cross-chain-to',
-          tokens =>
-            onTokens(
-              side === 'out' && !publicActive
-                ? privateSwap.nativeDestinationTokens.filter(token =>
-                    tokens.some(candidate => candidate.assetId === token.assetId)
-                  )
-                : side === 'out'
-                  ? tokens.filter(token =>
-                      isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
-                    )
-                  : tokens.filter(token =>
-                      isOrdinarySwapSourceCatalogToken(token, {
-                        zecSourceRowCount: zecSourceRows.length,
-                        hasManagedZcashDestination
-                      })
-                    )
-            ),
-          isCancelled,
-          getSwapDisplayChains(enabledChains ?? [])
-            .filter(chain => filter.network === 'all' || chain.blockchain === filter.network)
-            .map(chain => chain.tokenListChainId)
-        )
-      },
-      applyCatalogToken: (side, token) => {
-        if (publicActive) {
-          if (side === 'in') publicSwap.swap.selectTokenIn(token)
-          else publicSwap.swap.selectTokenOut(token)
-        } else if (privateSwap.swap) {
-          if (side === 'in') privateSwap.swap.selectTokenIn(token, false)
-          else privateSwap.swap.selectTokenOut(token)
-        }
-        patch({ picker: null, quote: null, review: null, amountOut: '' })
-      },
-      applyShieldPickerKey: (side, key) => privateSwap.applyShieldPickerKey(side, key),
-      switchTokens: () => {
-        if (!useSwapPageStore.getState().canSwitchTokens) return
-        patch({ reverseError: null })
-        if (publicActive) {
-          void publicSwap.swap
-            .switchTokens({
-              isCancelled: () => false,
-              onReversed: () => publicSwap.reverseZecSelection()
-            })
-            .catch(error => {
-              patch({
-                reverseError: getRheaSwapErrorMessage(error),
-                quoteError: getRheaSwapErrorMessage(error)
-              })
-            })
-        } else {
-          try {
-            privateSwap.switchAssets()
-          } catch (error) {
-            patch({
-              reverseError: getRheaSwapErrorMessage(error),
-              quoteError: getRheaSwapErrorMessage(error)
-            })
-          }
-        }
-      },
-      getQuote: review.getQuote,
-      confirm: () => {
-        void submit.confirm()
-      },
-      cancelReview: () => {
-        review.cancelReview()
-      },
-      refreshQuote: () => {
-        if (useSwapPageStore.getState().viewStep === 'review' && !publicActive) {
-          review.getQuote()
-          return
-        }
-        if (publicActive) publicSwap.refreshQuote()
-        else privateSwap.refreshQuote()
-      },
-      retryCatalog: () => {
-        if (publicActive) publicSwap.swap.retryTokenCatalog()
-        else {
-          privateSwap.retryCatalog()
-          void refreshAccountNetworks()
-        }
-      },
-      selectMaximum: () => {
-        if (publicActive) publicSwap.maximum.selectMaximum()
-        else privateSwap.selectMaximum()
-      },
-      selectProviderRoute: routeIndex => {
-        if (publicActive) void publicSwap.selectProviderRoute(routeIndex)
-      },
-      acceptNewPrice: () => {
-        review.quoteReview.accept(review.reviewScope, review.reviewId)
-      },
-      changeDomain: mode.changeDomain,
-      connect: privateSwap.connect,
-      retryFee: () => {
-        if (publicActive) publicSwap.feeEstimate.retry()
-        else privateSwap.feeEstimate.retry()
-      },
-      retryPreparation: () => {
-        if (useSwapPageStore.getState().viewStep === 'approval-pending') {
-          void approvalResume.continueAfterApproval()
-          return
-        }
-        review.getQuote()
-      },
-      invalidateQuote: () => {
-        if (publicSwap) publicSwap.reviewRefreshTarget.current = null
-        patch({ quote: null, review: null, amountOut: '', quoteError: null })
-        if (publicActive) publicSwap.refreshQuote()
-        else privateSwap.refreshQuote()
-      },
-      selectZecSource: fundingSource => {
-        if (!publicActive) return
-        const zec = publicSwap.swap.getNativeZecSource()
-        if (zec) publicSwap.swap.selectTokenIn(zec, false)
-        publicSwap.session.dispatch({
-          type: 'funding',
-          selection: { kind: 'wallet', fundingSource }
-        })
-        patch({ picker: null, quote: null, review: null, amountOut: '', fundingSource })
-      },
-      selectZecDestination: fundingSource => {
-        if (!publicActive) return
-        const zec = publicSwap.swap.getNativeZecSource()
-        if (zec) publicSwap.swap.selectTokenOut(zec)
-        if (domain === 'public') publicSwap.swap.setAddressType(fundingSource)
-        patch({
-          picker: null,
-          quote: null,
-          review: null,
-          amountOut: '',
-          zecDestinationType: domain === 'private' ? 'shielded' : fundingSource
-        })
-      },
-      continueApproval: () => {
-        void approvalResume.continueAfterApproval()
-      },
-      setGasPayer: payer => {
-        gas.setPayer(payer)
-        patch({ gasPayer: payer })
-        if (useSwapPageStore.getState().viewStep === 'review') review.getQuote()
-      },
-      applyGasFeeSelection: selection => {
-        const state = useSwapPageStore.getState()
-        if (selection.kind === 'tier') {
-          patch({
-            networkFeeTier: selection.tier,
-            gasCustomFee: null,
-            gasFeeSelection: selection,
-            swapFeeError: null
-          })
-        } else {
-          patch({
-            gasCustomFee: {
-              approval: Boolean(state.pendingApproval),
-              selection
-            },
-            gasFeeSelection: selection,
-            swapFeeError: null
-          })
-        }
-        if (state.viewStep === 'review') review.getQuote()
+  const actions: SwapInteractions = {
+    setAmountIn: value => {
+      if (publicActive) publicSwap.swap.updateAmountIn(value)
+      else patch({ amountIn: value.replace(/[^0-9.]/g, ''), amountOut: '' })
+    },
+    selectToken: side => patch({ picker: side }),
+    loadCatalogTokens: async (side, filter, onTokens, isCancelled) => {
+      const swapState = publicActive ? publicSwap.swap : privateSwap.swap
+      if (!swapState) {
+        onTokens(side === 'in' ? getState().sourceTokens : getState().destinationTokens)
+        return
       }
-    })
-    return resetSwapPageActions
-  }, [
-    currentNetwork,
-    domain,
-    enabledChains,
-    hasManagedZcashDestination,
-    zecSourceRows.length,
-    mode.changeDomain,
-    patch,
-    privateSwap,
-    publicActive,
-    publicSwap,
-    refreshAccountNetworks,
-    approvalResume,
-    gas,
-    review,
-    submit
-  ])
-
-  const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
-  useEffect(() => {
-    if (!needsHardwareWalletTab(hostedSigning)) {
-      if (!useSwapPageStore.getState().hardwareTabRequired) return
-      patch({ hardwareTabRequired: false })
-      return
+      await swapState.loadSelectorTokens(
+        side === 'in' ? 'from' : 'cross-chain-to',
+        tokens =>
+          onTokens(
+            side === 'out' && !publicActive
+              ? privateSwap.nativeDestinationTokens.filter(token =>
+                  tokens.some(candidate => candidate.assetId === token.assetId)
+                )
+              : side === 'out'
+                ? tokens.filter(token =>
+                    isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
+                  )
+                : tokens.filter(token =>
+                    isOrdinarySwapSourceCatalogToken(token, {
+                      zecSourceRowCount: zecSourceRows.length,
+                      hasManagedZcashDestination
+                    })
+                  )
+          ),
+        isCancelled,
+        getSwapDisplayChains(enabledChains ?? [])
+          .filter(chain => filter.network === 'all' || chain.blockchain === filter.network)
+          .map(chain => chain.tokenListChainId)
+      )
+    },
+    applyCatalogToken: (side, token) => {
+      if (getState().picker !== side) return
+      if (publicActive) {
+        if (side === 'in') publicSwap.swap.selectTokenIn(token)
+        else publicSwap.swap.selectTokenOut(token)
+      } else if (privateSwap.swap) {
+        if (side === 'in') privateSwap.swap.selectTokenIn(token, false)
+        else privateSwap.swap.selectTokenOut(token)
+      }
+      patch({ picker: null, quote: null, review: null, amountOut: '' })
+    },
+    applyShieldPickerKey: (side, key) => {
+      if (getState().picker === side) privateSwap.applyShieldPickerKey(side, key)
+    },
+    switchTokens: () => {
+      if (!getState().canSwitchTokens) return
+      patch({ reverseError: null })
+      const reportFailure = (error: unknown) => {
+        const message = getRheaSwapErrorMessage(error)
+        patch({ reverseError: message, quoteError: message })
+      }
+      if (publicActive) {
+        void publicSwap.swap
+          .switchTokens({
+            isCancelled: () => false,
+            onReversed: () => publicSwap.reverseZecSelection()
+          })
+          .catch(reportFailure)
+      } else {
+        try {
+          privateSwap.switchAssets()
+        } catch (error) {
+          reportFailure(error)
+        }
+      }
+    },
+    getQuote: review.getQuote,
+    confirm: () => {
+      void submit.confirm()
+    },
+    cancelReview: review.cancelReview,
+    refreshQuote: () => {
+      if (getState().viewStep === 'review' && !publicActive) {
+        review.getQuote()
+        return
+      }
+      if (publicActive) publicSwap.refreshQuote()
+      else privateSwap.refreshQuote()
+    },
+    retryCatalog: () => {
+      if (publicActive) publicSwap.swap.retryTokenCatalog()
+      else {
+        privateSwap.retryCatalog()
+        void refreshAccountNetworks()
+      }
+    },
+    selectMaximum: () => {
+      if (publicActive) publicSwap.maximum.selectMaximum()
+      else privateSwap.selectMaximum()
+    },
+    selectProviderRoute: routeIndex => {
+      if (publicActive) void publicSwap.selectProviderRoute(routeIndex)
+    },
+    acceptNewPrice: () => {
+      review.quoteReview.accept(review.reviewScope, review.reviewId)
+    },
+    changeDomain: mode.changeDomain,
+    connect: privateSwap.connect,
+    retryFee: () => {
+      if (publicActive) publicSwap.feeEstimate.retry()
+      else privateSwap.feeEstimate.retry()
+    },
+    retryPreparation: () => {
+      if (getState().viewStep === 'approval-pending') {
+        void approvalResume.continueAfterApproval()
+        return
+      }
+      review.getQuote()
+    },
+    invalidateQuote: () => {
+      publicSwap.reviewRefreshTarget.current = null
+      patch({ quote: null, review: null, amountOut: '', quoteError: null })
+      if (publicActive) publicSwap.refreshQuote()
+      else privateSwap.refreshQuote()
+    },
+    selectZecSource: fundingSource => {
+      if (!publicActive) return
+      const zec = publicSwap.swap.getNativeZecSource()
+      if (zec) publicSwap.swap.selectTokenIn(zec, false)
+      publicSwap.session.dispatch({
+        type: 'funding',
+        selection: { kind: 'wallet', fundingSource }
+      })
+      patch({ picker: null, quote: null, review: null, amountOut: '', fundingSource })
+    },
+    selectZecDestination: fundingSource => {
+      if (!publicActive) return
+      const zec = publicSwap.swap.getNativeZecSource()
+      if (zec) publicSwap.swap.selectTokenOut(zec)
+      if (domain === 'public') publicSwap.swap.setAddressType(fundingSource)
+      patch({
+        picker: null,
+        quote: null,
+        review: null,
+        amountOut: '',
+        zecDestinationType: domain === 'private' ? 'shielded' : fundingSource
+      })
+    },
+    continueApproval: () => {
+      void approvalResume.continueAfterApproval()
+    },
+    setGasPayer: payer => {
+      gas.setPayer(payer)
+      patch({ gasPayer: payer })
+      if (getState().viewStep === 'review') review.getQuote()
+    },
+    applyGasFeeSelection: selection => {
+      const state = getState()
+      if (selection.kind === 'tier') {
+        patch({
+          networkFeeTier: selection.tier,
+          gasCustomFee: null,
+          gasFeeSelection: selection,
+          swapFeeError: null
+        })
+      } else {
+        patch({
+          gasCustomFee: {
+            approval: Boolean(state.pendingApproval),
+            selection
+          },
+          gasFeeSelection: selection,
+          swapFeeError: null
+        })
+      }
+      if (state.viewStep === 'review') review.getQuote()
     }
-    patch({
-      hardwareTabRequired: true,
-      hardwarePath: `/swap?balanceDomain=${domain}`
-    })
-  }, [domain, hostedSigning, patch])
+  }
 
-  return <SwapPageShell available={available} omniDialog={publicSwap.omni.dialog} />
+  const hardwarePath = needsHardwareWalletTab(usesWalletSigning(activeAccount?.walletSource))
+    ? `/swap?balanceDomain=${domain}`
+    : privateSwap.requiresHardwareTab
+      ? '/swap'
+      : undefined
+  return (
+    <SwapFlow
+      actions={actions}
+      available={available}
+      hardwarePath={hardwarePath}
+      omniDialog={publicSwap.omni.dialog}
+    />
+  )
 }

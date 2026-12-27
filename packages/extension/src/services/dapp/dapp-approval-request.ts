@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { classifyError } from '@/lib/errors'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -74,10 +75,6 @@ export type DAppApprovalRequest = DAppApprovalRequestBase &
 export type PendingApprovalResponse =
   | { readonly status: 'ready'; readonly request: DAppApprovalRequest }
   | { readonly status: 'error'; readonly error: string }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export function readBonsaiApprovalFee(value: unknown) {
   if (typeof value !== 'string' || !/^[1-9]\d{0,15}$/.test(value)) return null

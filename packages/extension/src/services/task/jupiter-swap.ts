@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { request } from '@/lib/fetch'
 
 // Jupiter's public swap API quotes and builds Solana swaps for task legs. The wallet still decodes,
@@ -42,10 +43,6 @@ interface StoredQuote {
   readonly sender: string
   readonly response: Record<string, unknown>
   readonly expiresAt: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function readAmount(value: unknown, label: string): string {

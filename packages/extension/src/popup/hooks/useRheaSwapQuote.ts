@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import type { useSwapState } from './useSwapState'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -32,15 +33,23 @@ interface RheaSwapQuoteOptions {
   lastRequestedKey: RefObject<string | null>
   reviewRefreshTarget: RefObject<SwapQuoteRefreshTarget | null>
   autoReviewStartedScope: RefObject<string | null>
-  setQuote: (quote: RheaSwapQuoteView | null) => void
-  setReview: (review: RheaSwapReviewView | null) => void
-  setQuoteKey: (key: string | null) => void
-  setAmountOut: (amount: string) => void
-  setDepositAddress: (address: string) => void
-  setQuoteError: (message: string | null) => void
+  swap: Pick<
+    ReturnType<typeof useSwapState>,
+    'setAmountOut' | 'setDepositAddress' | 'setQuoteError' | 'setIsQuoting'
+  >
+  patch: (changes: Partial<QuoteState>) => void
   setQuoteRetryable: (retryable: boolean) => void
-  setIsQuoting: (quoting: boolean) => void
-  setTransferPreparationError: (message: string | null) => void
+}
+
+interface QuoteState {
+  quote: RheaSwapQuoteView | null
+  review: RheaSwapReviewView | null
+  quoteKey: string | null
+  amountOut: string
+  depositAddress: string
+  quoteError: string | null
+  quoting: boolean
+  preparationError: string | null
 }
 
 export function useRheaSwapQuote({
@@ -59,15 +68,9 @@ export function useRheaSwapQuote({
   lastRequestedKey,
   reviewRefreshTarget,
   autoReviewStartedScope,
-  setQuote,
-  setReview,
-  setQuoteKey,
-  setAmountOut,
-  setDepositAddress,
-  setQuoteError,
-  setQuoteRetryable,
-  setIsQuoting,
-  setTransferPreparationError
+  swap,
+  patch,
+  setQuoteRetryable
 }: RheaSwapQuoteOptions): void {
   const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
   const lastRefreshTick = useRef(refreshTick)
@@ -75,34 +78,21 @@ export function useRheaSwapQuote({
   const snapshot = useRef({ request, currentQuote, currentKey, immediate })
   snapshot.current = { request, currentQuote, currentKey, immediate }
   // Callers may pass inline setters; quote requests must follow intent, not callback identity.
-  const setters = useRef({
-    setQuote,
-    setReview,
-    setQuoteKey,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setQuoteRetryable,
-    setIsQuoting,
-    setTransferPreparationError
-  })
-  setters.current = {
-    setQuote,
-    setReview,
-    setQuoteKey,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setQuoteRetryable,
-    setIsQuoting,
-    setTransferPreparationError
-  }
+  const setters = useRef({ swap, patch, setQuoteRetryable })
+  setters.current = { swap, patch, setQuoteRetryable }
 
   useEffect(() => {
-    const { setQuote, setReview, setQuoteError, setQuoteRetryable, setIsQuoting } = setters.current
+    const update = (changes: Partial<QuoteState>) => {
+      const { swap, patch } = setters.current
+      if (changes.amountOut !== undefined) swap.setAmountOut(changes.amountOut)
+      if (changes.depositAddress !== undefined) swap.setDepositAddress(changes.depositAddress)
+      if (changes.quoteError !== undefined) swap.setQuoteError(changes.quoteError)
+      if (changes.quoting !== undefined) swap.setIsQuoting(changes.quoting)
+      patch(changes)
+    }
     const refreshingReview = viewStep === 'review' && reviewRefreshTarget.current !== null
     if (recoveringApproval || (viewStep !== 'input' && !refreshingReview)) {
-      setIsQuoting(false)
+      update({ quoting: false })
       return
     }
 
@@ -113,11 +103,7 @@ export function useRheaSwapQuote({
     lastRequestedKey.current = effectKey
     lastRefreshTick.current = refreshTick
 
-    const clearOutput = () => {
-      setters.current.setQuoteKey(null)
-      setters.current.setAmountOut('')
-      setters.current.setDepositAddress('')
-    }
+    const emptyOutput = { quoteKey: null, amountOut: '', depositAddress: '' }
 
     if (requestChanged) {
       const target = reviewRefreshTarget.current
@@ -125,14 +111,10 @@ export function useRheaSwapQuote({
         reviewRefreshTarget.current = null
         autoReviewStartedScope.current = null
       }
-      if (!refreshingReview) {
-        setQuote(null)
-        setReview(null)
-      }
-      clearOutput()
+      update(refreshingReview ? emptyOutput : { ...emptyOutput, quote: null, review: null })
     }
-    setQuoteError(null)
-    setQuoteRetryable(false)
+    update({ quoteError: null })
+    setters.current.setQuoteRetryable(false)
 
     if (
       !request ||
@@ -142,11 +124,11 @@ export function useRheaSwapQuote({
         !refreshingReview &&
         isCurrentRheaSwapQuote(currentQuote, currentKey, request.key))
     ) {
-      setIsQuoting(false)
+      update({ quoting: false })
       return
     }
 
-    setIsQuoting(true)
+    update({ quoting: true })
     let disposed = false
     const isCurrent = () => !disposed && requestSequence === sequence.current
     const requestQuote = async () => {
@@ -159,26 +141,24 @@ export function useRheaSwapQuote({
           void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
           return
         }
-        setters.current.setQuote(quote)
-        setters.current.setQuoteKey(request.key)
-        setters.current.setAmountOut(
-          formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals)
-        )
-        setters.current.setDepositAddress('')
+        update({
+          quote,
+          quoteKey: request.key,
+          amountOut: formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals),
+          depositAddress: ''
+        })
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
         reviewRefreshTarget.current = null
-        if (refreshingReview) {
-          setters.current.setTransferPreparationError(failure.message)
-        } else {
-          setters.current.setQuote(null)
-        }
-        clearOutput()
-        setters.current.setQuoteError(failure.message)
+        update({
+          ...emptyOutput,
+          quoteError: failure.message,
+          ...(refreshingReview ? { preparationError: failure.message } : { quote: null })
+        })
         setters.current.setQuoteRetryable(failure.retryable)
       } finally {
-        if (isCurrent()) setters.current.setIsQuoting(false)
+        if (isCurrent()) update({ quoting: false })
       }
     }
     const timer = window.setTimeout(() => void requestQuote(), immediate ? 0 : QUOTE_DEBOUNCE_MS)

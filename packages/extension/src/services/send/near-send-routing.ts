@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@/lib/record'
 import { NOIR_SEND_REFERRAL } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near'
 import {
@@ -129,12 +130,6 @@ interface DepositExpectation {
 
 function failure(code: NearPrivateSendFailureCode, message: string): NearPrivateSendFailure {
   return Object.freeze({ ok: false, code, message })
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasOwn(value: object, key: string): boolean {

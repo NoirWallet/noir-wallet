@@ -6,18 +6,9 @@ import {
   type MultichainConnectionScope
 } from '@/services/dapp/dapp-connection-presentation'
 import { isRequiredAccountOption } from '../utils/accounts'
+import type { ApprovalRequestState } from './use-request'
 
-export function useSelection(input: {
-  readonly data: any
-  readonly selectedIds: string[]
-  readonly setSelectedIds: (value: string[] | ((previous: string[]) => string[])) => void
-  readonly selectedScopes: Record<string, string[]>
-  readonly setSelectedScopes: (
-    value:
-      | Record<string, string[]>
-      | ((previous: Record<string, string[]>) => Record<string, string[]>)
-  ) => void
-}) {
+export function useSelection(input: ApprovalRequestState) {
   const [editingAccounts, setEditingAccounts] = useState(false)
 
   const toggleAccount = (id: string) => {
@@ -49,7 +40,6 @@ export function useSelection(input: {
     selectedIds: input.selectedIds,
     setSelectedIds: input.setSelectedIds,
     selectedScopes: input.selectedScopes,
-    setSelectedScopes: input.setSelectedScopes,
     editingAccounts,
     setEditingAccounts,
     toggleAccount,

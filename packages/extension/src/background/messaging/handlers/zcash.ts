@@ -152,36 +152,7 @@ function createZcashFeeMeasure(message: { debugRequestId?: unknown }) {
     debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
 }
 
-const handleEstimateZcashTransferFee: RuntimeHandler = (message, _sender, sendResponse) => {
-  const activeWalletId = useWalletStore.getState().currentWalletId || undefined
-  const measure = createZcashFeeMeasure(message)
-  const estimate = (assertRetryScope?: () => void) =>
-    withSelectedZcashAccountOperation(activeWalletId, async (walletId, accountId, accountKey) => {
-      const core = await measure('background-prepare-wallet-core', () =>
-        prepareWalletCoreForTx(walletId, accountId)
-      )
-      assertRetryScope?.()
-      const quote = await backgroundZcashWalletRuntime.estimatePayment(
-        walletId,
-        accountId,
-        core,
-        message
-      )
-      await assertActiveBackgroundAccountScope(walletId, accountId, accountKey)
-      return quote
-    })
-  respondWithZcashFeeEstimate(
-    sendResponse,
-    measure('background-account-transition', () =>
-      backgroundZcashWalletRuntime.runPaymentQuoteWithCatchUp(estimate, (...scope) =>
-        syncScheduler.runTransactionSettlement(...scope)
-      )
-    )
-  )
-  return true
-}
-
-const handleEstimateZcashMaxTransfer: RuntimeHandler = (message, _sender, sendResponse) => {
+const estimateZcashPayment: RuntimeHandler = (message, _sender, sendResponse) => {
   const activeWalletId = useWalletStore.getState().currentWalletId || undefined
   const measure = createZcashFeeMeasure(message)
   const estimate = (assertRetryScope?: () => void) =>
@@ -550,8 +521,8 @@ export const zcashHandlers: RuntimeHandlerMap = {
   GET_ZCASH_BLOCK_BY_TIME: handleGetZcashBlockByTime,
   GET_ZCASH_BLOCK_TIME: handleGetZcashBlockTime,
   RESOLVE_ZCASH_BIRTHDAY_HEIGHT: handleResolveZcashBirthdayHeight,
-  ESTIMATE_ZCASH_TRANSFER_FEE: handleEstimateZcashTransferFee,
-  ESTIMATE_ZCASH_MAX_TRANSFER: handleEstimateZcashMaxTransfer,
+  ESTIMATE_ZCASH_TRANSFER_FEE: estimateZcashPayment,
+  ESTIMATE_ZCASH_MAX_TRANSFER: estimateZcashPayment,
   ESTIMATE_ZCASH_SHIELD_FEE: handleEstimateZcashShieldFee,
   GET_ZCASH_FEE_QUOTE: handleGetZcashFeeQuote,
   WAIT_FOR_ZCASH_ACCOUNT_READY: handleWaitForZcashAccountReady,

@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { DedupPromise } from '@/lib/async-utils'
 import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
 
@@ -20,10 +21,6 @@ export interface LoadedHomeAd extends HomeAd {
 const refresh = new DedupPromise<LoadedHomeAd | null>()
 let cacheReady: Promise<void> | undefined
 let cachedAd: LoadedHomeAd | null = null
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readHttpsUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return

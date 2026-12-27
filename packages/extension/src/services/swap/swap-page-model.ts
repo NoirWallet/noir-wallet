@@ -320,19 +320,6 @@ export function resolveManagedSwapRecipient(input: {
   return null
 }
 
-export function resolveSwapRefreshChainId(
-  token: RheaSwapToken | null,
-  receiveTargets: AdditionalReceiveTargetsView | null
-): string | undefined {
-  if (!token || isZecToken(token)) return undefined
-  return receiveTargets?.targets.find(target =>
-    target.kind === 'evm'
-      ? target.chain.id === `eip155:${token.rheaChainId}`
-      : target.kind === token.rheaChainId ||
-        (target.kind === 'bitcoin' && token.rheaChainId === 'btc')
-  )?.chain.id
-}
-
 export {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh

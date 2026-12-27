@@ -7,7 +7,11 @@ import {
   type ConfidentialQuote
 } from './confidential-funding-model'
 import { readConfidentialQuoteAppFees } from './confidential-funding-api'
-import { quoteDeadline, validQuoteTimeEstimateSeconds } from './confidential-funding-quotes'
+import {
+  quoteDeadline,
+  sumFundingQuoteOutputs,
+  validQuoteTimeEstimateSeconds
+} from './confidential-funding-quotes'
 import {
   keepsFrozenConfidentialQuote,
   type PrepareConfidentialFundingInput
@@ -192,7 +196,89 @@ type PreparedFundingPlanInput = {
   destinationAddress: string
   sourceAddress: string
   baseline: string
+  signerId: string
+  addressIndex: number
   preparedDeposit?: PreparedDeposit
+}
+
+function preparedPlanFields(
+  details: PreparedFundingPlanInput,
+  scope: FundingPlanScope,
+  sourceAmountRaw = details.input.source.amountRaw
+) {
+  const { input, planId, createdAt } = details
+  return {
+    schemaVersion: 1 as const,
+    planId,
+    network: scope.network,
+    keyDomainId: scope.keyDomainId,
+    accountId: scope.accountId,
+    transactionId: `tx:confidential:${planId}`,
+    phase: 'prepared' as const,
+    source: Object.freeze({
+      ...input.source,
+      address: details.sourceAddress,
+      amountRaw: sourceAmountRaw
+    }),
+    destination: Object.freeze({ ...input.destination, address: details.destinationAddress }),
+    signerId: details.signerId,
+    addressIndex: details.addressIndex,
+    slippageBps: input.slippageBps,
+    confidentialBaselineRaw: details.baseline,
+    dedupKey: details.dedupKey,
+    createdAt,
+    updatedAt: createdAt
+  }
+}
+
+function preparedWithdraw(
+  destination: ConfidentialFundingPlan['destination'],
+  quote: ConfidentialQuote,
+  sourceAmountRaw: string,
+  sequence: number
+): ConfidentialFundingPlan['withdraws'][number] {
+  return {
+    sequence,
+    sourceAmountRaw,
+    amountRaw: quote.quote.amountOut,
+    depositAddress: '',
+    destinationAddress: destination.address,
+    destinationChain: destination.chainName,
+    token: destination.protocolAssetId,
+    deadline: quoteDeadline(quote),
+    status: 'PREPARED'
+  }
+}
+
+function splitPlanReview(
+  previews: WithdrawPreviews,
+  preparedDeposit: PreparedDeposit,
+  depositQuote?: ConfidentialQuote
+) {
+  const { amountOutRaw: expectedOutputRaw, minimumOutputRaw } = sumFundingQuoteOutputs(
+    previews.quotes
+  )
+  return {
+    expectedOutputRaw,
+    minimumOutputRaw,
+    approvalExpiresAt: Math.min(
+      preparedDeposit?.expiresAt ?? Number.MAX_SAFE_INTEGER,
+      depositQuote ? quoteDeadline(depositQuote) : Number.MAX_SAFE_INTEGER,
+      ...previews.quotes.map(quoteDeadline)
+    ),
+    splitSourceAmounts: previews.amounts
+  }
+}
+
+function preparedSplitWithdraws(
+  destination: ConfidentialFundingPlan['destination'],
+  previews: WithdrawPreviews
+) {
+  return Object.freeze(
+    previews.quotes.map((quote, sequence) =>
+      Object.freeze(preparedWithdraw(destination, quote, previews.amounts[sequence], sequence))
+    )
+  )
 }
 
 export async function buildDirectFundingPlan(
@@ -201,29 +287,11 @@ export async function buildDirectFundingPlan(
     isDeposit: boolean
     quote: ConfidentialQuote
     spendRaw: string
-    signerId: string
-    addressIndex: number
     dappSiteFingerprint?: string
     now: () => number
   }
 ): Promise<ConfidentialFundingPlan> {
-  const {
-    input,
-    planId,
-    createdAt,
-    dedupKey,
-    destinationAddress,
-    sourceAddress,
-    baseline,
-    preparedDeposit,
-    isDeposit,
-    quote,
-    spendRaw,
-    signerId,
-    addressIndex,
-    dappSiteFingerprint,
-    now
-  } = details
+  const { input, preparedDeposit, isDeposit, quote, spendRaw, dappSiteFingerprint, now } = details
   const approvalExpiresAt = Math.min(
     quoteDeadline(quote),
     isDeposit ? Number.MAX_SAFE_INTEGER : Date.parse(String(quote.quoteRequest.deadline ?? '')),
@@ -232,31 +300,16 @@ export async function buildDirectFundingPlan(
   if (!Number.isSafeInteger(approvalExpiresAt) || approvalExpiresAt <= now()) {
     throw new Error('Shield quote has expired')
   }
+  const base = preparedPlanFields(details, input, spendRaw)
   const draft: ConfidentialFundingPlan = Object.freeze({
-    schemaVersion: 1,
-    planId,
-    network: input.network,
-    keyDomainId: input.keyDomainId,
-    accountId: input.accountId,
+    ...base,
     operation: input.operation,
     sourceDomain: input.sourceDomain,
     destinationDomain: input.destinationDomain,
     ...(dappSiteFingerprint ? { dappSiteFingerprint } : {}),
-    transactionId: `tx:confidential:${planId}`,
-    phase: 'prepared',
-    source: Object.freeze({
-      ...input.source,
-      address: sourceAddress,
-      amountRaw: spendRaw
-    }),
-    destination: Object.freeze({ ...input.destination, address: destinationAddress }),
-    signerId: signerId,
     ...(input.externalRecipient ? { externalRecipient: input.externalRecipient } : {}),
     ...(input.purpose ? { purpose: input.purpose } : {}),
-    addressIndex: addressIndex,
-    slippageBps: input.slippageBps,
     requiresDeposit: isDeposit,
-    confidentialBaselineRaw: baseline,
     ...(isDeposit ? { depositQuote: quote, preparedDeposit } : { swapQuote: quote }),
     approvalFingerprint: '0'.repeat(64),
     approvalExpiresAt,
@@ -264,25 +317,8 @@ export async function buildDirectFundingPlan(
     minimumOutputRaw: quote.quote.minAmountOut,
     splitSourceAmounts: Object.freeze(isDeposit ? [] : [spendRaw]),
     withdraws: Object.freeze(
-      isDeposit
-        ? []
-        : [
-            {
-              sequence: 0,
-              sourceAmountRaw: spendRaw,
-              amountRaw: quote.quote.amountOut,
-              depositAddress: '',
-              destinationAddress,
-              destinationChain: input.destination.chainName,
-              token: input.destination.protocolAssetId,
-              deadline: quoteDeadline(quote),
-              status: 'PREPARED'
-            }
-          ]
-    ),
-    dedupKey,
-    createdAt,
-    updatedAt: createdAt
+      isDeposit ? [] : [preparedWithdraw(base.destination, quote, spendRaw, 0)]
+    )
   })
   return Object.freeze({
     ...draft,
@@ -295,82 +331,25 @@ export async function buildClusterFundingPlan(
     input: PrepareConfidentialFundingInput & FundingPlanScope
     depositQuote?: ConfidentialQuote
     previews: WithdrawPreviews
-    withdrawSigner: string
-    addressIndex: number
     requiresDeposit: boolean
   }
 ): Promise<ConfidentialFundingPlan> {
-  const {
-    input,
-    planId,
-    createdAt,
-    dedupKey,
-    destinationAddress,
-    sourceAddress,
-    baseline,
-    preparedDeposit,
-    depositQuote,
-    previews,
-    withdrawSigner,
-    addressIndex,
-    requiresDeposit
-  } = details
-  const expectedOutputRaw = previews.quotes
-    .reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n)
-    .toString()
-  const minimumOutputRaw = previews.quotes
-    .reduce((sum, quote) => sum + BigInt(quote.quote.minAmountOut), 0n)
-    .toString()
-  const approvalExpiresAt = Math.min(
-    preparedDeposit?.expiresAt ?? Number.MAX_SAFE_INTEGER,
-    depositQuote ? quoteDeadline(depositQuote) : Number.MAX_SAFE_INTEGER,
-    ...previews.quotes.map(quoteDeadline)
-  )
+  const { input, preparedDeposit, depositQuote, previews, requiresDeposit } = details
+  const review = splitPlanReview(previews, preparedDeposit, depositQuote)
+  const base = preparedPlanFields(details, input)
   const draft: ConfidentialFundingPlan = Object.freeze({
-    schemaVersion: 1,
+    ...base,
     operation: 'cluster',
     sourceDomain: input.sourceDomain,
     destinationDomain: input.destinationDomain,
-    planId,
-    network: input.network,
-    keyDomainId: input.keyDomainId,
-    accountId: input.accountId,
-    transactionId: `tx:confidential:${planId}`,
-    phase: 'prepared',
-    source: Object.freeze({ ...input.source, address: sourceAddress }),
-    destination: Object.freeze({ ...input.destination, address: destinationAddress }),
-    signerId: withdrawSigner,
-    addressIndex: addressIndex,
-    slippageBps: input.slippageBps,
     requiresDeposit,
-    confidentialBaselineRaw: baseline,
     ...(depositQuote && preparedDeposit ? { depositQuote, preparedDeposit } : {}),
     reviewedAppFeesFingerprint: await fingerprintDirectConfidentialApproval(
       previews.quotes.map(readConfidentialQuoteAppFees)
     ),
     approvalFingerprint: '0'.repeat(64),
-    approvalExpiresAt,
-    expectedOutputRaw,
-    minimumOutputRaw,
-    splitSourceAmounts: previews.amounts,
-    withdraws: Object.freeze(
-      previews.quotes.map((quote, sequence) =>
-        Object.freeze({
-          sequence,
-          sourceAmountRaw: previews.amounts[sequence],
-          amountRaw: quote.quote.amountOut,
-          depositAddress: '',
-          destinationAddress,
-          destinationChain: input.destination.chainName,
-          token: input.destination.protocolAssetId,
-          deadline: quoteDeadline(quote),
-          status: 'PREPARED'
-        })
-      )
-    ),
-    dedupKey,
-    createdAt,
-    updatedAt: createdAt
+    ...review,
+    withdraws: preparedSplitWithdraws(base.destination, previews)
   })
   return Object.freeze({
     ...draft,
@@ -383,93 +362,32 @@ export async function buildLegacyFundingPlan(
     preparedDeposit: NonNullable<PreparedDeposit>
     depositQuote: ConfidentialQuote
     previews: WithdrawPreviews
-    signerId: string
-    addressIndex: number
     requiresDeposit: boolean
     scope: FundingPlanScope
   }
 ): Promise<ConfidentialFundingPlan> {
-  const {
-    input,
-    planId,
-    createdAt,
-    dedupKey,
-    destinationAddress,
-    sourceAddress,
-    baseline,
-    preparedDeposit,
-    depositQuote,
-    previews,
-    signerId,
-    addressIndex,
-    requiresDeposit,
-    scope
-  } = details
-  const expectedOutputRaw = previews.quotes
-    .reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n)
-    .toString()
-  const minimumOutputRaw = previews.quotes
-    .reduce((sum, quote) => sum + BigInt(quote.quote.minAmountOut), 0n)
-    .toString()
-  const approvalExpiresAt = Math.min(
-    preparedDeposit?.expiresAt ?? Number.MAX_SAFE_INTEGER,
-    quoteDeadline(depositQuote),
-    ...previews.quotes.map(quoteDeadline)
-  )
+  const { input, preparedDeposit, depositQuote, previews, requiresDeposit, scope } = details
+  const review = splitPlanReview(previews, preparedDeposit, depositQuote)
+  const base = preparedPlanFields(details, scope)
   const approvalFingerprint = await fingerprintConfidentialValue({
     network: scope.network,
     source: input.source,
-    destination: { ...input.destination, address: destinationAddress },
-    signerId: signerId,
-    splitSourceAmounts: previews.amounts,
-    expectedOutputRaw,
-    minimumOutputRaw,
+    destination: base.destination,
+    signerId: base.signerId,
+    splitSourceAmounts: review.splitSourceAmounts,
+    expectedOutputRaw: review.expectedOutputRaw,
+    minimumOutputRaw: review.minimumOutputRaw,
     depositAddress: depositQuote.quote.depositAddress,
     depositFingerprint: preparedDeposit.payloadFingerprint,
-    expiresAt: approvalExpiresAt
+    expiresAt: review.approvalExpiresAt
   })
   return Object.freeze({
-    schemaVersion: 1,
-    planId,
-    network: scope.network,
-    keyDomainId: scope.keyDomainId,
-    accountId: scope.accountId,
-    transactionId: `tx:confidential:${planId}`,
-    phase: 'prepared',
-    source: Object.freeze({ ...input.source, address: sourceAddress }),
-    destination: Object.freeze({
-      ...input.destination,
-      address: destinationAddress
-    }),
-    signerId: signerId,
-    addressIndex: addressIndex,
-    slippageBps: input.slippageBps,
+    ...base,
     requiresDeposit,
-    confidentialBaselineRaw: baseline,
     depositQuote,
     preparedDeposit,
     approvalFingerprint,
-    approvalExpiresAt,
-    expectedOutputRaw,
-    minimumOutputRaw,
-    splitSourceAmounts: previews.amounts,
-    withdraws: Object.freeze(
-      previews.quotes.map((quote, sequence) =>
-        Object.freeze({
-          sequence,
-          sourceAmountRaw: previews.amounts[sequence],
-          amountRaw: quote.quote.amountOut,
-          depositAddress: '',
-          destinationAddress: destinationAddress,
-          destinationChain: input.destination.chainName,
-          token: input.destination.protocolAssetId,
-          deadline: quoteDeadline(quote),
-          status: 'PREPARED'
-        })
-      )
-    ),
-    dedupKey,
-    createdAt,
-    updatedAt: createdAt
+    ...review,
+    withdraws: preparedSplitWithdraws(base.destination, previews)
   })
 }

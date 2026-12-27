@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import type {
   SubmittedSwapApproval as RecordedSwapApproval,
@@ -22,6 +23,7 @@ import {
   hasSubmittedSwapApprovalAllowance,
   readSubmittedSwapApprovalStatus,
   reconcileSwapApproval,
+  restoreSwapApproval,
   swapApprovalContinuationClient
 } from '@/services/swap/swap-approval-continuation-client'
 
@@ -30,6 +32,41 @@ export interface SubmittedSwapApproval extends RecordedSwapApproval {
 }
 
 export type SwapApprovalError = { readonly message: string; readonly approvalFailed: boolean }
+
+export function useApprovalRestore(
+  network: SwapApprovalContinuation['network'],
+  walletId: string | null,
+  accountId: string | null,
+  purpose: Parameters<typeof restoreSwapApproval>[2],
+  patch: (update: { quoteError: string }) => void
+) {
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const transactionId = params.get('resumeApproval')
+  const [restore, setRestore] = useState<Awaited<ReturnType<typeof restoreSwapApproval>>>(null)
+  const restoredId = useRef<string | null>(null)
+  useEffect(() => {
+    if (!transactionId) {
+      setRestore(null)
+      restoredId.current = null
+      return
+    }
+    let cancelled = false
+    void restoreSwapApproval(transactionId, { network, walletId, accountId }, purpose)
+      .then(result => {
+        if (!cancelled) setRestore(result)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setRestore(null)
+        patch({ quoteError: t('swap.resumeFailed') })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [transactionId, network, walletId, accountId, purpose, patch, t])
+  return { restore, restoredId }
+}
 
 export function useSwapApprovalContinuation({
   phase,

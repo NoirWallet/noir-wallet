@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseChainId } from './registry'
 
 const CHAIN_ENDPOINT_SETTINGS_SCHEMA_VERSION = 1 as const
@@ -95,12 +96,6 @@ const RPC_PROTOCOLS = new Set<ChainRpcProtocol>([
   'near-json-rpc'
 ])
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function assertKeys(
   value: Record<string, unknown>,

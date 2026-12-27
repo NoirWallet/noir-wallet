@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError
@@ -9,10 +10,6 @@ const PROVIDER_PRICE_MOVED = /^price moved too much,\s*please re-quote\.?$/i
 const PROVIDER_TIMEOUT = /\b(?:timed? out|timeout|deadline exceeded)\b/i
 const PROVIDER_NO_ROUTE =
   /\b(?:unsupported (?:source|destination) chain|route does not support this chain pair|no (?:supported |swap )?route(?: found)?|no liquidity)\.?$/i
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readQuoteFailure(value: unknown, depth = 0): 'timeout' | 'no-route' | null {
   if (depth >= 4 || !isRecord(value)) return null

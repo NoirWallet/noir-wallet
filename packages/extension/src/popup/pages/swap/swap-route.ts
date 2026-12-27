@@ -1,3 +1,5 @@
+import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
+
 const LEGACY_SWAP_FLAGS = [
   'privateTransfer',
   'publicPrivacySend',
@@ -7,7 +9,7 @@ const LEGACY_SWAP_FLAGS = [
   'balanceTransfer'
 ] as const
 
-export type SwapBalanceDomain = 'public' | 'private' | 'shield'
+export type SwapBalanceDomain = HomeAssetDomain
 
 export function isPublicPrivacySendRoute(params: URLSearchParams): boolean {
   return params.get('publicPrivacySend') === '1'

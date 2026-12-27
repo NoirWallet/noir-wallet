@@ -4,33 +4,18 @@ import { PageHeader } from '@/popup/components/common/PageHeader'
 import { Button } from '@/popup/components/ui/button'
 import { SwapInputView } from '@/popup/pages/swap/components/swap-input-view'
 import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
-import { SwapApprovalSubmittedView } from '@/popup/components/transaction/SwapApprovalSubmittedView'
-import { SwapStatusDisplay } from '@/popup/components/swap/SwapStatus'
-import { homeActivityPath } from '@/lib/wallet-entry'
-import { getChainFromAssetId } from '@/lib/format'
-import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
-import { useNavigate } from '@/popup/provider/Router'
-import { useWalletStore } from '@/store/wallet-store'
-import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
+import { LockedQuoteApprovalStatus, showsLockedQuoteApproval } from './approval-status'
+import type { useLockedQuoteFlow } from '../hooks/use-locked-quote-flow'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
-import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
 
 export function LockedQuoteShell({
+  flow,
   title,
   customRecipient,
   onBack,
   onReview,
-  onConfirm,
   onContinueApproval,
-  onAmountChange,
-  onMaxClick,
-  onRecipientChange,
-  quoteExpired = false,
-  quoteAccepted = false,
-  quoteAcceptanceLabel,
-  quoteChanges = [],
-  onAccept,
   amountIn,
   amountOut,
   slippage = 1,
@@ -64,20 +49,12 @@ export function LockedQuoteShell({
   providerName,
   inputSourceBadge
 }: {
+  readonly flow: ReturnType<typeof useLockedQuoteFlow>
   readonly title: string
   readonly customRecipient: boolean
   readonly onBack: () => void
-  readonly onReview: () => void
-  readonly onConfirm: () => void
+  readonly onReview?: () => void
   readonly onContinueApproval: () => void
-  readonly onAmountChange: (value: string) => void
-  readonly onMaxClick: () => void
-  readonly onRecipientChange: (value: string) => void
-  readonly quoteExpired?: boolean
-  readonly quoteAccepted?: boolean
-  readonly quoteAcceptanceLabel?: string
-  readonly quoteChanges?: readonly QuoteTermsChange[]
-  readonly onAccept?: () => void
   readonly amountIn?: string
   readonly amountOut?: string
   readonly slippage?: number
@@ -124,85 +101,24 @@ export function LockedQuoteShell({
   readonly inputSourceBadge?: SwapReviewAccount['badge']
 }) {
   const { t } = useTranslation()
-  const { navigate } = useNavigate()
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const state = useLockedQuoteStore()
-  const combined = state.combinedProgress
-  const broadcast = combined?.status === 'broadcast' ? combined : null
+  const { state, quoteExpired, quoteAccepted, quoteAcceptanceLabel, quoteChanges } = flow
+  const review = onReview ?? (() => void flow.review())
   const reviewAmountIn = amountIn ?? state.amountIn
   const reviewAmountOut = amountOut ?? state.amountOut
   const reviewInsufficient = insufficient ?? state.insufficient
   const approvalClose = onApprovalClose ?? onBack
 
-  if (state.viewStep === 'approval-pending' && combined && state.tokenIn && state.tokenOut) {
-    const beforeSubmission =
-      combined.status === 'broadcast'
-        ? undefined
-        : combined.status === 'approval-failed'
-          ? {
-              kind: 'approval-failed' as const,
-              error: combined.message ?? t('swap.approveAgain'),
-              onEdit: approvalClose
-            }
-          : combined.status === 'review-required'
-            ? {
-                kind: 'review-required' as const,
-                error: combined.message ?? t('swap.checkDetails'),
-                continueDisabled: state.preparing,
-                onContinue: onReview
-              }
-            : state.approvalError
-              ? {
-                  kind: 'retry' as const,
-                  error: state.approvalError,
-                  onEdit: approvalClose,
-                  disabled: state.preparing,
-                  onRetry: onContinueApproval
-                }
-              : { kind: 'submitting' as const }
+  if (showsLockedQuoteApproval(state)) {
     return (
-      <div className="page-container">
-        <SwapStatusDisplay
-          network={currentNetwork}
-          status={null}
-          actionName={title}
-          tokenInSymbol={state.tokenIn.symbol}
-          tokenOutSymbol={formatSwapReceiveSymbol(state.tokenOut)}
-          amountIn={reviewAmountIn}
-          amountOut={reviewAmountOut}
-          originChain={state.tokenIn.blockchain || getChainFromAssetId(state.tokenIn.assetId)}
-          destinationChain={state.tokenOut.blockchain}
-          originTxHash={broadcast?.swapHash}
-          router={state.review?.router}
-          beforeSubmission={beforeSubmission}
-          onClose={approvalClose}
-          onViewActivity={() =>
-            navigate(homeActivityPath('public', broadcast?.swapId ?? combined.approvalId))
-          }
-        />
-      </div>
-    )
-  }
-
-  if (state.viewStep === 'approval-pending' && state.submittedApproval && state.tokenIn) {
-    return (
-      <div className="page-container">
-        <PageHeader title={t('swap.tokenApproval')} />
-        <SwapApprovalSubmittedView
-          approval={state.submittedApproval}
-          token={state.tokenIn}
-          network={currentNetwork}
-          isSend
-          error={state.approvalError}
-          loading={state.preparing}
-          disabled={state.preparing}
-          awaitingHardwareSignature={state.submittedApproval.awaitingHardwareSignature === true}
-          onContinue={onContinueApproval}
-          onOpenActivity={() =>
-            navigate(homeActivityPath('public', state.submittedApproval!.graph.root.id))
-          }
-        />
-      </div>
+      <LockedQuoteApprovalStatus
+        state={state}
+        title={title}
+        amountIn={reviewAmountIn}
+        amountOut={reviewAmountOut}
+        onClose={approvalClose}
+        onReview={review}
+        onContinueApproval={onContinueApproval}
+      />
     )
   }
 
@@ -256,11 +172,11 @@ export function LockedQuoteShell({
           submissionTitle={submissionTitle}
           submissionDescription={submissionDescription}
           onRetryFee={() => {}}
-          onRetryPreparation={onReview}
-          onRefreshQuote={onReview}
-          onAcceptNewPrice={onAccept ?? (() => {})}
+          onRetryPreparation={review}
+          onRefreshQuote={review}
+          onAcceptNewPrice={flow.acceptQuote}
           onCancel={onBack}
-          onConfirm={onConfirm}
+          onConfirm={flow.confirm}
         />
       </div>
     )
@@ -307,19 +223,19 @@ export function LockedQuoteShell({
         maxDisabled={maxDisabled}
         maxDisabledReason={maxDisabledReason}
         networkFeeControl={networkFeeControl}
-        onAmountInChange={onAmountChange}
-        onMaxClick={onMaxClick}
-        onRecipientAddressChange={onRecipientChange}
+        onAmountInChange={flow.swap.updateAmountIn}
+        onMaxClick={flow.maximum.selectMaximum}
+        onRecipientAddressChange={flow.swap.setRecipientAddress}
         onSelectRecipientFromWallet={onSelectRecipient}
         onSelectToken={() => {}}
         onSwitchTokens={() => {}}
         onRetryTokenCatalog={onRetryCatalog ?? (() => {})}
         onRetryQuote={onRetryQuote}
-        onGetQuote={onReview}
+        onGetQuote={review}
       />
       {state.preparationError && (
         <div className="page-footer">
-          <Button size="wallet" className="w-full" onClick={onReview}>
+          <Button size="wallet" className="w-full" onClick={review}>
             {t('common.continue')}
           </Button>
         </div>

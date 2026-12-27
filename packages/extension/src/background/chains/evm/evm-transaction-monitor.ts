@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { getEvmNetworkConfigs, type EvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
@@ -20,12 +21,6 @@ import {
 export const EVM_TRANSACTION_MONITOR_ALARM = 'evm-transaction-monitor-alarm'
 const POLL_DELAY_MINUTES = 0.5
 const MAXIMUM_FAILURE_DELAY_MINUTES = 8
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function parseScopes(value: unknown): readonly TransactionAccountScope[] {
   if (!Array.isArray(value) || value.length > 100) {

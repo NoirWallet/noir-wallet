@@ -4,11 +4,11 @@ import {
   fourMemeTokenAmountRaw,
   readFourMemeNativeBalance,
   readFourMemeZecBalance
-} from './bsc'
+} from '@/services/dapp/four-meme/bsc'
 import { executeFourMemeMcaFunding } from './mca'
 import { signFourMemeReceivingPayload } from './keyring'
 import { resolveFourMemePayerAccount } from './payer'
-import { FOUR_MEME_BSC_ZEC_DECIMALS } from './origin'
+import { FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
 import { fourMemeApprovalSessionKey, hasFourMemeApproval, writeFourMemeApproval } from './session'
 import {
   getFourMemeReceivingAddress,
@@ -20,8 +20,8 @@ import {
   requireSoftwareAccount
 } from './shield'
 import { readFourMemeBatch, readFourMemeMcaFundingReceipt } from './store'
-import type { FourMemeParams, FourMemeScope } from './params'
-import type { FourMemeDirection } from './store'
+import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
 function formatBnb(raw: bigint): string {
   const padded = raw.toString().padStart(19, '0')

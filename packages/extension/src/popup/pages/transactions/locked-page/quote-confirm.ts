@@ -1,5 +1,5 @@
 import { safeBig } from '@/lib/big'
-import type { LockedQuoteViewStep } from '@/popup/pages/transactions/locked-page/store'
+import type { LockedQuoteViewStep } from './hooks/use-locked-quote-state'
 
 export function lockedQuoteReviewId(
   review: { readonly quoteHandle: string; readonly executionId: string } | null

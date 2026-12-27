@@ -339,7 +339,7 @@ function storedSpendViewer(plan: ConfidentialFundingPlan): OneClickViewer {
   })
 }
 
-type ClusterFundingInput = Extract<PrepareConfidentialFundingInput, { operation: 'cluster' }>
+type ClusterFundingInput = Extract<ParsedConfidentialFundingInput, { operation: 'cluster' }>
 
 export interface ConfidentialFundingCoordinatorOptions {
   readonly network: Network
@@ -605,7 +605,10 @@ export class ConfidentialFundingCoordinator {
 
   constructor(private readonly options: ConfidentialFundingCoordinatorOptions) {
     this.now = options.now ?? Date.now
-    this.quotes = new ConfidentialFundingQuotes(options, this.now)
+    this.quotes = new ConfidentialFundingQuotes(
+      { api: options.api, assets: options.assets },
+      this.now
+    )
     this.externalOrders = new ConfidentialExternalOrders(
       options.api,
       this.quotes,
@@ -623,7 +626,10 @@ export class ConfidentialFundingCoordinator {
       return identity
     }
     this.nativeZecIntents = new NativeZecIntentsSwapCoordinator({
-      ...options,
+      network: options.network,
+      assets: options.assets,
+      evmNetworks: options.evmNetworks,
+      assetMappings: options.assetMappings,
       getActiveAccount: options.getNativeZecActiveAccount,
       resolveConfidentialIdentity: async scope => (await nativeIdentity(scope)).address,
       resolveHardwareConfidentialViewer: async scope => {
@@ -712,6 +718,29 @@ export class ConfidentialFundingCoordinator {
       throw new Error('Confidential funding requires an EVM signing chain')
     }
     return this.evmDepositAdapter
+  }
+
+  private prepareFundingDeposit(
+    input: ParsedConfidentialFundingInput,
+    identity: ConfidentialSigningIdentity,
+    quote: ConfidentialQuote
+  ) {
+    const { source, feeSelection, feeTier, gasStationBuffer, stationPaysGas } = input
+    const adapter = this.depositAdapter(identity, source.chainId)
+    return adapter.prepareDeposit({
+      identity,
+      chainId: source.chainId,
+      assetId: source.assetId,
+      recipient: quote.quote.depositAddress,
+      amountRaw: source.amountRaw,
+      originAssetId: source.protocolAssetId,
+      ...(input.operation === undefined
+        ? {}
+        : { sourceDomain: input.sourceDomain === 'private' ? 'private' : 'public' }),
+      ...(feeSelection ? { feeSelection } : { feeTier }),
+      ...(gasStationBuffer === true ? { gasStationBuffer: true } : {}),
+      ...(stationPaysGas === true ? { stationPaysGas: true } : {})
+    })
   }
 
   private async ownedNearRefundAccounts(
@@ -1620,12 +1649,9 @@ export class ConfidentialFundingCoordinator {
   ): Promise<FundingNetworkFee | null>
   async preview(value: PrepareConfidentialFundingInput, clusterFeeOnly = false) {
     const input = await this.parseInput(value)
-    const allowedPreviewOperations: readonly string[] = clusterFeeOnly
-      ? ['cluster', 'deposit', 'withdraw', 'swap']
-      : ['cluster', 'deposit', 'withdraw', 'swap']
     if (
       !input.operation ||
-      !allowedPreviewOperations.includes(input.operation) ||
+      !['cluster', 'deposit', 'withdraw', 'swap'].includes(input.operation) ||
       (input.operation === 'deposit' &&
         !input.source.chainId.startsWith('eip155:') &&
         !input.source.chainId.startsWith('near:'))
@@ -1814,7 +1840,7 @@ export class ConfidentialFundingCoordinator {
   }
 
   private async previewDeposit(
-    input: PrepareConfidentialFundingInput,
+    input: ParsedConfidentialFundingInput,
     sourceIdentity: ConfidentialSigningIdentity
   ): Promise<ConfidentialFundingPreview> {
     const depositQuote = await this.clusterDepositQuote(input, sourceIdentity, 'prefetch')
@@ -1826,7 +1852,7 @@ export class ConfidentialFundingCoordinator {
   }
 
   private async clusterDepositQuote(
-    input: PrepareConfidentialFundingInput,
+    input: ParsedConfidentialFundingInput,
     identity: ConfidentialSigningIdentity,
     mode: 'prefetch' | 'review',
     resolvedPrincipal?: ConfidentialSigningIdentity
@@ -2047,20 +2073,7 @@ export class ConfidentialFundingCoordinator {
       slippageBps: input.slippageBps
     })
 
-    const preparedDeposit: ConfidentialFundingPlan['preparedDeposit'] = await this.depositAdapter(
-      sourceIdentity,
-      input.source.chainId
-    ).prepareDeposit({
-      identity: sourceIdentity,
-      chainId: input.source.chainId,
-      assetId: input.source.assetId,
-      recipient: depositQuote.quote.depositAddress,
-      amountRaw: input.source.amountRaw,
-      originAssetId: input.source.protocolAssetId,
-      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
-      ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
-    })
+    const preparedDeposit = await this.prepareFundingDeposit(input, sourceIdentity, depositQuote)
 
     const planId = input.reservedPlanId ?? this.createId()
     const createdAt = this.now()
@@ -2080,13 +2093,12 @@ export class ConfidentialFundingCoordinator {
       requiresDeposit,
       scope: { network: this.options.network, ...sourceIdentity.context.chainAccount.scope }
     })
-    await this.savePreparedReview(plan, sourceIdentity)
-    return reviewFromPlan(plan, this.options.assets)
+    return this.savePreparedReview(plan, sourceIdentity)
   }
 
   private async prepareDirect(
     input: Extract<
-      PrepareConfidentialFundingInput,
+      ParsedConfidentialFundingInput,
       { operation: 'deposit' | 'withdraw' | 'swap' | 'confidential-transfer' }
     >,
     sourceIdentity: ConfidentialSigningIdentity,
@@ -2237,20 +2249,7 @@ export class ConfidentialFundingCoordinator {
     }
 
     const preparedDeposit = isDeposit
-      ? await this.depositAdapter(sourceIdentity, input.source.chainId).prepareDeposit({
-          identity: sourceIdentity,
-          chainId: parseChainId(input.source.chainId).id,
-          assetId: input.source.assetId,
-          recipient: quote.quote.depositAddress,
-          amountRaw: input.source.amountRaw,
-          originAssetId: input.source.protocolAssetId,
-          sourceDomain: input.sourceDomain === 'private' ? 'private' : 'public',
-          ...(input.feeSelection
-            ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier }),
-          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
-        })
+      ? await this.prepareFundingDeposit(input, sourceIdentity, quote)
       : undefined
     const createdAt = this.now()
     const planId = input.reservedPlanId ?? this.createId()
@@ -2271,8 +2270,7 @@ export class ConfidentialFundingCoordinator {
       dappSiteFingerprint,
       now: this.now
     })
-    await this.savePreparedReview(plan, sourceIdentity)
-    return reviewFromPlan(plan, this.options.assets)
+    return this.savePreparedReview(plan, sourceIdentity)
   }
 
   private async prepareCluster(
@@ -2354,20 +2352,7 @@ export class ConfidentialFundingCoordinator {
       settlement: 'cluster'
     })
     const preparedDeposit = depositQuote
-      ? await this.depositAdapter(sourceIdentity, input.source.chainId).prepareDeposit({
-          identity: sourceIdentity,
-          chainId: parseChainId(input.source.chainId).id,
-          assetId: input.source.assetId,
-          recipient: depositQuote.quote.depositAddress,
-          amountRaw: input.source.amountRaw,
-          originAssetId: input.source.protocolAssetId,
-          sourceDomain: input.sourceDomain as 'public' | 'private',
-          ...(input.feeSelection
-            ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier }),
-          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
-        })
+      ? await this.prepareFundingDeposit(input, sourceIdentity, depositQuote)
       : undefined
     const createdAt = this.now()
     const planId = input.reservedPlanId ?? this.createId()
@@ -2382,18 +2367,17 @@ export class ConfidentialFundingCoordinator {
       preparedDeposit,
       depositQuote,
       previews,
-      withdrawSigner,
+      signerId: withdrawSigner,
       addressIndex: spendIdentity?.addressIndex ?? clusterPrincipal.addressIndex,
       requiresDeposit
     })
-    await this.savePreparedReview(plan, sourceIdentity)
-    return reviewFromPlan(plan, this.options.assets)
+    return this.savePreparedReview(plan, sourceIdentity)
   }
 
   private async savePreparedReview(
     plan: ConfidentialFundingPlan,
     identity: ConfidentialSigningIdentity
-  ): Promise<void> {
+  ): Promise<ConfidentialFundingReview> {
     const readGeneration = this.options.getActiveGenerationId
     try {
       await this.options.store.putPlan(plan, async () => {
@@ -2409,6 +2393,7 @@ export class ConfidentialFundingCoordinator {
       }
       throw error
     }
+    return reviewFromPlan(plan, this.options.assets)
   }
 
   async confirm(planId: string, approvalFingerprint: string): Promise<ConfidentialFundingPlan> {
@@ -3486,7 +3471,7 @@ export class ConfidentialFundingCoordinator {
     const status = await this.readStatus(plan, plan.depositQuote.quote.depositAddress, 'deposit')
     const session = await this.readUsableSessionForPlan(plan).catch(() => null)
     const balances = session
-      ? await this.readAndCacheBalancesForPlan(plan, session.accessToken).catch(() => null)
+      ? await this.readAndCacheBalances(plan, session.accessToken).catch(() => null)
       : null
     const settledOutputRaw = status?.settledAmountOutRaw
     if (
@@ -3831,9 +3816,7 @@ export class ConfidentialFundingCoordinator {
           transactionHash: status.transactionHash
         })
       }
-      const balances = await this.readAndCacheBalancesForPlan(plan, session.accessToken).catch(
-        () => null
-      )
+      const balances = await this.readAndCacheBalances(plan, session.accessToken).catch(() => null)
       const available =
         getConfidentialAvailableForAsset(balances ?? [], plan.source.protocolAssetId) ?? '0'
       const expectedCredit =
@@ -5003,7 +4986,7 @@ export class ConfidentialFundingCoordinator {
     }
     const session = await this.readUsableSessionForPlan(plan).catch(() => null)
     const balances = session
-      ? await this.readAndCacheBalancesForPlan(plan, session.accessToken).catch(() => null)
+      ? await this.readAndCacheBalances(plan, session.accessToken).catch(() => null)
       : null
     if (balances === null) return plan
     const relayNow = observed?.segments.find(segment => segment.role === 'relay')
@@ -5605,37 +5588,30 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
-  private async readAndCacheBalances(identity: ConfidentialSigningIdentity, accessToken: string) {
+  private async readAndCacheBalances(
+    target:
+      | ConfidentialSigningIdentity
+      | Pick<ConfidentialFundingPlan, 'keyDomainId' | 'accountId' | 'signerId'>,
+    accessToken: string
+  ) {
     const requestedAt = this.now()
     const balances = await this.options.api.getBalances(accessToken)
+    const scope = 'context' in target ? target.context.chainAccount.scope : target
+    const signerId = 'context' in target ? target.address : target.signerId
     await this.options.store.putBalances(
       this.options.network,
-      identity.context.chainAccount.scope.keyDomainId,
-      identity.context.chainAccount.scope.accountId,
+      scope.keyDomainId,
+      scope.accountId,
       balances,
       requestedAt,
-      identity.address
-    )
-    return balances
-  }
-
-  private async readAndCacheBalancesForPlan(plan: ConfidentialFundingPlan, accessToken: string) {
-    const requestedAt = this.now()
-    const balances = await this.options.api.getBalances(accessToken)
-    await this.options.store.putBalances(
-      this.options.network,
-      plan.keyDomainId,
-      plan.accountId,
-      balances,
-      requestedAt,
-      plan.signerId
+      signerId
     )
     return balances
   }
 
   private async refreshPlanBalance(plan: ConfidentialFundingPlan, accessToken?: string) {
     const balances = accessToken
-      ? await this.readAndCacheBalancesForPlan(plan, accessToken).catch(() => null)
+      ? await this.readAndCacheBalances(plan, accessToken).catch(() => null)
       : null
     await this.options.refreshPortfolio?.({
       keyDomainId: plan.keyDomainId,

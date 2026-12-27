@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { BitcoinTransferIntent } from '@/infrastructure/chains/bitcoin'
 
 export const BITCOIN_DAPP_RUNTIME_METHODS = Object.freeze([
@@ -47,12 +48,6 @@ export function toBitcoinProviderErrorShape(error: unknown): BitcoinProviderErro
 
 function invalidParams(message: string): never {
   throw new BitcoinProviderError(-32602, message)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function assertNoParams(params: readonly unknown[] | undefined): void {

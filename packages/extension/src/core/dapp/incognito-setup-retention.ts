@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import type { Network } from '@/types'
 
@@ -24,12 +25,6 @@ export interface IncognitoSetupRetentionRepository {
   readonly read: () => Promise<unknown>
   readonly write: (value: PersistedIncognitoSetupRetention) => Promise<void>
   readonly clear: () => Promise<void>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 /** EVM and NEAR Incognito addresses, normalized so mixed case hashes once. */

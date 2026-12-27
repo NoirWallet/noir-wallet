@@ -17,6 +17,7 @@ import {
 import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
 import { loadLedgerSigningView } from '../../../src/services/hardware/ledger-signing-view.ts'
 import { saveSwapApprovalContinuation } from '../../../src/background/swap/swap-approval-continuation.ts'
+import { restoreSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import {
@@ -303,6 +304,15 @@ it('binds a Swap continuation to the approved Ledger calldata and active account
       async () => active
     )
     assert.equal(savedConfidential.purpose, 'public-private-send')
+    globalThis.chrome.runtime = { sendMessage: async () => ({ result: savedConfidential }) }
+    assert.equal(await restoreSwapApproval(transactionId, active, 'swap'), null)
+    for (const [scope, purpose] of [
+      [active, 'transfer'],
+      [{ ...active, accountId: 'account:changed' }, 'public-private-send'],
+      [{ ...active, network: 'testnet' }, 'public-private-send']
+    ]) {
+      await assert.rejects(restoreSwapApproval(transactionId, scope, purpose), /does not match/)
+    }
     await assert.rejects(
       saveSwapApprovalContinuation(
         { ...confidentialSend, sourceMode: 'private' },

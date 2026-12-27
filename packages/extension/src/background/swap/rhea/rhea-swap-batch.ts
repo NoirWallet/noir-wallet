@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
@@ -195,10 +196,6 @@ async function observeNearBroadcast(
     if (status === 'failed') return 'failed'
   }
   return 'pending'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function boundedNearFailure(value: unknown): string {

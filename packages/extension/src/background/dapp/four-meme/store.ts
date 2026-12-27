@@ -1,3 +1,4 @@
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 
 export const FOUR_MEME_STATUSES = Object.freeze([
@@ -17,7 +18,6 @@ export const FOUR_MEME_STATUSES = Object.freeze([
 ] as const)
 
 export type FourMemeStatusName = (typeof FOUR_MEME_STATUSES)[number]
-export type FourMemeDirection = 'shield' | 'unshield'
 
 export interface FourMemeReceivingRecord {
   readonly createdAt: number

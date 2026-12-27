@@ -9,20 +9,8 @@ import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import {
-  usePortfolioSnapshot,
-  useZcashBalance,
-  useZcashFundingOptions
-} from '@/popup/hooks/usePortfolioSnapshot'
-import {
-  createSwapTokenPreferenceScope,
-  findSavedSwapToken,
-  isSameSwapAsset
-} from '@/services/swap/swap-token-selection'
+import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
+import { findSavedSwapToken, isSameSwapAsset } from '@/services/swap/swap-token-selection'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useNativeZecSwapQuote } from '@/popup/hooks/useNativeZecSwapQuote'
@@ -71,7 +59,7 @@ import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential'
 import { getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
 import {
   clusterNetworkFeeDetails,
@@ -100,37 +88,25 @@ export function usePrivateSwap(
   shieldSource: FundingSource | 'intents' | null
 ) {
   const { t } = useTranslation()
-  const patch = useSwapPageStore(state => state.patch)
-  const privatePath = useSwapPageStore(state => state.privatePath)
-  const viewStep = useSwapPageStore(state => state.viewStep)
-  const picker = useSwapPageStore(state => state.picker)
-  const amountIn = useSwapPageStore(state => state.amountIn)
+  const patch = useSwapWorkflowState(state => state.patch)
+  const privatePath = useSwapWorkflowState(state => state.privatePath)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
+  const picker = useSwapWorkflowState(state => state.picker)
+  const amountIn = useSwapWorkflowState(state => state.amountIn)
   const slippagePref = useSwapPreferences(state => state.slippage)
   const feeTier = useSettingsStore(state => state.feeTier)
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const currentAccount = useWalletStore(state => state.getCurrentAccount())
-  const chainEndpointRuntimeKey = useSettingsStore(state =>
-    getChainEndpointRuntimeKey(state.chainEndpointSettings)
-  )
-  const { activeAccount, error: accountError } = useActiveAccountNetworks({
-    retryOnError: true
-  })
-  const effective = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
-  const preferenceScope = createSwapTokenPreferenceScope(walletId, accountId, currentNetwork)
-  const walletSourcesScope =
-    walletId && accountId
-      ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
-      : null
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
-  const zcashBalance = useZcashBalance(currentNetwork, walletId, accountId)
+  const {
+    currentNetwork,
+    currentAccount,
+    activeAccount,
+    accountError,
+    walletId,
+    accountId,
+    preferenceScope,
+    walletSourcesScope,
+    portfolio,
+    zcashBalance
+  } = useSwapAccount()
   const enabledChains = useMemo(
     () => activeAccount?.networks.map(network => network.chain),
     [activeAccount]
@@ -138,7 +114,7 @@ export function usePrivateSwap(
   const nativeActive = active && privatePath === 'native-zec'
   const confidentialActive = active && privatePath === 'confidential'
   const session = useSwapPageSession(active ? preferenceScope : null)
-  const scopeKey = useSwapPageStore(state => state.scopeKey)
+  const scopeKey = useSwapWorkflowState(state => state.scopeKey)
   useEffect(() => {
     if (!active) return
     if (session.state.domain !== 'shield') session.dispatch({ type: 'domain', domain: 'shield' })
@@ -513,11 +489,11 @@ export function usePrivateSwap(
     family: from?.chain.chain.family,
     sourceDomain: previewRequest?.sourceDomain ?? 'shield'
   })
-  const gasFeeSelection = useSwapPageStore(state => state.gasFeeSelection) ?? {
+  const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection) ?? {
     kind: 'tier' as const,
     tier: 'standard' as const
   }
-  const gasPayer = useSwapPageStore(state => state.gasPayer)
+  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
   const nativeFeeAsset =
     from && portfolio
       ? (portfolio.assets.find(
@@ -838,7 +814,6 @@ export function usePrivateSwap(
       tokensLoading: swap.areTokensLoading,
       destinationLoading: swap.destinationTokensLoading,
       providerName: nativeQuoteState.ready ? 'near-confidential' : undefined,
-      showProviderCard: true,
       pickerKind: picker === 'out' ? 'catalog' : 'shield',
       shieldPickerRows: confidentialSourceRows,
       zecSourceRows,
@@ -960,12 +935,10 @@ export function usePrivateSwap(
       tokensLoading: catalogLoading && !fromToken,
       destinationLoading: catalogLoading && !toToken,
       providerName: previewOutput ? 'near-confidential' : undefined,
-      showProviderCard: Boolean(previewOutput),
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? confidentialDestinationRows : confidentialSourceRows,
       zecSourceRows,
       connectRequired,
-      hardwareTabRequired: canManageNear && needsShieldHardwareTab(hardware),
       actionLabel: connectRequired ? 'Connect' : '',
       maxDisabled: confidentialMaximum.selectableAmount === null
     })
@@ -1198,6 +1171,7 @@ export function usePrivateSwap(
   )
 
   return {
+    requiresHardwareTab: confidentialActive && canManageNear && needsShieldHardwareTab(hardware),
     swap,
     nativeRequest,
     nativeQuote: nativeQuoteState.quote,

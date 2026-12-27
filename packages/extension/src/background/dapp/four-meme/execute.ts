@@ -1,12 +1,17 @@
+import { asRecord } from '@/lib/record'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { fourMemeKeyringTransaction } from '@/infrastructure/keyring/multichain/four-meme-key'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { fourMemeBuildDigest, type FourMemeMcaBuild, type FourMemeUnsignedTx } from './digest'
+import {
+  fourMemeBuildDigest,
+  type FourMemeBuild,
+  type FourMemeUnsignedTx
+} from '@/core/dapp/four-meme/digest'
 import { signFourMemeReceivingPayload } from './keyring'
-import { createFourMemeBscRpc, type FourMemeBscRpc } from './bsc'
+import { createFourMemeBscRpc, type FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
 import { finalizeFourMemeOmniTrade } from './finalize'
-import { FOUR_MEME_BSC_ZEC } from './origin'
+import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { inflateGasStationGas, padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
 import {
@@ -14,34 +19,11 @@ import {
   FOUR_MEME_ADD_BNB_HINT,
   isFourMemeInsufficientNativeFunds
 } from './gas-estimate'
-import type { FourMemeDirection } from './store'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 
 export type { FourMemeUnsignedTx }
 export { fourMemeBuildDigest }
-
-export interface FourMemeBuild {
-  readonly quoteId: string
-  readonly direction: FourMemeDirection
-  readonly referenceId: string
-  readonly amount: string
-  readonly digest: string
-  readonly mca?: FourMemeMcaBuild
-  readonly approve?: FourMemeUnsignedTx
-  readonly transaction?: FourMemeUnsignedTx
-  readonly typedDataJson?: string
-  readonly omniTradeMessage?: string
-  readonly zcashTransfer?: {
-    readonly to: string
-    readonly amount: string
-  }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
 
 function readTxValue(value: unknown): string {
   if (typeof value === 'string' && value.length > 0) return value

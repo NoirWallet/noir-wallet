@@ -170,7 +170,7 @@ interface SwapInputViewProps {
   focusAmountOnMount?: boolean
   amountFocusToken?: number
   onMaxClick?: () => void
-  onRecipientAddressChange: (value: string) => void
+  onRecipientAddressChange?: (value: string) => void
   onSelectRecipientFromWallet?: () => void
   onSelectToken: (type: 'in' | 'out') => void
   onSwitchTokens: () => void
@@ -844,31 +844,34 @@ export function SwapInputView({
           </Button>
         )}
 
-        {!hideReceiveAddress && tokenOut && (requiresRecipientAddress || recipientError) && (
-          <div className="mt-2">
-            {destinationAssetsLoading ? (
-              <ReceiveAddressSkeleton />
-            ) : (
-              <div>
-                <SendRecipientInputCard
-                  id="swap-recipient-inline"
-                  label={t('swap.receiveAt')}
-                  variant="filled"
-                  value={destinationAddress ?? ''}
-                  placeholder={t('onboarding.networkAddress', {
-                    network: formatChainName(tokenOut.blockchain)
-                  })}
-                  onChange={onRecipientAddressChange}
-                  onSelectRecipient={onSelectRecipientFromWallet}
-                  invalid={Boolean(recipientError)}
-                  describedBy={
-                    recipientError && !recipientSelectorOpen ? recipientErrorId : undefined
-                  }
-                />
-              </div>
-            )}
-          </div>
-        )}
+        {!hideReceiveAddress &&
+          onRecipientAddressChange &&
+          tokenOut &&
+          (requiresRecipientAddress || recipientError) && (
+            <div className="mt-2">
+              {destinationAssetsLoading ? (
+                <ReceiveAddressSkeleton />
+              ) : (
+                <div>
+                  <SendRecipientInputCard
+                    id="swap-recipient-inline"
+                    label={t('swap.receiveAt')}
+                    variant="filled"
+                    value={destinationAddress ?? ''}
+                    placeholder={t('onboarding.networkAddress', {
+                      network: formatChainName(tokenOut.blockchain)
+                    })}
+                    onChange={onRecipientAddressChange}
+                    onSelectRecipient={onSelectRecipientFromWallet}
+                    invalid={Boolean(recipientError)}
+                    describedBy={
+                      recipientError && !recipientSelectorOpen ? recipientErrorId : undefined
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
         {hasQuoteDetails && !showProviderCard && (
           <div className="mt-3 space-y-2 rounded-lg border border-white/15 px-2.5 py-2.5 text-xs font-medium leading-4">
@@ -990,7 +993,7 @@ export function SwapInputView({
           <DialogHeader className="shrink-0 px-5 pb-4 pt-5 text-left">
             <DialogTitle className="text-sm">{t('swap.receiveAt')}</DialogTitle>
           </DialogHeader>
-          {tokenOut && (
+          {tokenOut && onRecipientAddressChange && (
             <div className="min-h-0 overflow-y-auto px-5">
               <SendRecipientInputCard
                 id="swap-recipient"

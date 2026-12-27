@@ -348,17 +348,30 @@ const handleAuthorizeRheaOrderStatus: RuntimeHandler = (message, sender, sendRes
   return true
 }
 
-function requireRheaSwapRuntime(sendResponse: (response?: unknown) => void) {
-  if (!backgroundServices.rheaSwapSessions || !backgroundState.swapActions) {
-    const error = 'RHEA Swap is unavailable in this build or network'
-    console.error(error)
-    sendResponse({ error })
-    return null
-  }
-  return {
-    rheaSwapSessions: backgroundServices.rheaSwapSessions,
-    actions: backgroundState.swapActions,
-    swapOrder: backgroundState.swapActions.order
+function swapHandler(
+  run: (
+    runtime: {
+      rheaSwapSessions: NonNullable<typeof backgroundServices.rheaSwapSessions>
+      actions: NonNullable<typeof backgroundState.swapActions>
+    },
+    message: Parameters<RuntimeHandler>[0],
+    sender: chrome.runtime.MessageSender
+  ) => Promise<unknown>,
+  asSuccess = false
+): RuntimeHandler {
+  return (message, sender, sendResponse) => {
+    const { rheaSwapSessions } = backgroundServices
+    const actions = backgroundState.swapActions
+    if (!rheaSwapSessions || !actions) {
+      const error = 'RHEA Swap is unavailable in this build or network'
+      console.error(error)
+      sendResponse({ error })
+      return true
+    }
+    void run({ rheaSwapSessions, actions }, message, sender)
+      .then(result => sendResponse(asSuccess ? { success: true } : { result }))
+      .catch(error => respondWithSwapError(sendResponse, error))
+    return true
   }
 }
 
@@ -368,18 +381,6 @@ function respondWithSwapError(sendResponse: (response?: unknown) => void, error:
     console.error(getErrorCause(error))
   }
   sendResponse({ error: safeMessage })
-}
-
-function respondWithSwapResult(
-  sendResponse: (response?: unknown) => void,
-  operation: Promise<unknown>,
-  asSuccess = false
-) {
-  void operation
-    .then(result => {
-      sendResponse(asSuccess ? { success: true } : { result })
-    })
-    .catch(error => respondWithSwapError(sendResponse, error))
 }
 
 function runScopedSwap<T>(
@@ -394,220 +395,146 @@ function runScopedSwap<T>(
   })
 }
 
-const handleReadRheaSwapNearNativeHold: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  respondWithSwapResult(
-    sendResponse,
-    accountContextTransition.runActiveOperation(() => runtime.actions.readEstimate(message))
-  )
-  return true
-}
+const readSwapEstimate = swapHandler(({ actions }, message) =>
+  accountContextTransition.runActiveOperation(() => actions.readEstimate(message))
+)
 
-const handleReadRheaSwapNearNetworkFee: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  respondWithSwapResult(
-    sendResponse,
-    accountContextTransition.runActiveOperation(() => runtime.actions.readEstimate(message))
-  )
-  return true
-}
+const handleGetRheaSwapTokens = swapHandler((_runtime, message) =>
+  readBackgroundRheaSwapCatalog({
+    direction: message.direction as 'from' | 'cross-chain-to',
+    tokenListChainIds: message.tokenListChainIds as readonly number[],
+    refresh: message.refresh === true
+  })
+)
 
-const handleReadNearWrapExchangeSpendable: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  respondWithSwapResult(
-    sendResponse,
-    accountContextTransition.runActiveOperation(() => runtime.actions.readEstimate(message))
-  )
-  return true
-}
-
-const handleGetRheaSwapTokens: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  respondWithSwapResult(
-    sendResponse,
-    readBackgroundRheaSwapCatalog({
-      direction: message.direction as 'from' | 'cross-chain-to',
-      tokenListChainIds: message.tokenListChainIds as readonly number[],
-      refresh: message.refresh === true
-    })
-  )
-  return true
-}
-
-const handleQuoteRheaSwap: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    accountContextTransition.runActiveOperation(async () => {
-      const request = parseRheaSwapQuoteRequest(message.request)
-      const catalog = await backgroundState.accountNetworksCoordinator.readCatalog()
-      if (!catalog && /^[1-9]\d*$/.test(request.fromChain)) {
-        throw new Error('Wallet accounts are unavailable')
-      }
-      const account = catalog?.accounts.find(candidate => candidate.active)
-      const privateSender =
-        catalog &&
-        resolveEvmAddressRole(request.sender, `eip155:${request.fromChain}`, catalog.accounts) ===
-          'confidential'
-      const nearPrivateSender = isNearIncognitoQuoteSender(request, account ?? null)
-      const requestedPurpose: unknown = message.purpose
-      const purpose = isPrivateQuotePurpose(requestedPurpose) ? requestedPurpose : undefined
-      const zcashFundingSource = resolveNewRheaQuoteFundingSource(
-        request.fromChain,
-        purpose,
-        message.zcashFundingSource
-      )
-      if (!purpose) throw new Error('Swap quote requires a reviewed route.')
-      if (
-        purpose === 'wallet-swap' ||
-        purpose === 'public-cross-chain-send' ||
-        purpose === 'confidential-funding' ||
-        purpose === 'public-private-move'
-      ) {
-        if (privateSender || nearPrivateSender) throw new Error('Swap source mode changed.')
-      } else if (purpose === 'public-private-send') {
-        if (privateSender || nearPrivateSender)
-          throw new Error('Public Confidential Send requires Public funds.')
-      } else if (
-        !privateSender &&
-        !nearPrivateSender &&
-        !(purpose === 'private-swap' && request.fromChain === 'zcash')
-      ) {
-        throw new Error('Private quote needs a reviewed route.')
-      }
-      const scope: RheaSwapQuoteScope = {
-        walletId: account?.walletId ?? '',
-        accountId: account?.accountId ?? '',
-        purpose,
-        ...(zcashFundingSource === undefined ? {} : { zcashFundingSource })
-      }
-      assertPrivateQuoteRoute(
-        request,
-        account ?? null,
-        purpose,
-        scope,
-        backgroundZcashWalletRuntime
-      )
-      return rheaSwapSessions.quote(
-        request,
-        undefined,
-        scope,
-        account?.walletSource.kind !== 'hardware' &&
-          (request.fromChain !== 'zcash' || evmFeatureRuntimePolicy.newOperationsEnabled)
-      )
-    })
-  )
-  return true
-}
-
-const handleSelectRheaSwapRoute: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    runScopedSwap(message.quoteHandle as string, () =>
-      rheaSwapSessions.selectRoute(message.quoteHandle as string, message.routeIndex as number)
+const handleQuoteRheaSwap = swapHandler(({ rheaSwapSessions }, message) =>
+  accountContextTransition.runActiveOperation(async () => {
+    const request = parseRheaSwapQuoteRequest(message.request)
+    const catalog = await backgroundState.accountNetworksCoordinator.readCatalog()
+    if (!catalog && /^[1-9]\d*$/.test(request.fromChain)) {
+      throw new Error('Wallet accounts are unavailable')
+    }
+    const account = catalog?.accounts.find(candidate => candidate.active)
+    const privateSender =
+      catalog &&
+      resolveEvmAddressRole(request.sender, `eip155:${request.fromChain}`, catalog.accounts) ===
+        'confidential'
+    const nearPrivateSender = isNearIncognitoQuoteSender(request, account ?? null)
+    const requestedPurpose: unknown = message.purpose
+    const purpose = isPrivateQuotePurpose(requestedPurpose) ? requestedPurpose : undefined
+    const zcashFundingSource = resolveNewRheaQuoteFundingSource(
+      request.fromChain,
+      purpose,
+      message.zcashFundingSource
     )
-  )
-  return true
-}
-
-const handlePrepareRheaSwap: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    runScopedSwap(message.quoteHandle as string, () =>
-      rheaSwapSessions.prepare(message.quoteHandle as string)
+    if (!purpose) throw new Error('Swap quote requires a reviewed route.')
+    if (
+      purpose === 'wallet-swap' ||
+      purpose === 'public-cross-chain-send' ||
+      purpose === 'confidential-funding' ||
+      purpose === 'public-private-move'
+    ) {
+      if (privateSender || nearPrivateSender) throw new Error('Swap source mode changed.')
+    } else if (purpose === 'public-private-send') {
+      if (privateSender || nearPrivateSender)
+        throw new Error('Public Confidential Send requires Public funds.')
+    } else if (
+      !privateSender &&
+      !nearPrivateSender &&
+      !(purpose === 'private-swap' && request.fromChain === 'zcash')
+    ) {
+      throw new Error('Private quote needs a reviewed route.')
+    }
+    const scope: RheaSwapQuoteScope = {
+      walletId: account?.walletId ?? '',
+      accountId: account?.accountId ?? '',
+      purpose,
+      ...(zcashFundingSource === undefined ? {} : { zcashFundingSource })
+    }
+    assertPrivateQuoteRoute(request, account ?? null, purpose, scope, backgroundZcashWalletRuntime)
+    return rheaSwapSessions.quote(
+      request,
+      undefined,
+      scope,
+      account?.walletSource.kind !== 'hardware' &&
+        (request.fromChain !== 'zcash' || evmFeatureRuntimePolicy.newOperationsEnabled)
     )
-  )
-  return true
-}
+  })
+)
 
-const handleGetRheaSwapEvmPlan: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    (async () => {
-      const quoteHandle = message.quoteHandle as string
-      const binding = message.binding ? parseRheaSwapTransactionBinding(message.binding) : undefined
-      return runScopedSwap(
-        quoteHandle,
-        () =>
-          binding
-            ? rheaSwapSessions.estimateEvmTransactionPlan(
-                quoteHandle,
-                binding.executionId,
-                async ({ transaction, approval }, sender) => {
-                  if (
-                    !approval ||
-                    !evmFeatureRuntimePolicy.newOperationsEnabled ||
-                    binding.origin.chainId !== `eip155:${transaction.chainId}` ||
-                    binding.sourceTarget.toLowerCase() !== transaction.to.toLowerCase()
-                  )
-                    return undefined
-                  const network = resolveEvmNetworkCatalog(
-                    DEFAULT_NETWORK,
-                    getActiveChainEndpointSettings()
-                  ).find(candidate => candidate.chainId === binding.origin.chainId)
-                  if (!network || !hasBackgroundEvmTransferCapability(network)) return undefined
-                  const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
-                  const toCall = ({ to, data, value }: typeof transaction) => ({
-                    from: sender,
-                    to,
-                    data,
-                    valueRaw: value
-                  })
-                  return withFetchBatchTimeout(DEFAULT_REQUEST_TIMEOUT_MS, async signal => {
-                    const preceding = toCall(approval.transaction)
-                    const swap = toCall(transaction)
-                    const nativeBalance = BigInt(await rpc.getNativeBalance(sender, signal))
-                    const stateOverride = {
-                      address: sender,
-                      balanceRaw: evmStationEstimateOverrideBalance(
-                        nativeBalance,
-                        BigInt(transaction.value)
-                      )
-                    }
-                    try {
-                      return await rpc.estimateGasAfterCall(preceding, swap, signal, stateOverride)
-                    } catch (error) {
-                      if (!isEvmStateOverrideUnsupported(error)) throw error
-                      return rpc.estimateGasAfterCall(preceding, swap, signal)
-                    }
-                  })
-                }
+const handleSelectRheaSwapRoute = swapHandler(({ rheaSwapSessions }, message) =>
+  runScopedSwap(message.quoteHandle as string, () =>
+    rheaSwapSessions.selectRoute(message.quoteHandle as string, message.routeIndex as number)
+  )
+)
+
+const handlePrepareRheaSwap = swapHandler(({ rheaSwapSessions }, message) =>
+  runScopedSwap(message.quoteHandle as string, () =>
+    rheaSwapSessions.prepare(message.quoteHandle as string)
+  )
+)
+
+const handleGetRheaSwapEvmPlan = swapHandler(async ({ rheaSwapSessions }, message) => {
+  const quoteHandle = message.quoteHandle as string
+  const binding = message.binding ? parseRheaSwapTransactionBinding(message.binding) : undefined
+  return runScopedSwap(
+    quoteHandle,
+    () =>
+      binding
+        ? rheaSwapSessions.estimateEvmTransactionPlan(
+            quoteHandle,
+            binding.executionId,
+            async ({ transaction, approval }, sender) => {
+              if (
+                !approval ||
+                !evmFeatureRuntimePolicy.newOperationsEnabled ||
+                binding.origin.chainId !== `eip155:${transaction.chainId}` ||
+                binding.sourceTarget.toLowerCase() !== transaction.to.toLowerCase()
               )
-            : rheaSwapSessions.readEvmTransactionPlan(quoteHandle),
-        message.executionMode as 'main' | 'private' | undefined,
-        binding
-      )
-    })()
+                return undefined
+              const network = resolveEvmNetworkCatalog(
+                DEFAULT_NETWORK,
+                getActiveChainEndpointSettings()
+              ).find(candidate => candidate.chainId === binding.origin.chainId)
+              if (!network || !hasBackgroundEvmTransferCapability(network)) return undefined
+              const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+              const toCall = ({ to, data, value }: typeof transaction) => ({
+                from: sender,
+                to,
+                data,
+                valueRaw: value
+              })
+              return withFetchBatchTimeout(DEFAULT_REQUEST_TIMEOUT_MS, async signal => {
+                const preceding = toCall(approval.transaction)
+                const swap = toCall(transaction)
+                const nativeBalance = BigInt(await rpc.getNativeBalance(sender, signal))
+                const stateOverride = {
+                  address: sender,
+                  balanceRaw: evmStationEstimateOverrideBalance(
+                    nativeBalance,
+                    BigInt(transaction.value)
+                  )
+                }
+                try {
+                  return await rpc.estimateGasAfterCall(preceding, swap, signal, stateOverride)
+                } catch (error) {
+                  if (!isEvmStateOverrideUnsupported(error)) throw error
+                  return rpc.estimateGasAfterCall(preceding, swap, signal)
+                }
+              })
+            }
+          )
+        : rheaSwapSessions.readEvmTransactionPlan(quoteHandle),
+    message.executionMode as 'main' | 'private' | undefined,
+    binding
   )
-  return true
-}
+})
 
-const handleGetRheaSwapEvmSignaturePlan: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  respondWithSwapResult(
-    sendResponse,
-    runScopedSwap(message.quoteHandle as string, () =>
-      runtime.swapOrder.readPlan(message.quoteHandle as string)
-    )
+const handleGetRheaSwapEvmSignaturePlan = swapHandler(({ actions }, message) =>
+  runScopedSwap(message.quoteHandle as string, () =>
+    actions.order.readPlan(message.quoteHandle as string)
   )
-  return true
-}
+)
 
 async function validateSwapExecutionSession(
   actions: NonNullable<typeof backgroundState.swapActions>
@@ -623,105 +550,61 @@ async function validateSwapExecutionSession(
     throw new Error('Wallet changed. Review the swap again.')
 }
 
-const handlePrepareRheaSwapExecution: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const actions = runtime.actions
-  respondWithSwapResult(
-    sendResponse,
-    (async () => {
-      const handle = (message.exchangeId ?? message.quoteHandle) as string
-      const mode = (message.executionMode ?? 'main') as 'main' | 'private'
-      return accountContextTransition.runActiveOperation(async () => {
-        await validateSwapExecutionSession(actions)
-        if (message.exchange) return actions.exchange(message.exchange)
-        const binding = await requireCurrentPrivateSwapQuote(
-          handle,
-          mode,
-          parseRheaSwapTransactionBinding(message.binding)
-        )
-        if (!binding) throw new Error('Swap binding is unavailable')
-        return actions.prepare(
-          handle,
-          binding,
-          mode,
-          message.stationPaysGas === true ? { stationPaysGas: true } : undefined
-        )
-      })
-    })()
-  )
-  return true
-}
-
-const handleConfirmRheaSwapExecution: RuntimeHandler = (message, sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const actions = runtime.actions
-  respondWithSwapResult(
-    sendResponse,
-    (async () => {
-      const handle = (message.exchangeId ?? message.quoteHandle) as string
-      return runWithSigningHost(sender, () =>
-        actions.confirm(handle, message.payloadFingerprint as string, () =>
-          accountContextTransition.runActiveOperation(async () => {
-            await validateSwapExecutionSession(actions)
-            if (!message.exchangeId) await requireCurrentPrivateSwapQuote(handle)
-          })
-        )
-      )
-    })()
-  )
-  return true
-}
-
-const handleCancelRheaSwapExecution: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
+const handlePrepareRheaSwapExecution = swapHandler(async ({ actions }, message) => {
   const handle = (message.exchangeId ?? message.quoteHandle) as string
-  respondWithSwapResult(sendResponse, Promise.resolve(runtime.actions.cancel(handle)), true)
-  return true
-}
+  const mode = (message.executionMode ?? 'main') as 'main' | 'private'
+  return accountContextTransition.runActiveOperation(async () => {
+    await validateSwapExecutionSession(actions)
+    if (message.exchange) return actions.exchange(message.exchange)
+    const binding = await requireCurrentPrivateSwapQuote(
+      handle,
+      mode,
+      parseRheaSwapTransactionBinding(message.binding)
+    )
+    if (!binding) throw new Error('Swap binding is unavailable')
+    return actions.prepare(
+      handle,
+      binding,
+      mode,
+      message.stationPaysGas === true ? { stationPaysGas: true } : undefined
+    )
+  })
+})
 
-const handleRecordRheaSwapSubmission: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    rheaSwapSessions.recordTransactionSubmission(
-      message.quoteHandle as string,
-      message.sourceHash as string
+const handleConfirmRheaSwapExecution = swapHandler(async ({ actions }, message, sender) => {
+  const handle = (message.exchangeId ?? message.quoteHandle) as string
+  return runWithSigningHost(sender, () =>
+    actions.confirm(handle, message.payloadFingerprint as string, () =>
+      accountContextTransition.runActiveOperation(async () => {
+        await validateSwapExecutionSession(actions)
+        if (!message.exchangeId) await requireCurrentPrivateSwapQuote(handle)
+      })
     )
   )
-  return true
-}
+})
 
-const handleReportRheaSwapSubmission: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    rheaSwapSessions.reportSubmission(message.quoteHandle as string)
-  )
-  return true
-}
+const handleCancelRheaSwapExecution = swapHandler(
+  ({ actions }, message) =>
+    Promise.resolve(actions.cancel(message.exchangeId ?? message.quoteHandle)),
+  true
+)
 
-const handleDiscardRheaSwap: RuntimeHandler = (message, _sender, sendResponse) => {
-  const runtime = requireRheaSwapRuntime(sendResponse)
-  if (!runtime) return true
-  const rheaSwapSessions = runtime.rheaSwapSessions
-  respondWithSwapResult(
-    sendResponse,
-    (async () => {
-      const handle = message.quoteHandle as string
-      if (await backgroundState.swapActions?.hasSignedPending(handle)) return
-      await rheaSwapSessions.discard(handle)
-    })(),
-    true
+const handleRecordRheaSwapSubmission = swapHandler(({ rheaSwapSessions }, message) =>
+  rheaSwapSessions.recordTransactionSubmission(
+    message.quoteHandle as string,
+    message.sourceHash as string
   )
-  return true
-}
+)
+
+const handleReportRheaSwapSubmission = swapHandler(({ rheaSwapSessions }, message) =>
+  rheaSwapSessions.reportSubmission(message.quoteHandle as string)
+)
+
+const handleDiscardRheaSwap = swapHandler(async ({ rheaSwapSessions }, message) => {
+  const handle = message.quoteHandle as string
+  if (await backgroundState.swapActions?.hasSignedPending(handle)) return
+  await rheaSwapSessions.discard(handle)
+}, true)
 
 const handleStartRheaSwapMonitor: RuntimeHandler = (message, _sender, sendResponse) => {
   if (!backgroundServices.rheaSwapTransactionMonitor) {
@@ -784,9 +667,9 @@ export const swapHandlers: RuntimeHandlerMap = {
   CONFIRM_RHEA_OMNI_TRADE: handleConfirmRheaOmniTrade,
   GET_RHEA_ORDER_AUTHORIZATION: handleGetRheaOrderAuthorization,
   AUTHORIZE_RHEA_ORDER_STATUS: handleAuthorizeRheaOrderStatus,
-  READ_RHEA_SWAP_NEAR_NATIVE_HOLD: handleReadRheaSwapNearNativeHold,
-  READ_RHEA_SWAP_NEAR_NETWORK_FEE: handleReadRheaSwapNearNetworkFee,
-  READ_NEAR_WRAP_EXCHANGE_SPENDABLE: handleReadNearWrapExchangeSpendable,
+  READ_RHEA_SWAP_NEAR_NATIVE_HOLD: readSwapEstimate,
+  READ_RHEA_SWAP_NEAR_NETWORK_FEE: readSwapEstimate,
+  READ_NEAR_WRAP_EXCHANGE_SPENDABLE: readSwapEstimate,
   GET_RHEA_SWAP_TOKENS: handleGetRheaSwapTokens,
   QUOTE_RHEA_SWAP: handleQuoteRheaSwap,
   SELECT_RHEA_SWAP_ROUTE: handleSelectRheaSwapRoute,

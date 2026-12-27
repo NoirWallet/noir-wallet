@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { Network } from '@/types'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
@@ -21,10 +22,6 @@ export interface WorkbenchSiteConnection extends WorkbenchConnectionScope {
 export interface WorkbenchConnectionStore {
   has(origin: string, scope: WorkbenchConnectionScope): Promise<boolean>
   put(origin: string, scope: WorkbenchConnectionScope): Promise<void>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isSiteOrigin(value: unknown): value is string {

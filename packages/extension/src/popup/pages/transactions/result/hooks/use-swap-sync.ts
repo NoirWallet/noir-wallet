@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
 import type { ConfidentialFundingPlan } from '@/services/confidential'
 import { getConfidentialFundingProgress } from '@/services/confidential'
@@ -73,6 +73,22 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     effectiveWalletId,
     effectiveAccountId
   })
+  const applyConfidentialPlan = useCallback(
+    (plan: ConfidentialFundingPlan) => {
+      setConfidentialPlan(plan)
+      const result = getConfidentialFundingResult(plan)
+      const progress = getConfidentialFundingProgress(plan)
+      updateConfidentialFunding({
+        phase: plan.phase,
+        completed: result.completed,
+        total: result.total,
+        stage: progress.stage,
+        message: progress.message,
+        status: result.status
+      })
+    },
+    [updateConfidentialFunding]
+  )
 
   useEffect(() => {
     dataRef.current = data
@@ -193,17 +209,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
       try {
         const plan = await confidentialFundingClient.get(confidentialFundingPlanId)
         if (!active) return
-        setConfidentialPlan(plan)
-        const result = getConfidentialFundingResult(plan)
-        const progress = getConfidentialFundingProgress(plan)
-        updateConfidentialFunding({
-          phase: plan.phase,
-          completed: result.completed,
-          total: result.total,
-          stage: progress.stage,
-          message: progress.message,
-          status: result.status
-        })
+        applyConfidentialPlan(plan)
         if (
           !['ready', 'partial', 'refunded', 'failed', 'expired', 'cancelled'].includes(plan.phase)
         ) {
@@ -218,7 +224,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
       active = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [confidentialFundingPlanId, updateConfidentialFunding])
+  }, [applyConfidentialPlan, confidentialFundingPlanId])
 
   useEffect(() => {
     if (!nativeIntentsInternalDestination || !nativeIntentsQuoteHandle) return
@@ -262,22 +268,25 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     updateSwapStatus
   ])
 
+  const isRheaRecheck = swapStatusPollingProvider === 'rhea-swap'
+  const fastRecheckStatus = isRheaRecheck ? undefined : scopedOriginActivity?.status
+  const recheckId = isRheaRecheck ? rheaQuoteHandle : activityTransactionId
   useEffect(() => {
-    if (swapStatusPollingProvider !== 'rhea-swap') return
+    if (!recheckId || fastRecheckStatus === 'final' || fastRecheckStatus === 'failed') return
 
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const recheck = async () => {
       try {
         const response: unknown = await chrome.runtime.sendMessage({
-          type: 'RECHECK_PENDING_TRANSACTIONS'
+          type: isRheaRecheck ? 'RECHECK_PENDING_TRANSACTIONS' : 'RECHECK_FAST_PENDING_TRANSACTIONS'
         })
         if (!active) return
         const rheaPending =
           typeof response === 'object' && response !== null
             ? Reflect.get(response, 'rheaPending')
             : undefined
-        if (rheaPending === false) return
+        if (isRheaRecheck && rheaPending === false) return
       } catch {
         // The persistent alarm remains the fallback when the service worker is unavailable.
       }
@@ -289,28 +298,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
       active = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [rheaQuoteHandle, swapStatusPollingProvider])
-
-  useEffect(() => {
-    if (!activityTransactionId || rheaQuoteHandle) return
-    const activityStatus = scopedOriginActivity?.status
-    if (activityStatus === 'final' || activityStatus === 'failed') return
-    let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const recheck = async () => {
-      try {
-        await chrome.runtime.sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS' })
-      } catch {
-        // The persistent alarm remains the fallback when the service worker is unavailable.
-      }
-      if (active) timer = setTimeout(() => void recheck(), RHEA_STATUS_RECHECK_INTERVAL_MS)
-    }
-    void recheck()
-    return () => {
-      active = false
-      if (timer !== undefined) clearTimeout(timer)
-    }
-  }, [activityTransactionId, rheaQuoteHandle, scopedOriginActivity?.status])
+  }, [fastRecheckStatus, isRheaRecheck, recheckId])
 
   useEffect(() => {
     setDestinationConfirmations(null)
@@ -360,7 +348,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
 
   return {
     confidentialPlan,
-    setConfidentialPlan,
+    applyConfidentialPlan,
     destinationConfirmations,
     scopedOriginActivity,
     scopedConfidentialPlan,

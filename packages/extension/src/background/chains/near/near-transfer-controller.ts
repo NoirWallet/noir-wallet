@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@/lib/record'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
 import { parseNearAccountId } from '@/core/chains/near'
@@ -59,12 +60,6 @@ interface NearIntentsDepositIntent {
 }
 
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function isNearPrivateSendIntent(value: unknown): value is NearPrivateSendIntent {
   if (!isPlainRecord(value)) return false

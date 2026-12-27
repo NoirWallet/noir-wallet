@@ -9,10 +9,10 @@ import {
   type EvmRpcCall,
   type EvmSenderBalanceOverride
 } from '@/infrastructure/chains/evm/evm-rpc-client'
-import { readFourMemeNativeBalance, type FourMemeBscRpc } from './bsc'
+import { readFourMemeNativeBalance, type FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
 import { fundFourMemeReceivingAddress, isGasStationBalanceError } from './gas'
-import type { FourMemeUnsignedTx } from './digest'
-import type { FourMemeDirection } from './store'
+import type { FourMemeUnsignedTx } from '@/core/dapp/four-meme/digest'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 
 export type FourMemeGasStage = 'mca' | 'execute'

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { NOIR_SWAP_REFERRAL } from '@/config/intents'
 import {
   FetchError,
@@ -17,12 +18,6 @@ import {
   requestOneClickQuote
 } from '@/services/swap/one-click-quote'
 import { parseQuoteSuccessResponse } from '@/services/swap/one-click-swap-response'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function getSwapQuoteErrorMessage(error: unknown): string {
   if (error instanceof FetchError && error.userMessage) return error.userMessage

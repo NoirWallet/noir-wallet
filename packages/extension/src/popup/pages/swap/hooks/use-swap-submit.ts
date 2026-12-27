@@ -34,9 +34,6 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useSettingsStore } from '@/store/settings-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { previewFeeZats } from '@/core/zcash/fee-policy'
@@ -53,8 +50,7 @@ import { parseShieldSwapZecSourceParam } from '@/services/confidential/shield-sw
 import { finishQuoteDepositSubmission } from '@/popup/pages/swap/utils/quote-deposit-hardware'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
 import { createRheaSwapBinding } from '@/services/swap/quote-deposit-transfer-client'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
+import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
@@ -105,28 +101,18 @@ export function useSwapSubmit(
   const { navigate } = useNavigate()
   const { sendTransaction } = useTransaction()
   const setResult = useTransactionResultStore(state => state.setResult)
-  const patch = useSwapPageStore(state => state.patch)
+  const { getState } = useSwapStore()
+  const patch = useSwapWorkflowState(state => state.patch)
   const submitting = useRef(false)
   const feeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
-  const currentWalletId = useWalletStore(state => state.currentWalletId)
-  const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
-  const effective = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: activeAccount
-  })
-  const walletId = effective?.walletId ?? null
-  const accountId = effective?.accountId ?? null
+  const { currentNetwork, activeAccount, walletId, accountId, portfolio } = useSwapAccount()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [params] = useSearchParams()
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
-  const gasStationSupported = useSwapPageStore(state => state.gasStationSupported)
+  const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
 
   const navigateToSwapResult = useCallback(
     (txHash?: string, originChain?: string, activityTransactionId?: string) => {
-      const state = useSwapPageStore.getState()
+      const state = getState()
       const sourceMode = state.domain === 'private' ? 'private' : 'main'
       const { resultReturnPath } = resolveSwapResultReturnPaths({
         sourceAssetId: state.tokenIn?.assetId,
@@ -171,13 +157,13 @@ export function useSwapSubmit(
       )
       navigate('/transaction-result', { replace: true })
     },
-    [accountId, navigate, params, setResult, walletId]
+    [accountId, getState, navigate, params, setResult, walletId]
   )
 
   const confirm = useCallback(async () => {
     if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
-    const state = useSwapPageStore.getState()
+    const state = getState()
     if (state.viewStep !== 'review' || state.preparing || state.sending) return
     if (state.quoteAcceptanceLabel) return
     submitting.current = true
@@ -697,7 +683,6 @@ export function useSwapSubmit(
           preparedTransfer: null,
           pendingApproval: null,
           combinedProgress: progress,
-          combinedNetworkName: preparedTransfer.source.chain.chain.displayName,
           viewStep: 'approval-pending'
         })
         return
@@ -780,6 +765,7 @@ export function useSwapSubmit(
     feeTier,
     gas,
     gasStationSupported,
+    getState,
     hostedSigning,
     navigateToSwapResult,
     portfolio,

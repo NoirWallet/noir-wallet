@@ -32,7 +32,7 @@ import {
   mergeAssetMarketChanges
 } from '../../../src/store/price/sources.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap/swap-token-catalog.ts'
+import { SwapTokenCatalog } from '../../../src/services/swap/swap-token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
@@ -711,7 +711,7 @@ test('shares one in-flight token response between Swap and portfolio prices', as
     await new Promise(resolve => setImmediate(resolve))
     return Response.json(catalog)
   }
-  const swapCatalog = new BackgroundSwapTokenCatalog()
+  const swapCatalog = new SwapTokenCatalog()
   const service = new OneClickAssetPriceService({
     mappings,
     now: () => now,

@@ -103,8 +103,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const depositTarget = useGasStationChainStore(state =>
     selectGasStationDepositTarget(state, network)
   )
-  const [preparedSend, setPreparedSend] = useState<PreparedDepositSend | null>(null)
-  const [preparedKey, setPreparedKey] = useState<string | null>(null)
+  const [prepared, setPrepared] = useState<{ send: PreparedDepositSend; key: string } | null>(null)
   const preparedRef = useRef<PreparedDepositSend | null>(null)
   const busyRef = useRef(false)
   const openRef = useRef(open)
@@ -114,7 +113,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   // Post-submit warnings must survive a later quote refresh of the same amount.
-  const keepSendErrorRef = useRef(false)
   const sendErrorAmountRef = useRef<string | null>(null)
   const [pendingReport, setPendingReport] = useState<{
     address: string
@@ -282,7 +280,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const depositIntentKey = gasStationDepositIntentKey(depositIntent)
   amountRef.current = amount
   selectedAssetRef.current = selectedAsset
-  const reviewActive = preparedKey === depositIntentKey ? preparedSend : null
+  const reviewActive = prepared?.key === depositIntentKey ? prepared.send : null
 
   useEffect(() => {
     if (!open || !scope) return
@@ -394,19 +392,21 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   useEffect(() => {
     // Keep the uncertain-submit warning across automatic quote refreshes of the same amount.
     // A different amount is a new deposit try and must clear that warning before the next quote.
-    if (keepSendErrorRef.current && sendErrorAmountRef.current === amount) return
-    keepSendErrorRef.current = false
+    if (sendErrorAmountRef.current === amount) return
     sendErrorAmountRef.current = null
     setSendError(null)
   }, [amount, quoteKey])
 
   useEffect(() => {
-    if (!preparedSend || (open && preparedKey === depositIntentKey)) return
+    if (!prepared || (open && prepared.key === depositIntentKey)) return
+    clearPrepared()
+    if (!busyRef.current) void rejectGasStationDepositSend(prepared.send).catch(() => {})
+  }, [open, prepared, depositIntentKey])
+
+  function clearPrepared() {
     preparedRef.current = null
-    setPreparedSend(null)
-    setPreparedKey(null)
-    if (!busyRef.current) void rejectGasStationDepositSend(preparedSend).catch(() => {})
-  }, [open, preparedSend, preparedKey, depositIntentKey])
+    setPrepared(null)
+  }
 
   async function report(address: string, expectedScope: string) {
     const state = useWalletStore.getState()
@@ -461,7 +461,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       return
     busyRef.current = true
     setBusy(true)
-    keepSendErrorRef.current = false
     sendErrorAmountRef.current = null
     setSendError(null)
     const startedIntent = readDepositIntent()
@@ -507,8 +506,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         return
       }
       preparedRef.current = send
-      setPreparedSend(send)
-      setPreparedKey(gasStationDepositIntentKey(startedIntent))
+      setPrepared({ send, key: gasStationDepositIntentKey(startedIntent) })
     } catch (error) {
       setSendError(error instanceof Error ? error.message : 'Unable to prepare deposit')
     } finally {
@@ -522,16 +520,12 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     if (!send || !reviewActive || busyRef.current) return
     busyRef.current = true
     setBusy(true)
-    keepSendErrorRef.current = false
     sendErrorAmountRef.current = null
     setSendError(null)
     try {
       const submission = await approveGasStationDepositSend(send)
       if (submission.value.status !== 'broadcast') {
-        preparedRef.current = null
-        setPreparedSend(null)
-        setPreparedKey(null)
-        keepSendErrorRef.current = true
+        clearPrepared()
         sendErrorAmountRef.current = amount
         setSendError(
           'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
@@ -543,14 +537,11 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         scope: JSON.stringify([network, send.context.walletId, send.context.accountId])
       }
       setPendingReport(pending)
-      keepSendErrorRef.current = false
       sendErrorAmountRef.current = null
       setSendError(null)
       toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
       onOpenChange(false)
-      preparedRef.current = null
-      setPreparedSend(null)
-      setPreparedKey(null)
+      clearPrepared()
       try {
         onUpdate?.()
       } catch {}
@@ -561,10 +552,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       }
       setPendingReport(null)
     } catch (error) {
-      preparedRef.current = null
-      setPreparedSend(null)
-      setPreparedKey(null)
-      keepSendErrorRef.current = true
+      clearPrepared()
       sendErrorAmountRef.current = amount
       setSendError(
         `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
@@ -582,7 +570,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setSelectedAmount(null)
       setPickerOpen(false)
       setSelectedAsset(null)
-      keepSendErrorRef.current = false
       sendErrorAmountRef.current = null
       setSendError(null)
     }
@@ -655,9 +642,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
 
   function cancelReview() {
     if (!reviewActive) return
-    preparedRef.current = null
-    setPreparedSend(null)
-    setPreparedKey(null)
+    clearPrepared()
     void rejectGasStationDepositSend(reviewActive).catch(() => {})
   }
 

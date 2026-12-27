@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import type { AssetDisplayMetadata, AssetId, ChainId } from '@/core/chains/domain'
 import {
@@ -76,12 +77,6 @@ export function getTransactionProtocolIntentKind(
   binding: TransactionProtocolBinding
 ): 'swap' | 'supply' | 'transfer' {
   return binding.userAction === 'transfer' ? 'transfer' : binding.kind
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function assertExactKeys(

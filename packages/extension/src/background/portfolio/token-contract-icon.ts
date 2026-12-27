@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   CoinGeckoPlatformResolver,
   CoinGeckoCatalogUnavailable,
@@ -46,10 +47,6 @@ const platformResolver = new CoinGeckoPlatformResolver(async () => {
 let requestWindowStart = 0
 let requestsInWindow = 0
 let nextRequestAt = 0
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function rememberIcon(key: string, icon: string | null): void {
   const now = Date.now()

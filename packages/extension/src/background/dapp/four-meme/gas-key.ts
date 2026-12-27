@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@/lib/bytes'
-import type { FourMemeDirection } from './store'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
 /** Gas Station idempotency keys must stay within 64 characters. */
 export async function fourMemeGasIdempotencyKey(

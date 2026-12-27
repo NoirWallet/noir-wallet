@@ -1,24 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { parseEvmPrivateTransferApproval } from '@/services/dapp/dapp-approval-summary'
+import type { ApprovalRequestState } from './use-request'
 
-export function usePrivacy(input: {
-  readonly requestId: string | null
-  readonly data: any
-  readonly setData: (value: any) => void
-  readonly isLoading: boolean
-  readonly setIsLoading: (value: boolean) => void
-  readonly isEvmTransaction: boolean
-  readonly evmExecutionMode: 'private' | 'main' | undefined
-}) {
+export function usePrivacy(
+  input: ApprovalRequestState,
+  isEvmTransaction: boolean,
+  evmExecutionMode: 'private' | 'main' | undefined
+) {
   const { t } = useTranslation()
   const [privacyUpdateError, setPrivacyUpdateError] = useState('')
   const [privacyRetryEnabled, setPrivacyRetryEnabled] = useState<boolean | null>(null)
   const [privacyNow, setPrivacyNow] = useState(Date.now())
 
   const privacyTransferEligible =
-    input.isEvmTransaction &&
-    input.evmExecutionMode === 'private' &&
+    isEvmTransaction &&
+    evmExecutionMode === 'private' &&
     typeof input.data.sendPrivately === 'boolean'
   const privacyTransferAvailable =
     privacyTransferEligible && input.data.privacyTransferAvailable === true

@@ -1,5 +1,6 @@
 // What the key export window reads from the Background, and the file it saves.
 
+import { isRecord } from '@/lib/record'
 import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
 import { english, type Translator } from '@/i18n/translator'
 
@@ -7,10 +8,6 @@ export interface TaskKeyExportView {
   readonly taskSequence: number
   readonly scene: string
   readonly legs: readonly Readonly<{ legIndex: number; address: string }>[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 // The Background builds this from the stored task; anything malformed blocks the window.

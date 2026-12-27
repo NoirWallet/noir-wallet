@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   KeyringError,
   type KeyringCommand,
@@ -5,10 +6,6 @@ import {
   type KeyringTransportContext
 } from '@/core/keyring/ports'
 import { encodeChromeRuntimeCommand } from './chrome-runtime-codec'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export class ChromeRuntimeMultichainTransport implements KeyringTransport {
   async execute(command: KeyringCommand, context: KeyringTransportContext): Promise<unknown> {

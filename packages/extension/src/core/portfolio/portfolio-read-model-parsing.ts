@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import { parseAccountId, parseChainAccountId } from '@/core/accounts/domain'
 import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
 import { parseAssetId } from '@/core/chains/registry'
@@ -28,17 +29,6 @@ const CHAIN_VIEW_STATUSES = new Set<Exclude<PortfolioViewStatus, 'empty'>>([
   'error'
 ])
 const ERROR_CODES = new Set<PortfolioReadErrorCode>(PORTFOLIO_READ_ERROR_CODES)
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
-}
 
 function assertExactKeys(
   value: Record<string, unknown>,

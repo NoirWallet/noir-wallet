@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   ASSET_PRICE_EXPIRES_MS,
   ASSET_PRICE_FRESH_MS,
@@ -6,10 +7,6 @@ import {
   type AssetPriceQuote
 } from '@/core/prices/asset-price'
 import { defiLlamaContractId, readDefiLlamaPrices } from '@/services/market/defi-llama'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export async function readDefiLlamaSwapPrice(
   assetId: string,

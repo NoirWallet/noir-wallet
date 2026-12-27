@@ -17,11 +17,7 @@ import { offerSaveRecipient } from '@/popup/components/address-book/save-recipie
 import { resyncZcashWallet } from '@/services/chains/zcash/zcash-settings-client'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
-import { getConfidentialFundingProgress } from '@/services/confidential'
-import {
-  confidentialFundingClient,
-  getConfidentialFundingResult
-} from '@/services/confidential/confidential-funding-client'
+import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
 import {
   usesWalletSigning,
   runWalletConfirm,
@@ -49,7 +45,6 @@ export function useActions(
     returnPath,
     retry,
     clear,
-    updateConfidentialFunding,
     currentNetwork,
     currentWalletId,
     currentAccountId,
@@ -69,7 +64,7 @@ export function useActions(
     authorizingOrder,
     setOrderToAuthorize,
     setAuthorizingOrder,
-    setConfidentialPlan
+    applyConfidentialPlan
   } = swapSync
 
   const handleDone = () => {
@@ -253,17 +248,7 @@ export function useActions(
       const plan = await runWalletConfirm(usesWalletSigning(activeAccount?.walletSource), () =>
         confidentialFundingClient.confirm(current.planId, current.approvalFingerprint)
       )
-      setConfidentialPlan(plan)
-      const result = getConfidentialFundingResult(plan)
-      const progress = getConfidentialFundingProgress(plan)
-      updateConfidentialFunding({
-        phase: plan.phase,
-        completed: result.completed,
-        total: result.total,
-        stage: progress.stage,
-        message: progress.message,
-        status: result.status
-      })
+      applyConfidentialPlan(plan)
     } catch {
       toast.error('Could not resume the transfer. Check its status before trying again.')
     } finally {

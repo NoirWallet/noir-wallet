@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { EXTENSION_PROMPT_PORT } from '@/config/extension'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 
@@ -10,10 +11,6 @@ let readPath: (() => string) | null = null
 let returnPath = '/'
 let activePromptId: string | null = null
 let sidePanelConnected = false
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function pathnameOf(path: string): string {
   const pathname = path.split('?')[0] ?? ''

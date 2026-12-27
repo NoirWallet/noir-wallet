@@ -21,10 +21,10 @@ import { settingsHandlers } from './handlers/settings'
 import { portfolioHandlers } from './handlers/portfolio'
 import { activityHandlers } from './handlers/activity'
 import { swapExtensionHandlers, swapHandlers } from './handlers/swap'
-import { transfers_evmHandlers } from './handlers/transfers/evm'
-import { transfers_solanaHandlers } from './handlers/transfers/solana'
-import { transfers_nearHandlers } from './handlers/transfers/near'
-import { transfers_bitcoinHandlers } from './handlers/transfers/bitcoin'
+import { evmTransferHandlers } from './handlers/transfers/evm'
+import { solanaTransferHandlers } from './handlers/transfers/solana'
+import { nearTransferHandlers } from './handlers/transfers/near'
+import { bitcoinTransferHandlers } from './handlers/transfers/bitcoin'
 import { dapp_connectionsHandlers } from './handlers/dapp-connections'
 import { tasksHandlers } from './handlers/tasks'
 import { wallet_managementHandlers } from './handlers/wallet-management'
@@ -63,10 +63,10 @@ const trustedHandlers = mergeHandlerMaps(
   portfolioHandlers,
   activityHandlers,
   swapHandlers,
-  transfers_evmHandlers,
-  transfers_solanaHandlers,
-  transfers_nearHandlers,
-  transfers_bitcoinHandlers,
+  evmTransferHandlers,
+  solanaTransferHandlers,
+  nearTransferHandlers,
+  bitcoinTransferHandlers,
   dapp_connectionsHandlers,
   tasksHandlers,
   wallet_managementHandlers,

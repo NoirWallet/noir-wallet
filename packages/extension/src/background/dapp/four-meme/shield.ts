@@ -11,11 +11,12 @@ import {
   fourMemeTokenAmountRaw,
   readFourMemeNativeBalance,
   readFourMemeZecBalance
-} from './bsc'
-import { executeFourMemeBuild, parseFourMemeBuild, type FourMemeBuild } from './execute'
-import { fourMemeBuildDigest } from './digest'
+} from '@/services/dapp/four-meme/bsc'
+import { executeFourMemeBuild, parseFourMemeBuild } from './execute'
+import { type FourMemeBuild } from '@/core/dapp/four-meme/digest'
+import { fourMemeBuildDigest } from '@/core/dapp/four-meme/digest'
 import { deriveFourMemeReceivingAddress } from './keyring'
-import { FOUR_MEME_BSC_ZEC_DECIMALS, FOUR_MEME_CHAIN_ID } from './origin'
+import { FOUR_MEME_BSC_ZEC_DECIMALS, FOUR_MEME_CHAIN_ID } from '@/core/dapp/four-meme/origin'
 import {
   estimateFourMemeReceivingNativeCost,
   FOUR_MEME_ADD_BNB_HINT,
@@ -27,7 +28,7 @@ import {
   isFourMemeUnshieldSettled
 } from './status'
 import { fourMemeApprovalSessionKey, readFourMemeApproval, writeFourMemeApproval } from './session'
-import type { FourMemeParams, FourMemeScope } from './params'
+import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
 import {
   isBlockingFourMemeRequest,
   readFourMemeBatch,
@@ -36,10 +37,10 @@ import {
   writeFourMemeBatch,
   writeFourMemeExecutionDiagnostic,
   writeFourMemeStatus,
-  type FourMemeDirection,
   type FourMemeReceivingRecord,
   type FourMemeStatusName
 } from './store'
+import { type FourMemeDirection } from '@/core/dapp/four-meme/params'
 
 const repository = new IndexedDbStorageV2Repository()
 const TERMINAL_STATUSES = new Set<FourMemeStatusName>(['completed'])
@@ -60,7 +61,7 @@ export {
   readFourMemeQuote,
   readFourMemeSignMessage,
   readFourMemeStatusUpdate
-} from './params'
+} from '@/core/dapp/four-meme/params'
 
 export function requireMainnet(): void {
   if (DEFAULT_NETWORK !== 'mainnet') {

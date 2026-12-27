@@ -1,5 +1,5 @@
-import type { FourMemeDirection } from './store'
-import type { FourMemeScope } from './params'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
+import type { FourMemeScope } from '@/core/dapp/four-meme/params'
 
 const approvedSessions = new Map<string, number>()
 const MCA_APPROVAL_TTL_MS = 180_000

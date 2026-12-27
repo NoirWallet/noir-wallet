@@ -1,4 +1,9 @@
 import {
+  isPlainRecord as isRecord,
+  hasExactKeys,
+  hasAllowedKeys as hasOnlyKeys
+} from '@/lib/record'
+import {
   zcashDeviceOperations,
   registeredCredentials,
   type ZcashDeviceVendor
@@ -130,32 +135,6 @@ const PRODUCT_CHAIN_ORDER: readonly KeystoneProductChain[] = Object.freeze([
   'tron',
   'near'
 ])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
-}
-
-function hasOnlyKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const allowed = new Set([...required, ...optional])
-  return (
-    required.every(key => Object.prototype.hasOwnProperty.call(value, key)) &&
-    Object.keys(value).every(key => allowed.has(key))
-  )
-}
 
 function parseHex(value: unknown, bytes: number, label: string): string {
   if (typeof value !== 'string' || !new RegExp(`^[0-9a-fA-F]{${bytes * 2}}$`).test(value)) {
