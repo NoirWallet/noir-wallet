@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { parseChainId } from '@/core/chains/registry'
 import { parseStoredCaip25Session, type Caip25StoredSession } from './caip25'
 import type { DAppExecutionMode } from './dapp-execution-mode'
@@ -218,12 +219,6 @@ function parseAuthorizationState(value: unknown): Record<string, AuthorizationSt
 interface DAppConnectionStorage {
   get(key: string | string[]): Promise<Record<string, unknown>>
   set(items: Record<string, unknown>): Promise<void>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function isAccountRef(value: unknown): value is AccountRef {

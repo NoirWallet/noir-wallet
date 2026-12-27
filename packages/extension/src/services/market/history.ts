@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import Big from 'big.js'
 import { FetchHttpError, request, type RequestOptions } from '@/lib/fetch'
 import type { AssetMarketHistorySourceMapping } from '@/core/prices/asset-market-source-mappings'
@@ -60,12 +61,6 @@ const GECKO_RANGE_QUERY: Readonly<
   '1m': Object.freeze({ timeframe: 'day', aggregate: 1, limit: 30 }),
   '3m': Object.freeze({ timeframe: 'day', aggregate: 1, limit: 90 })
 })
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function readTimestamp(value: unknown, label: string): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`Invalid ${label}`)

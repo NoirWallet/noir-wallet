@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import Big from 'big.js'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '@/config/intents'
 import { request } from '@/lib/fetch'
@@ -16,12 +17,6 @@ export interface OneClickPriceObservation {
   readonly assetId: string
   readonly priceUsd: string
   readonly sourceUpdatedAt: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {

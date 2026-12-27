@@ -1,3 +1,4 @@
+import { asRecord } from '@/lib/record'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { fourMemeKeyringTransaction } from '@/infrastructure/keyring/multichain/four-meme-key'
@@ -23,12 +24,6 @@ import type { Network } from '@/types'
 
 export type { FourMemeUnsignedTx }
 export { fourMemeBuildDigest }
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
 
 function readTxValue(value: unknown): string {
   if (typeof value === 'string' && value.length > 0) return value

@@ -1,3 +1,4 @@
+import { asRecord } from '@/lib/record'
 import { decodeFunctionData, parseAbi } from 'viem'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import type { FourMemeUnsignedTx } from '@/core/dapp/four-meme/digest'
@@ -14,12 +15,6 @@ export interface FourMemeFinalizedExecution {
   readonly approve?: FourMemeUnsignedTx
   readonly transaction?: FourMemeUnsignedTx
   readonly zcashTransfer?: { readonly to: string; readonly amount: string }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
 }
 
 function parseMaybeJson(value: unknown): unknown {

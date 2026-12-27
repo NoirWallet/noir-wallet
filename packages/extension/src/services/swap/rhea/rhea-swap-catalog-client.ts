@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { OneClickOrder } from '@/core/transactions/one-click-order'
 import type { RheaAccessTokens } from '@/config/intents'
 import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/services/swap/rhea/rhea-swap-model'
@@ -72,10 +73,6 @@ interface TokenListRequest {
 const MAXIMUM_BUILD_QUOTE_AGE_MS = 30_000
 interface ApiRequestOptions {
   signal?: AbortSignal
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function readString(value: unknown): string | null {

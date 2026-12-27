@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { formatUnits } from 'viem'
 import type { QuoteResult, SwapStatus, SwapStatusType } from '@/services/swap/intents/intents-api'
 import { parseOneClickDepositMemo } from '@/core/transactions/one-click-order'
@@ -15,12 +16,6 @@ const SWAP_STATUS_TYPES = Object.freeze([
 
 const QUOTE_RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const QUOTE_STRING_LIMIT = 512
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function readQuoteString(value: unknown, label: string): string {
   if (

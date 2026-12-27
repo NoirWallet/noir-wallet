@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   CREDENTIAL_REPOSITORY_DATABASE,
   NEAR_ATTACHED_KEY_SLOT_STORE,
@@ -165,8 +166,4 @@ function withDatabase<T>(
         }
       })
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

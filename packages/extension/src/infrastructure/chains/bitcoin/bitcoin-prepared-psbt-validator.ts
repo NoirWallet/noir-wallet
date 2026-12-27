@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@/lib/record'
 import { address, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
 import {
@@ -19,12 +20,6 @@ import {
 
 const BITCOIN_RBF_SEQUENCE = 0xfffffffd
 const MAXIMUM_LOCK_TIME = 0x7fffffff
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function hasExactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   if (!isPlainRecord(value)) return false

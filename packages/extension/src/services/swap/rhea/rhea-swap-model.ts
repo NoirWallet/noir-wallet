@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
 import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
 export type { RheaSwapQuoteView, RheaSwapRouteView } from '@/core/swap/rhea-quote-view'
@@ -964,12 +965,6 @@ export interface RheaSwapSubmissionView {
   readonly orderId: string | null
   readonly statusChainId: string | null
   readonly reportStatus: 'pending' | 'reported' | 'failed'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function assertExactKeys(

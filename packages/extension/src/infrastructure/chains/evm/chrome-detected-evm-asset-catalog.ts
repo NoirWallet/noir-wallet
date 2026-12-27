@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseDetectedEvmAssetRecord, type DetectedEvmAssetRecord } from '@/core/chains/user-assets'
 import { SerialTaskQueue } from '@/lib/async-utils'
@@ -15,12 +16,6 @@ export function getDetectedEvmAssetCatalogStorageKey(network: Network): string {
 interface DetectedEvmAssetCatalogSnapshot {
   readonly version: typeof CATALOG_VERSION
   readonly assets: readonly DetectedEvmAssetRecord[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function emptySnapshot(): DetectedEvmAssetCatalogSnapshot {

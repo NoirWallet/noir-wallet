@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID, MARKET_ASSETS } from '@/config/asset-market-assets'
 import { RHEA_API_URL, WNEAR_NEAR_ASSET, ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getEvmNetworkConfigs, getRetiredEvmNetworkIdentities } from '@/config/networks'
@@ -89,10 +90,6 @@ function resolvePriceIdentity(assetId: string): PriceIdentity | null {
 
 export function supportsRheaBatchPrice(assetId: string): boolean {
   return resolvePriceIdentity(assetId) !== null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parseSourceUpdatedAt(value: unknown): number | null {

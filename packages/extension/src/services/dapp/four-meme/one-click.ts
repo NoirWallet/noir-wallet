@@ -1,3 +1,4 @@
+import { asRecord } from '@/lib/record'
 import {
   RHEA_MCA_MANAGER,
   RHEA_ONE_CLICK_QUOTE_URL,
@@ -15,12 +16,6 @@ const TERMINAL_MCA_SETUP_STATUSES = new Set(['SUCCESS', 'REFUNDED', 'FAILED'])
 export interface FourMemeMcaSetupQuote {
   readonly amountIn: string
   readonly depositAddress?: string
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
 }
 
 function rheaHeaders(): Record<string, string> {

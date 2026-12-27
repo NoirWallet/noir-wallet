@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import { parseAccountId } from '@/core/accounts/domain'
 import {
   parseKeyDomainId,
@@ -82,17 +83,6 @@ export type PendingEvmSigningTransfer =
   | AwaitingExternalSignatureEvmTransfer
 
 export type PendingEvmTransfer = PendingEvmSigningTransfer | SignedPendingEvmTransfer
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
-}
 
 function assertExactKeys(
   value: Record<string, unknown>,

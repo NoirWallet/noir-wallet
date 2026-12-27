@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   mergeActivityHistoryItems,
   parseActivityReadModel,
@@ -201,10 +202,6 @@ function isEvmItem(item: ActivityItem): boolean {
   return item.segments.some(
     segment => segment.target.kind === 'onchain' && segment.target.chainId.startsWith('eip155:')
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function hasLegacyEvmData(value: unknown): boolean {

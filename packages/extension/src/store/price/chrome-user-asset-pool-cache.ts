@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
 import {
   parseDiscoveredDexPoolMapping,
@@ -13,12 +14,6 @@ const MAXIMUM_MAPPING_COUNT = 128
 interface UserAssetDexPoolCacheSnapshot {
   readonly version: typeof CACHE_VERSION
   readonly mappings: readonly DiscoveredDexPoolMapping[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export function parseUserAssetDexPoolCacheSnapshot(value: unknown): UserAssetDexPoolCacheSnapshot {

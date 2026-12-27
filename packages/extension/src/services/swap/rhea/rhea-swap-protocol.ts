@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { isOmniTrade } from '@/core/transactions/rhea-swap-binding'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
@@ -377,10 +378,6 @@ const CHAIN_ALIASES = new Map<string, ChainRef>([
   ['zec', 'zcash']
 ])
 const NON_EVM_CHAINS = new Set(['solana', 'aptos', 'near', 'tron', 'btc', 'zcash', 'sui'])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!isRecord(value)) throw new Error(`Invalid RHEA Swap ${label}`)

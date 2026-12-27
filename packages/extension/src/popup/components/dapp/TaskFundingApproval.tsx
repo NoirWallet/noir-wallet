@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { ReactNode } from 'react'
 import { estimateSpreadFundingMs } from '@/services/task'
 import { useTranslation, type Translator } from '@/i18n'
@@ -62,10 +63,6 @@ interface TaskFundingView {
     readonly weiCap: string
     readonly durationMs: number
   } | null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isDecimal(value: unknown): value is string {

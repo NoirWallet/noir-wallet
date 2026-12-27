@@ -1,3 +1,4 @@
+import { asRecord } from '@/lib/record'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { RHEA_MCA_MANAGER } from '@/config/intents'
 import { resolveNearRpcEndpointOptions } from '@/infrastructure/chains/managed-rpc-endpoints'
@@ -6,12 +7,6 @@ import { request } from '@/lib/fetch'
 const MCA_FEE_TOKEN_ID = 'zec.omft.near'
 const MCA_PAYMENT_BUFFER_NUMERATOR = 105n
 const MCA_PAYMENT_BUFFER_DENOMINATOR = 100n
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
 
 async function mcaView(methodName: string, args: unknown): Promise<unknown> {
   const body = {

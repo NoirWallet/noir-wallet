@@ -5,6 +5,7 @@
  * attached-key points at an encrypted slot by attachmentId.
  * mnemonic-vault and hardware remain valid signer kinds for a later period.
  */
+import { isPlainRecord } from '@/lib/record'
 import { parseNearAccountId, parseNearPublicKey } from '../identifiers'
 import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import { parseNearAnyPublicKey, type NearPublicKey } from '../keys/public-key'
@@ -354,10 +355,4 @@ function parseBoundedString(value: unknown, label: string, maximum: number): str
     throw new Error(`${label} must be a bounded non-empty string`)
   }
   return value
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }

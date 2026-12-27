@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   LEGACY_WALLET_DATA_KEY,
   LEGACY_WALLET_DATA_MIGRATION_KEY,
@@ -126,10 +127,6 @@ export interface LegacyWalletDataMigrationResult {
   readonly status: 'not-needed' | 'retained' | 'quarantined'
   readonly targetWritten: boolean
   readonly reason?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export async function fingerprintV1Source(value: unknown): Promise<string> {

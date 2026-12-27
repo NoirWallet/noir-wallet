@@ -3,6 +3,7 @@
  * The record is scoped by network, wallet, and account and contains no secrets.
  * A prepared operation is resumed after the service worker restarts.
  */
+import { isPlainRecord as isPlain } from '@/lib/record'
 import type {
   NearAccessKeyChainId,
   NearAccessKeyScheme,
@@ -273,12 +274,6 @@ function isFailureCode(value: unknown): value is NearAccessKeyExecutionFailureCo
     value === 'cancelled' ||
     value === 'rpc-failed'
   )
-}
-
-function isPlain(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function isId(value: unknown): value is string {

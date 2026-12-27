@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { getNearNetworkConfig } from '@/config/networks'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import {
@@ -24,12 +25,6 @@ export interface DetectedNearAssetRecord {
 interface DetectedNearAssetCatalogSnapshot {
   readonly version: typeof CATALOG_VERSION
   readonly assets: readonly DetectedNearAssetRecord[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export function getDetectedNearAssetCatalogStorageKey(network: Network): string {

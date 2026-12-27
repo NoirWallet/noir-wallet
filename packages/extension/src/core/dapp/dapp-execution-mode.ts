@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { privateIdentityPolicy, type ExecutionAccount } from '@/core/accounts/execution-identity'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import type { Network } from '@/types'
@@ -51,12 +52,6 @@ const EMPTY_PERSISTED_MODES: PersistedDAppExecutionModes = Object.freeze({
   privateScopes: Object.freeze([]),
   privateSetupScopes: Object.freeze([])
 })
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function isScopeId(value: unknown): value is string {
   return (

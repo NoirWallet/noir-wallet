@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { EXTENSION_PROMPT_PORT, UI_CONFIG } from '@/config/extension'
 import { sleep } from '@/lib/utils'
 
@@ -58,10 +59,6 @@ function isWindowId(value: unknown): value is number {
 
 function isCreatedWindow(value: unknown): value is chrome.windows.Window {
   return isRecord(value) && isWindowId(value.id)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isOwnExtensionDocument(value: string | undefined): boolean {

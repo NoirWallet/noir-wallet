@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import {
   MarketHistoryProvider,
@@ -62,12 +63,6 @@ export interface AssetMarketHistoryServiceOptions {
   readonly now?: () => number
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function readTimestamp(value: unknown, label: string): number {

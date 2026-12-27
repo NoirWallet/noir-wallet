@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import Big from 'big.js'
 import {
@@ -52,12 +53,6 @@ type CoinOutcome =
   | { readonly status: 'available'; readonly quote: MarketChangeCacheQuote }
   | { readonly status: 'unavailable' }
   | { readonly status: 'failed' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function canonicalPositiveDecimal(value: unknown): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {

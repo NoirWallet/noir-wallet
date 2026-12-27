@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import {
   chainAccountsEqual,
   parseAccountId,
@@ -66,12 +67,6 @@ interface StoredPortfolioCacheRecord extends PortfolioCacheRecord {
 
 export interface IndexedDbPortfolioCacheRepositoryOptions {
   readonly databaseName?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function hasExactKeys(

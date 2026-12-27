@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
@@ -80,17 +81,6 @@ export class BitcoinAddressBalancesClientError extends Error {
     super(message)
     this.name = 'BitcoinAddressBalancesClientError'
   }
-}
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
 }
 
 function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], label: string) {

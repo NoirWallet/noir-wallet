@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   DAPP_DIRECTORY_CACHE_TTL_MS,
   DAPP_DIRECTORY_FETCH_TIMEOUT_MS,
@@ -28,10 +29,6 @@ let cacheHydrated = false
 let lastFailedAt = 0
 const cacheRead = new DedupPromise<void>()
 const remoteRead = new DedupPromise<readonly HomeDApp[]>()
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function nonEmptyText(value: unknown, maxLength: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseKeyDomainId, type KeyDomainId } from './key-domain'
 import {
   parseHardwareCredentialMetadata,
@@ -87,22 +88,6 @@ export interface CredentialEnvelopeAad {
   readonly credentialGenerationId: CredentialGenerationId
   readonly credentialRef: EngineCredentialRef
   readonly formatVersion: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value)
-  return (
-    actual.length === expected.length &&
-    expected.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  )
 }
 
 function parseIdentifier<T extends string>(value: unknown, label: string): T {

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import {
   parseTransactionEventId,
@@ -51,12 +52,6 @@ export interface NearIntentsTransactionMonitorResult {
   readonly unchanged: number
   readonly pending: number
   readonly errors: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function parseHashList(value: unknown, label: string): readonly string[] {

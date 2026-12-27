@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { FetchResponseTooLargeError, FetchTimeoutError, request as httpRequest } from '@/lib/fetch'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
@@ -25,12 +26,6 @@ interface EvmBlockscoutHistoryClientConfig {
   readonly nativeAssetId: string
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function parseApiUrl(value: string): string {

@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import {
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
@@ -312,8 +313,4 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
     actual.length === keys.length &&
     keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

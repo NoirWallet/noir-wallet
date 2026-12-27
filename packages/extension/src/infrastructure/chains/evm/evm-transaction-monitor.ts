@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { AssetId } from '@/core/chains/domain'
@@ -110,12 +111,6 @@ function receiptAssetEffects(
         )
     )
   })
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function normalizeScopes(scopes: readonly TransactionAccountScope[]): {

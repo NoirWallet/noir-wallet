@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ActivityItem, ActivityScope, ActivitySegment } from '@/core/activity'
 import { nearBlocksApiOrigin } from '@/core/chains/near/access-keys/nearblocks-public-key'
 import type { AssetId, ChainId } from '@/core/chains/domain'
@@ -46,12 +47,6 @@ interface ListedNearKeyAction {
 function readRecord(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw new Error('Invalid FastNear transfer response')
   return value
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function parseRawInteger(value: unknown, label: string): bigint {

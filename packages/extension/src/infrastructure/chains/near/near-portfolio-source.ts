@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { AssetRegistry, AssetRegistryEntry } from '@/core/chains/registry'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
@@ -75,12 +76,6 @@ function parseAccountId(chainAccount: ChainAccount): string {
     throw new Error('NEAR Portfolio ChainAccount uses an unsupported derivation scheme')
   }
   return readNearAccountId(chainAccount.identity.value, 'NEAR Portfolio account ID')
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function tokenCandidate(

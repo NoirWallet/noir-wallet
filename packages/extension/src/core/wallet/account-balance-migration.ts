@@ -1,15 +1,10 @@
+import { asRecord as record } from '@/lib/record'
 import Big from 'big.js'
 import { getMaxSpendableZec } from './balance-summary.ts'
 import type { ZcashBalance } from '../../types/wallet.ts'
 
 // V1 already uses version 2 with a different Available contract.
 export const ACCOUNT_DATA_VERSION = 3
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-}
 
 function entries(value: unknown): [string, unknown][] {
   if (value instanceof Map) {

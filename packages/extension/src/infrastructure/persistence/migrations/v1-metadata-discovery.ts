@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { parseAccountId, parseAccountIndex } from '@/core/accounts/domain'
 import { parseCredentialRef, parseKeyDomainId } from '@/core/keyring/domain'
 import { parseStorageV2Snapshot } from '@/infrastructure/persistence/schema'
@@ -61,10 +62,6 @@ export interface LegacyWalletDataMigrationRecord {
   readonly discoveredAt: number
   readonly verifiedAt?: number
   readonly reason?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function parsePersistedState(value: unknown): Record<string, unknown> | null {

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { parseAssetId } from '@/core/chains/registry'
 import { ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/config/intents'
@@ -48,12 +49,6 @@ export interface OneClickAssetPriceServiceOptions {
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
   readonly readCatalog?: Parameters<typeof readOneClickPrices>[2]['readCatalog']
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function readTimestamp(value: unknown, label: string): number {

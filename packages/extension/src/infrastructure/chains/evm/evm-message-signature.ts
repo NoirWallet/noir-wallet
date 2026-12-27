@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { getAddress, hashMessage, hashTypedData, isAddressEqual, keccak256, type Hex } from 'viem'
 
@@ -6,10 +7,6 @@ type Eip712TypedData = {
   readonly message: Record<string, unknown>
   readonly primaryType: string
   readonly types: Record<string, unknown>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function readEip712TypedData(typedData: Readonly<Record<string, unknown>>): Eip712TypedData {

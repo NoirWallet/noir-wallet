@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import { request } from '@/lib/fetch'
 
 // Names and USD prices for the tokens task addresses hold. Only public mint addresses are sent.
@@ -14,10 +15,6 @@ export interface TaskTokenInfo {
 export type TaskTokenInfoReader = (
   mints: readonly string[]
 ) => Promise<ReadonlyMap<string, TaskTokenInfo>>
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readSymbol(value: unknown): string | null {
   if (typeof value !== 'string') return null

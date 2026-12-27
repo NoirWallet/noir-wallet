@@ -1,3 +1,4 @@
+import { asRecord } from '@/lib/record'
 import { RHEA_API_URL } from '@/config/intents'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import {
@@ -74,12 +75,6 @@ interface FourMemeQuotedSwap {
   readonly rawQuote: Record<string, unknown>
   readonly receivingAddress: string
   readonly mcaAccountId: string | null
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
 }
 
 function readString(value: unknown): string | undefined {

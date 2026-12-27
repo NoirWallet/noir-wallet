@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type {
   NearAccountCreationKind,
   NearAccountCreationRejectionReason
@@ -288,12 +289,6 @@ function isNumericCreateError(body: unknown): boolean {
     Number.isInteger(body.code) &&
     body.code !== 0
   )
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {

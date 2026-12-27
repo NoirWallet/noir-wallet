@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import {
   assertNearImplicitAccountSigner,
   parseNearAccountId,
@@ -189,17 +190,6 @@ function parseAccountIndex(value: unknown): number {
 function checkedU128(value: bigint, label: string): bigint {
   if (value > MAXIMUM_U128) throw new Error(`${label} exceeds u128`)
   return value
-}
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
 }
 
 function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], label: string) {

@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { normalizeUserEvmAssetIdentity } from '@/core/chains/user-assets'
@@ -26,12 +27,6 @@ export interface EvmTokenDiscoveryClientOptions {
   readonly chains: ChainRegistry
   readonly origin?: string
   readonly fetch?: typeof fetch
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {

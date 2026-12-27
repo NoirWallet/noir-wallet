@@ -1,3 +1,4 @@
+import { isPlainRecord as isRecord } from '@/lib/record'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { AssetDefinitionInput, ChainRegistry } from '@/core/chains/registry'
 import { createUserEvmAssetCandidate, normalizeUserEvmAssetIdentity } from './user-evm-asset'
@@ -9,12 +10,6 @@ export interface DetectedEvmAssetRecord {
   readonly metadata: AssetDisplayMetadata
   readonly detectedAt: number
   readonly lastSeenAt: number
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
 }
 
 function readTimestamp(value: unknown, label: string): number {

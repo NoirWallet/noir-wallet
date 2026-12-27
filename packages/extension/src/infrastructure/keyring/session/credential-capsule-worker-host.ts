@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/record'
 import type { CredentialCapsulePort } from './credential-session-host'
 import {
   parseEncryptedCredentialCapsule,
@@ -10,10 +11,6 @@ const TIMEOUT_MS = 120_000
 type WorkerResponse =
   | Readonly<{ id: string; result: unknown }>
   | Readonly<{ id: string; error: string }>
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export class CredentialCapsuleWorkerHost implements CredentialCapsulePort {
   seal(

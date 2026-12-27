@@ -1,3 +1,4 @@
+import { readRecord } from '@/lib/record'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import type { EvmTransactionSummary, SigningSummary } from '@/core/keyring/domain'
@@ -412,17 +413,6 @@ function parseTimestamp(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0)
     throw new Error('Invalid EVM transaction timestamp')
   return value
-}
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new Error(`${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
 }
 
 function assertExactKeys(
