@@ -1,22 +1,26 @@
 import type { Network } from '@/types'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
-import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
-import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
-import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
+import { getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { ShieldDappCatalog } from '@/services/shield/dapp/catalog'
 import {
-  createInitialProductChainRegistry,
-  getZcashChainId,
-  parseAssetId,
-  parseChainId,
-  selectAdditionalEvmNetworks
-} from '@/core/chains/registry'
+  buildShieldDepositFunding,
+  buildShieldReceiveRoute,
+  buildShieldTransferRoute,
+  parseShieldAmount,
+  type ShieldReceiveRequest,
+  type ShieldTransferRequest
+} from '@/services/shield/dapp/routes'
+import {
+  buildShieldDepositReview,
+  buildShieldPlanReview,
+  buildShieldTransferReview,
+  type ShieldReceiveReview,
+  type ShieldTransferReview
+} from '@/services/shield/dapp/review'
 import {
   assertConfidentialQuoteBinding,
-  confidentialQuoteAppFeeBps,
   fingerprintConfidentialValue,
   type ConfidentialFundingPlan,
   type ConfidentialFundingReview,
@@ -30,15 +34,12 @@ import {
 } from '@/services/confidential/confidential-funding-portfolio'
 import {
   projectShieldDappBalances,
-  projectShieldDappCatalog,
   projectShieldDappDepositStatus,
   projectShieldDappOperationDetails,
   projectShieldDappPlanStatus,
   projectShieldDappQuote,
-  selectShieldSameTokenAsset,
   shieldDappOperationReport,
   shieldDappPlanAction,
-  shieldSameDecimalsQuoteDifferenceRaw,
   unknownShieldDappOperation,
   type ShieldDappBalance,
   type ShieldDappOperationDetails,
@@ -56,15 +57,6 @@ type ShieldAccountScope = Readonly<{
   keyDomainId: string
   accountId: string
 }>
-
-interface ShieldCatalogToken {
-  readonly chainId: string
-  readonly assetId: string
-  readonly symbol: string
-  readonly decimals: number
-  readonly protocolAssetId: string
-  readonly blockchain: string
-}
 
 export interface ShieldDappCoordinatorOptions extends Pick<
   ConfidentialFundingCoordinatorOptions,
@@ -153,144 +145,14 @@ export function selectOwnedTransparentZcashRefundAddress(input: {
 }
 
 export class ShieldDappCoordinator {
-  constructor(private readonly options: ShieldDappCoordinatorOptions) {}
+  private readonly catalog: ShieldDappCatalog
 
-  private shieldProductChains() {
-    return createInitialProductChainRegistry(
-      this.options.network,
-      selectAdditionalEvmNetworks(this.options.network, this.options.evmNetworks)
-    )
+  constructor(private readonly options: ShieldDappCoordinatorOptions) {
+    this.catalog = new ShieldDappCatalog(options)
   }
 
-  private shieldCatalogInputs() {
-    const tokens = this.options.getProtocolTokens?.() ?? this.options.protocolTokens ?? []
-    const managedAssets = (() => {
-      try {
-        return resolveManagedIntentsAssets(tokens, this.options.network, this.options.evmNetworks)
-      } catch {
-        return []
-      }
-    })()
-    const chains = this.shieldProductChains()
-    const zcashChainId = getZcashChainId(this.options.network)
-    return { tokens, managedAssets, chains, zcashChainId }
-  }
-
-  listShieldDappCatalog(): Readonly<{
-    chains: readonly Readonly<{ chainId: string; name: string }>[]
-    tokens: readonly Readonly<{
-      chainId: string
-      assetId: string
-      symbol: string
-      decimals: number
-    }>[]
-  }> {
-    const { tokens, managedAssets, chains, zcashChainId } = this.shieldCatalogInputs()
-    return projectShieldDappCatalog({
-      tokens,
-      managedAssets,
-      mappings: filterConfidentialPortfolioMappings(
-        this.options.assetMappings,
-        this.options.network
-      ),
-      assets: this.options.assets,
-      network: this.options.network,
-      acceptChain: chainId => {
-        try {
-          const chain = chains.resolve(chainId)
-          return (
-            (chain.family === 'evm' || chain.id === zcashChainId) &&
-            chain.capabilities.transaction.status === 'available'
-          )
-        } catch {
-          return false
-        }
-      },
-      chainNameFor: chainId => {
-        try {
-          return chains.resolve(chainId).displayName
-        } catch {
-          return chainId
-        }
-      }
-    })
-  }
-
-  private resolveShieldCatalogToken(chainId: string, assetId: string): ShieldCatalogToken {
-    const { tokens, managedAssets } = this.shieldCatalogInputs()
-    const catalog = this.listShieldDappCatalog().tokens.find(
-      token => token.chainId === chainId && token.assetId === assetId
-    )
-    const managed = managedAssets.find(
-      asset => asset.management === 'evm' && asset.chainId === chainId && asset.assetId === assetId
-    )
-    const mapping = managed
-      ? undefined
-      : filterConfidentialPortfolioMappings(this.options.assetMappings, this.options.network).find(
-          item => item.assetId === assetId
-        )
-    const protocolAssetId = managed?.protocolAssetId ?? mapping?.protocolAssetId
-    const protocol = protocolAssetId
-      ? tokens.find(token => token.assetId === protocolAssetId)
-      : undefined
-    if (!catalog || !protocolAssetId || !protocol || protocol.decimals !== catalog.decimals) {
-      throw new Error('Shield token is not available.')
-    }
-    return Object.freeze({
-      chainId,
-      assetId,
-      symbol: catalog.symbol,
-      decimals: catalog.decimals,
-      protocolAssetId,
-      blockchain: protocol.blockchain
-    })
-  }
-
-  private shieldTokenIdentity(assetId: string): string | null {
-    if (this.options.network === 'mainnet') {
-      try {
-        // BNB USDC shares the private USDC group. Public send does not map that contract.
-        const group = getPrivateCrossChainTransferAssetGroup(parseAssetId(assetId))
-        if (group) return group
-      } catch {
-        return null
-      }
-    }
-    return (
-      getAssetMarketMappings(this.options.network, this.options.assets).find(
-        mapping => mapping.assetId === assetId
-      )?.marketAssetId ?? null
-    )
-  }
-
-  private resolveTransferDestinationToken(
-    source: ShieldCatalogToken,
-    destinationChainId?: string
-  ): ShieldCatalogToken {
-    if (!destinationChainId || destinationChainId === source.chainId) return source
-    const selected = selectShieldSameTokenAsset({
-      sourceAssetId: source.assetId,
-      sourceSymbol: source.symbol,
-      destinationChainId,
-      tokens: this.listShieldDappCatalog().tokens,
-      identityFor: assetId => this.shieldTokenIdentity(assetId)
-    })
-    if (!selected) throw new Error('Shield token is not available.')
-    return this.resolveShieldCatalogToken(selected.chainId, selected.assetId)
-  }
-
-  private shieldQuoteRecipient(chainId: string, address: string): string {
-    if (chainId.startsWith('eip155:')) {
-      if (!isAddress(address) || /^0x0{40}$/i.test(address)) {
-        throw new Error('Shield destination address is invalid.')
-      }
-      return address
-    }
-    if (chainId === getZcashChainId(this.options.network)) {
-      parseZcashAddress(address, this.options.network)
-      return address
-    }
-    throw new Error('Shield destination chain is invalid.')
+  listShieldDappCatalog() {
+    return this.catalog.list()
   }
 
   async quoteShieldDapp(input: {
@@ -309,7 +171,7 @@ export class ShieldDappCoordinator {
       throw new Error('Shield destination chain is invalid.')
     }
     const swapType = input.swapType ?? 'EXACT_INPUT'
-    const source = this.resolveShieldCatalogToken(input.source.chainId, input.source.assetId)
+    const source = this.catalog.resolveToken(input.source.chainId, input.source.assetId)
     const signingChain = source.chainId.startsWith('eip155:')
       ? source.chainId
       : this.options.evmNetworks.find(network => network.chainId.startsWith('eip155:'))?.chainId
@@ -324,21 +186,14 @@ export class ShieldDappCoordinator {
     const confidentialDestination =
       input.destination?.kind === 'confidential' ? input.destination : undefined
     const publicDestination = input.destination?.kind === 'public' ? input.destination : undefined
-    const destination = publicDestination
-      ? this.resolveTransferDestinationToken(source, publicDestination.chainId)
-      : confidentialDestination
-        ? this.resolveTransferDestinationToken(source, confidentialDestination.chainId)
-        : source
-    let amountRaw: string
-    try {
-      amountRaw = parseDisplayUnitAmount(
-        input.amount,
-        swapType === 'EXACT_OUTPUT' ? destination.decimals : source.decimals
-      )
-    } catch {
-      throw new Error('Shield amount is invalid.')
-    }
-    if (!/^[1-9][0-9]*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
+    const destination = this.catalog.resolveTransferDestinationToken(
+      source,
+      input.destination?.chainId
+    )
+    const amountRaw = parseShieldAmount(
+      input.amount,
+      swapType === 'EXACT_OUTPUT' ? destination.decimals : source.decimals
+    )
     // A different destination chain may credit the connected account. The same chain cannot.
     if (
       confidentialDestination &&
@@ -350,7 +205,7 @@ export class ShieldDappCoordinator {
     const recipient = confidentialDestination
       ? confidentialDestination.accountId
       : publicDestination
-        ? this.shieldQuoteRecipient(publicDestination.chainId, publicDestination.address)
+        ? this.catalog.publicRecipient(publicDestination.chainId, publicDestination.address)
         : identity.address
     const zcashReceiveRefundTo =
       input.action === 'receive' && source.chainId === getZcashChainId(this.options.network)
@@ -443,273 +298,52 @@ export class ShieldDappCoordinator {
     return projected
   }
 
-  async prepareShieldDappReceive(input: {
-    readonly origin: string
-    readonly scope: ShieldAccountScope
-    readonly source: Readonly<{ chainId: string; assetId: string }>
-    readonly amount: string
-  }): Promise<{
-    readonly planId: string
-    readonly phase: ConfidentialFundingPlan['phase'] | 'awaiting-payment'
-    readonly payloadFingerprint: string
-    readonly amount: string
-    readonly symbol: string
-    readonly chainName: string
-    readonly assetId: string
-    readonly sourceAddress: string
-    readonly expectedReceive: string
-    readonly expectedSymbol: string
-    readonly quoteDifference?: string
-    readonly networkFee?: string
-    readonly networkFeeSymbol?: string
-  }> {
+  async prepareShieldDappReceive(
+    input: ShieldReceiveRequest & { readonly origin: string; readonly scope: ShieldAccountScope }
+  ): Promise<ShieldReceiveReview> {
     if (input.scope.network !== this.options.network)
       throw new Error('Active Wallet Account changed')
-    const source = this.resolveShieldCatalogToken(input.source.chainId, input.source.assetId)
-    const amountRaw = parseDisplayUnitAmount(input.amount, source.decimals)
-    if (source.chainId === getZcashChainId(this.options.network)) {
-      return this.prepareShieldDappZcashReceive(input, source, amountRaw)
+    const route = buildShieldReceiveRoute(this.catalog, input)
+    if (route.kind === 'zcash') {
+      const refundAddress = selectOwnedTransparentZcashRefundAddress({
+        network: this.options.network,
+        scope: input.scope,
+        account: await this.options.getNativeZecActiveAccount?.()
+      })
+      // Each Receive click is its own deposit. A stable fingerprint would return an
+      // earlier quote for the same amount, including one that is still unpaid.
+      const funding = buildShieldDepositFunding(
+        this.catalog,
+        route,
+        refundAddress,
+        crypto.randomUUID()
+      )
+      const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
+      const deposit = await this.options.createExternalDeposit(siteFingerprint, funding)
+      return buildShieldDepositReview(route, deposit, funding)
     }
-    if (!source.chainId.startsWith('eip155:')) throw new Error('Shield chain is invalid.')
-    if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
-    const chainName = this.shieldProductChains().resolve(source.chainId).displayName
     const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
-    const review = await this.options.prepare(siteFingerprint, {
-      network: input.scope.network,
-      keyDomainId: input.scope.keyDomainId,
-      accountId: input.scope.accountId,
-      operation: 'deposit',
-      sourceDomain: 'public',
-      destinationDomain: 'shield',
-      source: {
-        chainId: source.chainId,
-        chainName: source.blockchain,
-        assetId: source.assetId,
-        protocolAssetId: source.protocolAssetId,
-        amountRaw
-      },
-      destination: {
-        chainId: source.chainId,
-        chainName: source.blockchain,
-        assetId: source.assetId,
-        protocolAssetId: source.protocolAssetId
-      },
-      slippageBps: 50
-    })
-    return Object.freeze({
-      planId: review.planId,
-      phase: review.phase,
-      payloadFingerprint: review.payloadFingerprint,
-      amount: formatBaseUnitDecimalAmount(amountRaw, source.decimals),
-      symbol: source.symbol,
-      chainName,
-      assetId: source.assetId,
-      ...this.shieldApprovalQuoteFields(review, source, source)
-    })
+    const review = await this.options.prepare(siteFingerprint, route.funding)
+    return buildShieldPlanReview(route, review)
   }
 
-  /**
-   * ZEC receive quotes an external deposit. The connected account's transparent address is the refund
-   * target and the account that pays it. Confirmation broadcasts that transparent payment.
-   */
-  private async prepareShieldDappZcashReceive(
-    input: {
-      readonly origin: string
-      readonly scope: ShieldAccountScope
-    },
-    source: ShieldCatalogToken,
-    amountRaw: string
-  ) {
-    if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
-    const refundTo = selectOwnedTransparentZcashRefundAddress({
-      network: this.options.network,
-      scope: input.scope,
-      account: await this.options.getNativeZecActiveAccount?.()
-    })
-    const chainName = this.shieldProductChains().resolve(source.chainId).displayName
-    // Each Receive click is its own deposit. A stable fingerprint would return an
-    // earlier quote for the same amount, including one that is still unpaid.
-    const requestId = crypto.randomUUID()
-    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
-    const deposit = await this.options.createExternalDeposit(siteFingerprint, {
-      network: input.scope.network,
-      keyDomainId: input.scope.keyDomainId,
-      accountId: input.scope.accountId,
-      source: {
-        chainId: source.chainId,
-        chainName,
-        assetId: source.assetId,
-        protocolAssetId: source.protocolAssetId,
-        amountRaw
-      },
-      refundAddress: refundTo,
-      slippageBps: 50,
-      requestId
-    })
-    const differenceRaw = shieldSameDecimalsQuoteDifferenceRaw(
-      amountRaw,
-      deposit.expectedOutputRaw,
-      true
-    )
-    return Object.freeze({
-      planId: deposit.depositId,
-      phase: deposit.phase,
-      payloadFingerprint: requestId,
-      amount: formatBaseUnitDecimalAmount(amountRaw, source.decimals),
-      symbol: source.symbol,
-      chainName,
-      assetId: source.assetId,
-      sourceAddress: refundTo,
-      expectedReceive: formatBaseUnitDecimalAmount(deposit.expectedOutputRaw, source.decimals),
-      expectedSymbol: source.symbol,
-      feeSourceAmountRaw: amountRaw,
-      feeSourceDecimals: String(source.decimals),
-      feeBps: String(confidentialQuoteAppFeeBps(deposit.quote)),
-      ...(differenceRaw
-        ? { quoteDifference: formatBaseUnitDecimalAmount(differenceRaw, source.decimals) }
-        : {})
-    })
-  }
-
-  async prepareShieldDappTransfer(input: {
-    readonly origin: string
-    readonly scope: ShieldAccountScope
-    readonly token: Readonly<{ chainId: string; assetId: string }>
-    readonly amount: string
-    readonly destination:
-      | Readonly<{ kind: 'public'; chainId: string; address: string }>
-      | Readonly<{ kind: 'confidential'; accountId: string; chainId?: string }>
-  }): Promise<{
-    readonly planId: string
-    readonly phase: ConfidentialFundingPlan['phase']
-    readonly payloadFingerprint: string
-    readonly amount: string
-    readonly symbol: string
-    readonly chainName: string
-    readonly assetId: string
-    readonly destinationAddress: string
-    readonly destinationChainName: string
-    readonly destinationSymbol: string
-    readonly destinationAssetId: string
-    readonly sourceAddress: string
-    readonly expectedReceive: string
-    readonly expectedSymbol: string
-    readonly quoteDifference?: string
-    readonly networkFee?: string
-    readonly networkFeeSymbol?: string
-  }> {
+  async prepareShieldDappTransfer(
+    input: ShieldTransferRequest & { readonly origin: string; readonly scope: ShieldAccountScope }
+  ): Promise<ShieldTransferReview> {
     if (input.scope.network !== this.options.network)
       throw new Error('Active Wallet Account changed')
-    const source = this.resolveShieldCatalogToken(input.token.chainId, input.token.assetId)
+    const source = this.catalog.resolveToken(input.token.chainId, input.token.assetId)
     const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
-    if (input.destination.kind === 'confidential') {
-      const target = this.resolveTransferDestinationToken(source, input.destination.chainId)
-      let amountRaw: string
-      try {
-        amountRaw = parseDisplayUnitAmount(input.amount, source.decimals)
-      } catch {
-        throw new Error('Shield amount is invalid.')
-      }
-      if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
-      const chains = this.shieldProductChains()
-      const review = await this.options.prepare(siteFingerprint, {
-        network: input.scope.network,
-        keyDomainId: input.scope.keyDomainId,
-        accountId: input.scope.accountId,
-        operation: 'confidential-transfer',
-        sourceDomain: 'shield',
-        destinationDomain: 'shield',
-        source: {
-          chainId: source.chainId,
-          chainName: source.blockchain,
-          assetId: source.assetId,
-          protocolAssetId: source.protocolAssetId,
-          amountRaw
-        },
-        destination: {
-          chainId: target.chainId,
-          chainName: target.blockchain,
-          assetId: target.assetId,
-          protocolAssetId: target.protocolAssetId
-        },
-        confidentialRecipient: input.destination.accountId,
-        slippageBps: 50
-      })
-      return Object.freeze({
-        planId: review.planId,
-        phase: review.phase,
-        payloadFingerprint: review.payloadFingerprint,
-        amount: formatBaseUnitDecimalAmount(amountRaw, source.decimals),
-        symbol: source.symbol,
-        chainName: chains.resolve(source.chainId).displayName,
-        assetId: source.assetId,
-        destinationAddress: input.destination.accountId,
-        destinationChainName: 'NEAR Confidential',
-        destinationSymbol: target.symbol,
-        destinationAssetId: target.assetId,
-        ...this.shieldApprovalQuoteFields(review, source, target)
-      })
-    }
-    const destination = this.resolveTransferDestinationToken(source, input.destination.chainId)
-    const zcashChainId = getZcashChainId(this.options.network)
-    // Same-chain public ZEC, including this account's transparent address, is a withdraw.
-    // Same-chain confidential sends back to this account are rejected earlier.
-    if (!destination.chainId.startsWith('eip155:') && destination.chainId !== zcashChainId) {
-      throw new Error('Shield destination chain is invalid.')
-    }
-    const recipient = this.shieldQuoteRecipient(destination.chainId, input.destination.address)
-    let amountRaw: string
-    try {
-      amountRaw = parseDisplayUnitAmount(input.amount, source.decimals)
-    } catch {
-      throw new Error('Shield amount is invalid.')
-    }
-    if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
-    const chains = this.shieldProductChains()
-    const review = await this.options.prepare(siteFingerprint, {
-      network: input.scope.network,
-      keyDomainId: input.scope.keyDomainId,
-      accountId: input.scope.accountId,
-      operation: 'withdraw',
-      sourceDomain: 'shield',
-      destinationDomain: 'public',
-      source: {
-        chainId: source.chainId,
-        chainName: source.blockchain,
-        assetId: source.assetId,
-        protocolAssetId: source.protocolAssetId,
-        amountRaw
-      },
-      destination: {
-        chainId: destination.chainId,
-        chainName: destination.blockchain,
-        assetId: destination.assetId,
-        protocolAssetId: destination.protocolAssetId
-      },
-      externalRecipient: recipient,
-      slippageBps: 50
-    })
-    return Object.freeze({
-      planId: review.planId,
-      phase: review.phase,
-      payloadFingerprint: review.payloadFingerprint,
-      amount: formatBaseUnitDecimalAmount(amountRaw, source.decimals),
-      symbol: source.symbol,
-      chainName: chains.resolve(source.chainId).displayName,
-      assetId: source.assetId,
-      destinationAddress: recipient,
-      destinationChainName: chains.resolve(destination.chainId).displayName,
-      destinationSymbol: destination.symbol,
-      destinationAssetId: destination.assetId,
-      ...this.shieldApprovalQuoteFields(review, source, destination)
-    })
+    const route = buildShieldTransferRoute(this.catalog, input, source)
+    const review = await this.options.prepare(siteFingerprint, route.funding)
+    return buildShieldTransferReview(route, review)
   }
 
   async refreshShieldDappBalances(
     scope: ShieldAccountScope
   ): Promise<readonly ShieldDappBalance[]> {
     const balances = await this.options.refreshBalances(scope, true)
-    const { tokens, managedAssets, chains } = this.shieldCatalogInputs()
+    const { tokens, managedAssets, chains } = this.catalog.inputs()
     const view = buildConfidentialPortfolioView(
       balances,
       tokens,
@@ -775,46 +409,6 @@ export class ShieldDappCoordinator {
       projectShieldDappDepositStatus(current),
       this.shieldDappDepositDetails(current)
     )
-  }
-
-  private shieldApprovalQuoteFields(
-    review: ConfidentialFundingReview,
-    source: Readonly<{ decimals: number; symbol: string }>,
-    destination: Readonly<{ decimals: number; symbol: string }>
-  ): Readonly<{
-    sourceAddress: string
-    expectedReceive: string
-    expectedSymbol: string
-    quoteDifference?: string
-    feeSourceAmountRaw: string
-    feeSourceDecimals: string
-    feeBps: string
-    networkFee?: string
-    networkFeeSymbol?: string
-  }> {
-    const differenceRaw = shieldSameDecimalsQuoteDifferenceRaw(
-      review.sourceAmountRaw,
-      review.expectedOutputRaw,
-      source.decimals === destination.decimals
-    )
-    const networkFee = review.sourceNetworkFee
-    return Object.freeze({
-      sourceAddress: review.sourceAddress,
-      expectedReceive: formatBaseUnitDecimalAmount(review.expectedOutputRaw, destination.decimals),
-      expectedSymbol: destination.symbol,
-      feeSourceAmountRaw: review.sourceAmountRaw,
-      feeSourceDecimals: String(source.decimals),
-      feeBps: String(review.quoteAppFeeBps ?? 0),
-      ...(differenceRaw
-        ? { quoteDifference: formatBaseUnitDecimalAmount(differenceRaw, source.decimals) }
-        : {}),
-      ...(networkFee
-        ? {
-            networkFee: formatBaseUnitDecimalAmount(networkFee.raw, networkFee.decimals),
-            networkFeeSymbol: networkFee.symbol
-          }
-        : {})
-    })
   }
 
   private shieldCatalogTokenDisplay(
