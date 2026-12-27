@@ -215,7 +215,7 @@ export function LockedQuoteShell({
         sourceAssetLocked
         destinationAssetLocked
         addressType="transparent"
-        amountIn={state.amountIn}
+        amountIn={flow.swap.amountDraft}
         estimatedOut={state.amountOut}
         fromFiat=""
         toFiat=""

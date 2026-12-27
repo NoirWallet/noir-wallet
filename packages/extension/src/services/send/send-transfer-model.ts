@@ -1,20 +1,10 @@
 import { NEAR_STORAGE_DEPOSIT_YOCTO } from '@/core/chains/near/near-intents-deposit-actions'
-import { safeBig } from '@/lib/big'
-import { formatBaseUnitAmount, formatFiatAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { PortfolioAssetView } from '@/core/portfolio'
 import type { SolanaTransferReview } from '@/services/chains/solana/solana-wallet-client'
 import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 
 export { assertRoutableAssetId } from '@/services/send/asset-route'
-
-export function parseSendAmount(amount: string, decimals: number): string | null {
-  try {
-    const raw = parseDisplayUnitAmount(amount, decimals)
-    return BigInt(raw) > 0n ? raw : null
-  } catch {
-    return null
-  }
-}
 
 export function formatSendReviewAmounts(
   amountRaw: string,
@@ -119,23 +109,4 @@ export function matchesNearReview(
     value.graph.root.intent?.recipient?.address === recipient &&
     transferMatches
   )
-}
-
-export function formatSendFiatValue(
-  amount: string,
-  priceUsd: string | number | null | undefined
-): string | null {
-  const normalizedAmount = amount.replace(/,/g, '') || '0'
-  const normalizedPrice = String(priceUsd ?? '')
-  const decimalPattern = /^(?:\d+(?:\.\d*)?|\.\d+)$/
-  if (
-    !decimalPattern.test(normalizedAmount) ||
-    !decimalPattern.test(normalizedPrice) ||
-    safeBig(normalizedPrice).lte(0)
-  ) {
-    return null
-  }
-  return formatFiatAmount(safeBig(normalizedAmount).times(normalizedPrice).toFixed(), {
-    showSign: true
-  })
 }

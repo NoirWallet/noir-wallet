@@ -24,6 +24,8 @@ export function GasStationDepositDialog({
   const deposit = useDeposit({ open, onOpenChange, onUpdate })
   const {
     amount,
+    amountDecimals,
+    invalidAmount,
     amountUnit,
     selectedAmount,
     pickerOpen,
@@ -46,6 +48,11 @@ export function GasStationDepositDialog({
     prepare,
     confirm
   } = deposit
+  const amountError = invalidAmount
+    ? t('swap.invalidAmount')
+    : quoteError?.key === quoteKey
+      ? localizeGasStationMessage(quoteError.message, t)
+      : null
 
   return (
     <>
@@ -89,6 +96,7 @@ export function GasStationDepositDialog({
               <>
                 <GasStationDepositAmount
                   amount={amount}
+                  amountDecimals={amountDecimals}
                   amountUnit={amountUnit}
                   asset={asset}
                   tokenAmount={tokenAmount}
@@ -134,9 +142,9 @@ export function GasStationDepositDialog({
                   {t('gasStation.switchAccountBeforeDeposit')}
                 </p>
               )}
-              {quoteError?.key === quoteKey && (
+              {amountError && (
                 <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-                  {localizeGasStationMessage(quoteError.message, t)}
+                  {amountError}
                 </p>
               )}
               <button

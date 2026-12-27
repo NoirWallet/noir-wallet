@@ -2,7 +2,7 @@ import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import nearLogo from '@/images/figma-near-confidential.svg'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -53,7 +53,7 @@ import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-forma
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
-import { formatSendReviewAmounts, parseSendAmount } from '@/services/send/send-transfer-model'
+import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNearGasStationPreview,
@@ -174,7 +174,7 @@ export function NearPrivateSendForm({
     }
   }, [recipient])
   const amountRaw = useMemo(
-    () => parseSendAmount(amount, asset.metadata.decimals),
+    () => parsePositiveDisplayUnitAmount(amount, asset.metadata.decimals),
     [amount, asset.metadata.decimals]
   )
   const availableRaw = spendableRaw(asset, source)
@@ -475,9 +475,8 @@ export function NearPrivateSendForm({
     amount: {
       ariaLabel: `${asset.metadata.symbol} amount`,
       value: amount,
-      onChange: value => {
-        if (/^\d*\.?\d*$/.test(value)) setAmount(value)
-      }
+      decimals: asset.metadata.decimals,
+      onChange: setAmount
     },
     asset: {
       assetId: asset.asset.id,

@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-balance'
+import { ZEC_DECIMALS } from '@/config/wallet'
+import { isAmountDraft } from '@/lib/number-format'
 import { useTranslation } from '@/i18n'
 import { classifyError } from '@/lib/errors'
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
@@ -76,7 +78,7 @@ export function useForm(scope: MigrationContext, unshieldDraft?: MigrationDraft)
   const fundingError =
     amountZats && cached && kind === 'exact' ? getFundingAmountError(amount, balance) : null
   const amountError =
-    amount && !amountZats
+    amount && isAmountDraft(amount, ZEC_DECIMALS) && !amountZats
       ? t('transaction.invalidZec')
       : fundingError === 'pending'
         ? t('transaction.pendingFunds')

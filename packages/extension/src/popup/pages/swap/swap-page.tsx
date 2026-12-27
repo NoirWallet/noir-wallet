@@ -146,7 +146,7 @@ function SwapWorkflow() {
   const actions: SwapInteractions = {
     setAmountIn: value => {
       if (publicActive) publicSwap.swap.updateAmountIn(value)
-      else patch({ amountIn: value.replace(/[^0-9.]/g, ''), amountOut: '' })
+      else privateSwap.updateAmountIn(value)
     },
     selectToken: side => patch({ picker: side }),
     filterCatalogTokens: publicSwap.filterCatalogTokens,

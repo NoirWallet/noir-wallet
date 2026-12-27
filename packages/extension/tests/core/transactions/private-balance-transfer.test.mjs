@@ -16,7 +16,6 @@ import {
   buildPrivateDepositReviewPath,
   getPrivateTransferChainIds,
   incognitoAddressFamilyLabel,
-  normalizePrivateBalanceTransferInput,
   resolveCrossChainPrivateWithdrawRoute,
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
@@ -156,6 +155,11 @@ test('restores a balance transfer draft only for its wallet account and network'
   }
 
   expect(initialBalanceTransferDraft({ ...input, scope })).toEqual(draft)
+  for (const amount of ['1'.repeat(129), '1,5']) {
+    expect(
+      initialBalanceTransferDraft({ ...input, scope, state: { moveDraft: { ...draft, amount } } })
+    ).toMatchObject({ assetId: null, amount: '', maxSelected: false })
+  }
   for (const otherScope of [
     'mainnet:wallet-1:account-2:rpc-1',
     'testnet:wallet-1:account-1:rpc-1'
@@ -254,8 +258,8 @@ test('validates a bidirectional transfer amount against the selected source bala
   ).toEqual({ amountRaw: null, error: 'Insufficient USDC balance' })
 })
 
-test('keeps empty and incomplete amounts non-submittable without an error', () => {
-  for (const amount of ['', '.', '0', '0.', '0.00']) {
+test('keeps empty and zero amounts non-submittable without an error', () => {
+  for (const amount of ['', '0.', '0.00']) {
     expect(
       resolvePrivateBalanceTransferAmount({
         amount,
@@ -267,7 +271,7 @@ test('keeps empty and incomplete amounts non-submittable without an error', () =
   }
 })
 
-test('rejects excess precision, exponent notation, and oversized input', () => {
+test('rejects excess precision for the selected asset', () => {
   expect(
     resolvePrivateBalanceTransferAmount({
       amount: '0.0000001',
@@ -276,8 +280,6 @@ test('rejects excess precision, exponent notation, and oversized input', () => {
       symbol: 'USDC'
     }).error
   ).toBe('Enter a valid amount')
-  expect(normalizePrivateBalanceTransferInput('1e3')).toBeNull()
-  expect(normalizePrivateBalanceTransferInput('1'.repeat(129))).toBeNull()
 })
 
 function nativeDepositAsset(chainId, status = 'available') {

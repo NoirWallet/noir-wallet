@@ -57,6 +57,8 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   picker: SwapPickerSide
   pickerKind: SwapPickerKind
   amountFocusToken: number
+  amountDraft: string
+  amountDecimals?: number
   sourceTokens: readonly RheaSwapToken[]
   destinationTokens: readonly RheaSwapToken[]
   displayPair?: SavedSwapTokenSelection
@@ -168,6 +170,7 @@ const initialState: SwapPageState = {
   picker: null,
   pickerKind: 'catalog',
   amountFocusToken: 0,
+  amountDraft: '',
   sourceTokens: [],
   destinationTokens: [],
   shieldPickerRows: [],

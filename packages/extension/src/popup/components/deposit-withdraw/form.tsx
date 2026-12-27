@@ -8,7 +8,9 @@ import {
   formatBaseUnitDecimalAmount,
   formatTokenQuantity,
   formatFiatAmount,
-  parseDisplayUnitAmount
+  isAmountDraft,
+  parseDisplayUnitAmount,
+  parsePositiveDisplayUnitAmount
 } from '@/lib/number-format'
 import { formatSymbol, formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
@@ -179,7 +181,6 @@ import {
   buildNearPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
   fixedTransferSide,
-  normalizePrivateBalanceTransferInput,
   getNearMoveChainIds,
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
@@ -190,6 +191,7 @@ import {
 import { getEvmTokenFeeBalanceError } from '@/services/send/evm-send-validation'
 import { buildMoveToMainEvmPath } from '@/services/send/evm-send-routing'
 import {
+  BALANCE_TRANSFER_AMOUNT_MAX_LENGTH,
   initialBalanceTransferDraft,
   readBalanceTransferAssetHint,
   readBalanceTransferDraft
@@ -1624,7 +1626,15 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       managed: managedAsset!,
       slippageBps
     })
-  const currentAmount = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amountDraft = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amountDecimals = selected?.asset.metadata.decimals
+  const currentAmount = isAmountDraft(
+    amountDraft,
+    amountDecimals,
+    BALANCE_TRANSFER_AMOUNT_MAX_LENGTH
+  )
+    ? amountDraft
+    : ''
   useEffect(() => {
     if (fixedDirection || !effective || draftScope !== scopeKey) return
     const previousState =
@@ -1684,15 +1694,9 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         })
       : null
   const amountError = fundingRoute ? shieldAmountState?.error : amountState?.error
-  const estimateAmountRaw = useMemo(() => {
-    if (!selected || currentAmount.length === 0 || currentAmount === '.') return null
-    try {
-      const raw = parseDisplayUnitAmount(currentAmount, selected.asset.metadata.decimals)
-      return BigInt(raw) > 0n ? raw : null
-    } catch {
-      return null
-    }
-  }, [selected, currentAmount])
+  const estimateAmountRaw = selected
+    ? parsePositiveDisplayUnitAmount(currentAmount, selected.asset.metadata.decimals)
+    : null
   const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}`
   const canEstimateMethods = Boolean(
     draftScope === scopeKey &&
@@ -3557,18 +3561,17 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
               balanceLoading={from === 'shield' && !currentShieldBalances && loadingShieldBalances}
               amount={{
                 id: 'transfer-amount',
+                maxLength: BALANCE_TRANSFER_AMOUNT_MAX_LENGTH,
+                decimals: amountDecimals,
                 label: t('swap.transferAmount'),
-                value: currentAmount,
+                value: amountDraft,
                 disabled: !selected,
                 onChange: value => {
-                  const next = normalizePrivateBalanceTransferInput(value)
-                  if (next !== null) {
-                    userEditedMove.current = true
-                    if (selected) setSelectedAssetId(selected.asset.asset.id)
-                    setAmount(next)
-                    setShieldError(null)
-                    clearMaximum()
-                  }
+                  userEditedMove.current = true
+                  if (selected) setSelectedAssetId(selected.asset.asset.id)
+                  setAmount(value)
+                  setShieldError(null)
+                  clearMaximum()
                 }
               }}
               max={{

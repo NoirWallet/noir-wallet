@@ -13,7 +13,8 @@ import {
   formatBaseUnitDecimalAmount,
   formatFeeAmount,
   formatFiatAmount,
-  formatTokenQuantity
+  formatTokenQuantity,
+  isAmountDraft
 } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
@@ -25,6 +26,7 @@ import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
 import { RouteProviderLabel } from '@/popup/components/transaction/RouteProviderLabel'
 import { SendRecipientInputCard } from '@/popup/components/transaction/SendInputCards'
 import { safeBig } from '@/lib/big'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { shouldDeferSwapAmountFocus } from '@/services/swap/swap-page-model'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getSwapCatalogChainForAsset } from '@/services/swap/swap-catalog-loading'
@@ -115,6 +117,7 @@ interface SwapInputViewProps {
   reverseUnavailableReason?: string | null
   switchingTokens?: boolean
   amountIn: string
+  amountDecimals?: number
   estimatedOut: string
   fromFiat: string
   toFiat: string
@@ -189,6 +192,7 @@ interface SwapAssetCardProps {
   tokenNetworkLabel?: string
   zcashFundingSource?: FundingSource
   amount: string
+  decimals?: number
   fiatValue: string
   accountAddress?: string
   accountBadge?: string
@@ -275,6 +279,7 @@ export function SwapAssetCard({
   tokenNetworkLabel,
   zcashFundingSource,
   amount,
+  decimals = token?.decimals,
   fiatValue,
   accountAddress,
   accountBadge,
@@ -303,6 +308,8 @@ export function SwapAssetCard({
   const hasAccountDetails = Boolean(accountAddress || accountFallbackLabel || accountBadge)
   const amountField = useRef<HTMLInputElement>(null)
   const amountInputId = useId()
+  const invalidDraft = !isReadOnly && !isAmountDraft(amount, decimals)
+  const errorId = invalidDraft ? `${amountInputId}-format` : amountErrorId
   const [amountFontSize, setAmountFontSize] = useState(20)
   useLayoutEffect(() => {
     if (isReadOnly || amountFocusToken === undefined) return
@@ -483,18 +490,17 @@ export function SwapAssetCard({
           </div>
         ) : (
           <label htmlFor={amountInputId} className="min-w-0 flex-1 cursor-text text-right">
-            <input
+            <AmountInput
               id={amountInputId}
               ref={amountField}
-              type="text"
               autoFocus={autoFocusAmount}
-              inputMode="decimal"
               value={amount}
-              onChange={event => onAmountChange?.(event.target.value.replace(/[^0-9.]/g, ''))}
+              decimals={decimals}
+              onValueChange={value => onAmountChange?.(value)}
               placeholder="0"
               aria-label={direction === 'From' ? t('swap.fromAmount') : t('swap.toAmount')}
-              aria-invalid={amountErrorId ? true : undefined}
-              aria-describedby={amountErrorId}
+              aria-invalid={errorId ? true : undefined}
+              aria-describedby={errorId}
               style={{ fontSize: amountFontSize }}
               className="w-full min-w-0 bg-transparent text-right font-sans font-semibold leading-[26px] outline-none placeholder:text-muted/60"
             />
@@ -504,6 +510,9 @@ export function SwapAssetCard({
           </label>
         )}
       </div>
+      {invalidDraft && (
+        <TransactionNotice presentation="field" id={errorId} message={t('swap.invalidAmount')} />
+      )}
       {pendingBalance != null && safeBig(pendingBalance).gt(0) && (
         <div className="mt-1 flex items-center justify-end gap-1 text-xs text-muted">
           <span title={t('portfolio.pendingAssetAmount', { amount: `${pendingBalance} ZEC` })}>
@@ -584,6 +593,7 @@ export function SwapInputView({
   reverseUnavailableReason,
   switchingTokens = false,
   amountIn,
+  amountDecimals,
   estimatedOut,
   fromFiat,
   toFiat,
@@ -701,6 +711,7 @@ export function SwapInputView({
             fallbackSymbol={tokenInSymbol}
             zcashFundingSource={isZecSource ? sourceZcashFundingSource : undefined}
             amount={amountIn}
+            decimals={amountDecimals}
             fiatValue={fromFiat}
             accountAddress={hideAccountDetails ? undefined : sourceAddress}
             accountBadge={

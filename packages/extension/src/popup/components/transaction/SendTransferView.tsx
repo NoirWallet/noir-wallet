@@ -76,6 +76,7 @@ export interface SendTransferViewState {
   readonly feeSymbol: string
   readonly totalLabel: string
   readonly amount: string
+  readonly decimals: number
   readonly recipient: string
   readonly selectedRecipient: { readonly address: string; readonly name: string } | null
   readonly recipientInvalid: boolean
@@ -136,6 +137,7 @@ export function SendTransferView({
           amount: {
             ariaLabel: t('send.assetAmount', { symbol: asset.symbol }),
             value: state.amount,
+            decimals: state.decimals,
             invalid: insufficientBalance,
             onChange: state.setInputAmount,
             notice: insufficientBalance
