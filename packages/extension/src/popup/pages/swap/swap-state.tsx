@@ -14,21 +14,10 @@ import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selec
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { FundingSource } from '@/types'
-import type {
-  RheaSwapQuoteView,
-  RheaSwapReviewView,
-  RheaSwapRouteView,
-  RheaSwapToken
-} from '@/services/swap/rhea'
+import type { RheaSwapRouteView, RheaSwapToken } from '@/services/swap/rhea'
 import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap-client'
 import type { ConfidentialFundingReview } from '@/services/confidential'
-import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
-import type {
-  PendingRheaEvmAfterApproval,
-  RheaEvmFeeEstimate
-} from '@/services/swap/rhea/rhea-review'
-import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
-import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
+import type { RheaEvmFeeEstimate } from '@/services/swap/rhea/rhea-review'
 import type { ShieldTokenPickerItem } from '@/services/confidential/shield-transfer'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 import type { QuoteTermsChange } from '@/services/swap/quote-review'
@@ -36,7 +25,6 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/services/confidential/confidential-funding-client'
-import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
 import {
   buildZcashSwapRows,
   type NativeZecSwapRow
@@ -52,69 +40,49 @@ import {
 } from '@/services/swap/swap-page-model'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 
-export type SwapViewStep = 'input' | 'review' | 'approval-pending' | 'progress'
+import {
+  initialQuoteState,
+  type SwapQuoteState,
+  type QuoteViewStep
+} from '@/popup/hooks/useSwapQuoteState'
 export type SwapPickerSide = 'in' | 'out' | null
 export type PrivateSwapPath = 'confidential' | 'native-zec'
 export type SwapPickerKind = 'catalog' | 'shield'
 
-export interface SwapPageState {
+export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'> {
   scopeKey: string | null
   domain: SwapBalanceDomain
   privatePath: PrivateSwapPath
-  viewStep: SwapViewStep
   picker: SwapPickerSide
   pickerKind: SwapPickerKind
   amountFocusToken: number
-  tokenIn: RheaSwapToken | null
-  tokenOut: RheaSwapToken | null
   sourceTokens: readonly RheaSwapToken[]
   destinationTokens: readonly RheaSwapToken[]
   shieldPickerRows: readonly ShieldTokenPickerItem[]
-  amountIn: string
-  amountOut: string
   fromFiat: string
   toFiat: string
   rate: string
   slippage: number
-  quoting: boolean
-  quoteError: string | null
   quoteRetryable: boolean
   catalogError: boolean
   tokensLoading: boolean
   destinationLoading: boolean
-  quote: RheaSwapQuoteView | null
-  quoteKey: string | null
-  review: RheaSwapReviewView | null
   nativeReview: NativeZecIntentsSwapReview | null
   confidentialReview: ConfidentialFundingReview | null
-  depositAddress: string
-  recipientAddress: string
-  refundAddress: string
   sourceBadge: string
   destinationBadge: string
   destinationIsConfidential: boolean
-  spendableBalance: string
   availableBalance: string
   pendingBalance: string
   fundingSource: FundingSource | null
   zecDestinationType: FundingSource
-  insufficient: boolean
   insufficientMessage: string | null
-  canGetQuote: boolean
   canSwitchTokens: boolean
   reverseUnavailableReason: string | null
-  preparing: boolean
-  sending: boolean
-  preparationError: string | null
   quoteExpired: boolean
   quoteAcceptanceLabel: string | undefined
   quoteChanges: readonly QuoteTermsChange[]
   enabledChains: readonly ChainDefinition[] | undefined
-  preparedTransfer: PreparedQuoteDepositTransfer | null
-  pendingApproval: PendingRheaEvmAfterApproval | null
-  signingReview: RheaExecutionReview | null
-  submittedApproval: SubmittedSwapApproval | null
-  approvalError: string | null
   actionLabel: string
   connectRequired: boolean
   isZecSource: boolean
@@ -170,8 +138,6 @@ export interface SwapPageState {
   gasCustomFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   networkFeeTier: NetworkFeeTier
   confidentialActivityId: string | null
-  combinedProgress: CombinedEvmSwapProgress | null
-  recoveringApproval: boolean
   gasPayer: 'token' | 'station'
   zecSourceRows: readonly NativeZecSwapRow[]
   zecDestinationRows: ReturnType<typeof buildZcashSwapRows>['destinations']
@@ -190,63 +156,40 @@ const EMPTY_SWAP_SESSION: SwapSession = {
 }
 
 const initialState: SwapPageState = {
+  ...initialQuoteState,
   scopeKey: null,
   domain: 'public',
   privatePath: 'confidential',
-  viewStep: 'input',
   picker: null,
   pickerKind: 'catalog',
   amountFocusToken: 0,
-  tokenIn: null,
-  tokenOut: null,
   sourceTokens: [],
   destinationTokens: [],
   shieldPickerRows: [],
-  amountIn: '',
-  amountOut: '',
   fromFiat: '',
   toFiat: '',
   rate: '',
   slippage: 1,
-  quoting: false,
-  quoteError: null,
   quoteRetryable: false,
   catalogError: false,
   tokensLoading: false,
   destinationLoading: false,
-  quote: null,
-  quoteKey: null,
-  review: null,
   nativeReview: null,
   confidentialReview: null,
-  depositAddress: '',
-  recipientAddress: '',
-  refundAddress: '',
   sourceBadge: 'Public',
   destinationBadge: 'Public',
   destinationIsConfidential: false,
-  spendableBalance: '0',
   availableBalance: '0',
   pendingBalance: '0',
   fundingSource: null,
   zecDestinationType: 'shielded',
-  insufficient: false,
   insufficientMessage: null,
-  canGetQuote: false,
   canSwitchTokens: false,
   reverseUnavailableReason: null,
-  preparing: false,
-  sending: false,
-  preparationError: null,
   quoteExpired: false,
   quoteAcceptanceLabel: undefined,
   quoteChanges: [],
   enabledChains: undefined,
-  preparedTransfer: null,
-  pendingApproval: null,
-  signingReview: null,
-  submittedApproval: null,
-  approvalError: null,
   actionLabel: '',
   connectRequired: false,
   isZecSource: false,
@@ -287,8 +230,6 @@ const initialState: SwapPageState = {
   gasCustomFee: null,
   networkFeeTier: DEFAULT_NETWORK_FEE_TIER,
   confidentialActivityId: null,
-  combinedProgress: null,
-  recoveringApproval: false,
   gasPayer: 'token',
   zecSourceRows: [],
   zecDestinationRows: [],

@@ -14,7 +14,6 @@ const monitorSource = readFileSync(
 )
 const resultPageSource = [
   '../../../src/popup/pages/transactions/result/page.tsx',
-  '../../../src/popup/pages/transactions/result/page-shell.tsx',
   '../../../src/popup/pages/transactions/result/hooks/use-scope.ts',
   '../../../src/popup/pages/transactions/result/hooks/use-zcash-sync.ts',
   '../../../src/popup/pages/transactions/result/hooks/use-swap-sync.ts',

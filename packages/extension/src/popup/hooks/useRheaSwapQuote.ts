@@ -50,7 +50,7 @@ export interface QuoteOutput {
   quoting: boolean
 }
 
-interface QuoteState extends QuoteOutput {
+export interface QuoteState extends QuoteOutput {
   quote: RheaSwapQuoteView | null
   review: RheaSwapReviewView | null
   quoteKey: string | null

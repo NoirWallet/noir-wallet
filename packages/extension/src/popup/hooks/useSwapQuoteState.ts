@@ -1,29 +1,24 @@
 import { useCallback, useRef, useState } from 'react'
-import type { RheaSwapQuoteView, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
 import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
 import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
 import type { SubmittedSwapApproval } from '@/popup/hooks/useSwapApprovalContinuation'
 import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
 
-export type LockedQuoteViewStep = 'input' | 'review' | 'approval-pending'
+import type { QuoteState } from './useRheaSwapQuote'
 
-interface LockedQuoteState {
-  viewStep: LockedQuoteViewStep
+export type QuoteViewStep = 'input' | 'review' | 'approval-pending'
+
+export interface SwapQuoteState<Step extends string = QuoteViewStep> extends QuoteState {
+  viewStep: Step
   tokenIn: RheaSwapToken | null
   tokenOut: RheaSwapToken | null
   amountIn: string
-  amountOut: string
   recipientAddress: string
   refundAddress: string
-  quoting: boolean
-  quoteError: string | null
-  quote: RheaSwapQuoteView | null
-  quoteKey: string | null
-  review: RheaSwapReviewView | null
   preparing: boolean
   sending: boolean
-  preparationError: string | null
   preparedTransfer: PreparedQuoteDepositTransfer | null
   pendingApproval: PendingRheaEvmAfterApproval | null
   signingReview: RheaExecutionReview | null
@@ -34,10 +29,9 @@ interface LockedQuoteState {
   insufficient: boolean
   canGetQuote: boolean
   spendableBalance: string
-  depositAddress: string
 }
 
-const initialState: LockedQuoteState = {
+export const initialQuoteState: SwapQuoteState = {
   viewStep: 'input',
   tokenIn: null,
   tokenOut: null,
@@ -66,18 +60,18 @@ const initialState: LockedQuoteState = {
   depositAddress: ''
 }
 
-export function useLockedQuoteState() {
-  const [state, setState] = useState(initialState)
-  const latest = useRef(initialState)
+export function useSwapQuoteState() {
+  const [state, setState] = useState(initialQuoteState)
+  const latest = useRef(initialQuoteState)
   const readState = useCallback(() => latest.current, [])
-  const patch = useCallback((partial: Partial<LockedQuoteState>) => {
+  const patch = useCallback((partial: Partial<SwapQuoteState>) => {
     const current = latest.current
-    const keys = Object.keys(partial) as (keyof LockedQuoteState)[]
+    const keys = Object.keys(partial) as (keyof SwapQuoteState)[]
     if (keys.every(key => current[key] === partial[key])) return
     const next = { ...current, ...partial }
     latest.current = next
     setState(next)
   }, [])
-  const reset = useCallback(() => patch(initialState), [patch])
+  const reset = useCallback(() => patch(initialQuoteState), [patch])
   return { state, readState, patch, reset }
 }
