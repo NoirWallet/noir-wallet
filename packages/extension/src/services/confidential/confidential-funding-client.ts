@@ -14,7 +14,7 @@ import type {
 import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { Network } from '@/types'
+import type { PrepareConfidentialFundingInput } from './confidential-funding-route'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
@@ -32,36 +32,21 @@ export type ExternalShieldDeposit = Omit<StoredExternalShieldDeposit, 'quote'> &
   Readonly<{ minimumInputRaw?: string; quoteAppFeeBps?: number }>
 export type { CreateExternalShieldDepositInput, ExternalShieldDepositScope }
 
-export interface PrepareConfidentialFundingRequest {
-  readonly purpose?: ConfidentialFundingPlan['purpose']
-  readonly network: Network
-  readonly keyDomainId: string
-  readonly accountId: string
-  readonly operation: 'deposit' | 'withdraw' | 'cluster' | 'swap' | 'confidential-transfer'
-  readonly sourceDomain: 'public' | 'private' | 'shield'
-  readonly destinationDomain: 'public' | 'private' | 'shield'
-  readonly source: Readonly<{
-    chainId: string
-    chainName: string
-    assetId: string
-    protocolAssetId: string
-    amountRaw: string
-  }>
-  readonly destination: Readonly<{
-    chainId: string
-    chainName: string
-    assetId: string
-    protocolAssetId: string
-  }>
-  readonly slippageBps: number
-  readonly externalRecipient?: string
-  readonly feeTier?: NetworkFeeTier
-  readonly feeSelection?: EvmFeeSelection
-  readonly stationPaysGas?: boolean
-  readonly dedupKey?: string
-  /** Shield send only. Cover fixes the recipient amount; deduct fixes the amount spent. */
-  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
-}
+type FundingRequestScope =
+  | 'network'
+  | 'keyDomainId'
+  | 'accountId'
+  | 'operation'
+  | 'sourceDomain'
+  | 'destinationDomain'
+
+export type PrepareConfidentialFundingRequest = Required<
+  Pick<PrepareConfidentialFundingInput, FundingRequestScope>
+> &
+  Omit<
+    PrepareConfidentialFundingInput,
+    FundingRequestScope | 'gasStationBuffer' | 'confidentialRecipient' | 'reservedPlanId'
+  >
 
 export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Readonly<{
   completed: number
@@ -561,19 +546,17 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
 export function createConfidentialFundingClient(
   send: RuntimeMessenger = message => chrome.runtime.sendMessage(message)
 ) {
+  const previewSourceNetworkFee = async (request: PrepareConfidentialFundingRequest) =>
+    parseClusterNetworkFee(
+      unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request, clusterFeeOnly: true }))
+    )
   return Object.freeze({
     preview: async (
       request: PrepareConfidentialFundingRequest
     ): Promise<ConfidentialFundingPreview> =>
       parsePreview(unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request }))),
-    previewClusterNetworkFee: async (request: PrepareConfidentialFundingRequest) =>
-      parseClusterNetworkFee(
-        unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request, clusterFeeOnly: true }))
-      ),
-    previewSourceNetworkFee: async (request: PrepareConfidentialFundingRequest) =>
-      parseClusterNetworkFee(
-        unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request, clusterFeeOnly: true }))
-      ),
+    previewClusterNetworkFee: previewSourceNetworkFee,
+    previewSourceNetworkFee,
     prepare: async (
       request: PrepareConfidentialFundingRequest
     ): Promise<ConfidentialFundingReview> => {

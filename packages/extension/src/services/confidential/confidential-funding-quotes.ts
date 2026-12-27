@@ -725,6 +725,15 @@ export function projectDirectFundingPreview(
   const expiresAt = Number.isSafeInteger(requestDeadline)
     ? Math.min(quoteDeadline(quote), requestDeadline)
     : quoteDeadline(quote)
+  return projectSingleFundingPreview(quote, expiresAt, now)
+}
+
+function projectSingleFundingPreview(
+  quote: ConfidentialQuote,
+  expiresAt: number,
+  now: number,
+  includeDepositAddress = false
+): ConfidentialFundingPreview {
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
     throw new Error('Confidential quote has expired')
   }
@@ -734,6 +743,7 @@ export function projectDirectFundingPreview(
     amountInRaw: quote.quote.amountIn,
     minimumOutputRaw: quote.quote.minAmountOut,
     expiresAt,
+    ...(includeDepositAddress ? { depositAddress: quote.quote.depositAddress } : {}),
     ...(appFeeBps === 0 ? {} : { appFeeBps }),
     ...(validQuoteTimeEstimateSeconds(quote.quote.timeEstimate)
       ? { timeEstimateSeconds: quote.quote.timeEstimate }
@@ -745,22 +755,16 @@ export function projectDepositFundingPreview(
   depositQuote: ConfidentialQuote,
   now: number
 ): ConfidentialFundingPreview {
-  const expiresAt = quoteDeadline(depositQuote)
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
-    throw new Error('Confidential quote has expired')
+  return projectSingleFundingPreview(depositQuote, quoteDeadline(depositQuote), now, true)
+}
+
+export function sumFundingQuoteOutputs(quotes: readonly ConfidentialQuote[]) {
+  return {
+    amountOutRaw: quotes.reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n).toString(),
+    minimumOutputRaw: quotes
+      .reduce((sum, quote) => sum + BigInt(quote.quote.minAmountOut), 0n)
+      .toString()
   }
-  const appFeeBps = confidentialQuoteAppFeeBps(depositQuote)
-  return Object.freeze({
-    amountOutRaw: depositQuote.quote.amountOut,
-    amountInRaw: depositQuote.quote.amountIn,
-    minimumOutputRaw: depositQuote.quote.minAmountOut,
-    expiresAt,
-    depositAddress: depositQuote.quote.depositAddress,
-    ...(appFeeBps === 0 ? {} : { appFeeBps }),
-    ...(validQuoteTimeEstimateSeconds(depositQuote.quote.timeEstimate)
-      ? { timeEstimateSeconds: depositQuote.quote.timeEstimate }
-      : {})
-  })
 }
 
 export function projectClusterFundingPreview(
@@ -784,12 +788,7 @@ export function projectClusterFundingPreview(
       ? (depositTime ?? 0) + Math.max(...validWithdrawTimes)
       : undefined
   return Object.freeze({
-    amountOutRaw: previews.quotes
-      .reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n)
-      .toString(),
-    minimumOutputRaw: previews.quotes
-      .reduce((sum, quote) => sum + BigInt(quote.quote.minAmountOut), 0n)
-      .toString(),
+    ...sumFundingQuoteOutputs(previews.quotes),
     expiresAt,
     ...(timeEstimateSeconds !== undefined && validQuoteTimeEstimateSeconds(timeEstimateSeconds)
       ? { timeEstimateSeconds }
