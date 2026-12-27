@@ -8,7 +8,7 @@ import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
   parsePublicPrivateSwapRoute
-} from '../../../../src/services/confidential/public-private-send-preview.ts'
+} from '../../../../src/services/workflows/send-privately.ts'
 import { EvmWalletClientError } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 import { resolveAccountAvailableRaw } from '../../../../src/services/send/transfer-availability.ts'
 import {

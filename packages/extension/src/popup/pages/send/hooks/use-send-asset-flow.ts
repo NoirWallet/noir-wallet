@@ -35,7 +35,7 @@ import { offerSaveRecipient } from '@/popup/components/address-book/save-recipie
 import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
-import { parsePublicPrivateSendDraft } from '@/services/confidential/public-private-send-preview'
+import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
   createCrossChainSendCapabilities,

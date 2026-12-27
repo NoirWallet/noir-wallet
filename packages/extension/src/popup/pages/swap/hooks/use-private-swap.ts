@@ -9,7 +9,8 @@ import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { findSavedSwapToken, isSameSwapAsset } from '@/services/swap/swap-token-selection'
+import { findSavedSwapToken } from '@/services/swap/swap-token-selection'
+import { isSameSwapAsset } from '@/core/transactions/rhea-swap-asset-identity'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useNativeZecSwapQuote } from '@/popup/hooks/useNativeZecSwapQuote'
@@ -19,12 +20,15 @@ import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
+import { shieldProviders } from '@/services/shield/provider-registry'
+import { buildAccountKey } from '@/core/wallet/account-scope'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import {
   confidentialDestinationFormToken,
-  resolveNativeZecIntentsDestination,
-  type SwapSession
-} from '@/services/swap/swap-page-model'
+  resolveNativeZecIntentsDestination
+} from '@/services/workflows/shield-swap'
+import { type SwapSession } from '@/services/swap/swap-page-model'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import {
@@ -69,7 +73,7 @@ import {
   useGasStationFormFeeBalance,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
-import { getTransferDomainBalanceRaw } from '@/services/confidential/private-balance-transfer'
+import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
@@ -210,14 +214,27 @@ export function usePrivateSwap(
       : shieldSource && shieldSource !== 'intents'
         ? shieldSource
         : ('shielded' as const)
-  const selectedZecSource =
-    zecSourceRows.find(
-      row =>
-        row.zcashFundingSource === fundingSource &&
-        (session.state.selection?.kind !== 'native-zec' ||
-          !session.state.selection.address ||
-          row.option.address === session.state.selection.address)
-    ) ?? zecSourceRows.find(row => row.zcashFundingSource === fundingSource)
+  const sourceContext = {
+    account: activeAccount,
+    network: currentNetwork,
+    facts: nearMessageKey,
+    scope:
+      walletId && accountId
+        ? { walletId, accountId, accountKey: buildAccountKey(currentNetwork, walletId, accountId) }
+        : null
+  }
+  const selectedOption = nativeActive
+    ? shieldProviders['zcash-shield'].selectSwapSource(
+        {
+          ...sourceContext,
+          enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+        },
+        zecSourceRows.map(row => row.option),
+        fundingSource,
+        session.state.selection?.kind === 'native-zec' ? session.state.selection.address : undefined
+      )
+    : null
+  const selectedZecSource = zecSourceRows.find(row => row.option === selectedOption)
   const managedAssets = useMemo(() => resolveManagedIntentsCatalog(catalog), [catalog])
   const nativeConfidentialDestinations = useMemo(
     () =>
@@ -372,8 +389,9 @@ export function usePrivateSwap(
     const fundedIds = new Set(funded.map(asset => asset.asset.asset.id))
     return [...funded, ...confidentialOptions.filter(asset => !fundedIds.has(asset.asset.asset.id))]
   }, [confidentialOptions, displayBalances])
-  const from =
-    sourceChoices.find(asset => asset.asset.asset.id === fromId) ?? sourceChoices[0] ?? null
+  const from = isPortfolioModelForScope(portfolio, walletId, accountId)
+    ? shieldProviders['near-confidential'].selectSwapSource(sourceContext, sourceChoices, fromId)
+    : null
   const to = nativeZecDestination
     ? (confidentialOptions.find(asset => asset.managed.protocolAssetId === ZEC_ZCASH_ASSET) ?? null)
     : (confidentialOptions.find(asset => asset.asset.asset.id === toId) ??
@@ -742,7 +760,11 @@ export function usePrivateSwap(
           t
         ) ?? null,
       canGetQuote: Boolean(
-        nativeQuoteState.ready && nativeQuoteState.quote && !insufficient && selectedFee.ready
+        selectedZecSource &&
+        nativeQuoteState.ready &&
+        nativeQuoteState.quote &&
+        !insufficient &&
+        selectedFee.ready
       ),
       appFee:
         nativeQuoteState.quote?.review.appFeeBps && swap.tokenIn
@@ -1001,12 +1023,14 @@ export function usePrivateSwap(
       })
       return
     }
-    if (!nativeActive || !swap.tokenIn || !swap.tokenOut || !swap.isZecSource) return
+    if (!nativeActive || !selectedZecSource || !swap.tokenIn || !swap.tokenOut || !swap.isZecSource)
+      return
     const reversedSource = [...confidentialOptions, ...nativeConfidentialDestinations].find(
       asset =>
         isSameSwapAsset(asset.asset.asset.id, swap.tokenOut?.assetId) ||
         isSameSwapAsset(asset.managed.protocolAssetId, swap.tokenOut?.assetId)
     )
+    if (!reversedSource) return
     const zec = confidentialOptions.find(asset => asset.managed.protocolAssetId === ZEC_ZCASH_ASSET)
     session.dispatch({
       type: 'reverse',
@@ -1014,7 +1038,7 @@ export function usePrivateSwap(
       to: swap.tokenOut,
       selection: { kind: 'confidential', destination: fundingSource }
     })
-    if (reversedSource) setFromId(reversedSource.asset.asset.id)
+    setFromId(reversedSource.asset.asset.id)
     if (zec) setToId(zec.asset.asset.id)
     setNativeZecDestination(fundingSource)
     patch({
@@ -1041,6 +1065,7 @@ export function usePrivateSwap(
     nativeReverseSource,
     nativeZecDestination,
     patch,
+    selectedZecSource,
     session,
     swap,
     to,

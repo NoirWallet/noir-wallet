@@ -181,6 +181,10 @@ import {
 import { homeActivityPath } from '@/lib/wallet-entry'
 import { homeAssetDomainPath } from '@/popup/pages/home/utils/home-navigation'
 import {
+  getTransferDomainBalanceRaw,
+  type TransferDomain
+} from '@/services/portfolio/asset-domains'
+import {
   balanceTransferDomainLabel as domainLabel,
   incognitoAddressFamilyLabel,
   buildCrossChainPrivateWithdrawReviewPath,
@@ -190,14 +194,12 @@ import {
   fixedTransferSide,
   normalizePrivateBalanceTransferInput,
   getNearMoveChainIds,
-  getTransferDomainBalanceRaw,
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
   resolveBalanceTransferIntent,
   selectDefaultTransferAssetId,
-  type PrivateBalanceTransferDirection,
-  type TransferDomain
-} from '@/services/confidential/private-balance-transfer'
+  type PrivateBalanceTransferDirection
+} from '@/services/workflows/private-balance-transfer'
 import { getEvmTokenFeeBalanceError } from '@/services/send/evm-send-validation'
 import { buildMoveToMainEvmPath } from '@/services/send/evm-send-routing'
 import {

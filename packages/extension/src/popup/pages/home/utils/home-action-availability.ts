@@ -9,7 +9,7 @@ import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { getNearMoveChainIds } from '@/core/chains/near/near-incognito-move'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { isSwapNetworkEnabled } from '@/services/swap/swap-catalog-loading'
-import { getPrivateTransferChainIds } from '@/services/confidential/private-balance-transfer'
+import { getPrivateTransferChainIds } from '@/services/workflows/private-balance-transfer'
 
 export interface HomeActionAvailability {
   readonly canDepositWithdraw: boolean

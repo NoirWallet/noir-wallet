@@ -88,7 +88,7 @@ import {
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import type { RheaSwapQuoteView, RheaSwapToken } from '@/services/swap/rhea'
 import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'

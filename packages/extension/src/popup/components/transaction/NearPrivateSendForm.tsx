@@ -47,7 +47,7 @@ import {
 } from '@/services/send/near-send-validation'
 import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { buildPublicPrivateSendPath } from '@/services/confidential/public-private-send-preview'
+import { buildPublicPrivateSendPath } from '@/services/workflows/send-privately'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'

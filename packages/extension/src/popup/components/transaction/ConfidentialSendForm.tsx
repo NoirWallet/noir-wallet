@@ -95,14 +95,14 @@ import {
 import {
   normalizePrivateBalanceTransferInput,
   resolvePrivateBalanceTransferAmount
-} from '@/services/confidential/private-balance-transfer'
+} from '@/services/workflows/private-balance-transfer'
 import { estimateConfidentialSendTime } from '@/services/send/send-time-estimate'
 import {
   insufficientBalanceLabel,
   localizedQuoteAction,
   quoteAcceptanceLabelFor
 } from '@/popup/components/swap/swap-copy'
-import { confidentialQuoteTerms } from '@/services/swap/quote-review'
+import { confidentialQuoteTerms } from '@/services/workflows/shield-swap'
 import {
   createGasStationPreview,
   GasStationNetworkFee,
@@ -114,7 +114,7 @@ import {
   nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
-import { getTransferDomainBalanceRaw } from '@/services/confidential/private-balance-transfer'
+import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'

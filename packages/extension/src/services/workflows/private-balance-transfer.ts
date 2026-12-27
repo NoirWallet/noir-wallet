@@ -6,7 +6,6 @@ import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chai
 import {
   getNearMoveChainIds,
   nearDirectQuoteAsset,
-  readNearMoveDomainRaw,
   selectBalanceTransferMethod
 } from '@/core/chains/near/near-incognito-move'
 import {
@@ -15,14 +14,15 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { getIncognito, type AccountNetworksView } from '@/services/account/account-networks-client'
-import { getAssetDomainRaw, type AssetDomain } from '@/services/portfolio/asset-domains'
+import {
+  getTransferDomainBalanceRaw,
+  type TransferDomain
+} from '@/services/portfolio/asset-domains'
 import { buildAddToPrivateEvmPath } from '@/services/send/evm-send-routing'
 
 export { getNearMoveChainIds, selectBalanceTransferMethod }
 
 export type PrivateBalanceTransferDirection = 'main-to-private' | 'private-to-main'
-
-export type TransferDomain = Exclude<AssetDomain, 'all'>
 
 export function buildPrivateDepositReviewPath(input: {
   readonly sourceAssetId: string
@@ -295,23 +295,6 @@ export type BalanceTransferIntent = NonNullable<ReturnType<typeof resolveBalance
 
 export function fixedTransferSide(intent: BalanceTransferIntent | null): 'to' | 'from' | null {
   return intent === 'deposit' ? 'to' : intent === 'withdraw' ? 'from' : null
-}
-
-export function getTransferDomainBalanceRaw(
-  asset: PortfolioAssetView,
-  domain: TransferDomain
-): string | null {
-  if (asset.asset.chainId.startsWith('near:')) {
-    return readNearMoveDomainRaw(asset.balance, domain)
-  }
-  if (
-    domain === 'shield' &&
-    asset.asset.chainId.startsWith('eip155:') &&
-    asset.balance.confidentialRaw === undefined
-  ) {
-    return null
-  }
-  return getAssetDomainRaw(asset, domain)
 }
 
 function parseTransferDomain(value: string | null | undefined): TransferDomain | null {

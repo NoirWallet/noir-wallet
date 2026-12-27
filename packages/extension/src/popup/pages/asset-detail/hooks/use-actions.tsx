@@ -14,7 +14,7 @@ import {
   migrationPath,
   type MigrationSource
 } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
-import type { BalanceTransferIntent } from '@/services/confidential/private-balance-transfer'
+import type { BalanceTransferIntent } from '@/services/workflows/private-balance-transfer'
 import {
   buildShieldActionPath,
   SHIELD_ACTIONS

@@ -9,7 +9,7 @@ import type { Network } from '@/types'
 import {
   getTransferDomainBalanceRaw,
   type TransferDomain
-} from '@/services/confidential/private-balance-transfer'
+} from '@/services/portfolio/asset-domains'
 import { resolveShieldManagedAsset } from '@/services/confidential/shield-transfer'
 import {
   getCrossChainSendDestinationAssetId,

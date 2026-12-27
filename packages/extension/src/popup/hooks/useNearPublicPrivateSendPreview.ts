@@ -12,7 +12,7 @@ import {
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
 import { useSettingsStore } from '@/store/settings-store'

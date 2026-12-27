@@ -6,7 +6,7 @@ import {
   buildZcashPublicPrivateSendPreviewRequest,
   parsePublicPrivateSendDraft,
   parsePublicPrivateSwapRoute
-} from '../../../src/services/confidential/public-private-send-preview.ts'
+} from '../../../src/services/workflows/send-privately.ts'
 
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
@@ -21,7 +21,7 @@ import {
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
   selectDefaultTransferAssetId
-} from '../../../src/services/confidential/private-balance-transfer.ts'
+} from '../../../src/services/workflows/private-balance-transfer.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'

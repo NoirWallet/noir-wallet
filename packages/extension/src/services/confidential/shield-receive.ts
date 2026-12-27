@@ -9,7 +9,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types/wallet'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { getAssetDomainRaw, type ShieldProvider } from '@/services/portfolio/asset-domains'
-import { canAuthorizeNearConfidentialShield } from './shield-login'
+import { shieldProviders } from '@/services/shield/provider-registry'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { listDepositTokenChoices } from './shield-deposit-options'
 import { listExternalShieldReceiveAssets } from './shield-deposit-route'
@@ -44,7 +44,12 @@ export function canReceiveNearShield(
   account: AccountNetworksView,
   facts?: NearMessageKeyFacts | null
 ): boolean {
-  return canAuthorizeNearConfidentialShield(account, network === 'mainnet', facts)
+  return shieldProviders['near-confidential'].isEligible({
+    account,
+    network,
+    facts,
+    operation: 'receive'
+  })
 }
 
 export function listShieldReceiveTokens(
@@ -95,7 +100,12 @@ export function listShieldReceiveTokens(
   const address = getConfidentialZcashTransferRecipients(account, network).find(
     item => item.privacy === 'shielded'
   )?.address
-  if (!chain || !address) return tokens
+  if (
+    !chain ||
+    !address ||
+    !shieldProviders['zcash-shield'].isEligible({ account, network, operation: 'receive' })
+  )
+    return tokens
 
   const assetId = `${zcashChainId}/slip44:133`
   const native: ShieldReceiveRoute = {

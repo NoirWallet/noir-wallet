@@ -14,7 +14,7 @@ import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
   readPublicPrivacySwapType
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
 import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'

@@ -21,12 +21,8 @@ import {
 import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
 import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
-import {
-  confidentialQuoteTerms,
-  nativeZecQuoteTerms,
-  rheaQuoteTerms,
-  shieldSwapPreviewTerms
-} from '@/services/swap/quote-review'
+import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
+import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
 import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
 import {
   buildShieldSwapRequest,

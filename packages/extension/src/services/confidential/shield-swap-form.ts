@@ -1,5 +1,6 @@
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
+import { isConfidentialZecAsset } from '@/services/shield/providers/near-confidential'
 import type { FundingSource, Network } from '@/types'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
@@ -114,24 +115,12 @@ export function shieldSwapPickerChain(asset: ShieldFundingAsset) {
   }
 }
 
-function isNativeZecAsset(asset: ShieldFundingAsset, network: Network): boolean {
-  const chainId = getZcashChainId(network)
-  const assetId = `${chainId}/slip44:133`
-  return (
-    asset.chain.chain.id === chainId &&
-    asset.asset.asset.id === assetId &&
-    asset.managed.chainId === chainId &&
-    asset.managed.assetId === assetId &&
-    asset.managed.protocolAssetId === ZEC_ZCASH_ASSET
-  )
-}
-
 function canMoveShieldSwapZecToUnifiedAddress(
   source: ShieldFundingAsset | null,
   address: string | undefined,
   network: Network
 ): boolean {
-  if (!source || !address || !isNativeZecAsset(source, network)) return false
+  if (!source || !address || !isConfidentialZecAsset(source, network)) return false
   try {
     return parseZcashAddress(address, network).scheme === 'zcash-full-unified'
   } catch {
@@ -304,7 +293,7 @@ export function buildShieldSwapRequest(
   const amountIssue = getShieldSwapAmountIssue(input.amount, input.from, input.balances)
   if (
     (sameAsset && !nativeZecMove) ||
-    (nativeZecSwap && !isNativeZecAsset(input.to, input.network)) ||
+    (nativeZecSwap && !isConfidentialZecAsset(input.to, input.network)) ||
     (amountIssue &&
       !(preview && (amountIssue === 'insufficient' || amountIssue === 'balance-unavailable'))) ||
     !Number.isSafeInteger(input.slippageBps) ||

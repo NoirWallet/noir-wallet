@@ -1,5 +1,4 @@
 export {
-  CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   CONFIDENTIAL_FUNDING_PURPOSES,
   CONFIDENTIAL_WITHDRAW_DEFAULT_COUNT,
   CONFIDENTIAL_WITHDRAW_MIN_COUNT,
@@ -30,6 +29,7 @@ export {
   type ConfidentialWithdrawRequest,
   type ConfidentialWithdrawRow
 } from './confidential-funding-model'
+export { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/transactions/confidential-funding-binding'
 export {
   createConfidentialFundingGraph,
   getConfidentialFundingPlanId,

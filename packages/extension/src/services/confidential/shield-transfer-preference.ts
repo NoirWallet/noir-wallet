@@ -6,7 +6,7 @@ import { getConfidentialAvailableForAsset } from '@/services/confidential'
 import {
   getTransferDomainBalanceRaw,
   type TransferDomain
-} from '@/services/confidential/private-balance-transfer'
+} from '@/services/portfolio/asset-domains'
 import {
   listNearShieldPickerAssets,
   resolveShieldManagedAsset

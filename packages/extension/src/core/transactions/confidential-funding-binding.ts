@@ -1,6 +1,8 @@
 import type { OneClickOrder } from './one-click-order'
 import { confidentialPrivateTokenId } from '@/core/portfolio/confidential-balances'
 
+export const CONFIDENTIAL_SESSION_REQUIRED_ERROR = 'Shield authorization is required.'
+
 export interface ConfidentialQuotePayload {
   readonly quoteRequest: Readonly<Record<string, unknown>>
   readonly quote: Readonly<{

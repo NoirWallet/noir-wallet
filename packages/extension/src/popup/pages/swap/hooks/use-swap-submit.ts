@@ -33,9 +33,9 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
+import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
 import {
   isPreparedSwapFeeUnaffordable,
-  resolveSwapResultReturnPaths,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
 import { nearGasStationReviewDraft } from '@/popup/pages/gas-station/gas-panel'

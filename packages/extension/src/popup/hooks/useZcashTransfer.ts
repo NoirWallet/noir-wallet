@@ -5,7 +5,7 @@ import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
   getPublicPrivateSendRouteCost
-} from '@/services/confidential/public-private-send-preview'
+} from '@/services/workflows/send-privately'
 import { useZcashBalanceTransferQuote } from '@/popup/hooks/useZcashBalanceTransferQuote'
 import { useZcashPrivateSendPreview } from '@/popup/hooks/useZcashPrivateSendPreview'
 import {

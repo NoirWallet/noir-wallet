@@ -35,8 +35,6 @@ import {
   type ConfidentialFundingPhase
 } from '@/core/transactions/confidential-funding-progress'
 
-export const CONFIDENTIAL_SESSION_REQUIRED_ERROR = 'Shield authorization is required.'
-
 export interface ConfidentialWithdrawRow {
   readonly sequence: number
   readonly sourceAmountRaw: string

@@ -1,4 +1,4 @@
-import type { BalanceTransferIntent } from '@/services/confidential/private-balance-transfer'
+import type { BalanceTransferIntent } from '@/services/workflows/private-balance-transfer'
 import type { FundingSource } from '@/types/wallet'
 import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { PublicZcashSource } from './display'

@@ -24,7 +24,7 @@ import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   resolvePublicPrivateSendQuotePair
-} from '../../../src/services/confidential/public-private-send-preview.ts'
+} from '../../../src/services/workflows/send-privately.ts'
 import {
   isPreparedSwapFeeUnaffordable,
   isPrivateSwapDestinationSupported,

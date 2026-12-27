@@ -1,4 +1,4 @@
-import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential/confidential-funding-model'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/transactions/confidential-funding-binding'
 import { getRheaSwapMinimumAmount } from '@/services/clients/crosschain-dex/error'
 import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { english, type Translator } from '@/i18n/translator'

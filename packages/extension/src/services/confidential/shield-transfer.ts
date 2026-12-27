@@ -1,6 +1,14 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import type { ActivityItem } from '@/core/activity'
-import { supportsEvmConfidentialShield } from '@/core/chains/evm'
+import {
+  isConfidentialTransferAsset,
+  nearConfidentialProvider,
+  shieldFundingAvailableRaw
+} from '@/services/shield/providers/near-confidential'
+export {
+  getShieldTransferChainIds,
+  shieldFundingAvailableRaw
+} from '@/services/shield/providers/near-confidential'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
@@ -54,12 +62,11 @@ import {
   nearOperationProtocolAssetId,
   nearOperationWalletAssetId
 } from '@/core/chains/near/near-portfolio-assets'
-import type { TransferDomain } from './private-balance-transfer'
+import type { TransferDomain } from '@/services/portfolio/asset-domains'
 import type { TokenPickerBalance } from '@/services/tokens/token-selector-visibility'
 import { getCrossChainSendAssetGroup } from '@/services/send/cross-chain-send-assets'
 import { formatIntentsConfirmationTime } from '@/services/send/confirmation-time-format'
 import { english, type Translator } from '@/i18n/translator'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
 
 type ShieldTransferAsset = Pick<
   IntentsManagedAsset,
@@ -492,32 +499,11 @@ export function selectShieldWithdrawDestinationForNetwork(
   )
 }
 
-export function shieldFundingAvailableRaw(
-  asset: ShieldFundingAsset | null,
-  balances: readonly Readonly<{ tokenId: string; available: string }>[] | null
-): string {
-  const listed =
-    asset && balances
-      ? getConfidentialAvailableForAsset(balances, asset.managed.protocolAssetId)
-      : null
-  if (asset?.chain.chain.family === 'near') {
-    const raw = asset.asset.balance.confidentialRaw
-    // The portfolio figure can still include an unconfirmed Shield Send reservation.
-    if (typeof raw === 'string' && /^(?:0|[1-9][0-9]*)$/.test(raw)) {
-      if (listed === null) return raw
-      return BigInt(raw) < BigInt(listed) ? raw : listed
-    }
-  }
-  return listed ?? '0'
-}
-
 export function shieldFundingSources(
   assets: readonly ShieldFundingAsset[],
   balances: readonly Readonly<{ tokenId: string; available: string }>[] | null
 ): readonly ShieldFundingAsset[] {
-  return balances
-    ? assets.filter(asset => BigInt(shieldFundingAvailableRaw(asset, balances)) > 0n)
-    : []
+  return nearConfidentialProvider.fundedAssets(assets, balances)
 }
 
 export function selectDefaultShieldWithdrawSource(
@@ -742,35 +728,8 @@ export function isShieldTransferRoute(from: TransferDomain, to: TransferDomain):
   )
 }
 
-export function getShieldTransferChainIds(
-  account: AccountNetworksView | null,
-  mainnet: boolean
-): readonly string[] {
-  if (!mainnet || !account || !supportsEvmConfidentialShield(account.walletSource)) return []
-  return account.networks.flatMap(({ chain, addresses }) =>
-    chain.family === 'evm' &&
-    chain.network.kind === 'mainnet' &&
-    chain.capabilities.transaction.status === 'available' &&
-    addresses.some(
-      ({ preferredForReceive, value }) =>
-        preferredForReceive && /^0x[0-9a-f]{40}$/i.test(value) && !/^0x0{40}$/i.test(value)
-    )
-      ? [chain.id]
-      : []
-  )
-}
-
 export function isClusterTransferRoute(from: TransferDomain, to: TransferDomain): boolean {
   return (from === 'public' && to === 'private') || (from === 'private' && to === 'public')
-}
-
-function isValidShieldFundingAsset(item: ShieldFundingAsset): boolean {
-  return (
-    item.chain.chain.capabilities.transaction.status === 'available' &&
-    item.asset.asset.chainId === item.chain.chain.id &&
-    item.managed.assetId === item.asset.asset.id &&
-    item.managed.chainId === item.chain.chain.id
-  )
 }
 
 const NEAR_CONFIDENTIAL_SEARCH_TERMS = Object.freeze(['wnear', 'wrap.near'])
@@ -843,7 +802,11 @@ function isShieldMoveDestination(
   destination: ShieldFundingAsset,
   network: Network
 ): boolean {
-  if (!isValidShieldFundingAsset(source) || !isValidShieldFundingAsset(destination)) return false
+  if (
+    !isConfidentialTransferAsset(source, network) ||
+    !isConfidentialTransferAsset(destination, network)
+  )
+    return false
   if (source.chain.chain.family === 'near' || destination.chain.chain.family === 'near') {
     return isNearDirectShieldRoute(source, destination)
   }
@@ -886,7 +849,11 @@ function isShieldSendDestination(
   destination: ShieldFundingAsset,
   network: Network
 ): boolean {
-  if (!isValidShieldFundingAsset(source) || !isValidShieldFundingAsset(destination)) return false
+  if (
+    !isConfidentialTransferAsset(source, network) ||
+    !isConfidentialTransferAsset(destination, network)
+  )
+    return false
   if (source.chain.chain.family === 'near' || destination.chain.chain.family === 'near') {
     if (isNearDirectShieldRoute(source, destination)) return true
     if (network !== 'mainnet' || source.chain.chain.id === destination.chain.chain.id) return false
