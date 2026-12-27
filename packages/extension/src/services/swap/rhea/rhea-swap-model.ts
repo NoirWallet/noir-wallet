@@ -10,7 +10,8 @@ import type {
   SwapExecution,
   SwapTokenListItem
 } from '@/services/clients/crosschain-dex/protocol'
-import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { RheaSwapToken } from '@/core/swap/rhea-swap-request'
+export type { RheaSwapToken } from '@/core/swap/rhea-swap-request'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'
 import type { ExecutionAccount } from '@/core/accounts/execution-identity'
@@ -593,15 +594,6 @@ export function getRheaSwapTokenRouteAddress(
   return /^[1-9]\d*$/.test(token.rheaChainId) ? address.toLowerCase() : address
 }
 
-export interface RheaSwapToken extends SwapToken {
-  readonly rheaChainId: ChainRef
-  readonly tokenListChainId: number
-  readonly rheaAddress: string
-  readonly isNative: boolean
-  readonly sources: readonly string[]
-  readonly isDisplaySeed?: true
-}
-
 /**
  * Catalog identity shared by catalog loading and cached-catalog parsing. Native rows are keyed by
  * protocol asset because routes can share one native RHEA address: the OKX and NEAR Intents SOL
@@ -877,6 +869,12 @@ export function toRheaSwapToken(item: SwapTokenListItem): RheaSwapToken {
     price: numericPrice,
     priceUpdatedAt,
     symbol: readString(item.symbol, 'RHEA Swap token symbol', 64),
+    ...(item.name &&
+    item.name.trim() === item.name &&
+    item.name.length <= 256 &&
+    !CONTROL_CHARACTERS.test(item.name)
+      ? { name: item.name }
+      : {}),
     rheaChainId: item.chain,
     tokenListChainId: item.tokenListChainId,
     rheaAddress: quoteAddress,

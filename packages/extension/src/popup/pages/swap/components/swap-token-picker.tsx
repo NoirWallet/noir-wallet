@@ -112,6 +112,7 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
     <TokenSelectorDialog position="bottom" open={open} onOpenChange={next => !next && close()}>
       {open && picker && (
         <SwapTokenSelector
+          enableTokenSearch={domain === 'public'}
           scopeNetwork={currentNetwork}
           spotPriceNetwork={currentNetwork}
           zcashFundingSource={selectorZcashFundingSource}

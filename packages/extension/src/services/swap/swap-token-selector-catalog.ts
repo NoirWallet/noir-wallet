@@ -14,9 +14,9 @@ import {
 import {
   preferWalletEvmQuoteToken,
   toManagedEvmSwapToken,
-  toWalletEvmQuoteToken,
-  toWalletNearQuoteToken
-} from '@/services/tokens/token-address-discovery'
+  toWalletEvmQuoteToken
+} from '@/core/tokens/evm-swap-token'
+import { toWalletNearQuoteToken } from '@/services/tokens/token-address-discovery'
 import { resolveAccountAvailableRaw } from '@/services/send/transfer-availability'
 
 export interface SwapTokenSelectorCatalog {

@@ -88,7 +88,7 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { toWalletEvmQuoteToken } from '@/services/tokens/token-address-discovery'
+import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import {
