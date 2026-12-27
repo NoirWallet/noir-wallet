@@ -300,3 +300,18 @@ export function DAppNetworkCard({ chain, network, chainId, fee }: DAppNetworkCar
     </section>
   )
 }
+
+export function ApprovalDetailRow({
+  label,
+  children
+}: {
+  readonly label: string
+  readonly children: ReactNode
+}) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-muted">{label}</span>
+      <span className="min-w-0 text-right">{children}</span>
+    </div>
+  )
+}

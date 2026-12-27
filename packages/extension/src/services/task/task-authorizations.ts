@@ -101,3 +101,41 @@ export async function revokeTaskAuthorization(
     throw new Error(getResponseErrorMessage(response) ?? t('tasks.revokeFailed'))
   }
 }
+
+export function formatAuthorizationDuration(durationMs: number, t: Translator): string {
+  const minutes = Math.round(durationMs / 60_000)
+  if (minutes < 60) return t(minutes === 1 ? 'tasks.minute' : 'tasks.minutes', { minutes })
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 48) {
+    const days = Math.floor(hours / 24)
+    const restHours = hours % 24
+    const daysText = t('tasks.days', { days })
+    return restHours === 0 ? daysText : `${daysText} ${t('tasks.hoursShort', { hours: restHours })}`
+  }
+  const rest = minutes % 60
+  const hoursText = t(hours === 1 ? 'tasks.hour' : 'tasks.hours', { hours })
+  return rest === 0 ? hoursText : `${hoursText} ${t('send.minutes', { value: rest })}`
+}
+
+/** When an authorization approved now ends, e.g. "21:40 (6 hours)" or "tomorrow 03:10 (6 hours)". */
+export function formatAuthorizationEnd(
+  durationMs: number,
+  t: Translator,
+  locale: string,
+  now: number = Date.now()
+): string {
+  const end = new Date(now + durationMs)
+  const startDay = new Date(now)
+  startDay.setHours(0, 0, 0, 0)
+  const endDay = new Date(end)
+  endDay.setHours(0, 0, 0, 0)
+  const days = Math.round((endDay.getTime() - startDay.getTime()) / 86_400_000)
+  const time = formatTimeOfDay(end.getTime(), locale)
+  const when =
+    days === 0
+      ? time
+      : days === 1
+        ? t('tasks.tomorrow', { time })
+        : `${end.toLocaleDateString(locale)} ${time}`
+  return `${when} (${formatAuthorizationDuration(durationMs, t)})`
+}

@@ -1,5 +1,6 @@
 // What the key export window reads from the Background, and the file it saves.
 
+import { readTaskRequest } from './task-approval'
 import { isRecord } from '@/lib/record'
 import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
 import { english, type Translator } from '@/i18n/translator'
@@ -12,27 +13,7 @@ export interface TaskKeyExportView {
 
 // The Background builds this from the stored task; anything malformed blocks the window.
 export function readTaskKeyExportView(data: unknown): TaskKeyExportView | null {
-  if (
-    !isRecord(data) ||
-    !Number.isSafeInteger(data.taskSequence) ||
-    typeof data.scene !== 'string' ||
-    !Array.isArray(data.legs) ||
-    data.legs.length === 0 ||
-    !data.legs.every(
-      leg =>
-        isRecord(leg) &&
-        Number.isSafeInteger(leg.legIndex) &&
-        typeof leg.address === 'string' &&
-        /^0x[0-9a-fA-F]{40}$/.test(leg.address)
-    )
-  ) {
-    return null
-  }
-  return {
-    taskSequence: data.taskSequence as number,
-    scene: data.scene,
-    legs: data.legs as TaskKeyExportView['legs']
-  }
+  return readTaskRequest(data, 'bsc')
 }
 
 /** What is wrong with the file password as typed twice; null once the two can be used. */
