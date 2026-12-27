@@ -1,6 +1,27 @@
 import { asRecord } from '@/lib/record'
 import { getRheaAccessTokens } from '@/config/intents'
 import { request } from '@/lib/fetch'
+import { FOUR_MEME_BSC_ZEC, FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
+import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
+
+const bsc = { chain: '56', token: FOUR_MEME_BSC_ZEC, decimals: FOUR_MEME_BSC_ZEC_DECIMALS } as const
+const zcash = { chain: 'zcash', token: 'zec', decimals: 8 } as const
+
+export function fourMemeRoute(direction: FourMemeDirection) {
+  return direction === 'shield'
+    ? { source: bsc, destination: zcash }
+    : { source: zcash, destination: bsc }
+}
+
+export function fourMemeParticipants(
+  direction: FourMemeDirection,
+  receiving: string,
+  shielded: string
+) {
+  return direction === 'shield'
+    ? { sender: receiving, recipient: shielded }
+    : { sender: shielded, recipient: receiving }
+}
 
 export class FourMemeRheaError extends Error {
   readonly status: number

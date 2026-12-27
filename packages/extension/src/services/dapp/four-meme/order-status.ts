@@ -5,8 +5,13 @@ import {
   readRheaSwapReportRecordId,
   type OrderStatus
 } from '@/services/clients/crosschain-dex/protocol'
-import { FOUR_MEME_BSC_ZEC, FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
-import { getFourMemeRheaJson, postFourMemeRheaJson } from './rhea'
+import { readFourMemeMcaAccountId } from './mca-lookup'
+import {
+  fourMemeParticipants,
+  fourMemeRoute,
+  getFourMemeRheaJson,
+  postFourMemeRheaJson
+} from './rhea'
 import { parseFourMemeUnits } from '@/core/dapp/four-meme/units'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
@@ -14,11 +19,9 @@ export const FOUR_MEME_OMNI_TRADE_REPORT_PATH = '/crosschain/swap/report'
 const REPORT_URL = `${RHEA_API_URL}${FOUR_MEME_OMNI_TRADE_REPORT_PATH}`
 const ORDER_STATUS_URL = `${RHEA_API_URL}/api/swap/order-status`
 const HISTORY_URL = `${RHEA_API_URL}/api/swap/history`
-const FOUR_MEME_ZCASH_CHAIN = 'zcash'
-const FOUR_MEME_ZCASH_DECIMALS = 8
 const FOUR_MEME_OMNI_ROUTER = 'omniTrade'
 
-export interface FourMemeOmniTradeReportInput {
+interface FourMemeOmniTradeReportInput {
   readonly direction: FourMemeDirection
   readonly amount?: string
   readonly sender: string
@@ -28,6 +31,15 @@ export interface FourMemeOmniTradeReportInput {
   readonly estimatedOut?: string
   readonly mcaAccountId?: string | null
   readonly quoteId?: string
+}
+
+export function fourMemeEstimatedOutRaw(direction: FourMemeDirection, estimatedReceived?: string) {
+  if (!estimatedReceived) return undefined
+  try {
+    return parseFourMemeUnits(estimatedReceived, fourMemeRoute(direction).destination.decimals)
+  } catch {
+    return undefined
+  }
 }
 
 function isRealQuoteId(quoteId: string | undefined): quoteId is string {
@@ -42,20 +54,19 @@ function normalizeSourceHash(value: string): string {
 export function fourMemeOmniTradeReportBody(
   input: FourMemeOmniTradeReportInput
 ): Record<string, unknown> {
-  const sourceDecimals =
-    input.direction === 'shield' ? FOUR_MEME_BSC_ZEC_DECIMALS : FOUR_MEME_ZCASH_DECIMALS
+  const { source, destination } = fourMemeRoute(input.direction)
   return {
     sender: input.sender,
     recipient: input.recipient,
     from_hash: input.sourceHash,
-    from_token: input.direction === 'shield' ? FOUR_MEME_BSC_ZEC : 'zec',
-    to_token: input.direction === 'shield' ? 'zec' : FOUR_MEME_BSC_ZEC,
+    from_token: source.token,
+    to_token: destination.token,
     // Shield and Unshield report the deposit address returned by Omni Trade finalize.
     deposit_address: input.depositAddress?.trim() ?? '',
-    from_chain: input.direction === 'shield' ? '56' : FOUR_MEME_ZCASH_CHAIN,
-    to_chain: input.direction === 'shield' ? FOUR_MEME_ZCASH_CHAIN : '56',
+    from_chain: source.chain,
+    to_chain: destination.chain,
     is_cross_chain: true,
-    ...(input.amount ? { amount_in: parseFourMemeUnits(input.amount, sourceDecimals) } : {}),
+    ...(input.amount ? { amount_in: parseFourMemeUnits(input.amount, source.decimals) } : {}),
     ...(input.estimatedOut ? { estimated_out: input.estimatedOut } : {}),
     router: FOUR_MEME_OMNI_ROUTER,
     tx_type: 'cross-chain',
@@ -109,27 +120,34 @@ async function readFourMemeOmniTradeHistoryRecordIdBySender(
 
 /** Register the source transaction so Omni Trade can track delivery. */
 export async function reportFourMemeOmniTrade(
-  input: FourMemeOmniTradeReportInput
+  input: Omit<FourMemeOmniTradeReportInput, 'sender' | 'recipient' | 'mcaAccountId'> & {
+    receiving: string
+    shielded: string
+  }
 ): Promise<string | undefined> {
+  const participants = fourMemeParticipants(input.direction, input.receiving, input.shielded)
+  const mcaAccountId = await readFourMemeMcaAccountId(input.receiving).catch(() => null)
   const data = await postFourMemeRheaJson(
     REPORT_URL,
-    fourMemeOmniTradeReportBody(input),
+    fourMemeOmniTradeReportBody({ ...input, ...participants, mcaAccountId }),
     'Privacy Mode status is unavailable.'
   )
   const recordId = readFourMemeOmniTradeReportRecordId(data)
   if (recordId) return recordId
   // Shield BSC -> Zcash currently returns data: null even after the record is stored.
-  return readFourMemeOmniTradeHistoryRecordIdBySender(input.sender, input.sourceHash)
+  return readFourMemeOmniTradeHistoryRecordIdBySender(participants.sender, input.sourceHash)
 }
 
 /** Read the Omni Trade delivery status for a reported four.meme swap. */
-export async function readFourMemeOmniTradeStatus(recordId: string): Promise<OrderStatus> {
+export async function readFourMemeOmniTradeStatus(recordId: string) {
   const url = new URL(ORDER_STATUS_URL)
   url.searchParams.set('recordId', recordId)
   url.searchParams.set('router', FOUR_MEME_OMNI_ROUTER)
   const data = await getFourMemeRheaJson(url.toString(), 'Privacy Mode status is unavailable.')
   const record = asRecord(data)
-  return normalizeOrderStatus(record ?? {})
+  const status = normalizeOrderStatus(record ?? {})
+  if (status === 'completed') return 'completed' as const
+  return isFourMemeOmniTradeFailed(status) ? ('failed' as const) : undefined
 }
 
 export function isFourMemeOmniTradeFailed(status: OrderStatus): boolean {
