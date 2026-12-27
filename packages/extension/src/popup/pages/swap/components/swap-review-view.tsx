@@ -199,29 +199,43 @@ export function SwapReviewView({
       : approvalDetails
         ? t('swap.approveToken')
         : (confirmLabel ?? t('portfolio.swap'))
-  const primaryAction = localizedQuoteAction(t, {
-    confirmLabel: actionLabel,
-    onConfirm,
-    confirmDisabled:
-      insufficient ||
-      feeUnavailable ||
-      Boolean(preparationError) ||
-      quoteExpired ||
-      confirmDisabled,
-    refresh: awaitingBroadcast
-      ? undefined
-      : preparationError && onRetryPreparation && !nearBalanceShortage && !keyUnavailable
-        ? { onClick: onRetryPreparation, retry: true }
-        : quoteExpired
-          ? { onClick: onRefreshQuote }
-          : feeError
-            ? { onClick: onRetryFee, retry: true }
-            : undefined,
-    accept:
-      quoteAcceptanceLabel && onAcceptNewPrice
-        ? { label: quoteAcceptanceLabel, onClick: onAcceptNewPrice }
-        : undefined
-  })
+  const checkingStatus =
+    preparationError === t('swap.statusPending') || preparationError === t('swap.statusUnavailable')
+  const retryConfirmation = preparationError === t('swap.reviewAndRetry')
+  const primaryAction = checkingStatus
+    ? {
+        confirmLabel: t('send.checkStatus'),
+        onConfirm,
+        confirmDisabled: submitting,
+        confirmTone: undefined
+      }
+    : localizedQuoteAction(t, {
+        confirmLabel: actionLabel,
+        onConfirm,
+        confirmDisabled:
+          insufficient ||
+          feeUnavailable ||
+          (Boolean(preparationError) && !retryConfirmation) ||
+          quoteExpired ||
+          confirmDisabled,
+        refresh: awaitingBroadcast
+          ? undefined
+          : preparationError &&
+              !retryConfirmation &&
+              onRetryPreparation &&
+              !nearBalanceShortage &&
+              !keyUnavailable
+            ? { onClick: onRetryPreparation, retry: true }
+            : quoteExpired
+              ? { onClick: onRefreshQuote }
+              : feeError
+                ? { onClick: onRetryFee, retry: true }
+                : undefined,
+        accept:
+          quoteAcceptanceLabel && onAcceptNewPrice
+            ? { label: quoteAcceptanceLabel, onClick: onAcceptNewPrice }
+            : undefined
+      })
 
   return (
     <>

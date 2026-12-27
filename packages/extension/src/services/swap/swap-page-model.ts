@@ -1,5 +1,7 @@
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import type { PortfolioReadModel } from '@/core/portfolio'
+import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
+import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { decodeFunctionData, parseAbi } from 'viem'
@@ -704,6 +706,42 @@ export function isSelectableNearIncognitoSource(input: {
     input.blockchain === 'near' &&
     Boolean(pea && main && NEAR_IMPLICIT_ACCOUNT.test(pea) && pea !== main)
   )
+}
+
+export function matchesSwapApprovalRecipient(
+  reviewed: string,
+  current: string | undefined,
+  isEvm: boolean
+): boolean {
+  if (!reviewed || !current) return false
+  return isEvm ? reviewed.toLowerCase() === current.toLowerCase() : reviewed === current
+}
+
+export function resolveSwapApprovalDestination(
+  record: SwapApprovalContinuation,
+  token: RheaSwapToken,
+  portfolio: PortfolioReadModel,
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  privateAddresses: ReadonlyMap<string, string>,
+  zcashOptions: readonly FundingSourceOption[]
+) {
+  if (record.customRecipient || !record.recipientAddress) return null
+  if (isZecToken(token)) {
+    const option = zcashOptions.find(
+      candidate =>
+        candidate.address === record.recipientAddress &&
+        (record.destinationMode !== 'private' || candidate.type === 'shielded')
+    )
+    return option ? { zcashType: option.type } : null
+  }
+  const target = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
+  const address =
+    record.destinationMode === 'private'
+      ? resolvePrivateQuoteAddress(target, privateAddresses)
+      : target?.address
+  return matchesSwapApprovalRecipient(record.recipientAddress, address, target?.kind === 'evm')
+    ? { zcashType: undefined }
+    : null
 }
 
 export function isIncognitoSwapSourceSupported(

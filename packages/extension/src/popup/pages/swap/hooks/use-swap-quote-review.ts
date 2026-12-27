@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { classifyError } from '@/lib/errors'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
@@ -24,6 +25,7 @@ import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-inte
 import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
 import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
+import { canOpenShieldActivity, isUnsignedShieldTerminal } from '@/services/shield/transfer'
 import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/swap-form'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
@@ -35,7 +37,7 @@ type PrivateSwap = ReturnType<typeof usePrivateSwap>
 
 export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: PrivateSwap | null) {
   const { t } = useTranslation()
-  const { currentNetwork, walletId, accountId, portfolio } = useSwapAccount()
+  const { currentNetwork, walletId, accountId, portfolio, walletSourcesScope } = useSwapAccount()
   const { getState } = useSwapStore()
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
@@ -48,6 +50,15 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
   const sending = useSwapWorkflowState(state => state.sending)
   const quoteReview = useQuoteReview()
   const preparing = useRef(false)
+  const uncertainPlan = useRef<string | null>(null)
+  const currentScope = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    currentScope.current = walletSourcesScope
+    uncertainPlan.current = null
+    return () => {
+      currentScope.current = null
+    }
+  }, [walletSourcesScope])
   const feeTier = useSwapWorkflowState(state => state.networkFeeTier)
 
   const reviewPublic = useCallback(
@@ -326,8 +337,63 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     }
   }, [patch, privateSwap, quoteReview, accountId, walletId])
 
+  const inspectConfidential = useCallback(
+    async (planId: string, failure?: { cause: unknown }) => {
+      const isCurrent = () =>
+        walletSourcesScope !== null &&
+        currentScope.current === walletSourcesScope &&
+        getState().scopeKey === walletSourcesScope &&
+        getState().confidentialReview?.planId === planId
+      if (!isCurrent()) return
+      uncertainPlan.current = planId
+      try {
+        const plan = await confidentialFundingClient.get(planId)
+        if (!isCurrent()) return
+        if (
+          plan.planId !== planId ||
+          plan.network !== currentNetwork ||
+          plan.keyDomainId !== walletId ||
+          plan.accountId !== accountId
+        ) {
+          throw new Error('Swap plan scope changed')
+        }
+        if (canOpenShieldActivity(plan)) {
+          uncertainPlan.current = null
+          patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
+        } else if (isUnsignedShieldTerminal(plan)) {
+          uncertainPlan.current = null
+          quoteReview.reset()
+          patch({
+            confidentialReview: null,
+            viewStep: 'input',
+            preparationError: null,
+            quoteError: t('swap.notStarted')
+          })
+        } else if (plan.phase === 'prepared') {
+          uncertainPlan.current = null
+          patch({
+            preparationError: failure
+              ? classifyError(failure.cause).userMessage
+              : t('swap.reviewAndRetry')
+          })
+        } else {
+          patch({ preparationError: t('swap.statusPending') })
+        }
+      } catch {
+        if (isCurrent()) patch({ preparationError: t('swap.statusUnavailable') })
+      }
+    },
+    [accountId, currentNetwork, getState, patch, quoteReview, t, walletId, walletSourcesScope]
+  )
+
   const reviewConfidential = useCallback(async () => {
     if (!privateSwap?.confidential || preparing.current) return
+    const state = getState()
+    if (
+      state.sending ||
+      (uncertainPlan.current && uncertainPlan.current === state.confidentialReview?.planId)
+    )
+      return
     const confidential = privateSwap.confidential
     if (
       !walletId ||
@@ -407,11 +473,15 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         void confidentialFundingClient.cancel(review.planId).catch(() => {})
         throw new Error('Swap review changed. Try again.')
       }
-      quoteReview.stage(confidential.draftKey, {
+      const staged = quoteReview.stage(confidential.draftKey, {
         id: JSON.stringify([review.planId, review.payloadFingerprint]),
         terms: confidentialQuoteTerms(review),
         expiresAt: review.expiresAt
       })
+      if (!staged) {
+        void confidentialFundingClient.cancel(review.planId).catch(() => {})
+        return
+      }
       patch({
         confidentialReview: review,
         confidentialStationPayment: null,
@@ -453,7 +523,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     if (state.preparedTransfer) {
       void quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
     }
-    if (state.confidentialReview) {
+    if (state.confidentialReview && uncertainPlan.current !== state.confidentialReview.planId) {
       void confidentialFundingClient.cancel(state.confidentialReview.planId).catch(() => {})
     }
     patch({
@@ -520,7 +590,11 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           : null
   const quoteExpired = useQuoteReviewTimer({
     expiresAt,
-    active: viewStep === 'review' && !preparing.current && !sending,
+    active:
+      viewStep === 'review' &&
+      !preparing.current &&
+      !sending &&
+      !(uncertainPlan.current && uncertainPlan.current === confidentialReview?.planId),
     refresh: () => {
       if (confidentialReview) void reviewConfidential()
       else if (nativeReview) void reviewNativeZec()
@@ -556,6 +630,9 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     getQuote,
     cancelReview,
     reviewPublic,
+    inspectConfidential,
+    uncertainPlan,
+    currentScope,
     reviewScope,
     reviewId
   }

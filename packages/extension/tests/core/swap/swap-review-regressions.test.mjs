@@ -42,6 +42,7 @@ import {
 import {
   buildShieldSwapZecSourceOption,
   buildZcashSwapRows,
+  selectZcashSwapSource,
   resolveDefaultShieldZecSource
 } from '../../../src/services/shield/swap-zec-sources.ts'
 import { getFundingSourceOptions } from '../../../src/core/wallet/funding-source.ts'
@@ -1793,7 +1794,9 @@ it('keeps private Swap approval amounts after a signer return and honors manual 
   for (const params of [returned, canonical]) {
     const domain = resolveSwapBalanceDomain(params, record)
     const synced =
-      domain === restored.domain ? restored : swapSessionReducer(restored, { type: 'domain', domain })
+      domain === restored.domain
+        ? restored
+        : swapSessionReducer(restored, { type: 'domain', domain })
     assert.equal(synced.amount, record.amountIn)
     assert.equal(synced.domain, 'private')
   }
@@ -1920,6 +1923,17 @@ it('lists Intents and native Shield ZEC as separate selectable sources with dist
       input.network
     )
   const { sources, destinations } = nativeRows(true)
+  const selected = selectZcashSwapSource(sources, 'bonsai', 'second')
+  assert.equal(selected?.refundAddress, 'second')
+  assert.equal(selected?.availableRaw, '80000000')
+  assert.equal(
+    selectZcashSwapSource(
+      sources.filter(row => row !== selected),
+      'bonsai',
+      'second'
+    ),
+    undefined
+  )
   assert.deepEqual(
     sources.map(row => [row.option.address, row.availableRaw]),
     [

@@ -1,5 +1,7 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useTranslation } from '@/i18n'
+import { matchesShieldSwapReview } from '@/services/shield/swap-form'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
@@ -36,6 +38,7 @@ import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee
 import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
 import {
   isPreparedSwapFeeUnaffordable,
+  matchesSwapApprovalRecipient,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
 import { nearGasStationReviewDraft } from '@/popup/pages/gas-station/gas-panel'
@@ -90,16 +93,29 @@ export function useSwapSubmit(
   gas: GasPayment
 ) {
   const { navigate } = useNavigate()
+  const { t } = useTranslation()
   const { sendTransaction } = useTransaction()
   const setResult = useTransactionResultStore(state => state.setResult)
   const { getState } = useSwapStore()
   const patch = useSwapWorkflowState(state => state.patch)
   const submitting = useRef(false)
+  const unsentApprovalScope = useRef<string | null>(null)
+  const viewStep = useSwapWorkflowState(state => state.viewStep)
   const feeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
   const { currentNetwork, activeAccount, walletId, accountId, portfolio } = useSwapAccount()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [params] = useSearchParams()
   const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
+
+  useEffect(() => {
+    if (viewStep !== 'input' || !unsentApprovalScope.current) return
+    const scope = unsentApprovalScope.current
+    unsentApprovalScope.current = null
+    if (!publicSwap || getState().scopeKey !== scope) return
+    const quoteError = t('swap.approvalUnsent')
+    publicSwap.swap.setQuoteError(quoteError)
+    patch({ quoteError, quoteRetryable: false })
+  }, [getState, patch, publicSwap, t, viewStep])
 
   const navigateToSwapResult = useCallback(
     (txHash?: string, originChain?: string, activityTransactionId?: string) => {
@@ -152,15 +168,27 @@ export function useSwapSubmit(
   )
 
   const confirm = useCallback(async () => {
-    if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
     const state = getState()
     if (state.viewStep !== 'review' || state.preparing || state.sending) return
-    if (state.quoteAcceptanceLabel) return
+    const checkingStatus = state.confidentialReview?.planId === review.uncertainPlan.current
+    if (!checkingStatus && state.quoteAcceptanceLabel) return
+    if (!checkingStatus && (await handoffWalletConfirm(hostedSigning))) return
+    if (
+      submitting.current ||
+      getState().scopeKey !== state.scopeKey ||
+      review.currentScope.current !== state.scopeKey ||
+      getState().viewStep !== 'review'
+    )
+      return
     submitting.current = true
     patch({ sending: true, preparationError: null })
     try {
       if (state.domain === 'shield' && state.privatePath === 'confidential') {
+        if (checkingStatus && state.confidentialReview) {
+          await review.inspectConfidential(state.confidentialReview.planId)
+          return
+        }
         if (
           state.gasStationSupported &&
           gas.payer === 'station' &&
@@ -225,21 +253,44 @@ export function useSwapSubmit(
         }
         const confidentialReview = state.confidentialReview
         if (!confidentialReview) return
+        const draft = privateSwap?.confidential
+        const { planId, payloadFingerprint } = confidentialReview
+        const isCurrent = () =>
+          state.scopeKey !== null &&
+          review.currentScope.current === state.scopeKey &&
+          getState().scopeKey === state.scopeKey &&
+          getState().confidentialReview?.planId === planId
+        if (!isCurrent()) return
         if (
-          confidentialReview.keyDomainId &&
-          (confidentialReview.keyDomainId !== walletId ||
-            confidentialReview.accountId !== accountId)
-        ) {
-          throw new Error('Swap review changed. Try again.')
-        }
-        const plan = await runWalletConfirm(hostedSigning, () =>
-          confidentialFundingClient.confirm(
-            confidentialReview.planId,
-            confidentialReview.payloadFingerprint
+          !draft?.previewRequest ||
+          !matchesShieldSwapReview(confidentialReview, draft.previewRequest) ||
+          !review.quoteReview.isAccepted(
+            draft.draftKey,
+            JSON.stringify([planId, payloadFingerprint])
           )
-        )
-        if (canOpenShieldActivity(plan)) {
-          patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
+        ) {
+          patch({ preparationError: t('swap.detailsChanged') })
+          return
+        }
+        if (confidentialReview.expiresAt <= Date.now()) return
+        try {
+          const plan = await runWalletConfirm(hostedSigning, () =>
+            confidentialFundingClient.confirm(planId, payloadFingerprint)
+          )
+          if (!isCurrent()) return
+          if (
+            plan.planId === planId &&
+            plan.network === currentNetwork &&
+            plan.keyDomainId === walletId &&
+            plan.accountId === accountId &&
+            canOpenShieldActivity(plan)
+          ) {
+            patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
+          } else {
+            await review.inspectConfidential(planId)
+          }
+        } catch (cause) {
+          await review.inspectConfidential(planId, { cause })
         }
         return
       }
@@ -350,6 +401,17 @@ export function useSwapSubmit(
       }
 
       if (!publicSwap || !state.quote || !state.review) return
+      if (
+        state.pendingApproval &&
+        !matchesSwapApprovalRecipient(
+          state.review.recipient,
+          publicSwap.recipientAddress,
+          publicSwap.destinationTarget?.kind === 'evm'
+        )
+      ) {
+        patch({ preparationError: t('swap.destinationChanged') })
+        return
+      }
       if (
         !nearReview &&
         (publicSwap.refundAddress !== state.refundAddress ||
@@ -477,7 +539,21 @@ export function useSwapSubmit(
         await review.reviewPublic()
         return
       }
-      const result = await submitPreparedQuote(scope, route, preparedTransfer, state, patch)
+      const result = await submitPreparedQuote(scope, route, preparedTransfer, state, update => {
+        if (getState().scopeKey !== state.scopeKey) return
+        if ('quoteError' in update && state.pendingApproval) {
+          unsentApprovalScope.current = state.scopeKey
+          patch({
+            ...update,
+            quoteError: t('swap.approvalUnsent'),
+            quoteKey: null,
+            pendingApproval: null,
+            quoteRetryable: false
+          })
+          return
+        }
+        patch(update)
+      })
       if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
     } catch (error) {
       if (
@@ -490,7 +566,7 @@ export function useSwapSubmit(
       patch({ preparationError: getSwapSubmissionErrorMessage(error) })
     } finally {
       submitting.current = false
-      patch({ sending: false })
+      if (getState().scopeKey === state.scopeKey) patch({ sending: false })
     }
   }, [
     feeTier,
@@ -508,6 +584,7 @@ export function useSwapSubmit(
     publicSwap,
     review,
     sendTransaction,
+    t,
     walletId
   ])
 

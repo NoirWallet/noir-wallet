@@ -1253,6 +1253,9 @@ export function usePublicIncognitoSwap(
     sourceTokens,
     destinationTokens,
     receiveTargets,
+    receiveTargetsReady,
+    privateExecutionAddresses,
+    destinationTarget,
     refreshQuote: () => {
       if (getState().viewStep === 'review') {
         // The quote hook ignores review-step ticks unless this target is set.
