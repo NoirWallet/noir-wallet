@@ -1,7 +1,89 @@
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 const extension = 'packages/extension/src'
+const extensionRoot = fileURLToPath(new URL(`${extension}/`, import.meta.url))
+const restrictedLayers = new Map([
+  ['core', ['services', 'popup', 'background']],
+  ['infrastructure', ['services', 'popup', 'background']],
+  ['popup', ['background']],
+  ['background', ['popup']],
+  ['services', ['popup', 'background']],
+  ['store', ['popup', 'background']],
+  ['lib', ['popup', 'background']]
+])
+const layersWithoutServices = new Set(['core', 'popup', 'background'])
+
+function staticString(node) {
+  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
+  if (node?.type === 'TemplateLiteral') {
+    let value = node.quasis[0].value.cooked
+    for (const [index, expression] of node.expressions.entries()) {
+      const part = staticString(expression)
+      if (part === undefined) return undefined
+      value += part + node.quasis[index + 1].value.cooked
+    }
+    return value
+  }
+  if (node?.type === 'BinaryExpression' && node.operator === '+') {
+    const left = staticString(node.left)
+    const right = staticString(node.right)
+    if (left !== undefined && right !== undefined) return left + right
+  }
+}
+
+function extensionModulePath(specifier, filename) {
+  if (specifier.startsWith('#')) return undefined
+  const [path] = specifier.split(/[?#]/, 1)
+  if (path.startsWith('@/')) return resolve(extensionRoot, path.slice(2))
+  if (path.startsWith('src/')) return resolve(extensionRoot, path.slice(4))
+  if (path.startsWith('/src/')) return resolve(extensionRoot, path.slice(5))
+  if (path.startsWith('./') || path.startsWith('../') || path === '.' || path === '..') {
+    return resolve(dirname(filename), path)
+  }
+  if (isAbsolute(path)) return resolve(path)
+}
+
+const directLayerReferences = {
+  meta: {
+    messages: {
+      reference: 'The {{from}} layer must not reference the {{to}} layer directly.',
+      servicesDirectory: 'Use the top-level services layer instead of a services directory inside {{layer}}.'
+    }
+  },
+  create(context) {
+    const filename = context.physicalFilename
+    const [layer, ...directories] = relative(extensionRoot, dirname(filename)).split(sep)
+    const forbidden = restrictedLayers.get(layer)
+    if (!forbidden) return {}
+
+    function checkReference(node) {
+      const specifier = staticString(node)
+      if (specifier === undefined) return
+      const target = extensionModulePath(specifier, filename)
+      if (!target) return
+      const [targetLayer] = relative(extensionRoot, target).split(sep)
+      if (forbidden.includes(targetLayer)) {
+        context.report({ node, messageId: 'reference', data: { from: layer, to: targetLayer } })
+      }
+    }
+
+    return {
+      Program(node) {
+        if (layersWithoutServices.has(layer) && directories.includes('services')) {
+          context.report({ node, messageId: 'servicesDirectory', data: { layer } })
+        }
+      },
+      'ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType':
+        node => checkReference(node.source),
+      TSExternalModuleReference: node => checkReference(node.expression),
+      "CallExpression[callee.name='require'], CallExpression[callee.object.name='require'][callee.property.name='resolve']":
+        node => checkReference(node.arguments[0])
+    }
+  }
+}
 const networkExceptions = [
   `${extension}/lib/fetch/index.ts`,
   `${extension}/infrastructure/generated/**`
@@ -109,8 +191,10 @@ export default tseslint.config(
       '**/dist-dev/**',
       '**/e2e-dist/**',
       '**/node_modules/**',
-      'packages/extension/src/lib/wasm-pkg/**',
       '**/*.d.ts',
+      `!${extension}/{core,infrastructure,popup,background,services,store,lib}/**/*.d.ts`,
+      `${extension}/infrastructure/generated/**/*.d.ts`,
+      `${extension}/lib/wasm-pkg/**`,
       'eslint.config.mjs'
     ]
   },
@@ -145,6 +229,12 @@ export default tseslint.config(
     }
   },
   boundaries(['**/*.{js,jsx,ts,tsx}'], ...business),
+  {
+    files: [`${extension}/{core,infrastructure,popup,background,services,store,lib}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
+    languageOptions: { parser: tseslint.parser },
+    plugins: { architecture: { rules: { 'direct-layer-references': directLayerReferences } } },
+    rules: { 'architecture/direct-layer-references': 'error' }
+  },
   {
     ...boundaries(
       [
