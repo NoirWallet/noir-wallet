@@ -6,13 +6,13 @@ import tseslint from 'typescript-eslint'
 const extension = 'packages/extension/src'
 const extensionRoot = fileURLToPath(new URL(`${extension}/`, import.meta.url))
 const restrictedLayers = new Map([
-  ['core', ['services', 'popup', 'background']],
-  ['infrastructure', ['services', 'popup', 'background']],
+  ['core', ['services', 'infrastructure', 'store', 'popup', 'background']],
+  ['infrastructure', ['services', 'store', 'popup', 'background']],
   ['popup', ['background']],
   ['background', ['popup']],
   ['services', ['popup', 'background']],
-  ['store', ['popup', 'background']],
-  ['lib', ['popup', 'background']]
+  ['store', ['services', 'popup', 'background']],
+  ['lib', ['services', 'store', 'popup', 'background']]
 ])
 const layersWithoutServices = new Set(['core', 'popup', 'background'])
 
