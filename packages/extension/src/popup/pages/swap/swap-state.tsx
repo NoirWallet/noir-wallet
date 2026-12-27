@@ -59,6 +59,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   destinationTokens: readonly RheaSwapToken[]
   displayPair?: SavedSwapTokenSelection
   shieldPickerRows: readonly ShieldTokenPickerItem[]
+  shieldPickerSelectedKey?: string
   fromFiat: string
   toFiat: string
   rate: string

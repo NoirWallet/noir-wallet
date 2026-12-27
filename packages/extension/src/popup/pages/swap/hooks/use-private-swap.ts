@@ -45,6 +45,7 @@ import {
 import {
   buildShieldSwapPreviewRequest,
   buildShieldDestinationPickerRows,
+  nativeZecDestinationKey,
   resolveConfidentialSwapPair,
   resolveShieldFormDisplayToken,
   shieldSwapFormAmountError,
@@ -897,6 +898,7 @@ export function usePrivateSwap(
       providerName: nativeQuoteState.ready ? 'near-confidential' : undefined,
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? nativeDestinationRows : confidentialSourceRows,
+      shieldPickerSelectedKey: picker === 'out' ? swap.tokenOut?.assetId : selectedZecSource?.key,
       zecSourceRows,
       selectedZecSource,
       connectRequired: false,
@@ -1022,6 +1024,12 @@ export function usePrivateSwap(
       providerName: previewOutput ? 'near-confidential' : undefined,
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? confidentialDestinationRows : confidentialSourceRows,
+      shieldPickerSelectedKey:
+        picker === 'in'
+          ? from?.asset.asset.id
+          : nativeZecDestination
+            ? nativeZecDestinationKey(nativeZecDestination)
+            : to?.asset.asset.id,
       zecSourceRows,
       selectedZecSource: undefined,
       connectRequired,

@@ -46,7 +46,9 @@ export function TokenSelectorDialog({
         showCloseButton={false}
         className="gap-0 p-0"
       >
-        <DialogDescription className="sr-only">{t('common.chooseAsset')}</DialogDescription>
+        <DialogDescription className="sr-only">
+          {position === 'bottom' ? t('common.modal') : t('common.chooseAsset')}
+        </DialogDescription>
         <TokenSelectorContent title={title} onBack={() => onOpenChange(false)}>
           {children}
         </TokenSelectorContent>

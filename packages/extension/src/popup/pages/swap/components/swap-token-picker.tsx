@@ -27,6 +27,7 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
   const sourceTokens = useSwapWorkflowState(state => state.sourceTokens)
   const destinationTokens = useSwapWorkflowState(state => state.destinationTokens)
   const shieldPickerRows = useSwapWorkflowState(state => state.shieldPickerRows)
+  const shieldPickerSelectedKey = useSwapWorkflowState(state => state.shieldPickerSelectedKey)
   const tokenIn = useSwapWorkflowState(state => state.tokenIn)
   const tokenOut = useSwapWorkflowState(state => state.tokenOut)
   const {
@@ -97,13 +98,9 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
           <ShieldTokenPicker
             rows={shieldPickerRows}
             spotPriceNetwork={currentNetwork}
-            policy="grouped"
+            policy={privatePath === 'native-zec' ? 'all' : 'grouped'}
             balancesHidden={balancesHidden}
-            selectedKey={
-              picker === 'in' && privatePath === 'native-zec'
-                ? selectedZecSource?.key
-                : selected?.assetId
-            }
+            selectedKey={shieldPickerSelectedKey}
             onSelect={({ key }) => actions.applyShieldPickerKey(picker, key)}
           />
         )}
