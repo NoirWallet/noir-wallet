@@ -90,10 +90,13 @@ export function useLockedQuoteApproval(
     quoteKey,
     preparing,
     sequence: flow.sequence,
-    onPreparing: preparingNext => patch({ preparing: preparingNext }),
+    onPreparing: preparingNext => {
+      if (!flow.readState().recoveringApproval) patch({ preparing: preparingNext })
+    },
     onError: error => patch({ approvalError: error?.message ?? null }),
     onApprovalSubmitted: approval => patch({ submittedApproval: approval }),
-    onReady: ({ restoredQuote }) => {
+    onReady: ({ restoredQuote, reuseApprovedQuote }) => {
+      if (!reuseApprovedQuote) patch({ quote: null, quoteKey: null })
       if (restoredQuote && tokenOut) {
         patch({
           quote: restoredQuote,
@@ -103,6 +106,7 @@ export function useLockedQuoteApproval(
       }
       patch({
         submittedApproval: null,
+        preparing: false,
         recoveringApproval: true,
         viewStep: 'input'
       })

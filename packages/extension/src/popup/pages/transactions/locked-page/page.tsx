@@ -12,7 +12,6 @@ export function IncognitoTransferPage() {
     <LockedQuoteShell
       flow={transfer.flow}
       title={transfer.title}
-      customRecipient={transfer.customRecipient}
       onBack={goBack}
       onContinueApproval={approval.continueAfterApproval}
     />
