@@ -1,3 +1,4 @@
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteMode } from './rhea-quote-view'
 
@@ -6,6 +7,15 @@ export const RHEA_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 export const RHEA_RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
+
+export interface RheaSwapToken extends SwapToken {
+  readonly rheaChainId: ChainRef
+  readonly tokenListChainId: number
+  readonly rheaAddress: string
+  readonly isNative: boolean
+  readonly sources: readonly string[]
+  readonly isDisplaySeed?: true
+}
 
 export interface AssetRef {
   chain: ChainRef

@@ -18,7 +18,7 @@ import {
   SWAP_AWAITING_BROADCAST_MESSAGE
 } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
-import { rankTokenSearchFields } from '../../../src/services/swap/swap-token-selection.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   createEvmWalletClient,
   EvmWalletClientError

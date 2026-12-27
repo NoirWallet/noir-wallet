@@ -14,12 +14,12 @@ import {
   type TokenPickerPolicy
 } from '@/services/tokens/token-selector-visibility'
 import { TokenAddressResults } from './TokenAddressResults'
-import { isEvmTokenContractAddress } from '@/services/tokens/token-address-discovery'
+import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
 import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
 import type { TokenPickerDiscovery } from '@/popup/hooks/useTokenPickerDiscovery'
-import { filterTokenPickerRows, type TokenSearchFields } from '@/services/swap/swap-token-selection'
+import { filterTokenPickerRows, type TokenSearchFields } from '@/core/tokens/search'
 
 export interface TokenSelectorNetwork {
   readonly id: string

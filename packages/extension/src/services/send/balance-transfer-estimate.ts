@@ -14,10 +14,7 @@ import {
 } from '@/services/swap/rhea'
 import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import { findRheaSwapDescriptorForWalletChain } from './cross-chain-send-assets'
-import {
-  preferWalletEvmQuoteToken,
-  toWalletEvmQuoteToken
-} from '@/services/tokens/token-address-discovery'
+import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { ConfidentialFundingPreview } from '@/services/shield'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'

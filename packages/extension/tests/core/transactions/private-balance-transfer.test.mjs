@@ -59,7 +59,7 @@ import {
   listBalanceTransferAssetPickerRows,
   listPrivateTransferDestinationAssets
 } from '../../../src/services/send/balance-transfer-asset-picker.ts'
-import { rankTokenSearchFields } from '../../../src/services/swap/swap-token-selection.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-candidates.ts'
 import {
   readShieldTransferPreference,

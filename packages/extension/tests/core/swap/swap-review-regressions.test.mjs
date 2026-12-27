@@ -4,6 +4,7 @@ import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.
 import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   assessCombinedSwapFee,
   getCombinedSwapReviewIssue
@@ -21,10 +22,7 @@ import {
   resolveShieldDomainZecFundingSource,
   swapSessionReducer
 } from '../../../src/services/swap/swap-page-model.ts'
-import {
-  rankTokenSearchFields,
-  resolveNativeShieldDestination
-} from '../../../src/services/swap/swap-token-selection.ts'
+import { resolveNativeShieldDestination } from '../../../src/services/swap/swap-token-selection.ts'
 import {
   shieldTokenPickerAdapter,
   shieldTokenSelectionItem

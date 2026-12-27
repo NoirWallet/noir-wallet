@@ -1,10 +1,15 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { resolveSavedWalletSwapToken } from '../../../src/services/swap/swap-token-selector-catalog.ts'
+import { filterTokenPickerRows, mergeTokenSearchRows } from '../../../src/core/tokens/search.ts'
+import {
+  parseSwapSearchResults,
+  resolveSwapSearchResults,
+  tokenNameQuery
+} from '../../../src/core/tokens/swap-search.ts'
 import {
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,
-  filterTokenPickerRows,
   findSavedSwapToken,
   getSwapDestinationTokens,
   isSameSwapHolding,
@@ -133,6 +138,49 @@ test('manual hiding excludes only the exact Swap chain and contract', () => {
   expect(filterManuallyHiddenSwapTokens(tokens, hidden)).toEqual([impostor, native, otherChain])
 })
 
+test('remote Swap results cannot change the local quote identity or bypass network and visibility filters', () => {
+  const contractAddress = ETH_USDC.contractAddress.toLowerCase()
+  const hit = {
+    chainId: 'eip155:1',
+    assetId: `eip155:1/erc20:${contractAddress}`,
+    contractAddress,
+    symbol: 'USDC',
+    name: 'USD Coin',
+    decimals: 6
+  }
+  const base = { ...hit, chainId: 'eip155:8453', assetId: `eip155:8453/erc20:${contractAddress}` }
+  const results = parseSwapSearchResults(
+    {
+      version: 1,
+      tokens: [base, { ...hit, assetId: base.assetId }, { ...hit, decimals: -1 }, hit, hit]
+    },
+    ['eip155:1']
+  )
+  expect(results.map(token => token.assetId)).toEqual([hit.assetId])
+  const local = {
+    ...ETH_USDC,
+    rheaChainId: '1',
+    rheaAddress: ETH_USDC.contractAddress,
+    decimals: 6
+  }
+  const resolved = resolveSwapSearchResults(results, [local], new Set())
+  expect(resolved.tokens[0]).toBe(local)
+  expect(resolved.remote.size).toBe(0)
+  expect(resolveSwapSearchResults(results, [local], new Set(), local.assetId).tokens).toEqual([])
+  expect(resolveSwapSearchResults(results, [], new Set([hit.assetId])).tokens).toEqual([])
+  expect(resolveSwapSearchResults(results, [{ ...local, decimals: 18 }], new Set()).tokens).toEqual(
+    []
+  )
+})
+
+test('only name searches can leave the local Swap picker', () => {
+  expect(tokenNameQuery(' Shiba Inu ')).toBe('Shiba Inu')
+  expect(tokenNameQuery(ETH_USDC.contractAddress)).toBeNull()
+  expect(tokenNameQuery('0xa0b86991')).toBeNull()
+  expect(tokenNameQuery('So11111111111111111111111111111111111111112')).toBeNull()
+  expect(tokenNameQuery('word '.repeat(12))).toBeNull()
+})
+
 test.describe('account-scoped Swap token selection', () => {
   test('does not select a cross-chain destination from the source catalog while its destination catalog is pending', () => {
     const input = {
@@ -185,21 +233,25 @@ test.describe('account-scoped Swap token selection', () => {
     expect(resolveSwapTokenSelection(input)).toEqual({ tokenIn: ETH, tokenOut: ETH_USDC })
     expect(resolveSwapTokenSelection({ ...input, walletSourceTokens: [] })).toBeNull()
   })
-  test('ranks exact symbols before fuzzy matches and requires complete contract addresses', () => {
-    const fuzzy = token('fuzzy', 'eth', '$AAVETHENA')
-    const rows = [fuzzy, ETH, ETH_USDC, ZEC]
+  test('keeps exact local matches ahead of remote namesakes and requires the full contract', () => {
+    const fuzzy = token('fuzzy', 'eth', 'aUSDC')
+    const local = { ...ETH_USDC, name: 'USD Coin' }
+    const remote = token('remote', 'base', 'USDC')
+    const rows = [fuzzy, local]
     const search = query =>
       filterTokenPickerRows(rows, 'all', query, {
         chainId: row => row.blockchain,
         searchFields: row => row
       })
     expect(search('')).toEqual(rows)
-    expect(search('ETH')).toEqual([ETH, fuzzy, ETH_USDC])
-    for (const query of ['usd', 'sDc', '  USDC  ', ETH_USDC.contractAddress.toLowerCase()]) {
-      expect(search(query)).toEqual([ETH_USDC])
-    }
+    expect(search('sDc')).toEqual(rows)
     expect(search('0xa0b86991')).toEqual([])
+    expect(search('USD Coin')).toEqual([local])
     expect(search('ethereum')).toEqual([])
+    expect(search(local.contractAddress.toLowerCase())).toEqual([local])
+    const matches = search('  usdc  ')
+    expect(matches).toEqual([local, fuzzy])
+    expect(mergeTokenSearchRows(matches, [remote, local], 'usdc')).toEqual([local, remote, fuzzy])
   })
 
   test('shares one persistent scope per wallet account and network', () => {

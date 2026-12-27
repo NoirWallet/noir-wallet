@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   collapseNearWrapReceiveTokens,
   formatSwapReceiveSymbol,
@@ -7,10 +8,7 @@ import {
   presentSwapReceiveTokens,
   swapReceiveTokenSearchFields
 } from '../../../src/lib/swap-receive-symbol.ts'
-import {
-  getSwapDestinationTokens,
-  rankTokenSearchFields
-} from '../../../src/services/swap/swap-token-selection.ts'
+import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 
 const wrappedNear = {
   blockchain: 'near',
