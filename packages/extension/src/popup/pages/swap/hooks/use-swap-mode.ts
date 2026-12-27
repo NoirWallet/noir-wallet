@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useNavigate } from '@/popup/provider/Router'
+import { useApprovalRestore } from '@/popup/hooks/useSwapApprovalContinuation'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import {
@@ -32,7 +33,14 @@ export function useSwapMode(
   const session = useSwapWorkflowState(state => state.session)
   const sessionSnapshotScope = useSwapWorkflowState(state => state.sessionSnapshotScope)
   const patch = useSwapWorkflowState(state => state.patch)
-  const { effective, preferenceScope } = useSwapAccount()
+  const { effective, preferenceScope, currentNetwork, walletId, accountId } = useSwapAccount()
+  const { restore, restoredId } = useApprovalRestore(
+    currentNetwork,
+    walletId,
+    accountId,
+    'swap',
+    patch
+  )
   const savedSelection = useSwapPreferences(state =>
     preferenceScope ? state.tokenSelections[preferenceScope] : undefined
   )
@@ -41,7 +49,16 @@ export function useSwapMode(
   const scopeMatches =
     (!sourceWalletId && !sourceAccountId) ||
     (sourceWalletId === effective?.walletId && sourceAccountId === effective?.accountId)
-  const requested = scopeMatches ? resolveSwapBalanceDomain(params) : 'public'
+  const record = restore?.record
+  const approval =
+    scopeMatches &&
+    record?.transactionId === params.get('resumeApproval') &&
+    record.network === currentNetwork &&
+    record.walletId === walletId &&
+    record.accountId === accountId
+      ? restore
+      : null
+  const requested = scopeMatches ? resolveSwapBalanceDomain(params, approval?.record) : 'public'
   const entry = useMemo(
     () =>
       resolveSwapEntry('/swap', params) ?? {
@@ -125,15 +142,20 @@ export function useSwapMode(
   const changeDomain = useCallback(
     (next: SwapBalanceDomain) => {
       if (!available.includes(next) || next === domain) return
-      const search = swapSearchWithDomain(params, next).toString()
+      const search = swapSearchWithDomain(params, next, 'manual').toString()
       navigate(`/swap?${search}`, { replace: true })
-      patch({ amountFocusToken: Date.now() })
+      patch({
+        amountFocusToken: Date.now(),
+        ...(params.has('resumeApproval') && { submittedApproval: null, approvalError: null })
+      })
     },
     [available, domain, navigate, params, patch]
   )
 
   return {
     domain,
+    restore: domain === requested && available.includes(requested) ? approval : null,
+    restoredId,
     entry,
     shieldSource,
     changeDomain

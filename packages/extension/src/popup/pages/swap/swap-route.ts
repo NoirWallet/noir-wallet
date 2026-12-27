@@ -1,4 +1,5 @@
 import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
+import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
 
 const LEGACY_SWAP_FLAGS = [
   'privateTransfer',
@@ -30,7 +31,13 @@ export function isOrdinarySwapRoute(params: URLSearchParams): boolean {
   return LEGACY_SWAP_FLAGS.every(flag => !params.has(flag) || params.get(flag) === '0')
 }
 
-export function resolveSwapBalanceDomain(params: URLSearchParams): SwapBalanceDomain {
+export function resolveSwapBalanceDomain(
+  params: URLSearchParams,
+  approval?: Pick<SwapApprovalContinuation, 'transactionId' | 'sourceMode'>
+): SwapBalanceDomain {
+  if (approval && params.get('resumeApproval') === approval.transactionId) {
+    return approval.sourceMode === 'private' ? 'private' : 'public'
+  }
   const value = params.get('balanceDomain')
   if (value === 'private' || value === 'shield' || value === 'public') return value
   return 'public'
@@ -38,9 +45,11 @@ export function resolveSwapBalanceDomain(params: URLSearchParams): SwapBalanceDo
 
 export function swapSearchWithDomain(
   params: URLSearchParams,
-  domain: SwapBalanceDomain
+  domain: SwapBalanceDomain,
+  reason: 'canonical' | 'manual' = 'canonical'
 ): URLSearchParams {
   const next = new URLSearchParams(params)
+  if (reason === 'manual') next.delete('resumeApproval')
   next.set('balanceDomain', domain)
   if (domain !== 'shield') {
     next.delete('shieldZecSource')
