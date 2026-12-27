@@ -222,6 +222,34 @@ test('cancelling an in-flight native recheck suppresses late reads and updates',
   assert.equal(reads, 1)
 })
 
+test('pending RHEA rechecks stay account-scoped and stop on cancellation', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  const controller = new AbortController()
+  const requests = []
+  const refresh = refreshSwapResult(controller.signal, {
+    accountKey: 'account',
+    network: 'mainnet',
+    legacy: false,
+    rhea: true,
+    interval: 15_000,
+    current: () => ({ type: 'swap', rheaQuoteHandle: 'reviewed' }),
+    send: async message => {
+      requests.push(message)
+      return { rheaPending: true }
+    }
+  })
+  await new Promise(setImmediate)
+  context.mock.timers.tick(15_000)
+  await new Promise(setImmediate)
+  controller.abort()
+  await refresh
+  context.mock.timers.tick(15_000)
+  assert.deepEqual(
+    requests,
+    Array(2).fill({ type: 'RECHECK_PENDING_TRANSACTIONS', accountKey: 'account' })
+  )
+})
+
 test('recovers Zcash RHEA transfer and swap settlement only from the bound order', () => {
   const transfer = {
     type: 'swap',
