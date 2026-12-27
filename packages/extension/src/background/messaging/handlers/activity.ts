@@ -81,24 +81,22 @@ const handleGetActivity: RuntimeHandler = (message, _sender, sendResponse) => {
   return true
 }
 
-const handleGetBitcoinActivity: RuntimeHandler = (message, _sender, sendResponse) => {
-  void backgroundState.activityCoordinator
-    .readActive({ includeSupplemental: message.action !== 'read', accountMode: 'main' })
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      console.warn(
-        '[Background] Bitcoin Activity request failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-      sendResponse({
-        error: createBitcoinWalletRuntimeError('request-failed')
-      })
-    })
-  return true
-}
-
 export const activityHandlers: RuntimeHandlerMap = {
   CLEAR_EVM_ACTIVITY: handleClearEvmActivity,
   GET_ACTIVITY: handleGetActivity,
-  GET_BITCOIN_ACTIVITY: handleGetBitcoinActivity
+  GET_BITCOIN_ACTIVITY: (message, _sender, sendResponse) => {
+    void backgroundState.activityCoordinator
+      .readActive({ includeSupplemental: message.action !== 'read', accountMode: 'main' })
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        console.warn(
+          '[Background] Bitcoin Activity request failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+        sendResponse({
+          error: createBitcoinWalletRuntimeError('request-failed')
+        })
+      })
+    return true
+  }
 }

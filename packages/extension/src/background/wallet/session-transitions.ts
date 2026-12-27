@@ -1,7 +1,7 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
-import { backgroundOperations } from '../bootstrap/operations'
+import { synchronizeCurrentSoftwareWalletNetworkMetadata } from './software-network-metadata'
 import { confidentialFundingStore, mempool } from '../bootstrap/context'
 import { cancelDeviceInteractions } from '../bootstrap/device-interactions'
 import { notifyEvmAccountsChanged } from '../dapp/dapp-network'
@@ -197,7 +197,7 @@ export async function unlockV2(password: string, mark?: UnlockMark) {
     throw new Error('Unable to bind the Zcash credential session')
   }
   mark?.('zcash-binding-check')
-  await backgroundOperations.synchronizeCurrentSoftwareWalletNetworkMetadata()
+  await synchronizeCurrentSoftwareWalletNetworkMetadata()
   mark?.('network-metadata')
 
   restoreZcashDAppPermissionsAfterUnlock()

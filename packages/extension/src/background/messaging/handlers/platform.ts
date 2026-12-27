@@ -47,19 +47,6 @@ if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
   MULTICHAIN_WORKER_RPC_METHODS.add('multichain.conformance-restart')
 }
 
-const handleTransportPrivateFetch: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!PRIVATE_TRANSPORT.available) return false
-  const reply = (value: TransportRelayReply) => sendResponse(value)
-  if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
-    reply({ ok: false, error: 'Unauthorized private request sender' })
-    return true
-  }
-  void handleTransportRelayMessage(message, forwardTransportPrivateFetchToOffscreen).then(
-    sendResponse
-  )
-  return true
-}
-
 const handleWorkerRpc: RuntimeHandler = (message, sender, sendResponse) => {
   if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
     sendResponse({ error: 'Unauthorized Worker RPC sender' })
@@ -223,10 +210,6 @@ const handleWorkerRpc: RuntimeHandler = (message, sender, sendResponse) => {
   return true
 }
 
-const handleKeyringWorkerRpc: RuntimeHandler = (_message, _sender, _sendResponse) => {
-  return false
-}
-
 const handleZcashTransactionOutcome: RuntimeHandler = (message, sender, sendResponse) => {
   if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') {
     sendResponse({ error: 'Unauthorized transaction outcome sender' })
@@ -254,18 +237,6 @@ const handleZcashTransactionOutcome: RuntimeHandler = (message, sender, sendResp
     .then(() => sendResponse({ success: true }))
     .catch(() => sendResponse({ error: 'Transaction monitoring deferred' }))
   return true
-}
-
-const handleOffscreenReady: RuntimeHandler = (_message, sender, sendResponse) => {
-  if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') {
-    sendResponse({ error: 'Unauthorized Offscreen ready sender' })
-    return true
-  }
-  return false
-}
-
-const handlePortfolioUpdated: RuntimeHandler = (_message, _sender, _sendResponse) => {
-  return false
 }
 
 const handleSetExtensionDisplayMode: RuntimeHandler = (message, _sender, sendResponse) => {
@@ -320,67 +291,76 @@ const handleSetExtensionDisplayMode: RuntimeHandler = (message, _sender, sendRes
   return true
 }
 
-const handleGetExtensionDisplayMode: RuntimeHandler = (_message, _sender, sendResponse) => {
-  enqueueExtensionDisplayModeUpdate(async () => getAppliedSidePanelMode())
-    .then(sidePanelMode => sendResponse({ success: true, sidePanelMode }))
-    .catch(error => {
-      sendResponse({
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to read extension display mode'
-      })
-    })
-  return true
-}
-
-const handleGetBackgroundInitializationState: RuntimeHandler = (
-  _message,
-  _sender,
-  sendResponse
-) => {
-  silentInitializeWasm()
-    .then(() => sendResponse({ ready: true }))
-    .catch(() => sendResponse({ ready: false }))
-  return true
-}
-
-const handleGetNetworkMode: RuntimeHandler = (_message, _sender, sendResponse) => {
-  void runtimeNetworkReady.then(
-    networkMode =>
-      sendResponse({
-        result: { networkMode, restartRequired: backgroundState.networkRestartRequired }
-      }),
-    () => sendResponse({ error: 'Wallet network initialization failed' })
-  )
-  return true
-}
-
-const handleSwitchNetworkMode: RuntimeHandler = (message, _sender, sendResponse) => {
-  void switchGlobalNetworkMode(message.networkMode as Network)
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      sendResponse({
-        error:
-          error instanceof Error && error.message.length <= 256
-            ? error.message
-            : 'Network mode could not be switched'
-      })
-    })
-  return true
-}
-
 export const platformExtensionHandlers: RuntimeHandlerMap = {
-  TRANSPORT_PRIVATE_FETCH: handleTransportPrivateFetch,
+  TRANSPORT_PRIVATE_FETCH: (message, sender, sendResponse) => {
+    if (!PRIVATE_TRANSPORT.available) return false
+    const reply = (value: TransportRelayReply) => sendResponse(value)
+    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
+      reply({ ok: false, error: 'Unauthorized private request sender' })
+      return true
+    }
+    void handleTransportRelayMessage(message, forwardTransportPrivateFetchToOffscreen).then(
+      sendResponse
+    )
+    return true
+  },
   WORKER_RPC: handleWorkerRpc,
-  KEYRING_WORKER_RPC: handleKeyringWorkerRpc,
+  KEYRING_WORKER_RPC: (_message, _sender, _sendResponse) => {
+    return false
+  },
   ZCASH_TRANSACTION_OUTCOME: handleZcashTransactionOutcome,
-  OFFSCREEN_READY: handleOffscreenReady,
-  PORTFOLIO_UPDATED: handlePortfolioUpdated
+  OFFSCREEN_READY: (_message, sender, sendResponse) => {
+    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') {
+      sendResponse({ error: 'Unauthorized Offscreen ready sender' })
+      return true
+    }
+    return false
+  },
+  PORTFOLIO_UPDATED: (_message, _sender, _sendResponse) => {
+    return false
+  }
 }
 
 export const platformHandlers: RuntimeHandlerMap = {
   SET_EXTENSION_DISPLAY_MODE: handleSetExtensionDisplayMode,
-  GET_EXTENSION_DISPLAY_MODE: handleGetExtensionDisplayMode,
-  GET_BACKGROUND_INITIALIZATION_STATE: handleGetBackgroundInitializationState,
-  GET_NETWORK_MODE: handleGetNetworkMode,
-  SWITCH_NETWORK_MODE: handleSwitchNetworkMode
+  GET_EXTENSION_DISPLAY_MODE: (_message, _sender, sendResponse) => {
+    enqueueExtensionDisplayModeUpdate(async () => getAppliedSidePanelMode())
+      .then(sidePanelMode => sendResponse({ success: true, sidePanelMode }))
+      .catch(error => {
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : 'Failed to read extension display mode'
+        })
+      })
+    return true
+  },
+  GET_BACKGROUND_INITIALIZATION_STATE: (_message, _sender, sendResponse) => {
+    silentInitializeWasm()
+      .then(() => sendResponse({ ready: true }))
+      .catch(() => sendResponse({ ready: false }))
+    return true
+  },
+  GET_NETWORK_MODE: (_message, _sender, sendResponse) => {
+    void runtimeNetworkReady.then(
+      networkMode =>
+        sendResponse({
+          result: { networkMode, restartRequired: backgroundState.networkRestartRequired }
+        }),
+      () => sendResponse({ error: 'Wallet network initialization failed' })
+    )
+    return true
+  },
+  SWITCH_NETWORK_MODE: (message, _sender, sendResponse) => {
+    void switchGlobalNetworkMode(message.networkMode as Network)
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        sendResponse({
+          error:
+            error instanceof Error && error.message.length <= 256
+              ? error.message
+              : 'Network mode could not be switched'
+        })
+      })
+    return true
+  }
 }

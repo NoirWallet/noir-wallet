@@ -3,7 +3,7 @@ import {
   startChosenNearAccount,
   writeChosenNearChainAccount
 } from '../../chains/near/near-chosen-account'
-import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../bootstrap/network-mode'
+import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../wallet/software-network-metadata'
 import { handleAddWalletAccount } from '../../account/account-operations'
 import { handleNearNamedAccountMessage } from '../../chains/near/near-account-messages'
 import { handleNearImportAccountMessage } from '../../chains/near/near-import-account-page'
@@ -32,7 +32,7 @@ const handleNearAccountChoice: RuntimeHandler = (message, _sender, sendResponse)
     },
     writeChainAccount: writeChosenNearChainAccount,
     startOnChainAccount: startChosenNearAccount,
-    sync: () => synchronizeCurrentSoftwareWalletNetworkMetadata()
+    sync: synchronizeCurrentSoftwareWalletNetworkMetadata
   })
     .then(result => sendResponse({ result }))
     .catch(() => sendResponse({ error: 'unavailable' }))

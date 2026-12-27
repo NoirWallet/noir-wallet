@@ -10,7 +10,7 @@ import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 import { evmDAppOperationStore } from './evm/evm-dapp-operation-store'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
-import { backgroundOperations } from '../bootstrap/operations'
+import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
   chainEndpointSettingsCoordinator,
   evmDAppNetworkSwitchCoordinator
@@ -110,7 +110,6 @@ export const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
       undefined
     )
 })
-backgroundServices.currentDAppEvmNetworks = currentDAppEvmNetworks
 
 export async function notifyEvmAccountsChanged(): Promise<void> {
   const connections = await dappManager.getAllConnections()
@@ -216,7 +215,6 @@ export const dappExecutionModeTransitionCoordinator = new DAppExecutionModeTrans
   notifyDAppExecutionModeChanged,
   dappExecutionModeRequestGate
 )
-backgroundServices.dappExecutionModeTransitionCoordinator = dappExecutionModeTransitionCoordinator
 
 export async function dispatchDAppChainRequest(
   chainId: 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near',
@@ -340,6 +338,9 @@ export async function assertCaip25MethodPermission(
 }
 
 export async function handleEvmDAppNetworkRequest(
+  updateChainEndpointSettings: (
+    update: () => Promise<ChainEndpointSettings>
+  ) => Promise<ChainEndpointSettings>,
   requested: ParsedEip1193ChainRequest,
   origin: string,
   action: 'switch' | 'add',
@@ -423,7 +424,7 @@ export async function handleEvmDAppNetworkRequest(
       },
       validateRequest,
       commitCustomNetwork: async network => {
-        const saved = await backgroundOperations.updateChainEndpointSettings(async () => {
+        const saved = await updateChainEndpointSettings(async () => {
           await validateRequest()
           return chainEndpointSettingsCoordinator.saveCustomEvmNetwork(
             network,

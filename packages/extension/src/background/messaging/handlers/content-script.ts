@@ -45,17 +45,6 @@ import { dappManager } from '@/core/dapp/dapp-manager'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const handleGetNoirAccountToken: RuntimeHandler = (runtimeMessage, sender, sendResponse) => {
-  handleNoirAccountTokenMessage(runtimeMessage, sender, sendResponse, {
-    network: DEFAULT_NETWORK,
-    repository: walletStorageRepository,
-    readActiveScope: readActiveWalletScope,
-    isUnavailable: () =>
-      backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
-  })
-  return true
-}
-
 const handleGasStationFunding: RuntimeHandler = (runtimeMessage, sender, sendResponse) => {
   handleGasStationFundingMessage(
     runtimeMessage,
@@ -63,42 +52,6 @@ const handleGasStationFunding: RuntimeHandler = (runtimeMessage, sender, sendRes
     sendResponse,
     backgroundServices.gasStationFundingCoordinator
   )
-  return true
-}
-
-const handleGasStationBindAddress: RuntimeHandler = (runtimeMessage, sender, sendResponse) => {
-  handleGasStationBinding(runtimeMessage, sender, sendResponse, {
-    network: DEFAULT_NETWORK,
-    readActiveScope: readActiveWalletScope,
-    isUnavailable: () =>
-      backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
-  })
-  return true
-}
-
-const handleGasStationSourceBalanceMessage: RuntimeHandler = (
-  runtimeMessage,
-  sender,
-  sendResponse
-) => {
-  handleGasStationSourceBalance(runtimeMessage, sender, sendResponse, {
-    network: DEFAULT_NETWORK,
-    repository: walletStorageRepository,
-    readActiveScope: readActiveWalletScope,
-    isUnavailable: () =>
-      backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
-  })
-  return true
-}
-
-const handleGasStationMergeMessage: RuntimeHandler = (runtimeMessage, sender, sendResponse) => {
-  handleGasStationMerge(runtimeMessage, sender, sendResponse, {
-    network: DEFAULT_NETWORK,
-    repository: walletStorageRepository,
-    readActiveScope: readActiveWalletScope,
-    isUnavailable: () =>
-      backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
-  })
   return true
 }
 
@@ -411,12 +364,47 @@ const handleDappRequest: RuntimeHandler = (runtimeMessage, sender, sendResponse)
 }
 
 export const contentScriptHandlers: RuntimeHandlerMap = {
-  GET_NOIR_ACCOUNT_TOKEN: handleGetNoirAccountToken,
+  GET_NOIR_ACCOUNT_TOKEN: (runtimeMessage, sender, sendResponse) => {
+    handleNoirAccountTokenMessage(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
   GAS_STATION_FUNDING_START: handleGasStationFunding,
   GAS_STATION_FUNDING_GET: handleGasStationFunding,
-  GAS_STATION_BIND_ADDRESS: handleGasStationBindAddress,
-  GAS_STATION_SOURCE_BALANCE: handleGasStationSourceBalanceMessage,
-  GAS_STATION_MERGE: handleGasStationMergeMessage,
+  GAS_STATION_BIND_ADDRESS: (runtimeMessage, sender, sendResponse) => {
+    handleGasStationBinding(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
+  GAS_STATION_SOURCE_BALANCE: (runtimeMessage, sender, sendResponse) => {
+    handleGasStationSourceBalance(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
+  GAS_STATION_MERGE: (runtimeMessage, sender, sendResponse) => {
+    handleGasStationMerge(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
   GAS_STATION_WITHDRAWAL: handleGasStationWithdrawalMessage,
   DAPP_REQUEST: handleDappRequest
 }
