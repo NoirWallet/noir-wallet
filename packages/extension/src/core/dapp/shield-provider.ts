@@ -53,6 +53,15 @@ function safePublicMessage(message: string): string | null {
   return text
 }
 
+export function publicShieldRpcMessage(message: string): string | null {
+  const text = message.trim()
+  return /^execution reverted: (?:invalid fee|BEP20: transfer amount exceeds allowance)$/i.test(
+    text
+  )
+    ? text
+    : null
+}
+
 function errorStatus(error: Error): number | null {
   if (!('status' in error)) return null
   const status = (error as { status?: unknown }).status
@@ -129,13 +138,19 @@ export function toShieldProviderErrorShape(
   const rpcMessage =
     'rpcMessage' in error && typeof error.rpcMessage === 'string' ? error.rpcMessage : ''
   if (
-    /insufficient funds/i.test(`${error.message} ${rpcMessage}`) ||
+    /insufficient funds|out[\s_-]*of[\s_-]*funds/i.test(`${error.message} ${rpcMessage}`) ||
     /add a little BNB to the receiving address/i.test(error.message)
   ) {
     return Object.freeze({
       code: 4900,
       message:
         'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+    })
+  }
+  if (rpcMessage) {
+    return Object.freeze({
+      code: 4900,
+      message: publicShieldRpcMessage(rpcMessage) ?? GENERIC_SHIELD_MESSAGE
     })
   }
   return Object.freeze({ code: -32603, message })

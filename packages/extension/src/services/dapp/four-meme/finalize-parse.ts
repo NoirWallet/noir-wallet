@@ -15,6 +15,7 @@ export interface FourMemeFinalizedExecution {
   readonly approve?: FourMemeUnsignedTx
   readonly transaction?: FourMemeUnsignedTx
   readonly zcashTransfer?: { readonly to: string; readonly amount: string }
+  readonly depositAddress?: string
 }
 
 function parseMaybeJson(value: unknown): unknown {
@@ -65,6 +66,43 @@ function readDepositAddress(record: Record<string, unknown> | null): string | un
   }
   const to = readPaymentAddress(record.to)
   if (to && !readTxData(record)) return to
+  return undefined
+}
+
+function readExplicitDepositValue(record: Record<string, unknown> | null): string | undefined {
+  if (!record) return undefined
+  for (const key of DEPOSIT_KEYS) {
+    const value = record[key]
+    if (typeof value !== 'string') continue
+    const address = value.trim()
+    if (/^0x[0-9a-f]{40}$/i.test(address) || isZcashPaymentAddress(address, 'mainnet'))
+      return address
+  }
+  return undefined
+}
+
+/** Read the report deposit address from finalize, including Shield EVM deposits. */
+function findReportDepositAddress(value: unknown, depth = 0): string | undefined {
+  if (depth > 5) return undefined
+  const parsed = parseMaybeJson(value)
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      const found = findReportDepositAddress(item, depth + 1)
+      if (found) return found
+    }
+    return undefined
+  }
+  const record = asRecord(parsed)
+  if (!record) return undefined
+  const direct = readExplicitDepositValue(record)
+  if (direct) return direct
+  const nestedDeposit = readExplicitDepositValue(asRecord(record.deposit))
+  if (nestedDeposit) return nestedDeposit
+  for (const key of NESTED_KEYS) {
+    if (!(key in record) || key === 'deposit') continue
+    const found = findReportDepositAddress(record[key], depth + 1)
+    if (found) return found
+  }
   return undefined
 }
 
@@ -137,30 +175,6 @@ function hasBridgeSignature(data: string): boolean {
   }
 }
 
-/** Safe finalize summary for the last execution diagnostic. */
-export function summarizeFinalizedFourMemePayload(data: unknown): Readonly<{
-  dataKeys: readonly string[]
-  txKind: string | null
-  depositPrefix: string | null
-}> {
-  const payload = unwrapFinalizePayload(data)
-  const wrapped = asRecord(payload)
-  const txSource = parseMaybeJson(
-    wrapped && 'tx' in wrapped
-      ? wrapped.tx
-      : wrapped && 'transaction' in wrapped
-        ? wrapped.transaction
-        : payload
-  )
-  const txRecord = asRecord(Array.isArray(txSource) ? txSource[0] : txSource)
-  const deposit = findDepositAddress(payload)
-  return Object.freeze({
-    dataKeys: Object.freeze(wrapped ? Object.keys(wrapped) : []),
-    txKind: txRecord ? transferKind(txRecord) || null : null,
-    depositPrefix: deposit ? deposit.slice(0, 4) : null
-  })
-}
-
 /**
  * Omni Trade finalize returns either `{ tx }`, the transaction itself, or a
  * one-item array. Privacy Mode source calls must include the MCA signature.
@@ -185,8 +199,12 @@ export function readFinalizedFourMemeExecution(
   const approveRecord = asRecord(approveSource)
   const approve = readTx(approveRecord?.tx ?? approveSource)
   const transaction = readTx(txSource)
-  const depositAddress = findDepositAddress(payload)
-  const zcashTransfer = depositAddress ? Object.freeze({ to: depositAddress, amount }) : undefined
+  const zcashDepositAddress = findDepositAddress(payload)
+  const zcashTransfer = zcashDepositAddress
+    ? Object.freeze({ to: zcashDepositAddress, amount })
+    : undefined
+  // Report uses the finalize deposit field even when Shield returns an EVM address.
+  const depositAddress = findReportDepositAddress(payload) ?? zcashDepositAddress
   if (transaction && !hasBridgeSignature(transaction.data)) {
     throw new Error('Privacy Mode execution failed.')
   }
@@ -196,6 +214,7 @@ export function readFinalizedFourMemeExecution(
   return Object.freeze({
     ...(approve ? { approve } : {}),
     ...(transaction ? { transaction } : {}),
-    ...(zcashTransfer ? { zcashTransfer } : {})
+    ...(zcashTransfer ? { zcashTransfer } : {}),
+    ...(depositAddress ? { depositAddress } : {})
   })
 }

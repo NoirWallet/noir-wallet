@@ -1,4 +1,3 @@
-import { inflateGasStationGas, padEvmGasEstimate } from '@/core/chains/evm/fee-selection'
 import { asRecord } from '@/lib/record'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
@@ -16,9 +15,12 @@ import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import {
   ensureFourMemeGas,
+  ensureFourMemeSignedGas,
+  estimateFourMemeTransactionGasLimit,
   FOUR_MEME_ADD_BNB_HINT,
   isFourMemeInsufficientNativeFunds
-} from './gas-estimate'
+} from '@/services/dapp/four-meme/gas-estimate'
+import { fourMemeGasFunding } from './gas'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 
@@ -96,31 +98,53 @@ function assertReceivingTx(tx: FourMemeUnsignedTx, receiving: string, label: str
 
 async function fillAndSignTransaction(input: {
   rpc: FourMemeBscRpc
+  network: Network
   keyDomainId: string
   accountIndex: number
   addressIndex: number
   from: string
   tx: FourMemeUnsignedTx
+  preceding?: FourMemeUnsignedTx
+  direction: FourMemeDirection
+  referenceId: string
+  requestId: string
+  onStatus?: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
 }): Promise<string> {
   const nonce = await input.rpc.getTransactionCount(input.from, 'pending')
   const gasPrice = await input.rpc.getGasPrice()
-  let estimatedGas: string
+  let gasLimit: bigint
   try {
-    estimatedGas = await input.rpc.estimateGas({
-      from: input.from,
-      to: input.tx.to,
-      data: input.tx.data,
-      valueRaw: input.tx.value.startsWith('0x')
-        ? BigInt(input.tx.value).toString()
-        : BigInt(input.tx.value || '0').toString()
-    })
+    gasLimit = await estimateFourMemeTransactionGasLimit(
+      input.rpc,
+      input.from,
+      input.tx,
+      input.preceding
+    )
   } catch (error) {
     if (isFourMemeInsufficientNativeFunds(error)) {
       throw new Error(FOUR_MEME_ADD_BNB_HINT)
     }
     throw error
   }
-  const gas = inflateGasStationGas(padEvmGasEstimate(BigInt(estimatedGas))).toString()
+  // Broadcast checks gasLimit * gasPrice + value, so top up against that signed cost.
+  await ensureFourMemeSignedGas({
+    rpc: input.rpc,
+    address: input.from,
+    fund: fourMemeGasFunding({
+      network: input.network,
+      keyDomainId: input.keyDomainId,
+      address: input.from,
+      direction: input.direction,
+      referenceId: input.referenceId,
+      requestId: input.requestId
+    }),
+    transaction: input.tx,
+    gasLimit,
+    gasPrice: BigInt(gasPrice),
+    onStatus: async status => {
+      await input.onStatus?.(status)
+    }
+  })
   const signed = await signFourMemeReceivingPayload({
     keyDomainId: input.keyDomainId,
     accountIndex: input.accountIndex,
@@ -128,7 +152,7 @@ async function fillAndSignTransaction(input: {
     kind: 'transaction',
     transaction: fourMemeKeyringTransaction({
       nonce,
-      gas,
+      gas: gasLimit.toString(),
       gasPrice,
       to: input.tx.to,
       data: input.tx.data,
@@ -141,10 +165,9 @@ async function fillAndSignTransaction(input: {
 
 async function waitForReceipt(rpc: FourMemeBscRpc, hash: string): Promise<void> {
   for (let attempt = 0; attempt < 30; attempt += 1) {
-    const receipt = await rpc.requestDAppRead('eth_getTransactionReceipt', [hash])
-    if (receipt && typeof receipt === 'object') {
-      const status = (receipt as { status?: unknown }).status
-      if (status === '0x1' || status === '1' || status === 1) return
+    const receipt = await rpc.getTransactionReceipt(hash)
+    if (receipt) {
+      if (receipt.status === 'success') return
       throw new Error('The BNB Chain transaction failed.')
     }
     await new Promise(resolve => setTimeout(resolve, 2_000))
@@ -166,21 +189,33 @@ function receivingTransactions(
 
 async function signAndBroadcastReceivingTx(input: {
   rpc: FourMemeBscRpc
+  network: Network
   keyDomainId: string
   accountIndex: number
   addressIndex: number
   receivingAddress: string
   tx: FourMemeUnsignedTx
+  preceding?: FourMemeUnsignedTx
+  direction: FourMemeDirection
+  referenceId: string
+  requestId: string
   label: string
+  onStatus?: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
 }): Promise<string> {
   assertReceivingTx(input.tx, input.receivingAddress, input.label)
   const signed = await fillAndSignTransaction({
     rpc: input.rpc,
+    network: input.network,
     keyDomainId: input.keyDomainId,
     accountIndex: input.accountIndex,
     addressIndex: input.addressIndex,
     from: input.receivingAddress,
-    tx: input.tx
+    tx: input.tx,
+    preceding: input.preceding,
+    direction: input.direction,
+    referenceId: input.referenceId,
+    requestId: input.requestId,
+    onStatus: input.onStatus
   })
   let hash: string
   try {
@@ -245,7 +280,7 @@ export async function executeFourMemeBuild(input: {
   readonly onStatus?: (
     status: 'awaiting-gas' | 'funding-gas' | 'setting-up-account' | 'bridging'
   ) => Promise<void>
-}): Promise<{ transactionHash?: string }> {
+}): Promise<{ transactionHash?: string; depositAddress?: string }> {
   const rpc = createFourMemeBscRpc()
   await rpc.assertExpectedChain()
   if (input.build.mca?.required) {
@@ -255,6 +290,7 @@ export async function executeFourMemeBuild(input: {
   let approve = input.build.approve
   let transaction = input.build.transaction
   let zcashTransfer = input.build.zcashTransfer
+  let depositAddress = input.build.zcashTransfer?.to
   if (input.build.omniTradeMessage) {
     const signed = await signFourMemeReceivingPayload({
       keyDomainId: input.keyDomainId,
@@ -286,21 +322,23 @@ export async function executeFourMemeBuild(input: {
     approve = finalized.approve ?? approve
     transaction = input.build.direction === 'shield' ? finalized.transaction : undefined
     zcashTransfer = finalized.zcashTransfer ?? zcashTransfer
+    // Report uses the deposit address returned by finalize.
+    depositAddress = finalized.depositAddress ?? zcashTransfer?.to ?? depositAddress
   }
 
   const transactions = receivingTransactions(input.build.direction, approve, transaction)
   if (transactions.length > 0) {
     await ensureFourMemeGas({
       rpc,
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
       address: input.receivingAddress,
-      direction: input.build.direction,
-      referenceId: input.build.referenceId,
-      requestId: input.requestId,
-      stage: 'execute',
+      fund: fourMemeGasFunding({
+        network: input.network,
+        keyDomainId: input.keyDomainId,
+        address: input.receivingAddress,
+        direction: input.build.direction,
+        referenceId: input.build.referenceId,
+        requestId: input.requestId
+      }),
       transactions,
       onStatus: async status => {
         await input.onStatus?.(status)
@@ -315,43 +353,41 @@ export async function executeFourMemeBuild(input: {
     if (approve.to.toLowerCase() !== FOUR_MEME_BSC_ZEC) {
       throw new Error('Shield approve token does not match Binance-Peg ZEC.')
     }
-    transactionHash = await signAndBroadcastReceivingTx({
-      rpc,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      receivingAddress: input.receivingAddress,
-      tx: approve,
-      label: 'approve'
-    })
-  }
-
-  if (transaction && input.build.direction === 'shield') {
-    // Approval spends gas first. Recheck the remaining bridge fee and relayer value.
-    await ensureFourMemeGas({
+    await signAndBroadcastReceivingTx({
       rpc,
       network: input.network,
       keyDomainId: input.keyDomainId,
       accountIndex: input.accountIndex,
       addressIndex: input.addressIndex,
-      address: input.receivingAddress,
+      receivingAddress: input.receivingAddress,
+      tx: approve,
       direction: input.build.direction,
       referenceId: input.build.referenceId,
       requestId: input.requestId,
-      stage: 'execute',
-      transactions: [transaction],
+      label: 'approve',
       onStatus: async status => {
         await input.onStatus?.(status)
       }
     })
+  }
+
+  if (transaction && input.build.direction === 'shield') {
     transactionHash = await signAndBroadcastReceivingTx({
       rpc,
+      network: input.network,
       keyDomainId: input.keyDomainId,
       accountIndex: input.accountIndex,
       addressIndex: input.addressIndex,
       receivingAddress: input.receivingAddress,
       tx: transaction,
-      label: 'transaction'
+      preceding: approve,
+      direction: input.build.direction,
+      referenceId: input.build.referenceId,
+      requestId: input.requestId,
+      label: 'transaction',
+      onStatus: async status => {
+        await input.onStatus?.(status)
+      }
     })
   }
 
@@ -384,5 +420,8 @@ export async function executeFourMemeBuild(input: {
     })
   }
 
-  return transactionHash ? { transactionHash } : {}
+  return {
+    ...(transactionHash ? { transactionHash } : {}),
+    ...(depositAddress ? { depositAddress } : {})
+  }
 }
