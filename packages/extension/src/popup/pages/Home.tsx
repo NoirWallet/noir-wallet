@@ -39,6 +39,8 @@ import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
 import { HomeAdBanner } from '../components/shell/HomeAdBanner'
 import { TransportIntroSheet } from '../components/shell/TransportIntroSheet'
+import { ZcashBirthdayBackupNotice } from '../components/zcash/ZcashBirthdayBackupNotice'
+import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -1017,6 +1019,15 @@ export function Home({
               onClick={openSwap}
             />
           </div>
+          {!accountContextChanging &&
+            storageV2Account?.active &&
+            supportsZcashBirthdayBackup(storageV2Account) && (
+              <ZcashBirthdayBackupNotice
+                key={modeScopeKey}
+                walletId={storageV2Account.walletId}
+                accountId={storageV2Account.accountId}
+              />
+            )}
           {nearKeyUnsupported ? (
             <NearKeyUnsupportedHint
               className="mb-4 px-5"

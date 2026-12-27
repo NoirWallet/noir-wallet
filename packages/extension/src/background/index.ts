@@ -241,6 +241,7 @@ import {
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle, type WalletUpgrade } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
+import { handleBirthdayMessage } from '@/services/birthday-registry/registry'
 import { handleNoirAccountTokenMessage, clearNoirAccountToken } from './noir-account-token'
 import {
   handleGasStationBinding,
@@ -6704,6 +6705,19 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           error: error instanceof Error ? error.message : 'Unable to resolve Zcash block time'
         })
       )
+    return true
+  }
+
+  if (
+    message.type === 'RECOVER_ZCASH_BIRTHDAY' ||
+    message.type === 'RECOVER_ZCASH_ACCOUNT_BIRTHDAY' ||
+    message.type === 'ACK_ZCASH_BIRTHDAY_BACKUP' ||
+    message.type === 'GET_ZCASH_BIRTHDAY_BACKUP' ||
+    message.type === 'SET_ZCASH_BIRTHDAY_BACKUP'
+  ) {
+    void handleBirthdayMessage(message, credentialSession).then(sendResponse, () =>
+      sendResponse({ error: 'Birthday Backup unavailable' })
+    )
     return true
   }
 

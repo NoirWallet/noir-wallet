@@ -746,6 +746,15 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   },
   GET_ZCASH_BLOCK_BY_TIME: { required: { timestamp: isFiniteNumber } },
   GET_ZCASH_BLOCK_TIME: { required: { height: isBirthdayHeight } },
+  RECOVER_ZCASH_BIRTHDAY: { required: { mnemonic: isMnemonicPhrase } },
+  RECOVER_ZCASH_ACCOUNT_BIRTHDAY: {
+    required: { walletId: isShortString, derivationIndex: isSelectableAccountIndex }
+  },
+  GET_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
+  ACK_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
+  SET_ZCASH_BIRTHDAY_BACKUP: {
+    required: { walletId: isShortString, accountId: isShortString, enabled: isBoolean }
+  },
   RESOLVE_ZCASH_BIRTHDAY_HEIGHT: {
     required: { walletId: isShortString, accountId: isShortString }
   },
@@ -1545,6 +1554,11 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
     GET_ZCASH_BLOCK_TIME: ['extension-page'],
     RESOLVE_ZCASH_BIRTHDAY_HEIGHT: ['extension-page'],
+    RECOVER_ZCASH_BIRTHDAY: ['extension-page'],
+    RECOVER_ZCASH_ACCOUNT_BIRTHDAY: ['extension-page'],
+    GET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
+    ACK_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
+    SET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
     GET_ZCASH_FEE_QUOTE: ['extension-page'],
     ESTIMATE_ZCASH_TRANSFER_FEE: ['extension-page'],
     ESTIMATE_ZCASH_MAX_TRANSFER: ['extension-page'],

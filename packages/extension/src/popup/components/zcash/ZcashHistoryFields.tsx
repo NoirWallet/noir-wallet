@@ -3,19 +3,18 @@ import { DatePicker } from '../ui/date-picker'
 import { Input } from '../ui/input'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
+import type { ZcashHistoryMode, ZcashRestoreMethod } from '@/core/wallet/zcash-history-selection'
 import { cn } from '@/lib/utils'
 import dayjs from '@/lib/dayjs'
 import { useTranslation } from '@/i18n'
 
-export type ZcashHistoryMode = 'new' | 'restore'
-export type ZcashRestoreMethod = 'date' | 'height'
-
 interface ZcashHistoryFieldsProps {
-  readonly historyMode: ZcashHistoryMode | null
+  readonly historyMode: ZcashHistoryMode
   readonly restoreMethod: ZcashRestoreMethod
   readonly syncDate: dayjs.Dayjs | null
   readonly syncHeight: string
-  readonly requireRestore?: boolean
+  readonly requireRestore: boolean
+  readonly recoveredHeight?: number
   readonly onHistoryModeChange: (mode: ZcashHistoryMode) => void
   readonly onRestoreMethodChange: (method: ZcashRestoreMethod) => void
   readonly onSyncDateChange: (date: dayjs.Dayjs | null) => void
@@ -27,7 +26,8 @@ export function ZcashHistoryFields({
   restoreMethod,
   syncDate,
   syncHeight,
-  requireRestore = false,
+  requireRestore,
+  recoveredHeight,
   onHistoryModeChange,
   onRestoreMethodChange,
   onSyncDateChange,
@@ -38,6 +38,13 @@ export function ZcashHistoryFields({
 
   return (
     <>
+      {historyMode === 'restore' && recoveredHeight !== undefined && (
+        <p role="status" className="mb-3 text-xs text-muted">
+          {t('onboarding.zcashBirthdayRecovered', {
+            height: recoveredHeight.toLocaleString(locale)
+          })}
+        </p>
+      )}
       {!requireRestore && (
         <div role="radiogroup" aria-label={t('onboarding.zcashSetup')} className="space-y-2">
           <HistoryChoice

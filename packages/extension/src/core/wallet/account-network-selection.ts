@@ -107,6 +107,36 @@ export function accountNetworkFamiliesIncludingNear(
   return Object.freeze([...base, 'near'])
 }
 
+interface BirthdayAccountView {
+  readonly walletSource: { readonly kind: string }
+  readonly networks: readonly {
+    readonly chain: { readonly family: AccountNetworkFamily }
+    readonly addresses: readonly { readonly scheme: string }[]
+  }[]
+}
+
+export function supportsZcashBirthdayBackup(account: BirthdayAccountView | null | undefined) {
+  return (
+    account?.walletSource.kind === 'software' &&
+    account.networks.some(
+      network =>
+        network.chain.family === 'zcash' &&
+        network.addresses.some(address => address.scheme === 'zcash-shielded-unified')
+    )
+  )
+}
+
+export function birthdayBackupAccounts(
+  wallet: WalletItem | undefined,
+  network: Network
+): AccountData[] {
+  if (!wallet || (wallet.keySource ?? 'software') !== 'software' || wallet.privateKeyScope)
+    return []
+  return wallet.accounts.filter(
+    account => account.addresses.shielded && isAccountNetworkEnabled(account, network, 'zcash')
+  )
+}
+
 export function supportsZcashViewingKeyExport(
   wallet: WalletItem,
   account: AccountData,

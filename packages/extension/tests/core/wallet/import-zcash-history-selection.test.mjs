@@ -3,54 +3,32 @@ import assert from 'node:assert/strict'
 import dayjs from 'dayjs'
 import {
   getImportZcashHistoryDefaults,
-  parseZcashHistoryRecoveryHeight,
+  resolveZcashHistorySelection,
   resolveZcashHistoryRecoveryDate
-} from '../../../src/popup/services/import-zcash-history-selection.ts'
+} from '../../../src/core/wallet/zcash-history-selection.ts'
 
-test('restores the selected date after its Zcash block height was resolved', () => {
-  assert.deepEqual(
-    getImportZcashHistoryDefaults(2_100_000, {
-      mode: 'restore',
-      method: 'date',
-      date: '2026-10-01'
-    }),
-    {
-      historyMode: 'restore',
-      restoreMethod: 'date',
-      syncDate: '2026-10-01',
-      syncHeight: '2100000'
-    }
+test('keeps the exact birthday when revisiting a recovered date', async () => {
+  const saved = { mode: 'restore', date: '2026-10-01', height: 2_100_000 }
+  const fields = getImportZcashHistoryDefaults(saved)
+  const selection = await resolveZcashHistorySelection(
+    { ...fields, syncDate: dayjs(fields.syncDate), exactHeight: saved.height },
+    419_200,
+    async () => 2_099_000
   )
+  assert.deepEqual(selection, saved)
 })
 
-test('defaults to block height only when returning without a saved selection', () => {
-  assert.deepEqual(getImportZcashHistoryDefaults(2_100_000, null), {
-    historyMode: 'restore',
-    restoreMethod: 'height',
-    syncDate: null,
-    syncHeight: '2100000'
-  })
-  assert.deepEqual(getImportZcashHistoryDefaults(undefined, null), {
-    historyMode: 'new',
-    restoreMethod: 'date',
-    syncDate: null,
-    syncHeight: ''
-  })
-})
-
-test('validates Zcash recovery height against the supported history floor', () => {
-  assert.deepEqual(parseZcashHistoryRecoveryHeight('419,200', 419_200), {
-    error: null,
-    height: 419_200
-  })
-  assert.deepEqual(parseZcashHistoryRecoveryHeight('419199', 419_200), {
-    error: 'range',
-    height: null
-  })
-  assert.deepEqual(parseZcashHistoryRecoveryHeight('abc', 419_200), {
-    error: 'format',
-    height: null
-  })
+test('restores manually entered heights only from the network activation onward', async () => {
+  const fields = getImportZcashHistoryDefaults(null)
+  assert.equal(fields.historyMode, 'restore')
+  assert.equal(fields.restoreMethod, 'date')
+  const resolve = syncHeight =>
+    resolveZcashHistorySelection({ ...fields, restoreMethod: 'height', syncHeight }, 419_200)
+  const saved = await resolve('419,200')
+  assert.equal(saved.height, 419_200)
+  assert.equal(getImportZcashHistoryDefaults(saved).restoreMethod, 'height')
+  await assert.rejects(resolve('419199'), { key: 'heightTooLow' })
+  await assert.rejects(resolve('abc'), { key: 'invalidHeight' })
 })
 
 test('resolves recovery date at UTC day start and rejects invalid network heights', async () => {

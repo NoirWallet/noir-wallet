@@ -31,7 +31,7 @@ import {
   stageNearMnemonicImportChoice,
   type NearImportIntent
 } from '@/core/chains/near/mnemonic-import'
-import type { ImportZcashHistorySelection } from '@/popup/services/import-zcash-history-selection'
+import type { ZcashHistorySelection } from '@/core/wallet/zcash-history-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 export type FlowMode = 'onboarding' | 'addWallet'
@@ -49,8 +49,7 @@ export interface OnboardingState {
   seedPhrase: string[]
   importedSeedPhrase: string
   selectedNetworkFamilies: readonly AccountNetworkFamily[] | null
-  birthdayHeight?: number
-  importZcashHistorySelection: ImportZcashHistorySelection | null
+  importZcashHistorySelection: ZcashHistorySelection | null
   agreedToTerms: boolean
   acknowledgedWarning: boolean
   selectedVerificationWords: VerificationWordOption[]
@@ -75,8 +74,7 @@ export interface OnboardingState {
   setSeedPhrase: (phrase: string[]) => void
   setImportedSeedPhrase: (phrase: string) => void
   setSelectedNetworkFamilies: (families: readonly AccountNetworkFamily[] | null) => void
-  setBirthdayHeight: (height?: number) => void
-  setImportZcashHistorySelection: (selection: ImportZcashHistorySelection | null) => void
+  setImportZcashHistorySelection: (selection: ZcashHistorySelection) => void
   setAgreedToTerms: (agreed: boolean) => void
   setAcknowledgedWarning: (acknowledged: boolean) => void
   setDappRequestId: (requestId: string | null) => void
@@ -121,7 +119,6 @@ function clearedSensitiveOnboardingState(): Pick<
   | 'selectedNetworkFamilies'
   | 'nearImportIntent'
   | 'nearImportPreview'
-  | 'birthdayHeight'
   | 'importZcashHistorySelection'
   | 'acknowledgedWarning'
   | 'selectedVerificationWords'
@@ -138,7 +135,6 @@ function clearedSensitiveOnboardingState(): Pick<
     selectedNetworkFamilies: null,
     nearImportIntent: null,
     nearImportPreview: null,
-    birthdayHeight: undefined,
     importZcashHistorySelection: null,
     acknowledgedWarning: false,
     selectedVerificationWords: [],
@@ -162,7 +158,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   seedPhrase: [],
   importedSeedPhrase: '',
   selectedNetworkFamilies: null,
-  birthdayHeight: undefined,
   importZcashHistorySelection: null,
   agreedToTerms: false,
   acknowledgedWarning: false,
@@ -209,7 +204,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       selectedVerificationWords: [],
       verificationIndices: [],
       verificationPassed: false,
-      birthdayHeight: undefined,
       importZcashHistorySelection: null,
       isLoading: false,
       error: null
@@ -227,13 +221,17 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const phraseChanged = importedSeedPhrase !== get().importedSeedPhrase
     set({
       importedSeedPhrase,
+      importZcashHistorySelection: null,
       ...(phraseChanged ? { nearImportIntent: null, nearImportPreview: null } : {}),
       error: null,
       isLoading: false
     })
   },
-  setSelectedNetworkFamilies: selectedNetworkFamilies => set({ selectedNetworkFamilies }),
-  setBirthdayHeight: birthdayHeight => set({ birthdayHeight }),
+  setSelectedNetworkFamilies: selectedNetworkFamilies =>
+    set({
+      selectedNetworkFamilies,
+      ...(!selectedNetworkFamilies?.includes('zcash') ? { importZcashHistorySelection: null } : {})
+    }),
   setImportZcashHistorySelection: importZcashHistorySelection =>
     set({ importZcashHistorySelection }),
   setAgreedToTerms: agreedToTerms => set({ agreedToTerms, error: null }),
@@ -367,8 +365,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     set({ isLoading: true, error: null })
     try {
       const state = get()
-      const { importedSeedPhrase, password, birthdayHeight, accountName, selectedNetworkFamilies } =
-        state
+      const { importedSeedPhrase, password, accountName, selectedNetworkFamilies } = state
+      const birthdayHeight = state.importZcashHistorySelection?.height
       await stageCurrentImportChoice(state)
       const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'import',
@@ -435,7 +433,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       seedPhrase: [],
       importedSeedPhrase: '',
       selectedNetworkFamilies: null,
-      birthdayHeight: undefined,
       importZcashHistorySelection: null,
       agreedToTerms: false,
       acknowledgedWarning: false,
@@ -486,7 +483,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     set({ isLoading: true, error: null })
     try {
       const state = get()
-      const { importedSeedPhrase, birthdayHeight, accountName, selectedNetworkFamilies } = state
+      const { importedSeedPhrase, accountName, selectedNetworkFamilies } = state
+      const birthdayHeight = state.importZcashHistorySelection?.height
       await stageCurrentImportChoice(state)
       const created = await provisionAdditionalSoftwareWallet({
         mode: 'import',

@@ -1,4 +1,6 @@
-import type { Network } from '@/types'
+import type { Network, Transaction } from '@/types'
+import { wasmTxidToHex } from '../../lib/bytes'
+import type { WasmTransactionEntry } from '../worker/types'
 
 export const ZCASH_NEW_WALLET_REORG_BUFFER = 100
 
@@ -18,11 +20,11 @@ export function isValidZcashBirthdayHeight(value: unknown): value is number {
   )
 }
 
-export function parseZcashBirthdayHeightInput(value: string): number | null {
+export function parseZcashBirthdayHeightInput(value: string, minimumHeight = 1): number | null {
   const trimmed = value.trim()
   if (!/^\d+$|^\d{1,3}(,\d{3})+$/.test(trimmed)) return null
   const height = Number(trimmed.replace(/,/g, ''))
-  return isValidZcashBirthdayHeight(height) ? height : null
+  return isValidZcashBirthdayHeight(height) && height >= minimumHeight ? height : null
 }
 
 export function selectCachedChainTipHeight(heights: readonly unknown[]): number | null {
@@ -58,6 +60,61 @@ export function getSafeTransactionBirthdayHeight(
 /** Earliest birthday supported by Noir's Sapling/Orchard recovery pipeline. */
 export function getFullZcashRecoveryBirthdayHeight(network: Network): number {
   return SAPLING_ACTIVATION_HEIGHT[network]
+}
+
+export function collectBirthdayWalletSpends(
+  histories: Iterable<readonly WasmTransactionEntry[]>,
+  local: Iterable<readonly Transaction[]>
+): ReadonlySet<string> {
+  const spends = new Set<string>()
+  for (const entries of histories) {
+    for (const entry of entries) {
+      if (entry.kind !== 'receive') spends.add(wasmTxidToHex(entry.txid))
+    }
+  }
+  for (const transactions of local) {
+    for (const tx of transactions) {
+      if (tx.type !== 'receive' || tx.settledSelfTransferAmount) spends.add(tx.txHash.toLowerCase())
+    }
+  }
+  return spends
+}
+
+export function hasExternalBirthdayReceipt(
+  birthday: number,
+  scanned: number,
+  entries: readonly WasmTransactionEntry[],
+  local: readonly Transaction[],
+  walletSpends: ReadonlySet<string>
+): boolean {
+  let first = Infinity
+  for (const entry of entries) {
+    if (entry.status !== 'mined') continue
+    if (!isValidZcashBirthdayHeight(entry.mined_height)) return false
+    first = Math.min(first, entry.mined_height)
+  }
+  if (!Number.isFinite(first) || first < birthday || first > scanned) return false
+  for (const entry of entries) {
+    if (entry.mined_height !== first) continue
+    if (
+      entry.kind !== 'receive' ||
+      entry.status !== 'mined' ||
+      entry.txid.length !== 32 ||
+      !(entry.amount_zatoshis > 0 || (entry.transparent_received_zatoshis ?? 0) > 0)
+    )
+      return false
+    if (walletSpends.has(wasmTxidToHex(entry.txid))) return false
+  }
+  return !local.some(
+    tx =>
+      tx.status !== 'failed' &&
+      tx.blockHeight != null &&
+      (tx.blockHeight < first ||
+        (tx.blockHeight === first &&
+          (tx.type !== 'receive' ||
+            !!tx.settledSelfTransferAmount ||
+            walletSpends.has(tx.txHash.toLowerCase()))))
+  )
 }
 
 export function getRetainedZcashHardwareBirthdayHeight(

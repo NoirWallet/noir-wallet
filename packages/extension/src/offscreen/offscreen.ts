@@ -2110,6 +2110,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ;(async () => {
     const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
     const sessionOnly =
+      message.method.startsWith('credential.birthday') ||
       message.method === 'credential.getState' ||
       message.method === 'credential.getBonsaiSigningAddress' ||
       message.method === 'credential.signBonsaiMessage'

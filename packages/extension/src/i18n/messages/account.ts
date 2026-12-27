@@ -173,17 +173,7 @@ export const accountMessages = {
     '{height} 이상의 블록 높이를 입력하세요.',
     '請輸入不低於 {height} 的區塊高度。'
   ],
-  minimumHeight: [
-    'Block height must be {height} or later.',
-    '블록 높이는 {height} 이상이어야 합니다.',
-    '區塊高度不得低於 {height}。'
-  ],
   historyTitle: ['Zcash account history', 'Zcash 계정 거래 내역', 'Zcash 帳戶交易紀錄'],
-  chooseHistory: [
-    'Choose whether this Zcash account has received ZEC before.',
-    '이 Zcash 계정으로 ZEC를 받은 적이 있는지 선택하세요.',
-    '請選擇此 Zcash 帳戶是否曾收過 ZEC。'
-  ],
   recoveryStart: [
     'When should recovery begin for this Zcash account?',
     '이 Zcash 계정의 거래 내역을 언제부터 복구할까요?',
