@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isZecToken } from '@/core/chains/swap-token-catalog'
-import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
@@ -15,7 +13,6 @@ import {
   getCrossChainSendDestinationCandidates,
   getCrossChainSendRouteCost,
   getCrossChainSendWalletAssetId,
-  isCrossChainSendRecipientValid,
   listPublicSendRouteChains,
   resolveCrossChainSendDraft,
   resolveCrossChainSendRouteAssetDisplay
@@ -104,6 +101,7 @@ export function useCrossChainSend(options: {
       autoReview: false,
       maximum: false,
       customRecipient: true,
+      allowRecipientEdit: true,
       crossChainSend: true,
       originPath: options.originPath,
       resultActionName: 'Cross-chain Send',
@@ -222,14 +220,8 @@ export function useCrossChainSend(options: {
     destinationAssetId,
     destinationChainId
   })
-  const recipient = state.recipientAddress || options.draft.recipient
-  const recipientError = isZecToken(state.tokenOut)
-    ? recipient && !isZcashPaymentAddress(recipient, currentNetwork)
-      ? t('swap.invalidAddress')
-      : null
-    : state.tokenOut && recipient && !isCrossChainSendRecipientValid(state.tokenOut, recipient)
-      ? t('swap.invalidAddress')
-      : null
+  const recipient = state.recipientAddress
+  const { recipientError } = flow
   const { recipientNetworkSupported, selectRecipient } = usePublicSendRecipient(
     flow,
     flow.walletSourcesScope
@@ -263,15 +255,9 @@ export function useCrossChainSend(options: {
           symbol: formatSymbol(state.tokenIn.symbol)
         }
       : undefined
-  const reviewMatchesRequest = Boolean(
-    state.quote &&
-    state.review &&
-    state.quote.quoteHandle === state.review.quoteHandle &&
-    flow.liveQuoteRequest?.key &&
-    state.quoteKey === flow.liveQuoteRequest.key
-  )
   const reviewedQuoteReady =
-    reviewMatchesRequest &&
+    flow.reviewMatchesRequest &&
+    !state.preparing &&
     !flow.quoteExpired &&
     (flow.quoteAccepted || Boolean(flow.quoteAcceptanceLabel))
   const destinationNetworksLoading = Boolean(selectedDestination) && !destinationCatalogReady
@@ -406,7 +392,7 @@ export function useCrossChainSend(options: {
             ? nextDestinationAssetId
             : null,
         destinationChainId: nextDestinationChainId,
-        recipient: state.recipientAddress || options.draft.recipient,
+        recipient: state.recipientAddress,
         amount: state.amountIn || options.draft.amount
       },
       action

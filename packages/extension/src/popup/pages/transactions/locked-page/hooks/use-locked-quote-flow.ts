@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
+import { isZcashPaymentAddress } from '@/core/zcash/address'
+import { isCrossChainSendRecipientValid } from '@/services/send/cross-chain-send-assets'
+import { getZcashFundingReceivers } from '@/services/send/zcash-send-validation'
 import type { PrivateQuotePurpose, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,
@@ -27,7 +30,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import { rheaQuoteTerms } from '@/services/swap/quote-review'
+import { isCurrentRheaSwapQuote, rheaQuoteTerms } from '@/services/swap/quote-review'
 import {
   canConfirmLockedQuoteReview,
   lockedQuoteAmountInsufficient,
@@ -119,6 +122,7 @@ export interface LockedQuoteFlowConfig {
   readonly autoReview: boolean
   readonly maximum: boolean
   readonly customRecipient: boolean
+  readonly allowRecipientEdit?: boolean
   readonly fundingSource?: FundingSource
   readonly sourceAddress?: string
   readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
@@ -138,6 +142,15 @@ export interface LockedQuoteFlowConfig {
   readonly initialGasPayer?: 'token' | 'station' | null
   readonly initialFeeSelection?: EvmFeeSelection | null
   readonly quoteBlocked?: boolean
+}
+
+function signingDeadline(state: ReturnType<typeof useSwapQuoteState>['state']): number | null {
+  return (
+    state.signingReview?.review.expiresAt ??
+    (state.preparedTransfer?.family === 'evm'
+      ? state.preparedTransfer.review.review.expiresAt
+      : null)
+  )
 }
 
 export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true) {
@@ -212,6 +225,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const reviewRefreshTarget = useRef(null)
   const autoReviewStartedScope = useRef<string | null>(null)
   const initialized = useRef<string | null>(null)
+  const [editedRecipientScope, setEditedRecipientScope] = useState<string | null>(null)
   const submitting = useRef(false)
   const reviewedFeeEdit = useRef<
     Readonly<{ approval: boolean; selection: EvmFeeSelection }> | undefined
@@ -226,6 +240,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   useEffect(() => {
     reset()
     initialized.current = null
+    setEditedRecipientScope(null)
     quoteReview.reset()
     reviewedFeeEdit.current = undefined
     reviewedFeeTier.current = undefined
@@ -291,7 +306,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       requestedToken: requestedSourceToken,
       sourceTokens: swap.sourceTokens,
       walletSourceTokens
-    }) ?? requestedSourceToken
+    }) ?? (config.filterConfidentialFunding ? null : requestedSourceToken)
   const destinationToken = resolveLockedDestinationToken({
     match: config.destinationMatch,
     sourceToken,
@@ -311,11 +326,14 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       swap.selectTokenOutForFlow(destinationToken)
     }
     if (config.amount && !swap.amountIn) swap.updateAmountIn(config.amount)
-    if (config.recipient && !swap.recipientAddress) swap.setRecipientAddress(config.recipient)
+    if (config.recipient && config.allowRecipientEdit && !swap.recipientAddress) {
+      swap.setRecipientAddress(config.recipient)
+    }
     initialized.current = scope
   }, [
     active,
     config.amount,
+    config.allowRecipientEdit,
     config.recipient,
     config.resumeApproval,
     destinationToken,
@@ -333,12 +351,13 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     depositCapabilities.zcash.bonsai
   )
   const fundingSource = config.fundingSource ?? 'shielded'
-  const zcashSource =
-    zcashOptions.find(
-      option =>
-        option.type === fundingSource &&
-        (!config.sourceAddress || option.address === config.sourceAddress)
-    ) ?? zcashOptions.find(option => option.type === fundingSource)
+  const zcashSource = useMemo(() => {
+    const option = zcashOptions.find(item => item.type === fundingSource)
+    if (!option || (fundingSource === 'bonsai' && !config.sourceAddress)) return undefined
+    return getZcashFundingReceivers(option, zcashBalance).find(
+      receiver => config.sourceAddress === undefined || receiver.address === config.sourceAddress
+    )
+  }, [config.sourceAddress, fundingSource, zcashBalance, zcashOptions])
   const walletOwnedBase = useMemo(
     () =>
       !swap.isZecSource && swap.tokenIn && portfolio
@@ -366,9 +385,53 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     : config.destinationMode === 'private'
       ? (resolvePrivateQuoteAddress(destinationTarget, privateExecutionAddresses) ?? '')
       : (destinationTarget?.address ?? '')
-  const recipientAddress = config.customRecipient
-    ? swap.recipientAddress || config.recipient
-    : managedRecipient
+  const recipientScope = JSON.stringify([
+    walletSourcesScope,
+    config.purpose,
+    swap.tokenIn?.assetId,
+    swap.tokenOut?.assetId
+  ])
+  const recipientEditable = Boolean(config.allowRecipientEdit && walletSourcesScope)
+  const customRecipient =
+    config.customRecipient || (recipientEditable && editedRecipientScope === recipientScope)
+  const recipientAddress = !customRecipient
+    ? managedRecipient
+    : config.allowRecipientEdit
+      ? swap.recipientAddress
+      : config.recipient
+  const recipientError =
+    config.allowRecipientEdit &&
+    swap.tokenOut &&
+    recipientAddress &&
+    !(isZecToken(swap.tokenOut)
+      ? isZcashPaymentAddress(recipientAddress, currentNetwork)
+      : isCrossChainSendRecipientValid(swap.tokenOut, recipientAddress))
+      ? t('swap.invalidAddress')
+      : null
+  const onRecipientAddressChange = (value: string) => {
+    const address = value.trim()
+    const current = readState()
+    if (
+      !recipientEditable ||
+      address === recipientAddress ||
+      current.viewStep !== 'input' ||
+      current.preparing
+    ) {
+      return
+    }
+    sequence.current += 1
+    quoteReview.reset()
+    patch({
+      quote: null,
+      quoteKey: null,
+      review: null,
+      amountOut: '',
+      canGetQuote: false,
+      preparationError: null
+    })
+    setEditedRecipientScope(recipientScope)
+    swap.setRecipientAddress(address)
+  }
   const refundAddress = swap.isZecSource
     ? (zcashSource?.address ?? '')
     : (walletOwnedSource?.refundAddress ?? '')
@@ -387,9 +450,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       ...(config.swapType ? { swapType: config.swapType } : {}),
       blocked:
         !swap.selectionReady ||
+        (config.filterConfidentialFunding && !sourceToken) ||
         swap.tokenIn?.isDisplaySeed === true ||
         swap.tokenOut?.isDisplaySeed === true ||
         !recipientAddress ||
+        Boolean(recipientError) ||
         !refundAddress ||
         (config.swapType === 'EXACT_OUTPUT' &&
           Boolean(swap.amountIn) &&
@@ -405,11 +470,14 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   }, [
     active,
     config.confidentiality,
+    config.filterConfidentialFunding,
     config.swapType,
     currentNetwork,
     fundingSource,
     recipientAddress,
+    recipientError,
     refundAddress,
+    sourceToken,
     swap.amountIn,
     swap.isZecSource,
     swap.selectionReady,
@@ -583,8 +651,14 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       readonly feeEdit?: Readonly<{ approval: boolean; selection: EvmFeeSelection }>
     }) => {
       const state = readState()
+      if (state.preparing || state.sending) return
+      if (!liveQuoteRequest || !swap.tokenIn || !swap.tokenOut) {
+        if (state.viewStep === 'review' || state.recoveringApproval) {
+          patch({ preparationError: t('swap.inputsChanged') })
+        }
+        return
+      }
       if (config.quoteBlocked && state.viewStep === 'input') return
-      if (!liveQuoteRequest || !swap.tokenIn || !swap.tokenOut || state.preparing) return
       if (options?.feeTier && !options.feeEdit) {
         reviewedFeeEdit.current = undefined
         reviewedFeeTier.current = options.feeTier
@@ -634,7 +708,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         if (requestSequence !== sequence.current) return
         patch({ preparedTransfer: null, pendingApproval: null, signingReview: null })
         let resultToReview = state.quote
-        if (!resultToReview || !isRheaSwapQuoteFresh(resultToReview)) {
+        if (!isCurrentRheaSwapQuote(resultToReview, state.quoteKey, liveQuoteRequest.key)) {
           resultToReview = await rheaSwapClient.quote(
             liveQuoteRequest.request,
             config.purpose,
@@ -752,6 +826,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       setFeeTier,
       sourceCapabilities,
       swap,
+      t,
       walletOwnedSource
     ]
   )
@@ -778,9 +853,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const reviewStatus = quoteReview.describe(reviewScope, reviewId)
   const quoteAcceptanceLabel = quoteAcceptanceLabelFor(t, reviewStatus)
   const quoteAccepted = quoteReview.isAccepted(reviewScope, reviewId)
+  const signingExpiresAt = signingDeadline(state)
+  const quoteDeadline = quote && isRheaSwapQuoteFresh(quote) ? getRheaSwapQuoteDeadline(quote) : 0
   const quoteExpired = useQuoteReviewTimer({
-    expiresAt:
-      quote && isRheaSwapQuoteFresh(quote) ? getRheaSwapQuoteDeadline(quote) : quote ? 0 : null,
+    expiresAt: quote ? Math.min(quoteDeadline, signingExpiresAt ?? Infinity) : null,
     active: viewStep === 'review' && !preparing && !sending,
     refresh:
       quoteAccepted && !config.publicPrivacySend
@@ -900,12 +976,24 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     [accountId, config, navigate, readState, setResult, walletId]
   )
 
+  const reviewMatchesRequest = Boolean(
+    liveQuoteRequest &&
+    quoteKey === liveQuoteRequest.key &&
+    quote &&
+    quote.quoteHandle === reviewedQuote?.quoteHandle
+  )
   const confirm = useCallback(async () => {
     if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
     const state = readState()
     const requestKey = liveQuoteRequest?.key ?? null
     const reviewId = lockedQuoteReviewId(state.review)
+    const deadline = signingDeadline(state)
+    const quoteFresh = Boolean(
+      state.quote &&
+      isRheaSwapQuoteFresh(state.quote) &&
+      (deadline === null || deadline > Date.now())
+    )
     if (
       !canConfirmLockedQuoteReview({
         viewStep: state.viewStep,
@@ -915,7 +1003,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         reviewQuoteHandle: state.review?.quoteHandle ?? null,
         quoteKey: state.quoteKey,
         requestKey,
-        quoteFresh: Boolean(state.quote && isRheaSwapQuoteFresh(state.quote)),
+        quoteFresh,
         quoteAccepted: quoteReview.isAccepted(state.quoteKey, reviewId)
       })
     ) {
@@ -924,7 +1012,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         state.quote &&
         requestKey &&
         state.quoteKey === requestKey &&
-        !isRheaSwapQuoteFresh(state.quote)
+        !quoteFresh
       ) {
         void review()
       }
@@ -940,7 +1028,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         kind: 'transfer' as const,
         sourceMode: config.sourceMode,
         destinationMode: config.destinationMode,
-        customRecipient: config.customRecipient,
+        customRecipient,
         amountIn: state.amountIn,
         recipientAddress: state.recipientAddress,
         quoteRequestKey: liveQuoteRequest?.key,
@@ -1070,6 +1158,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     activeAccount,
     config,
     currentNetwork,
+    customRecipient,
     estimateDeposit,
     feeEstimate,
     feeTier,
@@ -1111,8 +1200,14 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     navigateToResult,
     walletOwnedSource,
     sourceMode: config.sourceMode,
+    privateBalanceTransfer: config.privateBalanceTransfer,
+    requiresRecipientAddress: recipientEditable && customRecipient,
+    recipientEditable,
+    onRecipientAddressChange,
+    recipientError,
     destinationMode: config.destinationMode,
     liveQuoteRequest,
+    reviewMatchesRequest,
     feeEstimate,
     quoteExpired,
     quoteAccepted,

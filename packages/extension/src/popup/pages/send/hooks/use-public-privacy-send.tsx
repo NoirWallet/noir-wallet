@@ -19,7 +19,6 @@ import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-co
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
 import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
-import { usePublicSendRecipient } from './use-public-send-recipient'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 
 function readCarriedPrivacySendState(state: unknown): {
@@ -246,10 +245,6 @@ export function usePublicPrivacySend() {
     review?.appFeeBps && review.amountIn
       ? { sourceAmountRaw: review.amountIn, bps: review.appFeeBps }
       : undefined
-  const { recipientNetworkSupported, selectRecipient } = usePublicSendRecipient(
-    flow,
-    JSON.stringify([walletId, accountId])
-  )
   const maxDisabled = !recipientAddress || flow.maximum.selectableAmount === null
   const maxDisabledReason =
     flow.walletOwnedSource && BigInt(flow.walletOwnedSource.asset.balance.availableRaw) === 0n
@@ -316,8 +311,6 @@ export function usePublicPrivacySend() {
     reviewedAmountIn,
     reviewedAmountOut,
     appFee,
-    recipientNetworkSupported,
-    selectRecipient,
     maxDisabled,
     maxDisabledReason,
     review

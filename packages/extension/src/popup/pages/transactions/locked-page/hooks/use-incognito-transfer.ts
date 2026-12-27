@@ -54,15 +54,18 @@ export function useIncognitoTransfer() {
         (privateTransfer ? sourceAssetId : null),
       destinationChain: withdrawRoute?.destinationApiChainId ?? destinationChain,
       destinationMatch,
-      recipient: withdrawRoute?.recipient ?? route.recipient ?? '',
+      recipient: crossChainWithdraw ? (withdrawRoute?.recipient ?? '') : (route.recipient ?? ''),
       amount: route.amount,
       autoReview: route.autoReview,
       maximum: route.maximum,
-      customRecipient: Boolean(
-        (route.recipient || withdrawRoute?.recipient) &&
+      customRecipient: crossChainWithdraw || Boolean(privateTransfer && route.recipient),
+      allowRecipientEdit:
+        privateTransfer &&
+        !balanceTransfer &&
+        !crossChainWithdraw &&
         !privateDestination &&
-        !privateFundingRequestId
-      ),
+        !privateFundingRequestId,
+      quoteBlocked: crossChainWithdraw && !withdrawRoute,
       confidentiality: 'basic' as const,
       privateTransfer,
       privateBalanceTransfer: balanceTransfer,
@@ -103,7 +106,6 @@ export function useIncognitoTransfer() {
 
   return {
     flow,
-    title,
-    customRecipient: config.customRecipient
+    title
   }
 }

@@ -485,7 +485,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
         appFee={send.formAppFee}
         providerName={send.activeQuote?.router}
         routerName={send.activeQuote?.routerName}
-        recipient={send.state.recipientAddress || options.draft.recipient}
+        recipient={send.state.recipientAddress}
         recipientError={send.recipientError}
         spendableBalance={send.state.spendableBalance}
         onSelectSourceAsset={() => send.returnToSend('asset')}
@@ -504,7 +504,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
           send.setFeeCoverage('deduct')
           send.flow.maximum.selectMaximum()
         }}
-        onRecipientChange={value => send.flow.swap.setRecipientAddress(value)}
+        onRecipientChange={send.flow.onRecipientAddressChange}
         onSelectRecipient={send.recipientNetworkSupported ? send.selectRecipient : undefined}
         onRetryCatalog={send.retryCatalog}
         onRetryQuote={send.onRetryQuote}

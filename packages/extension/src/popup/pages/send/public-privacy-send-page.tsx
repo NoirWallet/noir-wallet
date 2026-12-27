@@ -17,7 +17,6 @@ export function PublicPrivacySendPage() {
   if (send.invalidRoute) return <Navigate to="/send" replace />
 
   const { insufficient, viewStep, tokenIn, quote } = send.flow.state
-  const { quoteAccepted, quoteAcceptanceLabel } = send.flow
   const stationSubmission = gasStationSubmissionCopy(
     send.flow.gas.fundingPhase,
     send.flow.gas.fundingStatus,
@@ -27,7 +26,6 @@ export function PublicPrivacySendPage() {
     <LockedQuoteShell
       flow={send.flow}
       title="Send"
-      customRecipient
       onBack={send.returnToSend}
       onApprovalClose={() => send.flow.returnToInput()}
       inputHeaderRight={
@@ -52,18 +50,11 @@ export function PublicPrivacySendPage() {
       onRetryQuote={
         send.flow.quoteRetryable && send.flow.liveQuoteRequest ? send.flow.retryQuote : undefined
       }
-      onSelectRecipient={send.recipientNetworkSupported ? send.selectRecipient : undefined}
       maxDisabled={send.maxDisabled}
       maxDisabledReason={send.maxDisabledReason}
       insufficient={insufficient || send.flow.preparedFeeUnaffordable}
       insufficientSymbol={send.flow.reviewBalanceSymbol}
-      confirmDisabled={
-        insufficient ||
-        send.flow.preparedFeeUnaffordable ||
-        Boolean(send.gasBalanceNotice) ||
-        !quoteAccepted ||
-        Boolean(quoteAcceptanceLabel)
-      }
+      confirmDisabled={Boolean(send.gasBalanceNotice)}
       submissionTitle={stationSubmission?.submissionTitle}
       submissionDescription={stationSubmission?.submissionDescription}
       recipientLabel="NEAR Confidential"

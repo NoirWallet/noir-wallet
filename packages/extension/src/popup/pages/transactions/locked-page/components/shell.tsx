@@ -12,7 +12,6 @@ import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-revie
 export function LockedQuoteShell({
   flow,
   title,
-  customRecipient,
   onBack,
   onReview,
   onContinueApproval,
@@ -27,7 +26,6 @@ export function LockedQuoteShell({
   catalogError,
   onRetryCatalog,
   onRetryQuote,
-  onSelectRecipient,
   maxDisabled,
   maxDisabledReason,
   insufficient,
@@ -51,7 +49,6 @@ export function LockedQuoteShell({
 }: {
   readonly flow: ReturnType<typeof useLockedQuoteFlow>
   readonly title: string
-  readonly customRecipient: boolean
   readonly onBack: () => void
   readonly onReview?: () => void
   readonly onContinueApproval: () => void
@@ -66,7 +63,6 @@ export function LockedQuoteShell({
   readonly catalogError?: boolean
   readonly onRetryCatalog?: () => void
   readonly onRetryQuote?: () => void
-  readonly onSelectRecipient?: () => void
   readonly maxDisabled?: boolean
   readonly maxDisabledReason?: string
   readonly insufficient?: boolean
@@ -107,6 +103,12 @@ export function LockedQuoteShell({
   const reviewAmountOut = amountOut ?? state.amountOut
   const reviewInsufficient = insufficient ?? state.insufficient
   const approvalClose = onApprovalClose ?? onBack
+  const balanceAction = flow.privateBalanceTransfer
+    ? t('swap.confirmAction', {
+        action: flow.sourceMode === 'private' ? t('portfolio.withdraw') : t('portfolio.deposit')
+      })
+    : undefined
+  const signingKind = state.signingReview?.kind
 
   if (showsLockedQuoteApproval(state)) {
     return (
@@ -147,13 +149,23 @@ export function LockedQuoteShell({
           sourceTransferDetails={sourceTransferDetails}
           destinationDetails={destinationDetails}
           approvalDetails={approvalDetails}
+          confirmLabel={balanceAction ?? t('common.confirm')}
+          hasSigningReview={Boolean(state.signingReview)}
+          signingActionLabel={
+            balanceAction ??
+            (signingKind === 'transaction' || signingKind === 'batch'
+              ? t('swap.signSubmit')
+              : t('swap.signOrder'))
+          }
           destinationAccount={{ address: state.recipientAddress }}
           provider={state.review?.router ?? ''}
           sendMethod={sendMethod}
           appFee={appFee}
           sourceNetworkFee={sourceNetworkFee}
           sourceFeeControl={sourceFeeControl}
-          preparationError={state.preparationError}
+          preparationError={
+            state.preparationError ?? (!flow.reviewMatchesRequest ? t('swap.inputsChanged') : null)
+          }
           quoteExpired={quoteExpired}
           quoteAcceptanceLabel={quoteAcceptanceLabel}
           quoteChanges={
@@ -162,8 +174,9 @@ export function LockedQuoteShell({
             ) : undefined
           }
           confirmDisabled={
-            confirmDisabled ??
-            (reviewInsufficient || state.sending || !quoteAccepted || Boolean(quoteAcceptanceLabel))
+            confirmDisabled ||
+            !flow.reviewMatchesRequest ||
+            (!quoteAccepted && !quoteAcceptanceLabel)
           }
           insufficient={reviewInsufficient}
           insufficientSymbol={insufficientSymbol}
@@ -194,7 +207,9 @@ export function LockedQuoteShell({
         isZecDestination={Boolean(
           state.tokenOut?.blockchain === 'zec' || state.tokenOut?.symbol === 'ZEC'
         )}
-        requiresRecipientAddress={customRecipient}
+        requiresRecipientAddress={flow.requiresRecipientAddress}
+        hideReceiveAddress={!flow.recipientEditable}
+        recipientError={flow.recipientError}
         canSwitchTokens={false}
         hideSwitchAssets
         sourceAssetLocked
@@ -214,7 +229,9 @@ export function LockedQuoteShell({
         quoteFee={quoteFee}
         sourceBadge={inputSourceBadge}
         isQuoting={state.quoting || state.preparing}
-        quoteError={quoteError === undefined ? state.quoteError : quoteError}
+        quoteError={
+          (quoteError === undefined ? state.quoteError : quoteError) ?? state.preparationError
+        }
         catalogError={catalogError ?? false}
         sourceAssetsLoading={!state.tokenIn}
         destinationAssetsLoading={!state.tokenOut}
@@ -225,17 +242,23 @@ export function LockedQuoteShell({
         networkFeeControl={networkFeeControl}
         onAmountInChange={flow.swap.updateAmountIn}
         onMaxClick={flow.maximum.selectMaximum}
-        onRecipientAddressChange={flow.swap.setRecipientAddress}
-        onSelectRecipientFromWallet={onSelectRecipient}
+        onRecipientAddressChange={
+          flow.recipientEditable ? flow.onRecipientAddressChange : undefined
+        }
         onSelectToken={() => {}}
         onSwitchTokens={() => {}}
         onRetryTokenCatalog={onRetryCatalog ?? (() => {})}
         onRetryQuote={onRetryQuote}
         onGetQuote={review}
       />
-      {state.preparationError && (
+      {state.preparationError && flow.liveQuoteRequest && (
         <div className="page-footer">
-          <Button size="wallet" className="w-full" onClick={review}>
+          <Button
+            size="wallet"
+            className="w-full"
+            disabled={state.preparing || state.sending || canGetQuote === false}
+            onClick={review}
+          >
             {t('common.continue')}
           </Button>
         </div>
