@@ -1,7 +1,7 @@
 import type { TaskPeaScope } from '@/core/accounts/task-pea'
 import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { zatsToZec } from '@/core/transactions/native-zec-intents-swap'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import type { TaskFundingAsset } from '@/services/task'
 import type { QuoteBinding, SendTransactionParams } from '@/types/wallet'
 import type {

@@ -1,6 +1,5 @@
 import { readRecord } from '@/lib/record'
-import { parseAccountId } from '@/core/accounts/domain'
-import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
+import { parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import {
   parseSigningCommandId,
   type SigningCommandId,
@@ -15,7 +14,10 @@ import {
   type TransactionSegmentId
 } from '@/core/transactions/domain'
 import {
+  assertPendingTransferKeys as assertExactKeys,
   ChromeSessionPendingTransactionStore,
+  parsePendingTransferScope,
+  readPendingTransferTimestamp as readTimestamp,
   type SessionStorageArea
 } from '../pending-transaction-store'
 import { Transaction } from 'bitcoinjs-lib'
@@ -80,26 +82,6 @@ export type PendingBitcoinSigningTransfer =
 
 export type PendingBitcoinTransfer = PendingBitcoinSigningTransfer | SignedPendingBitcoinTransfer
 
-function assertExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  label: string
-): void {
-  if (
-    Object.keys(value).length !== required.length ||
-    !required.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  ) {
-    throw new Error(`${label} has invalid fields`)
-  }
-}
-
-function readTimestamp(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Invalid ${label}`)
-  }
-  return value as number
-}
-
 function parseCanonicalBase64(value: unknown, label: string): string {
   if (
     typeof value !== 'string' ||
@@ -137,15 +119,6 @@ function parseSigningExecution(value: unknown, prepared: PreparedBitcoinPsbt): S
   })
 }
 
-function parseScope(value: unknown): TransactionAccountScope {
-  const record = readRecord(value, 'Pending Bitcoin transfer scope')
-  assertExactKeys(record, ['keyDomainId', 'accountId'], 'Pending Bitcoin transfer scope')
-  return Object.freeze({
-    keyDomainId: parseKeyDomainId(record.keyDomainId),
-    accountId: parseAccountId(record.accountId)
-  })
-}
-
 function parseCommon(record: Record<string, unknown>): PendingTransferBase {
   if (record.schemaVersion !== SCHEMA_VERSION) {
     throw new Error('Unsupported pending Bitcoin transfer schema')
@@ -170,7 +143,7 @@ function parseCommon(record: Record<string, unknown>): PendingTransferBase {
     schemaVersion: SCHEMA_VERSION,
     transactionId,
     segmentId: parseTransactionSegmentId(record.segmentId),
-    scope: parseScope(record.scope),
+    scope: parsePendingTransferScope(record.scope, 'Pending Bitcoin transfer scope'),
     requiredConfirmations: parseBitcoinFinalityConfirmations(record.requiredConfirmations),
     changeReservation,
     inputReservation

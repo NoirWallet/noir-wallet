@@ -2,10 +2,10 @@ import {
   getConfirmationFailureResultCopy,
   getConfirmedTransactionResultCopy,
   getStandardTransactionResultCopy
-} from '@/lib/transaction-status-copy'
+} from '@/core/transactions/transaction-status-copy'
 import type { TransactionRecoveryAction } from '@/lib/transaction-replacement'
 import type { TransactionStep } from '@/core/transactions/transaction-step'
-import type { TransactionResultData } from '@/store/transaction-result-store'
+import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type { Transaction } from '@/types'
 
 export type ZcashFailureActionKind = 'resync' | 'speed_up' | 'retry'

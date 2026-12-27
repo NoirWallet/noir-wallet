@@ -1,19 +1,6 @@
 import dayjs from './dayjs'
 import { english, type Translator } from '@/i18n/translator'
 import type { AddressType } from '@/types/wallet'
-import {
-  getKnownEvmNetworkIdentities,
-  getNearNetworkConfig,
-  getSolanaNetworkConfig
-} from '@/config/networks'
-import {
-  getBitcoinChainId,
-  getZcashChainId,
-  type AssetDefinitionInput
-} from '@/core/chains/registry'
-import type { Network } from '@/types'
-import { formatBlockExplorerLink, resolveChainExplorerTarget } from './block-explorer-preferences'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { detectZcashAddressType } from './zcash-memo'
 
 export function formatTimestamp(timestamp: string | number | Date, template?: string) {
@@ -117,7 +104,7 @@ export function formatInsufficientNativeAndGasStationBalance(
     : t('gasStation.insufficientStation')
 }
 
-const assetChainMap: Record<string, string> = {
+export const assetChainMap: Readonly<Record<string, string>> = {
   zec: 'zcash',
   zcash: 'zcash',
   near: 'near',
@@ -135,52 +122,6 @@ const assetChainMap: Record<string, string> = {
   monad: 'monad',
   plasma: 'plasma',
   xlayer: 'xlayer'
-}
-
-function explorerChainId(chain: string, network: Network) {
-  if (chain.includes(':')) return chain
-  const alias = assetChainMap[chain] ?? chain
-  switch (alias) {
-    case 'zcash':
-      return getZcashChainId(network)
-    case 'bitcoin':
-      return getBitcoinChainId(network)
-    case 'solana':
-      return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-    case 'near':
-      return getNearNetworkConfig(network).chainId
-    default:
-      return getKnownEvmNetworkIdentities(network).find(
-        ({ iconChain }) => (assetChainMap[iconChain] ?? iconChain) === alias
-      )?.chainId
-  }
-}
-
-type ExplorerAsset = Pick<AssetDefinitionInput, 'kind' | 'namespace' | 'reference'>
-
-export function formatExplorerUrl(
-  chain: string,
-  ...args:
-    | [value: string, type?: 'transaction' | 'account' | 'token', network?: Network]
-    | [value: ExplorerAsset, type: 'asset', network?: Network]
-): string {
-  const [value, type, network = DEFAULT_NETWORK] = args
-  const chainId = explorerChainId(chain, network)
-  if (!chainId) return ''
-  const target = resolveChainExplorerTarget(chainId, network)
-  if (!target) return ''
-  if (type === 'asset') {
-    return target.tokenPath && value.kind === 'token' && value.namespace === 'erc20'
-      ? formatBlockExplorerLink(target.baseUrl, target.tokenPath, value.reference)
-      : target.baseUrl
-  }
-  const path =
-    type === 'account'
-      ? (target.addressPath ?? 'address')
-      : type === 'token'
-        ? target.tokenPath
-        : target.transactionPath
-  return path ? formatBlockExplorerLink(target.baseUrl, path, value) : target.baseUrl
 }
 
 /**

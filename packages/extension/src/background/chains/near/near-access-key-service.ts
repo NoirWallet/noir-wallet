@@ -7,6 +7,10 @@
  * list without a second broadcast when the key is already present.
  */
 import {
+  readNearAccessKeyLabels,
+  rememberNearAccessKeyOrdinals
+} from '@/infrastructure/chains/near/access-keys/label-storage'
+import {
   chainHasFullAccess,
   chainListsKey,
   rankNearSignableFullAccessKeys
@@ -37,15 +41,13 @@ import {
 } from '@/core/chains/near/access-keys'
 import {
   orderNearAccessKeyPublicKeys,
-  readNearAccessKeyLabels,
-  rememberNearAccessKeyOrdinals,
   type NearAccessKeyLabelEntry
 } from '@/core/chains/near/access-keys/labels'
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
 import { readLegacyNearAccessKey } from '@/infrastructure/keyring/migration/legacy-signing-bindings'
 import { logNearAccessKeyFailure, nearAccessKeyErrorName } from '@/lib/near-access-key-log'
 import type { NearAccessKeyExecutionInput } from '@/infrastructure/chains/near/access-keys'
-import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   NearAttachedKeySlotError,
   openNearAttachedRecoveryPhrase,

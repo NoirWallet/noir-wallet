@@ -11,7 +11,7 @@ import {
   parseRawNearPeaAccount,
   parseRawSignedNearMessage,
   type RawWalletEngine
-} from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '../../../src/core/keyring/protocol/raw-wallet-engine'
 import { adaptNearPreparedSigning } from '../../../src/infrastructure/keyring/multichain/signing-adapter-near'
 import { parseSigningCommandId } from '../../../src/core/keyring/ports/signing'
 import { MultichainWorkerRuntime } from '../../../src/infrastructure/keyring/multichain/worker-runtime'

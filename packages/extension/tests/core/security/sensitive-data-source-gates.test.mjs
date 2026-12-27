@@ -8,8 +8,8 @@ import ts from 'typescript'
 const extensionRoot = fileURLToPath(new URL('../../..', import.meta.url))
 const sourceRoot = join(extensionRoot, 'src')
 const workerTypesPath = join(sourceRoot, 'core/worker/types.ts')
-const workerClientPath = join(sourceRoot, 'core/worker/client.ts')
-const zcashWorkerPath = join(sourceRoot, 'core/worker/zcash.worker.ts')
+const workerClientPath = join(sourceRoot, 'infrastructure/worker/client.ts')
+const zcashWorkerPath = join(sourceRoot, 'infrastructure/worker/zcash.worker.ts')
 const approvalPageDir = join(sourceRoot, 'popup/pages/dapp/approval')
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
 const GENERATED_SOURCE_SEGMENTS = ['/lib/wasm-pkg/', '/public/wasm/']

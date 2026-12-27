@@ -17,7 +17,7 @@ import {
   parseRawEncryptedVault,
   parseRawNearMlDsaAccessKey,
   parseRawNearPeaAccount
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 import type { NearChainOpenKeys } from './near-chain-open'

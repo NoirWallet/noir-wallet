@@ -21,7 +21,7 @@ import {
 } from '@/lib/wallet-settings-storage'
 import { selectProjectedAccountForNetworkSwitch } from '../account/account-switch'
 import { pendingRequestsManager } from '../surface/pending-requests'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import { ChromeWorkbenchConnectionStore } from '../dapp/workbench/workbench-connections'
 import { clearAllSwapApprovalContinuations } from '../swap/swap-approval-continuation'
 import { cancelNearAccessKeyWork } from '../chains/near/near-access-key-messages'

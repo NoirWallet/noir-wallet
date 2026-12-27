@@ -18,7 +18,7 @@ import {
   evmWalletClient,
   type EvmTransferReview
 } from '@/services/chains/evm/evm-wallet-client'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { toast } from '@/store/toast-store'
 import { Button } from '../ui/button'

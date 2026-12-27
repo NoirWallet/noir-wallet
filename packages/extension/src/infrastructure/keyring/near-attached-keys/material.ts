@@ -8,7 +8,7 @@ import {
   parseRawSessionInfo,
   type RawEncryptedVault,
   type RawWalletEngine
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import type { NearAttachedKeyScheme } from './slot'
 
 const NEAR_ATTACHED_DERIVATION_PATH = "m/44'/397'/0'"

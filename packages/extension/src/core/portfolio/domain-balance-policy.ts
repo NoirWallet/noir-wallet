@@ -10,6 +10,7 @@ const ZCASH_CHAIN_ID_SET = new Set<string>(Object.values(ZCASH_CHAIN_IDS))
 
 export const PORTFOLIO_DOMAINS = Object.freeze(['all', 'public', 'shield', 'private'] as const)
 export type PortfolioDomain = (typeof PORTFOLIO_DOMAINS)[number]
+export type HomeAssetDomain = Exclude<PortfolioDomain, 'all'>
 export type DomainBalanceFamily = ChainFamily | 'other'
 
 function assertNever(value: never): never {

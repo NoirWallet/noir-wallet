@@ -6,6 +6,7 @@ import {
   type AssetDefinitionInput
 } from '@/core/chains/registry'
 import { createMarketAssetId, type MarketAssetId } from '@/core/prices'
+import type { IntentsProtocolAssetPriceMapping } from '@/core/prices/asset-market-mappings'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana'
 
@@ -23,12 +24,6 @@ export interface IntentsWalletAssetDescriptor {
 export interface IntentsProtocolAssetPreference {
   readonly assetId: string
   readonly visibleByDefault: boolean
-}
-
-export interface IntentsProtocolAssetPriceMapping {
-  readonly assetId: string
-  readonly marketAssetId: MarketAssetId
-  readonly sourceAssetId: string
 }
 
 export interface IntentsWalletAssetCatalogEntry extends IntentsWalletAssetDescriptor {

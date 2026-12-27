@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   clearNearImportAccountPage,
-  nearMnemonicImportOpensAccountPage,
-  readNearImportAccountPage
-} from '@/core/chains/near/mnemonic-import'
+  readNearImportAccountPage,
+  stageNearChainOpened
+} from '@/infrastructure/chains/near/account-choice-session'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
 import {
   nearMnemonicCreateOpensAccountPage,
   nearNamedAccountFinishPath,
   nearNamedAvailabilityAccountId,
-  readNearNamedAccountScope,
-  stageNearChainOpened
+  readNearNamedAccountScope
 } from '@/core/chains/near/mnemonic-create'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
@@ -27,6 +27,7 @@ import { parseNearChoiceQuery } from '@/core/chains/near/near-choice-entry'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { createOnboardingWallet } from '@/services/wallet/onboarding'
 import { useWalletStore } from '@/store/wallet-store'
 import { NearImportAccountPage } from './near-import-account-page'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
@@ -268,8 +269,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     try {
       const store = useOnboardingStore.getState()
       await stageNearChainOpened()
-      let path =
-        store.flowMode === 'addWallet' ? await store.addWallet() : await store.createWallet()
+      let path = await createOnboardingWallet(store.flowMode)
       if (left.current) return false
       const after = useWalletStore.getState().currentWalletId
       const wrote = path !== null || (after !== null && after !== before)
@@ -282,7 +282,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       if (path === null) {
         await stageNearChainOpened()
         const retry = useOnboardingStore.getState()
-        path = retry.flowMode === 'addWallet' ? await retry.addWallet() : await retry.createWallet()
+        path = await createOnboardingWallet(retry.flowMode)
       }
       if (left.current) return false
       setLocalWrite('written')

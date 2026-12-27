@@ -1,4 +1,4 @@
-import { inflateGasStationFunding } from '@/infrastructure/chains/evm/evm-fee-tier'
+import { inflateGasStationFunding } from '@/core/chains/evm/fee-selection'
 
 export interface GasFundingRequirement {
   readonly nativeBalance: string

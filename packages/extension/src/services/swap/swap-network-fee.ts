@@ -1,7 +1,8 @@
 import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
-import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,

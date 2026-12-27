@@ -91,21 +91,6 @@ export function parseNearMnemonicCreateKind(value: unknown): NearMnemonicAccount
   return value === 'named' || value === 'implicit' ? value : null
 }
 
-export async function stageNearMnemonicCreateKind(kind: NearMnemonicAccountKind): Promise<void> {
-  await chrome.storage.session.set({ [NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY]: kind })
-}
-
-export async function stageNearChainOpened(): Promise<void> {
-  await chrome.storage.session.set({ [NEAR_CHAIN_OPENED_SESSION_KEY]: true })
-}
-
-export async function takeNearChainOpened(): Promise<boolean> {
-  const stored = await chrome.storage.session.get(NEAR_CHAIN_OPENED_SESSION_KEY)
-  const opened = stored[NEAR_CHAIN_OPENED_SESSION_KEY] === true
-  if (opened) await chrome.storage.session.remove(NEAR_CHAIN_OPENED_SESSION_KEY)
-  return opened
-}
-
 export function planNearMnemonicCreateAfterChainOpen(
   plan: NearMnemonicCreatePlan
 ): NearMnemonicCreatePlan {
@@ -115,12 +100,6 @@ export function planNearMnemonicCreateAfterChainOpen(
 
 export function nearCreateDuplicateForOpenedChain(duplicate: boolean, opened: boolean): boolean {
   return opened ? false : duplicate
-}
-
-export async function takeNearMnemonicCreateKind(): Promise<NearMnemonicAccountKind | null> {
-  const stored = await chrome.storage.session.get(NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY)
-  await chrome.storage.session.remove(NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY)
-  return parseNearMnemonicCreateKind(stored[NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY])
 }
 
 /** The named-account page opens only for a new mainnet mnemonic account at index 0. */

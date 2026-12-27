@@ -1,3 +1,4 @@
+import { parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm/runtime-contract'
 import {
   parseTransactionId,
@@ -17,11 +18,7 @@ import {
   getCombinedSwapReviewIssue,
   getReviewedCombinedSwapFeeLimit
 } from '@/services/swap/rhea/combined-swap-review'
-import {
-  EvmTransactionError,
-  parseEvmFeeSelection,
-  type EvmTransferApprovalResult
-} from '@/infrastructure/chains/evm'
+import { EvmTransactionError, type EvmTransferApprovalResult } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
 import type { EvmTransferExecutionMode } from '../chains/evm/evm-transfer-controller'
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'

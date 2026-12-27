@@ -6,7 +6,7 @@ import {
   normalizeIntentsProgressEntry,
   registerIntentsProgress,
   updateIntentsProgressStatus
-} from '../../../src/lib/intents-progress.ts'
+} from '../../../src/core/swap/intents-progress.ts'
 import {
   createIntentsDeadline,
   getIntentsQuoteValidityMs
@@ -14,7 +14,7 @@ import {
 import {
   getIntentsStatusCopy,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+} from '../../../src/core/transactions/transaction-status-copy.ts'
 import { getSwapResultAction } from '../../../src/services/swap/swap-status-model.ts'
 
 const INPUT = {

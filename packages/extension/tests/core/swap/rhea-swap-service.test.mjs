@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/dapp/near/near-dapp-codecs.ts'
-import { PublicConfidentialTransfer } from '../../../src/background/confidential/public-confidential-transfer.ts'
+import { PublicConfidentialTransfer } from '../../../src/services/confidential/public-confidential-transfer.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import {
   createSwapBuildRequest,
@@ -31,14 +31,16 @@ import {
   RheaSwapSessionCoordinator
 } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import {
-  RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
-  parseRheaSwapQuoteRequest,
   resolveNewRheaQuoteFundingSource,
   rheaSwapQuoteReferral,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
 } from '../../../src/services/swap/rhea/index.ts'
+import {
+  RHEA_SWAP_CHAIN_CATALOG,
+  parseRheaSwapQuoteRequest
+} from '../../../src/core/swap/rhea-swap-request.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',

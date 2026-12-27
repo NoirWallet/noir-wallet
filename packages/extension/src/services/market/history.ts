@@ -1,5 +1,8 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
-import Big from 'big.js'
+import {
+  normalizeMarketHistoryPrice,
+  UnsupportedAssetMarketHistoryError
+} from '@/core/prices/asset-market-history'
 import { FetchHttpError, request, type RequestOptions } from '@/lib/fetch'
 import type { AssetMarketHistorySourceMapping } from '@/core/prices/asset-market-source-mappings'
 import type {
@@ -17,15 +20,6 @@ export const COIN_GECKO_MARKET_CHART_URL = 'https://api.coingecko.com/api/v3/coi
 const MAXIMUM_RAW_HISTORY_POINTS = 20_000
 const MAXIMUM_HISTORY_POINTS = 100
 const MAXIMUM_PLATFORM_RESPONSE_BYTES = 1024 * 1024
-const DECIMAL_PATTERN = /^(?:0|[1-9][0-9]{0,63})(?:\.[0-9]{1,18})?$/
-
-export class UnsupportedAssetMarketHistoryError extends Error {
-  constructor() {
-    super('Market history is unavailable for this asset')
-    this.name = 'UnsupportedAssetMarketHistoryError'
-  }
-}
-
 const RANGE_QUERY: Readonly<
   Record<AssetMarketHistoryRange, Readonly<{ interval: string; limit: number }>>
 > = Object.freeze({
@@ -65,15 +59,6 @@ const GECKO_RANGE_QUERY: Readonly<
 function readTimestamp(value: unknown, label: string): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`Invalid ${label}`)
   return value as number
-}
-
-export function normalizeMarketHistoryPrice(value: unknown): string {
-  if ((typeof value !== 'number' && typeof value !== 'string') || !new Big(value).gt(0)) {
-    throw new Error('Invalid market history price')
-  }
-  const canonical = new Big(value).toFixed(18).replace(/\.?0+$/, '')
-  if (!DECIMAL_PATTERN.test(canonical)) throw new Error('Invalid market history price')
-  return canonical
 }
 
 function readCoinMarketCapPoints(value: unknown): readonly AssetMarketHistoryPoint[] {

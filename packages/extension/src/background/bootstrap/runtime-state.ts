@@ -1,7 +1,7 @@
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { IntentsProtocolAssetPriceMapping } from '@/services/tokens/intents-wallet-assets'
+import type { IntentsProtocolAssetPriceMapping } from '@/core/prices/asset-market-mappings'
 import type { UserEvmAssetCoordinator } from '@/infrastructure/chains/evm'
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'

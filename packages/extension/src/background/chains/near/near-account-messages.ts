@@ -1,8 +1,5 @@
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import {
-  createNearAccessKeyStore,
-  type NearAccessKeyStoragePort
-} from '@/core/chains/near/access-keys'
 import { getNearNetworkConfig } from '@/config/networks'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import { submitNearAccountCreation } from '@/infrastructure/chains/near/account-creation'
@@ -99,7 +96,6 @@ async function readNearNamedAccountAvailability(
     return { status: 'unavailable' }
   }
 }
-
 export function resumeNearAccountCreation(): Promise<void> {
   return controller()
     .then(item => item.resume())
@@ -159,7 +155,7 @@ async function dispatch(
 function productionDeps() {
   const repository = new IndexedDbStorageV2Repository()
   const storage = chromeLocalStorage()
-  const keyStore = createNearAccessKeyStore(chromeAccessKeyStorage())
+  const keyStore = nearAccessKeys
   const rpc = sharedNearRpc()
   const pea = new NearMultichainSigningClient({ credentials: credentialSession })
   return {
@@ -362,7 +358,7 @@ export async function openNearChainForExistingWallet(input: {
 
 async function deleteMlDsaRecords(scope: NearAccountScope): Promise<NearAccountCreationResult> {
   try {
-    const keyStore = createNearAccessKeyStore(chromeAccessKeyStorage())
+    const keyStore = nearAccessKeys
     const records = await keyStore.read({
       walletId: scope.walletId,
       accountId: scope.accountId,
@@ -408,22 +404,6 @@ function chromeLocalStorage() {
     },
     async set(key: string, value: unknown) {
       await chrome.storage.local.set({ [key]: value })
-    }
-  }
-}
-
-function chromeAccessKeyStorage(): NearAccessKeyStoragePort {
-  return {
-    async get(keys) {
-      const stored = await chrome.storage.local.get([...keys])
-      const result: Record<string, unknown> = {}
-      for (const key of keys) {
-        if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
-      }
-      return result
-    },
-    async set(values) {
-      await chrome.storage.local.set({ ...values })
     }
   }
 }

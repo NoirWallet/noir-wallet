@@ -1,7 +1,7 @@
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
-import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { credentialSession } from '../../wallet/credential-session'
 

@@ -1,4 +1,4 @@
-import type { TxLookup } from '@/lib/zcash-node-rpc'
+import type { TxLookup } from '@/infrastructure/chains/zcash/zcash-node-rpc'
 import { isRecoverableZcashFailure } from '@/lib/transaction-status'
 import type { Transaction } from '@/types/wallet'
 

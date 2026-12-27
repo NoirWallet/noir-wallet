@@ -21,7 +21,7 @@ import {
   getExplorerPresets,
   getExplorerSelection
 } from '../../../../src/services/account/explorer-settings-model.ts'
-import { formatExplorerUrl } from '../../../../src/lib/format.ts'
+import { formatExplorerUrl } from '../../../../src/lib/block-explorer-preferences.ts'
 
 const option = network => ({
   chainId: network.chainId,

@@ -1,6 +1,6 @@
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import type { Network } from '@/types'
-import type { GasStationChain } from '@/services/gas-station/api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 
 export function gasStationHistoryExplorerUrl(
   chainName: string | null,

@@ -12,15 +12,12 @@ import {
   NETWORK_FEE_TIERS,
   type NetworkFeeTier
 } from '@/core/transactions/domain'
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   parseEvmContractCallIntent,
-  parseEvmFeeSelection,
   parseEvmTransferIntent,
-  type EvmContractCallIntent,
-  type EvmFeeSelection,
   type EvmFeeEstimate,
-  type EvmNonceRecoveryState,
-  type EvmTransferIntent
+  type EvmNonceRecoveryState
 } from '@/infrastructure/chains/evm'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
@@ -33,6 +30,7 @@ import {
   type TransferSubmission,
   type WalletRuntimeMessenger
 } from '../wallet-runtime-client'
+import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 export type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 

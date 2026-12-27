@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { TimeoutError } from '../../../src/lib/async-utils.ts'
 import { encodeWorkerRpcError, decodeWorkerRpcError } from '../../../src/core/worker/rpc-errors.ts'
-import { toHardwarePcztError } from '../../../src/core/zcash/hardware-pczt.ts'
+import { toHardwarePcztError } from '../../../src/infrastructure/keyring/hardware-pczt.ts'
 import {
   TransactionSubmissionUnknownError,
   ZCASH_FEE_QUOTE_EXPIRED,

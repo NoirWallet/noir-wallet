@@ -5,11 +5,7 @@ import {
 } from '@rhea-finance/cross-chain-aggregation-dex'
 import { RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
 import { resolveMcaSigner, type McaSigner } from '@/services/swap/rhea/rhea-swap-protocol'
-import type {
-  OmniAccountAction,
-  OmniAccountState,
-  OmniPaymentTransaction
-} from '@/services/swap/rhea/rhea-swap-model'
+import type { OmniAccountState, OmniPaymentTransaction } from '@/services/swap/rhea/rhea-swap-model'
 import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
 import {
@@ -20,6 +16,7 @@ import {
   units,
   type FundingAsset
 } from '@/services/swap/omni-trade/funding'
+import type { OmniAccountAction } from '@/core/swap/rhea-swap-request'
 
 export interface OmniWalletContext {
   unlockEpoch: string

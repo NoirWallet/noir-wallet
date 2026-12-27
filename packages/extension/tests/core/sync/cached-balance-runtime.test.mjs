@@ -66,7 +66,7 @@ function createRuntime(overrides = {}) {
       async waitForHydration() {},
       async flushWalletStore() {}
     },
-    '@/core/wallet/secure-storage': {
+    '@/infrastructure/keyring/secure-storage': {
       SecureStorage: {
         async getLoginAttempts() {
           return { isLocked: false }
@@ -103,7 +103,7 @@ function createRuntime(overrides = {}) {
       isBonsaiEnabled: () => true
     },
     '../../wallet/credential-session': { credentialSession: overrides.credentialSession },
-    '@/core/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
+    '@/infrastructure/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
       lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
     },
@@ -422,7 +422,7 @@ function withSummary(fixture) {
 
 function createAccountCore(client) {
   const source = readFileSync(
-    new URL('../../../src/core/zcash/wallet-core.ts', import.meta.url),
+    new URL('../../../src/infrastructure/zcash/wallet-core.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {

@@ -1,7 +1,5 @@
 import { readRecord } from '@/lib/record'
-import { parseAccountId } from '@/core/accounts/domain'
 import {
-  parseKeyDomainId,
   parseSigningSummary,
   type EvmTransactionSummary,
   type SigningSummary
@@ -20,7 +18,10 @@ import {
   type TransactionSegmentId
 } from '@/core/transactions/domain'
 import {
+  assertPendingTransferKeys as assertExactKeys,
   ChromeSessionPendingTransactionStore,
+  parsePendingTransferScope,
+  readPendingTransferTimestamp as readTimestamp,
   type SessionStorageArea
 } from '../pending-transaction-store'
 import { parsePreparedEvmTransfer, type PreparedEvmTransfer } from './evm-transaction-builder'
@@ -83,26 +84,6 @@ export type PendingEvmSigningTransfer =
   | AwaitingExternalSignatureEvmTransfer
 
 export type PendingEvmTransfer = PendingEvmSigningTransfer | SignedPendingEvmTransfer
-
-function assertExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  label: string
-): void {
-  if (
-    Object.keys(value).length !== required.length ||
-    !required.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  ) {
-    throw new Error(`${label} has invalid fields`)
-  }
-}
-
-function readTimestamp(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Invalid ${label}`)
-  }
-  return value as number
-}
 
 function readCanonicalBase64(value: unknown, label: string): string {
   if (
@@ -168,15 +149,6 @@ function parseSigningExecution(
   })
 }
 
-function parseScope(value: unknown): TransactionAccountScope {
-  const record = readRecord(value, 'Pending EVM transfer scope')
-  assertExactKeys(record, ['keyDomainId', 'accountId'], 'Pending EVM transfer scope')
-  return Object.freeze({
-    keyDomainId: parseKeyDomainId(record.keyDomainId),
-    accountId: parseAccountId(record.accountId)
-  })
-}
-
 function readCanonicalHex(
   value: unknown,
   label: string,
@@ -203,7 +175,7 @@ function parseCommon(record: Record<string, unknown>): PendingTransferBase {
     schemaVersion: SCHEMA_VERSION,
     transactionId: parseTransactionId(record.transactionId),
     segmentId: parseTransactionSegmentId(record.segmentId),
-    scope: parseScope(record.scope)
+    scope: parsePendingTransferScope(record.scope, 'Pending EVM transfer scope')
   })
 }
 

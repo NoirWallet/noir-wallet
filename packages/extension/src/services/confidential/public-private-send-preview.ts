@@ -20,7 +20,8 @@ import {
 } from '@/services/send/zcash-send-validation'
 import { assertRoutableAssetId } from '@/services/send/send-transfer-model'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapQuoteMode, RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import { getSendRouteCostFromAmounts } from '@/services/send/send-route-cost'
 import { preferWalletEvmQuoteToken } from '@/services/tokens/token-address-discovery'
 import {

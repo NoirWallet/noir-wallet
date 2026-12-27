@@ -3,7 +3,7 @@ import { backgroundServices } from '../../bootstrap/services'
 import { switchGlobalNetworkMode } from '../../bootstrap/network-mode'
 import { getZcashAccountScopes, silentInitializeWasm } from '../../bootstrap/startup'
 import { evmSigningConformanceClient } from '../../bootstrap/context'
-import { SecureStorage } from '../../../core/wallet/secure-storage'
+import { SecureStorage } from '../../../infrastructure/keyring/secure-storage'
 import { zcashTxMonitor } from '../../chains/zcash/zcash-tx-monitor'
 import { loadTransactions } from '@/lib/indexed-db'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
@@ -11,12 +11,12 @@ import type { Network } from '@/types'
 import {
   forwardKeyringRpcToOffscreen,
   forwardTransportPrivateFetchToOffscreen
-} from '@/core/worker/client'
+} from '@/infrastructure/worker/client'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import {
   handleTransportRelayMessage,
   type TransportRelayReply
-} from '@/core/transport/private-fetch-relay'
+} from '@/infrastructure/transport/private-fetch-relay'
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { credentialSession } from '../../wallet/credential-session'
 import {

@@ -18,7 +18,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { lookupTransaction } from '@/lib/zcash-node-rpc'
+import { lookupTransaction } from '@/infrastructure/chains/zcash/zcash-node-rpc'
 import { parseConfidentialOneClickStatus } from '@/services/confidential/confidential-funding-api'
 import { queryOneClickOrderStatus } from './one-click/one-click-status'
 

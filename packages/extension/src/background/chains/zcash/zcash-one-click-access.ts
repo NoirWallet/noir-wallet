@@ -1,4 +1,4 @@
-import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
+import type { ZcashWalletCore } from '@/infrastructure/zcash/wallet-core'
 
 interface ZcashOneClickRuntime {
   getReadyAccountCore(walletId: string, accountId: string): ZcashWalletCore | null

@@ -43,7 +43,7 @@ import {
   readSafeInteger,
   readString,
   readUnsignedDecimal
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   EvmTradeRefusedError,
   MIN_TASK_KEYS_PASSWORD_LENGTH,

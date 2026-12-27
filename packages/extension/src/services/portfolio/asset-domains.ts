@@ -21,7 +21,6 @@ import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 
 export type AssetDomain = PortfolioDomain
-export type HomeAssetDomain = Exclude<AssetDomain, 'all'>
 export type ShieldProvider = 'near-confidential' | 'zcash-shield'
 
 export function getAssetShieldProvider(asset: PortfolioAssetView): ShieldProvider | null {

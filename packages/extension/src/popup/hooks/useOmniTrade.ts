@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type {
-  OmniAccountAction,
   OmniAccountResult,
   OmniPaymentTransaction,
-  RheaSwapQuoteRequest,
   RheaSwapQuoteView,
   RheaSwapReviewView
 } from '@/services/swap/rhea'
@@ -12,6 +10,7 @@ import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rh
 import { isOmniTrade, resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
 import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
 import { isSwapRouteUnavailable } from '@/services/swap/swap-quote-error-message'
+import type { OmniAccountAction, RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 const ROUTE_RETRIES = 3
 

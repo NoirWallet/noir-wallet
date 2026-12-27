@@ -15,7 +15,7 @@ import {
   decodeV1EncryptedCredentialEnvelope,
   encodeV1EncryptedCredentialEnvelope
 } from '../../src/infrastructure/keyring/migration/v1-credential-envelope'
-import { parseRawEncryptedVault } from '../../src/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawEncryptedVault } from '../../src/core/keyring/protocol/raw-wallet-engine'
 import { parseCredentialTransactionId } from '../../src/infrastructure/persistence/schema'
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,

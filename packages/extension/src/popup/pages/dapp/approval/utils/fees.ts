@@ -1,5 +1,5 @@
 import { parseNetworkFeeTier } from '@/core/transactions/domain'
-import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 
 export function readNativeCurrency(data: any): {
   readonly decimals: number

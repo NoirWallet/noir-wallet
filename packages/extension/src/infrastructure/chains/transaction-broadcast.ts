@@ -1,6 +1,6 @@
 import { BROADCAST_POLICY } from '@/config/rpc-endpoints'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
-import { readTransportRouting } from '@/core/transport/preferences'
+import { readTransportRouting } from '@/infrastructure/transport/preferences'
 import { selectTransportProvider } from '@/core/transport/route-policy'
 import { waitForSharedPromise, withTimeout } from '@/lib/async-utils'
 import { FetchError } from '@/lib/fetch/errors'

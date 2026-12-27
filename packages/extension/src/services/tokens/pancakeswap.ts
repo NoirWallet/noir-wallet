@@ -1,5 +1,4 @@
-import { getEvmNetworkConfigs } from '@/config/networks'
-import { parseAssetId } from '@/core/chains/registry/asset-id'
+import { pancakeSwapKey } from '@/core/prices/batch-price-identity'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { InFlightRequests } from '@/lib/async-utils'
@@ -22,34 +21,6 @@ const TOKEN_BATCH_SIZE = 30
 const MAX_TOKEN_CACHE_ENTRIES = 512
 const tokenCache = new Map<string, { info: TokenInfo; expiresAt: number }>()
 const pendingTokens = new InFlightRequests<Map<string, TokenInfo>>()
-
-const NATIVE_ADDRESS = '0x0000000000000000000000000000000000000000'
-const PANCAKESWAP_CHAINS = new Set(['eip155:1', 'eip155:56', 'eip155:8453', 'eip155:42161'])
-const mainnetChains = new Map<string, string>(
-  getEvmNetworkConfigs('mainnet')
-    .filter(network => PANCAKESWAP_CHAINS.has(network.chainId))
-    .map(network => [network.chainId, network.nativeCurrency.slip44Reference])
-)
-
-export function pancakeSwapKey(assetId: string): string | null {
-  if (!assetId.startsWith('eip155:')) return null
-  try {
-    const { chainId, namespace, reference } = parseAssetId(assetId)
-    const native = mainnetChains.get(chainId)
-    if (!native) return null
-    const chain = chainId.slice('eip155:'.length)
-    if (namespace === 'slip44' && reference === native) return `${chain}:${NATIVE_ADDRESS}`
-    if (
-      namespace !== 'erc20' ||
-      !/^0x[0-9a-fA-F]{40}$/.test(reference) ||
-      reference === NATIVE_ADDRESS
-    )
-      return null
-    return `${chain}:${reference.toLowerCase()}`
-  } catch {
-    return null
-  }
-}
 
 function parseLaunchpad(
   assetId: string,

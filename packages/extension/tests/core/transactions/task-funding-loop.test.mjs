@@ -50,7 +50,7 @@ import {
   SOLANA_TASK_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS
 } from '../../../src/infrastructure/chains/solana/solana-task-transactions.ts'
 import { TaskFundingLoopService } from '../../../src/background/task/task-funding-loop.ts'
-import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { taskPeaAppId } from '../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 import { SOLANA_USDC_MINT } from '../../../src/core/chains/solana/identifiers.ts'
 import { interpretSolanaInstruction } from '../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
 import { VersionedTransaction } from '@solana/web3.js'

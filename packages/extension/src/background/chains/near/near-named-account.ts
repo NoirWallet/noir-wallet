@@ -1,3 +1,4 @@
+import { rememberNearAccessKeyOrdinals } from '@/infrastructure/chains/near/access-keys/label-storage'
 import {
   MAX_NEAR_ACCOUNT_CREATION_INTENTS,
   NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY,
@@ -37,10 +38,7 @@ import {
   type NearAccountCreationKeyMaterial
 } from './near-account-creation-key'
 import { createNearIdentityPin, type NearIdentityPinStore } from './near-identity-pin'
-import {
-  orderNearAccessKeyPublicKeys,
-  rememberNearAccessKeyOrdinals
-} from '@/core/chains/near/access-keys/labels'
+import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
 import { pollNearAccountCreation, readNearCreationObservation } from './near-account-creation-poll'
 
 export const NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS = 3_000

@@ -28,7 +28,7 @@ import {
 } from '../swap/swap-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { dappHandler } from '../dapp/dapp-handler'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import { accountContextTransition } from '../account/account-context-transition'
 import {
   getChainEndpointRuntimeKey,
@@ -105,7 +105,6 @@ import {
   NEAR_INTENTS_TRANSACTION_MONITOR_ALARM
 } from '../swap/near-intents-transaction-monitor'
 import {
-  RHEA_SWAP_CHAIN_CATALOG,
   isRheaSwapWalletAssetToken,
   type RheaSwapToken
 } from '@/services/swap/rhea/rhea-swap-model'
@@ -125,6 +124,7 @@ import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coord
 import { credentialSession } from '../wallet/credential-session'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { transactionMonitor } from '../transactions/transaction-monitor'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 export function refreshAssetPrices(assetId?: string) {
   return backgroundServices.assetPriceStore.then(store => store.refresh(assetId))

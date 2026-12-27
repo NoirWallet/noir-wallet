@@ -16,7 +16,7 @@ import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near
 import { NearRpcError } from '@/infrastructure/chains/near/near-rpc-types'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
-import { parseRawNearMlDsaAccessKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawNearMlDsaAccessKey } from '@/core/keyring/protocol/raw-wallet-engine'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories/indexed-db-storage-v2-repository'
 import {
   DEFAULT_NETWORK,

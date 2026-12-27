@@ -7,7 +7,7 @@ import {
   getBlockCount,
   type TxLookup,
   type ZcashConfirmationRpc
-} from '@/lib/zcash-node-rpc'
+} from '@/infrastructure/chains/zcash/zcash-node-rpc'
 import {
   decideMonitorSignal,
   isExpiredAtTip,
@@ -38,7 +38,7 @@ import { hasRecentMempoolReceive } from './zcash-mempool-activity'
 import type { ActivityScope } from '@/core/activity'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore, waitForHydration } from '@/store/wallet-store'
-import { getZcashDestinationCatchUpThreshold } from '@/lib/intents-progress'
+import { getZcashDestinationCatchUpThreshold } from '@/core/swap/intents-progress'
 import { deliverTerminalNotificationAndRemoveTask } from '../../transactions/tx-monitor-finalization'
 
 export interface PendingZcashTx extends AccountScope {

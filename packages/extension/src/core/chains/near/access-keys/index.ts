@@ -57,9 +57,6 @@ export {
 export {
   NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
   createNearAccessKeyStore,
-  deleteNearAccessKeysForAccount,
-  readNearAccessKeyScope,
-  resolveNearSigner,
   type NearAccessKeyCatalog,
   type NearAccessKeyScopeView,
   type NearAccessKeyStoragePort,

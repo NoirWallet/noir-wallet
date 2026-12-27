@@ -15,7 +15,7 @@ const {
   transportSendTimeout,
   writeTransportPrivateBroadcastEnabled,
   writeTransportRouteGroup
-} = await import('../../../../src/core/transport/preferences.ts')
+} = await import('../../../../src/infrastructure/transport/preferences.ts')
 const { PRIVATE_TRANSPORT } = await import('../../../../src/config/private-transport.ts')
 const { broadcastTransaction } =
   await import('../../../../src/infrastructure/chains/transaction-broadcast.ts')

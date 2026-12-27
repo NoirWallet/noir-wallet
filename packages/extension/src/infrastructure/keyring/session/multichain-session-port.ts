@@ -7,7 +7,7 @@ import {
   type KeyringTransport,
   type KeyringTransportContext
 } from '@/core/keyring/ports'
-import type { RawEncryptedVault } from '../multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { MultichainWorkerHost } from '../multichain/worker-host'
 import type { MultichainCredentialSessionPort } from './credential-session-host'
 

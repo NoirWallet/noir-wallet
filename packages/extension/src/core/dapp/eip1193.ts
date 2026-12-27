@@ -1,7 +1,7 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { hexToBytes } from 'viem'
-import type { EvmContractCallIntent, EvmTransferIntent } from '@/infrastructure/chains/evm'
 import type { ChainId } from '@/core/chains/domain'
+import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 export const EVM_DAPP_RUNTIME_METHODS = Object.freeze([
   'eth_chainId',

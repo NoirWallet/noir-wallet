@@ -1,6 +1,6 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import {
   isRheaIntentsRoute,
   parseTransactionEventId,
@@ -28,7 +28,7 @@ import { isAccountScopeForNetwork, type AccountScope } from '@/core/wallet/accou
 import type { Transaction } from '@/types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { getRheaSwapProgressStatus } from '@/services/swap/swap-progress'
+import { getRheaSwapProgressStatus } from '@/core/swap/swap-progress'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 export const RHEA_SWAP_TRANSACTION_MONITOR_ALARM = 'rhea-swap-transaction-monitor-alarm'

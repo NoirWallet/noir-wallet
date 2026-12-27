@@ -4,7 +4,7 @@ import {
   resolveShieldLoginKind,
   type ShieldLoginKind
 } from '@/core/accounts/confidential-identity'
-import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
+import { loadNearMessageKeyFacts } from '@/infrastructure/chains/near/access-keys/storage'
 import { nearAccessKeyChainId } from '@/core/chains/near/key-capabilities'
 import type { ChainId } from '@/core/chains/domain'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'

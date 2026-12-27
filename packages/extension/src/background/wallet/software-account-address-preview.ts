@@ -15,7 +15,7 @@ import {
   getNearNetworkConfig,
   getSolanaNetworkConfig
 } from '@/config/networks'
-import { readRecord } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

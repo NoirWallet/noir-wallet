@@ -1,6 +1,6 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { RheaSwapQuoteRequest, RheaSwapToken } from '@/services/swap/rhea'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { RheaSwapToken } from '@/services/swap/rhea'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {
   quoteDepositTransferClient,
@@ -9,6 +9,7 @@ import {
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
 import { InsufficientBalanceError } from '@/lib/errors'
+import type { RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 export function createNativeTransferSource(input: {
   readonly asset: PortfolioAssetView

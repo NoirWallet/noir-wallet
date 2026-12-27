@@ -1,5 +1,5 @@
+import { formatEvmWeiAsGwei } from '@/core/chains/evm/fee-selection'
 import { useTranslation } from '@/i18n'
-import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { AmountDisplay } from '../common/AmountDisplay'
 import {
   TransactionActionDetails,

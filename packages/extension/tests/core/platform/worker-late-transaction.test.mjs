@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ZcashWorkerClient, getRpcTimeout } from '../../../src/core/worker/client.ts'
+import { ZcashWorkerClient, getRpcTimeout } from '../../../src/infrastructure/worker/client.ts'
 import {
   isTransactionSubmissionUnknown,
   parseTransferResult,

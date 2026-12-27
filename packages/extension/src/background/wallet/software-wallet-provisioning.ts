@@ -1,3 +1,8 @@
+import {
+  stageNearImportAccountPage,
+  takeNearMnemonicCreateKind,
+  takeNearMnemonicImportChoice
+} from '@/infrastructure/chains/near/account-choice-session'
 import type {
   AddSoftwareWalletInput,
   AddSoftwareWalletResult,
@@ -27,7 +32,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
-import { MnemonicGenerator } from '@/core/wallet/mnemonic'
+import { MnemonicGenerator } from '@/infrastructure/worker/mnemonic'
 import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
   createBuildAddressGatedChainRegistry,
@@ -41,15 +46,8 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
-import {
-  shouldSyncImportedSoftwareWallet,
-  stageNearImportAccountPage,
-  takeNearMnemonicImportChoice
-} from '@/core/chains/near/mnemonic-import'
-import {
-  nearMnemonicWordCount,
-  takeNearMnemonicCreateKind
-} from '@/core/chains/near/mnemonic-create'
+import { shouldSyncImportedSoftwareWallet } from '@/core/chains/near/mnemonic-import'
+import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
 import { logger } from '@/lib/logger'
 import { prepareImportedMnemonicNearAccount } from '../chains/near/near-mnemonic-import'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -63,10 +61,7 @@ import {
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { ownedNearAccountId } from '../chains/near/near-import-account-page'
 import { prepareMnemonicNearAccount } from '../chains/near/near-mnemonic-create'
-import {
-  parseRawEncryptedVault,
-  readRecord
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawEncryptedVault, readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 
 export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddressPreviewResult): {
   readonly addresses: readonly SoftwareWalletAddressPreview[]

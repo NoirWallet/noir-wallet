@@ -32,7 +32,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { getZcashChainId } from '@/core/chains/registry'
 import { areNewHardwareWalletFamiliesEnabled } from '@/core/chains/feature-runtime-policy'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZip32AccountPath } from '@/lib/zcash-derivation'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'

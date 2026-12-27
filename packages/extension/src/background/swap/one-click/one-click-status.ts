@@ -1,8 +1,9 @@
 import { getConfidentialFundingNetworkConfig } from '@/config/intents'
-import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import {
   OneClickStatusClient,
-  type OneClickAccount
+  type OneClickAccount,
+  type OneClickStatusQuery
 } from '@/services/swap/intents/one-click-status-client'
 import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
 import { hasOneClickWalletAccount, resolveOneClickSigner } from './one-click-status-signing'
@@ -36,12 +37,6 @@ export async function authorizeOneClickOrderOwner(
   ) {
     throw new Error('Could not authorize access to the Confidential order.')
   }
-}
-
-type OneClickStatusQuery = OneClickAccount & {
-  readonly order: OneClickOrder
-  readonly signal?: AbortSignal
-  readonly requireAuthorization?: boolean
 }
 
 export async function queryOneClickOrderStatus(

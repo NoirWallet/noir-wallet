@@ -16,7 +16,7 @@ import {
 import { isPositiveRaw } from '@/core/transactions/confidential-funding-binding'
 import { isAddress } from 'viem'
 import { isValidExternalRecipient } from './confidential-funding-recipient'
-import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID } from './confidential-near-quote'
 import type { Network } from '@/types'
 import { NOIR_SEND_REFERRAL, NOIR_SWAP_REFERRAL, type NoirIntentsReferral } from '@/config/intents'

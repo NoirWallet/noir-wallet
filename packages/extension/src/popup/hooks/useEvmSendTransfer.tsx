@@ -26,7 +26,7 @@ import { RecipientSelector } from '@/popup/components/transaction/RecipientSelec
 import { useTranslation } from '@/i18n'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain'
 import { getEvmFeeTierPreviews } from '@/services/send/network-fee-presentation'
-import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { type EvmFeeSelection, areEvmFeeSelectionsEqual } from '@/core/chains/evm/fee-selection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { useEvmConfirmationEstimate } from '@/popup/hooks/useEvmConfirmationEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'

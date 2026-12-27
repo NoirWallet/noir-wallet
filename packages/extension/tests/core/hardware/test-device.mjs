@@ -2,7 +2,7 @@ import { parseHardwareCredentialMetadata } from '../../../src/core/keyring/domai
 import { registerHardwareProfile } from '../../../src/core/keyring/domain/hardware-capabilities.ts'
 import { registerEvmTransactionCodec } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import { parseHardwareIncognitoBindings } from '../../../src/core/wallet/hardware-incognito-binding.ts'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage.ts'
 import { authenticateHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
 import { encodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'

@@ -1,13 +1,13 @@
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { zeroIndexerUpdateQueue } from '../bootstrap/context'
-import { applyZeroIndexerOptionsToActiveWorker } from '@/core/worker/client'
+import { applyZeroIndexerOptionsToActiveWorker } from '@/infrastructure/worker/client'
 import {
   getZeroIndexerBroadcastOptions,
   refreshZeroIndexerRegistry
 } from './zero-indexer-node-settings'
 import { readZeroIndexerEnabled } from '@/infrastructure/chains/zero-indexer-preferences'
-import { transportSendTimeout, readTransportRouting } from '@/core/transport/preferences'
+import { transportSendTimeout, readTransportRouting } from '@/infrastructure/transport/preferences'
 import { routesThroughTunnel, transportPrewarmOrigins } from '@/core/transport/protocol'
 
 export async function refreshManagedBroadcastNodes(): Promise<void> {

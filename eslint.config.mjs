@@ -6,13 +6,13 @@ import tseslint from 'typescript-eslint'
 const extension = 'packages/extension/src'
 const extensionRoot = fileURLToPath(new URL(`${extension}/`, import.meta.url))
 const restrictedLayers = new Map([
-  ['core', ['services', 'popup', 'background']],
-  ['infrastructure', ['services', 'popup', 'background']],
+  ['core', ['services', 'infrastructure', 'store', 'popup', 'background']],
+  ['infrastructure', ['services', 'store', 'popup', 'background']],
   ['popup', ['background']],
   ['background', ['popup']],
   ['services', ['popup', 'background']],
-  ['store', ['popup', 'background']],
-  ['lib', ['popup', 'background']]
+  ['store', ['services', 'popup', 'background']],
+  ['lib', ['services', 'store', 'popup', 'background']]
 ])
 const layersWithoutServices = new Set(['core', 'popup', 'background'])
 
@@ -87,6 +87,10 @@ const directLayerReferences = {
 const networkExceptions = [
   `${extension}/lib/fetch/index.ts`,
   `${extension}/infrastructure/generated/**`
+]
+const restrictedNetworkGlobals = [
+  { name: 'fetch', message: 'Use request from @/lib/fetch.' },
+  { name: 'XMLHttpRequest', message: 'Use request from @/lib/fetch.' }
 ]
 const beacon = {
   selector:
@@ -205,25 +209,28 @@ export default tseslint.config(
       globals: { self: 'readonly', window: 'readonly' }
     },
     rules: {
-      'no-restricted-globals': [
-        'error',
-        {
-          globals: [
-            { name: 'fetch', message: 'Use request from @/lib/fetch.' },
-            {
-              name: 'XMLHttpRequest',
-              message: 'Use request from @/lib/fetch.'
-            }
-          ],
-          checkGlobalObject: true
-        }
-      ],
+      'no-restricted-globals': ['error', { globals: restrictedNetworkGlobals, checkGlobalObject: true }],
       'no-restricted-properties': [
         'error',
         {
           object: 'navigator',
           property: 'sendBeacon',
           message: 'Use request from @/lib/fetch.'
+        }
+      ]
+    }
+  },
+  {
+    files: [`${extension}/core/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          globals: [
+            ...restrictedNetworkGlobals,
+            { name: 'chrome', message: 'Keep browser access in an adapter outside core.' }
+          ],
+          checkGlobalObject: true
         }
       ]
     }

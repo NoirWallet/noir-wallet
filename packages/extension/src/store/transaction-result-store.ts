@@ -1,96 +1,18 @@
 import { create } from 'zustand'
-import type { TransactionStep } from '@/core/transactions/transaction-step'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
-import { mergeSwapProgressStatus } from '@/services/swap/swap-progress'
-import type { CreateAddressBookContactInput } from '@/core/address-book/address-book'
-import type { FundingSource, Network } from '@/types'
-import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
-import type { ActivityItem } from '@/core/activity'
-import type { SwapApprovalProgress } from '@/services/swap/transaction-progress'
-import type { SwapReviewDetails } from '@/services/activity/activity-transaction-model'
-import type { ConfidentialFundingPhase, ConfidentialFundingProgress } from '@/services/confidential'
-
-interface ZcashTransactionResult {
-  type: 'zcash'
-  operation?: 'send' | 'move'
-  step: TransactionStep
-  amount: string
-  fromAddress?: string
-  toAddress?: string
-  txHash?: string
-  error?: string | null
-  accountKey?: string
-  transactionId?: string
-  timestamp?: number
-  customTitle?: string
-  customDescription?: string
-  showFrom?: boolean
-  showTo?: boolean
-  showTxHash?: boolean
-  showTime?: boolean
-  extraDetails?: Array<{ label: string; value: string }>
-  saveRecipient?: CreateAddressBookContactInput & { readonly selfTransfer?: boolean }
-}
-
-interface SwapTransactionResult {
-  type: 'swap'
-  activityDomain: HomeAssetDomain
-  depositAddress: string
-  status: SwapStatus | null
-  tokenInSymbol: string
-  tokenOutSymbol: string
-  amountIn: string
-  amountOut: string
-  actionName?: string
-  destinationAsset?: string
-  destinationChain?: string
-  originChain?: string
-  originTxHash?: string
-  activityTransactionId?: string
-  /** Submitted graph projection for the first render, before the activity query finishes. */
-  initialActivity?: ActivityItem
-  initialActivityNetwork?: Network
-  reviewDetails?: SwapReviewDetails & { readonly accountKey: string }
-  approvalProgress?: SwapApprovalProgress
-  zcashAccountKey?: string
-  zcashTransactionId?: string
-  signedOrder?: boolean
-  sourceExecutionMode?: 'main' | 'private'
-  rheaQuoteHandle?: string
-  nativeIntentsQuoteHandle?: string
-  nativeIntentsInternalDestination?: boolean
-  router?: string
-  approvalRequestIdAfterFunding?: string
-  confidentialFunding?: Readonly<{
-    planId: string
-    phase: ConfidentialFundingPhase
-    completed: number
-    total: number
-    stage: ConfidentialFundingProgress['stage']
-    message: string
-  }>
-  /** ZEC fee paid for the on-chain leg, when known (e.g. Supply). */
-  fee?: string
-}
-
-export type TransactionResultData = ZcashTransactionResult | SwapTransactionResult
-
-export interface ZcashSendRetryDraft {
-  readonly network: Network
-  readonly walletId: string
-  readonly accountId: string
-  readonly fundingSource: FundingSource
-  readonly sourceAddress?: string
-  readonly toAddress: string
-  readonly amount: string
-  readonly memo: string
-  readonly maxSelected: boolean
-}
-
-interface ZcashSendRetry {
-  readonly path: string
-  readonly draft: ZcashSendRetryDraft
-}
+import {
+  canTransitionTransactionStep,
+  type TransactionStep
+} from '@/core/transactions/transaction-step'
+import { mergeSwapProgressStatus, type SwapStatus } from '@/core/swap/swap-progress'
+import type {
+  ConfidentialFundingPhase,
+  ConfidentialFundingProgress
+} from '@/core/transactions/confidential-funding-progress'
+import type {
+  TransactionResultData,
+  ZcashSendRetry,
+  ZcashTransactionResult
+} from '@/core/transactions/transaction-result'
 
 interface TransactionResultStore {
   data: TransactionResultData | null
@@ -129,10 +51,7 @@ export const useTransactionResultStore = create<TransactionResultStore>()((set, 
     if (!current || current.type !== 'zcash') return
     if (accountKey && current.accountKey !== accountKey) return
     if (transactionId && current.transactionId !== transactionId) return
-    if ((current.step === 'success' || current.step === 'failed') && step !== current.step) return
-    if ((current.step === 'submitted' || current.step === 'confirming') && step === 'pending')
-      return
-    if (current.step === 'confirming' && step === 'submitted') return
+    if (!canTransitionTransactionStep(current.step, step)) return
     set({
       data: { ...current, step, ...updates }
     })

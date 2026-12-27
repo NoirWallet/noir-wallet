@@ -1,10 +1,6 @@
 import type { Dayjs } from 'dayjs'
 import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
-
-export type ImportZcashHistorySelection =
-  | Readonly<{ mode: 'new' }>
-  | Readonly<{ mode: 'restore'; method: 'height' }>
-  | Readonly<{ mode: 'restore'; method: 'date'; date: string }>
+import type { ImportZcashHistorySelection } from '@/types/wallet'
 
 export function getImportZcashHistoryDefaults(
   birthdayHeight: number | undefined,

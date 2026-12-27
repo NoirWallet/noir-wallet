@@ -2,9 +2,9 @@ import {
   legacyShieldHomePath,
   resolveHomeAssetDomain,
   resolveHomeDefaultTab,
-  type HomeAssetDomain,
   type HomeDefaultTab
 } from './utils/home-navigation'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 
 export function readHomeRoute(search: string): {
   readonly transactionId: string | null

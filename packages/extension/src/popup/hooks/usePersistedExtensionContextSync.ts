@@ -9,7 +9,7 @@ import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { isRuntimeRecord } from '@/lib/runtime-message-security'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { watchZcashBalance, watchZcashSyncProgress } from '@/store/balance'
-import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
+import { clearIncognitoSetup, refreshIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { DAPP_EXECUTION_MODE_STORAGE_KEY } from '@/core/dapp/dapp-execution-mode'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 
@@ -70,9 +70,9 @@ export function usePersistedExtensionContextSync(): void {
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
-      if (didCredentialSessionEnd(changes, areaName)) useIncognitoSetupStore.getState().clear()
+      if (didCredentialSessionEnd(changes, areaName)) clearIncognitoSetup()
       if (areaName !== 'local') return
-      if (DAPP_EXECUTION_MODE_STORAGE_KEY in changes) useIncognitoSetupStore.getState().refresh()
+      if (DAPP_EXECUTION_MODE_STORAGE_KEY in changes) refreshIncognitoSetup()
       const walletChanged = Object.prototype.hasOwnProperty.call(changes, WALLET_STORAGE_KEY)
       const settingsChanged = Object.prototype.hasOwnProperty.call(changes, SETTINGS_STORAGE_KEY)
       const swapPreferencesChanged = Object.prototype.hasOwnProperty.call(

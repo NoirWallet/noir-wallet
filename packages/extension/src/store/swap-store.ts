@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import type { AddressType } from '@/types'
-import type { RheaSwapQuoteMode } from '@/services/swap/rhea'
+import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import {
   normalizeSavedSwapTokenSelection,
   type SavedSwapTokenSelection

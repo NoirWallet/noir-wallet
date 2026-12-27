@@ -216,9 +216,10 @@ function parseAuthorizationState(value: unknown): Record<string, AuthorizationSt
   return states
 }
 
-interface DAppConnectionStorage {
+export interface DAppConnectionStorage {
   get(key: string | string[]): Promise<Record<string, unknown>>
   set(items: Record<string, unknown>): Promise<void>
+  withLock?<T>(operation: () => Promise<T>): Promise<T>
 }
 
 function isAccountRef(value: unknown): value is AccountRef {
@@ -1228,35 +1229,23 @@ export function pruneDAppAccountReferences(
 }
 
 export class DAppManager {
-  private static instance: DAppManager
   private connectedDApps: Map<string, ConnectedDApp> = new Map()
   private initialized = false
   private initializationPromise: Promise<void> | null = null
   private mutationQueue: Promise<void> = Promise.resolve()
   private authorizationState: Record<string, AuthorizationState> = Object.create(null)
 
-  constructor(private readonly injectedStorage?: DAppConnectionStorage) {}
+  constructor(private readonly storage: DAppConnectionStorage) {}
 
-  static getInstance(): DAppManager {
-    if (!DAppManager.instance) {
-      DAppManager.instance = new DAppManager()
-    }
-    return DAppManager.instance
+  private withLock<T>(operation: () => Promise<T>): Promise<T> {
+    return this.storage.withLock ? this.storage.withLock(operation) : operation()
   }
 
   async initialize(): Promise<void> {
     if (this.initialized) return
     if (this.initializationPromise) return this.initializationPromise
 
-    const operation = (async () => {
-      if (typeof navigator !== 'undefined' && navigator.locks) {
-        await navigator.locks.request('noir-dapp-authorization', async () => {
-          await this.reloadStorage()
-        })
-      } else {
-        await this.reloadStorage()
-      }
-    })()
+    const operation = this.withLock(() => this.reloadStorage())
     this.initializationPromise = operation
     try {
       await operation
@@ -2162,59 +2151,37 @@ export class DAppManager {
     return this.connectedDApps.has(origin)
   }
 
-  async getCurrentTabDApp(): Promise<ConnectedDApp | null> {
-    const site = await this.getCurrentTabDAppForWallet()
-    return site && !('disconnectedBySite' in site) ? site : null
-  }
+  async getSiteForWallet(tab: {
+    url?: string
+    favIconUrl?: string
+  }): Promise<ConnectedDApp | SiteDisconnectedDApp | null> {
+    if (!tab.url) return null
+    const url = new URL(tab.url)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
-  async getCurrentTabDAppForWallet(): Promise<ConnectedDApp | SiteDisconnectedDApp | null> {
-    try {
-      const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
-      const currentTab = tabs[0]
-
-      if (!currentTab?.url) return null
-
-      const url = new URL(currentTab.url)
-      const origin = url.origin
-
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        return null
-      }
-
-      await this.waitForStableState()
-      const connection = this.connectedDApps.get(origin)
-      if (connection) return connection
-      // This marker is display-only. It never enters the connected-origin map.
-      const disconnectedBySite = this.authorizationState[origin]?.disconnectedBySite
-      if (!disconnectedBySite) return null
-      return {
-        origin,
-        host: url.host,
-        name: url.host,
-        favicon: persistableFavicon(currentTab.favIconUrl, origin),
-        disconnectedBySite
-      }
-    } catch (error) {
-      console.error('Failed to get current tab dApp:', error)
-      return null
+    await this.waitForStableState()
+    const { origin } = url
+    const connection = this.connectedDApps.get(origin)
+    if (connection) return connection
+    // This marker is display-only. It never enters the connected-origin map.
+    const disconnectedBySite = this.authorizationState[origin]?.disconnectedBySite
+    if (!disconnectedBySite) return null
+    return {
+      origin,
+      host: url.host,
+      name: url.host,
+      favicon: persistableFavicon(tab.favIconUrl, origin),
+      disconnectedBySite
     }
-  }
-
-  private getStorage(): DAppConnectionStorage {
-    return this.injectedStorage ?? chrome.storage.local
   }
 
   private enqueueMutation<T>(operation: () => Promise<T>): Promise<T> {
-    const run = async () => {
-      const execute = async () => {
+    const result = this.mutationQueue.then(() =>
+      this.withLock(async () => {
         await this.reloadStorage()
         return operation()
-      }
-      return typeof navigator !== 'undefined' && navigator.locks
-        ? navigator.locks.request('noir-dapp-authorization', execute)
-        : execute()
-    }
-    const result = this.mutationQueue.then(run)
+      })
+    )
     this.mutationQueue = result.then(
       () => undefined,
       () => undefined
@@ -2224,20 +2191,15 @@ export class DAppManager {
 
   private async waitForStableState(): Promise<void> {
     await this.mutationQueue
-    const read = () => this.reloadStorage()
-    if (typeof navigator !== 'undefined' && navigator.locks) {
-      await navigator.locks.request('noir-dapp-authorization', read)
-    } else {
-      await read()
-    }
+    await this.withLock(() => this.reloadStorage())
   }
 
   private async reloadStorage(): Promise<void> {
-    const result = await this.getStorage().get([STORAGE_KEY, AUTHORIZATION_KEY])
+    const result = await this.storage.get([STORAGE_KEY, AUTHORIZATION_KEY])
     const { connections, migrated } = readConnectionsForMigration(result[STORAGE_KEY])
     const states = parseAuthorizationState(result[AUTHORIZATION_KEY])
     if (migrated) {
-      await this.getStorage().set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
+      await this.storage.set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
     }
     this.connectedDApps = new Map()
     for (const connection of connections) {
@@ -2321,7 +2283,7 @@ export class DAppManager {
         states = { ...states, [origin]: state }
       }
     }
-    await this.getStorage().set({
+    await this.storage.set({
       [STORAGE_KEY]: Array.from(next.values()),
       [AUTHORIZATION_KEY]: states
     })
@@ -2339,5 +2301,3 @@ export class DAppManager {
     return `dapp_${crypto.randomUUID()}`
   }
 }
-
-export const dappManager = DAppManager.getInstance()

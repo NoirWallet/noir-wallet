@@ -1,11 +1,6 @@
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
-import {
-  RHEA_SWAP_CHAIN_CATALOG,
-  getRheaSwapTokenRouteAddress,
-  type RheaSwapChainDescriptor,
-  type RheaSwapToken
-} from '@/services/swap/rhea'
+import { getRheaSwapTokenRouteAddress, type RheaSwapToken } from '@/services/swap/rhea'
 import type { ChainDefinition } from '@/core/chains/registry'
 import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { getChainFromAssetId } from '@/lib/format'
@@ -20,6 +15,10 @@ import {
 } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  RHEA_SWAP_CHAIN_CATALOG,
+  type RheaSwapChainDescriptor
+} from '@/core/swap/rhea-swap-request'
 
 const testnetDisplayChains: readonly RheaSwapChainDescriptor[] = [
   ...RHEA_SWAP_CHAIN_CATALOG.filter(chain => chain.walletFamily !== 'evm'),

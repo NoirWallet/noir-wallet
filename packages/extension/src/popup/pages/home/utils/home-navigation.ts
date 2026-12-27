@@ -1,6 +1,5 @@
-import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 
-export type { HomeAssetDomain }
 export type HomeDefaultTab = 'assets' | 'dapp' | 'providers' | 'activity'
 
 function isHomeSecondaryTab(

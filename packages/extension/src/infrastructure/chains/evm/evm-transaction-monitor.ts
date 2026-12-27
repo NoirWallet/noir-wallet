@@ -1,9 +1,7 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import { parseAccountId } from '@/core/accounts/domain'
 import type { AssetId } from '@/core/chains/domain'
 import { createAssetId, parseAssetId, parseChainId } from '@/core/chains/registry'
-import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   parseTransactionEventId,
   type TransactionAccountScope,
@@ -11,8 +9,13 @@ import {
   type TransactionSegment,
   type TransactionAssetEffects
 } from '@/core/transactions/domain'
-import { DedupPromise } from '@/lib/async-utils'
 import type { TransactionRepository } from '@/ports/repositories'
+import {
+  createScopedMonitorPoll,
+  monitoredSegments,
+  parseMonitorConcurrency,
+  settleMonitorWork
+} from '../transaction-monitor'
 import { createEvmTransactionSegmentEvent } from './evm-transaction-lifecycle'
 import { observeEvmTransaction, type EvmTransactionObservation } from './evm-transaction-observer'
 import type { EvmBroadcastRpc } from './evm-rpc-client'
@@ -36,9 +39,6 @@ export interface EvmTransactionMonitorResult {
   readonly errors: number
 }
 
-const MAXIMUM_ACCOUNT_SCOPES = 100
-const DEFAULT_CONCURRENCY = 4
-const MAXIMUM_CONCURRENCY = 8
 const EVM_NONCE_REFERENCE_PATTERN = /^evm-nonce:(0|[1-9][0-9]{0,77})$/
 const EVM_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 const EVM_HASH_PATTERN = /^0x[0-9a-f]{64}$/
@@ -113,86 +113,6 @@ function receiptAssetEffects(
   })
 }
 
-function normalizeScopes(scopes: readonly TransactionAccountScope[]): {
-  readonly key: string
-  readonly scopes: readonly TransactionAccountScope[]
-} {
-  if (!Array.isArray(scopes) || scopes.length > MAXIMUM_ACCOUNT_SCOPES) {
-    throw new Error('EVM transaction monitor Account scope limit exceeded')
-  }
-  const unique = new Map<string, TransactionAccountScope>()
-  for (const value of scopes) {
-    if (
-      !isRecord(value) ||
-      Object.keys(value).length !== 2 ||
-      !Object.prototype.hasOwnProperty.call(value, 'keyDomainId') ||
-      !Object.prototype.hasOwnProperty.call(value, 'accountId')
-    ) {
-      throw new Error('Invalid EVM transaction monitor Account scope')
-    }
-    const scope = Object.freeze({
-      keyDomainId: parseKeyDomainId(value.keyDomainId),
-      accountId: parseAccountId(value.accountId)
-    })
-    unique.set(JSON.stringify([scope.keyDomainId, scope.accountId]), scope)
-  }
-  const entries = [...unique.entries()].sort(([left], [right]) => left.localeCompare(right))
-  return Object.freeze({
-    key: JSON.stringify(entries.map(([key]) => key)),
-    scopes: Object.freeze(entries.map(([, scope]) => scope))
-  })
-}
-
-function parseConcurrency(value: number | undefined): number {
-  const concurrency = value ?? DEFAULT_CONCURRENCY
-  if (!Number.isSafeInteger(concurrency) || concurrency <= 0 || concurrency > MAXIMUM_CONCURRENCY) {
-    throw new Error('Invalid EVM transaction monitor concurrency')
-  }
-  return concurrency
-}
-
-async function mapWithConcurrency<T>(
-  values: readonly T[],
-  concurrency: number,
-  operation: (value: T) => Promise<'applied' | 'unchanged'>
-): Promise<readonly PromiseSettledResult<'applied' | 'unchanged'>[]> {
-  const results: Array<PromiseSettledResult<'applied' | 'unchanged'> | undefined> = new Array(
-    values.length
-  )
-  let nextIndex = 0
-  async function worker(): Promise<void> {
-    while (nextIndex < values.length) {
-      const index = nextIndex
-      nextIndex += 1
-      try {
-        results[index] = { status: 'fulfilled', value: await operation(values[index]) }
-      } catch (reason) {
-        results[index] = { status: 'rejected', reason }
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()))
-  return Object.freeze(
-    results.filter(
-      (result): result is PromiseSettledResult<'applied' | 'unchanged'> => result !== undefined
-    )
-  )
-}
-
-function monitoredSegments(
-  graph: TransactionGraph,
-  chainId: string
-): readonly TransactionSegment[] {
-  return graph.segments.filter(
-    segment =>
-      segment.target.kind === 'onchain' &&
-      segment.target.chainId === chainId &&
-      (segment.status === 'signed' ||
-        segment.status === 'broadcast' ||
-        segment.status === 'confirming')
-  )
-}
-
 function replacementBinding(
   graph: TransactionGraph,
   segment: TransactionSegment,
@@ -241,7 +161,11 @@ export class EvmTransactionMonitor {
   private readonly now: () => number
   private readonly createEventId: () => string
   private readonly concurrency: number
-  private readonly pollDedup = new Map<string, DedupPromise<EvmTransactionMonitorResult>>()
+  private readonly pollScopes = createScopedMonitorPoll(
+    (scopes): Promise<EvmTransactionMonitorResult> => this.runPoll(scopes),
+    'EVM transaction monitor Account scope limit exceeded',
+    'Invalid EVM transaction monitor Account scope'
+  )
 
   constructor(options: EvmTransactionMonitorOptions) {
     const parsedChain = parseChainId(options.chainId)
@@ -254,24 +178,11 @@ export class EvmTransactionMonitor {
     this.replacementSource = options.replacementSource
     this.now = options.now ?? (() => Date.now())
     this.createEventId = options.createEventId ?? (() => crypto.randomUUID())
-    this.concurrency = parseConcurrency(options.concurrency)
+    this.concurrency = parseMonitorConcurrency(options.concurrency, 'EVM')
   }
 
   poll(scopes: readonly TransactionAccountScope[]): Promise<EvmTransactionMonitorResult> {
-    let normalized: ReturnType<typeof normalizeScopes>
-    try {
-      normalized = normalizeScopes(scopes)
-    } catch (error) {
-      return Promise.reject(error)
-    }
-    const gate =
-      this.pollDedup.get(normalized.key) ?? new DedupPromise<EvmTransactionMonitorResult>()
-    this.pollDedup.set(normalized.key, gate)
-    return gate
-      .run(() => this.runPoll(normalized.scopes))
-      .finally(() => {
-        if (!gate.isPending) this.pollDedup.delete(normalized.key)
-      })
+    return this.pollScopes(scopes)
   }
 
   private async runPoll(
@@ -291,12 +202,12 @@ export class EvmTransactionMonitor {
     }
 
     const work = graphs.flatMap(graph =>
-      monitoredSegments(graph, this.chainId).map(segment => ({ graph, segment }))
+      monitoredSegments(graph, this.chainId, true).map(segment => ({ graph, segment }))
     )
-    const settled = await mapWithConcurrency(work, this.concurrency, item =>
+    const settled = await settleMonitorWork(work, this.concurrency, item =>
       this.observeAndPersist(item.graph, item.segment)
     )
-    const reconciled = await mapWithConcurrency(activeScopes, this.concurrency, async scope => {
+    const reconciled = await settleMonitorWork(activeScopes, this.concurrency, async scope => {
       const unsettled = await this.repository.list({
         scope,
         chainId: this.chainId,

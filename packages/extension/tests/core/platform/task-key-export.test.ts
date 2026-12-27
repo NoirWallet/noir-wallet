@@ -9,7 +9,7 @@ import {
   MAX_TASK_PEA_LEGS,
   taskPeaAppId,
   type RawWalletEngine
-} from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '../../../src/core/keyring/protocol/raw-wallet-engine'
 import { loadPinnedMultichainEngine } from '../../helpers/pinned-multichain-engine'
 
 // public-abandon-12 from docs/mutil-chain/operations/test-wallet-registry.md: public, never funded.

@@ -7,7 +7,7 @@
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
 import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
-import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { formatInsufficientBalance } from './format'
 
 export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'

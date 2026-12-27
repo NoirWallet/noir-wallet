@@ -5,7 +5,7 @@ import {
   resolveRequestTransport,
   type RequestTransport,
   type TransportResolver
-} from '../../core/transport/fetch-router.ts'
+} from '../../infrastructure/transport/fetch-router.ts'
 import type { RequestPurpose } from '../../core/transport/route-policy.ts'
 import {
   FetchError,

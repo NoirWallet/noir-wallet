@@ -6,8 +6,8 @@ import {
   mergeHistoryPage
 } from '../../../src/services/gas-station/history-page.ts'
 import { useGasStationChainStore } from '../../../src/store/gas-station-store.ts'
-import { parseGasStationDepositTarget } from '../../../src/services/gas-station/deposit-target.ts'
-import { filterSupportedGasStationChains } from '../../../src/services/gas-station/supported-chains.ts'
+import { parseGasStationDepositTarget } from '../../../src/core/gas-station/deposit-target.ts'
+import { filterSupportedGasStationChains } from '../../../src/core/gas-station/supported-chains.ts'
 Object.defineProperty(globalThis, '__RHEA_SEND_ACCESS_TOKEN__', {
   value: 'test-rhea-send-access-token',
   configurable: true

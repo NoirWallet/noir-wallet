@@ -24,7 +24,7 @@ import {
 import { isRetryableWalletRpcError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 
 const pendingZcashSource = readFileSync(
-  new URL('../../../src/core/wallet/pending-zcash-tx.ts', import.meta.url),
+  new URL('../../../src/services/chains/zcash/pending-zcash-tx.ts', import.meta.url),
   'utf-8'
 )
 const indexedDbSource = readFileSync(

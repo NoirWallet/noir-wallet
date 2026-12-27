@@ -6,7 +6,7 @@ import {
   signedPcztAdapter
 } from '../../../src/infrastructure/keyring/zcash-device-adapter.ts'
 import { testDevice } from './test-device.mjs'
-import { buildHardwarePczt, proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt.ts'
+import { buildHardwarePczt, proveHardwarePczt } from '../../../src/infrastructure/keyring/hardware-pczt.ts'
 
 import {
   consumePreparedHardwareSignRequest,

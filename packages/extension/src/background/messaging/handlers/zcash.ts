@@ -23,7 +23,7 @@ import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-ru
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { logger, traceDebugStage } from '@/lib/logger'
 import { bindHardwarePcztSubmission } from '@/infrastructure/keyring/zcash-device-adapter'
-import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
+import { toHardwarePcztError } from '@/infrastructure/keyring/hardware-pczt'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { useWalletStore, rehydrateWalletStore, waitForHydration } from '@/store/wallet-store'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
@@ -48,7 +48,7 @@ import { accountContextTransition } from '../../account/account-context-transiti
 import { handleZcashVotingMessage } from '../../chains/zcash/zcash-voting-messages'
 import { runWithSigningHost } from '../../hardware/signing-host'
 import { signingAdapter } from '../../hardware/registry'
-import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
 import { TimeoutError } from '@/lib/async-utils'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'

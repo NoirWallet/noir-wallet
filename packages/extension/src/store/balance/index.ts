@@ -22,12 +22,9 @@ import {
   type BitcoinAddressBalanceCatalogView
 } from '@/store/balance/bitcoin-addresses'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
-import {
-  balanceTransport,
-  ConfidentialBalanceError,
-  type ConfidentialBalanceErrorCode
-} from '@/store/balance/transport'
-import { isBalanceChannel, type BalanceChannel } from './updates'
+import type { ConfidentialBalanceErrorCode } from '@/core/portfolio/confidential-balances'
+import { balanceTransport, ConfidentialBalanceError } from '@/store/balance/transport'
+import { isBalanceChannel, type BalanceChannel } from '@/core/portfolio/balance-channel'
 
 export { BITCOIN_ACCOUNT_TYPE_LABELS, BITCOIN_ACCOUNT_TYPE_ORDER } from './bitcoin-addresses'
 

@@ -6,7 +6,7 @@ import {
   loadActiveEvmPortfolioContext
 } from '@/infrastructure/chains/evm'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp-runtime'
 import { accountContextTransition } from '../../account/account-context-transition'
 import type { BackgroundEvmTransferController } from '../../chains/evm/evm-transfer-controller'
 import { credentialSession } from '../../wallet/credential-session'

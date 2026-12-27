@@ -27,10 +27,10 @@ import {
 import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
 import type { BackgroundPortfolioServiceOptions } from '@/infrastructure/portfolio'
 import type { EvmWalletRuntimeError } from '@/core/chains/evm'
-import {
-  refreshConfidentialBalanceSource,
-  type ConfidentialBalanceSource
-} from '@/store/balance/confidential-source'
+import type {
+  ConfidentialBalanceSource,
+  RefreshConfidentialBalance
+} from '@/core/portfolio/confidential-balances'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -110,6 +110,7 @@ interface BalanceStoreOptions {
   readonly readConfidentialSource: () =>
     | (ConfidentialBalanceSource & { enrichPortfolio: BackgroundPortfolioServiceOptions['enrich'] })
     | null
+  readonly refreshConfidentialBalance: RefreshConfidentialBalance
   readonly readTokenDisplayPolicy: () => Promise<TokenDisplayPolicy>
   readonly readAssetInventory: (model: PortfolioReadModel | null) => {
     readonly userAssets: readonly unknown[]
@@ -440,7 +441,7 @@ export class BalanceStore {
     const source = this.options.readConfidentialSource()
     if (!source || !(await isCurrent())) return false
     try {
-      await refreshConfidentialBalanceSource(
+      await this.options.refreshConfidentialBalance(
         { coordinator: source, isCurrentBalanceScope: isCurrent },
         {
           scope,
@@ -496,7 +497,7 @@ export class BalanceStore {
           balanceErrorCode: 'account_unavailable'
         })
       }
-      await refreshConfidentialBalanceSource(
+      await this.options.refreshConfidentialBalance(
         {
           coordinator: source,
           isCurrentBalanceScope: async () =>

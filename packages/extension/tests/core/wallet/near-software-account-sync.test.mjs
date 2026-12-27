@@ -138,7 +138,7 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
       BackgroundMultichainTransport: class {}
     },
     '@/lib/logger': { formatWalletLogPrefix: () => '' },
-    '@/infrastructure/keyring/multichain/raw-wallet-engine': {},
+    '@/core/keyring/protocol/raw-wallet-engine': {},
     './credential-session': {
       credentialSession: {
         getCredentialBinding: async () => ({ kind: 'credential', keyDomainId: 'wallet-1' })

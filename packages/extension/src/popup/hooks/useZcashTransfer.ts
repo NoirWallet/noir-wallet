@@ -33,10 +33,8 @@ import { classifyError } from '@/lib/errors'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { useActiveZcashBalance, useZcashFundingOptions } from './usePortfolioSnapshot'
-import {
-  useTransactionResultStore,
-  type ZcashSendRetryDraft
-} from '@/store/transaction-result-store'
+import { useTransactionResultStore } from '@/store/transaction-result-store'
+import type { ZcashSendRetryDraft } from '@/core/transactions/transaction-result'
 import {
   useZcashBalanceReadStatus,
   useZcashSyncReadStatus

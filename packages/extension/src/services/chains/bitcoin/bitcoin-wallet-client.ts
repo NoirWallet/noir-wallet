@@ -21,8 +21,7 @@ import {
   parseBitcoinAddress,
   parseBitcoinAddressType,
   parseBitcoinPublicKey,
-  parseBitcoinTransferIntent,
-  type BitcoinTransferIntent
+  parseBitcoinTransferIntent
 } from '@/infrastructure/chains/bitcoin'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import {
@@ -34,6 +33,7 @@ import {
   type TransferSubmission,
   type WalletRuntimeMessenger
 } from '../wallet-runtime-client'
+import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 
 export type BitcoinWalletClientErrorCode = BitcoinWalletRuntimeErrorCode | 'invalid-response'
 

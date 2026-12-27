@@ -1,3 +1,4 @@
+import { parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
 import { parseDAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { isDappPageUrl } from '@/core/dapp/site-scope'
@@ -17,23 +18,22 @@ import {
 } from '@/core/dapp/provider-events'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
+  parseOmniAccountAction,
   parseRheaSwapQuoteRequest
-} from '@/services/swap/rhea/rhea-swap-model'
+} from '@/core/swap/rhea-swap-request'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import { isTransportRouteGroup } from '@/core/transport/protocol'
 import { transportProvider } from '@/config/private-transport'
 import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
-import { parseOmniAccountAction } from '@/services/swap/rhea/rhea-swap-runtime'
 import { isDiagnosticContextId } from './logger'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { isBonsaiNativeZecIntentsSwap } from '@/core/transactions/native-zec-intents-swap'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { isSoftwareAccountIndex, SOFTWARE_ACCOUNT_PREVIEW_LIMIT } from '@/core/wallet/account-index'
 import { isSoftwareAccountPathFamily } from '@/core/wallet/software-account-path'
-import { parseEvmFeeSelection } from '@/infrastructure/chains/evm/evm-fee-tier'
-import { isBalanceChannel } from '@/store/balance/updates'
+import { isBalanceChannel } from '@/core/portfolio/balance-channel'
 import {
   hasTransparentIncludingUnifiedEncoding,
   isFundingSource,

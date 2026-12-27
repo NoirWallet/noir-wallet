@@ -1,9 +1,9 @@
-import { parseAccountId } from '@/core/accounts/domain'
-import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
 import {
   deleteStoredNearAccessKeyLabelsForAccount,
   deleteStoredNearAccessKeyLabelsForWallet
-} from '@/core/chains/near/access-keys/labels'
+} from '@/infrastructure/chains/near/access-keys/label-storage'
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
+import { parseAccountId } from '@/core/accounts/domain'
 import { createExtensionNearIdentityPinStore } from '@/background/chains/near/near-identity-pin'
 import {
   deleteNearAttachedKeySlots,
@@ -92,7 +92,7 @@ import {
   getLegacyEvmAssetVisibilityStorageKey,
   getTokenVisibilityStorageKey
 } from '@/infrastructure/portfolio/chrome-token-visibility'
-import { AssetPriceStore } from '@/store/price/background'
+import { clearUserAssetPriceCaches } from '@/store/price/chrome-asset-price-cache-scope'
 import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from '../activity/activity-history-cache'
@@ -764,7 +764,7 @@ export class WalletCleanupCoordinator {
         clearAllSwapApprovalContinuations(),
         new ChromeConfidentialFundingStore().clearAllWalletData(),
         new ChromeEvmDAppPrivateTransferStore().clearAll(),
-        AssetPriceStore.clearUserAssetCaches(),
+        clearUserAssetPriceCaches(),
         clearAllImportedAccountPreferences(),
         chrome.storage.local.remove([
           getUserEvmAssetCatalogStorageKey('mainnet'),
@@ -818,7 +818,7 @@ export class WalletCleanupCoordinator {
       new ChromeTaskFundingLoopStore().removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
       new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId),
-      deleteNearAccessKeysForAccount(walletId, accountId),
+      nearAccessKeys.deleteForAccount(walletId, accountId),
       deleteStoredNearAccessKeyLabelsForAccount(walletId, accountId),
       createExtensionNearIdentityPinStore().delete({
         network: 'mainnet',

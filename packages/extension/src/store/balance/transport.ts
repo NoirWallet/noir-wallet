@@ -18,7 +18,10 @@ import {
   type ChainRegistry
 } from '@/core/chains/registry'
 import { parsePortfolioReadModel, type PortfolioReadModel } from '@/core/portfolio'
-import { excludeDeprecatedConfidentialAssets } from '@/core/portfolio/confidential-balances'
+import {
+  excludeDeprecatedConfidentialAssets,
+  type ConfidentialBalanceErrorCode
+} from '@/core/portfolio/confidential-balances'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   assertExactKeys,
@@ -28,12 +31,6 @@ import {
   readRecord,
   type RuntimeMessenger
 } from '@/ports/runtime/evm-wallet-response'
-
-export type ConfidentialBalanceErrorCode =
-  | 'authorization_required'
-  | 'account_unavailable'
-  | 'access_key_unavailable'
-  | 'balance_unavailable'
 
 export class ConfidentialBalanceError extends Error {
   constructor(

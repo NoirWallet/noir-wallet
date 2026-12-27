@@ -1,3 +1,4 @@
+import { formatEvmWeiAsGwei } from '@/core/chains/evm/fee-selection'
 import type {
   BitcoinBip322MessageSummary,
   BitcoinPsbtSummary,
@@ -26,7 +27,6 @@ import {
   isDisplayedErc20Symbol,
   type DisplayedErc20Metadata
 } from '@/core/chains/evm/displayed-erc20-metadata'
-import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import { formatSortAddress } from '@/lib/format'
 import {

@@ -1,6 +1,6 @@
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential/confidential-funding-model'
 import { getRheaSwapMinimumAmount } from '@/services/swap/rhea/rhea-swap-error'
-import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { english, type Translator } from '@/i18n/translator'
 import {
   NO_SWAP_ROUTE_NOTICE,

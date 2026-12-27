@@ -50,7 +50,7 @@ import {
   type RawDerivedSolanaTaskPeaAccount,
   type RawPeaExecutionAccount,
   type UnknownRecord
-} from './raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   adaptNearPreparedSigning,
   adaptNearSignedResult,

@@ -5,7 +5,6 @@ import type { FundingSource, Network } from '@/types'
 import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea'
 import {
   isEvmTokenContractAddress,
   type InspectedTokenAddress,
@@ -35,6 +34,7 @@ import {
   isSelectableSwapBlockchain
 } from '@/services/account/chain-selection-availability'
 import { useWalletStore } from '@/store/wallet-store'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 const defaultTokenKey = (token: SwapToken) => `${token.blockchain}:${token.assetId}`
 

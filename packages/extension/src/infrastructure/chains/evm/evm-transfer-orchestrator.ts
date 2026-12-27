@@ -1,4 +1,3 @@
-import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { KeyringError } from '@/core/keyring/ports'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -14,7 +13,6 @@ import {
 import {
   hasDestinationSettlementEvidence,
   isKnownNonMinedEvmFailure,
-  parseTransactionEventId,
   parseTransactionGraph,
   parseTransactionId,
   parseTransactionSegmentId,
@@ -30,13 +28,14 @@ import type {
   RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from './evm-fee-tier'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
-  hasReachedTransactionStatus,
+  persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
 } from '../pending-transaction-graph'
+import { findBroadcastSubmission } from '../pending-transfer-recovery'
 import {
   assertEvmSigningSummaryMatchesPrepared,
   assertEvmReplacementNonceAvailable,
@@ -51,11 +50,9 @@ import {
   estimateBuiltEvmTransactionFee,
   estimateEvmContractCallFee,
   estimateEvmTransferFee,
-  type EvmContractCallIntent,
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
-  type PeaEvmExecutionAccount,
-  type EvmTransferIntent
+  type PeaEvmExecutionAccount
 } from './evm-transaction-builder'
 import { parseEvmAccountBinding } from './evm-account'
 import { isEvmSpeedUpReplacement } from './evm-speed-up'
@@ -93,6 +90,7 @@ import {
   type EvmTransferSigningPort
 } from '@/infrastructure/keyring/evm-transaction-signing'
 import { keccak256, type Hex } from 'viem'
+import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 export type { EvmTransferSigningPort } from '@/infrastructure/keyring/evm-transaction-signing'
 
@@ -1771,16 +1769,8 @@ export class EvmTransferOrchestrator {
       return this.broadcast(pending, input)
     }
     if (!pending) {
-      const graph = await this.repository.get(scope, transactionId)
-      const origin = graph?.segments.find(segment => segment.role === 'origin')
-      if (
-        graph &&
-        origin &&
-        origin.status !== 'failed' &&
-        hasReachedTransactionStatus(origin.status, 'broadcast')
-      ) {
-        return Object.freeze({ status: 'broadcast', graph })
-      }
+      const submission = await findBroadcastSubmission(this.repository, scope, transactionId)
+      if (submission) return submission
     }
     throw new Error('Signed EVM transfer was not found')
   }
@@ -2074,18 +2064,6 @@ export class EvmTransferOrchestrator {
     })
   }
 
-  private async requireGraph(
-    scope: TransactionAccountScope,
-    transactionId: TransactionId,
-    segmentId: AwaitingApprovalEvmTransfer['segmentId']
-  ): Promise<TransactionGraph> {
-    const graph = await this.repository.get(scope, transactionId)
-    if (!graph || !graph.segments.some(segment => segment.id === segmentId)) {
-      throw new Error('Persisted EVM transaction graph was not found')
-    }
-    return graph
-  }
-
   private async applyStatus(
     pending: Pick<AwaitingApprovalEvmTransfer, 'scope' | 'transactionId' | 'segmentId'>,
     status: TransactionLifecycleStatus,
@@ -2093,43 +2071,16 @@ export class EvmTransferOrchestrator {
     failure?: TransactionSegmentEvent['failure'],
     observedAt = this.now()
   ): Promise<TransactionGraph> {
-    const event: TransactionSegmentEvent = Object.freeze({
-      id: parseTransactionEventId(`event:evm:${this.createId()}`),
+    return persistPendingTransactionStatus({
+      repository: this.repository,
+      reference: pending,
+      eventId: `event:evm:${this.createId()}`,
+      label: 'EVM',
       status,
-      cause: status === 'failed' ? 'failure' : 'progress',
       observedAt,
-      ...(evidence === undefined ? {} : { evidence }),
-      ...(failure === undefined ? {} : { failure })
+      evidence,
+      failure
     })
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const graph = await this.requireGraph(pending.scope, pending.transactionId, pending.segmentId)
-      const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
-      if (!segment) throw new Error('Persisted EVM transaction segment was not found')
-      if (segment.status === 'final' || segment.status === 'failed') return graph
-      if (
-        status !== 'failed' &&
-        hasReachedTransactionStatus(
-          segment.status as Exclude<TransactionLifecycleStatus, 'failed'>,
-          status as Exclude<TransactionLifecycleStatus, 'failed'>
-        )
-      ) {
-        return graph
-      }
-      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
-        scope: pending.scope,
-        transactionId: pending.transactionId,
-        segmentId: pending.segmentId,
-        event,
-        expectedRootRevision: graph.root.revision,
-        expectedSegmentRevision: segment.revision
-      })
-      if (result.status === 'applied' && result.graph) return result.graph
-      if (result.status === 'duplicate-event' && result.graph) return result.graph
-      if (result.status === 'revision-conflict') continue
-      throw new Error(`EVM transaction lifecycle update failed: ${result.status}`)
-    }
-    throw new Error('EVM transaction lifecycle update conflicted twice')
   }
 
   private cancelPreparedSigning(

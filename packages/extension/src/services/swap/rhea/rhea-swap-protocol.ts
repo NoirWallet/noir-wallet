@@ -9,16 +9,7 @@ import {
   type OneClickOrder,
   type OneClickViewer
 } from '@/core/transactions/one-click-order'
-
-export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
-
-export interface AssetRef {
-  chain: ChainRef
-  address: string
-  symbol?: string
-  decimals?: number
-  isNative?: boolean
-}
+import type { ChainRef, AssetRef } from '@/core/swap/rhea-swap-request'
 
 interface OmniQuoteOptions {
   enableOmniTrade?: true
@@ -137,6 +128,12 @@ const PUBLIC_EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 export const INCOGNITO_VIEWER_UNAUTHORIZED = 'The Incognito address cannot authorize this transfer.'
 export const NEAR_ML_DSA_VIEWER_UNAVAILABLE =
   'This NEAR account uses ML-DSA-65 and has no EVM address. Set an Ed25519 key as primary to use this feature.'
+
+export type LoadConfidentialViewerChoice = (input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly nearAccountId: string | null
+}) => Promise<ConfidentialOneClickViewerChoice>
 
 export interface ConfidentialOneClickViewerChoice {
   readonly blocked: boolean

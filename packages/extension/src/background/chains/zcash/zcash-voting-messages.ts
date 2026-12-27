@@ -1,6 +1,6 @@
 import { getZcashChainId } from '@/core/chains/registry'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
+import type { ZcashWalletCore } from '@/infrastructure/zcash/wallet-core'
 import { TimeoutError } from '@/lib/async-utils'
 import { hasExactRuntimeKeys } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

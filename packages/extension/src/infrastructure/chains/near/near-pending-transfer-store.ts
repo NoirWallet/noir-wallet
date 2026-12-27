@@ -1,27 +1,19 @@
 import { readRecord } from '@/lib/record'
-import { parseAccountId } from '@/core/accounts/domain'
 import { parseNearAccountId, parseNearBase58 } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
-import {
-  parseKeyDomainId,
-  parseSigningSummary,
-  type NearTransactionSummary
-} from '@/core/keyring/domain'
+import { parseSigningSummary, type NearTransactionSummary } from '@/core/keyring/domain'
 import {
   parseSigningCommandId,
   type SigningCommandId,
   type SigningExecution
 } from '@/core/keyring/ports'
+import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import {
-  parseTransactionId,
-  parseTransactionSegmentId,
-  type TransactionAccountScope,
-  type TransactionGraph,
-  type TransactionId,
-  type TransactionSegmentId
-} from '@/core/transactions/domain'
-import {
+  assertPendingTransferKeys as assertExactKeys,
   ChromeSessionPendingTransactionStore,
+  parsePendingTransferBase,
+  readPendingTransferTimestamp as readTimestamp,
+  type PendingTransferBase,
   type SessionStorageArea
 } from '../pending-transaction-store'
 
@@ -33,14 +25,7 @@ const SCHEMA_VERSION = 1 as const
 const MAX_PENDING_TRANSFERS = 256
 const MAXIMUM_SIGNED_TRANSACTION_BYTES = 4 * 1024 * 1024
 
-interface PendingTransferBase {
-  readonly schemaVersion: typeof SCHEMA_VERSION
-  readonly transactionId: TransactionId
-  readonly segmentId: TransactionSegmentId
-  readonly scope: TransactionAccountScope
-}
-
-export interface AwaitingApprovalNearTransfer extends PendingTransferBase {
+export interface AwaitingApprovalNearTransfer extends PendingTransferBase<typeof SCHEMA_VERSION> {
   readonly phase: 'awaiting-approval'
   readonly prepared: PreparedNearTransfer
   readonly signingSummary: NearTransactionSummary
@@ -51,7 +36,7 @@ export interface AwaitingApprovalNearTransfer extends PendingTransferBase {
   readonly expiresAt: number
 }
 
-export interface SignedPendingNearTransfer extends PendingTransferBase {
+export interface SignedPendingNearTransfer extends PendingTransferBase<typeof SCHEMA_VERSION> {
   readonly phase: 'signed'
   readonly transactionBase64: string
   readonly transactionHash: string
@@ -60,24 +45,6 @@ export interface SignedPendingNearTransfer extends PendingTransferBase {
 }
 
 export type PendingNearTransfer = AwaitingApprovalNearTransfer | SignedPendingNearTransfer
-
-function assertExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  label: string
-) {
-  if (
-    Object.keys(value).length !== required.length ||
-    !required.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  ) {
-    throw new Error(`${label} has invalid fields`)
-  }
-}
-
-function readTimestamp(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`Invalid ${label}`)
-  return value as number
-}
 
 function parseCanonicalBase64(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Invalid signed NEAR transaction')
@@ -100,27 +67,6 @@ function parseCanonicalBase64(value: unknown): string {
     throw new Error('Invalid signed NEAR transaction')
   }
   return value
-}
-
-function parseScope(value: unknown): TransactionAccountScope {
-  const record = readRecord(value, 'Pending NEAR transfer scope')
-  assertExactKeys(record, ['keyDomainId', 'accountId'], 'Pending NEAR transfer scope')
-  return Object.freeze({
-    keyDomainId: parseKeyDomainId(record.keyDomainId),
-    accountId: parseAccountId(record.accountId)
-  })
-}
-
-function parseCommon(record: Record<string, unknown>): PendingTransferBase {
-  if (record.schemaVersion !== SCHEMA_VERSION) {
-    throw new Error('Unsupported pending NEAR transfer schema')
-  }
-  return Object.freeze({
-    schemaVersion: SCHEMA_VERSION,
-    transactionId: parseTransactionId(record.transactionId),
-    segmentId: parseTransactionSegmentId(record.segmentId),
-    scope: parseScope(record.scope)
-  })
 }
 
 export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
@@ -177,7 +123,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
       throw new Error('Invalid pending NEAR payload fingerprint')
     }
     return Object.freeze({
-      ...parseCommon(record),
+      ...parsePendingTransferBase(record, SCHEMA_VERSION, 'NEAR'),
       phase: 'awaiting-approval',
       prepared,
       signingSummary: parseSigningSummary(record.signingSummary, {
@@ -211,7 +157,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
       'Pending NEAR transfer'
     )
     return Object.freeze({
-      ...parseCommon(record),
+      ...parsePendingTransferBase(record, SCHEMA_VERSION, 'NEAR'),
       phase: 'signed',
       transactionBase64: parseCanonicalBase64(record.transactionBase64),
       transactionHash: parseNearBase58(record.transactionHash, 32, 'NEAR transaction hash'),

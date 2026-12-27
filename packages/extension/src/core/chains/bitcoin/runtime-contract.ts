@@ -1,3 +1,12 @@
+export type BitcoinTransferAmount =
+  | Readonly<{ mode: 'exact'; valueSats: string }>
+  | Readonly<{ mode: 'max' }>
+
+export interface BitcoinTransferIntent {
+  readonly recipient: string
+  readonly amount: BitcoinTransferAmount
+}
+
 export const BITCOIN_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',
   'account-unavailable',

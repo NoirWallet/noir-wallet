@@ -7,6 +7,7 @@ import { LabeledCheckbox } from '../../components/common/LabeledCheckbox'
 import { CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { generateSeedPhrase } from '@/services/wallet/onboarding'
 import { Skeleton } from '../../components/ui/skeleton'
 import { useTranslation } from '@/i18n'
 
@@ -18,7 +19,6 @@ export function ViewPhrase() {
     mnemonicWordCount,
     acknowledgedWarning,
     setAcknowledgedWarning,
-    generateSeedPhrase,
     refreshVerificationChallenge,
     isLoading,
     error

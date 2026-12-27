@@ -1,7 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { TransactionResult, TransactionResultDetailRow } from './TransactionResult'
-import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
+import { formatSortAddress } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashChainId } from '@/core/chains/registry'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -10,7 +11,7 @@ import type { TransactionStep } from '@/core/transactions/transaction-step'
 import {
   getStandardTransactionResultCopy,
   type TransactionResultCopy
-} from '@/lib/transaction-status-copy'
+} from '@/core/transactions/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { ActivityTransactionBody } from './ActivityTransactionBody'

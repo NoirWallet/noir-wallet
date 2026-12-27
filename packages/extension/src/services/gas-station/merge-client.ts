@@ -1,4 +1,4 @@
-import type { GasStationBalance } from './api/endpoints'
+import type { GasStationBalance } from '@/core/gas-station/catalog-types'
 
 type SourceBalanceResult = { mergeable: false } | { mergeable: true; balance: GasStationBalance }
 

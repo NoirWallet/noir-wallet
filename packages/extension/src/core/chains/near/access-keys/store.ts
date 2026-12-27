@@ -1,10 +1,8 @@
 /**
- * nearFullAccessKeys.v1 lives in chrome.storage.local.
  * A record is unique by walletId, accountId, chainId, and publicKey.
  * A primary is unique by walletId, accountId, and chainId, and points at one stored public key.
  * Writes take the shared metadata lock.
  */
-import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
   assertExactKeys,
   parseNearAccessKeyOwner,
@@ -77,23 +75,9 @@ const EMPTY_CATALOG: Catalog = Object.freeze({
   primaries: Object.freeze([])
 })
 
-const chromeNearAccessKeyStorage: NearAccessKeyStoragePort = Object.freeze({
-  async get(keys: readonly string[]): Promise<Readonly<Record<string, unknown>>> {
-    const stored = await chrome.storage.local.get([...keys])
-    const result: Record<string, unknown> = {}
-    for (const key of keys) {
-      if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
-    }
-    return result
-  },
-  async set(values: Readonly<Record<string, unknown>>): Promise<void> {
-    await chrome.storage.local.set({ ...values })
-  }
-})
-
 export function createNearAccessKeyStore(
   storage: NearAccessKeyStoragePort,
-  lock: <T>(operation: () => Promise<T>) => Promise<T> = withMetadataLock
+  lock: <T>(operation: () => Promise<T>) => Promise<T>
 ): NearAccessKeyStore {
   return {
     async read(scope) {
@@ -164,36 +148,6 @@ export function createNearAccessKeyStore(
       return selectNearSigner(primaryRecord(catalog, scope), wallet)
     }
   }
-}
-
-export function deleteNearAccessKeysForAccount(walletId: string, accountId: string): Promise<void> {
-  return createNearAccessKeyStore(chromeNearAccessKeyStorage).deleteForAccount(walletId, accountId)
-}
-
-export function readNearAccessKeyScope(
-  walletId: string,
-  accountId: string,
-  chainId: NearAccessKeyChainId
-): Promise<NearAccessKeyScopeView> {
-  return createNearAccessKeyStore(chromeNearAccessKeyStorage).readScope({
-    walletId,
-    accountId,
-    chainId
-  })
-}
-
-export function resolveNearSigner(
-  walletId: string,
-  accountId: string,
-  chainId: NearAccessKeyChainId,
-  wallet?: NearWalletKey
-): Promise<NearResolvedSigner> {
-  return createNearAccessKeyStore(chromeNearAccessKeyStorage).resolveSigner(
-    walletId,
-    accountId,
-    chainId,
-    wallet
-  )
 }
 
 async function removeAccount(

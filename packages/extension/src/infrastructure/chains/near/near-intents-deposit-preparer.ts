@@ -39,7 +39,7 @@ import {
   nearMlDsaExtraExecutionGas
 } from './near-network-fee'
 import type { NearNativeTransferCostConfig } from './near-rpc-types'
-import { formatNearBalanceShortage } from './near-rpc-client'
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import type { NearReadRpc } from './near-rpc-types'
 import {
   NearTransferError,

@@ -1,13 +1,14 @@
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
-import { formatChainName, formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
+import { formatChainName } from '@/lib/format'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
+import { getIntentsStatusCopy } from '@/core/transactions/transaction-status-copy'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import type { Network } from '@/types'
 import type { ActivityItem } from '@/core/activity'
@@ -23,17 +24,16 @@ import {
 } from '../transaction/ActivityTransactionBody'
 import {
   buildActivityTransactionView,
-  type ActivityTransactionView,
-  type SwapReviewDetails
+  type ActivityTransactionView
 } from '@/services/activity/activity-transaction-model'
+import type { SwapApprovalProgress, SwapReviewDetails } from '@/core/swap/swap-approval-types'
 import { buildActivityExecutionAddressModes } from '@/services/activity/multichain-activity-presentation'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import {
   getIntentsProgressPresentation,
   getSwapApprovalProgressStep,
-  type SwapApprovalProgress,
   type TransactionProgressStep
-} from '@/services/swap/transaction-progress'
+} from '@/core/swap/transaction-progress'
 import { TransactionProgressSteps } from '../transaction/TransactionProgressSteps'
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import {

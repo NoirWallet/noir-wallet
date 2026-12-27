@@ -5,6 +5,7 @@ import { highlightPhraseOrdinals } from '../../components/seed-phrase/highlight-
 import { WordTag } from '../../components/seed-phrase/WordTag'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { createOnboardingWallet } from '@/services/wallet/onboarding'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
   nearMnemonicCreateOpensAccountPage
@@ -29,9 +30,7 @@ export function ConfirmPhrase() {
     isLoading,
     selectVerificationWord,
     verifySeedPhrase,
-    clearError,
-    createWallet,
-    addWallet
+    clearError
   } = useOnboardingStore()
 
   const shuffledWordOptions = useMemo(() => {
@@ -67,7 +66,7 @@ export function ConfirmPhrase() {
       navigate(NEAR_NAMED_ACCOUNT_PATH)
       return
     }
-    const destination = flowMode === 'addWallet' ? await addWallet() : await createWallet()
+    const destination = await createOnboardingWallet(flowMode)
     if (destination) replace(destination)
   }
 

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import {
   findChainEndpointOverride,
   parseChainEndpointSettings,
@@ -43,7 +44,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import {
   resolveBitcoinFeatureRuntimePolicy,
   resolveEvmFeatureRuntimePolicy,
@@ -52,23 +53,6 @@ import {
 } from '@/core/chains/feature-runtime-policy'
 
 const MAXIMUM_ATTESTATION_CONCURRENCY = 3
-
-async function mapWithConcurrency<T>(
-  values: readonly T[],
-  operation: (value: T) => Promise<void>
-): Promise<void> {
-  let next = 0
-  async function worker(): Promise<void> {
-    while (next < values.length) {
-      const index = next
-      next += 1
-      await operation(values[index])
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(values.length, MAXIMUM_ATTESTATION_CONCURRENCY) }, worker)
-  )
-}
 
 export class ChainEndpointSettingsCoordinator {
   private readonly pendingEvmTransfers = new ChromeSessionEvmPendingTransferStore()
@@ -289,7 +273,11 @@ export class ChainEndpointSettingsCoordinator {
       }
       throw new Error('This chain does not have an active custom RPC adapter in this build')
     }
-    await mapWithConcurrency([...attestations.values()], attestation => attestation())
+    await mapWithConcurrency(
+      [...attestations.values()],
+      MAXIMUM_ATTESTATION_CONCURRENCY,
+      attestation => attestation()
+    )
 
     await beforeCommit?.()
     await credentialLifecycle.synchronizeEvmNetworkMetadata(settings)

@@ -160,17 +160,6 @@ export { readEvmPortfolioSource, type ReadEvmPortfolioInput } from './evm-balanc
 export { parseEvmAccountBinding, type EvmAccountBinding } from './evm-account'
 export { readErc20Metadata } from './evm-erc20-metadata-reader'
 export {
-  deriveEvmFeeTierQuote,
-  deriveEvmLegacyFeeQuote,
-  areEvmFeeSelectionsEqual,
-  formatEvmPriorityFeeGwei,
-  formatEvmWeiAsGwei,
-  parseEvmFeeSelection,
-  parseEvmPriorityFeeGwei,
-  type EvmFeeSelection,
-  type EvmFeeTierQuote
-} from './evm-fee-tier'
-export {
   ChromeUserEvmAssetCatalogRepository,
   getUserEvmAssetCatalogStorageKey,
   parseUserEvmAssetCatalogSnapshot,
@@ -223,12 +212,10 @@ export {
   type BuildEvmNonceRecoveryInput,
   type BuildEvmSpeedUpInput,
   type BuildEvmTransferInput,
-  type EvmContractCallIntent,
   type EvmFeeEstimate,
   type EvmEip1559Transaction,
   type EvmTransactionErrorCode,
   type EvmSigningPreparePayload,
-  type EvmTransferIntent,
   type PeaEvmExecutionAccount,
   type PreparedEvmTransfer
 } from './evm-transaction-builder'

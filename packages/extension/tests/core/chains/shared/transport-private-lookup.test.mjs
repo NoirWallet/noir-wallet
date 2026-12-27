@@ -6,15 +6,15 @@ globalThis.__TRANSPORT_PROVIDERS__ = [
   { id: 'second', name: 'Second', page: 'second.html' }
 ]
 
-const { getBlockCount, lookupTransaction } = await import('../../../../src/lib/zcash-node-rpc.ts')
+const { getBlockCount, lookupTransaction } = await import('../../../../src/infrastructure/chains/zcash/zcash-node-rpc.ts')
 const { request: httpRequest, withFetchBatchTimeout } =
   await import('../../../../src/lib/fetch/index.ts')
 const { inspectZcashTransparentAccountHistory } =
-  await import('../../../../src/core/wallet/zcash-account-history.ts')
+  await import('../../../../src/services/chains/zcash/zcash-account-history.ts')
 const { readExternalReceiveConfirmations } =
-  await import('../../../../src/core/wallet/transparent-history.ts')
+  await import('../../../../src/services/chains/zcash/transparent-history.ts')
 const { decodeTransportRelayBody, encodeTransportRelayBody, setTransportPrivateFetchRelay } =
-  await import('../../../../src/core/transport/private-fetch-relay.ts')
+  await import('../../../../src/infrastructure/transport/private-fetch-relay.ts')
 const { TRANSPORT_UNAVAILABLE_ERROR } = await import('../../../../src/core/transport/protocol.ts')
 const { RheaSwapApi } = await import('../../../../src/services/swap/rhea-swap-api.ts')
 const { getRheaSwapErrorMessage } =

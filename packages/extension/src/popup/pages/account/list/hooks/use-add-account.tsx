@@ -1,11 +1,11 @@
+import { stageNearAddAccountChoice } from '@/infrastructure/chains/near/account-choice-session'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { nearAddedAccountPath } from '@/core/chains/near/mnemonic-create'
 import {
   decideSoftwareAddAccount,
   nearAccountChoicePath,
-  softwareMnemonicNearIsOn,
-  stageNearAddAccountChoice
+  softwareMnemonicNearIsOn
 } from '@/core/chains/near/near-choice-entry'
 import { openSoftwareAccountForm } from '@/popup/components/account/AddSoftwareAccountForm'
 import {

@@ -24,6 +24,10 @@ interface AssetMarketMapping {
   readonly marketAssetId: MarketAssetId
 }
 
+export interface IntentsProtocolAssetPriceMapping extends AssetMarketMapping {
+  readonly sourceAssetId: string
+}
+
 export interface AssetPriceSourceMapping extends AssetMarketMapping {
   readonly sourceAssetId: string
   readonly fallbackSourceAssetId?: string

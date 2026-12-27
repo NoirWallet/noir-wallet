@@ -2,7 +2,7 @@ import type {
   NativeZecIntentsSwapReview,
   PrepareNativeZecIntentsSwapInput
 } from '@/core/transactions/native-zec-intents-swap'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 const QUOTE_EXPIRY_BUFFER_MS = 5_000

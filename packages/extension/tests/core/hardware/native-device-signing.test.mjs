@@ -8,7 +8,7 @@ import { buildNearDeviceCheckPayloads } from '../../../src/infrastructure/keyrin
 import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import { bindNativeDevice } from '../../../src/background/chains/native/native-signing.ts'
 import { testDevice } from './test-device.mjs'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage.ts'
 import {
   readHardwareCredentialEnvelope,
   rewrapHardwareCredentialEnvelope

@@ -1,3 +1,7 @@
+import {
+  chromeNearAccessKeyStorage,
+  nearAccessKeys
+} from '@/infrastructure/chains/near/access-keys/storage'
 import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 /**
  * Extension-page messages for NEAR access-key management.
@@ -11,11 +15,9 @@ import {
   readStoredNearImplicitAddress
 } from '@/core/chains/near/transfer-signer'
 import {
-  createNearAccessKeyStore,
-  resolveNearSigner,
   type NearAccessKeyChainId,
   type NearAccessKeyRecord,
-  type NearAccessKeyStoragePort,
+  type NearAccessKeyStore,
   type NearChainAccessKey
 } from '@/core/chains/near/access-keys'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -64,7 +66,7 @@ import {
   parseRawExportedPrivateKey,
   parseRawNearMlDsaAccessKey,
   type RawEncryptedVault
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { isTrustedRuntimeMessageSender } from '@/lib/runtime-message-security'
 import { type RuntimeMessageSenderLike } from '@/lib/runtime-sender'
 import {
@@ -236,11 +238,11 @@ async function dispatch(
 function productionDeps() {
   const repository = new IndexedDbStorageV2Repository()
   const credentials = new IndexedDbCredentialRepository()
-  const keys = createNearAccessKeyStore(chromeAccessKeyStorage())
+  const keys = nearAccessKeys
   const directory = createDirectory(repository, credentials)
   return {
     keys,
-    ops: createNearAccessKeyOpStore(chromeAccessKeyStorage()),
+    ops: createNearAccessKeyOpStore(chromeNearAccessKeyStorage),
     drafts: createNearAccessKeyDraftStore(),
     slots: indexedDbNearAttachedKeySlotStore,
     directory,
@@ -323,10 +325,7 @@ function createDirectory(
   }
 }
 
-function createChain(
-  directory: NearAccessKeyDirectory,
-  keys: ReturnType<typeof createNearAccessKeyStore>
-) {
+function createChain(directory: NearAccessKeyDirectory, keys: NearAccessKeyStore) {
   let current: { readonly chainId: string; readonly rpc: NearAccessKeyRpc } | null = null
   async function rpc(): Promise<NearAccessKeyRpc> {
     const network = await directory.currentNetwork()
@@ -544,7 +543,7 @@ function createCrypto() {
 
 function executionSigner(
   rpc: NearAccessKeyRpc,
-  keys: ReturnType<typeof createNearAccessKeyStore>
+  keys: NearAccessKeyStore
 ): NearAccessKeyExecutionSigner {
   return {
     async signTransaction(input) {
@@ -612,7 +611,7 @@ function executionSigner(
 
 async function withSigner<T>(
   rpc: NearAccessKeyRpc,
-  keys: ReturnType<typeof createNearAccessKeyStore>,
+  keys: NearAccessKeyStore,
   keyDomainId: string,
   chainId: string,
   publicKey: string,
@@ -724,7 +723,7 @@ async function exportAttachedKey(input: {
 }
 
 async function resolveSigningRecord(
-  keys: ReturnType<typeof createNearAccessKeyStore>,
+  keys: NearAccessKeyStore,
   keyDomainId: string,
   chainId: string,
   publicKey: string,
@@ -804,7 +803,7 @@ async function readSigner(
       implicitAddress: readStoredNearImplicitAddress(addresses, chainAccountId)
     })
     if (!wallet) return null
-    return await resolveNearSigner(walletId, accountId, chainId, wallet)
+    return await nearAccessKeys.resolveSigner(walletId, accountId, chainId, wallet)
   } catch {
     return null
   }
@@ -1028,20 +1027,4 @@ function passwordsMatch(left: string, right: string): boolean {
     difference |= (encodedLeft[index] ?? 0) ^ (encodedRight[index] ?? 0)
   }
   return difference === 0
-}
-
-function chromeAccessKeyStorage(): NearAccessKeyStoragePort {
-  return {
-    async get(storageKeys) {
-      const stored = await chrome.storage.local.get([...storageKeys])
-      const result: Record<string, unknown> = {}
-      for (const key of storageKeys) {
-        if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
-      }
-      return result
-    },
-    async set(values) {
-      await chrome.storage.local.set({ ...values })
-    }
-  }
 }

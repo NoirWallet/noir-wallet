@@ -31,7 +31,7 @@ import {
   readRecord,
   readSafeInteger,
   taskPeaAppId
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { SerialTaskQueue } from '@/lib/async-utils'
 
 const TASKS_PREFIX = TASK_PEA_TASKS_STORAGE_PREFIX

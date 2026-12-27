@@ -38,7 +38,7 @@ const [
   { credentialSession }
 ] = await Promise.all([
   import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts'),
-  import('../../../src/core/wallet/secure-storage.ts'),
+  import('../../../src/infrastructure/keyring/secure-storage.ts'),
   import('../../../src/store/wallet-store.ts'),
   import('../../../src/background/wallet/credential-session.ts')
 ])
@@ -252,11 +252,11 @@ test('additional software wallet provision succeeds after selecting a native acc
       }
     },
     '@/core/wallet/account-name': { normalizeAccountName: name => name },
-    '@/core/chains/near/mnemonic-create': {
-      takeNearMnemonicCreateKind: async () => null
+    '@/infrastructure/chains/near/account-choice-session': {
+      takeNearMnemonicCreateKind: async () => null,
+      takeNearMnemonicImportChoice: async () => null
     },
     '@/core/chains/near/mnemonic-import': {
-      takeNearMnemonicImportChoice: async () => null,
       shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
     },
     '../chains/near/near-mnemonic-create': {
@@ -402,16 +402,18 @@ function loadSoftwareWalletProvisioning(options = {}) {
     },
     '@/core/wallet/account-name': { normalizeAccountName: name => name },
     '@/core/chains/near/mnemonic-create': {
-      takeNearMnemonicCreateKind: async () => null,
       nearMnemonicWordCount: mnemonic => mnemonic.trim().split(/\s+/).length
     },
     '@/core/chains/near/mnemonic-import': {
+      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
+    },
+    '@/infrastructure/chains/near/account-choice-session': {
+      takeNearMnemonicCreateKind: async () => null,
       takeNearMnemonicImportChoice: async () => ({
         kind: 'discovered',
         accountId: 'alice.near',
         mlDsaFullAccess: false
       }),
-      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false,
       stageNearImportAccountPage: async wordCount => {
         observed.stagedWordCount = wordCount
       }
@@ -641,7 +643,7 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
 })
 
 test('a bound software session derives public addresses for both the active and target networks', async context => {
-  const { getWorkerClient, removeWorkerClient } = await import('../../../src/core/worker/client.ts')
+  const { getWorkerClient, removeWorkerClient } = await import('../../../src/infrastructure/worker/client.ts')
   const runtime = new BackgroundZcashWalletRuntime()
   const originalState = useWalletStore.getState()
   const walletId = 'wallet-network-selection'

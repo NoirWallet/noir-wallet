@@ -10,9 +10,9 @@ import {
 import {
   resolveRheaPrivateTransferToken,
   type RheaSwapEvmTransactionPlan,
-  type RheaSwapQuoteMode,
   type RheaSwapToken
 } from '@/services/swap/rhea'
+import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import { findRheaSwapDescriptorForWalletChain } from './cross-chain-send-assets'
 import {
   preferWalletEvmQuoteToken,
@@ -20,7 +20,7 @@ import {
 } from '@/services/tokens/token-address-discovery'
 import type { ConfidentialFundingPreview } from '@/services/confidential'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { evmWalletClient, type EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiredRheaEvmApproval } from '@/services/swap/rhea/rhea-evm-approval'

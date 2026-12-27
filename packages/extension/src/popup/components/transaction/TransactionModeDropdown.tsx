@@ -1,6 +1,6 @@
 import { useTranslation, type Translator } from '@/i18n'
 import { Icon } from '@iconify/react'
-import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import {
   DropdownMenu,
   DropdownMenuContent,

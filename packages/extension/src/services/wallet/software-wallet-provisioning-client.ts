@@ -1,0 +1,44 @@
+import { asRecord as responseRecord } from '@/lib/record'
+import type { MnemonicWordCount } from '@/config/wallet'
+import { getResponseErrorMessage } from '@/lib/errors'
+import type { AddSoftwareWalletInput } from '@/core/wallet/software-wallet-preview'
+import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
+
+export async function generateAddWalletMnemonic(wordCount: MnemonicWordCount): Promise<string[]> {
+  const record = responseRecord(
+    await chrome.runtime.sendMessage({ type: 'GENERATE_ADD_WALLET_MNEMONIC', wordCount })
+  )
+  if (record?.success !== true || typeof record.mnemonic !== 'string') {
+    throw new Error(getResponseErrorMessage(record) ?? 'Recovery phrase generation failed')
+  }
+  const words = record.mnemonic.split(' ')
+  if (words.length !== wordCount) {
+    throw new Error('Secure module returned an unexpected recovery phrase length')
+  }
+  return words
+}
+
+export async function provisionAdditionalSoftwareWallet(input: AddSoftwareWalletInput): Promise<{
+  readonly walletId: string
+  readonly nearCreateRoute: NearMnemonicCreateRouteName
+}> {
+  const record = responseRecord(
+    await chrome.runtime.sendMessage({
+      type: 'ADD_SOFTWARE_WALLET',
+      mode: input.mode,
+      mnemonic: input.mnemonic,
+      accountName: input.accountName,
+      ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight }),
+      ...(input.selectedNetworkFamilies === undefined
+        ? {}
+        : { selectedNetworkFamilies: input.selectedNetworkFamilies })
+    })
+  )
+  if (record?.success !== true || typeof record.walletId !== 'string') {
+    throw new Error(getResponseErrorMessage(record) ?? 'Wallet setup failed')
+  }
+  return {
+    walletId: record.walletId,
+    nearCreateRoute: record.nearCreateRoute === 'named' ? 'named' : 'congratulations'
+  }
+}

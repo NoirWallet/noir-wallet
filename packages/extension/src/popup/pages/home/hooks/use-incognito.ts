@@ -9,7 +9,8 @@ import { migrationAddresses } from '@/popup/pages/transactions/quantum-safe/util
 import { buildAccountKey } from '@/store/account-data-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
-import { homeAssetDomainPath, type HomeAssetDomain } from '../utils/home-navigation'
+import { homeAssetDomainPath } from '../utils/home-navigation'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import type { useRouteSync } from './use-route-sync'
 import type { useScope } from './use-scope'
 

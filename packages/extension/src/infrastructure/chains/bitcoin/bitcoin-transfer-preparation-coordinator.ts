@@ -37,9 +37,9 @@ import {
   type BitcoinChangeOutputPosition,
   type BitcoinCoinSelection,
   type BitcoinFeeRateQuote,
-  type BitcoinTransferAmount,
   type PreparedBitcoinPsbt
 } from './bitcoin-transaction-model'
+import type { BitcoinTransferAmount } from '@/core/chains/bitcoin/runtime-contract'
 
 export interface BitcoinTransferPreparationRpc
   extends

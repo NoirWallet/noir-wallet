@@ -5,7 +5,7 @@ import {
   getRheaSwapProgressStatus,
   getZcashRheaSwapProgress,
   mergeSwapProgressStatus
-} from '../../../src/services/swap/swap-progress.ts'
+} from '../../../src/core/swap/swap-progress.ts'
 import {
   getOnchainResultAction,
   getOnchainResultExitOutcome

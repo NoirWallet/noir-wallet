@@ -10,7 +10,7 @@ import {
   readSafeInteger,
   readString,
   readUnsignedDecimal
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import type { TaskPeaTask } from './task-pea'
 
 // A task authorization lets one workbench origin get task PEA signatures without a prompt per

@@ -15,7 +15,7 @@ import {
   readLiteral,
   readRecord,
   readString
-} from './raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   BackgroundMultichainTransport,
   type BackgroundMultichainForwarder

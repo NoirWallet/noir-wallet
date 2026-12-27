@@ -5,10 +5,10 @@ import {
 } from '@/core/transactions/domain/protocol'
 import {
   normalizeOrderStatus,
-  type ChainRef,
   type OrderStatus,
   type SwapOrderStatusDataRaw
 } from './rhea-swap-protocol'
+import type { ChainRef } from '@/core/swap/rhea-swap-request'
 
 export interface RheaOrderSettlement {
   readonly status: OrderStatus

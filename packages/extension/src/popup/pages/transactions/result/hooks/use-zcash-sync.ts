@@ -6,7 +6,7 @@ import {
   getStandardTransactionResultCopy,
   getSubmittedTransactionResultCopy,
   TRANSACTION_PENDING_MESSAGE
-} from '@/lib/transaction-status-copy'
+} from '@/core/transactions/transaction-status-copy'
 import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash-transaction-completion'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'

@@ -1,8 +1,5 @@
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import type {
-  LoadConfidentialViewerChoice,
-  RheaSwapCatalogClient
-} from './rhea-swap-catalog-client'
+import type { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
 import { publicConfidentialRefundViewer, type RheaSwapQuoteScope } from './rhea-swap-model'
 import {
   readReportedRheaOrderSettlement,
@@ -13,6 +10,7 @@ import {
   chooseConfidentialOneClickViewer,
   isOneClickConfidentialRoute,
   readRheaSwapReportRecordId,
+  type LoadConfidentialViewerChoice,
   type QuoteRequest,
   type SwapBuild,
   type SwapOrderStatusDataRaw,

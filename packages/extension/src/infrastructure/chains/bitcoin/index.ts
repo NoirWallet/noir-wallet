@@ -128,8 +128,6 @@ export {
   type BitcoinFeeRateQuote,
   type BitcoinSpendableUtxo,
   type BitcoinTransactionBuildErrorCode,
-  type BitcoinTransferAmount,
-  type BitcoinTransferIntent,
   type BuildBitcoinPsbtInput,
   type FinalizeBitcoinPsbtInput,
   type FinalizedBitcoinTransaction,

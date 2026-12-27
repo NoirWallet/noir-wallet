@@ -1,13 +1,6 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { BalanceChannel } from '@/core/portfolio/balance-channel'
 import type { Network } from '@/types'
-
-export type BalanceChannel = 'portfolio' | 'bitcoin' | 'zcash' | 'confidential'
-
-export function isBalanceChannel(value: unknown): value is BalanceChannel {
-  return (
-    value === 'portfolio' || value === 'bitcoin' || value === 'zcash' || value === 'confidential'
-  )
-}
 
 let revision = 0
 

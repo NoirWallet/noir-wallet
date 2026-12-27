@@ -15,7 +15,7 @@ import {
   type AssetMarketHistoryReadModel
 } from '@/core/prices'
 import { isFreshWalletAssetPrice } from '@/core/prices/asset-price'
-import { supportsBatchPrice } from './batch-price-requests'
+import { supportsBatchPrice } from '@/core/prices/batch-price-identity'
 import type { Network } from '@/types'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 

@@ -1,4 +1,4 @@
-import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
+import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
 import { parseCompatibilityWorkerResult } from '@/infrastructure/keyring/migration/compatibility-worker-protocol'
 import {

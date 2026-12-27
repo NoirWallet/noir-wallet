@@ -497,7 +497,7 @@ test('a named-only private key uses the access-key primary and software still re
     'utf8'
   )
   assert.match(transfer, /walletAccountId: account\.id/)
-  assert.match(signing, /resolveNearSigner\(\s*keyDomain\.id,\s*account\.id,/s)
+  assert.match(signing, /nearAccessKeys\.resolveSigner\(\s*keyDomain\.id,\s*account\.id,/s)
 })
 
 function memoryAccessKeys() {

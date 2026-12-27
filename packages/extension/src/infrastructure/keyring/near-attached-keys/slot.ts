@@ -22,7 +22,7 @@ import {
   decodeVault,
   encodeVault
 } from '@/infrastructure/keyring/migration/credential-password-change-support'
-import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 
 export const NEAR_ATTACHED_KEY_SLOT_VERSION = 1 as const
 

@@ -1,5 +1,5 @@
+import { inflateGasStationGas } from '@/core/chains/evm/fee-selection'
 import type { EvmTransactionSummary } from '@/core/keyring/domain'
-import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain/protocol'
 import type { RheaSwapEvmTransactionPlan, RheaSwapQuoteView } from './rhea-swap-model'
 import type { SwapBuild } from './rhea-swap-protocol'

@@ -1,3 +1,4 @@
+import { padEvmGasEstimate } from '@/core/chains/evm/fee-selection'
 import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
@@ -6,7 +7,6 @@ import { parseChainId } from '@/core/chains/registry'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
 import { fetchJsonRpcResponse } from '../json-rpc-failover-fetch'
-import { padEvmGasEstimate } from './evm-fee-tier'
 
 export const EVM_RPC_ERROR_CODES = Object.freeze([
   'cancelled',

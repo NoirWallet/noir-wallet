@@ -20,17 +20,15 @@ import {
   isBatchPrice
 } from '../../../src/core/prices/asset-price.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import {
-  MAINNET_FAST_PRICE_ASSET_IDS,
-  readRheaBatchPrices
-} from '../../../src/services/market/rhea-batch-prices.ts'
-import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
-import { readBatchPrices } from '../../../src/store/price/batch-price-requests.ts'
-import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
+import { MAINNET_FAST_PRICE_ASSET_IDS } from '../../../src/core/prices/batch-price-identity.ts'
+import { readRheaBatchPrices } from '../../../src/services/market/rhea-batch-prices.ts'
+import { DexScreenerMarketChangeService } from '../../../src/services/market/dex-screener-market-change-service.ts'
+import { readBatchPrices } from '../../../src/services/market/batch-price-requests.ts'
+import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service.ts'
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
-} from '../../../src/store/price/sources.ts'
+} from '../../../src/services/market/sources.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
 import { SwapTokenCatalog } from '../../../src/services/swap/swap-token-catalog.ts'
 import {

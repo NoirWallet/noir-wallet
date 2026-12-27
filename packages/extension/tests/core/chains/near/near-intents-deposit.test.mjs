@@ -1,3 +1,4 @@
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -33,7 +34,6 @@ import {
   computeNearTransactionFingerprint,
   estimateNearConfidentialDepositDebit,
   estimateNearConfidentialDepositNetworkFee,
-  formatNearBalanceShortage,
   parsePreparedNearConfidentialFungibleDeposit,
   parsePreparedNearTransfer,
   prepareNearConfidentialFungibleDeposit,

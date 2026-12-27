@@ -10,7 +10,7 @@ import {
   type QuoteDepositTransferSubmission,
   type WalletOwnedQuoteAsset
 } from '@/services/swap/quote-deposit-transfer-client'
-import type { GasStationDepositTarget } from './deposit-target'
+import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import { resolveGasStationDepositPair } from './deposit-quote'
 
 type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>

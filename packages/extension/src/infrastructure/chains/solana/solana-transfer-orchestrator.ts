@@ -1,4 +1,3 @@
-import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { KeyringError } from '@/core/keyring/ports'
 import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
@@ -12,7 +11,6 @@ import type {
 } from '@/core/keyring/ports'
 import {
   type NearIntentsTransactionBinding,
-  parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId,
   type TransactionAccountScope,
@@ -23,10 +21,14 @@ import {
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
-  hasReachedTransactionStatus,
+  persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
 } from '../pending-transaction-graph'
+import {
+  resumeSignedTransfers,
+  type PendingBroadcastRecoveryResult
+} from '../pending-transfer-recovery'
 import {
   type AwaitingApprovalSolanaTransfer,
   type PendingSolanaTransfer,
@@ -121,12 +123,7 @@ export interface SolanaTransferSubmission {
   readonly graph: TransactionGraph
 }
 
-export interface SolanaPendingBroadcastRecoveryResult {
-  readonly attempted: number
-  readonly broadcast: number
-  readonly pending: number
-  readonly errors: number
-}
+export type SolanaPendingBroadcastRecoveryResult = PendingBroadcastRecoveryResult
 
 function normalizeScope(value: TransactionAccountScope): TransactionAccountScope {
   return Object.freeze({
@@ -473,19 +470,7 @@ export class SolanaTransferOrchestrator {
     const signed = (await this.pendingStore.list()).filter(
       (candidate): candidate is SignedPendingSolanaTransfer => candidate.phase === 'signed'
     )
-    let broadcast = 0
-    let pending = 0
-    let errors = 0
-    for (const candidate of signed) {
-      try {
-        const result = await this.broadcast(candidate)
-        if (result.status === 'broadcast') broadcast += 1
-        else pending += 1
-      } catch {
-        errors += 1
-      }
-    }
-    return Object.freeze({ attempted: signed.length, broadcast, pending, errors })
+    return resumeSignedTransfers(signed, candidate => this.broadcast(candidate))
   }
 
   async cancelAwaitingApprovalsForScope(
@@ -687,17 +672,6 @@ export class SolanaTransferOrchestrator {
     })
   }
 
-  private requireGraph(
-    pending: Pick<PendingSolanaTransfer, 'scope' | 'transactionId' | 'segmentId'>
-  ): Promise<TransactionGraph> {
-    return this.repository.get(pending.scope, pending.transactionId).then(graph => {
-      if (!graph || !graph.segments.some(segment => segment.id === pending.segmentId)) {
-        throw new Error('Persisted Solana transaction graph was not found')
-      }
-      return graph
-    })
-  }
-
   private async applyStatus(
     pending: Pick<PendingSolanaTransfer, 'scope' | 'transactionId' | 'segmentId'>,
     status: TransactionLifecycleStatus,
@@ -705,42 +679,16 @@ export class SolanaTransferOrchestrator {
     failure?: TransactionSegmentEvent['failure'],
     observedAt = this.timestamp()
   ): Promise<TransactionGraph> {
-    const event: TransactionSegmentEvent = Object.freeze({
-      id: parseTransactionEventId(`event:solana:${this.createId()}`),
+    return persistPendingTransactionStatus({
+      repository: this.repository,
+      reference: pending,
+      eventId: `event:solana:${this.createId()}`,
+      label: 'Solana',
       status,
-      cause: status === 'failed' ? 'failure' : 'progress',
       observedAt,
-      ...(evidence === undefined ? {} : { evidence }),
-      ...(failure === undefined ? {} : { failure })
+      evidence,
+      failure
     })
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const graph = await this.requireGraph(pending)
-      const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
-      if (!segment) throw new Error('Persisted Solana transaction segment was not found')
-      if (segment.status === 'final' || segment.status === 'failed') return graph
-      if (
-        status !== 'failed' &&
-        hasReachedTransactionStatus(
-          segment.status as Exclude<TransactionLifecycleStatus, 'failed'>,
-          status as Exclude<TransactionLifecycleStatus, 'failed'>
-        )
-      ) {
-        return graph
-      }
-      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
-        scope: pending.scope,
-        transactionId: pending.transactionId,
-        segmentId: pending.segmentId,
-        event,
-        expectedRootRevision: graph.root.revision,
-        expectedSegmentRevision: segment.revision
-      })
-      if (result.status === 'applied' && result.graph) return result.graph
-      if (result.status === 'duplicate-event' && result.graph) return result.graph
-      if (result.status === 'revision-conflict') continue
-      throw new Error(`Solana transaction lifecycle update failed: ${result.status}`)
-    }
-    throw new Error('Solana transaction lifecycle update conflicted twice')
   }
 
   private async cancelSigning(

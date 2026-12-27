@@ -18,7 +18,7 @@ import {
   type NetworkFeePreviews
 } from '@/services/send/network-fee-presentation'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   readDappEvmFeeSelection,
   readDappNetworkFeeTier,

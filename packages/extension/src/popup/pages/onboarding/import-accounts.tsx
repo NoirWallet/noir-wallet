@@ -3,6 +3,7 @@ import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { importOnboardingWallet } from '@/services/wallet/onboarding'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
 import {
   isSoftwareAccountPathFamily,
@@ -37,7 +38,6 @@ export function ImportAccounts() {
     setNearImportIntent,
     nearImportPreview,
     setNearImportPreview,
-    addImportedWallet,
     isLoading,
     error
   } = useOnboardingStore()
@@ -153,7 +153,7 @@ export function ImportAccounts() {
         navigate(NEAR_NAMED_ACCOUNT_PATH)
         return
       }
-      const path = await addImportedWallet()
+      const path = await importOnboardingWallet('addWallet')
       if (path) replace(path)
       return
     }

@@ -1,4 +1,4 @@
-import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
+import { inflateGasStationGas } from '@/core/chains/evm/fee-selection'
 import { assessCombinedSwapFee } from '@/services/swap/rhea/combined-swap-review'
 import { parseTransactionId } from '@/core/transactions/domain'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'

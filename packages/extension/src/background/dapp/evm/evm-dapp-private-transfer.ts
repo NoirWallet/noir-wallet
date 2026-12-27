@@ -13,22 +13,19 @@ import {
   parseConfidentialOneClickStatus
 } from '@/services/confidential/confidential-funding-api'
 import { queryOneClickOrderStatus } from '../../swap/one-click/one-click-status'
-import {
-  RHEA_SWAP_CHAIN_CATALOG,
-  resolveRheaPrivateTransferToken,
-  type RheaSwapSubmissionView
-} from '@/services/swap/rhea'
+import { resolveRheaPrivateTransferToken, type RheaSwapSubmissionView } from '@/services/swap/rhea'
 import type { RheaSwapSessionCoordinator } from '../../swap/rhea/rhea-swap-session-coordinator'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {
   ChromeSessionEvmPendingTransferStore,
-  type EvmPendingTransferStore,
-  type EvmTransferIntent
+  type EvmPendingTransferStore
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferController } from '../../chains/evm/evm-transfer-controller'
 import type { SigningInteraction } from '@/infrastructure/keyring/multichain/signing-adapter-common'
 import type { RheaOrderExecution } from '../../swap/rhea/rhea-swap-order'
 import { dappApprovalMetadata, type DAppTabInfo } from '../dapp-document'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import type { EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 const DEFAULT_SLIPPAGE_BPS = 100
 const DEFAULT_WAIT_MS = 15 * 60 * 1_000

@@ -1,6 +1,6 @@
-import type { GasStationChain } from './api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import { getNearNetworkConfig } from '@/config/networks'
-import { isBuiltinGasStationEvmChainId } from './supported-chains'
+import { isBuiltinGasStationEvmChainId } from '@/core/gas-station/supported-chains'
 import {
   calculateGasFunding,
   calculateNearGasFunding,

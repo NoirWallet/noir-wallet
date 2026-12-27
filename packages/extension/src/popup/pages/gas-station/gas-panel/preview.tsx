@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { CustomGasDialog } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import { GasStationPanel, type GasStationFeeView } from './panel'

@@ -1,18 +1,20 @@
+import {
+  deleteStoredNearAccessKeyLabelsForWallet,
+  pruneStoredNearAccessKeyLabels,
+  saveNearAccessKeyLabel
+} from '@/infrastructure/chains/near/access-keys/label-storage'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   NEAR_ACCESS_KEY_LABEL_MAX_LENGTH,
   deleteNearAccessKeyLabelsForAccount,
   deleteNearAccessKeyLabelsForWallet,
-  deleteStoredNearAccessKeyLabelsForWallet,
   ensureNearAccessKeyOrdinals,
   nearAccessKeyLabelEntriesFor,
   normalizeNearAccessKeyLabel,
   orderNearAccessKeyPublicKeys,
   parseNearAccessKeyLabelFile,
   pruneNearAccessKeyLabelFile,
-  pruneStoredNearAccessKeyLabels,
-  saveNearAccessKeyLabel,
   withNearAccessKeyCustomLabel,
   type NearAccessKeyLabelFile,
   type NearAccessKeyLabelStorage

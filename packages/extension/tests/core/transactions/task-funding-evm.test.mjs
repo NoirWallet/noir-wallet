@@ -51,7 +51,7 @@ import {
   taskStatus,
   taskWalletsUsd
 } from '../../../src/services/task/task-wallets.ts'
-import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { taskPeaAppId } from '../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 
 const BSC = 'eip155:56'
 const BNB = Object.freeze({

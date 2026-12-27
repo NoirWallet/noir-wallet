@@ -8,7 +8,7 @@ import {
   type KeyringSessionDescriptor
 } from '@/core/keyring/ports'
 import type { Network } from '@/types'
-import type { RawEncryptedVault } from '../multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   parseCredentialSessionUnlockInput,
   type CredentialSessionUnlockCredential,

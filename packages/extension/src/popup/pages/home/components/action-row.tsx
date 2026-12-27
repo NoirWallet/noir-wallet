@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
-import type { HomeAssetDomain } from '../utils/home-navigation'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import type { useActions } from '../hooks/use-actions'
 import type { HomePortfolio } from '../hooks/use-portfolio'
 import type { useScope } from '../hooks/use-scope'

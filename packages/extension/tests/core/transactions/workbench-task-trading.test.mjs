@@ -49,7 +49,7 @@ import {
   withTaskWalletsTotal
 } from '../../../src/services/task/task-wallets-presentation.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { taskPeaAppId } from '../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 
 const CHAIN = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const SOL = Object.freeze({

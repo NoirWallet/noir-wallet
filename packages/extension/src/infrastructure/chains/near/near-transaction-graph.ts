@@ -1,30 +1,15 @@
-import type { ChainAccountId } from '@/core/accounts/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
-import {
-  bindNearIntentsTransactionGraph,
-  type NearIntentsGraphSegmentIds,
-  type NearIntentsTransactionBinding,
-  parseTransactionGraph,
-  type TransactionAccountScope,
-  type TransactionGraph,
-  type TransactionId,
-  type TransactionSegmentId
-} from '@/core/transactions/domain'
+import type { TransactionGraph } from '@/core/transactions/domain'
 
+import {
+  createPreparedTransferGraph,
+  type PreparedTransferGraphReference
+} from '../pending-transaction-graph'
 import type { PreparedNearTransfer } from './near-transfer-preparer'
 
-export interface CreateNearTransferGraphInput {
+export interface CreateNearTransferGraphInput extends PreparedTransferGraphReference {
   readonly prepared: PreparedNearTransfer
-  readonly scope: TransactionAccountScope
-  readonly transactionId: TransactionId
-  readonly segmentId: TransactionSegmentId
   readonly assets: AssetRegistry
-  readonly createdAt: number
-  readonly chainAccountId?: ChainAccountId
-  readonly nearIntents?: Readonly<{
-    binding: NearIntentsTransactionBinding
-    segmentIds: NearIntentsGraphSegmentIds
-  }>
 }
 
 function parseCanonicalAmount(value: string, label: string): string {
@@ -75,54 +60,14 @@ export function createNearTransferGraph(input: CreateNearTransferGraphInput): Tr
   const recipient =
     'kind' in input.prepared ? input.prepared.recipientId : input.prepared.receiverId
 
-  const graph = parseTransactionGraph({
-    root: {
-      id: input.transactionId,
-      scope: input.scope,
-      kind: 'transfer',
-      status: 'prepared',
-      segmentIds: [input.segmentId],
-      createdAt: input.createdAt,
-      updatedAt: input.createdAt,
-      revision: 0,
-      intent: {
-        schemaVersion: 1,
-        direction: input.prepared.signerId === recipient ? 'self' : 'outgoing',
-        primaryAmount: { assetId: primaryAsset.asset.id, amountRaw },
-        feeLimit: { assetId: nativeAsset.asset.id, amountRaw: feeRaw },
-        ...(networkFeeRaw === undefined
-          ? {}
-          : { networkFee: { assetId: nativeAsset.asset.id, amountRaw: networkFeeRaw } }),
-        sender: { chainId: chainId.id, address: input.prepared.signerId },
-        recipient: { chainId: chainId.id, address: recipient }
-      }
-    },
-    segments: [
-      {
-        id: input.segmentId,
-        transactionId: input.transactionId,
-        role: 'origin',
-        target: {
-          kind: 'onchain',
-          chainId: chainId.id,
-          ...(input.chainAccountId === undefined ? {} : { chainAccountId: input.chainAccountId })
-        },
-        status: 'prepared',
-        requiredForFinality: true,
-        dependsOn: [],
-        evidence: { requiredConfirmations: 1 },
-        createdAt: input.createdAt,
-        updatedAt: input.createdAt,
-        revision: 0
-      }
-    ]
+  return createPreparedTransferGraph(input, {
+    chainId: chainId.id,
+    sender: input.prepared.signerId,
+    recipient,
+    primaryAmount: { assetId: primaryAsset.asset.id, amountRaw },
+    feeLimit: { assetId: nativeAsset.asset.id, amountRaw: feeRaw },
+    ...(networkFeeRaw === undefined
+      ? {}
+      : { networkFee: { assetId: nativeAsset.asset.id, amountRaw: networkFeeRaw } })
   })
-  return input.nearIntents
-    ? bindNearIntentsTransactionGraph({
-        graph,
-        binding: input.nearIntents.binding,
-        segmentIds: input.nearIntents.segmentIds,
-        now: input.createdAt
-      })
-    : graph
 }

@@ -22,7 +22,7 @@ import {
   type AccountNetworkView
 } from '@/services/account/account-networks-client'
 import { resolveZcashExplorer } from '@/lib/block-explorer-preferences'
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { ListSkeleton, Skeleton } from '../ui/skeleton'
 import { NetworkFilter, NetworkFilterToolbar } from '../common/NetworkFilter'
 import { InlineError } from '../common/InlineError'

@@ -73,7 +73,7 @@ import {
   type RawPeaExecutionAccount,
   type RawPrivateKeyChainFamily,
   type RawWalletEngine
-} from './raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
 import {
   createNearAttachedKeyMaterial as createAttachedKeyMaterial,

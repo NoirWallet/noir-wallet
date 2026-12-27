@@ -1,3 +1,4 @@
+import type { EvmDevicePayload } from '@/core/keyring/protocol/keystone-evm-signing-view'
 import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
 import { deviceOperations, type EvmDeviceVendor } from '@/core/keyring/domain/hardware-capabilities'
 import { assertExactKeys } from '@/core/keyring/domain/signing-summary-validation'
@@ -59,17 +60,6 @@ export async function resolveEvmDeviceIdentity(
   return signer
 }
 
-type DevicePayload =
-  | { readonly kind: 'transaction'; readonly unsignedTransactionHex: string }
-  | { readonly kind: 'personal-sign'; readonly messageHex: string }
-  | { readonly kind: 'typed-data'; readonly typedData: Readonly<Record<string, unknown>> }
-
-export type KeystoneEvmSigningRequest = DevicePayload & {
-  readonly derivationPath: string
-  readonly address: string
-  readonly masterFingerprintHex: string
-}
-
 export interface EvmDeviceApproval extends DeviceSigningBinding {
   readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
 }
@@ -78,7 +68,7 @@ export type EvmDeviceSignature = Readonly<{ signatureHex: string }>
 
 export type DeviceSign = (
   signer: EvmDeviceBinding,
-  payload: DevicePayload,
+  payload: EvmDevicePayload,
   approval: EvmDeviceApproval
 ) => Promise<EvmDeviceSignature>
 
@@ -153,7 +143,7 @@ export function encodeKeystoneTransaction(
 export function decodeKeystoneSignature(
   response: string,
   requestId: string,
-  kind: DevicePayload['kind'],
+  kind: EvmDevicePayload['kind'],
   legacyChainId?: number
 ) {
   const signed = parseKeystoneEthereumSignatureCborBase64(

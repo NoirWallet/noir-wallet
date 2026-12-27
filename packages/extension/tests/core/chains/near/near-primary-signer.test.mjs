@@ -1,11 +1,10 @@
+import { nearAccessKeys } from '../../../../src/infrastructure/chains/near/access-keys/storage.ts'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
   createNearAccessKeyStore,
-  deleteNearAccessKeysForAccount,
-  NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
-  resolveNearSigner
+  NEAR_FULL_ACCESS_KEYS_STORAGE_KEY
 } from '../../../../src/core/chains/near/access-keys/index.ts'
 import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key.ts'
 
@@ -284,13 +283,13 @@ describe('chrome nearFullAccessKeys.v1', () => {
       }
     }
     try {
-      assert.deepEqual(await resolveNearSigner('wallet-1', 'account-1', chainId), {
+      assert.deepEqual(await nearAccessKeys.resolveSigner('wallet-1', 'account-1', chainId), {
         scheme: 'ml-dsa-65',
         signer: { kind: 'account' },
         publicKey: mlDsaPublicKey
       })
       assert.equal(sets.length, 0)
-      await deleteNearAccessKeysForAccount('wallet-1', 'account-1')
+      await nearAccessKeys.deleteForAccount('wallet-1', 'account-1')
       assert.equal(sets.length, 1)
       assert.deepEqual(sets[0][NEAR_FULL_ACCESS_KEYS_STORAGE_KEY].records, [
         {
@@ -300,7 +299,7 @@ describe('chrome nearFullAccessKeys.v1', () => {
         }
       ])
       assert.deepEqual(sets[0][NEAR_FULL_ACCESS_KEYS_STORAGE_KEY].primaries, [])
-      await deleteNearAccessKeysForAccount('wallet-1', 'account-1')
+      await nearAccessKeys.deleteForAccount('wallet-1', 'account-1')
       assert.equal(sets.length, 1)
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome

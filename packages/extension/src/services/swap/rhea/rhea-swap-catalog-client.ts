@@ -1,5 +1,6 @@
 import { isRecord } from '@/lib/record'
 import type { OneClickOrder } from '@/core/transactions/one-click-order'
+import type { PublicConfidentialTransfer } from '@/services/confidential/public-confidential-transfer'
 import type { RheaAccessTokens } from '@/config/intents'
 import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/services/swap/rhea/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
@@ -14,15 +15,13 @@ import {
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest,
-  type ConfidentialOneClickViewerChoice,
+  type LoadConfidentialViewerChoice,
   type Quote,
   type QuoteRequest,
   type SwapBuild,
-  type SwapBuildDataRaw,
   type SwapOrderStatusDataRaw,
   type SwapOrderSubmitDataRaw,
   type SwapReportRequestRaw,
-  type SwapQuoteDataRaw,
   type SwapTokenListItem
 } from '@/services/swap/rhea/rhea-swap-protocol'
 
@@ -30,14 +29,6 @@ interface PublicConfidentialStatusScope {
   readonly walletId: string
   readonly accountId: string
 }
-
-export type PublicConfidentialBuildScope = RheaSwapQuoteScope
-
-export type LoadConfidentialViewerChoice = (input: {
-  readonly walletId: string
-  readonly accountId: string
-  readonly nearAccountId: string | null
-}) => Promise<ConfidentialOneClickViewerChoice>
 
 interface RheaSwapClientConfig {
   loadViewerChoice?: LoadConfidentialViewerChoice
@@ -47,23 +38,7 @@ interface RheaSwapClientConfig {
   now?: () => number
   fetch?: typeof fetch
   retry?: { maxRetries?: number; baseDelayMs?: number; maxDelayMs?: number; jitter?: boolean }
-  publicConfidentialTransfer?: {
-    quote(
-      request: QuoteRequest,
-      signal?: AbortSignal,
-      scope?: PublicConfidentialBuildScope
-    ): Promise<SwapQuoteDataRaw>
-    build(
-      quote: Quote,
-      signal?: AbortSignal,
-      scope?: PublicConfidentialBuildScope
-    ): Promise<SwapBuildDataRaw>
-    getStatus(
-      order: OneClickOrder,
-      scope: PublicConfidentialStatusScope,
-      signal?: AbortSignal
-    ): Promise<SwapOrderStatusDataRaw | null>
-  }
+  publicConfidentialTransfer?: Pick<PublicConfidentialTransfer, 'quote' | 'build' | 'getStatus'>
 }
 
 interface TokenListRequest {
@@ -97,7 +72,7 @@ export class RheaSwapCatalogClient {
     this.publicConfidentialTransfer = config.publicConfidentialTransfer
   }
 
-  private pricingApi(scope?: PublicConfidentialBuildScope): RheaSwapApi {
+  private pricingApi(scope?: RheaSwapQuoteScope): RheaSwapApi {
     if (rheaFeePurpose(scope?.purpose) === 'swap') return this.api
     if (!this.sendApi) throw new Error('RHEA Send is unavailable')
     return this.sendApi
@@ -105,7 +80,7 @@ export class RheaSwapCatalogClient {
 
   async quote(
     request: QuoteRequest,
-    options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
+    options: ApiRequestOptions & { scope?: RheaSwapQuoteScope } = {}
   ): Promise<Quote> {
     const raw = this.usesNearIntentsQuote(request)
       ? await this.requirePublicConfidentialTransfer().quote(request, options.signal, options.scope)
@@ -116,7 +91,7 @@ export class RheaSwapCatalogClient {
   async buildSwap(input: {
     quote: Quote
     signal?: AbortSignal
-    scope?: PublicConfidentialBuildScope
+    scope?: RheaSwapQuoteScope
   }): Promise<SwapBuild> {
     if (this.now() - input.quote.receivedAt > MAXIMUM_BUILD_QUOTE_AGE_MS) {
       throw new RheaSwapHttpError('QUOTE_EXPIRED', 'build', 'Quote expired. Get a new quote.')
@@ -133,7 +108,12 @@ export class RheaSwapCatalogClient {
       )
     }
     const raw = this.usesNearIntentsQuote(request)
-      ? await this.requirePublicConfidentialTransfer().build(input.quote, input.signal, input.scope)
+      ? await this.requirePublicConfidentialTransfer().build(
+          input.quote,
+          input.signal,
+          input.scope,
+          this.loadViewerChoice
+        )
       : await this.pricingApi(input.scope).build(request, input.signal)
     const choice = input.scope
       ? ((await this.loadViewerChoice?.({
@@ -171,7 +151,7 @@ export class RheaSwapCatalogClient {
 
   async submitOrderRaw(
     request: { router: string; quoteId: string; signature: string; signingScheme?: string },
-    options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
+    options: ApiRequestOptions & { scope?: RheaSwapQuoteScope } = {}
   ): Promise<SwapOrderSubmitDataRaw> {
     const raw = await this.pricingApi(options.scope).submitOrder(request, options.signal)
     if (!isRecord(raw) || !readString(raw.router) || !readString(raw.orderId)) {
@@ -186,7 +166,7 @@ export class RheaSwapCatalogClient {
 
   async reportRaw(
     body: SwapReportRequestRaw,
-    options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
+    options: ApiRequestOptions & { scope?: RheaSwapQuoteScope } = {}
   ): Promise<{ id?: number | string; from_hash?: string }> {
     const { confidentiality: _legacyConfidentiality, ...report } = body
     const raw = await this.pricingApi(options.scope).report(report, options.signal)

@@ -7,9 +7,9 @@ import {
 } from '@/lib/gas-station-merge-eligibility'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
+import type { GasStationBalance } from '@/core/gas-station/catalog-types'
 import {
   GasStationApi,
-  type GasStationBalance,
   type MergePartyProof,
   type MergeRecord
 } from '@/services/gas-station/api/endpoints'

@@ -92,7 +92,7 @@ import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccoun
 import { Button } from '@/popup/components/ui/button'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import type { NetworkFeePreviews } from '@/services/send/network-fee-presentation'
-import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { type EvmFeeSelection, areEvmFeeSelectionsEqual } from '@/core/chains/evm/fee-selection'
 import {
   Dialog,
   DialogContent,

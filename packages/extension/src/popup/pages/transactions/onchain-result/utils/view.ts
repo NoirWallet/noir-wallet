@@ -1,7 +1,7 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { Translator } from '@/i18n'

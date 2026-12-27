@@ -11,13 +11,13 @@ import {
 } from '@/core/chains/registry'
 import { parseEvmAccountBinding } from './evm-account'
 import {
+  type EvmFeeSelection,
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
   inflateGasStationGas,
   padEvmGasEstimate,
-  type EvmFeeSelection,
   type EvmFeeTierQuote
-} from './evm-fee-tier'
+} from '@/core/chains/evm/fee-selection'
 import {
   EvmRpcError,
   evmStationEstimateOverrideBalance,
@@ -30,6 +30,7 @@ import {
   type EvmTransactionRpc
 } from './evm-rpc-client'
 import { addEvmL1FeeWei, isOpStackEvmChain, unsignedEvmTransactionSize } from './evm-op-stack-fee'
+import type { EvmTransferIntent, EvmContractCallIntent } from '@/core/chains/evm/runtime-contract'
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
@@ -81,19 +82,6 @@ export class EvmTransactionError extends Error {
     this.code = code
     this.insufficientFunds = insufficientFunds
   }
-}
-
-export interface EvmTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
-
-export interface EvmContractCallIntent {
-  readonly chainId: ChainId
-  readonly contractAddress: string
-  readonly valueRaw: string
-  readonly calldata: string
 }
 
 export interface EvmEip1559Transaction {

@@ -261,3 +261,24 @@ export function withTimeout<T>(operation: Promise<T>, ms: number, label?: string
     if (timer) clearTimeout(timer)
   }) as Promise<T>
 }
+
+/**
+ * Runs an async task per item with bounded concurrency
+ */
+export async function mapWithConcurrency<Item, Result>(
+  items: readonly Item[],
+  concurrency: number,
+  task: (item: Item) => Promise<Result>
+): Promise<readonly Result[]> {
+  const results = new Array<Result>(items.length)
+  let nextIndex = 0
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex
+      nextIndex += 1
+      results[index] = await task(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return Object.freeze(results)
+}

@@ -595,7 +595,7 @@ test(
       runtime: { sendMessage: async message => updates.push(message) }
     }
     const { refreshConfidentialBalanceSource: handler } =
-      await import('../../../src/store/balance/confidential-source.ts')
+      await import('../../../src/services/confidential/balance-source.ts')
     const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     const message = { scope, authorize: true }
     const { AccountContextTransitionCoordinator } =
@@ -719,7 +719,7 @@ test(
 
 test('classifies a missing Shield login key separately from an unavailable account', async () => {
   const { refreshConfidentialBalanceSource: handler } =
-    await import('../../../src/store/balance/confidential-source.ts')
+    await import('../../../src/services/confidential/balance-source.ts')
   const { NearTransferError } =
     await import('../../../src/infrastructure/chains/near/near-transfer-preparer.ts')
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

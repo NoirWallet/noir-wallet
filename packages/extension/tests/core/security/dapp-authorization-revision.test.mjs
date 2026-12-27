@@ -9,7 +9,12 @@ import {
   getConnectionChainAuthorization,
   parseStoredDAppConnection
 } from '../../../src/core/dapp/dapp-manager.ts'
-import { initializeEvmSiteNetworks } from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
+import {
+  CurrentDAppEvmNetworkCoordinator,
+  initializeEvmSiteNetworks
+} from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
+import { WalletDAppConnectionCoordinator } from '../../../src/background/dapp/wallet-dapp-connection.ts'
+import { DAppExecutionModeTransitionCoordinator } from '../../../src/core/dapp/dapp-execution-mode.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition.ts'
 import { signApprovedDAppMessage } from '../../../src/background/dapp/dapp-message-signing.ts'
 import { readPromptSourceWindowId } from '../../../src/background/surface/extension-prompt-surface.ts'
@@ -208,32 +213,53 @@ test('a stale EVM network approval cannot survive revoke and reconnect', async (
   assert.equal(await manager.getEvmNetworkState(origin), null)
 })
 
-test('site revocation keeps a display-only marker for the active tab', async t => {
+test('site revocation keeps a display-only marker for the active tab', async () => {
   const { manager, storage } = managerFixture()
-  let tabUrl = `${origin}/market`
-  const previousChrome = globalThis.chrome
-  globalThis.chrome = { ...previousChrome, tabs: { query: async () => [{ url: tabUrl }] } }
-  t.after(() => {
-    globalThis.chrome = previousChrome
-  })
+  const tab = { url: `${origin}/market` }
 
   await manager.removeEvmAuthorization(origin)
-  assert.equal(await manager.getCurrentTabDAppForWallet(), null)
+  assert.equal(await manager.getSiteForWallet(tab), null)
   await manager.setEvmAuthorizedAccounts(origin, {}, [account], account)
   await manager.removeEvmAuthorization(origin)
   const reloaded = new DAppManager(storage)
-  assert.equal((await reloaded.getCurrentTabDAppForWallet())?.disconnectedBySite, 'evm')
-  assert.equal(await reloaded.getCurrentTabDApp(), null)
+  const marker = await reloaded.getSiteForWallet(tab)
+  assert.equal(marker?.disconnectedBySite, 'evm')
   assert.deepEqual(await reloaded.getAllConnections(), [])
   assert.equal(await reloaded.getConnection(origin), null)
   assert.equal(await reloaded.getChainAuthorization(origin, 'eip155:1'), null)
 
-  tabUrl = 'https://unrelated.example/'
-  assert.equal(await reloaded.getCurrentTabDAppForWallet(), null)
-  tabUrl = origin
+  const getCurrentTabDApp = () => reloaded.getSiteForWallet(tab)
+  const connection = new WalletDAppConnectionCoordinator({
+    getCurrentTabDApp,
+    runActiveOperation: operation => operation(),
+    loadActiveAccount: async () => {
+      throw new Error('A revoked site cannot read the active account')
+    }
+  })
+  assert.deepEqual(await connection.getCurrentTabDAppStatus(), {
+    dapp: marker,
+    currentAccountAuthorized: false,
+    canConnectCurrentAccount: false
+  })
+  const { currentDAppEvmNetworks } = loadDAppModule('dapp-network', {
+    './wallet-dapp-evm-networks': { CurrentDAppEvmNetworkCoordinator },
+    '@/core/dapp/dapp-execution-mode': { DAppExecutionModeTransitionCoordinator },
+    '@/store/wallet-store': { rehydrateWalletStore: async () => {} },
+    './dapp-runtime': {
+      getCurrentTabDAppForWallet: getCurrentTabDApp,
+      dappManager: {
+        getEvmNetworkState: async () => {
+          throw new Error('A revoked site cannot read EVM network state')
+        }
+      }
+    }
+  })
+  assert.equal(await currentDAppEvmNetworks.get(), null)
+
+  assert.equal(await reloaded.getSiteForWallet({ url: 'https://unrelated.example/' }), null)
   await reloaded.setEvmAuthorizedAccounts(origin, {}, [account], account)
   await reloaded.removeConnection(origin)
-  assert.equal(await reloaded.getCurrentTabDAppForWallet(), null)
+  assert.equal(await reloaded.getSiteForWallet(tab), null)
 })
 
 test('legacy grants allow only their explicitly reviewed EVM networks', async () => {
@@ -303,6 +329,26 @@ function managerFixture() {
       failWrites = value
     }
   }
+}
+
+function loadDAppModule(name, dependencies) {
+  const source = readFileSync(
+    new URL(`../../../src/background/dapp/${name}.ts`, import.meta.url),
+    'utf8'
+  )
+  const { outputText } = typescript.transpileModule(source, {
+    compilerOptions: {
+      module: typescript.ModuleKind.CommonJS,
+      target: typescript.ScriptTarget.ES2022
+    }
+  })
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', outputText)(
+    specifier => dependencies[specifier] ?? {},
+    module,
+    module.exports
+  )
+  return module.exports
 }
 
 function balanceHandlerFixture(manager) {
@@ -377,23 +423,12 @@ function balanceHandlerFixture(manager) {
     spendable: '2',
     available: '2'
   }
-  const source = readFileSync(
-    new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
-    'utf8'
-  )
-  const { outputText } = typescript.transpileModule(source, {
-    compilerOptions: {
-      module: typescript.ModuleKind.CommonJS,
-      target: typescript.ScriptTarget.ES2022
-    }
-  })
-  const module = { exports: {} }
   const dependencies = {
     '@/core/wallet/hardware-wallet-data': {
       isZcashHardwareKeySource: keySource => keySource === 'keystone' || keySource === 'ledger'
     },
+    './dapp-runtime': { dappManager: manager },
     '../../core/dapp/dapp-manager': {
-      dappManager: manager,
       connectionAuthorizesAccount,
       getConnectionAccountRefs,
       getConnectionChainAuthorization
@@ -470,13 +505,9 @@ function balanceHandlerFixture(manager) {
     },
     '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false }
   }
-  new Function('require', 'module', 'exports', outputText)(
-    specifier => dependencies[specifier] ?? {},
-    module,
-    module.exports
-  )
+  const { DAppHandler } = loadDAppModule('dapp-handler', dependencies)
   return {
-    handler: new module.exports.DAppHandler(),
+    handler: new DAppHandler(),
     state,
     runtime,
     session,

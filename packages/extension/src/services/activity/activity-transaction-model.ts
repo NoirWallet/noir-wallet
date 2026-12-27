@@ -1,4 +1,5 @@
 import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
+import type { SwapReviewDetails } from '@/core/swap/swap-approval-types'
 import { displayedTransactionNetworkFee } from '@/core/transactions/domain/transaction'
 import { english, type Translator } from '@/i18n/translator'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
@@ -35,13 +36,6 @@ import { getShieldFundsNotice } from '@/services/confidential/shield-transfer'
 
 type ActivitySwap = NonNullable<ReturnType<typeof getActivitySwapPresentation>>
 type ActivityStatus = ReturnType<typeof getActivityStatusPresentation>
-
-export interface SwapReviewDetails {
-  readonly senderAddress?: string
-  readonly recipient?: string
-  readonly privateRecipient?: boolean
-  readonly fee?: { readonly value: string; readonly symbol: string; readonly label?: string }
-}
 
 export interface ActivityTransactionFallback extends SwapReviewDetails {
   readonly source?: { readonly value: string; readonly symbol: string }

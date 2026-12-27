@@ -3,7 +3,7 @@ import type { Network, Transaction, TransactionDetail } from '../../types/wallet
 import { ZEC_DECIMALS } from '../../config/wallet.ts'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '../../lib/number-format.ts'
 import { resolveMinedTransactionStatus } from '../../lib/transaction-status.ts'
-import { mapWithConcurrency } from '../../lib/zcash-node-rpc.ts'
+import { mapWithConcurrency } from '../../lib/async-utils.ts'
 import type {
   BonsaiDiscoveredReceiver,
   BonsaiDiscovery

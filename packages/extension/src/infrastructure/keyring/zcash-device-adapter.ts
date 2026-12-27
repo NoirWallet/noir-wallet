@@ -1,7 +1,7 @@
 import type { ZcashDeviceVendor } from '@/core/keyring/domain/hardware-capabilities'
 import type { PreparedHardwareSignRequest } from '@/lib/hardware-tab'
 import { parseLedgerPcztSignatures } from '@/lib/ledger/signature'
-import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
+import type { ZcashWalletCore } from '@/infrastructure/zcash/wallet-core'
 
 export type PcztCredential = { deviceModel?: string; ledgerSigningTransport?: 'usb' | 'bluetooth' }
 

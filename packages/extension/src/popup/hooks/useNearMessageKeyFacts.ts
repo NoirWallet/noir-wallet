@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '@/core/chains/near/access-keys/store'
 import { nearAccessKeyChainId, type NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
-import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
+import { loadNearMessageKeyFacts } from '@/infrastructure/chains/near/access-keys/storage'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 
 function nearAccount(account: AccountNetworksView | null | undefined) {

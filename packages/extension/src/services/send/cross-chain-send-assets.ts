@@ -1,9 +1,5 @@
 import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
-import {
-  RHEA_SWAP_CHAIN_CATALOG,
-  type RheaSwapCatalogResult,
-  type RheaSwapToken
-} from '@/services/swap/rhea'
+import { type RheaSwapCatalogResult, type RheaSwapToken } from '@/services/swap/rhea'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { parseNearAccountId } from '@/core/chains/near'
 import {
@@ -41,6 +37,7 @@ import { isSelectableChainFamily } from '@/services/account/chain-selection-avai
 import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 export { getCrossChainSendAssetGroup, getCrossChainSendDestinationAssetId }
 export type { CrossChainSendAssetGroup }

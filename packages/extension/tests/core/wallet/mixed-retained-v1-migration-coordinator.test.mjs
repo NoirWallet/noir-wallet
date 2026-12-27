@@ -12,7 +12,7 @@ import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure
 import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage.ts'
 import { SoftwareWalletProvisioningCoordinator } from '../../../src/infrastructure/keyring/software-wallet-provisioning-coordinator.ts'
 
 const PASSWORD = 'mixed-migration-password'

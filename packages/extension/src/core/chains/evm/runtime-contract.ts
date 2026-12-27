@@ -1,3 +1,18 @@
+import type { ChainId } from '@/core/chains/domain'
+
+export interface EvmTransferIntent {
+  readonly assetId: string
+  readonly recipient: string
+  readonly amountRaw: string
+}
+
+export interface EvmContractCallIntent {
+  readonly chainId: ChainId
+  readonly contractAddress: string
+  readonly valueRaw: string
+  readonly calldata: string
+}
+
 export const EVM_MINIMUM_RETURN_NOTICE = 'Refresh quote or adjust slippage.'
 
 export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([

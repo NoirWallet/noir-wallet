@@ -1,7 +1,7 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
-import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
+import { getOffscreenClient, onZcashWorkerCreated } from '@/infrastructure/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import { zcashDeviceOperations } from '@/core/keyring/domain/hardware-capabilities'
@@ -15,9 +15,9 @@ import {
   TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
   handleTransportRelayMessage,
   type TransportRelayReply
-} from '@/core/transport/private-fetch-relay'
+} from '@/infrastructure/transport/private-fetch-relay'
 import { serveTransportWorkerPort } from '@/core/transport/worker-port-host'
-import { readTransportRoutingFromBackground } from '@/core/transport/preferences'
+import { readTransportRoutingFromBackground } from '@/infrastructure/transport/preferences'
 import {
   closeTransportTunnel,
   transportTunnelRelayFetch,
@@ -76,7 +76,7 @@ import {
   parseKeystoneZcashVerificationInput,
   parseKeystoneZcashVerificationResult
 } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { getRetainedZcashHardwareBirthdayHeight } from '@/core/wallet/birthday-height'
 import {
   legacyZcashHardwareWalletData,

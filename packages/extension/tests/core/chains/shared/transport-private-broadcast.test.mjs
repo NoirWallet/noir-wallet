@@ -14,13 +14,13 @@ const {
   TRANSPORT_INCOMPLETE_ERROR
 } = await import('../../../../src/core/transport/protocol.ts')
 const { createTransportPrivateBroadcastFetch } =
-  await import('../../../../src/core/transport/worker-private-broadcast-fetch.ts')
+  await import('../../../../src/infrastructure/transport/worker-private-broadcast-fetch.ts')
 const { serveTransportWorkerPort } =
   await import('../../../../src/core/transport/worker-port-host.ts')
 const { ZcashWorkerClient, onZcashWorkerCreated } =
-  await import('../../../../src/core/worker/client.ts')
+  await import('../../../../src/infrastructure/worker/client.ts')
 const { installWasmWorkerWindowCompatibility } =
-  await import('../../../../src/core/worker/wasm-worker-runtime.ts')
+  await import('../../../../src/infrastructure/worker/wasm-worker-runtime.ts')
 const { lightwalletd } =
   await import('../../../../src/infrastructure/chains/zcash/lightwalletd-client.ts')
 const { getRetryableWalletRpcUserMessage } =

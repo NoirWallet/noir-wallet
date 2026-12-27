@@ -1,5 +1,5 @@
 import { useTranslation } from '@/i18n'
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import {
   CopyFeedbackIcon,
   CopyToast,

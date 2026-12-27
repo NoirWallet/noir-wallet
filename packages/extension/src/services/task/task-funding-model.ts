@@ -12,7 +12,7 @@ import {
   readSafeInteger,
   readString,
   readUnsignedDecimal
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { solanaSweepLamports, TASK_FUNDING_MAX_LEGS } from './task-funding-amounts'
 
 // chrome.storage.local key prefix for funding loops; one key per loop.
