@@ -9,7 +9,6 @@ import { parseSigningSummary, type NearTransactionSummary } from '@/core/keyring
 import {
   getTransactionProtocolIntentKind,
   parseTransactionGraph,
-  parseTransactionId,
   type NearIntentsTransactionBinding,
   type TransactionGraph,
   type TransactionId
@@ -105,11 +104,17 @@ export interface NearWalletClient {
 export type NearRuntimeMessenger = WalletRuntimeMessenger
 
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
-const { readRecord, assertExactKeys, parseClientInput, parseSubmission, bindMessenger } =
-  createWalletRuntimeClient('NEAR', NearWalletClientError, {
-    codes: NEAR_WALLET_RUNTIME_ERROR_CODES,
-    create: createNearWalletRuntimeError
-  })
+const {
+  readRecord,
+  assertExactKeys,
+  parseClientInput,
+  parseReviewFingerprint,
+  parseSubmission,
+  bindMessenger
+} = createWalletRuntimeClient('NEAR', NearWalletClientError, {
+  codes: NEAR_WALLET_RUNTIME_ERROR_CODES,
+  create: createNearWalletRuntimeError
+})
 
 function parsePrivateSendIntent(value: NearPrivateSendIntent): NearPrivateSendIntent {
   const record = readRecord(value, 'NEAR private send')
@@ -250,15 +255,7 @@ function parseReview(
   }
   const chain = parseChainId(review.chainId)
   if (chain.namespace !== 'near') throw new Error('Invalid NEAR signing chain')
-  const fingerprint = readRecord(review.payloadFingerprint, 'NEAR payload fingerprint')
-  assertExactKeys(fingerprint, ['algorithm', 'digestHex'], 'NEAR payload fingerprint')
-  if (
-    fingerprint.algorithm !== 'sha256' ||
-    typeof fingerprint.digestHex !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(fingerprint.digestHex)
-  ) {
-    throw new Error('Invalid NEAR payload fingerprint')
-  }
+  const payloadFingerprint = parseReviewFingerprint(review.payloadFingerprint)
   const summary = parseSigningSummary(review.summary, {
     family: 'near',
     chainId: chain.id,
@@ -448,17 +445,14 @@ function parseReview(
       chainId: chain.id,
       operation: 'transaction' as const,
       summary,
-      payloadFingerprint: Object.freeze({
-        algorithm: 'sha256' as const,
-        digestHex: fingerprint.digestHex
-      }),
+      payloadFingerprint,
       expiresAt: parseSigningExpiry(review.expiresAt, 'NEAR')
     })
   })
 }
 
 export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearWalletClient {
-  const { send, getTransferActivity } = bindMessenger(sendMessage, {
+  const { send, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
     type: 'GET_ACTIVITY',
     errors: 'activity'
   })
@@ -507,38 +501,7 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
         value => parseReview(value)
       )
     },
-    getPendingTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'GET_PENDING_NEAR_TRANSFER', transactionId }, value =>
-        value === null ? null : parseReview(value, transactionId)
-      )
-    },
-    approveTransfer: async (transactionIdValue: TransactionId, fingerprintValue: string) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      const payloadFingerprint = parseClientInput(() => {
-        if (!/^[0-9a-f]{64}$/.test(fingerprintValue)) throw new Error('Invalid fingerprint')
-        return fingerprintValue
-      })
-      return send({ type: 'APPROVE_NEAR_TRANSFER', transactionId, payloadFingerprint }, value =>
-        parseSubmission(value, transactionId)
-      )
-    },
-    rejectTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'REJECT_NEAR_TRANSFER', transactionId }, value => {
-        const graph = parseTransactionGraph(value)
-        if (graph.root.id !== transactionId) {
-          throw new Error('NEAR rejection does not match its transaction')
-        }
-        return graph
-      })
-    },
-    resumeTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'RESUME_NEAR_TRANSFER', transactionId }, value =>
-        parseSubmission(value, transactionId)
-      )
-    },
+    ...bindTransfer(parseReview, parseSubmission),
     getTransferActivity
   })
 }

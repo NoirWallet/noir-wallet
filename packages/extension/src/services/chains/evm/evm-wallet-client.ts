@@ -1,10 +1,8 @@
-import { parseAccountId } from '@/core/accounts/domain'
 import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import { parseActivityReadModel, type ActivityReadModel } from '@/core/activity'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
-import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
+import { parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import {
-  getTransactionProtocolIntentKind,
   parseTransactionGraph,
   parseTransactionId,
   type TransactionGraph,
@@ -49,7 +47,10 @@ const {
   assertExactKeys,
   parseClientInput,
   parseRuntimeResult,
-  parseSubmission,
+  parseReviewFingerprint,
+  readExternalSigningRequest,
+  parseExternalSigningScope,
+  assertProtocolSigningGraph,
   parseApprovalResult,
   bindMessenger
 } = createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
@@ -378,19 +379,7 @@ function assertGraphSigningContext(graph: TransactionGraph, chainId: string): vo
     }
     return
   }
-  const sourceTarget =
-    protocol.provider === 'near-intents' ? protocol.depositAddress : protocol.sourceTarget
-  if (
-    graph.root.kind !== getTransactionProtocolIntentKind(protocol) ||
-    protocol.origin.chainId !== chainId ||
-    graph.root.intent.recipient?.address !== sourceTarget ||
-    graph.segments.length !== 4 ||
-    graph.segments.filter(segment => segment.role === 'relay').length !== 1 ||
-    graph.segments.filter(segment => segment.role === 'destination').length !== 1 ||
-    graph.segments.filter(segment => segment.role === 'refund').length !== 1
-  ) {
-    throw new Error('EVM signing review has an invalid protocol graph')
-  }
+  assertProtocolSigningGraph(graph, protocol, chainId)
 }
 
 function parseTransferReview(
@@ -421,15 +410,7 @@ function parseTransferReview(
   if (chainId.namespace !== 'eip155' || review.operation !== 'transaction') {
     throw new Error('Invalid EVM signing context')
   }
-  const fingerprint = readRecord(review.payloadFingerprint, 'EVM payload fingerprint')
-  assertExactKeys(fingerprint, ['algorithm', 'digestHex'], 'EVM payload fingerprint')
-  if (
-    fingerprint.algorithm !== 'sha256' ||
-    typeof fingerprint.digestHex !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(fingerprint.digestHex)
-  ) {
-    throw new Error('Invalid EVM payload fingerprint')
-  }
+  const payloadFingerprint = parseReviewFingerprint(review.payloadFingerprint)
   const summary = parseSigningSummary(review.summary, {
     family: 'evm',
     chainId: chainId.id,
@@ -474,10 +455,7 @@ function parseTransferReview(
       chainId: chainId.id,
       operation: 'transaction' as const,
       summary,
-      payloadFingerprint: Object.freeze({
-        algorithm: 'sha256' as const,
-        digestHex: fingerprint.digestHex
-      }),
+      payloadFingerprint,
       expiresAt: parseSigningExpiry(review.expiresAt, 'EVM')
     })
   })
@@ -488,26 +466,18 @@ function parseExternalSigningRequest(
   expectedTransactionId: TransactionId
 ): EvmExternalSigningRequest | null {
   if (value === null) return null
-  const record = readRecord(value, 'EVM external signing request')
-  const request = readRecord(record.request, 'EVM external signing payload')
-  assertExactKeys(request, ['encoding', 'value'], 'EVM external signing payload')
-  if (
-    record.transactionId !== expectedTransactionId ||
-    typeof record.chainId !== 'string' ||
-    request.encoding !== 'base64' ||
-    typeof record.payloadFingerprint !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(record.payloadFingerprint)
-  ) {
+  const { record, request, payloadFingerprint } = readExternalSigningRequest(
+    value,
+    expectedTransactionId
+  )
+  if (typeof record.chainId !== 'string') {
     throw new Error('EVM external signing request does not match its transaction')
   }
   const chainId = parseChainId(record.chainId)
   if (chainId.namespace !== 'eip155') {
     throw new Error('EVM external signing request has an invalid chain')
   }
-  const scope = readRecord(record.scope, 'EVM external signing scope')
-  assertExactKeys(scope, ['keyDomainId', 'accountId'], 'EVM external signing scope')
-  const keyDomainId = parseKeyDomainId(scope.keyDomainId)
-  const accountId = parseAccountId(scope.accountId)
+  const scope = parseExternalSigningScope(record.scope)
   const summary = parseSigningSummary(record.summary, {
     family: 'evm',
     chainId: chainId.id,
@@ -521,30 +491,26 @@ function parseExternalSigningRequest(
   return Object.freeze({
     ...parseDeviceTransfer('evm', record, chainId.id, bytes),
     transactionId: expectedTransactionId,
-    scope: Object.freeze({ keyDomainId, accountId }),
+    scope,
     summary,
     chainId: chainId.id,
     request: Object.freeze({
       encoding: 'base64' as const,
       value: bytes
     }),
-    payloadFingerprint: record.payloadFingerprint,
+    payloadFingerprint,
     expiresAt: parseSigningExpiry(record.expiresAt, 'EVM')
   })
 }
 
-function parseFingerprint(value: string): string {
-  if (!/^[0-9a-f]{64}$/.test(value)) {
-    throw new EvmWalletClientError('invalid-request', 'The EVM wallet request is invalid')
-  }
-  return value
-}
-
 export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWalletClient {
-  const { send, getTransferActivity } = bindMessenger(sendMessage, {
-    type: 'GET_ACTIVITY',
-    errors: 'runtime'
-  })
+  const { send, getTransferActivity, bindTransfer, bindExternalSigning } = bindMessenger(
+    sendMessage,
+    {
+      type: 'GET_ACTIVITY',
+      errors: 'runtime'
+    }
+  )
 
   return Object.freeze({
     getConfirmationEstimate: async (request: {
@@ -982,73 +948,12 @@ export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWall
         }
       )
     },
-    getPendingTransfer: async (transactionId: TransactionId) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        {
-          type: 'GET_PENDING_EVM_TRANSFER',
-          transactionId: parsedTransactionId
-        },
-        value =>
-          value === null ? null : parseTransferReview(value, parsedTransactionId, undefined)
-      )
-    },
-    approveTransfer: async (transactionId: TransactionId, payloadFingerprint: string) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        {
-          type: 'APPROVE_EVM_TRANSFER',
-          transactionId: parsedTransactionId,
-          payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint))
-        },
-        value => parseApprovalResult(value, parsedTransactionId)
-      )
-    },
-    rejectTransfer: async (transactionId: TransactionId) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'REJECT_EVM_TRANSFER', transactionId: parsedTransactionId }, value => {
-        const graph = parseTransactionGraph(value)
-        assertGraphTransactionId(graph, parsedTransactionId)
-        return graph
-      })
-    },
-    getExternalSigningRequest: async (transactionId: TransactionId) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        { type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST', transactionId: parsedTransactionId },
-        value => parseExternalSigningRequest(value, parsedTransactionId)
-      )
-    },
-    submitExternalSignature: async (
-      transactionId: TransactionId,
-      payloadFingerprint: string,
-      signatureCborBase64: string
-    ) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        {
-          type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE',
-          transactionId: parsedTransactionId,
-          payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint)),
-          signatureCborBase64: parseClientInput(() =>
-            /^0x[0-9a-f]{130}$/.test(signatureCborBase64)
-              ? signatureCborBase64
-              : parseCanonicalBase64(
-                  signatureCborBase64,
-                  'EVM device signature',
-                  MAXIMUM_SIGNING_BASE64_LENGTH
-                )
-          )
-        },
-        value => parseSubmission(value, parsedTransactionId)
-      )
-    },
-    resumeTransfer: async (transactionId: TransactionId) => {
-      const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'RESUME_EVM_TRANSFER', transactionId: parsedTransactionId }, value =>
-        parseSubmission(value, parsedTransactionId)
-      )
-    },
+    ...bindTransfer(parseTransferReview, parseApprovalResult),
+    ...bindExternalSigning(parseExternalSigningRequest, value => ({
+      signatureCborBase64: /^0x[0-9a-f]{130}$/.test(value)
+        ? value
+        : parseCanonicalBase64(value, 'EVM device signature', MAXIMUM_SIGNING_BASE64_LENGTH)
+    })),
     getTransferActivity
   })
 }

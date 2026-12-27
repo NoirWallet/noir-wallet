@@ -1,5 +1,4 @@
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { parseAccountId } from '@/core/accounts/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import {
@@ -9,11 +8,9 @@ import {
   type BitcoinSupportedAddressType
 } from '@/core/chains/bitcoin'
 import { parseChainId } from '@/core/chains/registry'
-import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
+import { parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import {
-  getTransactionProtocolIntentKind,
   parseTransactionGraph,
-  parseTransactionId,
   parseNetworkFeeTier,
   type TransactionGraph,
   type TransactionId,
@@ -130,7 +127,10 @@ const {
   readRecord,
   assertExactKeys,
   parseClientInput,
-  parseSubmission,
+  parseReviewFingerprint,
+  readExternalSigningRequest,
+  parseExternalSigningScope,
+  assertProtocolSigningGraph,
   parseApprovalResult,
   bindMessenger
 } = createWalletRuntimeClient('Bitcoin', BitcoinWalletClientError, {
@@ -177,19 +177,7 @@ function assertGraphSigningContext(graph: TransactionGraph): void {
     }
     return
   }
-  const sourceTarget =
-    protocol.provider === 'near-intents' ? protocol.depositAddress : protocol.sourceTarget
-  if (
-    graph.root.kind !== getTransactionProtocolIntentKind(protocol) ||
-    protocol.origin.chainId !== chainId ||
-    graph.root.intent.recipient?.address !== sourceTarget ||
-    graph.segments.length !== 4 ||
-    graph.segments.filter(segment => segment.role === 'relay').length !== 1 ||
-    graph.segments.filter(segment => segment.role === 'destination').length !== 1 ||
-    graph.segments.filter(segment => segment.role === 'refund').length !== 1
-  ) {
-    throw new Error('Bitcoin signing review has an invalid protocol graph')
-  }
+  assertProtocolSigningGraph(graph, protocol, chainId)
 }
 
 function parseTransferReview(
@@ -214,15 +202,7 @@ function parseTransferReview(
   if (review.chainId !== chainId || review.operation !== 'transaction') {
     throw new Error('Invalid Bitcoin signing context')
   }
-  const fingerprint = readRecord(review.payloadFingerprint, 'Bitcoin payload fingerprint')
-  assertExactKeys(fingerprint, ['algorithm', 'digestHex'], 'Bitcoin payload fingerprint')
-  if (
-    fingerprint.algorithm !== 'sha256' ||
-    typeof fingerprint.digestHex !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(fingerprint.digestHex)
-  ) {
-    throw new Error('Invalid Bitcoin payload fingerprint')
-  }
+  const payloadFingerprint = parseReviewFingerprint(review.payloadFingerprint)
   const summary = parseSigningSummary(review.summary, {
     family: 'bitcoin',
     chainId,
@@ -235,10 +215,7 @@ function parseTransferReview(
       chainId,
       operation: 'transaction' as const,
       summary,
-      payloadFingerprint: Object.freeze({
-        algorithm: 'sha256' as const,
-        digestHex: fingerprint.digestHex
-      }),
+      payloadFingerprint,
       expiresAt: parseSigningExpiry(review.expiresAt, 'Bitcoin')
     })
   })
@@ -249,24 +226,14 @@ function parseExternalSigningRequest(
   expectedTransactionId: TransactionId
 ): BitcoinExternalSigningRequest | null {
   if (value === null) return null
-  const record = readRecord(value, 'Bitcoin external signing request')
-  const request = readRecord(record.request, 'Bitcoin external signing payload')
-  assertExactKeys(request, ['encoding', 'value'], 'Bitcoin external signing payload')
-  if (
-    record.transactionId !== expectedTransactionId ||
-    request.encoding !== 'base64' ||
-    typeof record.payloadFingerprint !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(record.payloadFingerprint)
-  ) {
-    throw new Error('Bitcoin external signing request does not match its transaction')
-  }
+  const { record, request, payloadFingerprint } = readExternalSigningRequest(
+    value,
+    expectedTransactionId
+  )
   if (record.chainId !== chainId) {
     throw new Error('Bitcoin external signing request has an invalid chain')
   }
-  const scope = readRecord(record.scope, 'Bitcoin external signing scope')
-  assertExactKeys(scope, ['keyDomainId', 'accountId'], 'Bitcoin external signing scope')
-  const keyDomainId = parseKeyDomainId(scope.keyDomainId)
-  const accountId = parseAccountId(scope.accountId)
+  const scope = parseExternalSigningScope(record.scope)
   const summary = parseSigningSummary(record.summary, {
     family: 'bitcoin',
     chainId,
@@ -280,14 +247,14 @@ function parseExternalSigningRequest(
   return Object.freeze({
     ...parseDeviceTransfer('bitcoin', record, chainId, bytes),
     transactionId: expectedTransactionId,
-    scope: Object.freeze({ keyDomainId, accountId }),
+    scope,
     chainId,
     summary,
     request: Object.freeze({
       encoding: 'base64' as const,
       value: bytes
     }),
-    payloadFingerprint: record.payloadFingerprint,
+    payloadFingerprint,
     expiresAt: parseSigningExpiry(record.expiresAt, 'Bitcoin')
   })
 }
@@ -311,20 +278,16 @@ function parseWalletIdentity(value: unknown): BitcoinWalletIdentity {
   })
 }
 
-function parseFingerprint(value: string): string {
-  if (!/^[0-9a-f]{64}$/.test(value)) {
-    throw new Error('Invalid Bitcoin payload fingerprint')
-  }
-  return value
-}
-
 export function createBitcoinWalletClient(
   sendMessage: BitcoinRuntimeMessenger
 ): BitcoinWalletClient {
-  const { send, getTransferActivity } = bindMessenger(sendMessage, {
-    type: 'GET_BITCOIN_ACTIVITY',
-    errors: 'runtime'
-  })
+  const { send, getTransferActivity, bindTransfer, bindExternalSigning } = bindMessenger(
+    sendMessage,
+    {
+      type: 'GET_BITCOIN_ACTIVITY',
+      errors: 'runtime'
+    }
+  )
 
   return Object.freeze({
     getActiveIdentity: () => send({ type: 'GET_BITCOIN_WALLET_IDENTITY' }, parseWalletIdentity),
@@ -357,66 +320,14 @@ export function createBitcoinWalletClient(
         value => parseTransferReview(value, undefined, parsedIntent)
       )
     },
-    getPendingTransfer: async (transactionId: TransactionId) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'GET_PENDING_BITCOIN_TRANSFER', transactionId: parsedId }, value =>
-        value === null ? null : parseTransferReview(value, parsedId)
+    ...bindTransfer(parseTransferReview, parseApprovalResult),
+    ...bindExternalSigning(parseExternalSigningRequest, value => ({
+      signedPsbtBase64: parseCanonicalBase64(
+        value,
+        'signed Bitcoin PSBT',
+        MAXIMUM_PSBT_BASE64_LENGTH
       )
-    },
-    approveTransfer: async (transactionId: TransactionId, payloadFingerprint: string) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        {
-          type: 'APPROVE_BITCOIN_TRANSFER',
-          transactionId: parsedId,
-          payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint))
-        },
-        value => parseApprovalResult(value, parsedId)
-      )
-    },
-    rejectTransfer: async (transactionId: TransactionId) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'REJECT_BITCOIN_TRANSFER', transactionId: parsedId }, value => {
-        const graph = parseTransactionGraph(value)
-        assertGraphTransactionId(graph, parsedId)
-        return graph
-      })
-    },
-    getExternalSigningRequest: async (transactionId: TransactionId) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        { type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST', transactionId: parsedId },
-        value => parseExternalSigningRequest(value, parsedId)
-      )
-    },
-    submitExternalSignature: async (
-      transactionId: TransactionId,
-      payloadFingerprint: string,
-      signedPsbtBase64: string
-    ) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send(
-        {
-          type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE',
-          transactionId: parsedId,
-          payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint)),
-          signedPsbtBase64: parseClientInput(() =>
-            parseCanonicalBase64(
-              signedPsbtBase64,
-              'signed Bitcoin PSBT',
-              MAXIMUM_PSBT_BASE64_LENGTH
-            )
-          )
-        },
-        value => parseSubmission(value, parsedId)
-      )
-    },
-    resumeTransfer: async (transactionId: TransactionId) => {
-      const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'RESUME_BITCOIN_TRANSFER', transactionId: parsedId }, value =>
-        parseSubmission(value, parsedId)
-      )
-    },
+    })),
     getTransferActivity
   })
 }

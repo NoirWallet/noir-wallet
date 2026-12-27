@@ -1,7 +1,12 @@
+import { parseAccountId } from '@/core/accounts/domain'
+import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
+  getTransactionProtocolIntentKind,
   parseTransactionGraph,
+  parseTransactionId,
   type TransactionGraph,
-  type TransactionId
+  type TransactionId,
+  type TransactionProtocolBinding
 } from '@/core/transactions/domain'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
 import { parseOnchainTransferActivityResponse } from '@/services/activity/onchain-transfer-activity'
@@ -9,6 +14,8 @@ import { parseOnchainTransferActivityResponse } from '@/services/activity/onchai
 export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>
 ) => Promise<unknown>
+
+const transferFingerprintPattern = /^[0-9a-f]{64}$/
 
 export interface TransferSubmission {
   readonly status: 'broadcast' | 'signed-pending-broadcast'
@@ -27,7 +34,7 @@ export const sendWalletRuntimeMessage: WalletRuntimeMessenger = message =>
   chrome.runtime.sendMessage(message)
 
 export function createWalletRuntimeClient<Code extends string, ClientError extends Error>(
-  chain: string,
+  chain: 'Bitcoin' | 'EVM' | 'NEAR' | 'Solana',
   ClientError: new (
     code: Code | 'invalid-response' | 'invalid-request',
     message: string
@@ -36,6 +43,8 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
     | ((value: unknown) => ClientError)
     | { codes: readonly Code[]; create: (code: Code) => { code: Code; message: string } }
 ) {
+  const routeChain = chain.toUpperCase()
+
   function readRecord(value: unknown, label: string): Record<string, unknown> {
     if (!isRecord(value)) throw new ClientError('invalid-response', `${label} must be an object`)
     if (!isPlainRecord(value)) {
@@ -96,6 +105,73 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
     }
   }
 
+  function parseRequestFingerprint(value: string): string {
+    return parseClientInput(() => {
+      if (!transferFingerprintPattern.test(value)) throw new Error('Invalid fingerprint')
+      return value
+    })
+  }
+
+  function parseReviewFingerprint(value: unknown) {
+    const label = `${chain} payload fingerprint`
+    const record = readRecord(value, label)
+    assertExactKeys(record, ['algorithm', 'digestHex'], label)
+    if (
+      record.algorithm !== 'sha256' ||
+      typeof record.digestHex !== 'string' ||
+      !transferFingerprintPattern.test(record.digestHex)
+    ) {
+      throw new Error(`Invalid ${label}`)
+    }
+    return Object.freeze({ algorithm: 'sha256' as const, digestHex: record.digestHex })
+  }
+
+  function readExternalSigningRequest(value: unknown, transactionId: TransactionId) {
+    const label = `${chain} external signing request`
+    const record = readRecord(value, label)
+    const request = readRecord(record.request, `${chain} external signing payload`)
+    assertExactKeys(request, ['encoding', 'value'], `${chain} external signing payload`)
+    if (
+      record.transactionId !== transactionId ||
+      request.encoding !== 'base64' ||
+      typeof record.payloadFingerprint !== 'string' ||
+      !transferFingerprintPattern.test(record.payloadFingerprint)
+    ) {
+      throw new Error(`${label} does not match its transaction`)
+    }
+    return { record, request, payloadFingerprint: record.payloadFingerprint }
+  }
+
+  function parseExternalSigningScope(value: unknown) {
+    const label = `${chain} external signing scope`
+    const scope = readRecord(value, label)
+    assertExactKeys(scope, ['keyDomainId', 'accountId'], label)
+    return Object.freeze({
+      keyDomainId: parseKeyDomainId(scope.keyDomainId),
+      accountId: parseAccountId(scope.accountId)
+    })
+  }
+
+  function assertProtocolSigningGraph(
+    graph: TransactionGraph,
+    protocol: TransactionProtocolBinding,
+    chainId: string
+  ): void {
+    const sourceTarget =
+      protocol.provider === 'near-intents' ? protocol.depositAddress : protocol.sourceTarget
+    if (
+      graph.root.kind !== getTransactionProtocolIntentKind(protocol) ||
+      protocol.origin.chainId !== chainId ||
+      graph.root.intent?.recipient?.address !== sourceTarget ||
+      graph.segments.length !== 4 ||
+      graph.segments.filter(segment => segment.role === 'relay').length !== 1 ||
+      graph.segments.filter(segment => segment.role === 'destination').length !== 1 ||
+      graph.segments.filter(segment => segment.role === 'refund').length !== 1
+    ) {
+      throw new Error(`${chain} signing review has an invalid protocol graph`)
+    }
+  }
+
   function parseSubmission(value: unknown, transactionId: TransactionId): TransferSubmission {
     const label = `${chain} transfer submission`
     const record = readRecord(value, label)
@@ -130,7 +206,7 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
       graph.root.status !== 'approved' ||
       record.transactionId !== transactionId ||
       typeof record.payloadFingerprint !== 'string' ||
-      !/^[0-9a-f]{64}$/.test(record.payloadFingerprint)
+      !transferFingerprintPattern.test(record.payloadFingerprint)
     ) {
       throw new Error(`${chain} external signing handoff does not match its transaction`)
     }
@@ -147,9 +223,84 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
     sendMessage: WalletRuntimeMessenger,
     activity: { type: 'GET_ACTIVITY' | 'GET_BITCOIN_ACTIVITY'; errors: 'runtime' | 'activity' }
   ) {
+    const send = async <T>(
+      message: Readonly<Record<string, unknown>>,
+      parse: (result: unknown) => T
+    ) => parseRuntimeResult(await sendMessage(message), parse)
+
+    async function sendForTransaction<T>(
+      type: string,
+      transactionIdValue: TransactionId,
+      parse: (result: unknown, transactionId: TransactionId) => T
+    ): Promise<T> {
+      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
+      return send({ type, transactionId }, value => parse(value, transactionId))
+    }
+
     return {
-      send: async <T>(message: Readonly<Record<string, unknown>>, parse: (result: unknown) => T) =>
-        parseRuntimeResult(await sendMessage(message), parse),
+      send,
+      bindTransfer<Review, Approval extends TransferSubmission | ExternalSignatureRequired>(
+        parseReview: (value: unknown, transactionId: TransactionId) => Review,
+        parseApproval: (value: unknown, transactionId: TransactionId) => Approval
+      ) {
+        return {
+          getPendingTransfer: (transactionId: TransactionId) =>
+            sendForTransaction(`GET_PENDING_${routeChain}_TRANSFER`, transactionId, (value, id) =>
+              value === null ? null : parseReview(value, id)
+            ),
+          approveTransfer: async (transactionIdValue: TransactionId, fingerprintValue: string) => {
+            const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
+            const payloadFingerprint = parseRequestFingerprint(fingerprintValue)
+            return send(
+              { type: `APPROVE_${routeChain}_TRANSFER`, transactionId, payloadFingerprint },
+              value => parseApproval(value, transactionId)
+            )
+          },
+          rejectTransfer: (transactionId: TransactionId) =>
+            sendForTransaction(`REJECT_${routeChain}_TRANSFER`, transactionId, (value, id) => {
+              const graph = parseTransactionGraph(value)
+              if (graph.root.id !== id) {
+                throw new Error(`${chain} rejection does not match its transaction`)
+              }
+              return graph
+            }),
+          resumeTransfer: (transactionId: TransactionId) =>
+            sendForTransaction(`RESUME_${routeChain}_TRANSFER`, transactionId, parseSubmission)
+        }
+      },
+      bindExternalSigning<Request>(
+        parseRequest: (value: unknown, transactionId: TransactionId) => Request,
+        parseSignature: (
+          value: string
+        ) => { signedPsbtBase64: string } | { signatureCborBase64: string }
+      ) {
+        return {
+          getExternalSigningRequest: (transactionId: TransactionId) =>
+            sendForTransaction(
+              `GET_KEYSTONE_${routeChain}_SIGNING_REQUEST`,
+              transactionId,
+              parseRequest
+            ),
+          submitExternalSignature: async (
+            transactionIdValue: TransactionId,
+            fingerprintValue: string,
+            signatureValue: string
+          ) => {
+            const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
+            const payloadFingerprint = parseRequestFingerprint(fingerprintValue)
+            const signature = parseClientInput(() => parseSignature(signatureValue))
+            return send(
+              {
+                type: `SUBMIT_KEYSTONE_${routeChain}_SIGNATURE`,
+                transactionId,
+                payloadFingerprint,
+                ...signature
+              },
+              value => parseSubmission(value, transactionId)
+            )
+          }
+        }
+      },
       getTransferActivity: async (graphValue: TransactionGraph) => {
         const graph = parseClientInput(() => parseTransactionGraph(graphValue))
         let response = await sendMessage({ type: activity.type, action: 'read' })
@@ -172,6 +323,10 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
     assertExactKeys,
     parseRuntimeResult,
     parseClientInput,
+    parseReviewFingerprint,
+    readExternalSigningRequest,
+    parseExternalSigningScope,
+    assertProtocolSigningGraph,
     parseSubmission,
     parseApprovalResult,
     bindMessenger

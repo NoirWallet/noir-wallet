@@ -8,7 +8,6 @@ import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseSigningSummary, type SolanaTransactionSummary } from '@/core/keyring/domain'
 import {
   parseTransactionGraph,
-  parseTransactionId,
   type NearIntentsTransactionBinding,
   type TransactionGraph,
   type TransactionId
@@ -76,11 +75,17 @@ export interface SolanaWalletClient {
 export type SolanaRuntimeMessenger = WalletRuntimeMessenger
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
-const { readRecord, assertExactKeys, parseClientInput, parseSubmission, bindMessenger } =
-  createWalletRuntimeClient('Solana', SolanaWalletClientError, {
-    codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
-    create: createSolanaWalletRuntimeError
-  })
+const {
+  readRecord,
+  assertExactKeys,
+  parseClientInput,
+  parseReviewFingerprint,
+  parseSubmission,
+  bindMessenger
+} = createWalletRuntimeClient('Solana', SolanaWalletClientError, {
+  codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
+  create: createSolanaWalletRuntimeError
+})
 
 function parseIntent(value: SolanaTransferIntent): SolanaTransferIntent {
   const record = readRecord(value, 'Solana transfer intent')
@@ -133,15 +138,7 @@ function parseReview(
   }
   const chain = parseChainId(review.chainId)
   if (chain.namespace !== 'solana') throw new Error('Invalid Solana signing chain')
-  const fingerprint = readRecord(review.payloadFingerprint, 'Solana payload fingerprint')
-  assertExactKeys(fingerprint, ['algorithm', 'digestHex'], 'Solana payload fingerprint')
-  if (
-    fingerprint.algorithm !== 'sha256' ||
-    typeof fingerprint.digestHex !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(fingerprint.digestHex)
-  ) {
-    throw new Error('Invalid Solana payload fingerprint')
-  }
+  const payloadFingerprint = parseReviewFingerprint(review.payloadFingerprint)
   const summary = parseSigningSummary(review.summary, {
     family: 'solana',
     chainId: chain.id,
@@ -202,17 +199,14 @@ function parseReview(
       chainId: chain.id,
       operation: 'transaction' as const,
       summary,
-      payloadFingerprint: Object.freeze({
-        algorithm: 'sha256' as const,
-        digestHex: fingerprint.digestHex
-      }),
+      payloadFingerprint,
       expiresAt: parseSigningExpiry(review.expiresAt, 'Solana')
     })
   })
 }
 
 export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): SolanaWalletClient {
-  const { send, getTransferActivity } = bindMessenger(sendMessage, {
+  const { send, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
     type: 'GET_ACTIVITY',
     errors: 'activity'
   })
@@ -234,38 +228,7 @@ export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): S
         value => parseReview(value, undefined, intent)
       )
     },
-    getPendingTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'GET_PENDING_SOLANA_TRANSFER', transactionId }, value =>
-        value === null ? null : parseReview(value, transactionId)
-      )
-    },
-    approveTransfer: async (transactionIdValue: TransactionId, fingerprintValue: string) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      const payloadFingerprint = parseClientInput(() => {
-        if (!/^[0-9a-f]{64}$/.test(fingerprintValue)) throw new Error('Invalid fingerprint')
-        return fingerprintValue
-      })
-      return send({ type: 'APPROVE_SOLANA_TRANSFER', transactionId, payloadFingerprint }, value =>
-        parseSubmission(value, transactionId)
-      )
-    },
-    rejectTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'REJECT_SOLANA_TRANSFER', transactionId }, value => {
-        const graph = parseTransactionGraph(value)
-        if (graph.root.id !== transactionId) {
-          throw new Error('Solana rejection does not match its transaction')
-        }
-        return graph
-      })
-    },
-    resumeTransfer: async (transactionIdValue: TransactionId) => {
-      const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'RESUME_SOLANA_TRANSFER', transactionId }, value =>
-        parseSubmission(value, transactionId)
-      )
-    },
+    ...bindTransfer(parseReview, parseSubmission),
     getTransferActivity
   })
 }
