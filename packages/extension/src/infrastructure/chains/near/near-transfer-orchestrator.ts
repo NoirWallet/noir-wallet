@@ -1,4 +1,3 @@
-import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { KeyringError } from '@/core/keyring/ports'
 import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
@@ -13,7 +12,6 @@ import type {
 import {
   getTransactionProtocolIntentKind,
   type NearIntentsTransactionBinding,
-  parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId,
   type TransactionAccountScope,
@@ -25,10 +23,14 @@ import {
 import type { TransactionRepository } from '@/ports/repositories'
 import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
 import {
-  hasReachedTransactionStatus,
+  persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
 } from '../pending-transaction-graph'
+import {
+  resumeSignedTransfers,
+  type PendingBroadcastRecoveryResult
+} from '../pending-transfer-recovery'
 
 import {
   type AwaitingApprovalNearTransfer,
@@ -162,12 +164,7 @@ export interface NearTransferSubmission {
   readonly graph: TransactionGraph
 }
 
-export interface NearPendingBroadcastRecoveryResult {
-  readonly attempted: number
-  readonly broadcast: number
-  readonly pending: number
-  readonly errors: number
-}
+export type NearPendingBroadcastRecoveryResult = PendingBroadcastRecoveryResult
 
 function normalizeScope(value: TransactionAccountScope): TransactionAccountScope {
   return Object.freeze({
@@ -609,19 +606,7 @@ export class NearTransferOrchestrator {
     const signed = (await this.pendingStore.list()).filter(
       (candidate): candidate is SignedPendingNearTransfer => candidate.phase === 'signed'
     )
-    let broadcast = 0
-    let pending = 0
-    let errors = 0
-    for (const candidate of signed) {
-      try {
-        const result = await this.broadcast(candidate)
-        if (result.status === 'broadcast') broadcast += 1
-        else pending += 1
-      } catch {
-        errors += 1
-      }
-    }
-    return Object.freeze({ attempted: signed.length, broadcast, pending, errors })
+    return resumeSignedTransfers(signed, candidate => this.broadcast(candidate))
   }
 
   async cancelAwaitingApprovalsForScope(
@@ -838,17 +823,6 @@ export class NearTransferOrchestrator {
     })
   }
 
-  private requireGraph(
-    pending: Pick<PendingNearTransfer, 'scope' | 'transactionId' | 'segmentId'>
-  ): Promise<TransactionGraph> {
-    return this.repository.get(pending.scope, pending.transactionId).then(graph => {
-      if (!graph || !graph.segments.some(segment => segment.id === pending.segmentId)) {
-        throw new Error('Persisted NEAR transaction graph was not found')
-      }
-      return graph
-    })
-  }
-
   private async applyStatus(
     pending: Pick<PendingNearTransfer, 'scope' | 'transactionId' | 'segmentId'>,
     status: TransactionLifecycleStatus,
@@ -856,42 +830,16 @@ export class NearTransferOrchestrator {
     failure?: TransactionSegmentEvent['failure'],
     observedAt = this.timestamp()
   ): Promise<TransactionGraph> {
-    const event: TransactionSegmentEvent = Object.freeze({
-      id: parseTransactionEventId(`event:near:${this.createId()}`),
+    return persistPendingTransactionStatus({
+      repository: this.repository,
+      reference: pending,
+      eventId: `event:near:${this.createId()}`,
+      label: 'NEAR',
       status,
-      cause: status === 'failed' ? 'failure' : 'progress',
       observedAt,
-      ...(evidence === undefined ? {} : { evidence }),
-      ...(failure === undefined ? {} : { failure })
+      evidence,
+      failure
     })
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const graph = await this.requireGraph(pending)
-      const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
-      if (!segment) throw new Error('Persisted NEAR transaction segment was not found')
-      if (segment.status === 'final' || segment.status === 'failed') return graph
-      if (
-        status !== 'failed' &&
-        hasReachedTransactionStatus(
-          segment.status as Exclude<TransactionLifecycleStatus, 'failed'>,
-          status as Exclude<TransactionLifecycleStatus, 'failed'>
-        )
-      ) {
-        return graph
-      }
-      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
-        scope: pending.scope,
-        transactionId: pending.transactionId,
-        segmentId: pending.segmentId,
-        event,
-        expectedRootRevision: graph.root.revision,
-        expectedSegmentRevision: segment.revision
-      })
-      if (result.status === 'applied' && result.graph) return result.graph
-      if (result.status === 'duplicate-event' && result.graph) return result.graph
-      if (result.status === 'revision-conflict') continue
-      throw new Error(`NEAR transaction lifecycle update failed: ${result.status}`)
-    }
-    throw new Error('NEAR transaction lifecycle update conflicted twice')
   }
 
   private async cancelSigning(

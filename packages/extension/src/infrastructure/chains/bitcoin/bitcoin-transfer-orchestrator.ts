@@ -1,4 +1,3 @@
-import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { KeyringError } from '@/core/keyring/ports'
 import { Buffer } from 'buffer'
 import type { ChainAccount } from '@/core/accounts/domain'
@@ -12,7 +11,6 @@ import {
   type SigningResult
 } from '@/core/keyring/ports'
 import {
-  parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId,
   type TransactionAccountScope,
@@ -28,10 +26,11 @@ import type {
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
-  hasReachedTransactionStatus,
+  persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
 } from '../pending-transaction-graph'
+import { findBroadcastSubmission } from '../pending-transfer-recovery'
 import type { BitcoinChangeReservationCoordinator } from './bitcoin-change-reservation-coordinator'
 import {
   parseBitcoinChangeReservation,
@@ -776,16 +775,8 @@ export class BitcoinTransferOrchestrator {
       return this.broadcast(pending, input.signal)
     }
     if (!pending) {
-      const graph = await this.repository.get(scope, transactionId)
-      const origin = graph?.segments.find(segment => segment.role === 'origin')
-      if (
-        graph &&
-        origin &&
-        origin.status !== 'failed' &&
-        hasReachedTransactionStatus(origin.status, 'broadcast')
-      ) {
-        return Object.freeze({ status: 'broadcast', graph })
-      }
+      const submission = await findBroadcastSubmission(this.repository, scope, transactionId)
+      if (submission) return submission
     }
     throw new Error('Signed Bitcoin transfer was not found')
   }
@@ -1000,18 +991,6 @@ export class BitcoinTransferOrchestrator {
     })
   }
 
-  private async requireGraph(
-    scope: TransactionAccountScope,
-    transactionId: TransactionId,
-    segmentId: TransactionSegmentId
-  ): Promise<TransactionGraph> {
-    const graph = await this.repository.get(scope, transactionId)
-    if (!graph || !graph.segments.some(segment => segment.id === segmentId)) {
-      throw new Error('Persisted Bitcoin transaction graph was not found')
-    }
-    return graph
-  }
-
   private async applyStatus(
     pending: Pick<AwaitingApprovalBitcoinTransfer, 'scope' | 'transactionId' | 'segmentId'>,
     status: TransactionLifecycleStatus,
@@ -1019,43 +998,16 @@ export class BitcoinTransferOrchestrator {
     failure?: TransactionSegmentEvent['failure'],
     observedAt = this.timestamp()
   ): Promise<TransactionGraph> {
-    const event: TransactionSegmentEvent = Object.freeze({
-      id: parseTransactionEventId(`event:bitcoin:${this.createId()}`),
+    return persistPendingTransactionStatus({
+      repository: this.repository,
+      reference: pending,
+      eventId: `event:bitcoin:${this.createId()}`,
+      label: 'Bitcoin',
       status,
-      cause: status === 'failed' ? 'failure' : 'progress',
       observedAt,
-      ...(evidence === undefined ? {} : { evidence }),
-      ...(failure === undefined ? {} : { failure })
+      evidence,
+      failure
     })
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const graph = await this.requireGraph(pending.scope, pending.transactionId, pending.segmentId)
-      const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
-      if (!segment) throw new Error('Persisted Bitcoin transaction segment was not found')
-      if (segment.status === 'final' || segment.status === 'failed') return graph
-      if (
-        status !== 'failed' &&
-        hasReachedTransactionStatus(
-          segment.status as Exclude<TransactionLifecycleStatus, 'failed'>,
-          status as Exclude<TransactionLifecycleStatus, 'failed'>
-        )
-      ) {
-        return graph
-      }
-      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
-        scope: pending.scope,
-        transactionId: pending.transactionId,
-        segmentId: pending.segmentId,
-        event,
-        expectedRootRevision: graph.root.revision,
-        expectedSegmentRevision: segment.revision
-      })
-      if (result.status === 'applied' && result.graph) return result.graph
-      if (result.status === 'duplicate-event' && result.graph) return result.graph
-      if (result.status === 'revision-conflict') continue
-      throw new Error(`Bitcoin transaction lifecycle update failed: ${result.status}`)
-    }
-    throw new Error('Bitcoin transaction lifecycle update conflicted twice')
   }
 
   private abandonReservation(reservation: BitcoinChangeReservation | null): Promise<void> {

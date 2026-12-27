@@ -1,9 +1,64 @@
+import { parseAccountId } from '@/core/accounts/domain'
+import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   parseTransactionGraph,
   parseTransactionId,
+  parseTransactionSegmentId,
+  type TransactionAccountScope,
   type TransactionGraph,
-  type TransactionId
+  type TransactionId,
+  type TransactionSegmentId
 } from '@/core/transactions/domain'
+import { hasExactKeys, readRecord } from '@/lib/record'
+
+export interface PendingTransferBase<Version extends number> {
+  readonly schemaVersion: Version
+  readonly transactionId: TransactionId
+  readonly segmentId: TransactionSegmentId
+  readonly scope: TransactionAccountScope
+}
+
+export function assertPendingTransferKeys(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+  label: string
+): void {
+  if (!hasExactKeys(record, keys)) throw new Error(`${label} has invalid fields`)
+}
+
+export function readPendingTransferTimestamp(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid ${label}`)
+  }
+  return value
+}
+
+export function parsePendingTransferScope(value: unknown, label: string): TransactionAccountScope {
+  const scope = readRecord(value, label)
+  assertPendingTransferKeys(scope, ['keyDomainId', 'accountId'], label)
+  return Object.freeze({
+    keyDomainId: parseKeyDomainId(scope.keyDomainId),
+    accountId: parseAccountId(scope.accountId)
+  })
+}
+
+export function parsePendingTransferBase<Version extends number>(
+  record: Record<string, unknown>,
+  schemaVersion: Version,
+  chain: 'NEAR' | 'Solana'
+): PendingTransferBase<Version> {
+  if (record.schemaVersion !== schemaVersion) {
+    throw new Error(`Unsupported pending ${chain} transfer schema`)
+  }
+  const transactionId = parseTransactionId(record.transactionId)
+  const segmentId = parseTransactionSegmentId(record.segmentId)
+  return Object.freeze({
+    schemaVersion,
+    transactionId,
+    segmentId,
+    scope: parsePendingTransferScope(record.scope, `Pending ${chain} transfer scope`)
+  })
+}
 
 export interface SessionStorageArea {
   readonly get: (keys: string | null) => Promise<Record<string, unknown>>

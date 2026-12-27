@@ -1,8 +1,14 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
+import type { ChainAccountId } from '@/core/accounts/domain'
+import type { AssetId, ChainId } from '@/core/chains/domain'
 import {
   applyTransactionGraphEvent,
+  bindNearIntentsTransactionGraph,
   parseTransactionEventId,
+  parseTransactionGraph,
+  type NearIntentsGraphSegmentIds,
+  type NearIntentsTransactionBinding,
   type TransactionAccountScope,
   type TransactionGraph,
   type TransactionId,
@@ -29,9 +35,127 @@ interface PendingTransactionReference {
   readonly segmentId: TransactionSegmentId
 }
 
-interface SignedTransactionReference extends PendingTransactionReference {
+interface ScopedTransactionReference extends PendingTransactionReference {
   readonly scope: TransactionAccountScope
+}
+
+interface SignedTransactionReference extends ScopedTransactionReference {
   readonly transactionHash: string
+}
+
+export interface PreparedTransferGraphReference extends ScopedTransactionReference {
+  readonly createdAt: number
+  readonly chainAccountId?: ChainAccountId
+  readonly nearIntents?: Readonly<{
+    binding: NearIntentsTransactionBinding
+    segmentIds: NearIntentsGraphSegmentIds
+  }>
+}
+
+export function createPreparedTransferGraph(
+  reference: PreparedTransferGraphReference,
+  transfer: {
+    readonly chainId: ChainId
+    readonly sender: string
+    readonly recipient: string
+    readonly primaryAmount: { readonly assetId: AssetId; readonly amountRaw: string }
+    readonly feeLimit: { readonly assetId: AssetId; readonly amountRaw: string }
+    readonly networkFee?: { readonly assetId: AssetId; readonly amountRaw: string }
+  }
+): TransactionGraph {
+  const { transactionId, segmentId, scope, createdAt, chainAccountId, nearIntents } = reference
+  const { chainId, sender, recipient, primaryAmount, feeLimit, networkFee } = transfer
+  const graph = parseTransactionGraph({
+    root: {
+      id: transactionId,
+      scope,
+      kind: 'transfer',
+      status: 'prepared',
+      segmentIds: [segmentId],
+      createdAt,
+      updatedAt: createdAt,
+      revision: 0,
+      intent: {
+        schemaVersion: 1,
+        direction: sender === recipient ? 'self' : 'outgoing',
+        primaryAmount,
+        feeLimit,
+        ...(networkFee === undefined ? {} : { networkFee }),
+        sender: { chainId, address: sender },
+        recipient: { chainId, address: recipient }
+      }
+    },
+    segments: [
+      {
+        id: segmentId,
+        transactionId,
+        role: 'origin',
+        target: {
+          kind: 'onchain',
+          chainId,
+          ...(chainAccountId === undefined ? {} : { chainAccountId })
+        },
+        status: 'prepared',
+        requiredForFinality: true,
+        dependsOn: [],
+        evidence: { requiredConfirmations: 1 },
+        createdAt,
+        updatedAt: createdAt,
+        revision: 0
+      }
+    ]
+  })
+  return nearIntents
+    ? bindNearIntentsTransactionGraph({
+        graph,
+        binding: nearIntents.binding,
+        segmentIds: nearIntents.segmentIds,
+        now: createdAt
+      })
+    : graph
+}
+
+export async function persistPendingTransactionStatus(input: {
+  readonly repository: TransactionRepository
+  readonly reference: ScopedTransactionReference
+  readonly status: TransactionLifecycleStatus
+  readonly eventId: string
+  readonly observedAt: number
+  readonly evidence?: TransactionSegmentEvent['evidence']
+  readonly failure?: TransactionSegmentEvent['failure']
+  readonly label: string
+}): Promise<TransactionGraph> {
+  const { repository, reference, status, label, evidence, failure } = input
+  const { scope, transactionId, segmentId } = reference
+  const event: TransactionSegmentEvent = Object.freeze({
+    id: parseTransactionEventId(input.eventId),
+    status,
+    cause: status === 'failed' ? 'failure' : 'progress',
+    observedAt: input.observedAt,
+    ...(evidence === undefined ? {} : { evidence }),
+    ...(failure === undefined ? {} : { failure })
+  })
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const graph = await repository.get(scope, transactionId)
+    const segment = graph?.segments.find(candidate => candidate.id === segmentId)
+    if (!graph || !segment) throw new Error(`Persisted ${label} transaction graph was not found`)
+    if (segment.status === 'final' || segment.status === 'failed') return graph
+    if (status !== 'failed' && hasReachedTransactionStatus(segment.status, status)) return graph
+    const result = await writeLocalActivity('applySegmentEvent', repository, {
+      scope,
+      transactionId,
+      segmentId,
+      event,
+      expectedRootRevision: graph.root.revision,
+      expectedSegmentRevision: segment.revision
+    })
+    if ((result.status === 'applied' || result.status === 'duplicate-event') && result.graph) {
+      return result.graph
+    }
+    if (result.status === 'revision-conflict') continue
+    throw new Error(`${label} transaction lifecycle update failed: ${result.status}`)
+  }
+  throw new Error(`${label} transaction lifecycle update conflicted twice`)
 }
 
 export function hasReachedTransactionStatus(
