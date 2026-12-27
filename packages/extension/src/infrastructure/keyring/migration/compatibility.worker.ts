@@ -5,7 +5,7 @@ import initZcash, {
   mnemonic_to_addresses,
   parse_unified_address
 } from '../../../lib/wasm-pkg/zcash_wallet_wasm.js'
-import { loadPinnedZcashWasmBinary } from '../../../core/zcash/pinned-wasm'
+import { loadPinnedZcashWasmBinary } from '../../../infrastructure/zcash/pinned-wasm'
 import { bindMultichainVaultPassword } from '../multichain/password-binding'
 import { createPinnedMultichainEngine } from '../multichain/pinned-wasm-engine'
 import {

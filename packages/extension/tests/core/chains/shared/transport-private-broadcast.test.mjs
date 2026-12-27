@@ -14,7 +14,7 @@ const {
   TRANSPORT_INCOMPLETE_ERROR
 } = await import('../../../../src/core/transport/protocol.ts')
 const { createTransportPrivateBroadcastFetch } =
-  await import('../../../../src/core/transport/worker-private-broadcast-fetch.ts')
+  await import('../../../../src/infrastructure/transport/worker-private-broadcast-fetch.ts')
 const { serveTransportWorkerPort } =
   await import('../../../../src/core/transport/worker-port-host.ts')
 const { ZcashWorkerClient, onZcashWorkerCreated } =

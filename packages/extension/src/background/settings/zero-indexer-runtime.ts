@@ -7,7 +7,7 @@ import {
   refreshZeroIndexerRegistry
 } from './zero-indexer-node-settings'
 import { readZeroIndexerEnabled } from '@/infrastructure/chains/zero-indexer-preferences'
-import { transportSendTimeout, readTransportRouting } from '@/core/transport/preferences'
+import { transportSendTimeout, readTransportRouting } from '@/infrastructure/transport/preferences'
 import { routesThroughTunnel, transportPrewarmOrigins } from '@/core/transport/protocol'
 
 export async function refreshManagedBroadcastNodes(): Promise<void> {

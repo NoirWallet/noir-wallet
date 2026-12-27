@@ -7,7 +7,7 @@ import {
   PRIVATE_KEY_IMPORT_MAX_CHARACTERS
 } from '@/core/keyring/application/private-key-import-detection'
 import type { NearPrivateKeyType } from '@/core/keyring/application/private-key-near-import'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 

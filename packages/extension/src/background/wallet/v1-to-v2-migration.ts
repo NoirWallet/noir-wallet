@@ -1,5 +1,5 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { parseStoredHardwareCredential } from '@/core/wallet/hardware-wallet-data'
 import { parseV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
 import { CredentialAuthenticationError } from '@/infrastructure/keyring/credential-envelope-authentication'

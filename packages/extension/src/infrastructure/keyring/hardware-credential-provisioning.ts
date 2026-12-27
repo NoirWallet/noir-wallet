@@ -14,7 +14,7 @@ import {
   type VerificationAnchorRef
 } from '@/core/keyring/domain'
 import type { StoredHardwareCredential } from '@/core/wallet/hardware-wallet-data'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import {
   parseCredentialArtifactRef,
   parseCredentialTransactionId,

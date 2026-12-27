@@ -208,32 +208,24 @@ test('a stale EVM network approval cannot survive revoke and reconnect', async (
   assert.equal(await manager.getEvmNetworkState(origin), null)
 })
 
-test('site revocation keeps a display-only marker for the active tab', async t => {
+test('site revocation keeps a display-only marker for the active tab', async () => {
   const { manager, storage } = managerFixture()
-  let tabUrl = `${origin}/market`
-  const previousChrome = globalThis.chrome
-  globalThis.chrome = { ...previousChrome, tabs: { query: async () => [{ url: tabUrl }] } }
-  t.after(() => {
-    globalThis.chrome = previousChrome
-  })
+  const tab = { url: `${origin}/market` }
 
   await manager.removeEvmAuthorization(origin)
-  assert.equal(await manager.getCurrentTabDAppForWallet(), null)
+  assert.equal(await manager.getSiteForWallet(tab), null)
   await manager.setEvmAuthorizedAccounts(origin, {}, [account], account)
   await manager.removeEvmAuthorization(origin)
   const reloaded = new DAppManager(storage)
-  assert.equal((await reloaded.getCurrentTabDAppForWallet())?.disconnectedBySite, 'evm')
-  assert.equal(await reloaded.getCurrentTabDApp(), null)
+  assert.equal((await reloaded.getSiteForWallet(tab))?.disconnectedBySite, 'evm')
   assert.deepEqual(await reloaded.getAllConnections(), [])
   assert.equal(await reloaded.getConnection(origin), null)
   assert.equal(await reloaded.getChainAuthorization(origin, 'eip155:1'), null)
 
-  tabUrl = 'https://unrelated.example/'
-  assert.equal(await reloaded.getCurrentTabDAppForWallet(), null)
-  tabUrl = origin
+  assert.equal(await reloaded.getSiteForWallet({ url: 'https://unrelated.example/' }), null)
   await reloaded.setEvmAuthorizedAccounts(origin, {}, [account], account)
   await reloaded.removeConnection(origin)
-  assert.equal(await reloaded.getCurrentTabDAppForWallet(), null)
+  assert.equal(await reloaded.getSiteForWallet(tab), null)
 })
 
 test('legacy grants allow only their explicitly reviewed EVM networks', async () => {
@@ -392,8 +384,8 @@ function balanceHandlerFixture(manager) {
     '@/core/wallet/hardware-wallet-data': {
       isZcashHardwareKeySource: keySource => keySource === 'keystone' || keySource === 'ledger'
     },
+    './dapp-runtime': { dappManager: manager },
     '../../core/dapp/dapp-manager': {
-      dappManager: manager,
       connectionAuthorizesAccount,
       getConnectionAccountRefs,
       getConnectionChainAuthorization

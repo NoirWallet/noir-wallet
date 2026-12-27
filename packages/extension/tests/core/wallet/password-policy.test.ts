@@ -6,7 +6,7 @@ import {
   getPasswordCharacterCount,
   isNewPasswordValid
 } from '../../../src/core/wallet/password-policy'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage'
+import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage'
 
 test.describe('Password policy', () => {
   test('requires 8–64 Unicode characters only for new passwords', () => {

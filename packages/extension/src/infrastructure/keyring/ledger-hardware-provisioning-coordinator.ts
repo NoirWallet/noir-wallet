@@ -33,7 +33,7 @@ import {
   type LedgerMultichainHardwareCredential,
   type LedgerPublicAccount
 } from '@/core/wallet/ledger-hardware-credential'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import {
   getEvmNetworkConfig,
   getNearNetworkConfig,

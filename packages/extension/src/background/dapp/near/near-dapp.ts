@@ -2,7 +2,7 @@ import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-setting
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { parseNearAccountId } from '@/core/chains/near'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp-runtime'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 
 import { accountContextTransition } from '../../account/account-context-transition'

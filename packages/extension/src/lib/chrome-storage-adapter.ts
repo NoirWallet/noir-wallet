@@ -6,7 +6,7 @@
 type StorageArea = 'local' | 'session'
 import { SETTINGS_STORAGE_KEY, withWalletSettingsLock } from './wallet-settings-storage'
 import { WALLET_STATE_KEY, readWalletMetadata } from './wallet-metadata-storage'
-import { TRANSPORT_BACKGROUND_SETTINGS } from '@/core/transport/preferences'
+import { TRANSPORT_BACKGROUND_SETTINGS } from '@/infrastructure/transport/preferences'
 
 interface StorageAdapter {
   getItem(key: string): Promise<string | null>

@@ -66,7 +66,7 @@ function createRuntime(overrides = {}) {
       async waitForHydration() {},
       async flushWalletStore() {}
     },
-    '@/core/wallet/secure-storage': {
+    '@/infrastructure/keyring/secure-storage': {
       SecureStorage: {
         async getLoginAttempts() {
           return { isLocked: false }

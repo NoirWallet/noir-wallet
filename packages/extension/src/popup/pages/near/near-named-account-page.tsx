@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   clearNearImportAccountPage,
-  nearMnemonicImportOpensAccountPage,
-  readNearImportAccountPage
-} from '@/core/chains/near/mnemonic-import'
+  readNearImportAccountPage,
+  stageNearChainOpened
+} from '@/infrastructure/chains/near/account-choice-session'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
 import {
   nearMnemonicCreateOpensAccountPage,
   nearNamedAccountFinishPath,
   nearNamedAvailabilityAccountId,
-  readNearNamedAccountScope,
-  stageNearChainOpened
+  readNearNamedAccountScope
 } from '@/core/chains/near/mnemonic-create'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'

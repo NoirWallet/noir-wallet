@@ -1,8 +1,9 @@
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { CredentialPasswordChangeCoordinator } from '@/infrastructure/keyring/migration/credential-password-change-coordinator'
 import { SoftwareWalletProvisioningCoordinator } from '@/infrastructure/keyring/software-wallet-provisioning-coordinator'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { SecureStorage, type CredentialInspection } from '@/core/wallet/secure-storage'
+import { SecureStorage, type CredentialInspection } from '@/infrastructure/keyring/secure-storage'
 import { legacyZcashHardwareWalletData } from '@/core/wallet/hardware-wallet-data'
 import { assertNewPassword } from '@/core/wallet/password-policy'
 import type { Network, WalletItem } from '@/types'
@@ -90,7 +91,6 @@ import {
   createExtensionNearIdentityPinStore,
   createNearIdentityPin
 } from '../chains/near/near-identity-pin'
-import { createNearAccessKeyStore, readNearAccessKeyScope } from '@/core/chains/near/access-keys'
 import {
   nearPrivateKeyExportField,
   type NearPrivateKeyType
@@ -243,7 +243,7 @@ async function primaryNearAccessKeyScheme(
   chainId: string
 ): Promise<NearPrivateKeyType | null> {
   if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') return null
-  const scope = await readNearAccessKeyScope(walletId, accountId, chainId)
+  const scope = await nearAccessKeys.readScope({ walletId, accountId, chainId })
   if (scope.primaryPublicKey === null) return null
   const primary = scope.records.find(record => record.publicKey === scope.primaryPublicKey)
   if (!primary) throw new Error('NEAR access key primary does not match a record')
@@ -267,19 +267,6 @@ export class CredentialLifecycleCoordinator {
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
   private readonly nearIdentityPins = createExtensionNearIdentityPinStore()
-  private readonly nearAccessKeys = createNearAccessKeyStore({
-    async get(keys) {
-      const stored = await chrome.storage.local.get([...keys])
-      const result: Record<string, unknown> = {}
-      for (const key of keys) {
-        if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
-      }
-      return result
-    },
-    async set(values) {
-      await chrome.storage.local.set({ ...values })
-    }
-  })
   private readonly networkAccountMetadata = new NetworkAccountMetadataCoordinator({
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
@@ -347,7 +334,7 @@ export class CredentialLifecycleCoordinator {
       })
     },
     writeNearIdentityPin: input => this.nearIdentityPins.write(createNearIdentityPin(input)),
-    nearAccessKeys: this.nearAccessKeys
+    nearAccessKeys
   })
   private synchronizationQueue: Promise<void> = Promise.resolve()
 

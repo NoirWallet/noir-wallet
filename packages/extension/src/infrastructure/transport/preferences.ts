@@ -7,7 +7,7 @@ import {
   isTransportRouting,
   type TransportRouteGroup,
   type TransportRouting
-} from './protocol'
+} from '@/core/transport/protocol'
 import {
   decodePersistedWalletSettings,
   withWalletSettingsLock,

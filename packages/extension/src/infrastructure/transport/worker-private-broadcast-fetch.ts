@@ -1,4 +1,4 @@
-import { lightwalletdKind, selectTransportProvider } from './route-policy'
+import { lightwalletdKind, selectTransportProvider } from '@/core/transport/route-policy'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import { FetchError } from '@/lib/fetch/errors'
 import type { TransportResolver } from './fetch-router'
@@ -12,7 +12,7 @@ import {
   type TransportRouting,
   type TransportWorkerReply,
   type TransportWorkerRequest
-} from './protocol'
+} from '@/core/transport/protocol'
 
 function workerFailure(unsent = true) {
   return new TypeError(unsent ? TRANSPORT_UNAVAILABLE_ERROR : TRANSPORT_INCOMPLETE_ERROR, {

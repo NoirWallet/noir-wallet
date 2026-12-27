@@ -41,7 +41,7 @@ import { toCaip25ErrorShape } from '../../dapp/multichain-session-dapp-handler'
 import { Caip25ProviderError, type Caip25RuntimeMethod } from '@/core/dapp/caip25'
 import { isWorkbenchRuntimeMethod } from '@/core/dapp/workbench'
 import { isExplicitMultichainConnectRequest } from '../../dapp/dapp-unlock-policy'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../../dapp/dapp-runtime'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 

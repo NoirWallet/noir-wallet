@@ -8,7 +8,7 @@ import {
   PINNED_ZCASH_ABI_VERSION,
   PINNED_ZCASH_CAPABILITIES,
   PINNED_ZCASH_SOURCE_COMMIT
-} from '../../../src/core/zcash/pinned-wasm.ts'
+} from '../../../src/infrastructure/zcash/pinned-wasm.ts'
 import {
   PINNED_MULTICHAIN_ABI_VERSION,
   PINNED_MULTICHAIN_CAPABILITIES,

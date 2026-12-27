@@ -188,21 +188,6 @@ export function parseNearAddAccountChoice(value: unknown): NearAddAccountEntry |
   return withOptionalCreated(entry, record, keys.includes('createdAccountId'))
 }
 
-export async function stageNearAddAccountChoice(entry: NearAddAccountEntry): Promise<void> {
-  const parsed = parseNearAddAccountChoice(entry)
-  if (!parsed) throw new Error('NEAR account choice is invalid')
-  await chrome.storage.session.set({ [NEAR_ADD_ACCOUNT_CHOICE_SESSION_KEY]: parsed })
-}
-
-export async function readNearAddAccountChoice(): Promise<NearAddAccountEntry | null> {
-  const stored = await chrome.storage.session.get(NEAR_ADD_ACCOUNT_CHOICE_SESSION_KEY)
-  return parseNearAddAccountChoice(stored[NEAR_ADD_ACCOUNT_CHOICE_SESSION_KEY])
-}
-
-export async function clearNearAddAccountChoice(): Promise<void> {
-  await chrome.storage.session.remove(NEAR_ADD_ACCOUNT_CHOICE_SESSION_KEY)
-}
-
 export function mergeNearAddAccountChoice(
   entry: NearAddAccountEntry,
   stored: NearAddAccountEntry | null

@@ -1,7 +1,7 @@
 import { asRecord as responseRecord } from '@/lib/record'
 import type { MnemonicWordCount } from '@/config/wallet'
 import { getResponseErrorMessage } from '@/lib/errors'
-import type { AddSoftwareWalletInput } from './software-wallet-preview'
+import type { AddSoftwareWalletInput } from '@/core/wallet/software-wallet-preview'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 
 export async function generateAddWalletMnemonic(wordCount: MnemonicWordCount): Promise<string[]> {

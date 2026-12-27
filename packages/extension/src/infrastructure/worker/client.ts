@@ -44,7 +44,7 @@ import {
   sendTransportRelayMessage,
   type TransportRelayRequest,
   type TransportRelayResponse
-} from '@/core/transport/private-fetch-relay'
+} from '@/infrastructure/transport/private-fetch-relay'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from '@/core/worker/rpc-errors'

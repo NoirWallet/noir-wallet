@@ -3,7 +3,7 @@ import {
   resolveNearRuntimeNetworkConfig,
   resolveSolanaRuntimeNetworkConfig
 } from '@/core/chains/solana-near-runtime-config'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager, getCurrentTabDAppForWallet } from './dapp-runtime'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from '../account/account-context-transition'
@@ -13,7 +13,7 @@ import { WalletDAppConnectionCoordinator } from './wallet-dapp-connection'
 
 export function createWalletDAppConnection(): WalletDAppConnectionCoordinator {
   return new WalletDAppConnectionCoordinator({
-    getCurrentTabDApp: () => dappManager.getCurrentTabDAppForWallet(),
+    getCurrentTabDApp: getCurrentTabDAppForWallet,
     getConnection: origin => dappManager.getConnection(origin),
     loadActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
     getEvmChainId: async dapp =>

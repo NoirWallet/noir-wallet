@@ -1,7 +1,7 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp-runtime'
 import {
   createConfiguredSolanaRpcClient,
   parseSolanaPublicKey

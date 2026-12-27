@@ -8,7 +8,7 @@ import {
   type StoredHardwareCredential,
   zcashHardwareMetadataForKeySource
 } from '@/core/wallet/hardware-wallet-data'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import type { V1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 import { parseV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 

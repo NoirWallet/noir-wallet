@@ -1,11 +1,16 @@
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
+import {
+  clearNearImportAccountPage,
+  stageNearImportAccountPage,
+  takeNearChainOpened
+} from '@/infrastructure/chains/near/account-choice-session'
+import { rememberNearAccessKeyOrdinals } from '@/infrastructure/chains/near/access-keys/label-storage'
 import { NEAR_NETWORKS } from '@/config/networks'
-import { createNearAccessKeyStore, type NearAccessKeyStore } from '@/core/chains/near/access-keys'
+import type { NearAccessKeyStore } from '@/core/chains/near/access-keys'
 import {
   applyNearMnemonicImportPlan,
-  clearNearImportAccountPage,
   planNearMnemonicImport,
   planNearMnemonicImportAfterChainOpen,
-  stageNearImportAccountPage,
   type NearMnemonicImportChoice,
   type NearMnemonicImportEffect,
   type NearMnemonicImportSavedKey
@@ -15,8 +20,7 @@ import {
   nearCreateDuplicateForOpenedChain,
   nearMnemonicSource,
   nearMnemonicWordCount,
-  readNearDerivedPublicAccount,
-  takeNearChainOpened
+  readNearDerivedPublicAccount
 } from '@/core/chains/near/mnemonic-create'
 import type {
   NearMnemonicCreateRouteName,
@@ -28,10 +32,7 @@ import { parseRawNearMlDsaAccessKey } from '@/core/keyring/protocol/raw-wallet-e
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 
-import {
-  orderNearAccessKeyPublicKeys,
-  rememberNearAccessKeyOrdinals
-} from '@/core/chains/near/access-keys/labels'
+import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
 import { credentialSession } from '../../wallet/credential-session'
 import { startImplicitNearAccountCreation } from './near-account-messages'
 import { createExtensionNearIdentityPinStore, createNearIdentityPin } from './near-identity-pin'
@@ -109,19 +110,7 @@ export async function withNearImportTools<T>(
   const client = new MultichainCommandClient(new BackgroundMultichainTransport())
   try {
     const binding = await credentialSession.getCredentialBinding(walletId)
-    const keys = createNearAccessKeyStore({
-      async get(storageKeys) {
-        const stored = await chrome.storage.local.get([...storageKeys])
-        const result: Record<string, unknown> = {}
-        for (const key of storageKeys) {
-          if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
-        }
-        return result
-      },
-      async set(values) {
-        await chrome.storage.local.set({ ...values })
-      }
-    })
+    const keys = nearAccessKeys
     const pins = createExtensionNearIdentityPinStore()
     const effect: NearMnemonicImportEffect = {
       derive(scheme) {

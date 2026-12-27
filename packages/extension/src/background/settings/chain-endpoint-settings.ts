@@ -44,7 +44,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import {
   resolveBitcoinFeatureRuntimePolicy,
   resolveEvmFeatureRuntimePolicy,

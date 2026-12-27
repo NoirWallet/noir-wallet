@@ -7,6 +7,10 @@
  * list without a second broadcast when the key is already present.
  */
 import {
+  readNearAccessKeyLabels,
+  rememberNearAccessKeyOrdinals
+} from '@/infrastructure/chains/near/access-keys/label-storage'
+import {
   chainHasFullAccess,
   chainListsKey,
   rankNearSignableFullAccessKeys
@@ -37,8 +41,6 @@ import {
 } from '@/core/chains/near/access-keys'
 import {
   orderNearAccessKeyPublicKeys,
-  readNearAccessKeyLabels,
-  rememberNearAccessKeyOrdinals,
   type NearAccessKeyLabelEntry
 } from '@/core/chains/near/access-keys/labels'
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'

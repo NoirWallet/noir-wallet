@@ -409,43 +409,12 @@ export async function applyNearMnemonicImportPlan(
   return finish()
 }
 
-export async function stageNearMnemonicImportChoice(
-  choice: NearMnemonicImportChoice
-): Promise<void> {
-  await chrome.storage.session.set({
-    [NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY]: serializeChoice(choice)
-  })
-}
-
-export async function stageNearImportAccountPage(wordCount: 12 | 24): Promise<void> {
-  const marker: NearImportAccountPageMarker = { wordCount }
-  await chrome.storage.session.set({ [NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY]: marker })
-}
-
-export async function readNearImportAccountPage(): Promise<NearImportAccountPageMarker | null> {
-  const stored = await chrome.storage.session.get(NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY)
-  return parseNearImportAccountPage(stored[NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY])
-}
-
-export async function clearNearImportAccountPage(): Promise<void> {
-  await chrome.storage.session.remove(NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY)
-}
-
 export function parseNearImportAccountPage(value: unknown): NearImportAccountPageMarker | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
   if (Object.keys(record).length !== 1) return null
   if (record.wordCount !== 12 && record.wordCount !== 24) return null
   return { wordCount: record.wordCount }
-}
-
-export async function takeNearMnemonicImportChoice(): Promise<NearMnemonicImportChoice | null> {
-  const stored = await chrome.storage.session.get(NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY)
-  await chrome.storage.session.remove(NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY)
-  if (!Object.prototype.hasOwnProperty.call(stored, NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY)) {
-    return null
-  }
-  return parseNearMnemonicImportChoice(stored[NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY])
 }
 
 export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImportChoice {
@@ -478,10 +447,6 @@ export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImpor
     accountId: record.accountId,
     mlDsaFullAccess: record.mlDsaFullAccess
   }
-}
-
-function serializeChoice(choice: NearMnemonicImportChoice): NearMnemonicImportChoice {
-  return parseNearMnemonicImportChoice(choice)
 }
 
 function localNamedAccountPlan(wordCount: number): NearMnemonicImportPlan {

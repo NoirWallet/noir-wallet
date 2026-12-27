@@ -10,7 +10,7 @@ import {
   writeTransportPrivateBroadcastEnabled,
   writeTransportProvider,
   writeTransportRouteGroup
-} from '@/core/transport/preferences'
+} from '@/infrastructure/transport/preferences'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { bytesToHex } from '@/lib/bytes'
 

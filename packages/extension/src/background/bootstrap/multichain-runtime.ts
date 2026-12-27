@@ -28,7 +28,7 @@ import {
 } from '../swap/swap-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { dappHandler } from '../dapp/dapp-handler'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import { accountContextTransition } from '../account/account-context-transition'
 import {
   getChainEndpointRuntimeKey,

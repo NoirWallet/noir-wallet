@@ -1,22 +1,24 @@
+import {
+  clearNearAddAccountChoice,
+  clearNearImportAccountPage,
+  readNearAddAccountChoice,
+  readNearImportAccountPage,
+  stageNearChainOpened
+} from '@/infrastructure/chains/near/account-choice-session'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
   ONBOARDING_CONGRATULATIONS_PATH,
   nearNamedAccountFinishPath,
-  nearNamedAvailabilityAccountId,
-  stageNearChainOpened
+  nearNamedAvailabilityAccountId
 } from '@/core/chains/near/mnemonic-create'
 import {
-  clearNearAddAccountChoice,
-  readNearAddAccountChoice,
   type NearAddAccountEntry,
   type NearEnableEntry
 } from '@/core/chains/near/near-choice-entry'
 import {
-  clearNearImportAccountPage,
   implicitNearImportBlocked,
-  nearImportContinueIntent,
-  readNearImportAccountPage
+  nearImportContinueIntent
 } from '@/core/chains/near/mnemonic-import'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'

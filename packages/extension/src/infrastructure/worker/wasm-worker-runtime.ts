@@ -1,5 +1,5 @@
 import { createStreamingFetch } from '@/lib/fetch'
-import type { TransportResolver } from '@/core/transport/fetch-router'
+import type { TransportResolver } from '@/infrastructure/transport/fetch-router'
 import { isGrpcWeb, MAX_TRAILER_BYTES, trailerStatus } from '@/infrastructure/chains/zcash/grpc-web'
 import { TRANSPARENT_HISTORY_RPC } from '@/infrastructure/chains/zcash/lightwalletd-client'
 

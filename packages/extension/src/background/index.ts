@@ -21,7 +21,7 @@ import { appendDiagnosticLog, logger } from '@/lib/logger'
 import { parseChainId } from '@/core/chains/registry'
 import { forwardTransportPrivateFetchToOffscreen } from '@/infrastructure/worker/client'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
-import { setTransportPrivateFetchRelay } from '@/core/transport/private-fetch-relay'
+import { setTransportPrivateFetchRelay } from '@/infrastructure/transport/private-fetch-relay'
 import { credentialLifecycle } from './wallet/credential-lifecycle'
 import { credentialSession } from './wallet/credential-session'
 import {

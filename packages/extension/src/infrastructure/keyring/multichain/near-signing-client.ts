@@ -1,3 +1,4 @@
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import { parseChainId } from '@/core/chains/registry'
@@ -26,7 +27,6 @@ import {
 } from '@/core/chains/near'
 import {
   parseNearAccessKeyChainId,
-  resolveNearSigner,
   type NearAccessKeySigner,
   type NearResolvedSigner
 } from '@/core/chains/near/access-keys'
@@ -842,7 +842,7 @@ async function locateStoredNearSigner(input: {
     implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
   })
   try {
-    const resolved = await resolveNearSigner(
+    const resolved = await nearAccessKeys.resolveSigner(
       keyDomain.id,
       account.id,
       parseNearAccessKeyChainId(input.chainId),

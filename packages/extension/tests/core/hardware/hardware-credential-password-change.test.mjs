@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createZcashHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/infrastructure/keyring/secure-storage.ts'
 import {
   hardwareCredentialEnvelopeEquals,
   hardwareCredentialMatchesMetadata,

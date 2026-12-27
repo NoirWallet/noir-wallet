@@ -15,7 +15,7 @@ import {
   encodeTransportRelayBody,
   type TransportRelayRequest,
   type TransportRelayResponse
-} from '@/core/transport/private-fetch-relay'
+} from '@/infrastructure/transport/private-fetch-relay'
 import {
   needsProvenDestination,
   isUserAwaitedTransportKind,
@@ -34,7 +34,7 @@ import {
 import {
   readTransportPrewarmOriginsFromBackground,
   readTransportRoutingFromBackground
-} from '@/core/transport/preferences'
+} from '@/infrastructure/transport/preferences'
 import { withTimeout } from '@/lib/async-utils'
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never

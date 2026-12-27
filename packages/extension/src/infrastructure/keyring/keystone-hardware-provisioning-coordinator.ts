@@ -18,7 +18,7 @@ import {
   parseKeystoneHardwareCredential,
   type KeystoneHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { getEvmNetworkConfig } from '@/config/networks'
 import type { AccountAddresses, Network } from '@/types'
 import { getZip32AccountPath } from '@/lib/zcash-derivation'

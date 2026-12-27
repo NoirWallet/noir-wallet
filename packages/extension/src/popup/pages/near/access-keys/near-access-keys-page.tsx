@@ -1,3 +1,8 @@
+import {
+  pruneStoredNearAccessKeyLabels,
+  readNearAccessKeyLabels,
+  saveNearAccessKeyLabel
+} from '@/infrastructure/chains/near/access-keys/label-storage'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '@/core/chains/near/access-keys'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
@@ -46,10 +51,7 @@ import { NearAccessKeyAddBody, NearAccessKeyImportBody } from './near-access-key
 import {
   NEAR_ACCESS_KEY_LABEL_MAX_LENGTH,
   NEAR_ACCESS_KEY_LABELS_STORAGE_KEY,
-  pruneStoredNearAccessKeyLabels,
-  readNearAccessKeyLabels,
   rememberCreatedAccessKeyLabel,
-  saveNearAccessKeyLabel,
   visibleNearAccessKeyLabel,
   type NearAccessKeyLabelEntry,
   type NearAccessKeyLabelScope

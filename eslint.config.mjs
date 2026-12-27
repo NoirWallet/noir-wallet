@@ -88,6 +88,10 @@ const networkExceptions = [
   `${extension}/lib/fetch/index.ts`,
   `${extension}/infrastructure/generated/**`
 ]
+const restrictedNetworkGlobals = [
+  { name: 'fetch', message: 'Use request from @/lib/fetch.' },
+  { name: 'XMLHttpRequest', message: 'Use request from @/lib/fetch.' }
+]
 const beacon = {
   selector:
     "MemberExpression[object.type='MemberExpression'][object.object.name=/^(globalThis|self|window)$/]:matches([object.property.name='navigator'], [object.property.value='navigator']):matches([property.name='sendBeacon'], [property.value='sendBeacon'])",
@@ -205,25 +209,28 @@ export default tseslint.config(
       globals: { self: 'readonly', window: 'readonly' }
     },
     rules: {
-      'no-restricted-globals': [
-        'error',
-        {
-          globals: [
-            { name: 'fetch', message: 'Use request from @/lib/fetch.' },
-            {
-              name: 'XMLHttpRequest',
-              message: 'Use request from @/lib/fetch.'
-            }
-          ],
-          checkGlobalObject: true
-        }
-      ],
+      'no-restricted-globals': ['error', { globals: restrictedNetworkGlobals, checkGlobalObject: true }],
       'no-restricted-properties': [
         'error',
         {
           object: 'navigator',
           property: 'sendBeacon',
           message: 'Use request from @/lib/fetch.'
+        }
+      ]
+    }
+  },
+  {
+    files: [`${extension}/core/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          globals: [
+            ...restrictedNetworkGlobals,
+            { name: 'chrome', message: 'Keep browser access in an adapter outside core.' }
+          ],
+          checkGlobalObject: true
         }
       ]
     }

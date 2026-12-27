@@ -5,7 +5,7 @@ import {
   isWalletDirtyError,
   isAccountAlreadyExistsError
 } from '@/infrastructure/zcash/wallet-core'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { deriveZcashViewingKeyIdentities } from '@/infrastructure/keyring/zcash-viewing-key'
 import {
   isZcashHardwareKeySource,

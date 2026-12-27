@@ -1,5 +1,5 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
+import { loadNearMessageKeyFacts } from '@/infrastructure/chains/near/access-keys/storage'
 import {
   nearAccessKeyChainId,
   nearEd25519MessageBlocked

@@ -14,7 +14,7 @@ const { inspectZcashTransparentAccountHistory } =
 const { readExternalReceiveConfirmations } =
   await import('../../../../src/services/chains/zcash/transparent-history.ts')
 const { decodeTransportRelayBody, encodeTransportRelayBody, setTransportPrivateFetchRelay } =
-  await import('../../../../src/core/transport/private-fetch-relay.ts')
+  await import('../../../../src/infrastructure/transport/private-fetch-relay.ts')
 const { TRANSPORT_UNAVAILABLE_ERROR } = await import('../../../../src/core/transport/protocol.ts')
 const { RheaSwapApi } = await import('../../../../src/services/swap/rhea-swap-api.ts')
 const { getRheaSwapErrorMessage } =

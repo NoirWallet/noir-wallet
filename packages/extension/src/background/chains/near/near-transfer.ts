@@ -1,6 +1,6 @@
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
 import { readStoredNearImplicitAddress, resolveNearTransferSigner } from '@/core/chains/near'
 import { parseAccountIndex } from '@/core/accounts/domain/account'
-import { resolveNearSigner } from '@/core/chains/near/access-keys'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
@@ -54,7 +54,7 @@ export async function loadActiveNearTransferContext(
     nearKeyType: keyDomain.source.kind === 'private-key' ? keyDomain.source.nearKeyType : undefined,
     implicitAddress: readStoredNearImplicitAddress(addresses, chainAccount.id),
     resolveSigner: (walletAccountId, signerChainId, wallet) =>
-      resolveNearSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
+      nearAccessKeys.resolveSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
   })
   const accountIndex =
     signing.resolved?.signer.kind === 'attached-key' || signing.resolved?.scheme === 'ml-dsa-65'

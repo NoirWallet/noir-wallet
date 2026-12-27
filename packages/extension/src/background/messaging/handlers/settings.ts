@@ -15,7 +15,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { waitForHydration } from '@/store/wallet-store'
 import { syncScheduler } from '../../sync/sync-scheduler'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
-import { readTransportRouting } from '@/core/transport/preferences'
+import { readTransportRouting } from '@/infrastructure/transport/preferences'
 import {
   TRANSPORT_TUNNEL_STATUS_STORAGE_KEY,
   parseTransportTunnelStatus

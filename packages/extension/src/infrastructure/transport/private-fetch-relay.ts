@@ -8,8 +8,12 @@ import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import { transportProvider } from '@/config/private-transport'
 import { waitForSharedPromise } from '@/lib/async-utils'
 import { FetchError } from '../../lib/fetch/errors.ts'
-import { TRANSPORT_UNAVAILABLE_ERROR } from './protocol'
-import { isSubmissionKind, isTransportRequestKind, type TransportRequestKind } from './route-policy'
+import { TRANSPORT_UNAVAILABLE_ERROR } from '@/core/transport/protocol'
+import {
+  isSubmissionKind,
+  isTransportRequestKind,
+  type TransportRequestKind
+} from '@/core/transport/route-policy'
 
 export const TRANSPORT_PRIVATE_FETCH_MESSAGE = 'TRANSPORT_PRIVATE_FETCH'
 export const TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE = 'TRANSPORT_PRIVATE_FETCH_OFFSCREEN'

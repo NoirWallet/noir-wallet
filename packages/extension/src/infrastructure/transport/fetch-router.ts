@@ -8,7 +8,7 @@ import {
   isSubmissionKind,
   selectTransportProvider,
   type RequestPurpose
-} from './route-policy.ts'
+} from '@/core/transport/route-policy.ts'
 
 export interface RequestTransport {
   readonly fetcher: typeof fetch

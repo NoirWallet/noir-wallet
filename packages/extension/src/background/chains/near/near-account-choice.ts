@@ -1,12 +1,14 @@
+import {
+  clearNearAddAccountChoice,
+  readNearAddAccountChoice,
+  stageNearAddAccountChoice
+} from '@/infrastructure/chains/near/account-choice-session'
 import { NEAR_NETWORKS } from '@/config/networks'
 import { applyNearMnemonicImportPlan } from '@/core/chains/near/mnemonic-import'
 import {
-  clearNearAddAccountChoice,
   executeNearAccountChoiceCommit,
   mergeNearAddAccountChoice,
   planNearAccountChoiceCommit,
-  readNearAddAccountChoice,
-  stageNearAddAccountChoice,
   type NearAccountChoiceSelection,
   type NearAddAccountEntry,
   type NearEnableEntry

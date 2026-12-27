@@ -1,6 +1,6 @@
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp-runtime'
 import {
   createConfiguredBitcoinEsploraClient,
   loadActiveBitcoinDiscoveryContext

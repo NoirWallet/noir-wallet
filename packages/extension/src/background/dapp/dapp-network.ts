@@ -4,7 +4,8 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { credentialSession } from '../wallet/credential-session'
-import { dappManager, connectionHasEvmAuthorization } from '@/core/dapp/dapp-manager'
+import { connectionHasEvmAuthorization } from '@/core/dapp/dapp-manager'
+import { dappManager, getCurrentTabDAppForWallet } from './dapp-runtime'
 import { dappHandler } from './dapp-handler'
 import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 import { evmDAppOperationStore } from './evm/evm-dapp-operation-store'
@@ -73,8 +74,8 @@ export async function readEvmDAppNetworkUnlockEpoch(
 export const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
   read: async (): Promise<CurrentDAppEvmNetworkState | null> => {
     await rehydrateWalletStore()
-    const dapp = await dappManager.getCurrentTabDApp()
-    if (!dapp) return null
+    const dapp = await getCurrentTabDAppForWallet()
+    if (!dapp || 'disconnectedBySite' in dapp) return null
     const networkState = await dappManager.getEvmNetworkState(dapp.origin)
     if (!networkState) return null
     const actor = await readEvmDAppNetworkActor()

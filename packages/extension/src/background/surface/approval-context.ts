@@ -1,6 +1,6 @@
 import type { FeeQuote } from '@/config/fee'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
-import { dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '../dapp/dapp-runtime'
 import { getZcashChainId } from '@/core/chains/registry'
 import { getWorkerClient } from '@/infrastructure/worker/client'
 import { safeBig } from '@/lib/big'

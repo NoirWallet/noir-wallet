@@ -30,7 +30,7 @@ import init, {
   parse_unified_address,
   sign_message_with_transparent
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
-import { loadPinnedZcashWasmBinary } from '@/core/zcash/pinned-wasm'
+import { loadPinnedZcashWasmBinary } from '@/infrastructure/zcash/pinned-wasm'
 
 import type {
   RPCMethod,

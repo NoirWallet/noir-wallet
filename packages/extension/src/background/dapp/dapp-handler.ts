@@ -4,11 +4,11 @@ import { reportInlineSigningFailure } from '@/lib/inline-signing'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import {
   connectionHasEvmAuthorization,
-  dappManager,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
   type AccountRef
 } from '../../core/dapp/dapp-manager'
+import { dappManager } from './dapp-runtime'
 import { canAutoAuthorize, type DappAccess } from '@/core/dapp/access-policy'
 import {
   mergeWorkbenchSiteGrants,

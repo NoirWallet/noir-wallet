@@ -23,7 +23,7 @@ import {
 } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import type { NavigateOptions } from 'react-router-dom'
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import {
   isPersistentHardwareWalletSurface,
   isShieldHardwareTab

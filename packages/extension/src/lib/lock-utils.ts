@@ -1,7 +1,7 @@
-import { SecureStorage } from '@/core/wallet/secure-storage'
+import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
-import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
+import { hasAttestedCredentialSession } from '@/infrastructure/keyring/credential-session-client'
 
 /**
  * Check if unlock is needed based on activity timeout

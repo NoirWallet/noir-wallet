@@ -1,3 +1,8 @@
+import {
+  stageNearImportAccountPage,
+  takeNearMnemonicCreateKind,
+  takeNearMnemonicImportChoice
+} from '@/infrastructure/chains/near/account-choice-session'
 import type {
   AddSoftwareWalletInput,
   AddSoftwareWalletResult,
@@ -41,15 +46,8 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
-import {
-  shouldSyncImportedSoftwareWallet,
-  stageNearImportAccountPage,
-  takeNearMnemonicImportChoice
-} from '@/core/chains/near/mnemonic-import'
-import {
-  nearMnemonicWordCount,
-  takeNearMnemonicCreateKind
-} from '@/core/chains/near/mnemonic-create'
+import { shouldSyncImportedSoftwareWallet } from '@/core/chains/near/mnemonic-import'
+import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
 import { logger } from '@/lib/logger'
 import { prepareImportedMnemonicNearAccount } from '../chains/near/near-mnemonic-import'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

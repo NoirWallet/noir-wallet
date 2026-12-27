@@ -1,20 +1,20 @@
 import {
+  clearNearImportAccountPage,
+  stageNearImportAccountPage,
+  stageNearMnemonicCreateKind,
+  stageNearMnemonicImportChoice
+} from '@/infrastructure/chains/near/account-choice-session'
+import {
   NEAR_NAMED_ACCOUNT_PATH,
   ONBOARDING_CONGRATULATIONS_PATH,
-  stageNearMnemonicCreateKind,
   type NearMnemonicCreateRouteName
 } from '@/core/chains/near/mnemonic-create'
-import {
-  clearNearImportAccountPage,
-  resolveNearMnemonicImportChoice,
-  stageNearImportAccountPage,
-  stageNearMnemonicImportChoice
-} from '@/core/chains/near/mnemonic-import'
+import { resolveNearMnemonicImportChoice } from '@/core/chains/near/mnemonic-import'
 import { normalizeAccountName } from '@/core/wallet/account-name'
 import {
   generateAddWalletMnemonic,
   provisionAdditionalSoftwareWallet
-} from '@/core/wallet/software-wallet-provisioning-client'
+} from '@/services/wallet/software-wallet-provisioning-client'
 import { classifyError } from '@/lib/errors'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
