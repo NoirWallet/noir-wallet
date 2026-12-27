@@ -42,14 +42,15 @@ import { getAccountDisplayName } from '@/lib/format'
 import {
   formatFiatAmount,
   formatBaseUnitDecimalAmount,
-  parseDisplayUnitAmount
+  isAmountDraft,
+  parseDisplayUnitAmount,
+  parsePositiveDisplayUnitAmount
 } from '@/lib/number-format'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { parseSendAmount } from '@/popup/services/send-transfer-model'
 import { ZCASH_FEE_QUOTE_EXPIRED, ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
@@ -195,7 +196,8 @@ export function useZcashTransfer({
     address: string
     name: string
   } | null>(null)
-  const [amount, setAmount] = useState(retryDraft?.amount ?? '')
+  const [amountDraft, setAmount] = useState(retryDraft?.amount ?? '')
+  const amount = isAmountDraft(amountDraft, ZEC_DECIMALS) ? amountDraft : ''
   const [memo, setMemo] = useState(retryDraft?.memo ?? '')
   const [showReview, setShowReview] = useState(false)
   const [reviewedTransfer, setReviewedTransfer] = useState<{
@@ -520,7 +522,7 @@ export function useZcashTransfer({
     active: active && !isSelfMove && !sendPrivately && !isHardwareWallet,
     persistedHeight: syncState.lastPersistedHeight
   }
-  const amountRaw = parseSendAmount(amount, ZEC_DECIMALS)
+  const amountRaw = parsePositiveDisplayUnitAmount(amount, ZEC_DECIMALS)
   const receiverQuoteEnabled = Boolean(
     active &&
     usesNu8Transfer &&
@@ -751,7 +753,7 @@ export function useZcashTransfer({
           )
   const amountErrorCopy =
     (coverDebitExceedsBalance ? t('swap.insufficientAsset', { symbol: 'ZEC' }) : undefined) ??
-    (isNu8 && (amount.split('.')[1]?.length ?? 0) > ZEC_DECIMALS
+    (isNu8 && isAmountDraft(amountDraft) && amountDraft !== amount
       ? t('send.maxDecimals', { count: ZEC_DECIMALS })
       : undefined) ??
     (isTransparentToShieldMove
@@ -1242,7 +1244,6 @@ export function useZcashTransfer({
 
   const networkName = currentNetwork === 'testnet' ? 'Zcash Testnet' : 'Zcash'
   const changeAmount = (value: string) => {
-    if (!/^\d*\.?\d*$/.test(value)) return
     clearMaximum()
     setAmount(value)
   }
@@ -1374,13 +1375,14 @@ export function useZcashTransfer({
       }
     },
     amountField: {
-      value: amount,
+      value: amountDraft,
+      decimals: ZEC_DECIMALS,
       onChange: changeAmount,
       fiatValue: isSelfMove
         ? undefined
         : referencePriceUsd
           ? formatFiatAmount(
-              safeBig(amount === '.' ? '0' : amount || '0')
+              safeBig(amount || '0')
                 .times(referencePriceUsd)
                 .toFixed(),
               { showSign: true }

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import Big from '../../../src/lib/big.ts'
-import { formatSendFiatValue } from '../../../src/popup/services/send-transfer-model.ts'
 import {
   formatAmount,
   formatBaseUnitAmount,
@@ -14,8 +13,10 @@ import {
   formatFiatAmount,
   formatPercentage,
   formatReviewAmount,
+  formatSendFiatValue,
   formatTokenPrice,
-  formatTokenQuantity
+  formatTokenQuantity,
+  isAmountDraft
 } from '../../../src/lib/number-format.ts'
 
 test('quantity summaries preserve every integer and never exceed the held magnitude', () => {
@@ -101,9 +102,10 @@ test('fiat valuations use cents while unit prices retain meaningful small digits
   assert.equal(formatTokenPrice('1.999', { showSign: true }), '$2.00')
 })
 
-test('send fiat uses the exact amount and rejects compact display text', () => {
+test('send fiat uses exact amounts and rejects malformed grouping and compact text', () => {
   assert.equal(formatSendFiatValue('0.004744096852704854', '2707'), '$12.84')
   assert.equal(formatSendFiatValue('1,234.5', '2'), '$2,469.00')
+  assert.equal(formatSendFiatValue('1,5', '2'), null)
   assert.equal(formatSendFiatValue('0.004744…', '2707'), null)
 })
 
@@ -180,6 +182,17 @@ test.describe('Base-unit amount formatting', () => {
 })
 
 test.describe('Transaction amount parsing', () => {
+  test('allows unfinished decimal edits but rejects grouping and excess precision', () => {
+    assert.equal(isAmountDraft(''), true)
+    assert.equal(isAmountDraft('1.'), true)
+    assert.equal(isAmountDraft('1.000', 3), true)
+    assert.equal(isAmountDraft('1.001', 2), false)
+    assert.equal(isAmountDraft('1.', 0), false)
+    for (const value of ['1,', '1,5', '1,000', '1,234.56', '1.234,56', '1.2.3', '-5']) {
+      assert.equal(isAmountDraft(value), false, value)
+    }
+  })
+
   test('converts decimal display values without floating-point arithmetic', () => {
     expect(parseDisplayUnitAmount('1', 18)).toBe('1000000000000000000')
     expect(parseDisplayUnitAmount('0.001', 18)).toBe('1000000000000000')

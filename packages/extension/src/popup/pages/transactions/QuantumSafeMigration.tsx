@@ -7,7 +7,7 @@ import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-
 import { useTranslation } from '@/i18n'
 import { classifyError } from '@/lib/errors'
 import { formatSortAddress } from '@/lib/format'
-import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount, formatFiatAmount, isAmountDraft } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import {
   CopyFeedbackIcon,
@@ -155,7 +155,7 @@ function useMigrationForm(scope: MigrationContext, unshieldDraft?: MigrationDraf
   const fundingError =
     amountZats && cached && kind === 'exact' ? getFundingAmountError(amount, balance) : null
   const amountError =
-    amount && !amountZats
+    amount && isAmountDraft(amount, ZEC_DECIMALS) && !amountZats
       ? t('transaction.invalidZec')
       : fundingError === 'pending'
         ? t('transaction.pendingFunds')
@@ -464,6 +464,7 @@ function MigrationForm({
                     balance={{ value: balance, hidden }}
                     amount={{
                       ariaLabel: t('send.assetAmount', { symbol: 'ZEC' }),
+                      decimals: ZEC_DECIMALS,
                       value: amount,
                       onChange: form.edit,
                       onFocus: () => setEditingAmount(true),

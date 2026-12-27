@@ -1,7 +1,8 @@
 import { useTranslation } from '@/i18n'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Icon } from '@iconify/react'
-import { formatTokenQuantity } from '@/lib/number-format'
+import { formatTokenQuantity, isAmountDraft } from '@/lib/number-format'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -14,11 +15,14 @@ import { ShieldProviderLogo, SHIELD_PROVIDERS } from '../portfolio/shield-provid
 import { BalanceSkeleton } from '../ui/skeleton'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TransferMaximumButton, type TransferMaximumControl } from './SendInputCards'
+import { TransactionNotice } from './TransactionNotice'
 
 export interface BalanceTransferAmountInput {
   readonly id?: string
   readonly label: string
   readonly value: string
+  readonly maxLength?: number
+  readonly decimals?: number
   readonly onChange: (value: string) => void
   readonly disabled?: boolean
   readonly invalid?: boolean
@@ -37,24 +41,34 @@ export function BalanceTransferAmount({
   readonly balanceLoading?: boolean
   readonly max?: TransferMaximumControl
 }) {
+  const { t } = useTranslation()
+  const invalidDraft =
+    amount &&
+    !isAmountDraft(amount.value, amount.invalid ? undefined : amount.decimals, amount.maxLength)
+  const errorId = useId()
   return (
     <div className="flex min-h-[145px] min-w-0 shrink-0 flex-col items-center justify-center gap-2 py-3">
       {amount && (
-        <input
+        <AmountInput
           id={amount.id}
           aria-label={amount.label}
           aria-invalid={amount.invalid || undefined}
-          inputMode="decimal"
+          aria-describedby={invalidDraft ? errorId : undefined}
+          decimals={amount.decimals}
+          maxLength={amount.maxLength}
           value={amount.value}
           disabled={amount.disabled}
           title={amount.value || undefined}
-          onChange={event => amount.onChange(event.target.value)}
+          onValueChange={amount.onChange}
           placeholder="0"
           className="h-14 w-full min-w-0 max-w-[320px] bg-transparent px-2 text-center text-[40px] font-semibold leading-tight tabular-nums caret-primary outline-none placeholder:text-muted/45"
           style={{
             fontSize: Math.max(16, Math.min(40, Math.floor(440 / Math.max(1, amount.value.length))))
           }}
         />
+      )}
+      {invalidDraft && (
+        <TransactionNotice presentation="field" id={errorId} message={t('swap.invalidAmount')} />
       )}
       {asset}
       {balance !== undefined && (

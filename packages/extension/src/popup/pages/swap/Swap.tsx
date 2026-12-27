@@ -2856,7 +2856,8 @@ function SwapWorkflow({
       swap.tokenOut?.rheaAddress === tokenOut?.rheaAddress
     )
       return
-    swap.setTokenPair(tokenIn, tokenOut)
+    const sameSource = (swap.tokenIn?.assetId ?? selection?.tokenInId) === tokenIn.assetId
+    swap.setTokenPair(tokenIn, tokenOut, sameSource)
   }, [
     enabledSwapChains,
     selectionSwapChains,
@@ -7536,7 +7537,7 @@ function SwapWorkflow({
             })
             swap.clearTokenOutForFlow()
           }}
-          amount={formAmount}
+          amount={crossChainDraftPending ? formAmount : swap.amountDraft}
           estimatedOut={formEstimatedOut}
           payAtMost={
             crossChainSendMode === 'public' &&
@@ -7825,7 +7826,7 @@ function SwapWorkflow({
         canSwitchTokens={canSwitchTokens}
         reverseUnavailableReason={reverseUnavailableReason}
         switchingTokens={swap.isSwitchingTokens}
-        amountIn={swap.amountIn}
+        amountIn={swap.amountDraft}
         estimatedOut={unsupportedPrivateDestination ? '' : swap.amountOut}
         fromFiat={swap.fromFiat}
         toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}

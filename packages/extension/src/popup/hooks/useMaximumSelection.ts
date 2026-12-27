@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { parseSendAmount } from '@/popup/services/send-transfer-model'
+import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import {
   useTransferMaximumEstimate,
   type MaximumEstimateOptions
@@ -64,7 +63,8 @@ export function useMaximumSelection({
       (reservePriceUsd === priceUsd
         ? selectableAmount
         : resolveReserveDisplayAmount(reserve, reservePriceUsd))
-    if (selectedAmount) selectedRaw = parseSendAmount(selectedAmount, reserve.decimals)
+    if (selectedAmount)
+      selectedRaw = parsePositiveDisplayUnitAmount(selectedAmount, reserve.decimals)
   } else if (current && estimate && !maximumPending && estimation.value) {
     selectedRaw = estimation.value.amountRaw
     selectedAmount = formatBaseUnitDecimalAmount(selectedRaw, estimate.decimals)

@@ -1,6 +1,6 @@
+import { isAmountDraft } from '@/lib/number-format'
 import {
   fixedTransferSide,
-  normalizePrivateBalanceTransferInput,
   resolveBalanceTransferIntent,
   resolveTransferDomains,
   type TransferDomain
@@ -43,6 +43,8 @@ export function readBalanceTransferAssetHint(
   }
 }
 
+export const BALANCE_TRANSFER_AMOUNT_MAX_LENGTH = 128
+
 export function readBalanceTransferDraft(
   state: unknown,
   scope: string
@@ -63,8 +65,7 @@ export function readBalanceTransferDraft(
       draft.destinationAssetId !== null &&
       typeof draft.destinationAssetId !== 'string') ||
     !('amount' in draft) ||
-    typeof draft.amount !== 'string' ||
-    normalizePrivateBalanceTransferInput(draft.amount) !== draft.amount ||
+    !isAmountDraft(draft.amount, undefined, BALANCE_TRANSFER_AMOUNT_MAX_LENGTH) ||
     !('method' in draft) ||
     (draft.method !== 'cluster' && draft.method !== 'directly') ||
     !('maxSelected' in draft) ||

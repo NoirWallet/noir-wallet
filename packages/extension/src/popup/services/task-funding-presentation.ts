@@ -7,7 +7,11 @@ import {
   type TaskFundingLoop
 } from '@/core/services/task-funding'
 import type { Translator } from '@/i18n/translator'
-import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitDecimalAmount,
+  isAmountDraft,
+  parseDisplayUnitAmount
+} from '@/lib/number-format'
 import { taskAddressCount } from './task-authorizations'
 import type { TaskFundingLoopView, TaskFundingReviewRequest } from './task-funding-client'
 
@@ -64,6 +68,9 @@ export function buildTaskFundingRequest(
     (!Number.isSafeInteger(windowMinutes) || windowMinutes < 1 || windowMinutes > 50)
   ) {
     return { error: t('tasks.spreadRange') }
+  }
+  if (!form.slippagePercent || !isAmountDraft(form.slippagePercent)) {
+    return { error: t('tasks.slippageRange') }
   }
   const slippage = Number(form.slippagePercent)
   if (!Number.isFinite(slippage) || slippage < 0 || slippage > 5) {

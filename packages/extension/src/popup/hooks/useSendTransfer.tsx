@@ -6,7 +6,7 @@ import {
   fallbackTransferMaximum,
   isTransferAmountSpendable
 } from '@/core/transactions/transfer-maximum'
-import { formatBaseUnitAmount } from '@/lib/number-format'
+import { formatBaseUnitAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -19,7 +19,7 @@ import {
   estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
+import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
 import { useWalletStore } from '@/store/wallet-store'
 
 interface TransferReview {
@@ -161,11 +161,10 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const amount = maxSelected ? (selectedAmount ?? '') : manualAmount
   const amountRaw = maxSelected
     ? selectedRaw
-    : parseSendAmount(manualAmount, asset.metadata.decimals)
+    : parsePositiveDisplayUnitAmount(manualAmount, asset.metadata.decimals)
   const amountWithinBalance = isTransferAmountSpendable(amountRaw, availability.amountRaw)
 
   const setInputAmount = (value: string) => {
-    if (!/^\d*\.?\d*$/.test(value)) return
     clearMaximum()
     setAmount(value)
   }
@@ -309,6 +308,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     feeSymbol: config.feeSymbol,
     totalLabel: config.totalLabel,
     amount,
+    decimals: asset.metadata.decimals,
     recipient,
     selectedRecipient,
     recipientInvalid: Boolean(recipient && !parsedRecipient),
