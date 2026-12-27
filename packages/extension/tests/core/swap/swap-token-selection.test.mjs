@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { resolveSavedWalletSwapToken } from '../../../src/services/swap/swap-token-selector-catalog.ts'
 import {
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,
@@ -240,6 +241,27 @@ test.describe('account-scoped Swap token selection', () => {
     expect(
       findSavedSwapToken([sameSymbolOnAnotherChain, walletRepresentation], choice.tokenInId)
     ).toBe(walletRepresentation)
+  })
+
+  test('restores a missing BNB Chain source by wallet identity rather than another USDC route', () => {
+    const chainId = 'eip155:56'
+    const reference = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
+    const assetId = `${chainId}/erc20:${reference}`
+    const rows = [{ assetId, chainId, reference, metadata: { symbol: 'USDC', decimals: 18 } }]
+    const restore = hiddenAssetIds =>
+      resolveSwapTokenSelection({
+        tokens: TOKENS,
+        walletSourceTokens: [ZEC, ETH_USDC],
+        enabledChains: [zcashChain, ethereumChain, { ...ethereumChain, id: chainId }],
+        savedSelection: { tokenInId: assetId, tokenOutId: ZEC.assetId },
+        preserveSavedSelection: true,
+        savedWalletSource: resolveSavedWalletSwapToken(assetId, null, { rows, hiddenAssetIds })
+      })
+    expect(restore(new Set())).toMatchObject({
+      tokenIn: { assetId, rheaChainId: '56', decimals: 18 },
+      tokenOut: ZEC
+    })
+    expect(restore(new Set([assetId]))).toEqual({ tokenIn: null, tokenOut: null })
   })
 
   test('ignores source history that is not available to the current account', () => {
