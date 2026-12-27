@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { useCallback, useRef, useState } from 'react'
 import type { RheaSwapQuoteView, RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea'
 import type { PreparedQuoteDepositTransfer } from '@/services/swap/quote-deposit-transfer-client'
 import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
@@ -8,7 +8,7 @@ import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
 
 export type LockedQuoteViewStep = 'input' | 'review' | 'approval-pending'
 
-export interface LockedQuoteState {
+interface LockedQuoteState {
   viewStep: LockedQuoteViewStep
   tokenIn: RheaSwapToken | null
   tokenOut: RheaSwapToken | null
@@ -30,7 +30,6 @@ export interface LockedQuoteState {
   submittedApproval: SubmittedSwapApproval | null
   approvalError: string | null
   combinedProgress: CombinedEvmSwapProgress | null
-  combinedNetworkName: string | null
   recoveringApproval: boolean
   insufficient: boolean
   canGetQuote: boolean
@@ -60,7 +59,6 @@ const initialState: LockedQuoteState = {
   submittedApproval: null,
   approvalError: null,
   combinedProgress: null,
-  combinedNetworkName: null,
   recoveringApproval: false,
   insufficient: false,
   canGetQuote: false,
@@ -68,19 +66,18 @@ const initialState: LockedQuoteState = {
   depositAddress: ''
 }
 
-interface LockedQuoteStore extends LockedQuoteState {
-  patch: (partial: Partial<LockedQuoteState>) => void
-  reset: () => void
+export function useLockedQuoteState() {
+  const [state, setState] = useState(initialState)
+  const latest = useRef(initialState)
+  const readState = useCallback(() => latest.current, [])
+  const patch = useCallback((partial: Partial<LockedQuoteState>) => {
+    const current = latest.current
+    const keys = Object.keys(partial) as (keyof LockedQuoteState)[]
+    if (keys.every(key => current[key] === partial[key])) return
+    const next = { ...current, ...partial }
+    latest.current = next
+    setState(next)
+  }, [])
+  const reset = useCallback(() => patch(initialState), [patch])
+  return { state, readState, patch, reset }
 }
-
-export const useLockedQuoteStore = create<LockedQuoteStore>(set => ({
-  ...initialState,
-  patch: partial =>
-    set(current => {
-      for (const key of Object.keys(partial) as (keyof LockedQuoteState)[]) {
-        if (current[key] !== partial[key]) return partial
-      }
-      return current
-    }),
-  reset: () => set(initialState)
-}))

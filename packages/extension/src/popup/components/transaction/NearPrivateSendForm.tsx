@@ -23,7 +23,7 @@ import {
   useNearPublicPrivateSendPreview,
   type NearPublicPrivateSendPreview
 } from '@/popup/hooks/useNearPublicPrivateSendPreview'
-import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
+
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -49,7 +49,7 @@ import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/n
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { buildPublicPrivateSendPath } from '@/services/confidential/public-private-send-preview'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
-import { rheaQuoteTerms } from '@/services/swap/quote-review'
+
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
@@ -319,17 +319,14 @@ export function NearPrivateSendForm({
     }
     try {
       navigate(
-        carryQuotePreview(
-          buildPublicPrivateSendPath({
-            assetId: asset.asset.id,
-            recipient: parsedRecipient,
-            amount,
-            maximum: false,
-            ...accountState.scope,
-            network: 'mainnet'
-          }),
-          { ...rheaQuoteTerms(quoted.quote), sourceAmount: amountRaw }
-        ),
+        buildPublicPrivateSendPath({
+          assetId: asset.asset.id,
+          recipient: parsedRecipient,
+          amount,
+          maximum: false,
+          ...accountState.scope,
+          network: 'mainnet'
+        }),
         {
           replace: true,
           state: { gasPayer: gas.payer }

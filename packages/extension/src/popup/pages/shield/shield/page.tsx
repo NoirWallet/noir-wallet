@@ -1,5 +1,9 @@
-import { PageShell } from './page-shell'
+import { useSearchParams } from 'react-router-dom'
+import { ShieldFundsForm } from '../form'
+import { readShieldRoute } from './route'
 
 export function ShieldFundsPage() {
-  return <PageShell />
+  const [params] = useSearchParams()
+  const { assetId, provider } = readShieldRoute(params)
+  return <ShieldFundsForm direction="shield" assetId={assetId} provider={provider} />
 }

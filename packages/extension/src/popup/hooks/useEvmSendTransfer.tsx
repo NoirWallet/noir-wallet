@@ -47,8 +47,7 @@ import {
 } from '@/services/send/evm-send-validation'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
-import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/services/swap/quote-review'
+
 import { getShieldTransferChainIds } from '@/services/confidential/shield-transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
@@ -1057,22 +1056,16 @@ export function useEvmSendTransfer({
         if (!walletId || !accountId) return
         if (privateFormFee.loading || (privateFormFee.required && !privateFormFee.ready)) return
         navigate(
-          carryQuotePreview(
-            buildPublicPrivateSendPath({
-              assetId: asset.asset.id,
-              recipient,
-              amount,
-              maximum: maxSelected,
-              swapType: feeCoverageSwapType(feeCoverage),
-              walletId,
-              accountId,
-              network: networkMode
-            }),
-            {
-              ...rheaQuoteTerms(privatePreview.quote),
-              sourceAmount: privatePreview.sourceAmountRaw
-            }
-          ),
+          buildPublicPrivateSendPath({
+            assetId: asset.asset.id,
+            recipient,
+            amount,
+            maximum: maxSelected,
+            swapType: feeCoverageSwapType(feeCoverage),
+            walletId,
+            accountId,
+            network: networkMode
+          }),
           {
             replace: true,
             state: {

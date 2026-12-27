@@ -1,30 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
-import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
-import { ZEC_DECIMALS } from '@/config/wallet'
-import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
-import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
-import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
-import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
-import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
-import {
-  confidentialFeeCoverageAmounts,
-  quotedDebitRaw
-} from '@/services/confidential/near-confidential-send'
-import { openModal } from '@/popup/provider/ModalManager'
-import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
+import { confidentialFeeCoverageAmounts } from '@/services/confidential/near-confidential-send'
 import type { ConfidentialFeeCoverageMode } from '@/popup/components/transaction/ConfidentialFeeCoverage'
 import {
   buildCrossChainSendNetworkOptions,
@@ -42,24 +25,15 @@ import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/services/send/evm-send-catalog'
-import {
-  nearGasStationPreviewFundingAmount,
-  resolveGasPayerBalanceNotice,
-  swapFormStationPaysGas,
-  useGasStationFormFeeBalance
-} from '@/popup/pages/gas-station/gas-panel'
+import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'
 import {
   previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei
 } from '@/services/swap/swap-network-fee'
-import {
-  getNearBatchNetworkFee,
-  getPreparedSwapNetworkFee,
-  resolveSwapRecipientChainId,
-  resolveSwapSourceExecutionTarget
-} from '@/services/swap/swap-page-model'
+import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
+import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
+import { usePublicSendRecipient } from './use-public-send-recipient'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
-import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import type { CrossChainSendDraft } from '@/services/send/cross-chain-send-assets'
 
 const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze(
@@ -79,28 +53,6 @@ export function useCrossChainSend(options: {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const savedFeeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
-  const setSavedFeeTier = useSettingsStore(state => state.setFeeTier)
-  const [feeTier, setFeeTier] = useState<NetworkFeeTier>(savedFeeTier)
-  const [formFeeEdit, setFormFeeEdit] = useState<Readonly<{
-    approval: boolean
-    selection: EvmFeeSelection
-  }> | null>(null)
-  const selectFormFee = (selection: EvmFeeSelection) => {
-    if (selection.kind === 'tier') {
-      setFeeTier(selection.tier)
-      setFormFeeEdit(null)
-      if (selection.tier !== 'low') setSavedFeeTier(selection.tier)
-    } else {
-      setFormFeeEdit({
-        approval: Boolean(useLockedQuoteStore.getState().pendingApproval),
-        selection
-      })
-    }
-  }
-  const chainEndpointRuntimeKey = useSettingsStore(state =>
-    getChainEndpointRuntimeKey(state.chainEndpointSettings)
-  )
   const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
   const effective = resolveEffectiveActiveAccountIdentity({
     currentWalletId,
@@ -109,62 +61,9 @@ export function useCrossChainSend(options: {
   })
   const walletId = effective?.walletId ?? null
   const accountId = effective?.accountId ?? null
-  const portfolio = usePortfolioSnapshot(walletId, accountId).model
   const [destinationChainId, setDestinationChainId] = useState(options.draft.destinationChainId)
   const [destinationAssetId, setDestinationAssetId] = useState(options.draft.destinationAssetId)
   const [feeCoverage, setFeeCoverage] = useState<ConfidentialFeeCoverageMode>('deduct')
-  const viewStep = useLockedQuoteStore(store => store.viewStep)
-  const tokenIn = useLockedQuoteStore(store => store.tokenIn)
-  const tokenOut = useLockedQuoteStore(store => store.tokenOut)
-  const amountIn = useLockedQuoteStore(store => store.amountIn)
-  const amountOut = useLockedQuoteStore(store => store.amountOut)
-  const recipientAddress = useLockedQuoteStore(store => store.recipientAddress)
-  const refundAddress = useLockedQuoteStore(store => store.refundAddress)
-  const quoting = useLockedQuoteStore(store => store.quoting)
-  const quoteError = useLockedQuoteStore(store => store.quoteError)
-  const quote = useLockedQuoteStore(store => store.quote)
-  const quoteKey = useLockedQuoteStore(store => store.quoteKey)
-  const review = useLockedQuoteStore(store => store.review)
-  const preparing = useLockedQuoteStore(store => store.preparing)
-  const sending = useLockedQuoteStore(store => store.sending)
-  const preparationError = useLockedQuoteStore(store => store.preparationError)
-  const preparedTransfer = useLockedQuoteStore(store => store.preparedTransfer)
-  const pendingApproval = useLockedQuoteStore(store => store.pendingApproval)
-  const signingReview = useLockedQuoteStore(store => store.signingReview)
-  const submittedApproval = useLockedQuoteStore(store => store.submittedApproval)
-  const approvalError = useLockedQuoteStore(store => store.approvalError)
-  const combinedProgress = useLockedQuoteStore(store => store.combinedProgress)
-  const insufficient = useLockedQuoteStore(store => store.insufficient)
-  const canGetQuote = useLockedQuoteStore(store => store.canGetQuote)
-  const spendableBalance = useLockedQuoteStore(store => store.spendableBalance)
-  const depositAddress = useLockedQuoteStore(store => store.depositAddress)
-  const state = {
-    viewStep,
-    tokenIn,
-    tokenOut,
-    amountIn,
-    amountOut,
-    recipientAddress,
-    refundAddress,
-    quoting,
-    quoteError,
-    quote,
-    quoteKey,
-    review,
-    preparing,
-    sending,
-    preparationError,
-    preparedTransfer,
-    pendingApproval,
-    signingReview,
-    submittedApproval,
-    approvalError,
-    combinedProgress,
-    insufficient,
-    canGetQuote,
-    spendableBalance,
-    depositAddress
-  }
   const publicSendRouteChains = useMemo(
     () => listPublicSendRouteChains(activeAccount?.networks ?? []),
     [activeAccount]
@@ -217,38 +116,22 @@ export function useCrossChainSend(options: {
     [destinationApiChainId, destinationAssetId, options.draft, options.originPath, publicCover]
   )
   const flow = useLockedQuoteFlow(config, Boolean(draft))
-  const sourceCapabilities = getNetworkExecutionCapabilities(
-    activeAccount,
-    flow.walletOwnedSource?.chain.chain.id,
-    'main',
-    currentNetwork
-  )
-  const formFee = useSwapFormNetworkFee({
-    purpose: draft ? 'public-cross-chain-send' : null,
-    quote,
-    quoteKey,
-    liveQuoteKey: flow.liveQuoteRequest?.key ?? null,
-    swapType: flow.liveQuoteRequest?.request.swapType,
-    requestedAmount: flow.liveQuoteRequest?.amount,
-    tokenIn,
-    tokenOut,
-    portfolio,
-    walletOwnedSource: flow.walletOwnedSource,
-    isZecSource: flow.swap.isZecSource,
-    executionMode: 'main',
+  const { state } = flow
+  const {
+    formFee,
     feeTier,
-    customFee: formFeeEdit,
-    stationPaysGas: swapFormStationPaysGas({
-      supported: flow.gasStationSupported,
-      payer: flow.gas.payer
-    }),
-    gasStationCatalogLoading: flow.gasStationCatalogLoading,
-    capabilities: sourceCapabilities,
-    confidentiality: publicCover ? 'basic' : undefined,
-    setDepositAddress: address => {
-      flow.swap.setDepositAddress(address)
-    }
-  })
+    formFeeEdit,
+    savedFeeTier,
+    selectFormFee,
+    sourceNetworkFee,
+    formAppFee,
+    activeQuote,
+    quotedSourceRaw
+  } = usePublicSendFee(
+    flow,
+    draft ? 'public-cross-chain-send' : null,
+    publicCover ? 'basic' : undefined
+  )
   const sourceChain = publicSendRouteChains.find(
     item => item.chain.id === options.draft.sourceAssetId.split('/')[0]
   )
@@ -305,19 +188,6 @@ export function useCrossChainSend(options: {
         : null,
     support: destinationSupport
   })
-  const activeQuote =
-    state.quote &&
-    state.quoteKey === flow.liveQuoteRequest?.key &&
-    isRheaSwapQuoteFresh(state.quote)
-      ? state.quote
-      : null
-  const quotedSourceRaw = flow.liveQuoteRequest
-    ? quotedDebitRaw(
-        flow.liveQuoteRequest.request.swapType,
-        flow.liveQuoteRequest.amount,
-        activeQuote?.amountIn
-      )
-    : undefined
   const formRouteCost =
     activeQuote && flow.liveQuoteRequest && state.tokenIn && state.tokenOut && quotedSourceRaw
       ? getCrossChainSendRouteCost({
@@ -337,10 +207,6 @@ export function useCrossChainSend(options: {
         })
       : null
   const routeCost = state.viewStep === 'review' ? reviewRouteCost : formRouteCost
-  const formAppFee =
-    activeQuote?.appFeeBps && quotedSourceRaw
-      ? { sourceAmountRaw: quotedSourceRaw, bps: activeQuote.appFeeBps }
-      : undefined
   const executionTarget =
     state.review && state.tokenIn
       ? resolveSwapSourceExecutionTarget({
@@ -364,94 +230,15 @@ export function useCrossChainSend(options: {
     : state.tokenOut && recipient && !isCrossChainSendRecipientValid(state.tokenOut, recipient)
       ? t('swap.invalidAddress')
       : null
-  const recipientChainId = resolveSwapRecipientChainId(state.tokenOut, currentNetwork)
-  const recipientNetworkSupported = Boolean(
-    recipientChainId &&
-    getInitialProductChainDefinitions(currentNetwork).some(chain => chain.id === recipientChainId)
+  const { recipientNetworkSupported, selectRecipient } = usePublicSendRecipient(
+    flow,
+    flow.walletSourcesScope
   )
-  const walletSourcesScope =
-    walletId && accountId
-      ? `${currentNetwork}:${walletId}:${accountId}:${chainEndpointRuntimeKey}`
-      : null
-  const recipientContext = JSON.stringify([walletSourcesScope, state.tokenOut?.assetId])
-  const activeRecipientContext = useRef(recipientContext)
-  activeRecipientContext.current = recipientContext
-  const selectRecipient = useCallback(async () => {
-    if (!walletSourcesScope || !recipientChainId || !recipientNetworkSupported) return
-    const context = recipientContext
-    await openModal({
-      title: t('send.selectRecipient'),
-      showCloseButton: true,
-      scroll: 'body',
-      fixedHeight: true,
-      body: (_resolve, close) => (
-        <RecipientSelector
-          chainId={recipientChainId}
-          includeCurrentAccount
-          includeUnavailableAccounts
-          recipientExecutionMode="main"
-          onSelect={address => {
-            if (
-              activeRecipientContext.current !== context ||
-              (isZecToken(state.tokenOut) && !isZcashPaymentAddress(address, currentNetwork))
-            ) {
-              return
-            }
-            flow.swap.setRecipientAddress(address)
-            close()
-          }}
-        />
-      )
-    })
-  }, [
-    currentNetwork,
-    flow.swap,
-    recipientChainId,
-    recipientContext,
-    recipientNetworkSupported,
-    state.tokenOut,
-    t,
-    walletSourcesScope
-  ])
   const coverageAmounts = confidentialFeeCoverageAmounts({
     entered: state.amountIn || options.draft.amount,
     quotedReceive: state.amountOut,
     exactInput: feeCoverage === 'deduct'
   })
-  const formSourceNetworkFee = flow.swap.isZecSource
-    ? (() => {
-        const selected = selectDepositFee(flow.feeEstimate, savedFeeTier)
-        const feeZats =
-          selected.feeZats ??
-          previewFeeZats(savedFeeTier, flow.feeEstimate.feeByTier[savedFeeTier] ?? null)
-        return {
-          amount: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS),
-          symbol: 'ZEC'
-        }
-      })()
-    : formFee.evm
-      ? { amount: formFee.evm.amount, symbol: formFee.evm.symbol }
-      : formFee.near
-        ? { amount: formFee.near.amount, symbol: formFee.near.symbol }
-        : formFee.bitcoin
-          ? { amount: formFee.bitcoin.amount, symbol: formFee.bitcoin.symbol }
-          : null
-  const preparedNetworkFee = getPreparedSwapNetworkFee(state.preparedTransfer)
-  const nearSigningReview =
-    state.signingReview?.kind === 'batch' || state.signingReview?.kind === 'exchange'
-      ? state.signingReview
-      : null
-  const nearBatchNetworkFee =
-    nearSigningReview && flow.walletOwnedSource
-      ? getNearBatchNetworkFee(nearSigningReview.review.networkFeeYocto, {
-          decimals: flow.walletOwnedSource.networkFeeAsset.metadata.decimals,
-          symbol: flow.walletOwnedSource.networkFeeAsset.metadata.symbol
-        })
-      : null
-  const sourceNetworkFee =
-    state.viewStep === 'review'
-      ? (preparedNetworkFee ?? nearBatchNetworkFee ?? formSourceNetworkFee)
-      : formSourceNetworkFee
   const combinedLimit = state.pendingApproval?.combined?.limit
   const combinedFeeAsset =
     state.preparedTransfer?.family === 'evm'
@@ -573,40 +360,17 @@ export function useCrossChainSend(options: {
     flow.walletOwnedSource?.family === 'near'
       ? (previewFormNearFundingAmount ?? reviewStationFeeRaw)
       : (previewFormEvmFee?.amountRaw ?? reviewStationFeeRaw)
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: flow.gasStationSupported && Boolean(stationFeeAmountRaw),
-    walletId,
-    networkMode: currentNetwork,
-    chainId: flow.walletOwnedSource?.chain.chain.id ?? '',
-    feeAmountRaw: stationFeeAmountRaw,
-    standardFeeAmountRaw:
-      flow.walletOwnedSource?.family === 'near'
-        ? (previewFormNearFundingAmount ?? reviewStationFeeRaw)
-        : formFee.evm
-          ? (swapFormEvmTierMaximumFeeWei(formFee.evm)?.standard ?? null)
-          : reviewStationFeeRaw,
-    nativeDecimals:
-      flow.walletOwnedSource?.family === 'evm' || flow.walletOwnedSource?.family === 'near'
-        ? flow.walletOwnedSource.networkFeeAsset.metadata.decimals
-        : undefined,
-    feeLoading: formFee.loading,
-    payer: flow.gas.payer
-  })
-  const gasBalanceNotice =
-    flow.gasStationSupported && flow.walletOwnedSource
-      ? resolveGasPayerBalanceNotice(
-          {
-            payer: flow.gas.payer,
-            nativeSymbol: flow.walletOwnedSource.networkFeeAsset.metadata.symbol,
-            nativeAvailableRaw: flow.walletOwnedSource.networkFeeAsset.balance.availableRaw,
-            feeRaw: stationFeeAmountRaw,
-            l1FeeWei: previewFormEvmFee?.feeEstimate.l1FeeWei ?? null,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
-        )
-      : null
+  const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
+    flow,
+    formFee.loading,
+    stationFeeAmountRaw,
+    previewFormEvmFee?.feeEstimate.l1FeeWei ?? null,
+    flow.walletOwnedSource?.family === 'near'
+      ? (previewFormNearFundingAmount ?? reviewStationFeeRaw)
+      : formFee.evm
+        ? (swapFormEvmTierMaximumFeeWei(formFee.evm)?.standard ?? null)
+        : reviewStationFeeRaw
+  )
   const sourceAccountName = flow.walletOwnedSource
     ? (activeAccount?.accountDisplayName ?? undefined)
     : undefined

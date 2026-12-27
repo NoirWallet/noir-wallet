@@ -7,7 +7,7 @@ import { homeActivityPath } from '@/lib/wallet-entry'
 import { PrivateWithdrawStatus } from '@/popup/pages/send/components/private-withdraw-status'
 import { ZcashSendForm } from '@/popup/pages/send/components/zcash-send-form'
 import { CrossChainSendAdapter } from '@/popup/pages/send/cross-chain-send-adapter'
-import { SendPageShell } from '@/popup/pages/send/send-page-shell'
+import { SendAssetForm } from '@/popup/pages/send/send-asset-form'
 import { useSendAssetFlow } from '@/popup/pages/send/hooks/use-send-asset-flow'
 
 export function Send({ multiChainEnabled }: { readonly multiChainEnabled: boolean }) {
@@ -93,10 +93,10 @@ function SendAssetFlow({ requestedSourceMode }: { requestedSourceMode: string | 
         }
         onBack={flow.returnToEntry}
         onReturn={flow.handleCrossChainReturn}
-        shieldAvailable={flow.shell.availableShieldProviders.length > 0}
+        shieldAvailable={flow.availableShieldProviders.length > 0}
       />
     )
   }
 
-  return <SendPageShell {...flow.shell} />
+  return <SendAssetForm flow={flow} />
 }

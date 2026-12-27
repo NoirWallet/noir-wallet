@@ -13,18 +13,17 @@ import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeT
 import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
-import { SwapApprovalSubmittedView } from '@/popup/components/transaction/SwapApprovalSubmittedView'
-import { SwapStatusDisplay } from '@/popup/components/swap/SwapStatus'
+import {
+  LockedQuoteApprovalStatus,
+  showsLockedQuoteApproval
+} from '@/popup/pages/transactions/locked-page/components/approval-status'
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import {
   createGasStationPreview,
   GasStationNetworkFee,
   gasStationSubmissionCopy
 } from '@/popup/pages/gas-station/gas-panel'
-import { homeActivityPath } from '@/lib/wallet-entry'
-import { formatSymbol, getChainFromAssetId } from '@/lib/format'
-import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
-import { useNavigate } from '@/popup/provider/Router'
+import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
@@ -356,126 +355,21 @@ function CrossChainReviewFeeControl({
 
 export function CrossChainSendAdapter(options: CrossChainSendOptions) {
   const { t } = useTranslation()
-  const { navigate } = useNavigate()
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
   const send = useCrossChainSend(options)
   const approval = useLockedQuoteApproval(send.flow)
   const returnToInput = () => send.flow.returnToInput()
 
-  if (
-    send.state.viewStep === 'approval-pending' &&
-    send.state.combinedProgress &&
-    send.state.tokenIn &&
-    send.state.tokenOut
-  ) {
-    const combined = send.state.combinedProgress
-    const broadcast = combined.status === 'broadcast' ? combined : null
-    const beforeSubmission =
-      combined.status === 'broadcast'
-        ? undefined
-        : combined.status === 'approval-failed'
-          ? {
-              kind: 'approval-failed' as const,
-              error: combined.message ?? t('swap.approveAgain'),
-              onEdit: returnToInput
-            }
-          : combined.status === 'review-required'
-            ? {
-                kind: 'review-required' as const,
-                error: combined.message ?? t('swap.checkDetails'),
-                continueDisabled: send.state.preparing,
-                onContinue: () => {
-                  void send.flow.review()
-                }
-              }
-            : send.state.approvalError
-              ? {
-                  kind: 'retry' as const,
-                  error: send.state.approvalError,
-                  onEdit: returnToInput,
-                  disabled: send.state.preparing,
-                  onRetry: () => {
-                    void approval.continueAfterApproval()
-                  }
-                }
-              : { kind: 'submitting' as const }
+  if (showsLockedQuoteApproval(send.state, true)) {
     return (
-      <div className="page-container">
-        <SwapStatusDisplay
-          network={currentNetwork}
-          status={null}
-          actionName="Cross-chain Send"
-          tokenInSymbol={send.state.tokenIn.symbol}
-          tokenOutSymbol={formatSwapReceiveSymbol(send.state.tokenOut)}
-          amountIn={send.state.amountIn}
-          amountOut={send.state.amountOut}
-          originChain={
-            send.state.tokenIn.blockchain || getChainFromAssetId(send.state.tokenIn.assetId)
-          }
-          destinationChain={send.state.tokenOut.blockchain}
-          originTxHash={broadcast?.swapHash}
-          router={send.state.review?.router}
-          beforeSubmission={beforeSubmission}
-          onClose={broadcast ? options.onBack : returnToInput}
-          onViewActivity={() =>
-            navigate(homeActivityPath('public', broadcast?.swapId ?? combined.approvalId))
-          }
-        />
-      </div>
-    )
-  }
-
-  if (
-    send.state.viewStep === 'approval-pending' &&
-    send.state.submittedApproval &&
-    send.state.tokenIn
-  ) {
-    return (
-      <div className="page-container">
-        <PageHeader title={t('swap.tokenApproval')} />
-        <SwapApprovalSubmittedView
-          approval={send.state.submittedApproval}
-          token={send.state.tokenIn}
-          network={currentNetwork}
-          isSend
-          error={send.state.approvalError}
-          loading={send.state.preparing}
-          disabled={send.state.preparing}
-          awaitingHardwareSignature={
-            send.state.submittedApproval.awaitingHardwareSignature === true
-          }
-          onContinue={() => {
-            void approval.continueAfterApproval()
-          }}
-          onOpenActivity={() =>
-            navigate(homeActivityPath('public', send.state.submittedApproval!.graph.root.id))
-          }
-        />
-      </div>
-    )
-  }
-
-  if (send.state.viewStep === 'approval-pending' && send.state.tokenIn && send.state.tokenOut) {
-    return (
-      <div className="page-container">
-        <SwapStatusDisplay
-          network={currentNetwork}
-          status={null}
-          actionName="Cross-chain Send"
-          tokenInSymbol={send.state.tokenIn.symbol}
-          tokenOutSymbol={send.state.tokenOut.symbol}
-          amountIn={send.state.amountIn}
-          amountOut={send.state.amountOut}
-          originChain={
-            send.state.tokenIn.blockchain || getChainFromAssetId(send.state.tokenIn.assetId)
-          }
-          destinationChain={send.state.tokenOut.blockchain}
-          router={send.state.review?.router}
-          beforeSubmission={{ kind: 'submitting' }}
-          onClose={returnToInput}
-          onViewActivity={() => navigate(homeActivityPath('public'))}
-        />
-      </div>
+      <LockedQuoteApprovalStatus
+        state={send.state}
+        title="Cross-chain Send"
+        showSubmitting
+        onClose={returnToInput}
+        onBroadcastClose={options.onBack}
+        onReview={() => void send.flow.review()}
+        onContinueApproval={approval.continueAfterApproval}
+      />
     )
   }
 

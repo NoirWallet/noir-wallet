@@ -16,8 +16,7 @@ import {
 } from '@/services/confidential/near-confidential-send'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/services/swap/quote-review'
+
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-quote-error-message'
@@ -941,16 +940,10 @@ export function useZcashTransfer({
         network: currentNetwork
       }
       navigate(
-        carryQuotePreview(
-          buildPublicPrivateSendPath(
-            fundingSource === 'bonsai'
-              ? { ...route, fundingSource, sourceAddress: fromAddress }
-              : route
-          ),
-          {
-            ...rheaQuoteTerms(privateRoute.quote),
-            sourceAmount: privateDebitRaw ?? privateRoute.amountRaw
-          }
+        buildPublicPrivateSendPath(
+          fundingSource === 'bonsai'
+            ? { ...route, fundingSource, sourceAddress: fromAddress }
+            : route
         ),
         { replace: true }
       )

@@ -1,22 +1,12 @@
-import { LockedQuoteShell } from '@/popup/pages/transactions/locked-page/components/shell'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
-import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
-import {
-  createGasStationPreview,
-  GasStationNetworkFee,
-  gasStationSubmissionCopy
-} from '@/popup/pages/gas-station/gas-panel'
+import { createGasStationPreview, GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
-import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import { useSettingsStore } from '@/store/settings-store'
-import { useTranslation } from '@/i18n'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { usePublicPrivacySend } from '@/popup/pages/send/hooks/use-public-privacy-send'
 
-function PrivacySendFeeControl({
+export function PrivacySendFeeControl({
   send,
   review
 }: {
@@ -24,7 +14,7 @@ function PrivacySendFeeControl({
   readonly review: boolean
 }) {
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
-  const preparedTransfer = useLockedQuoteStore(state => state.preparedTransfer)
+  const { preparedTransfer } = send.flow.state
   if (send.flow.swap.isZecSource) {
     return send.flow.feeEstimate.fastAvailable ? (
       <NetworkFeeTierPicker
@@ -158,117 +148,5 @@ function PrivacySendFeeControl({
     <span>
       {send.sourceNetworkFee.amount} {send.sourceNetworkFee.symbol}
     </span>
-  )
-}
-
-export function PublicPrivacySendShell({
-  send,
-  onBack,
-  onReview,
-  onConfirm,
-  onContinueApproval,
-  onAmountChange,
-  onMaxClick,
-  onRecipientChange,
-  quoteExpired,
-  quoteAccepted,
-  quoteAcceptanceLabel,
-  quoteChanges,
-  onAccept
-}: {
-  readonly send: ReturnType<typeof usePublicPrivacySend>
-  readonly onBack: () => void
-  readonly onReview: () => void
-  readonly onConfirm: () => void
-  readonly onContinueApproval: () => void
-  readonly onAmountChange: (value: string) => void
-  readonly onMaxClick: () => void
-  readonly onRecipientChange: (value: string) => void
-  readonly quoteExpired: boolean
-  readonly quoteAccepted: boolean
-  readonly quoteAcceptanceLabel?: string
-  readonly quoteChanges: readonly QuoteTermsChange[]
-  readonly onAccept: () => void
-}) {
-  const { t } = useTranslation()
-  const insufficient = useLockedQuoteStore(state => state.insufficient)
-  const viewStep = useLockedQuoteStore(state => state.viewStep)
-  const tokenIn = useLockedQuoteStore(state => state.tokenIn)
-  const quote = useLockedQuoteStore(state => state.quote)
-  const stationSubmission = gasStationSubmissionCopy(
-    send.flow.gas.fundingPhase,
-    send.flow.gas.fundingStatus,
-    t
-  )
-  return (
-    <LockedQuoteShell
-      title="Send"
-      customRecipient
-      onBack={onBack}
-      onApprovalClose={() => send.flow.returnToInput()}
-      inputHeaderRight={
-        viewStep === 'input' ? (
-          <SwapSettingsButton disabled={send.flow.swap.isQuoting} onChange={send.flow.retryQuote} />
-        ) : undefined
-      }
-      onReview={onReview}
-      onConfirm={onConfirm}
-      onContinueApproval={onContinueApproval}
-      onAmountChange={onAmountChange}
-      onMaxClick={onMaxClick}
-      onRecipientChange={onRecipientChange}
-      quoteExpired={quoteExpired}
-      quoteAccepted={quoteAccepted}
-      quoteAcceptanceLabel={quoteAcceptanceLabel}
-      quoteChanges={quoteChanges}
-      onAccept={onAccept}
-      amountIn={send.reviewedAmountIn}
-      amountOut={send.reviewedAmountOut}
-      slippage={send.flow.swap.slippage}
-      sendMethod="NEAR Confidential"
-      appFee={send.appFee}
-      sourceNetworkFee={send.sourceNetworkFee}
-      sourceFeeControl={<PrivacySendFeeControl send={send} review />}
-      networkFeeControl={<PrivacySendFeeControl send={send} review={false} />}
-      catalogError={Boolean(send.flow.swap.catalogError && !send.flow.swap.tokenIn)}
-      onRetryCatalog={() => send.flow.swap.retryTokenCatalog()}
-      onRetryQuote={
-        send.flow.quoteRetryable && send.flow.liveQuoteRequest ? send.flow.retryQuote : undefined
-      }
-      onSelectRecipient={send.recipientNetworkSupported ? send.selectRecipient : undefined}
-      maxDisabled={send.maxDisabled}
-      maxDisabledReason={send.maxDisabledReason}
-      insufficient={insufficient || send.flow.preparedFeeUnaffordable}
-      insufficientSymbol={send.flow.reviewBalanceSymbol}
-      confirmDisabled={
-        insufficient ||
-        send.flow.preparedFeeUnaffordable ||
-        Boolean(send.gasBalanceNotice) ||
-        !quoteAccepted ||
-        Boolean(quoteAcceptanceLabel)
-      }
-      submissionTitle={stationSubmission?.submissionTitle}
-      submissionDescription={stationSubmission?.submissionDescription}
-      recipientLabel="NEAR Confidential"
-      sourceBadge="Public"
-      sourceAccountName={send.sourceAccountName}
-      sourceTransferDetails={send.sourceTransferDetails}
-      destinationDetails={send.destinationDetails}
-      approvalDetails={send.approvalDetails}
-      quoteError={send.inputQuoteError}
-      canGetQuote={send.canGetQuote}
-      providerName={quote?.router}
-      inputSourceBadge={send.inputSourceBadge}
-      quoteFee={
-        tokenIn && send.formAppFee ? (
-          <QuoteFeeAmount
-            sourceAmountRaw={send.formAppFee.sourceAmountRaw}
-            decimals={tokenIn.decimals}
-            symbol={tokenIn.symbol}
-            bps={send.formAppFee.bps}
-          />
-        ) : undefined
-      }
-    />
   )
 }
