@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import {
   INCOGNITO_VIEWER_UNAUTHORIZED,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
@@ -234,7 +234,7 @@ import {
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
 } from '@/services/confidential/shield-transfer-preference'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/confidential/confidential-near-quote'
+import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/clients/near-intents/confidential/near-quote'
 import {
   nearDirectQuoteAsset,
   nearWrappedClusterAsset,

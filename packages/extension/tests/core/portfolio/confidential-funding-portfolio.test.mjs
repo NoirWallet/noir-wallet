@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
 
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { fingerprintConfidentialValue } from '../../../src/services/confidential/confidential-funding-model.ts'
 import { buildConfidentialPortfolioView, filterConfidentialPortfolioMappings, projectConfidentialOnlyEvmAssets } from '../../../src/services/confidential/confidential-funding-portfolio.ts'

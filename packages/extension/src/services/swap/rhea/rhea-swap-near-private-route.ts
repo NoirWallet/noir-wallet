@@ -11,7 +11,7 @@ import {
   NEAR_MOVE_CANNOT_SIGN,
   NEAR_MOVE_UNAVAILABLE
 } from '@/core/chains/near/near-incognito-move'
-import type { QuoteRequest } from './rhea-swap-protocol'
+import type { QuoteRequest } from '@/services/clients/crosschain-dex/protocol'
 import type { PrivateQuotePurpose, PrivateSwapAccountRoute } from './rhea-swap-model'
 import type { AssetRef, ChainRef } from '@/core/swap/rhea-swap-request'
 

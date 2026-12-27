@@ -3,13 +3,13 @@ import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 
 import { SwapTokenCatalog } from '../../../src/services/swap/swap-token-catalog.ts'
-import { evaluateIntentsStatusQuoteBinding } from '../../../src/services/swap/intents/intents-api.ts'
+import { evaluateIntentsStatusQuoteBinding } from '../../../src/services/clients/near-intents/one-click/intents-api.ts'
 import { parseSwapTokenCatalogResponse } from '../../../src/core/chains/swap-token-catalog.ts'
-import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
+import { fetchQuote } from '../../../src/services/clients/near-intents/one-click/swap-quote.ts'
 import {
   parseQuoteSuccessResponse,
   parseSwapStatusResponse
-} from '../../../src/services/swap/one-click-swap-response.ts'
+} from '../../../src/services/clients/near-intents/one-click/response.ts'
 import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/swap-token-icons.ts'
 
 function installCatalogStorage(testContext) {

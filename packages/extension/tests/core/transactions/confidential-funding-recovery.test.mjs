@@ -7,11 +7,11 @@ import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/so
 import {
   OneClickAuthorizationRequired,
   OneClickStatusClient
-} from '../../../src/services/swap/intents/one-click-status-client.ts'
+} from '../../../src/services/clients/near-intents/one-click/status-client.ts'
 import {
   ConfidentialFundingApiError,
   parseConfidentialOneClickStatus
-} from '../../../src/services/confidential/confidential-funding-api.ts'
+} from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/background/confidential/confidential-funding-store.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import {

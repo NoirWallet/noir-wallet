@@ -17,7 +17,7 @@ import { isPositiveRaw } from '@/core/transactions/confidential-funding-binding'
 import { isAddress } from 'viem'
 import { isValidExternalRecipient } from './confidential-funding-recipient'
 import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import { NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID } from './confidential-near-quote'
+import { NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID } from '@/services/clients/near-intents/confidential/near-quote'
 import type { Network } from '@/types'
 import { NOIR_SEND_REFERRAL, NOIR_SWAP_REFERRAL, type NoirIntentsReferral } from '@/config/intents'
 import {
@@ -27,7 +27,7 @@ import {
   type ConfidentialQuote
 } from './confidential-funding-model'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import { readConfidentialQuoteAppFees } from './confidential-funding-api'
+import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/confidential/funding-api'
 
 interface ConfidentialFundingRouteInput {
   readonly source: Readonly<{

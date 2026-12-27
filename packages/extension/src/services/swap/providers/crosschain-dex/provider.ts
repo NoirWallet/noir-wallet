@@ -1,7 +1,10 @@
 import type { RheaAccessTokens } from '@/config/intents'
-import { RheaSwapApi } from '../../rhea-swap-api'
+import { RheaSwapApi } from '@/services/clients/crosschain-dex/api'
 import { rheaFeePurpose, type RheaSwapQuoteScope } from '../../rhea/rhea-swap-model'
-import { serializeQuoteRequest, type QuoteRequest } from '../../rhea/rhea-swap-protocol'
+import {
+  serializeQuoteRequest,
+  type QuoteRequest
+} from '@/services/clients/crosschain-dex/protocol'
 import type { SwapBuildInput, SwapPricingProvider } from '../../quote-routing'
 
 export class CrosschainDexProvider implements SwapPricingProvider {

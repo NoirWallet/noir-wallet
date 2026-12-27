@@ -71,8 +71,8 @@ import {
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/services/swap/rhea/rhea-swap-error.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+} from '../../../src/services/clients/crosschain-dex/error.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { reconcileSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'

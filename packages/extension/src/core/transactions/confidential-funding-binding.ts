@@ -1,3 +1,4 @@
+import type { OneClickOrder } from './one-click-order'
 import { confidentialPrivateTokenId } from '@/core/portfolio/confidential-balances'
 
 export interface ConfidentialQuotePayload {
@@ -14,6 +15,26 @@ export interface ConfidentialQuotePayload {
     refundFee?: string
     timeEstimate?: number
   }>
+}
+
+export interface ConfidentialQuote extends ConfidentialQuotePayload {
+  readonly correlationId: string
+  readonly oneClickOrder?: OneClickOrder
+}
+
+export function confidentialQuoteAppFeeBps(
+  quote: Pick<ConfidentialQuote, 'quoteRequest'> | undefined
+): number {
+  const fees = quote?.quoteRequest?.appFees
+  if (!Array.isArray(fees)) return 0
+  let total = 0
+  for (const entry of fees) {
+    const fee: unknown = entry?.fee
+    if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 0
+    total += fee
+    if (total > 10_000) return 0
+  }
+  return total
 }
 
 export type ConfidentialErc191SignedPayload = Readonly<{

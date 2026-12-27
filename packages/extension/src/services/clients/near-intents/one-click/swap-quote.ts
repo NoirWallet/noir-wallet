@@ -8,16 +8,19 @@ import {
   request
 } from '@/lib/fetch'
 import { logger } from '@/lib/logger'
-import { getRheaSwapMinimumAmountMessage } from '@/services/swap/rhea/rhea-swap-error'
+import { getRheaSwapMinimumAmountMessage } from '@/services/clients/crosschain-dex/error'
 import { NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
-import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
+import type {
+  QuoteParams,
+  QuoteResult
+} from '@/services/clients/near-intents/one-click/intents-api'
 import {
   createOneClickQuoteRequest,
   matchesOneClickQuoteViewer,
   requestOneClickQuote
-} from '@/services/swap/one-click-quote'
-import { parseQuoteSuccessResponse } from '@/services/swap/one-click-swap-response'
+} from '@/services/clients/near-intents/one-click/quote'
+import { parseQuoteSuccessResponse } from '@/services/clients/near-intents/one-click/response'
 
 function getSwapQuoteErrorMessage(error: unknown): string {
   if (error instanceof FetchError && error.userMessage) return error.userMessage

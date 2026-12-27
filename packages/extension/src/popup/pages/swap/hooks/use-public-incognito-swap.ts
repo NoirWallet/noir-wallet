@@ -5,7 +5,7 @@ import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import { requiresOmniAccount } from '@/services/swap/rhea/rhea-swap-protocol'
+import { requiresOmniAccount } from '@/services/clients/crosschain-dex/protocol'
 import { findAssetPrice } from '@/core/prices'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { getZcashChainId } from '@/core/chains/registry'

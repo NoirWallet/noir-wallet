@@ -27,12 +27,12 @@ import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable,
   readConfidentialQuoteAppFees
-} from './confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 import {
   assertNearConfidentialDepositAddress,
   isNearChainConfidentialProtocolAsset,
   normalizeNearConfidentialQuote
-} from './confidential-near-quote'
+} from '@/services/clients/near-intents/confidential/near-quote'
 import {
   directConfidentialRecipientType,
   directSpendFeesMatch,

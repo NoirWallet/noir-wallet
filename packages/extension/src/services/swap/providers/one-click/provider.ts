@@ -24,9 +24,12 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type {
   OneClickAccount,
   OneClickStatusQuery
-} from '@/services/swap/intents/one-click-status-client'
+} from '@/services/clients/near-intents/one-click/status-client'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
-import { confidentialQuoteAppFeeBps, fingerprintConfidentialValue } from '@/services/confidential'
+import {
+  confidentialQuoteAppFeeBps,
+  fingerprintConfidentialValue
+} from '@/core/transactions/confidential-funding-binding'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/transactions/rhea-swap-asset-identity'
 import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
@@ -41,17 +44,17 @@ import {
   ONE_CLICK_CONFIDENTIAL_BRIDGE,
   chooseConfidentialOneClickViewer,
   confidentialOneClickViewerError
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import type {
   QuoteRequest,
   SwapBuildDataRaw,
   SwapQuoteDataRaw
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import {
   parseConfidentialOneClickStatus,
   readConfidentialQuoteAppFees,
   type ConfidentialFundingApi
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 import type { FundingSource } from '@/types/wallet'
 import type { SwapBuildInput, SwapPricingProvider } from '../../quote-routing'
 import { RHEA_SWAP_CHAIN_CATALOG, type AssetRef } from '@/core/swap/rhea-swap-request'

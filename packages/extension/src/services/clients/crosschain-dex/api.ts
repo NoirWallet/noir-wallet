@@ -12,13 +12,13 @@ import {
 import {
   classifyRheaBuildFailure,
   classifyRheaQuoteFailure
-} from '@/services/swap/rhea-swap-quote-failure'
+} from '@/services/clients/crosschain-dex/quote-failure'
 import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
   type RheaSwapErrorStage
-} from '@/services/swap/rhea/rhea-swap-error'
+} from '@/services/clients/crosschain-dex/error'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024

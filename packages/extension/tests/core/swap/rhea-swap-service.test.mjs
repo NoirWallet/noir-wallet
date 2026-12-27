@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/dapp/near/near-dapp-codecs.ts'
 import { OneClickSwapProvider } from '../../../src/services/swap/providers/one-click/provider.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
@@ -10,13 +10,11 @@ import {
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+} from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import {
-  readRheaDestinationHash,
-  readRheaOrderSettlement
-} from '../../../src/services/swap/rhea/rhea-order-status.ts'
+import { readRheaDestinationHash } from '../../../src/services/clients/crosschain-dex/order-response.ts'
+import { readRheaOrderSettlement } from '../../../src/services/swap/rhea/rhea-order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView

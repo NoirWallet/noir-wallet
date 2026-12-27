@@ -41,7 +41,7 @@ import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
   NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
   NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/services/confidential/confidential-near-quote'
+} from '@/services/clients/near-intents/confidential/near-quote'
 import {
   decodeNearContractId,
   isNearBridgeFungibleContract,

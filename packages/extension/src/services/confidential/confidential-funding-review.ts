@@ -6,7 +6,7 @@ import {
   type ConfidentialFundingReview,
   type ConfidentialQuote
 } from './confidential-funding-model'
-import { readConfidentialQuoteAppFees } from './confidential-funding-api'
+import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/confidential/funding-api'
 import {
   quoteDeadline,
   sumFundingQuoteOutputs,

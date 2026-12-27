@@ -10,7 +10,7 @@ import {
   type SwapBuildDataRaw,
   type SwapBuildRequestRaw,
   type SwapExecution
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import { parseCanonicalBase64 } from '@/infrastructure/chains/solana/solana-rpc-codecs'
 import {
   bindBridge,

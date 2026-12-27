@@ -9,7 +9,7 @@ import {
   type NearIntentsTransactionBinding,
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
-import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type {
   PrivateQuotePurpose,

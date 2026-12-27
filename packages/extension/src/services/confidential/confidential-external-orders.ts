@@ -32,12 +32,12 @@ import {
   parseConfidentialOneClickStatus,
   type ConfidentialPrivateOrder,
   type ConfidentialStatus
-} from './confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 import {
   assertNearConfidentialDepositAddress,
   isNearChainConfidentialProtocolAsset,
   normalizeNearConfidentialQuote
-} from './confidential-near-quote'
+} from '@/services/clients/near-intents/confidential/near-quote'
 import type { ConfidentialFundingQuotes } from './confidential-funding-quotes'
 import { isValidExternalRecipient } from './confidential-funding-recipient'
 

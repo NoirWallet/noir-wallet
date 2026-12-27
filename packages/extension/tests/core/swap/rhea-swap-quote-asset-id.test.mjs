@@ -3,8 +3,8 @@ import { it } from 'node:test'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { serializeQuoteRequest } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
+} from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
+import { serializeQuoteRequest } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import {
   toRheaSwapToken,
   toRheaSwapProtocolRequest

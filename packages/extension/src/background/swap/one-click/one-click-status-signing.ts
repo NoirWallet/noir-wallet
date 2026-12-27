@@ -44,12 +44,12 @@ import {
 import type {
   OneClickAccount,
   OneClickTokenScope
-} from '@/services/swap/intents/one-click-status-client'
+} from '@/services/clients/near-intents/one-click/status-client'
 import {
   OneClickUnsupportedWalletError,
   type OneClickChallenge
-} from '@/services/swap/one-click-status-api'
-import { chooseConfidentialOneClickViewer } from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/near-intents/one-click/status-api'
+import { chooseConfidentialOneClickViewer } from '@/services/clients/crosschain-dex/protocol'
 import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 import type { AccountData, FundingSource, WalletItem } from '@/types/wallet'
 

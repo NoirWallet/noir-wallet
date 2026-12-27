@@ -42,7 +42,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { accountContextTransition } from '../account/account-context-transition'
-import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { ConfidentialFundingApi } from '@/services/clients/near-intents/confidential/funding-api'
 import {
   CONFIDENTIAL_FUNDING_MONITOR_ALARM,
   ConfidentialFundingCoordinator,
@@ -58,7 +58,7 @@ import {
 import {
   NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
   NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/services/confidential/confidential-near-quote'
+} from '@/services/clients/near-intents/confidential/near-quote'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { createNearSigner } from '../chains/native/native-signing'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'

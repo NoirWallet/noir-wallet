@@ -19,7 +19,7 @@ const {
   readNativeZecIntentsSwapStatus
 } = await import('../../../src/background/swap/native-zec-intents-swap.ts')
 const { ConfidentialFundingApi } =
-  await import('../../../src/services/confidential/confidential-funding-api.ts')
+  await import('../../../src/services/clients/near-intents/confidential/funding-api.ts')
 const { BackgroundZcashWalletRuntime } =
   await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
 const bonsaiReceiver =

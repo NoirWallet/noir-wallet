@@ -16,7 +16,7 @@ const { readExternalReceiveConfirmations } =
 const { decodeTransportRelayBody, encodeTransportRelayBody, setTransportPrivateFetchRelay } =
   await import('../../../../src/infrastructure/transport/private-fetch-relay.ts')
 const { TRANSPORT_UNAVAILABLE_ERROR } = await import('../../../../src/core/transport/protocol.ts')
-const { RheaSwapApi } = await import('../../../../src/services/swap/rhea-swap-api.ts')
+const { RheaSwapApi } = await import('../../../../src/services/clients/crosschain-dex/api.ts')
 const { getRheaSwapErrorMessage } =
   await import('../../../../src/services/swap/rhea/rhea-swap-client.ts')
 const { createEvmRpcClient } =

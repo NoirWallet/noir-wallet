@@ -4,8 +4,8 @@ import {
   OneClickStatusClient,
   type OneClickAccount,
   type OneClickStatusQuery
-} from '@/services/swap/intents/one-click-status-client'
-import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+} from '@/services/clients/near-intents/one-click/status-client'
+import type { OneClickChallenge } from '@/services/clients/near-intents/one-click/status-api'
 import { hasOneClickWalletAccount, resolveOneClickSigner } from './one-click-status-signing'
 import { oneClickStatusTokens } from './one-click-status-tokens'
 

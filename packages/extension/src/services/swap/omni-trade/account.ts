@@ -4,7 +4,7 @@ import {
   SwapSdkError
 } from '@rhea-finance/cross-chain-aggregation-dex'
 import { RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
-import { resolveMcaSigner, type McaSigner } from '@/services/swap/rhea/rhea-swap-protocol'
+import { resolveMcaSigner, type McaSigner } from '@/services/clients/crosschain-dex/protocol'
 import type { OmniAccountState, OmniPaymentTransaction } from '@/services/swap/rhea/rhea-swap-model'
 import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'

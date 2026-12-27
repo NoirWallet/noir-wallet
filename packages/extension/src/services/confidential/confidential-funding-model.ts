@@ -6,9 +6,11 @@ export {
 import type {
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest,
-  ConfidentialQuotePayload
+  ConfidentialQuote
 } from '@/core/transactions/confidential-funding-binding'
 export {
+  type ConfidentialQuote,
+  confidentialQuoteAppFeeBps,
   type ConfidentialErc191SignedPayload,
   type ConfidentialNep413SignedPayload,
   type ConfidentialSignedPayload,
@@ -34,26 +36,6 @@ import {
 } from '@/core/transactions/confidential-funding-progress'
 
 export const CONFIDENTIAL_SESSION_REQUIRED_ERROR = 'Shield authorization is required.'
-
-export interface ConfidentialQuote extends ConfidentialQuotePayload {
-  readonly correlationId: string
-  readonly oneClickOrder?: OneClickOrder
-}
-
-export function confidentialQuoteAppFeeBps(
-  quote: Pick<ConfidentialQuote, 'quoteRequest'> | undefined
-): number {
-  const fees = quote?.quoteRequest?.appFees
-  if (!Array.isArray(fees)) return 0
-  let total = 0
-  for (const entry of fees) {
-    const fee: unknown = entry?.fee
-    if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee < 0) return 0
-    total += fee
-    if (total > 10_000) return 0
-  }
-  return total
-}
 
 export interface ConfidentialWithdrawRow {
   readonly sequence: number

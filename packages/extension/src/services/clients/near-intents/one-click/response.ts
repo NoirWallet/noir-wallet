@@ -1,9 +1,9 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { formatUnits } from 'viem'
-import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapStatus, SwapStatusType } from '@/core/swap/swap-progress'
 import { parseOneClickDepositMemo } from '@/core/transactions/one-click-order'
-import { readOneClickAppFees } from '@/services/swap/one-click-quote'
+import { readOneClickAppFees } from '@/services/clients/near-intents/one-click/quote'
 
 const SWAP_STATUS_TYPES = Object.freeze([
   'KNOWN_DEPOSIT_TX',

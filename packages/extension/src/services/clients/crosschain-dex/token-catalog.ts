@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/record'
-import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
-import type { SwapTokenListItem } from '@/services/swap/rhea/rhea-swap-protocol'
+import { RheaSwapHttpError } from '@/services/clients/crosschain-dex/error'
+import type { SwapTokenListItem } from '@/services/clients/crosschain-dex/protocol'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 function readString(value: unknown): string | null {

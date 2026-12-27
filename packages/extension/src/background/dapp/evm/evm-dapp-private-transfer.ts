@@ -11,7 +11,7 @@ import {
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 import { queryOneClickOrderStatus } from '../../swap/one-click/one-click-status'
 import { resolveRheaPrivateTransferToken, type RheaSwapSubmissionView } from '@/services/swap/rhea'
 import type { RheaSwapSessionCoordinator } from '../../swap/rhea/rhea-swap-session-coordinator'

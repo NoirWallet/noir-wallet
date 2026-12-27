@@ -6,7 +6,7 @@ import type {
   Quote,
   QuoteRequest,
   SwapBuildRequestRaw
-} from './rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 
 export interface SwapBuildInput {
   quote: Quote

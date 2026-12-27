@@ -19,7 +19,7 @@ import type {
   ConfidentialBalance,
   ConfidentialOrderAuthToken,
   ConfidentialSession
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 
 function canonicalConfidentialSigner(signerId: string): string {
   return isConfidentialEvmSigner(signerId) ? signerId.toLowerCase() : signerId

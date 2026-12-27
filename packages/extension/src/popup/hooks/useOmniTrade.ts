@@ -7,7 +7,7 @@ import type {
 } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
-import { isOmniTrade, resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
+import { isOmniTrade, resolveMcaWallet } from '@/services/clients/crosschain-dex/protocol'
 import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
 import { isSwapRouteUnavailable } from '@/services/swap/swap-quote-error-message'
 import type { OmniAccountAction, RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'

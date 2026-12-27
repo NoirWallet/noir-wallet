@@ -18,7 +18,7 @@ import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '../../../src/services/confidential/confidential-funding-api.ts'
+} from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { readNativeZecActiveAccountSnapshot } from '../../../src/background/chains/zcash/native-zec-active-account.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'

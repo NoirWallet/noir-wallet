@@ -178,7 +178,7 @@ import {
   type ConfidentialPrivateOrder,
   type ConfidentialSession,
   type ConfidentialStatus
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/confidential/funding-api'
 import {
   EvmConfidentialDepositAdapter,
   isEvmConfidentialDepositIdentity,
@@ -196,7 +196,7 @@ import {
   chooseConfidentialOneClickViewer,
   confidentialOneClickViewerError,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 import {
   isNearImplicitAccountId,
   parseNearAccountId,
@@ -226,7 +226,7 @@ import {
   authorizeOneClickOrderOwner,
   type queryOneClickOrderStatus
 } from '../swap/one-click/one-click-status'
-import { OneClickAuthorizationRequired } from '@/services/swap/intents/one-click-status-client'
+import { OneClickAuthorizationRequired } from '@/services/clients/near-intents/one-click/status-client'
 import {
   sameNativeZecQuoteBinding,
   zecToZats,

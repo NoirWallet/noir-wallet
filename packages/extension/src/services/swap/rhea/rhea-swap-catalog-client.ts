@@ -5,12 +5,12 @@ import type { RheaAccessTokens } from '@/config/intents'
 import { CrosschainDexProvider } from '../providers/crosschain-dex/provider'
 import { selectSwapProvider } from '../quote-routing'
 import type { RheaSwapQuoteScope } from '@/services/swap/rhea/rhea-swap-model'
-import type { RheaSwapApi } from '@/services/swap/rhea-swap-api'
+import type { RheaSwapApi } from '@/services/clients/crosschain-dex/api'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '@/services/swap/rhea-swap-token-catalog'
-import { RheaSwapHttpError } from '@/services/swap/rhea/rhea-swap-error'
+} from '@/services/clients/crosschain-dex/token-catalog'
+import { RheaSwapHttpError } from '@/services/clients/crosschain-dex/error'
 import {
   createSwapBuildRequest,
   isOneClickConfidentialRoute,
@@ -24,7 +24,7 @@ import {
   type SwapOrderSubmitDataRaw,
   type SwapReportRequestRaw,
   type SwapTokenListItem
-} from '@/services/swap/rhea/rhea-swap-protocol'
+} from '@/services/clients/crosschain-dex/protocol'
 
 interface PublicConfidentialStatusScope {
   readonly walletId: string
