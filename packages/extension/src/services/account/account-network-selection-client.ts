@@ -1,3 +1,4 @@
+import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry
@@ -6,21 +7,17 @@ import type { AccountNetworkFamily } from '@/core/wallet/account-network-selecti
 import { getResponseErrorMessage } from '@/lib/errors'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
-const FAMILY_ORDER: readonly AccountNetworkFamily[] = ['zcash', 'evm', 'bitcoin', 'solana', 'near']
-
 export function availableSoftwareAccountFamilies(): readonly AccountNetworkFamily[] {
   const available = new Set(
     createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(DEFAULT_NETWORK))
       .list()
       .map(chain => chain.family)
   )
-  return FAMILY_ORDER.filter(family => available.has(family))
+  return CHAIN_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].flag && available.has(family))
 }
 
 export function manageableSoftwareAccountFamilies() {
-  return availableSoftwareAccountFamilies().filter(
-    family => family === 'zcash' || family === 'evm' || family === 'near'
-  )
+  return availableSoftwareAccountFamilies().filter(family => CHAIN_FAMILY_POLICY[family].managed)
 }
 
 export async function setAccountNetworkSelection(input: {

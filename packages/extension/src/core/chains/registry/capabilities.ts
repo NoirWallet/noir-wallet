@@ -1,5 +1,7 @@
+import type { ChainFamily } from '@/config/multichain-feature-flags'
+
+export type { ChainFamily }
 export type CapabilityStatus = 'available' | 'waiting' | 'unsupported'
-export type ChainFamily = 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'tron' | 'near'
 export type ChainNetworkKind = 'mainnet' | 'testnet' | 'devnet' | 'custom'
 export type TransactionModel = 'account' | 'utxo' | 'hybrid-utxo'
 export type TransactionAction =

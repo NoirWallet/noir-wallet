@@ -34,6 +34,7 @@ import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
 import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -491,10 +492,7 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       const chain = chainById.get(asset.asset.chainId)
       return chain &&
         isSelectableChainFamily(chain.chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) &&
-        (chain.chain.family === 'evm' ||
-          chain.chain.family === 'bitcoin' ||
-          chain.chain.family === 'solana' ||
-          chain.chain.family === 'near') &&
+        CHAIN_FAMILY_POLICY[chain.chain.family].multichainSend &&
         (mainSendChainIds.has(chain.chain.id) ||
           (privateSource &&
             incognito.transactionNetworks.some(item => item.chain.id === chain.chain.id)))

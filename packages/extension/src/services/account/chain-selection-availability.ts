@@ -1,39 +1,18 @@
 import {
-  BITCOIN_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG,
-  NEAR_CHAIN_FEATURE_FLAG,
-  SOLANA_CHAIN_FEATURE_FLAG,
-  ZCASH_CHAIN_FEATURE_FLAG,
+  isChainFamilyEnabled as isSelectableChainFamily,
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
-export type SelectableChainFamily = 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near'
-
-const FAMILY_FLAGS: Readonly<Record<SelectableChainFamily, ChainFeatureFlagValue>> = {
-  zcash: ZCASH_CHAIN_FEATURE_FLAG,
-  evm: EVM_CHAIN_FEATURE_FLAG,
-  bitcoin: BITCOIN_CHAIN_FEATURE_FLAG,
-  solana: SOLANA_CHAIN_FEATURE_FLAG,
-  near: NEAR_CHAIN_FEATURE_FLAG
-}
+export { isSelectableChainFamily }
 
 export const DEFERRED_CHAIN_CHOICES = Object.freeze([
   { family: 'bitcoin', label: 'Bitcoin', iconAlias: 'bitcoin' },
   { family: 'solana', label: 'Solana', iconAlias: 'solana' },
   { family: 'near', label: 'NEAR', iconAlias: 'near' }
 ] as const)
-
-export function isSelectableChainFamily(
-  family: string,
-  enabledFlags: readonly ChainFeatureFlagValue[]
-): boolean {
-  return (
-    family in FAMILY_FLAGS && enabledFlags.includes(FAMILY_FLAGS[family as SelectableChainFamily])
-  )
-}
 
 export function selectableChainOptions<T extends { readonly family: string }>(
   options: readonly T[],

@@ -3,7 +3,7 @@ import {
   EVM_CHAIN_FEATURE_FLAG,
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG,
-  ZCASH_CHAIN_FEATURE_FLAG,
+  isChainFamilyEnabled,
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
 
@@ -63,22 +63,8 @@ export function isNewWalletFamilyEnabled(
   family: string,
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): boolean {
-  switch (family) {
-    case 'zcash':
-      return enabledFlags.includes(ZCASH_CHAIN_FEATURE_FLAG)
-    case 'evm':
-    case 'eip155':
-      return resolveEvmFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
-    case 'bitcoin':
-    case 'bip122':
-      return resolveBitcoinFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
-    case 'solana':
-      return resolveSolanaFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
-    case 'near':
-      return resolveNearFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
-    default:
-      return false
-  }
+  const canonical = family === 'eip155' ? 'evm' : family === 'bip122' ? 'bitcoin' : family
+  return isChainFamilyEnabled(canonical, enabledFlags)
 }
 
 export function areNewHardwareWalletFamiliesEnabled(
