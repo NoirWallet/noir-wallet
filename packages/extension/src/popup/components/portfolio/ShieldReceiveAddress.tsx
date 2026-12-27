@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { shieldReceiveFailureMessage } from '@/services/shield/funding/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -7,16 +8,9 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveSwapTokenIconUrl } from '@/core/chains/swap-token-catalog'
 import {
-  externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/services/shield/funding/external-deposit'
-import {
-  getSwapQuoteFailureMessage,
-  getSwapQuoteNotice,
-  isSwapRouteUnavailable,
-  NO_SWAP_ROUTE_NOTICE
-} from '@/services/swap/swap-quote-error-message'
 import type { Network } from '@/types'
 import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -411,19 +405,8 @@ export function ShieldReceiveAddress({
       setOpen(true)
       pendingRequest.current = null
     } catch (cause) {
-      if (mounted.current && scopeRef.current === requestScope) {
-        const depositMessage = externalShieldDepositFailureMessage(cause)
-        const quoteFailure =
-          (cause as { depositStage?: unknown } | null)?.depositStage === 'quote' ||
-          isSwapRouteUnavailable(cause)
-        setError(
-          depositMessage === 'Enter a NEAR account'
-            ? depositMessage
-            : quoteFailure
-              ? getSwapQuoteFailureMessage(cause) || depositMessage
-              : depositMessage
-        )
-      }
+      if (mounted.current && scopeRef.current === requestScope)
+        setError(shieldReceiveFailureMessage(cause, t))
     } finally {
       busyRef.current = false
       if (mounted.current) setBusy(false)
@@ -908,8 +891,8 @@ export function ShieldReceiveAddress({
               <NearAccessKeyUnavailableNotice message={error} />
             ) : error ? (
               <TransactionNotice
-                message={getSwapQuoteNotice(error, t) ?? error}
-                tone={error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'warning'}
+                message={error}
+                tone={error === t('portfolio.receiveRouteUnavailable') ? 'muted' : 'warning'}
                 onRetry={() => void createAddress()}
                 retrying={busy}
               />
@@ -939,9 +922,9 @@ export function ShieldReceiveAddress({
         <NearAccessKeyUnavailableNotice message={error} className="mt-2" />
       ) : error ? (
         <TransactionNotice
-          message={getSwapQuoteNotice(error, t) ?? error}
+          message={error}
           className="mt-2"
-          tone={error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error'}
+          tone={error === t('portfolio.receiveRouteUnavailable') ? 'muted' : 'error'}
         />
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
