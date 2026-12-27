@@ -13,7 +13,26 @@ export const settingsMessages = {
   developerSettings: ['Developer Settings', '개발자 설정', '開發者設定'],
   voting: ['Zcash voting', 'Zcash 투표', 'Zcash 投票'],
   help: ['Help', '도움말', '說明'],
+  checkForUpdates: ['Check for updates', '업데이트 확인', '檢查更新'],
   about: ['About', '정보', '關於'],
+  checkingForUpdates: ['Checking for updates…', '업데이트 확인 중…', '正在檢查更新…'],
+  checkAgain: ['Check again', '다시 확인', '再次檢查'],
+  updateWaiting: [
+    'Waiting for Chrome to make the update available.',
+    'Chrome에서 업데이트를 제공할 때까지 기다리는 중입니다.',
+    '正在等待 Chrome 提供更新。'
+  ],
+  updatePreparing: ['Preparing the update…', '업데이트 준비 중…', '正在準備更新…'],
+  updateCheckThrottled: [
+    'Please wait before checking again.',
+    '잠시 후 다시 확인하세요.',
+    '請稍候再檢查。'
+  ],
+  updateCheckFailed: [
+    'Couldn’t check for updates.',
+    '업데이트를 확인하지 못했습니다.',
+    '無法檢查更新。'
+  ],
   updateAvailable: ['Update available', '업데이트 가능', '有可用的更新'],
   whatsNew: ["What's new", '업데이트 내용', '更新內容'],
   loadingUpdate: ['Loading update information', '업데이트 정보 불러오는 중', '正在載入更新資訊'],
@@ -28,6 +47,11 @@ export const settingsMessages = {
     '重新啟動前，請先完成所有進行中的交易。'
   ],
   restart: ['Restart now', '지금 다시 시작', '立即重新啟動'],
+  restartingForUpdate: [
+    'Restarting Noir Wallet…',
+    'Noir Wallet 다시 시작 중…',
+    '正在重新啟動 Noir Wallet…'
+  ],
   upToDate: [
     'Noir Wallet is up to date',
     'Noir Wallet이 최신 버전입니다',
