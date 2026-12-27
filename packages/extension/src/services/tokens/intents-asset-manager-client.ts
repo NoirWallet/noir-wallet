@@ -9,7 +9,7 @@ import {
   resolveManagedIntentsAssets,
   type IntentsManagedAsset
 } from '@/services/tokens/intents-managed-assets'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 
 function readRecord(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {

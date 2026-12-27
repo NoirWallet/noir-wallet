@@ -9,7 +9,7 @@ import {
   subscribeLedgerWalletSession,
   unmarkLedgerWalletHostMounted
 } from '@/services/hardware/ledger-wallet-session'
-import { canHostLedgerWalletSigning } from '@/services/shield/hardware-tab'
+import { canHostLedgerWalletSigning } from '@/services/hardware/wallet-tab'
 
 const LedgerSigningHostRuntime = lazy(() =>
   import('./LedgerSigningHostRuntime').then(module => ({

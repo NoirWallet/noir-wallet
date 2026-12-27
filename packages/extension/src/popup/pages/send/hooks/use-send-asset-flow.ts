@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { needsHardwareWalletTab } from '@/services/shield/hardware-tab'
+import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { isFundingSource } from '@/core/zcash/address'
 import { useNavigate } from '@/popup/provider/Router'

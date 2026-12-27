@@ -27,7 +27,7 @@ import {
 import { SearchInput } from '../../components/ui/input'
 import { isEvmTokenContractAddress } from '@/services/tokens/token-address-discovery'
 import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalog

@@ -15,6 +15,10 @@ const restrictedLayers = new Map([
   ['lib', ['services', 'store', 'popup', 'background']]
 ])
 const layersWithoutServices = new Set(['core', 'popup', 'background'])
+const restrictedServiceDomains = new Map([
+  ['swap', ['shield', 'workflows']],
+  ['shield', ['swap', 'workflows']]
+])
 
 function staticString(node) {
   if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
@@ -64,9 +68,18 @@ const directLayerReferences = {
       if (specifier === undefined) return
       const target = extensionModulePath(specifier, filename)
       if (!target) return
-      const [targetLayer] = relative(extensionRoot, target).split(sep)
+      const [targetLayer, domain] = relative(extensionRoot, target).split(sep)
       if (forbidden.includes(targetLayer)) {
         context.report({ node, messageId: 'reference', data: { from: layer, to: targetLayer } })
+      }
+      if (layer !== 'services' || targetLayer !== 'services') return
+      const from = directories[0]
+      if (from === 'clients' ? domain !== 'clients' : restrictedServiceDomains.get(from)?.includes(domain)) {
+        context.report({
+          node,
+          messageId: 'reference',
+          data: { from: `services/${from}`, to: `services/${domain}` }
+        })
       }
     }
 

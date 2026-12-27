@@ -22,7 +22,7 @@ import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import type { BitcoinTransferSubmission } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { projectNearPublicSendAsset } from '@/services/swap/near-quote-asset-execution'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
   nearWalletClient,
   type NearTransferReview,

@@ -60,7 +60,7 @@ import {
   type ExternalShieldDeposit
 } from '@/services/shield/funding/client'
 import { buildShieldActionPath } from '@/services/shield/action-selection'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/hardware-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 
 export interface ShieldReceiveAddressProps {

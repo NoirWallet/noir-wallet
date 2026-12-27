@@ -36,7 +36,7 @@ import {
 } from '@/services/hardware/wallet-signing'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { currentWalletRoute, needsHardwareWalletTab } from '@/services/shield/hardware-tab'
+import { currentWalletRoute, needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
 
 const SOL_DECIMALS = 9
 

@@ -29,7 +29,7 @@ import {
   resolveNativeZecIntentsDestination
 } from '@/services/workflows/shield-swap'
 import { type SwapSession } from '@/services/swap/swap-page-model'
-import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import {
   listShieldFundingAssets,
@@ -55,7 +55,7 @@ import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
 } from '@/services/shield/login'
-import { needsShieldHardwareTab } from '@/services/shield/hardware-tab'
+import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
 import { getZcashChainId } from '@/core/chains/registry'

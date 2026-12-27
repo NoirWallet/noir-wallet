@@ -64,7 +64,7 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import type { TransferDomain } from '@/services/portfolio/asset-domains'
 import type { TokenPickerBalance } from '@/services/tokens/token-selector-visibility'
-import { getCrossChainSendAssetGroup } from '@/services/send/cross-chain-send-assets'
+import { getCrossChainSendAssetGroup } from '@/core/chains/cross-chain-asset-group'
 import { formatIntentsConfirmationTime } from '@/services/send/confirmation-time-format'
 import { english, type Translator } from '@/i18n/translator'
 
