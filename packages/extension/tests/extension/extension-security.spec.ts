@@ -226,6 +226,24 @@ test('binds offline Bonsai signatures to the approved Zcash identity without cha
   expect(/^[0-9a-f]{130}$/i.test(transparent.signature)).toBe(true)
 })
 
+test('blocks shielding without confirmed transparent funds', async ({
+  context,
+  extensionId,
+  popup
+}) => {
+  await importTestWallet(popup)
+  const { request, approve, connect } = await openZcashDapp(popup, extensionId)
+  await connect()
+  await context.setOffline(true)
+  const approval = approve()
+  const shielding = request('zcash_shieldFunds')
+  const review = await approval
+  await expect(review.getByText(/At least 0\.001 ZEC of confirmed transparent funds/)).toBeVisible()
+  await expect(review.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
+  await review.getByRole('button', { name: 'Reject', exact: true }).click()
+  expect((await shielding).error).toMatch(/rejected/i)
+})
+
 test('exports the account viewing key only after password verification or a fresh site approval', async ({
   extensionId,
   popup
