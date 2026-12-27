@@ -32,6 +32,13 @@ export const DAPP_REGISTRY: DappRegistryDocument = {
       category: 'Lending',
       url: 'https://app.aave.com',
       iconUrl: 'https://app.aave.com/favicon.ico'
+    },
+    {
+      id: 'bitpont-earn',
+      name: 'Bitpont Earn',
+      category: 'Lending',
+      url: 'https://www.bitpont.com/earn/',
+      iconUrl: 'https://www.bitpont.com/assets/bitpont-mark.svg'
     }
   ]
 }
