@@ -1494,32 +1494,56 @@ test('RHEA Swap quote sends the Noir Swap referral', () => {
   expect(serializeQuoteRequest(request)).toMatchObject({ referral: 'noir_swap' })
 })
 
-test('a restored quote cannot be built by a replacement pricing provider', async () => {
-  const client = id =>
+function zcashSwapBuild(quote) {
+  return {
+    isCrossChain: true,
+    chainType: 'zcash',
+    router: 'nearintents',
+    fromChain: 'zcash',
+    toChain: 'near',
+    tokenIn: { address: sourceAsset.address, symbol: 'ZEC', decimals: 8 },
+    tokenOut: { address: destinationAsset.address, symbol: 'NEAR', decimals: 24 },
+    amountIn: quote.amountIn,
+    estimatedOut: quote.estimatedOut,
+    minAmountOut: quote.minAmountOut,
+    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: zcashDeposit },
+    deposit: { depositAddress: zcashDeposit, timeEstimate: '35' },
+    approve: null,
+    orderId: 'order-1',
+    statusRouter: 'nearintents'
+  }
+}
+
+test('restored quotes require the original pricing provider or an unchanged legacy registry', async () => {
+  const request = toRheaSwapProtocolRequest(parseRheaSwapQuoteRequest(quoteRequest))
+  const raw = { bestQuote: { router: 'nearintents', amountOut: '100', minAmountOut: '99' } }
+  const legacy = structuredClone(normalizeQuote(request, raw, 1000))
+  const build = test.mock.fn(async () => zcashSwapBuild(legacy))
+  const fetch = test.mock.fn(async () => Response.json({ code: 0, data: await build() }))
+  const client = (pricingRoutes = []) =>
     new RheaSwapCatalogClient({
       baseUrl: 'https://dex.invalid',
       accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
       now: () => 1000,
-      pricingRoutes: [
-        {
-          id,
-          matches: () => true,
-          provider: {
-            async quote() {
-              return { bestQuote: { router: 'nearintents', amountOut: '100', minAmountOut: '99' } }
-            },
-            async build() {
-              throw new Error('Unexpected build with a different provider')
-            }
-          }
-        }
-      ]
+      fetch,
+      pricingRoutes
     })
-  const request = toRheaSwapProtocolRequest(parseRheaSwapQuoteRequest(quoteRequest))
-  const quote = structuredClone(await client('original').quote(request))
-  await expect(client('replacement').buildSwap({ quote })).rejects.toMatchObject({
-    code: 'QUOTE_EXPIRED'
+  const route = { id: 'original', matches: () => true, provider: { quote: async () => raw, build } }
+  const quote = structuredClone(await client([route]).quote(request))
+  const expired = { code: 'QUOTE_EXPIRED' }
+  await expect(
+    client([{ ...route, id: 'replacement' }]).buildSwap({ quote })
+  ).rejects.toMatchObject(expired)
+  await expect(client().buildSwap({ quote })).rejects.toMatchObject(expired)
+  await expect(
+    client([{ ...route, matches: () => false }]).buildSwap({ quote: legacy })
+  ).rejects.toMatchObject(expired)
+  expect(build.mock.callCount()).toBe(0)
+
+  await expect(client().buildSwap({ quote: legacy })).resolves.toMatchObject({
+    execution: { kind: 'zcash-transfer', depositAddress: zcashDeposit }
   })
+  expect(fetch.mock.callCount()).toBe(1)
 })
 
 test('public cross-chain cover quotes through 1click with the same-chain cover body', async () => {
@@ -2440,23 +2464,7 @@ test('quote and build remain bound across a session-store reload', async () => {
     preSwap: null,
     bridge: null
   }
-  const rawBuild = {
-    isCrossChain: true,
-    chainType: 'zcash',
-    router: 'nearintents',
-    fromChain: 'zcash',
-    toChain: 'near',
-    tokenIn: { address: sourceAsset.address, symbol: 'ZEC', decimals: 8 },
-    tokenOut: { address: destinationAsset.address, symbol: 'NEAR', decimals: 24 },
-    amountIn: quote.amountIn,
-    estimatedOut: quote.estimatedOut,
-    minAmountOut: quote.minAmountOut,
-    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: zcashDeposit },
-    deposit: { depositAddress: zcashDeposit, timeEstimate: '35' },
-    approve: null,
-    orderId: 'order-1',
-    statusRouter: 'nearintents'
-  }
+  const rawBuild = zcashSwapBuild(quote)
   let buildRecipient = 'alice.near'
   const client = {
     async quote(request) {

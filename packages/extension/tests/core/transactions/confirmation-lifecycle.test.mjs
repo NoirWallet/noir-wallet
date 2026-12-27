@@ -298,13 +298,111 @@ test.describe('Withdraw monitor continuation', () => {
   })
 })
 
+test('relay success retries a missing ZEC hash and hands off only native destinations', async context => {
+  const account = { id: 'account' }
+  const wallet = { id: 'wallet', accounts: [account] }
+  const scope = { walletId: wallet.id, accountId: account.id, accountKey: 'mainnet_wallet_account' }
+  const storage = { wallet_state: { state: { currentNetwork: 'mainnet', wallets: [wallet] } } }
+  const originalChrome = globalThis.chrome
+  const originalDatabase = globalThis.indexedDB
+  globalThis.location = new URL('chrome-extension://test/index.html')
+  context.after(() => {
+    delete globalThis.location
+    globalThis.chrome = originalChrome
+    globalThis.indexedDB = originalDatabase
+  })
+  globalThis.chrome = {
+    storage: {
+      local: { get: async () => storage, set: async values => Object.assign(storage, values) },
+      onChanged: { addListener() {} }
+    },
+    alarms: { create() {}, clear() {} },
+    runtime: { sendMessage: async () => {} }
+  }
+  const records = new Map()
+  function request(result) {
+    const pending = { result }
+    queueMicrotask(() => pending.onsuccess())
+    return pending
+  }
+  globalThis.indexedDB = {
+    open: () =>
+      request({
+        close() {},
+        transaction: () => ({
+          objectStore: () => ({ get: () => request([...records.values()]) })
+        })
+      })
+  }
+  const { closeConnection } = await import('../../../src/lib/indexed-db.ts')
+  context.after(closeConnection)
+  const { TransactionMonitor } =
+    await import('../../../src/background/transactions/transaction-monitor.ts')
+  const { transactionRecorder } =
+    await import('../../../src/background/transactions/transaction-recorder.ts')
+  const { zcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const { OneClickStatusClient } =
+    await import('../../../src/services/clients/near-intents/one-click/status-client.ts')
+  context.mock.method(transactionRecorder, 'updateTransaction', async (key, id, changes) => {
+    assert.equal(key, scope.accountKey)
+    Object.assign(records.get(id), changes)
+  })
+  const destinations = []
+  context.mock.method(zcashTxMonitor, 'addTransaction', async entry =>
+    destinations.push(entry.txHash)
+  )
+  let response = { status: 'SUCCESS' }
+  context.mock.method(OneClickStatusClient.prototype, 'query', async () => response)
+  const monitor = new TransactionMonitor()
+  async function register(type, destinationChain) {
+    const id = `${type}-${destinationChain}`
+    const depositAddress = `deposit-${id}`
+    const record = tx({
+      id,
+      type,
+      quoteBinding: { oneClickOrder: { depositAddress, viewer: {} } }
+    })
+    records.set(id, record)
+    await monitor.addTransaction({
+      ...scope,
+      transactionId: id,
+      depositAddress,
+      tokenInSymbol: 'NEAR',
+      tokenOutSymbol: destinationChain.toUpperCase(),
+      amountIn: '1',
+      amountOut: '1',
+      destinationChain
+    })
+    return record
+  }
+  const record = await register('swap', 'zec')
+  await monitor.recheckNow()
+  expect(record.status).toBe('relay_confirmed')
+  expect(record.destinationTxHash).toBeUndefined()
+  expect(destinations).toEqual([])
+  expect(await monitor.getProgress(scope.accountKey)).toHaveLength(1)
+
+  response = { status: 'SUCCESS', swapDetails: { destinationChainTxHashes: [{ hash: 'payout' }] } }
+  await monitor.recheckNow()
+  expect(record).toMatchObject({ status: 'relay_confirmed', destinationTxHash: 'payout' })
+  expect(destinations).toEqual(['payout'])
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+
+  const outbound = await register('swap', 'eth')
+  const supply = await register('supply', 'zec')
+  await monitor.recheckNow()
+  for (const settled of [outbound, supply]) {
+    expect(settled.status).toBe('success')
+    expect(settled.destinationTxHash).toBeUndefined()
+  }
+  expect(destinations).toEqual(['payout'])
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+})
+
 test.describe('Source invariants for confirmation lifecycle', () => {
   const monitorSource = readFileSync(
     new URL('../../../src/background/chains/zcash/zcash-tx-monitor.ts', import.meta.url),
-    'utf-8'
-  )
-  const transactionMonitorSource = readFileSync(
-    new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
     'utf-8'
   )
   const backgroundSource = readFileSync(
@@ -332,20 +430,6 @@ test.describe('Source invariants for confirmation lifecycle', () => {
     assert.match(
       monitorSource,
       /lookup\.confirmations > 0 &&[\s\S]*?!isIntentsSettledTransaction\(tx\.type\)[\s\S]*?updateConfirmingStatus/
-    )
-  })
-
-  test('TransactionMonitor only persists destinationTxHash for a Zcash destination', () => {
-    assert.match(
-      transactionMonitorSource,
-      /completionStatus === 'relay_confirmed' && destinationHash[\s\S]*?destinationTxHash: destinationHash/
-    )
-  })
-
-  test('TransactionMonitor continues polling when Zcash destination SUCCESS has no dest hash', () => {
-    assert.match(
-      transactionMonitorSource,
-      /if \(completionStatus === 'relay_confirmed' && !destinationHash\) \{[\s\S]*?await transactionRecorder\.updateTransaction\(accountKey, transactionId, updates\)[\s\S]*?return\s*\}/
     )
   })
 

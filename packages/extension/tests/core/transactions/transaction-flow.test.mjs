@@ -8,10 +8,6 @@ const backgroundSource = readFileSync(
   new URL('../../../src/background/chains/zcash/background-zcash-tx.ts', import.meta.url),
   'utf-8'
 )
-const monitorSource = readFileSync(
-  new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
-  'utf-8'
-)
 const resultPageSource = [
   '../../../src/popup/pages/transactions/result/page.tsx',
   '../../../src/popup/pages/transactions/result/hooks/use-scope.ts',
@@ -150,13 +146,6 @@ describe('Cross-chain transaction lifecycle regressions', () => {
       transactionDetailSource,
       /getTransactionRecoveryAction\(scopedZcashRecord \?\? undefined\) === 'speed_up'/,
       'Activity detail must use the same recovery action selector'
-    )
-  })
-
-  it('treats relay success as final for outbound supply and swap transactions', () => {
-    assert.ok(
-      monitorSource.includes('getCrossChainCompletionStatus(tx.type, {'),
-      'background monitor must resolve finality from the transaction type and route'
     )
   })
 
