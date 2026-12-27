@@ -109,6 +109,6 @@ export function zecToZats(amountZec: string): string {
   if (!/^(0|[1-9][0-9]{0,69})(\.[0-9]{1,8})?$/.test(amountZec)) {
     throw new Error('Native ZEC swap amount is invalid')
   }
-  const [whole, fraction = ''] = amountZec.split('@/services/swap/intents')
+  const [whole, fraction = ''] = amountZec.split('.')
   return (BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, '0') || '0')).toString()
 }
