@@ -167,11 +167,6 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     assert.match(resultPageSource, /RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000/)
     assert.match(resultPageSource, /if \(timer !== undefined\) clearTimeout\(timer\)/)
   })
-
-  it('tracks Zcash destination confirmations to spendability and cancels on cleanup', () => {
-    assert.match(resultPageSource, /pollingTransactionConfirmations\([\s\S]*?ZCASH_CONFIRMATIONS/)
-    assert.match(resultPageSource, /controller\.abort\(\)/)
-  })
 })
 
 describe('dApp shield history regressions', () => {

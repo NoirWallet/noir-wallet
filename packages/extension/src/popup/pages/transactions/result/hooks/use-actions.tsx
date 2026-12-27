@@ -53,7 +53,6 @@ export function useActions(
     resultTransactionId,
     resultTransaction,
     resultStep,
-    swapStatus,
     recoveryAction,
     snapshotRecoveryTarget,
     confidentialFundingPlanId
@@ -70,7 +69,7 @@ export function useActions(
   const handleDone = () => {
     if (!data) return
     const path =
-      data.type === 'swap' && swapStatus?.status === 'SUCCESS' && data.approvalRequestIdAfterFunding
+      data.type === 'swap' && swapSync.progress?.settled && data.approvalRequestIdAfterFunding
         ? `/approval?requestId=${encodeURIComponent(data.approvalRequestIdAfterFunding)}&fundingComplete=1`
         : returnPath
     leavingResultRef.current = true

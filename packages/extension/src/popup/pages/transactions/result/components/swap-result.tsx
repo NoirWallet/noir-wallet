@@ -36,7 +36,7 @@ export function SwapResult({
         network={scope.currentNetwork}
         portfolio={scope.resultPortfolio}
         confidentialPlan={swapSync.scopedConfidentialPlan}
-        status={scope.swapStatus}
+        status={swapSync.progress?.swapStatus ?? null}
         tokenInSymbol={data.tokenInSymbol}
         tokenOutSymbol={data.tokenOutSymbol}
         amountIn={data.amountIn}
@@ -44,9 +44,9 @@ export function SwapResult({
         actionName={data.actionName}
         router={data.router}
         destinationChain={data.destinationChain}
-        internalDestination={scope.nativeIntentsInternalDestination}
-        providerSettlesDestination={scope.providerSettlesDestination}
-        destinationConfirmations={swapSync.destinationConfirmations}
+        internalDestination={swapSync.progress?.internalDestination}
+        providerSettlesDestination={swapSync.progress?.providerSettlesDestination}
+        destinationConfirmations={swapSync.progress?.destinationConfirmations}
         originChain={data.originChain}
         originTxHash={resolveSwapOriginTxHash({
           data,

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
 import type { ConfidentialFundingPlan } from '@/services/confidential'
 import { getConfidentialFundingProgress } from '@/core/transactions/confidential-funding-progress'
-import { getRheaSwapProgressStatus } from '@/core/swap/swap-progress'
-import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { getNetworkConfig } from '@/lib/runtime-network'
+import { findSwapTransaction, getSwapResultProgress } from '@/core/swap/swap-progress'
+import { loadTransactions } from '@/lib/indexed-db'
+import { buildAccountKey } from '@/core/wallet/account-scope'
+import type { Transaction } from '@/types'
+import { refreshSwapResult } from '@/services/swap/settlement-refresh'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { pollingTransactionConfirmations } from '@/infrastructure/chains/zcash/zcash-node-rpc'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { selectActivityObservation } from '@/services/activity/activity-observation'
 import {
@@ -14,7 +15,6 @@ import {
   getConfidentialFundingResult
 } from '@/services/confidential/confidential-funding-client'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
-import { getNativeZecIntentsSwapStatus } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -30,20 +30,19 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     activityTransactionId,
     confidentialFundingPlanId,
     currentNetwork,
-    destinationZcashTxHash,
     effectiveAccountId,
     effectiveWalletId,
-    nativeIntentsInternalDestination,
-    nativeIntentsQuoteHandle,
     rheaQuoteHandle,
     sourceExecutionMode,
     swapStatusPollingProvider,
     updateConfidentialFunding,
-    updateSwapStatus,
-    waitsForZcashDestination
+    swapZcashTransaction
   } = scope
-  const dataRef = useRef(data)
-  const [destinationConfirmations, setDestinationConfirmations] = useState<number | null>(null)
+  const accountKey =
+    effectiveWalletId && effectiveAccountId
+      ? buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
+      : undefined
+  const [record, setRecord] = useState<{ accountKey: string; transaction: Transaction }>()
   const [confidentialPlan, setConfidentialPlan] = useState<ConfidentialFundingPlan | null>(null)
   const [originActivity, setOriginActivity] = useState<ActivityItem | null>(null)
   const [originActivityNetwork, setOriginActivityNetwork] = useState<string | null>(null)
@@ -59,6 +58,14 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     effectiveAccountId,
     data
   })
+  const transaction =
+    record && record.accountKey === accountKey && data?.type === 'swap'
+      ? (findSwapTransaction(data, currentNetwork, [record.transaction]) ?? swapZcashTransaction)
+      : swapZcashTransaction
+  const progress =
+    data?.type === 'swap'
+      ? getSwapResultProgress(data, currentNetwork, scopedOriginActivity, transaction)
+      : null
   const pendingOrder = pendingHardwareRheaOrderId(
     scopedOriginActivity,
     activeAccount,
@@ -89,10 +96,6 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     },
     [updateConfidentialFunding]
   )
-
-  useEffect(() => {
-    dataRef.current = data
-  }, [data])
 
   useEffect(() => {
     setOriginActivity(null)
@@ -132,19 +135,6 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
           originActivityRef.current = latestItem
           setOriginActivity(latestItem)
           setOriginActivityNetwork(currentNetwork)
-          const current = useTransactionResultStore.getState().data
-          if (
-            current?.type === 'swap' &&
-            current.rheaQuoteHandle &&
-            current.activityTransactionId === item.id
-          ) {
-            updateSwapStatus(
-              getRheaSwapProgressStatus(
-                latestItem.segments,
-                current.status ?? { status: 'PENDING_DEPOSIT' }
-              )
-            )
-          }
         })
         .catch(() => {})
     }
@@ -174,8 +164,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     effectiveAccountId,
     currentNetwork,
     effectiveWalletId,
-    sourceExecutionMode,
-    updateSwapStatus
+    sourceExecutionMode
   ])
 
   useEffect(() => {
@@ -226,117 +215,82 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     }
   }, [applyConfidentialPlan, confidentialFundingPlanId])
 
+  const isRheaRecheck = swapStatusPollingProvider === 'rhea-swap'
+  const nativeQuote = data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined
+  const deposit = data?.type === 'swap' ? data.depositAddress : undefined
+  const recheckId =
+    rheaQuoteHandle ?? nativeQuote ?? activityTransactionId ?? scope.resultTransactionId ?? deposit
+  const legacy = Boolean(
+    nativeQuote ||
+    scope.resultTransactionId ||
+    scopedOriginActivity?.source === 'zcash-v1' ||
+    (data?.type === 'swap' && data.originChain === 'zcash') ||
+    progress?.waiting
+  )
+  const terminal = progress?.terminal
   useEffect(() => {
-    if (!nativeIntentsInternalDestination || !nativeIntentsQuoteHandle) return
-    let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const recheck = async () => {
-      try {
-        const status = await getNativeZecIntentsSwapStatus(nativeIntentsQuoteHandle)
-        if (!active) return
-        const current = useTransactionResultStore.getState().data
-        const wallet = useWalletStore.getState()
-        if (
-          current?.type !== 'swap' ||
-          !current.nativeIntentsInternalDestination ||
-          current.nativeIntentsQuoteHandle !== nativeIntentsQuoteHandle ||
-          wallet.currentNetwork !== currentNetwork ||
-          wallet.currentWalletId !== effectiveWalletId ||
-          wallet.currentAccountId !== effectiveAccountId
-        )
-          return
-        if (status) {
-          updateSwapStatus(status)
-          if (['SUCCESS', 'FAILED', 'REFUNDED'].includes(status.status)) return
-        }
-      } catch {
-        // A later check can recover after temporary service worker or provider failures.
-      }
-      if (active) timer = setTimeout(() => void recheck(), 5_000)
+    if (!accountKey || !recheckId || terminal || confidentialFundingPlanId) return
+    const controller = new AbortController()
+    const current = () => {
+      const wallet = useWalletStore.getState()
+      const result = useTransactionResultStore.getState().data
+      if (
+        result?.type !== 'swap' ||
+        wallet.currentNetwork !== currentNetwork ||
+        wallet.currentWalletId !== effectiveWalletId ||
+        wallet.currentAccountId !== effectiveAccountId ||
+        (result.zcashAccountKey && result.zcashAccountKey !== accountKey) ||
+        result.activityTransactionId !== activityTransactionId ||
+        result.zcashTransactionId !== scope.resultTransactionId ||
+        result.nativeIntentsQuoteHandle !== nativeQuote ||
+        result.rheaQuoteHandle !== rheaQuoteHandle ||
+        result.depositAddress !== deposit
+      )
+        return undefined
+      return result
     }
-    void recheck()
-    return () => {
-      active = false
-      if (timer !== undefined) clearTimeout(timer)
-    }
+    void refreshSwapResult(controller.signal, {
+      accountKey,
+      network: currentNetwork,
+      legacy,
+      rhea: isRheaRecheck,
+      interval: legacy ? 5_000 : RHEA_STATUS_RECHECK_INTERVAL_MS,
+      current,
+      read: loadTransactions,
+      publish: transaction => setRecord({ accountKey, transaction }),
+      send: message => chrome.runtime.sendMessage(message)
+    })
+    return () => controller.abort()
   }, [
-    nativeIntentsInternalDestination,
-    nativeIntentsQuoteHandle,
+    accountKey,
+    recheckId,
+    terminal,
+    legacy,
+    isRheaRecheck,
     currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
-    updateSwapStatus
+    confidentialFundingPlanId,
+    activityTransactionId,
+    scope.resultTransactionId,
+    nativeQuote,
+    rheaQuoteHandle,
+    deposit
   ])
-
-  const isRheaRecheck = swapStatusPollingProvider === 'rhea-swap'
-  const fastRecheckStatus = isRheaRecheck ? undefined : scopedOriginActivity?.status
-  const recheckId = isRheaRecheck ? rheaQuoteHandle : activityTransactionId
-  useEffect(() => {
-    if (!recheckId || fastRecheckStatus === 'final' || fastRecheckStatus === 'failed') return
-
-    let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const recheck = async () => {
-      try {
-        const response: unknown = await chrome.runtime.sendMessage({
-          type: isRheaRecheck ? 'RECHECK_PENDING_TRANSACTIONS' : 'RECHECK_FAST_PENDING_TRANSACTIONS'
-        })
-        if (!active) return
-        const rheaPending =
-          typeof response === 'object' && response !== null
-            ? Reflect.get(response, 'rheaPending')
-            : undefined
-        if (isRheaRecheck && rheaPending === false) return
-      } catch {
-        // The persistent alarm remains the fallback when the service worker is unavailable.
-      }
-      if (active) timer = setTimeout(() => void recheck(), RHEA_STATUS_RECHECK_INTERVAL_MS)
-    }
-    void recheck()
-
-    return () => {
-      active = false
-      if (timer !== undefined) clearTimeout(timer)
-    }
-  }, [fastRecheckStatus, isRheaRecheck, recheckId])
-
-  useEffect(() => {
-    setDestinationConfirmations(null)
-    if (!waitsForZcashDestination || !destinationZcashTxHash) return
-
-    const controller = new AbortController()
-    void pollingTransactionConfirmations(
-      getNetworkConfig(currentNetwork),
-      destinationZcashTxHash,
-      ZCASH_CONFIRMATIONS,
-      setDestinationConfirmations,
-      { interval: 5_000, signal: controller.signal }
-    ).catch(error => {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      console.error('[TransactionOutcome] Zcash confirmation polling failed:', error)
-    })
-
-    return () => controller.abort()
-  }, [currentNetwork, destinationZcashTxHash, waitsForZcashDestination])
 
   useEffect(() => {
     const listener = (message: any, sender: chrome.runtime.MessageSender) => {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-      const currentData = dataRef.current
+      const currentData = useTransactionResultStore.getState().data
 
-      if (
-        message.type === 'CROSS_CHAIN_STATUS_UPDATED' &&
-        currentData?.type === 'swap' &&
-        !currentData.nativeIntentsInternalDestination
-      ) {
-        if (
-          (typeof message.quoteHandle === 'string' &&
-            message.quoteHandle !== currentData.rheaQuoteHandle) ||
-          (typeof message.depositAddress === 'string' &&
-            message.depositAddress !== currentData.depositAddress)
-        ) {
+      if (message.type === 'CROSS_CHAIN_STATUS_UPDATED' && currentData?.type === 'swap') {
+        if (message.accountKey && message.accountKey !== accountKey) return
+        const transactionId = currentData.activityTransactionId ?? currentData.zcashTransactionId
+        if (transactionId && message.transactionId && message.transactionId !== transactionId)
           return
-        }
+        if (message.quoteHandle && message.quoteHandle !== currentData.rheaQuoteHandle) return
+        if (message.depositAddress && message.depositAddress !== currentData.depositAddress) return
+        if (!message.quoteHandle && !message.depositAddress) return
         const { updateSwapStatus } = useTransactionResultStore.getState()
         updateSwapStatus(message.status)
       }
@@ -344,12 +298,12 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
 
     chrome.runtime.onMessage.addListener(listener)
     return () => chrome.runtime.onMessage.removeListener(listener)
-  }, [])
+  }, [accountKey])
 
   return {
     confidentialPlan,
     applyConfidentialPlan,
-    destinationConfirmations,
+    progress,
     scopedOriginActivity,
     scopedConfidentialPlan,
     pendingOrder,

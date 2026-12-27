@@ -142,51 +142,6 @@ export async function getTransactionConfirmations(
   return null
 }
 
-export async function pollingTransactionConfirmations(
-  rpc: ZcashConfirmationRpc,
-  txid: string,
-  requiredConfirmations: number,
-  onConfirmations?: (confirmations: number) => void,
-  options?: { interval?: number; maxRetries?: number; signal?: AbortSignal }
-): Promise<number> {
-  const interval = options?.interval ?? 5000
-  const maxRetries = options?.maxRetries ?? 360
-  const signal = options?.signal
-
-  for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
-    if (signal?.aborted) {
-      throw new DOMException('Transaction confirmation polling aborted', 'AbortError')
-    }
-
-    const confirmations = await getTransactionConfirmations(rpc, txid, signal)
-    if (signal?.aborted) {
-      throw new DOMException('Transaction confirmation polling aborted', 'AbortError')
-    }
-    if (confirmations != null) {
-      onConfirmations?.(confirmations)
-      if (confirmations >= requiredConfirmations) return confirmations
-    }
-
-    if (attempt === maxRetries) break
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = () => signal?.removeEventListener('abort', handleAbort)
-      const handleAbort = () => {
-        clearTimeout(timer)
-        cleanup()
-        reject(new DOMException('Transaction confirmation polling aborted', 'AbortError'))
-      }
-      const timer = setTimeout(() => {
-        cleanup()
-        resolve()
-      }, interval)
-      signal?.addEventListener('abort', handleAbort, { once: true })
-      if (signal?.aborted) handleAbort()
-    })
-  }
-
-  throw new Error(`Transaction confirmation polling timed out after ${maxRetries} attempts`)
-}
-
 /**
  * Returns the current chain tip height, or null when the query fails.
  */

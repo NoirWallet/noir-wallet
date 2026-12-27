@@ -1,4 +1,9 @@
-import type { Transaction } from '@/types'
+import type { Network, Transaction } from '@/types'
+import type { ActivityItem } from '@/core/activity'
+import { getZcashChainId } from '@/core/chains/registry'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
+import { getCrossChainCompletionStatus } from '@/lib/cross-chain-transaction'
+import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type {
   TransactionLifecycleStatus,
   TransactionSegmentEvidence,
@@ -47,20 +52,7 @@ export function getZcashRheaSwapProgress(
   )
     return null
 
-  const status =
-    transaction.status === 'success'
-      ? 'SUCCESS'
-      : transaction.status === 'failed'
-        ? transaction.memo === 'Refunded'
-          ? 'REFUNDED'
-          : 'FAILED'
-        : (current?.status ?? 'PENDING_DEPOSIT')
-  return mergeSwapProgressStatus(current, {
-    status,
-    ...(transaction.destinationTxHash && {
-      swapDetails: { destinationChainTxHashes: [{ hash: transaction.destinationTxHash }] }
-    })
-  })
+  return getRecordedSwapProgress(transaction, current)
 }
 
 function mergeHashes(current: TransactionHashes, incoming: TransactionHashes): TransactionHashes {
@@ -153,4 +145,138 @@ export function getRheaSwapProgressStatus(
       }
     }
   )
+}
+
+function getRecordedSwapProgress(transaction: Transaction, current: SwapStatus | null): SwapStatus {
+  let status: SwapStatusType = current?.status ?? 'PENDING_DEPOSIT'
+  if (transaction.status === 'success' || transaction.status === 'relay_confirmed') {
+    status = 'SUCCESS'
+  } else if (transaction.status === 'failed') {
+    status = transaction.memo === 'Refunded' ? 'REFUNDED' : 'FAILED'
+  } else if (status === 'SUCCESS') {
+    status = 'PROCESSING'
+  }
+  const progress = mergeSwapProgressStatus(current && { ...current, status }, { status })
+  return withRecordedDestination(progress, transaction.destinationTxHash)
+}
+
+function withRecordedDestination(progress: SwapStatus, hash?: string): SwapStatus {
+  if (!hash || progress.status === 'REFUNDED') return progress
+  const recorded = progress.swapDetails?.destinationChainTxHashes?.find(
+    entry => entry.hash === hash
+  )
+  return {
+    ...progress,
+    swapDetails: { ...progress.swapDetails, destinationChainTxHashes: [recorded ?? { hash }] }
+  }
+}
+
+type SwapResult = Extract<TransactionResultData, { type: 'swap' }>
+
+export function findSwapTransaction(
+  data: SwapResult,
+  network: Network,
+  records: readonly Transaction[]
+) {
+  const id = data.zcashTransactionId ?? data.activityTransactionId
+  const handle = data.nativeIntentsQuoteHandle ?? data.rheaQuoteHandle
+  if (!id && !handle && !data.depositAddress) return undefined
+  return records.find(record => {
+    if (record.network !== network || record.type !== 'swap') return false
+    if (id && record.id !== id) return false
+    if (handle && record.quoteBinding?.quoteHandle !== handle) return false
+    if (data.nativeIntentsQuoteHandle && record.quoteBinding?.provider !== 'near-intents')
+      return false
+    if (data.rheaQuoteHandle && record.quoteBinding?.provider !== 'rhea-cross-chain-dex')
+      return false
+    const deposit = record.depositAddress ?? record.quoteBinding?.depositAddress
+    return !data.depositAddress || data.depositAddress === deposit
+  })
+}
+
+export function getSwapResultProgress(
+  data: SwapResult,
+  network: Network,
+  activity: ActivityItem | null,
+  transaction?: Transaction
+) {
+  const reported = data.status
+  const base: SwapStatus = reported ?? { status: 'PENDING_DEPOSIT' }
+  const record = transaction && findSwapTransaction(data, network, [transaction])
+  const destination = activity?.segments.find(segment => segment.role === 'destination')
+  const relay = activity?.segments.find(segment => segment.role === 'relay')
+  const binding = record?.quoteBinding
+  const internalDestination = destination
+    ? destination.target.kind === 'protocol'
+    : binding?.recipientType === 'CONFIDENTIAL_INTENTS' ||
+      (binding?.recipientType === undefined && data.nativeIntentsInternalDestination === true)
+  const nativeDestination = destination
+    ? destination.target.kind === 'onchain' &&
+      destination.target.chainId === getZcashChainId(network)
+    : !internalDestination &&
+      getCrossChainCompletionStatus('swap', {
+        destinationAsset:
+          binding?.destinationAsset ?? reported?.destinationAsset ?? data.destinationAsset,
+        destinationChain: binding?.destinationChain ?? data.destinationChain,
+        recipientType: binding?.recipientType
+      }) === 'relay_confirmed'
+  let status = reported
+  let waiting = false
+  let confirmations: number | undefined
+  const activityTerminal = activity?.status === 'final' || activity?.status === 'failed'
+  if (data.confidentialFunding) {
+    status = data.confidentialFunding.phase === 'ready' ? { ...base, status: 'SUCCESS' } : reported
+  } else if (record && !activityTerminal && (!activity || activity.source === 'zcash-v1')) {
+    status = getRecordedSwapProgress(record, reported)
+    waiting =
+      nativeDestination &&
+      (record.status === 'relay_confirmed' ||
+        (record.status === 'confirming' && !!record.destinationTxHash))
+    if (waiting) {
+      confirmations = record.destinationTxHash ? record.confirmations : undefined
+      status = { ...status, status: 'SUCCESS' }
+    }
+  } else if (activity && (relay || destination || activityTerminal)) {
+    status = getRheaSwapProgressStatus(activity.segments, base)
+    if (nativeDestination) {
+      status = withRecordedDestination(status, destination?.evidence?.transactionHash)
+    }
+    if (activity.status === 'final') {
+      status = { ...status, status: 'SUCCESS' }
+    } else if (activity.status === 'failed') {
+      status = {
+        ...status,
+        status: status.status === 'REFUNDED' || record?.memo === 'Refunded' ? 'REFUNDED' : 'FAILED'
+      }
+    } else if (relay?.status === 'final' && nativeDestination && destination?.status !== 'failed') {
+      waiting = true
+      status = { ...status, status: 'SUCCESS' }
+      confirmations = destination?.evidence?.confirmations
+    } else if (status.status === 'SUCCESS') {
+      status = { ...status, status: 'PROCESSING' }
+    }
+  } else if (
+    reported?.status === 'SUCCESS' &&
+    (data.activityTransactionId ||
+      data.zcashTransactionId ||
+      data.nativeIntentsQuoteHandle ||
+      data.rheaQuoteHandle)
+  ) {
+    status = { ...base, status: 'PROCESSING' }
+  } else if (reported?.status === 'SUCCESS') {
+    waiting = nativeDestination
+  }
+  const settled = data.confidentialFunding
+    ? data.confidentialFunding.phase === 'ready'
+    : status?.status === 'SUCCESS' && !waiting
+  return {
+    swapStatus: status,
+    internalDestination,
+    providerSettlesDestination: !waiting,
+    waiting,
+    terminal: settled || status?.status === 'FAILED' || status?.status === 'REFUNDED',
+    destinationConfirmations:
+      confirmations != null && confirmations < ZCASH_CONFIRMATIONS ? confirmations : null,
+    settled
+  }
 }
