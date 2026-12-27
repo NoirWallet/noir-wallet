@@ -16,12 +16,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getSwapChainCatalog, isSwapNetworkEnabled } from './swap-catalog-loading'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import type { getIncognito } from '@/services/account/account-networks-client'
-import {
-  RHEA_SWAP_CHAIN_CATALOG,
-  type RheaSwapQuoteRequest,
-  type RheaSwapReviewView,
-  type RheaSwapToken
-} from '@/services/swap/rhea'
+import { type RheaSwapReviewView, type RheaSwapToken } from '@/services/swap/rhea'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import {
@@ -35,7 +30,7 @@ import {
   formatBaseUnitDecimalAmount,
   parseDisplayUnitAmount
 } from '@/lib/number-format'
-import { formatNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 
 import {
   resolvePrivateQuoteAddress,
@@ -65,6 +60,7 @@ import {
   getCrossChainSendWalletAssetId,
   type CrossChainSendCapabilities
 } from '@/services/send/cross-chain-send-assets'
+import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 const ERC20_TRANSFER_ABI = parseAbi([
   'function transfer(address to, uint256 amount) returns (bool)'

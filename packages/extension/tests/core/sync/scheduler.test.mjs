@@ -412,10 +412,10 @@ function createPauseScheduler(overrides = {}) {
     '../wallet/credential-session': {
       credentialSession: { hasUnlockSession: overrides.hasUnlockSession ?? (async () => true) }
     },
-    '../../core/wallet/pending-zcash-tx': {
+    '../../services/chains/zcash/pending-zcash-tx': {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
-    '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
+    '@/infrastructure/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
     '@/core/zcash/wallet-rpc-errors': { bonsaiQueryFailure },
     '@/core/zcash/transfer-result': { ZcashSyncRequiredError },
     '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }

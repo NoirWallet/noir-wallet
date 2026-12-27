@@ -1,24 +1,20 @@
 import {
   parseOmniAccountResult,
-  type OmniAccountAction,
   type OmniAccountResult,
   parseRheaSwapCatalogResult,
   parseRheaSwapEvmSignatureReview,
   parseRheaSwapEvmSignaturePlan,
   parseRheaSwapEvmTransactionPlan,
-  parseRheaSwapQuoteRequest,
   parseRheaSwapQuoteView,
   parseRheaSwapReviewView,
   parseRheaSwapSubmissionView,
   parseRheaSwapSignedOrderResult,
   parseRheaSwapSolanaTransactionReview,
   parseRheaSwapNearTransactionBatchReview,
-  RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapCatalogResult,
   type RheaSwapEvmSignatureReview,
   type RheaSwapEvmSignaturePlan,
   type RheaSwapEvmTransactionPlan,
-  type RheaSwapQuoteRequest,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
   type RheaSwapSolanaTransactionReview,
@@ -43,9 +39,13 @@ import {
 } from '@/services/swap/swap-quote-error-message'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 
-export function isInternalSwapProvider(router: string): boolean {
-  return /\brhea(?:\b|_|swap|finance)/i.test(router)
-}
+import { isInternalSwapProvider } from '@/core/swap/rhea-quote-view'
+import {
+  type OmniAccountAction,
+  parseRheaSwapQuoteRequest,
+  RHEA_SWAP_CHAIN_CATALOG,
+  type RheaSwapQuoteRequest
+} from '@/core/swap/rhea-swap-request'
 
 const RHEA_PROVIDER_ICON =
   'https://ref-new-1.s3.amazonaws.com/token/bb4bb7cf14c755976c71067df68bd8b3.png'

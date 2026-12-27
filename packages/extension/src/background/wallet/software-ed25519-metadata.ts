@@ -23,7 +23,7 @@ import {
   readLiteral,
   readRecord,
   readString
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import type { KeyringCommandPayload } from '@/core/keyring/ports'
 import { credentialSession } from './credential-session'
 

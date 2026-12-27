@@ -1,5 +1,5 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
-import type { BitcoinTransferIntent } from '@/infrastructure/chains/bitcoin'
+import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 
 export const BITCOIN_DAPP_RUNTIME_METHODS = Object.freeze([
   'connect',

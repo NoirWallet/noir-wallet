@@ -2,7 +2,7 @@ import {
   inflateGasStationFunding,
   inflateGasStationGas,
   padEvmGasEstimate
-} from '@/infrastructure/chains/evm/evm-fee-tier'
+} from '@/core/chains/evm/fee-selection'
 import {
   evmStationEstimateOverrideBalance,
   isEvmStateOverrideUnsupported,

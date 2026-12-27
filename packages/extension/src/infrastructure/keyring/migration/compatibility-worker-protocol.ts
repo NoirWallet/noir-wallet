@@ -5,7 +5,7 @@ import {
   readSafeInteger,
   readString,
   type RawEncryptedVault
-} from '../multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   parseV1EncryptedCredentialEnvelope,
   type V1EncryptedCredentialEnvelope

@@ -1,6 +1,7 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { formatUnits } from 'viem'
-import type { QuoteResult, SwapStatus, SwapStatusType } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { SwapStatus, SwapStatusType } from '@/core/swap/swap-progress'
 import { parseOneClickDepositMemo } from '@/core/transactions/one-click-order'
 import { readOneClickAppFees } from '@/services/swap/one-click-quote'
 

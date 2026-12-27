@@ -4,7 +4,7 @@ import {
   isRetryableWalletRpcError,
   isWalletDirtyError,
   isAccountAlreadyExistsError
-} from '@/core/zcash/wallet-core'
+} from '@/infrastructure/zcash/wallet-core'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { deriveZcashViewingKeyIdentities } from '@/infrastructure/keyring/zcash-viewing-key'
 import {
@@ -16,7 +16,7 @@ import { formatWalletName } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, logger, traceDebugStage } from '@/lib/logger'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate, RPCSchema } from '@/core/worker/types'
-import { MnemonicGenerator } from '@/core/wallet/mnemonic'
+import { MnemonicGenerator } from '@/infrastructure/worker/mnemonic'
 import type {
   Network,
   SyncReason,
@@ -126,7 +126,7 @@ import {
 import {
   fetchTransparentReceiveTransactions,
   fetchMissingTransparentSendRecipients
-} from '@/core/wallet/transparent-history'
+} from '@/services/chains/zcash/transparent-history'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { shouldMarkSyncJobInterrupted, syncJobStore } from '@/lib/sync-job-store'
 import {
@@ -150,7 +150,7 @@ import {
   getWorkerClient,
   markWalletWorkerUnhealthy,
   WorkerInitializationCancelledError
-} from '@/core/worker/client'
+} from '@/infrastructure/worker/client'
 import { clearZcashMcaCache } from '@/services/chains/zcash/zcash-mca-cache'
 import { resolveAccountIdForRemoval } from '../../account/account-removal-account-id'
 import { normalizeAccountName } from '@/core/wallet/account-name'
@@ -161,7 +161,7 @@ import {
 } from '@/core/wallet/account-index'
 import { clearIdentityCache } from '@/core/wallet/identity-cache'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
-import { hasPendingZcashTxForWallet } from '@/core/wallet/pending-zcash-tx'
+import { hasPendingZcashTxForWallet } from '@/services/chains/zcash/pending-zcash-tx'
 import {
   isAccountNetworkEnabled,
   isAccountProjected,

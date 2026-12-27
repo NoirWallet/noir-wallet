@@ -2,7 +2,7 @@ import { base58 } from '@scure/base'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
-import { formatBaseUnitAmount } from '@/lib/number-format'
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import {
   NEAR_ED25519_SIGNATURE_BYTES,
   NEAR_ML_DSA_65_SIGNATURE_BYTES,
@@ -153,36 +153,6 @@ function containsRpcCause(value: unknown, expected: string, depth = 0): boolean 
   if (depth > 4 || !isRecord(value)) return false
   if (value.name === expected) return true
   return Object.values(value).some(candidate => containsRpcCause(candidate, expected, depth + 1))
-}
-
-const NEAR_YOCTO_DECIMALS = 24
-const NEAR_BALANCE_FRACTION_DIGITS = 6
-const NEAR_BALANCE_AMOUNT = String.raw`\d{1,3}(?:,\d{3})*(?:\.\d{1,6})?`
-const NEAR_BALANCE_SHORTAGE_PATTERN = new RegExp(
-  `^Not enough NEAR\\. Available (${NEAR_BALANCE_AMOUNT}) NEAR\\. Required (${NEAR_BALANCE_AMOUNT}) NEAR\\.$`
-)
-
-export function formatNearBalanceShortage(balanceYocto: string, requiredYocto: string): string {
-  const available = formatBaseUnitAmount(
-    balanceYocto,
-    NEAR_YOCTO_DECIMALS,
-    NEAR_BALANCE_FRACTION_DIGITS
-  )
-  const required = formatBaseUnitAmount(
-    requiredYocto,
-    NEAR_YOCTO_DECIMALS,
-    NEAR_BALANCE_FRACTION_DIGITS
-  )
-  return `Not enough NEAR. Available ${available} NEAR. Required ${required} NEAR.`
-}
-
-/** The display sentence from formatNearBalanceShortage, including grouped amounts. */
-export function readNearBalanceShortage(
-  message: string
-): Readonly<{ available: string; required: string }> | null {
-  const match = NEAR_BALANCE_SHORTAGE_PATTERN.exec(message)
-  if (!match) return null
-  return Object.freeze({ available: match[1], required: match[2] })
 }
 
 function readNotEnoughBalance(

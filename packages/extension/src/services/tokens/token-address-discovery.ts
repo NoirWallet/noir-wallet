@@ -11,11 +11,12 @@ import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/us
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { PortfolioAssetView } from '@/core/portfolio'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/services/swap/rhea'
+import { type RheaSwapToken } from '@/services/swap/rhea'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { readPancakeSwapTokens } from '@/services/tokens/pancakeswap'
 import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 import type { ManagedTokenRow } from '@/services/tokens/managed-token-list'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 export interface InspectedTokenAddress {
   readonly candidate: UserEvmAssetCandidate

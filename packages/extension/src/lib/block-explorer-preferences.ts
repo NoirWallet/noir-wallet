@@ -7,6 +7,7 @@ import {
 } from '@/config/block-explorers'
 import {
   getBitcoinNetworkConfig,
+  getKnownEvmNetworkIdentities,
   getNearNetworkConfig,
   getRetiredEvmNetworkIdentities,
   getSolanaNetworkConfig,
@@ -19,9 +20,14 @@ import {
   type CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getZcashChainId } from '@/core/chains/registry'
+import {
+  getBitcoinChainId,
+  getZcashChainId,
+  type AssetDefinitionInput
+} from '@/core/chains/registry'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
-import { getNetworkConfig } from './runtime-network'
+import { assetChainMap } from './format'
+import { DEFAULT_NETWORK, getNetworkConfig } from './runtime-network'
 import type { Network } from '@/types'
 
 type ExplorerTarget = Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'> & {
@@ -137,4 +143,50 @@ export function resolveZcashExplorer(network: Network): CustomChainExplorer {
     findChainEndpointOverride(settings, getZcashChainId(network))?.explorer ??
     getZcashExplorerOptions(network, settings).defaultExplorer
   )
+}
+
+function explorerChainId(chain: string, network: Network) {
+  if (chain.includes(':')) return chain
+  const alias = assetChainMap[chain] ?? chain
+  switch (alias) {
+    case 'zcash':
+      return getZcashChainId(network)
+    case 'bitcoin':
+      return getBitcoinChainId(network)
+    case 'solana':
+      return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
+    case 'near':
+      return getNearNetworkConfig(network).chainId
+    default:
+      return getKnownEvmNetworkIdentities(network).find(
+        ({ iconChain }) => (assetChainMap[iconChain] ?? iconChain) === alias
+      )?.chainId
+  }
+}
+
+type ExplorerAsset = Pick<AssetDefinitionInput, 'kind' | 'namespace' | 'reference'>
+
+export function formatExplorerUrl(
+  chain: string,
+  ...args:
+    | [value: string, type?: 'transaction' | 'account' | 'token', network?: Network]
+    | [value: ExplorerAsset, type: 'asset', network?: Network]
+): string {
+  const [value, type, network = DEFAULT_NETWORK] = args
+  const chainId = explorerChainId(chain, network)
+  if (!chainId) return ''
+  const target = resolveChainExplorerTarget(chainId, network)
+  if (!target) return ''
+  if (type === 'asset') {
+    return target.tokenPath && value.kind === 'token' && value.namespace === 'erc20'
+      ? formatBlockExplorerLink(target.baseUrl, target.tokenPath, value.reference)
+      : target.baseUrl
+  }
+  const path =
+    type === 'account'
+      ? (target.addressPath ?? 'address')
+      : type === 'token'
+        ? target.tokenPath
+        : target.transactionPath
+  return path ? formatBlockExplorerLink(target.baseUrl, path, value) : target.baseUrl
 }

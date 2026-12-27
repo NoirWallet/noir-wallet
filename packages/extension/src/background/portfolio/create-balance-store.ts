@@ -6,6 +6,7 @@ import {
   refreshDetectedEvmAssetsForActiveAccount
 } from '@/background/bootstrap/multichain-runtime'
 import { credentialSession } from '@/background/wallet/credential-session'
+import { refreshConfidentialBalanceSource } from '@/services/confidential/balance-source'
 import { BalanceStore } from '@/store/balance/background'
 import { BitcoinAddressBalancesCoordinator } from '../chains/bitcoin/bitcoin-address-balances'
 import { mapEvmWalletRuntimeError } from '../chains/evm/evm-wallet-runtime-error'
@@ -23,6 +24,7 @@ export function createBalanceStore(): BalanceStore {
         ? Promise.resolve(false)
         : credentialSession.hasUnlockSession(),
     readConfidentialSource: () => backgroundState.confidentialFundingCoordinator,
+    refreshConfidentialBalance: refreshConfidentialBalanceSource,
     readTokenDisplayPolicy,
     readAssetInventory: model => ({
       userAssets: backgroundState.userEvmAssetRecords,

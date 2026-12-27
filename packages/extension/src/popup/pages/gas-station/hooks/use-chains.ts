@@ -5,7 +5,7 @@ import type { GasStationApi } from '@/services/gas-station/api/endpoints'
 import {
   filterSupportedGasStationChains,
   gasStationCatalogNetwork
-} from '@/services/gas-station/supported-chains'
+} from '@/core/gas-station/supported-chains'
 
 type Chain = Awaited<ReturnType<GasStationApi['chains']>>[number]
 type Snapshot = Readonly<{

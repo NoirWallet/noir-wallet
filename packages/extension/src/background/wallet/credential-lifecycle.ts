@@ -45,7 +45,7 @@ import {
   type PrivateKeyProvisioningResult
 } from '@/infrastructure/keyring/private-key-provisioning-coordinator'
 import { decodeV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
-import { parseRawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { CredentialSessionUnlockCredential } from '@/infrastructure/keyring/session'
 import {
   CredentialAuthenticationError,
@@ -101,7 +101,7 @@ import {
 } from '@/infrastructure/chains/near'
 import type { KeyringCommandBinding, KeyringCommandPayload } from '@/core/keyring/ports'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
-import { parseRawExportedPrivateKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawExportedPrivateKey } from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   isStoredAccountNetworkEnabled,
   reconcileReimportedWallets,

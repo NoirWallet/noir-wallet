@@ -28,7 +28,7 @@ import type {
   RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from './evm-fee-tier'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
   persistPendingTransactionStatus,
@@ -50,11 +50,9 @@ import {
   estimateBuiltEvmTransactionFee,
   estimateEvmContractCallFee,
   estimateEvmTransferFee,
-  type EvmContractCallIntent,
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
-  type PeaEvmExecutionAccount,
-  type EvmTransferIntent
+  type PeaEvmExecutionAccount
 } from './evm-transaction-builder'
 import { parseEvmAccountBinding } from './evm-account'
 import { isEvmSpeedUpReplacement } from './evm-speed-up'
@@ -92,6 +90,7 @@ import {
   type EvmTransferSigningPort
 } from '@/infrastructure/keyring/evm-transaction-signing'
 import { keccak256, type Hex } from 'viem'
+import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 export type { EvmTransferSigningPort } from '@/infrastructure/keyring/evm-transaction-signing'
 

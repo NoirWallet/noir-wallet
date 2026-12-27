@@ -4,7 +4,7 @@ import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { useTranslation } from '@/i18n'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
 import {

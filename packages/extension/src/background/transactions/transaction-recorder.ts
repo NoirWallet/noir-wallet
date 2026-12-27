@@ -5,7 +5,7 @@ import type { BackgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-
 import { loadTransactions } from '@/lib/indexed-db'
 import { uncertainZcashBroadcast } from '@/lib/transaction-replacement'
 import type { ZcashConfirmation } from '@/lib/transaction-status'
-import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
 import type { AccountScope } from '@/core/wallet/account-scope'
 import { isZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 import { getRetryableWalletRpcUserMessage } from '@/core/zcash/wallet-rpc-errors'

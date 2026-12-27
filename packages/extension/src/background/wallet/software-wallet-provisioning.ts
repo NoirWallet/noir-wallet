@@ -27,7 +27,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
-import { MnemonicGenerator } from '@/core/wallet/mnemonic'
+import { MnemonicGenerator } from '@/infrastructure/worker/mnemonic'
 import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
   createBuildAddressGatedChainRegistry,
@@ -63,10 +63,7 @@ import {
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { ownedNearAccountId } from '../chains/near/near-import-account-page'
 import { prepareMnemonicNearAccount } from '../chains/near/near-mnemonic-create'
-import {
-  parseRawEncryptedVault,
-  readRecord
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawEncryptedVault, readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 
 export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddressPreviewResult): {
   readonly addresses: readonly SoftwareWalletAddressPreview[]

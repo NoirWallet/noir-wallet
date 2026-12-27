@@ -27,7 +27,7 @@ import type { FundingSource, Network } from '@/types'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   scaleConfidentialBaseAmount,
   type ConfidentialFundingPlan,

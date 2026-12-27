@@ -92,7 +92,7 @@ import {
   getLegacyEvmAssetVisibilityStorageKey,
   getTokenVisibilityStorageKey
 } from '@/infrastructure/portfolio/chrome-token-visibility'
-import { AssetPriceStore } from '@/store/price/background'
+import { clearUserAssetPriceCaches } from '@/store/price/chrome-asset-price-cache-scope'
 import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from '../activity/activity-history-cache'
@@ -764,7 +764,7 @@ export class WalletCleanupCoordinator {
         clearAllSwapApprovalContinuations(),
         new ChromeConfidentialFundingStore().clearAllWalletData(),
         new ChromeEvmDAppPrivateTransferStore().clearAll(),
-        AssetPriceStore.clearUserAssetCaches(),
+        clearUserAssetPriceCaches(),
         clearAllImportedAccountPreferences(),
         chrome.storage.local.remove([
           getUserEvmAssetCatalogStorageKey('mainnet'),

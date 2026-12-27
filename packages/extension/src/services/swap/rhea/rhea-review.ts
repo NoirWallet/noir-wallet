@@ -6,7 +6,8 @@ import {
   type CombinedSwapFeeLimit
 } from '@/services/swap/rhea/combined-swap-review'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
-import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import {
   quoteDepositTransferClient,

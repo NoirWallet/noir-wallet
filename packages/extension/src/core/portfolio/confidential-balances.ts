@@ -1,11 +1,45 @@
 import type { PortfolioAssetView, PortfolioReadModel } from './portfolio-types'
 import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
+import type { Network } from '@/types/wallet'
 
 export interface ConfidentialPortfolioBalance {
   readonly tokenId: string
   readonly available: string
 }
+
+export type ConfidentialBalanceErrorCode =
+  | 'authorization_required'
+  | 'account_unavailable'
+  | 'access_key_unavailable'
+  | 'balance_unavailable'
+
+type ConfidentialBalanceScope = Readonly<{
+  network: Network
+  keyDomainId: string
+  accountId: string
+}>
+
+export interface ConfidentialBalanceSource {
+  refreshBalances(
+    scope: ConfidentialBalanceScope,
+    authorize: boolean,
+    notifyPortfolio: boolean,
+    allowInteraction?: boolean
+  ): Promise<readonly (ConfidentialPortfolioBalance & Readonly<{ source: string }>)[]>
+}
+
+export type RefreshConfidentialBalance = (
+  context: Readonly<{
+    coordinator: ConfidentialBalanceSource
+    isCurrentBalanceScope: (scope: ConfidentialBalanceScope) => Promise<boolean>
+  }>,
+  request: Readonly<{
+    scope: ConfidentialBalanceScope
+    authorize: boolean
+    automatic?: boolean
+  }>
+) => ReturnType<ConfidentialBalanceSource['refreshBalances']>
 
 export interface ConfidentialPortfolioAssetMapping {
   readonly assetId: string

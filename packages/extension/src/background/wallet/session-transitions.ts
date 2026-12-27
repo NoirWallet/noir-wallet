@@ -20,7 +20,7 @@ import { accountContextTransition } from '../account/account-context-transition'
 import { pendingRequestsManager } from '../surface/pending-requests'
 import { cancelNearAccessKeyWork } from '../chains/near/near-access-key-messages'
 import { clearNoirAccountToken } from './noir-account-token'
-import { getWorkerClient, forwardKeyringRpcToOffscreen } from '@/core/worker/client'
+import { getWorkerClient, forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import { WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 
 export type UnlockMark = (stage: string) => void

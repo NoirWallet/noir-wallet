@@ -1,6 +1,6 @@
 import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
-import type { GasStationChain } from './api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import { createGasStationOperation } from './operation'
 import { calculateGasFunding, calculateNearGasFunding } from './requirement'
 

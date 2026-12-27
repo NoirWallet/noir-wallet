@@ -4,7 +4,7 @@
  * A private-key vault uses nearKeyType from its session when the session names one,
  * then the vault public metadata, then ed25519.
  */
-import { parseRawSessionInfo } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { parseRawSessionInfo } from '@/core/keyring/protocol/raw-wallet-engine'
 import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import {
   assertExactKeys,

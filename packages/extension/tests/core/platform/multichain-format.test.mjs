@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { formatChainName, formatExplorerUrl, getChainFromAssetId } from '../../../src/lib/format.ts'
+import { formatExplorerUrl } from '../../../src/lib/block-explorer-preferences.ts'
+import { formatChainName, getChainFromAssetId } from '../../../src/lib/format.ts'
 
 test('maps every released EVM 1Click protocol identity to the canonical chain UI', () => {
   const cases = [

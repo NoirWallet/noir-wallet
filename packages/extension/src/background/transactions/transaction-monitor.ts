@@ -1,9 +1,7 @@
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import {
-  evaluateIntentsStatusQuoteBinding,
-  type SwapStatus
-} from '@/services/swap/intents/intents-api'
+import { evaluateIntentsStatusQuoteBinding } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
 import { transactionRecorder } from './transaction-recorder'
@@ -28,7 +26,7 @@ import {
   updateIntentsProgressStatus,
   type IntentsProgressEntry,
   type IntentsProgressInput
-} from '@/lib/intents-progress'
+} from '@/core/swap/intents-progress'
 import {
   markNativeZecIntentsSwapTerminal,
   readNativeZecIntentsStatusViewer,

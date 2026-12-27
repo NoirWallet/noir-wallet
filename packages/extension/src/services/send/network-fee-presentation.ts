@@ -4,13 +4,13 @@ import { previewFeeZats } from '@/core/zcash/fee-policy'
 import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/domain'
 import { bitcoinFeeTargetBlocks } from '@/infrastructure/chains/bitcoin/bitcoin-fee-tier'
 import {
+  type EvmFeeSelection,
   formatEvmPriorityFeeGwei,
   formatEvmWeiAsGwei,
   parseEvmFeeSelection,
-  parseEvmPriorityFeeGwei,
-  type EvmFeeEstimate,
-  type EvmFeeSelection
-} from '@/infrastructure/chains/evm'
+  parseEvmPriorityFeeGwei
+} from '@/core/chains/evm/fee-selection'
+import { type EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import {
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,

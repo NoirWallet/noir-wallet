@@ -35,8 +35,7 @@ import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
-  rheaFeePurpose,
-  RHEA_SWAP_CHAIN_CATALOG
+  rheaFeePurpose
 } from '@/services/swap/rhea/rhea-swap-model'
 import {
   ONE_CLICK_CONFIDENTIAL_BRIDGE,
@@ -44,7 +43,6 @@ import {
   confidentialOneClickViewerError
 } from '@/services/swap/rhea/rhea-swap-protocol'
 import type {
-  AssetRef,
   LoadConfidentialViewerChoice,
   Quote,
   QuoteRequest,
@@ -57,6 +55,7 @@ import {
   type ConfidentialFundingApi
 } from '@/services/confidential/confidential-funding-api'
 import type { FundingSource } from '@/types/wallet'
+import { RHEA_SWAP_CHAIN_CATALOG, type AssetRef } from '@/core/swap/rhea-swap-request'
 
 const ROUTER = 'nearintents'
 export type ResolvePrivateWithdrawViewer = (

@@ -5,7 +5,7 @@ import { Input } from '../ui/input'
 import { Button } from '../ui/button'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { DialogFooter } from '../ui/dialog'
-import type { RheaSwapQuoteMode } from '@/services/swap/rhea'
+import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import { useSwapPreferences, type SwapQuoteSettings } from '@/store/swap-store'
 import { openModal } from '@/popup/provider/ModalManager'
 

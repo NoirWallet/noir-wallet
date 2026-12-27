@@ -64,7 +64,7 @@ import {
   parseRawExportedPrivateKey,
   parseRawNearMlDsaAccessKey,
   type RawEncryptedVault
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { isTrustedRuntimeMessageSender } from '@/lib/runtime-message-security'
 import { type RuntimeMessageSenderLike } from '@/lib/runtime-sender'
 import {

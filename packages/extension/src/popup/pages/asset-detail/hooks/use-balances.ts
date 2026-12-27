@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { findAssetPrice } from '@/core/prices'
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import {
   getAssetDetailBalanceFiat,

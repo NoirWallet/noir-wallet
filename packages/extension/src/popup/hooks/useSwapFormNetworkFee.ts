@@ -7,7 +7,7 @@ import type {
   RheaSwapToken
 } from '@/services/swap/rhea'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {

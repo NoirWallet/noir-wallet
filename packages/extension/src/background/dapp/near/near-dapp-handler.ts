@@ -14,7 +14,7 @@ import {
   nearMlDsaExtraExecutionGas,
   nearSignedBatchNativeRequiredYocto
 } from '@/infrastructure/chains/near/near-network-fee'
-import { formatNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import {
   NearRpcError,
   type NearCommitBroadcastRpc,

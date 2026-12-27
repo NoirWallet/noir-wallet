@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
 import test from 'node:test'
-import { MempoolObserver, observeMempool } from '../../../../src/core/worker/mempool-observer.ts'
+import { MempoolObserver, observeMempool } from '../../../../src/infrastructure/worker/mempool-observer.ts'
 import { WalletOperationQueue } from '../../../../src/core/worker/wallet-operation-queue.ts'
 
 const headers = { 'content-type': 'application/grpc-web+proto' }

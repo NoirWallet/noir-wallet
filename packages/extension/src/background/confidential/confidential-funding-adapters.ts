@@ -11,9 +11,9 @@ import {
   NEAR_MAINNET_NATIVE_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   buildEvmTransfer,
-  type EvmFeeSelection,
   type EvmTransactionRpc,
   type PreparedEvmTransfer
 } from '@/infrastructure/chains/evm'

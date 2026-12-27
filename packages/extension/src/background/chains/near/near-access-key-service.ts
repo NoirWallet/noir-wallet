@@ -45,7 +45,7 @@ import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-i
 import { readLegacyNearAccessKey } from '@/infrastructure/keyring/migration/legacy-signing-bindings'
 import { logNearAccessKeyFailure, nearAccessKeyErrorName } from '@/lib/near-access-key-log'
 import type { NearAccessKeyExecutionInput } from '@/infrastructure/chains/near/access-keys'
-import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import type { RawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   NearAttachedKeySlotError,
   openNearAttachedRecoveryPhrase,

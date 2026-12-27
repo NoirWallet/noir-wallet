@@ -8,7 +8,7 @@ import type {
   StorageV2Repository,
   StorageV2Snapshot
 } from '@/ports/repositories'
-import { parseRawEncryptedVault } from '../multichain/raw-wallet-engine'
+import { parseRawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { rewrapNearAttachedKeySlots } from '../near-attached-keys/slot'
 import type { CompatibilityWorkerHost } from './compatibility-worker-host'
 import type {

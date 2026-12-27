@@ -4,7 +4,7 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { selectGasStationDepositTarget, useGasStationChainStore } from '@/store/gas-station-store'
 import type { Network } from '@/types'
-import type { GasStationChain } from '@/services/gas-station/api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import {
   fetchGasStationWithdrawQuote,
   gasStationWithdrawAmountRaw,

@@ -42,8 +42,8 @@ const txSyncSource = readFileSync(
   new URL('../../../src/background/transactions/tx-sync.ts', import.meta.url),
   'utf-8'
 )
-const resultStoreSource = readFileSync(
-  new URL('../../../src/store/transaction-result-store.ts', import.meta.url),
+const transactionResultSource = readFileSync(
+  new URL('../../../src/core/transactions/transaction-result.ts', import.meta.url),
   'utf-8'
 )
 const swapSource = [
@@ -161,7 +161,7 @@ describe('Cross-chain transaction lifecycle regressions', () => {
   })
 
   it('refreshes an open cross-chain result and cancels RHEA rechecks on cleanup', () => {
-    assert.match(resultStoreSource, /depositAddress:\s*string/)
+    assert.match(transactionResultSource, /depositAddress:\s*string/)
     assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
     assert.match(resultPageSource, /setInterval\(refresh,\s*10_000\)/)
     assert.match(resultPageSource, /RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000/)

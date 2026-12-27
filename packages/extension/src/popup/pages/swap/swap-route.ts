@@ -1,4 +1,4 @@
-import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 
 const LEGACY_SWAP_FLAGS = [
   'privateTransfer',

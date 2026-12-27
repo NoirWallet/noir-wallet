@@ -1,17 +1,12 @@
 import {
-  ASSET_MARKET_CHANGE_EXPIRES_MS,
-  ASSET_MARKET_CHANGE_FRESH_MS,
-  ASSET_PRICE_EXPIRES_MS,
   ASSET_PRICE_FRESH_MS,
   ASSET_PRICE_QUOTE_SOURCES,
-  ASSET_PRICE_SOURCE,
   assetPriceAgeTimestamp,
   isBatchPrice,
   findAssetPrice,
   isFreshWalletAssetPrice,
   MAXIMUM_ASSET_PRICE_ITEMS,
   normalizePriceAssetId,
-  normalizeUsdPrice,
   type AssetPriceQuote,
   type AssetPriceReadModel
 } from '@/core/prices/asset-price'
@@ -23,57 +18,72 @@ import {
   type AssetPriceSnapshot
 } from '@/core/prices/asset-price-channel'
 import {
+  UnsupportedAssetMarketHistoryError,
   isAssetMarketHistoryRange,
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
-import type { IntentsProtocolAssetPriceMapping } from '@/services/tokens/intents-wallet-assets'
+import type { IntentsProtocolAssetPriceMapping } from '@/core/prices/asset-market-mappings'
 import type { EvmNetworkConfig } from '@/config/networks'
-import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
-import type { AssetMarketHistoryService } from './asset-market-history-service'
+import {
+  agePrimaryQuote,
+  resolveAssetPriceSnapshot,
+  type CatalogPriceObservation
+} from '@/core/prices/asset-price-snapshot'
 import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
 import { ChromeUserAssetDexPoolCacheRepository } from './chrome-user-asset-pool-cache'
-import { readDefiLlamaSwapPrice } from './defi-llama-swap-price'
 import type { Network } from '@/types'
-import {
-  clearUserAssetPriceCaches,
-  createBackgroundAssetMarketHistoryService,
-  createBackgroundAssetPriceService
-} from '@/store/price/sources'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
-import { MAINNET_FAST_PRICE_ASSET_IDS } from '@/services/market/rhea-batch-prices'
 import {
-  BatchPriceRequests,
-  FAST_PRICE_INTERVAL_MS,
-  readBatchPrices,
+  MAINNET_FAST_PRICE_ASSET_IDS,
   supportsBatchPrice
-} from './batch-price-requests'
+} from '@/core/prices/batch-price-identity'
+import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from './batch-price-cache'
 
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>
   refresh(assetId?: string): Promise<AssetPriceReadModel>
 }
 
-interface AssetPriceStoreConfiguration {
+export interface AssetPriceStoreConfiguration {
   readonly userEvmAssets?: readonly AssetDefinitionInput[]
   readonly protocolAssets?: readonly AssetDefinitionInput[]
   readonly protocolPriceMappings?: readonly IntentsProtocolAssetPriceMapping[]
   readonly customEvmNetworks?: readonly EvmNetworkConfig[]
 }
 
-interface AssetPriceStoreOptions {
-  readonly readOneClickCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog']
-  readonly createSources?: (
+interface AssetMarketHistoryReader {
+  supportsAsset(assetId: string): boolean
+  getAvailableRanges(assetId: string): readonly AssetMarketHistoryRange[]
+  readCached(
+    assetId: string,
+    range: AssetMarketHistoryRange
+  ): Promise<AssetMarketHistoryReadModel | null>
+  refresh(
+    assetId: string,
+    range: AssetMarketHistoryRange
+  ): Promise<AssetMarketHistoryReadModel | null>
+}
+
+export interface AssetPriceStoreOptions {
+  readonly createRuntime: (
     configuration: AssetPriceStoreConfiguration,
-    isCurrent: () => boolean
-  ) => AssetPriceSources
+    scope: ChromeAssetPriceCacheScope,
+    poolCache: ChromeUserAssetDexPoolCacheRepository,
+    isCurrent: () => boolean,
+    readBatch?: BatchPriceRequests['read']
+  ) => { prices: AssetPriceSources; history: AssetMarketHistoryReader }
   readonly readCatalog?: () => readonly CatalogPriceObservation[]
   readonly subscribeCatalog?: (listener: () => void) => void
-  readonly readSwapPrice?: typeof readDefiLlamaSwapPrice
-  readonly readBatchPrices?: typeof readBatchPrices
+  readonly readSwapPrice?: (
+    assetId: string,
+    decimals: number,
+    now: () => number
+  ) => Promise<AssetPriceQuote | null>
+  readonly readBatchPrices?: (ids: readonly string[]) => Promise<readonly AssetPriceQuote[]>
   readonly readPortfolio?: () => Promise<PortfolioReadModel | null>
   readonly now?: () => number
 }
@@ -86,12 +96,6 @@ type AssetMarketHistoryResponse =
   | { status: 'unsupported' }
   | { error: string }
 
-interface CatalogPriceObservation {
-  readonly assetId: string
-  readonly priceUsd: string | number
-  readonly updatedAt: string
-}
-
 interface SwapPriceLookup {
   readonly retryAt: number
   readonly quote: AssetPriceQuote | null
@@ -102,147 +106,9 @@ const SWAP_PRICE_RETRY_MS = 60_000
 
 type VisiblePriceDemand = Extract<AssetPricePortMessage, { kind: 'demand' }>
 
-function agePrimaryQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
-  const isDex = quote.source === ASSET_PRICE_QUOTE_SOURCES.dexScreener
-  const age = now - assetPriceAgeTimestamp(quote)
-  if (age > (isDex ? ASSET_MARKET_CHANGE_EXPIRES_MS : ASSET_PRICE_EXPIRES_MS)) return null
-  const freshness =
-    age > (isDex ? ASSET_MARKET_CHANGE_FRESH_MS : ASSET_PRICE_FRESH_MS) ? 'stale' : quote.freshness
-  const { marketChange, ...price } = quote
-  const changeAge = marketChange ? now - marketChange.fetchedAt : 0
-  return Object.freeze({
-    ...price,
-    freshness,
-    ...(marketChange && changeAge <= ASSET_MARKET_CHANGE_EXPIRES_MS
-      ? {
-          marketChange: Object.freeze({
-            ...marketChange,
-            freshness:
-              changeAge > ASSET_MARKET_CHANGE_FRESH_MS ? ('stale' as const) : marketChange.freshness
-          })
-        }
-      : {})
-  })
-}
-
-export function resolveAssetPriceSnapshot(
-  primary: AssetPriceReadModel | null,
-  observations: readonly CatalogPriceObservation[],
-  now: number,
-  swapPrices: readonly AssetPriceQuote[] = [],
-  batchPrices: Iterable<AssetPriceQuote> = []
-): AssetPriceReadModel {
-  const quotes = new Map<string, AssetPriceQuote>()
-  const missing = new Set(primary?.missingAssetIds)
-  for (const quote of primary?.quotes ?? []) {
-    const current = agePrimaryQuote(quote, now)
-    if (current && quotes.size < MAXIMUM_ASSET_PRICE_ITEMS) {
-      quotes.set(current.assetId, current)
-      missing.delete(current.assetId)
-    } else {
-      missing.add(quote.assetId)
-    }
-  }
-  for (const quote of [...swapPrices.filter(isBatchPrice), ...batchPrices]) {
-    const candidate = agePrimaryQuote(quote, now)
-    if (!candidate) continue
-    const current = quotes.get(quote.assetId)
-    if (
-      current &&
-      (isBatchPrice(current)
-        ? current.fetchedAt >= candidate.fetchedAt
-        : candidate.freshness === 'stale')
-    )
-      continue
-    if (!current && quotes.size >= MAXIMUM_ASSET_PRICE_ITEMS) continue
-    quotes.set(
-      quote.assetId,
-      current?.marketChange ? { ...candidate, marketChange: current.marketChange } : candidate
-    )
-    missing.delete(quote.assetId)
-  }
-  const candidates = new Map<string, AssetPriceQuote>()
-  for (const observation of observations) {
-    let assetId: string
-    try {
-      assetId = normalizePriceAssetId(observation.assetId)
-    } catch {
-      continue
-    }
-    if (quotes.get(assetId)?.freshness === 'fresh') continue
-    const updatedAt = Date.parse(observation.updatedAt)
-    const age = now - updatedAt
-    if (!Number.isFinite(updatedAt) || updatedAt <= 0 || age < -ASSET_PRICE_FRESH_MS) continue
-    const priceUsd = normalizeUsdPrice(observation.priceUsd)
-    if (!priceUsd) continue
-    if (age > ASSET_PRICE_EXPIRES_MS) {
-      if (!quotes.has(assetId)) missing.add(assetId)
-      continue
-    }
-    const current = candidates.get(assetId)
-    if (current && current.sourceUpdatedAt > updatedAt) continue
-    candidates.set(
-      assetId,
-      Object.freeze({
-        assetId,
-        source: ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog,
-        priceUsd,
-        sourceUpdatedAt: updatedAt,
-        fetchedAt: updatedAt,
-        freshness: age <= ASSET_PRICE_FRESH_MS ? 'fresh' : 'stale'
-      })
-    )
-  }
-  const newestCandidates = [...candidates.values()].sort(
-    (first, second) => second.sourceUpdatedAt - first.sourceUpdatedAt
-  )
-  for (const candidate of newestCandidates) {
-    const { assetId } = candidate
-    const current = quotes.get(assetId)
-    if (candidate.freshness === 'stale' && current) continue
-    if (!current && quotes.size >= MAXIMUM_ASSET_PRICE_ITEMS) {
-      missing.add(assetId)
-      continue
-    }
-    quotes.set(assetId, candidate)
-    missing.delete(assetId)
-  }
-  for (const quote of swapPrices) {
-    if (isBatchPrice(quote)) continue
-    const candidate = agePrimaryQuote(quote, now)
-    if (!candidate) continue
-    const current = quotes.get(candidate.assetId)
-    if (
-      current
-        ? current.freshness === 'fresh' || current.sourceUpdatedAt >= candidate.sourceUpdatedAt
-        : quotes.size >= MAXIMUM_ASSET_PRICE_ITEMS
-    ) {
-      continue
-    }
-    quotes.set(candidate.assetId, candidate)
-    missing.delete(candidate.assetId)
-  }
-  const resolved = Object.freeze([...quotes.values()])
-  return Object.freeze({
-    source: ASSET_PRICE_SOURCE,
-    status:
-      resolved.length === 0
-        ? 'error'
-        : missing.size > 0 || resolved.some(quote => quote.freshness === 'stale')
-          ? 'partial'
-          : 'ready',
-    fetchedAt: resolved.reduce(
-      (latest, quote) => Math.max(latest, quote.fetchedAt),
-      primary?.fetchedAt ?? 0
-    ),
-    quotes: resolved,
-    missingAssetIds: Object.freeze([...missing].slice(0, MAXIMUM_ASSET_PRICE_ITEMS))
-  })
-}
-
 export class AssetPriceStore {
   private sources!: AssetPriceSources
-  private history!: AssetMarketHistoryService
+  private history!: AssetMarketHistoryReader
   private poolCache!: ChromeUserAssetDexPoolCacheRepository
   private readonly now: () => number
   private generation = 0
@@ -265,7 +131,7 @@ export class AssetPriceStore {
 
   constructor(
     private readonly network: Network,
-    private readonly options: AssetPriceStoreOptions = {}
+    private readonly options: AssetPriceStoreOptions
   ) {
     this.now = options.now ?? Date.now
     this.snapshot = Object.freeze({ network, revision: 0, prices: null })
@@ -279,8 +145,6 @@ export class AssetPriceStore {
 
   configure(configuration: AssetPriceStoreConfiguration): void {
     this.recovery.reset()
-    const { userEvmAssets, protocolAssets, protocolPriceMappings, customEvmNetworks } =
-      configuration
     const generation = this.generation + 1
     const isCurrent = () => generation === this.generation
     const scope = new ChromeAssetPriceCacheScope(this.network, isCurrent)
@@ -290,28 +154,16 @@ export class AssetPriceStore {
         ? new BatchPriceRequests(this.options.readBatchPrices, this.now)
         : undefined
     this.batchRequests = batchRequests
-    const sources =
-      this.options.createSources?.(configuration, isCurrent) ??
-      createBackgroundAssetPriceService(
-        this.network,
-        scope,
-        poolCache,
-        userEvmAssets,
-        protocolAssets,
-        protocolPriceMappings,
-        this.options.readOneClickCatalog,
-        batchRequests && (ids => batchRequests.read(ids))
-      )
-    this.history = createBackgroundAssetMarketHistoryService(
-      this.network,
-      userEvmAssets,
-      protocolAssets,
-      protocolPriceMappings,
-      customEvmNetworks,
-      isCurrent
+    const { prices, history } = this.options.createRuntime(
+      configuration,
+      scope,
+      poolCache,
+      isCurrent,
+      batchRequests && (ids => batchRequests.read(ids))
     )
     this.generation = generation
-    this.sources = sources
+    this.sources = prices
+    this.history = history
     this.poolCache = poolCache
     this.swapPriceRequests.clear()
     this.swapPriceCache.clear()
@@ -370,10 +222,6 @@ export class AssetPriceStore {
 
   clearUserAssetPool(assetId: string): Promise<void> {
     return this.poolCache.delete(assetId)
-  }
-
-  static clearUserAssetCaches(): Promise<void> {
-    return clearUserAssetPriceCaches()
   }
 
   refresh(assetId?: string): Promise<AssetPriceReadModel | null> {

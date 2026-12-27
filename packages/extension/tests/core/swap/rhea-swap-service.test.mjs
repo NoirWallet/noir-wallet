@@ -31,14 +31,16 @@ import {
   RheaSwapSessionCoordinator
 } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import {
-  RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
-  parseRheaSwapQuoteRequest,
   resolveNewRheaQuoteFundingSource,
   rheaSwapQuoteReferral,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
 } from '../../../src/services/swap/rhea/index.ts'
+import {
+  RHEA_SWAP_CHAIN_CATALOG,
+  parseRheaSwapQuoteRequest
+} from '../../../src/core/swap/rhea-swap-request.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',

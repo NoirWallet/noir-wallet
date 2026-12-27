@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 
 export type ImportedAccountPreferences = Readonly<Record<string, true>>

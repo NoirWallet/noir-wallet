@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 const { readTransportRouting } = await import('../../../../src/core/transport/preferences.ts')
-const { lookupTransaction } = await import('../../../../src/lib/zcash-node-rpc.ts')
+const { lookupTransaction } = await import('../../../../src/infrastructure/chains/zcash/zcash-node-rpc.ts')
 const { setTransportPrivateFetchRelay } =
   await import('../../../../src/core/transport/private-fetch-relay.ts')
 

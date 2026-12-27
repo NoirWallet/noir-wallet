@@ -92,7 +92,7 @@ import {
   solanaSweepFee
 } from '@/infrastructure/chains/solana/solana-task-transactions'
 import { SerialTaskQueue } from '@/lib/async-utils'
-import { MAX_BIP32_INDEX } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { MAX_BIP32_INDEX } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { TaskTokenInfo, TaskTokenInfoReader } from '@/services/task/jupiter-tokens'
 import { WRAPPED_SOL_MINT } from '@/services/task/jupiter-swap'
 import {

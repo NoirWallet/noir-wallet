@@ -1,3 +1,4 @@
+import { formatEvmWeiAsGwei } from '@/core/chains/evm/fee-selection'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Icon } from '@iconify/react'
 import { useEffect, useRef, type ComponentProps } from 'react'
@@ -35,7 +36,6 @@ import {
   NearConfidentialProviderLabel
 } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import { confidentialFeeCoverageAmounts } from '@/services/confidential/near-confidential-send'
-import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'
 import { useTranslation, type Translator } from '@/i18n'

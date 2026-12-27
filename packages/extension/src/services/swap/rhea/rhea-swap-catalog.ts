@@ -1,12 +1,12 @@
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import type { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
 import {
-  RHEA_SWAP_CHAIN_CATALOG,
   rheaSwapCatalogTokenKey,
   toRheaSwapToken,
   type RheaSwapCatalogResult,
   type RheaSwapToken
 } from './rhea-swap-model'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()

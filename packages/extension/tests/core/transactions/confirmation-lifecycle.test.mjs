@@ -23,7 +23,7 @@ import {
 import {
   formatConfirmingStatus,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+} from '../../../src/core/transactions/transaction-status-copy.ts'
 import { isWalletSettlementComplete } from '../../../src/lib/wallet-settlement.ts'
 
 function tx(overrides) {

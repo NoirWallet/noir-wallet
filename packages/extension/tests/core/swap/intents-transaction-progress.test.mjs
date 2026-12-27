@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   getIntentsProgressPresentation,
   getLegacyIntentsProgressPresentation
-} from '../../../src/services/swap/transaction-progress.ts'
+} from '../../../src/core/swap/transaction-progress.ts'
 import { getZcashIntentsOriginStatus } from '../../../src/lib/cross-chain-transaction.ts'
 import { getActivityProgressSteps } from '../../../src/services/activity/multichain-activity-presentation.ts'
 

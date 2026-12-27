@@ -50,7 +50,6 @@ import {
   type SwapQuoteDataRaw
 } from '@/services/swap/rhea/rhea-swap-protocol'
 import {
-  type OmniAccountAction,
   type OmniAccountResult,
   resolveNewRheaQuoteFundingSource,
   type RheaSwapQuoteView,
@@ -68,6 +67,7 @@ import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import type { FundingSource } from '@/types/wallet'
 import { assertZcashDepositSource } from '@/core/zcash/account-addresses'
+import type { OmniAccountAction } from '@/core/swap/rhea-swap-request'
 
 const MAXIMUM_SESSION_RECORDS = 16
 const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'

@@ -1,19 +1,19 @@
 import {
   CONFIDENTIAL_FUNDING_PURPOSES,
   confidentialQuoteAppFeeBps,
-  type ConfidentialFundingPhase,
   type ConfidentialFundingPlan,
   type ConfidentialFundingPreview,
   type ConfidentialFundingReview
 } from '@/services/confidential'
+import type { ConfidentialFundingPhase } from '@/core/transactions/confidential-funding-progress'
 import type {
   CreateExternalShieldDepositInput,
   ExternalShieldDeposit as StoredExternalShieldDeposit,
   ExternalShieldDepositScope
 } from '@/services/confidential'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { PrepareConfidentialFundingInput } from './confidential-funding-route'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'

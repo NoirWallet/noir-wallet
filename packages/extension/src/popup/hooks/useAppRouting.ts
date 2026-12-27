@@ -15,7 +15,7 @@ import {
 } from '@/core/wallet/credential-session-state'
 import { sessionEndDestination } from '@/core/wallet/session-end-destination'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
+import { getTransactionToastCopy } from '@/core/transactions/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
 import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'

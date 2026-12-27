@@ -1,3 +1,4 @@
+import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { isRecord } from '@/lib/record'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -63,7 +64,6 @@ import {
 } from '@/core/transactions/domain'
 import {
   createConfiguredNearRpcClient,
-  formatNearBalanceShortage,
   NearRpcError,
   type NearReadRpc
 } from '@/infrastructure/chains/near'

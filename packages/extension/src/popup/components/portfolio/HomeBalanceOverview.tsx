@@ -5,7 +5,7 @@ import type {
   getHomePublicZecValues,
   HomeAssetDomainDisplay
 } from '@/services/portfolio/home-asset-breakdown'
-import type { HomeAssetDomain } from '@/services/portfolio/asset-domains'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { IncognitoSetupButton } from '../account/IncognitoSetupButton'
 import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'

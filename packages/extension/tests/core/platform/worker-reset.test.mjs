@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   WorkerInitializationCancelledError,
   ZcashWorkerClient
-} from '../../../src/core/worker/client.ts'
+} from '../../../src/infrastructure/worker/client.ts'
 import { DedupPromise } from '../../../src/lib/async-utils.ts'
 
 test('a cancelled worker init cannot mark its replacement ready or prevent another lock', async () => {

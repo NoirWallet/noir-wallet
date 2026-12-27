@@ -1,5 +1,5 @@
 import type { RheaSwapToken } from '@/services/swap/rhea'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 
 export interface SwapCatalogFilter {

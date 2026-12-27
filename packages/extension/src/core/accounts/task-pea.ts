@@ -10,7 +10,7 @@ import {
   readSafeInteger,
   readString,
   taskPeaAppId
-} from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 
 // chrome.storage.local key prefix for each account's task records.
 export const TASK_PEA_TASKS_STORAGE_PREFIX = 'task_pea_tasks_v1:'

@@ -11,7 +11,7 @@ import type { Network } from '@/types'
 import {
   forwardKeyringRpcToOffscreen,
   forwardTransportPrivateFetchToOffscreen
-} from '@/core/worker/client'
+} from '@/infrastructure/worker/client'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import {
   handleTransportRelayMessage,

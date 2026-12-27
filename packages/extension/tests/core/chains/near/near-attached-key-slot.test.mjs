@@ -24,7 +24,7 @@ import {
   parseRawEncryptedVault,
   parseRawExportedPrivateKey,
   parseRawSessionInfo
-} from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+} from '../../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
 import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
 import init, {

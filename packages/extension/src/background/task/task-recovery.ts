@@ -2,7 +2,7 @@
 // the tasks another device made, and counts task numbers from 0 again.
 
 import { TASK_FUNDING_MAX_LEGS } from '@/services/task'
-import { MAX_BIP32_INDEX } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { MAX_BIP32_INDEX } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { EvmAccountState } from '@noir-wallet/bsc-trade'
 
 // A funded task has at most this many addresses, so a scan reads legs 0 to 9 of each task number.

@@ -109,7 +109,7 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
   const { zcashTxMonitor } = await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { TRANSACTION_PENDING_MESSAGE } =
-    await import('../../../src/lib/transaction-status-copy.ts')
+    await import('../../../src/core/transactions/transaction-status-copy.ts')
   const handler = new DAppHandler()
   const scope = { walletId: 'wallet', accountId: 'account', accountKey: 'mainnet_wallet_account' }
   const hash = 'ab'.repeat(32)

@@ -5,7 +5,7 @@ import {
   BITCOIN_ADDRESS_POLICY,
   resolveBitcoinImportDiscoverySupport
 } from '../../../../src/core/chains/bitcoin/index.ts'
-import { RAW_BITCOIN_ADDRESS_TYPES } from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { RAW_BITCOIN_ADDRESS_TYPES } from '../../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 
 test.describe('Bitcoin address policy', () => {
   test('creates new Accounts with BIP-84 and never defaults to Taproot', () => {

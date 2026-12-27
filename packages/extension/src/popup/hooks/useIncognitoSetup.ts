@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { completeIncognitoSetup } from '@/services/wallet/incognito-setup'
+import {
+  completeIncognitoSetup,
+  retryIncognitoSetup,
+  watchIncognitoSetup
+} from '@/services/wallet/incognito-setup'
 import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import type { Network } from '@/types/wallet'
 
@@ -25,13 +29,13 @@ export function useIncognitoSetup(
   }, [scope])
 
   useEffect(() => {
-    if (scope) return useIncognitoSetupStore.getState().watch(scope)
+    if (scope) return watchIncognitoSetup(scope)
   }, [scope])
 
   return {
     status: scope ? (status ?? 'loading') : 'unsupported',
     retry: () => {
-      if (scope && activeScope.current === scope) useIncognitoSetupStore.getState().retry(scope)
+      if (scope && activeScope.current === scope) retryIncognitoSetup(scope)
     },
     complete: async () => {
       if (!scope || activeScope.current !== scope) return false

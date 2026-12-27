@@ -1,15 +1,17 @@
+import {
+  fetchTransparentReceiveTransactions,
+  readExternalReceiveConfirmations
+} from '../../../src/services/chains/zcash/transparent-history.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { partitionVerboseTransactions } from '../../../src/core/wallet/transparent-history-cache'
 import {
   applyExternalReceiveConfirmations,
-  fetchTransparentReceiveTransactions,
   mapVerboseTransactionToReceive,
   mergeTransactionsWithWasmHistory,
-  mergeTransactionsWithTransparentReceives,
-  readExternalReceiveConfirmations
+  mergeTransactionsWithTransparentReceives
 } from '../../../src/core/wallet/transparent-history'
-import type { VerboseTransaction } from '../../../src/lib/zcash-node-rpc'
+import type { VerboseTransaction } from '../../../src/core/wallet/transparent-history-cache'
 import type { AccountData, Transaction } from '../../../src/types/wallet'
 
 const txid = (character: string) => character.repeat(64)

@@ -6,7 +6,10 @@ import {
   type KeyringCommandPayload
 } from '@/core/keyring/ports'
 import type { PrivateKeyCredentialScope } from '@/core/keyring/domain'
-import { parseRawEncryptedVault, type RawEncryptedVault } from './multichain/raw-wallet-engine'
+import {
+  parseRawEncryptedVault,
+  type RawEncryptedVault
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { BackgroundMultichainTransport } from './multichain/background-transport'
 
 export async function rewrapPrivateKeyVault(

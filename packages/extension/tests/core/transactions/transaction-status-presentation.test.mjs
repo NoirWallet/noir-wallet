@@ -10,7 +10,7 @@ import {
   getIntentsStatusCopy,
   getSubmittedTransactionResultCopy,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+} from '../../../src/core/transactions/transaction-status-copy.ts'
 import { getSwapResultProgressSteps } from '../../../src/services/swap/swap-status-model.ts'
 
 const chains = [

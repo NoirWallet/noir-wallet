@@ -89,7 +89,7 @@ import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getChainFromAssetId } from '@/lib/format'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { useSwapQuoteState } from '@/popup/hooks/useSwapQuoteState'
 import {

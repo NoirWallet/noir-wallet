@@ -3,7 +3,7 @@ import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { ChainSelector } from '@/popup/components/common/ChainSelector'
 import { NetworkSelectorTrigger } from '@/popup/components/common/NetworkSelectorTrigger'
-import type { GasStationChain } from '@/services/gas-station/api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 
 interface GasStationWithdrawDestinationProps {
   chains: GasStationChain[]

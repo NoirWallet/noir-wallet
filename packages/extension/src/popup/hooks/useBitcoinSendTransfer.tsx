@@ -7,7 +7,6 @@ import {
   type BitcoinTransferReview,
   type BitcoinTransferSubmission
 } from '@/services/chains/bitcoin/bitcoin-wallet-client'
-import type { BitcoinTransferAmount } from '@/infrastructure/chains/bitcoin'
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import {
@@ -42,6 +41,7 @@ import {
   estimateNativeTransferMaximum
 } from '@/services/send/transfer-maximum'
 import { useWalletStore } from '@/store/wallet-store'
+import type { BitcoinTransferAmount } from '@/core/chains/bitcoin/runtime-contract'
 
 interface BitcoinSendAsset {
   readonly asset: PortfolioAssetView

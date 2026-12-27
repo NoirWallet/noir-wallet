@@ -43,8 +43,8 @@ import {
   isPublicSendToShield,
   type ActivityPerspective
 } from '@/services/activity/activity-action-label'
-import type { TransactionProgressStep } from '@/services/swap/transaction-progress'
-import { isInternalSwapProvider } from '@/services/swap/rhea/rhea-swap-client'
+import type { TransactionProgressStep } from '@/core/swap/transaction-progress'
+import { isInternalSwapProvider } from '@/core/swap/rhea-quote-view'
 import {
   getLifecycleStatusPresentation,
   type TransactionPresentationTone

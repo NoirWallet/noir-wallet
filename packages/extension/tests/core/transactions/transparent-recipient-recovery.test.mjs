@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { safeBig } from '../../../src/lib/big.ts'
-import { isTransparentZcashAddress } from '../../../src/lib/zcash-memo.ts'
-import { getVerboseTransaction, mapWithConcurrency } from '../../../src/lib/zcash-node-rpc.ts'
+import { mapWithConcurrency } from '../../../src/lib/async-utils.ts'
+import { getVerboseTransaction } from '../../../src/infrastructure/chains/zcash/zcash-node-rpc.ts'
 import { normalizeTxHash } from '../../../src/lib/tx-history-dedup.ts'
 import { partitionVerboseTransactions } from '../../../src/core/wallet/transparent-history-cache.ts'
 import {
@@ -15,7 +14,7 @@ import {
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 const source = readFileSync(
-  new URL('../../../src/core/wallet/transparent-history.ts', import.meta.url),
+  new URL('../../../src/services/chains/zcash/transparent-history.ts', import.meta.url),
   'utf8'
 )
 const { outputText } = typescript.transpileModule(source, {
@@ -27,13 +26,12 @@ const { outputText } = typescript.transpileModule(source, {
 
 function recoveryWith(cache = {}) {
   const dependencies = {
-    '../../config/wallet.ts': { ZEC_DECIMALS: 8 },
-    '../../lib/big.ts': { safeBig },
-    '../../lib/zcash-memo.ts': { isTransparentZcashAddress },
-    '../../lib/zcash-node-rpc.ts': { getVerboseTransaction, mapWithConcurrency },
-    '../../lib/tx-history-dedup.ts': { normalizeTxHash },
-    './transparent-history-cache.ts': { partitionVerboseTransactions },
-    '../../lib/indexed-db.ts': {
+    '@/core/wallet/transparent-history': { getTransparentSendRecipient },
+    '@/lib/async-utils': { mapWithConcurrency },
+    '@/infrastructure/chains/zcash/zcash-node-rpc': { getVerboseTransaction },
+    '@/lib/tx-history-dedup': { normalizeTxHash },
+    '@/core/wallet/transparent-history-cache': { partitionVerboseTransactions },
+    '@/lib/indexed-db': {
       loadTransparentTxCache: async () => cache,
       saveTransparentTxCache: async (_key, bodies, signal) => {
         signal?.throwIfAborted()

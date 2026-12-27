@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { installWasmWorkerWindowCompatibility } from '../../../src/core/worker/wasm-worker-runtime'
+import { installWasmWorkerWindowCompatibility } from '../../../src/infrastructure/worker/wasm-worker-runtime'
 import {
   createSharedPublicJsonRequest,
   FetchHttpError,

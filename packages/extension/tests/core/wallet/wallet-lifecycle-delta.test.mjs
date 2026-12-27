@@ -8,7 +8,7 @@ import {
 import { resolveZcashResultView } from '../../../src/lib/transaction-result-model.ts'
 import { isValidAddTransactionResponse } from '../../../src/lib/transaction-record-response.ts'
 import { isSyncOccupyingWallet } from '../../../src/background/sync/sync-status-policy.ts'
-import { getZcashDestinationCatchUpThreshold } from '../../../src/lib/intents-progress.ts'
+import { getZcashDestinationCatchUpThreshold } from '../../../src/core/swap/intents-progress.ts'
 import { deliverTerminalNotificationAndRemoveTask } from '../../../src/background/transactions/tx-monitor-finalization.ts'
 import { shouldRestoreZcashOriginMonitor } from '../../../src/background/transactions/tx-monitor-policy.ts'
 

@@ -1,7 +1,7 @@
 import {
   closeTransportTunnelInOffscreen,
   prewarmTransportTunnelInOffscreen
-} from '@/core/worker/client'
+} from '@/infrastructure/worker/client'
 import { TRANSPORT_TUNNEL_STATUS_STORAGE_KEY } from '@/core/transport/tunnel-status'
 import { waitForHydration } from '@/store/wallet-store'
 import { accountContextTransition } from '../account/account-context-transition'

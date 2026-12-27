@@ -88,7 +88,7 @@ import {
   readRecord,
   readString,
   type RawEncryptedVault
-} from './multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import { BackgroundMultichainTransport } from './multichain/background-transport'
 
 export interface PrivateKeyProvisioningInput {

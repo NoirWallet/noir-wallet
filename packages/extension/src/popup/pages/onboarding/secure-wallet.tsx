@@ -2,13 +2,14 @@ import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { generateSeedPhrase } from '@/services/wallet/onboarding'
 import { BackupWarningBox } from '../../components/seed-phrase/BackupWarningBox'
 import { useTranslation } from '@/i18n'
 
 export function SecureWallet() {
   const { t } = useTranslation()
   const { navigate } = useNavigate()
-  const { mnemonicWordCount, generateSeedPhrase, isLoading, error } = useOnboardingStore()
+  const { mnemonicWordCount, isLoading, error } = useOnboardingStore()
 
   const handleNext = async () => {
     await generateSeedPhrase()

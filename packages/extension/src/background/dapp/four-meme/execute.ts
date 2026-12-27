@@ -1,3 +1,4 @@
+import { inflateGasStationGas, padEvmGasEstimate } from '@/core/chains/evm/fee-selection'
 import { asRecord } from '@/lib/record'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
@@ -13,7 +14,6 @@ import { createFourMemeBscRpc, type FourMemeBscRpc } from '@/services/dapp/four-
 import { finalizeFourMemeOmniTrade } from './finalize'
 import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
-import { inflateGasStationGas, padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
 import {
   ensureFourMemeGas,
   FOUR_MEME_ADD_BNB_HINT,

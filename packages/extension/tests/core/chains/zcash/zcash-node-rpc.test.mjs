@@ -5,7 +5,7 @@ import { lightwalletd } from '../../../../src/infrastructure/chains/zcash/lightw
 import {
   lookupTransaction,
   getTransactionConfirmations
-} from '../../../../src/lib/zcash-node-rpc.ts'
+} from '../../../../src/infrastructure/chains/zcash/zcash-node-rpc.ts'
 
 const NODE = { nodeRpcUrl: 'https://node.example', rpcUrl: '' }
 const originalFetch = globalThis.fetch

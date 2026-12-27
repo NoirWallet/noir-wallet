@@ -129,7 +129,7 @@ function createSync({
       getNetworkConfig: () => ({ compactBlockCdn: cdn ? { baseUrl: 'https://cdn.test' } : null })
     },
     '@/lib/indexed-db-quarantine': { isRecoverableSyncJournal },
-    '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
+    '@/infrastructure/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
     '@/lib/logger': {
@@ -182,7 +182,7 @@ function createSync({
     },
     '@/lib/sync-job-store': { syncJobStore: jobs, shouldMarkSyncJobInterrupted },
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
-    '@/core/worker/client': {
+    '@/infrastructure/worker/client': {
       getWorkerClient: () => ({
         abortPendingInit() {},
         clearUnhealthy() {},
@@ -193,7 +193,7 @@ function createSync({
         }
       })
     },
-    '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
+    '@/services/chains/zcash/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
     '@/lib/errors': { isRpcEndpointError: () => false },

@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { AssetRegistry, AssetRegistryEntry } from '@/core/chains/registry'
@@ -122,24 +123,6 @@ async function readInventory(
 }
 
 const NEAR_METADATA_CONCURRENCY = 4
-
-async function mapWithConcurrency<T>(
-  values: readonly T[],
-  mapper: (value: T) => Promise<void>
-): Promise<void> {
-  let nextIndex = 0
-  const workers = Array.from(
-    { length: Math.min(NEAR_METADATA_CONCURRENCY, values.length) },
-    async () => {
-      while (nextIndex < values.length) {
-        const index = nextIndex
-        nextIndex += 1
-        await mapper(values[index]!)
-      }
-    }
-  )
-  await Promise.all(workers)
-}
 
 function nonZeroHolding(row: NearIndexedFungibleTokenBalance): boolean {
   return (
@@ -289,6 +272,7 @@ export async function readNearPortfolioSource(
     >()
     await mapWithConcurrency(
       plans.filter(plan => !plan.known || (plan.known.discovered && !plan.known.iconUrl)),
+      NEAR_METADATA_CONCURRENCY,
       async plan => {
         metadataByContract.set(
           plan.contractId,

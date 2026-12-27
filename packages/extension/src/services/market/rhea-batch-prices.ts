@@ -1,10 +1,6 @@
 import { isRecord } from '@/lib/record'
-import { EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID, MARKET_ASSETS } from '@/config/asset-market-assets'
-import { RHEA_API_URL, WNEAR_NEAR_ASSET, ZEC_ZCASH_ASSET } from '@/config/intents'
-import { getEvmNetworkConfigs, getRetiredEvmNetworkIdentities } from '@/config/networks'
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
-import { parseAssetId } from '@/core/chains/registry/asset-id'
-import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
+import { RHEA_API_URL } from '@/config/intents'
+import { resolveRheaPriceIdentity } from '@/core/prices/batch-price-identity'
 import {
   ASSET_PRICE_QUOTE_SOURCES,
   normalizeUsdPrice,
@@ -14,84 +10,6 @@ import { request } from '@/lib/fetch'
 
 const BATCH_PRICE_URL = `${RHEA_API_URL}/api/prices/batch`
 const MAXIMUM_BATCH_SIZE = 50
-const NEAR_MAINNET = 'near:mainnet'
-const WBTC = 'eip155:1/erc20:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599'
-const WETH = 'eip155:1/erc20:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
-const WBNB = 'eip155:56/erc20:0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c'
-const WNEAR = `${NEAR_MAINNET}/${WNEAR_NEAR_ASSET}`
-const WRAPPED_ZEC = `${NEAR_MAINNET}/${ZEC_ZCASH_ASSET}`
-
-const nativePriceIds = new Map<string, string>([
-  [`${BITCOIN_CHAIN_IDS.mainnet}/slip44:0`, WBTC],
-  [`${ZCASH_CHAIN_IDS.mainnet}/slip44:133`, WRAPPED_ZEC],
-  [`${NEAR_MAINNET}/slip44:397`, WNEAR]
-])
-const mainnetEvmChains = new Set<string>()
-const evmNativeIdentities = [
-  ...getEvmNetworkConfigs('mainnet').map(({ chainId, nativeCurrency }) => ({
-    chainId,
-    slip44Reference: nativeCurrency.slip44Reference
-  })),
-  ...getRetiredEvmNetworkIdentities('mainnet')
-]
-for (const { chainId, slip44Reference } of evmNativeIdentities) {
-  mainnetEvmChains.add(chainId)
-  const marketAsset = EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID[chainId]
-  if (marketAsset === MARKET_ASSETS.eth || marketAsset === MARKET_ASSETS.bnb) {
-    nativePriceIds.set(
-      `${chainId}/slip44:${slip44Reference}`,
-      marketAsset === MARKET_ASSETS.eth ? WETH : WBNB
-    )
-  }
-}
-
-export const MAINNET_FAST_PRICE_ASSET_IDS = Object.freeze([
-  ...nativePriceIds.keys(),
-  WBTC,
-  WETH,
-  WBNB,
-  WNEAR,
-  WRAPPED_ZEC,
-  `${NEAR_MAINNET}/nep141:nbtc.bridge.near`,
-  `${NEAR_MAINNET}/nep141:eth.bridge.near`,
-  'eip155:56/erc20:0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c',
-  'eip155:137/erc20:0x7ceb23fd6bc0add59e62ac25578270cff1b9f619',
-  'eip155:42161/erc20:0x82af49447d8a07e3bd95bd0d56f35241523fbab1',
-  'eip155:8453/erc20:0x4200000000000000000000000000000000000006'
-])
-
-interface PriceIdentity {
-  readonly assetId: string
-  readonly queryId: string
-}
-
-function resolvePriceIdentity(assetId: string): PriceIdentity | null {
-  const nativeQueryId = nativePriceIds.get(assetId)
-  if (nativeQueryId) return { assetId, queryId: nativeQueryId }
-  try {
-    const { chainId, namespace, reference, id } = parseAssetId(assetId)
-    if (
-      namespace === 'erc20' &&
-      mainnetEvmChains.has(chainId) &&
-      /^0x[0-9a-f]{40}$/i.test(reference)
-    ) {
-      const canonicalId = `${chainId}/${namespace}:${reference.toLowerCase()}`
-      return { assetId: canonicalId, queryId: canonicalId }
-    }
-    if (chainId === NEAR_MAINNET && namespace === 'nep141') {
-      parseNearAccountId(reference.replace(/%5F/g, '_'))
-      return { assetId: id, queryId: id }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
-
-export function supportsRheaBatchPrice(assetId: string): boolean {
-  return resolvePriceIdentity(assetId) !== null
-}
-
 function parseSourceUpdatedAt(value: unknown): number | null {
   if (
     typeof value !== 'string' ||
@@ -157,7 +75,7 @@ export async function readRheaBatchPrices(
 ): Promise<readonly AssetPriceQuote[]> {
   const walletIdsByQueryId = new Map<string, Set<string>>()
   for (const inputId of assetIds) {
-    const identity = resolvePriceIdentity(inputId)
+    const identity = resolveRheaPriceIdentity(inputId)
     if (!identity) continue
     const walletIds = walletIdsByQueryId.get(identity.queryId)
     if (walletIds) walletIds.add(identity.assetId)

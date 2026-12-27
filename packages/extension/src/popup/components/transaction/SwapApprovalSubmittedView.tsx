@@ -1,5 +1,6 @@
 import { useTranslation } from '@/i18n'
-import { formatChainName, formatExplorerUrl, formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
+import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'

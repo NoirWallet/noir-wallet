@@ -2,7 +2,7 @@ import { buildAccountKey } from '@/core/wallet/account-scope'
 import {
   fetchTransparentReceiveTransactions,
   readExternalReceiveConfirmations
-} from '@/core/wallet/transparent-history'
+} from '@/services/chains/zcash/transparent-history'
 import { DedupPromise } from '@/lib/async-utils'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import { loadTransactions } from '@/lib/indexed-db'

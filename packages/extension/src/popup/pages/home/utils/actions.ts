@@ -1,4 +1,4 @@
-import type { HomeAssetDomain } from './home-navigation'
+import type { HomeAssetDomain } from '@/core/portfolio/domain-balance-policy'
 import { buildShieldActionPath } from '@/services/confidential/shield-action-selection'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 

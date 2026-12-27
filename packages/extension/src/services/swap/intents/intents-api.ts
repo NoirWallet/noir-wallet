@@ -4,6 +4,7 @@ import type { QuoteBinding } from '@/types/wallet'
 import { request } from '@/lib/fetch'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 
 export interface QuoteParams {
   originAsset: string
@@ -37,27 +38,6 @@ export interface QuoteResult {
       deadline: string
     }
   }
-}
-
-export type SwapStatusType =
-  | 'KNOWN_DEPOSIT_TX'
-  | 'PENDING_DEPOSIT'
-  | 'INCOMPLETE_DEPOSIT'
-  | 'PROCESSING'
-  | 'SUCCESS'
-  | 'REFUNDED'
-  | 'FAILED'
-
-export interface SwapStatus {
-  status: SwapStatusType
-  swapDetails?: {
-    amountOutFormatted?: string
-    originChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
-    destinationChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
-    refundChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
-  }
-  originAsset?: string
-  destinationAsset?: string
 }
 
 export function evaluateIntentsStatusQuoteBinding(

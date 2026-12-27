@@ -1,5 +1,5 @@
 import type { Network } from '@/types'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm/evm-fee-tier'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 
 export interface GasStationConfidentialFundingRequest {

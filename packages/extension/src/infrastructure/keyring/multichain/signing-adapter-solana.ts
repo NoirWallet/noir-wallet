@@ -29,7 +29,7 @@ import {
   readUnsignedDecimal,
   type RawDerivedEd25519Account,
   type RawDerivedSolanaTaskPeaAccount
-} from './raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   canonicalContent,
   decodeBase64,

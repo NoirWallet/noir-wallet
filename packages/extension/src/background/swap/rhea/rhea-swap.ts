@@ -26,7 +26,6 @@ import {
   isPrivateQuotePurpose,
   isPrivateWithdrawPurpose,
   isRheaQuoteFundingScopeValid,
-  parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
   rheaSwapQuoteReferral,
   samePrivateWithdrawAsset,
@@ -121,6 +120,7 @@ import {
   type ResolvePrivateWithdrawViewer
 } from '@/services/confidential/public-confidential-transfer'
 import { backgroundSwapTokenCatalog } from '../swap-token-catalog'
+import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 type WalletInput = Pick<
   OmniWalletContext,

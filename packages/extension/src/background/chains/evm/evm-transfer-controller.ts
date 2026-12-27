@@ -18,13 +18,10 @@ import {
   type TransactionProtocolBinding,
   type TransactionGraph
 } from '@/core/transactions/domain'
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import {
   parseEvmContractCallIntent,
-  parseEvmFeeSelection,
   parseEvmTransferIntent,
-  type EvmTransferIntent,
-  type EvmContractCallIntent,
-  type EvmFeeSelection,
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
   type EvmNonceRecoveryState,
@@ -46,6 +43,7 @@ import {
   type TransferBindingOptions
 } from '../../swap/transfer-binding'
 import { traceDebugStage } from '@/lib/logger'
+import type { EvmTransferIntent, EvmContractCallIntent } from '@/core/chains/evm/runtime-contract'
 
 interface EvmInteractionOptions {
   readonly origin?: string

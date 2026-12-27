@@ -17,7 +17,7 @@ import {
   parseRawSessionInfo,
   readRecord,
   readString
-} from '../multichain/raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   type CompatibilityAccountAnchors,
   parseCompatibilityWorkerRequest,

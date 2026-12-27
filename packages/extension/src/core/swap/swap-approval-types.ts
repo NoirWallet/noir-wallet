@@ -3,6 +3,20 @@ import type { RheaSwapTransactionBinding, TransactionGraph } from '@/core/transa
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
 
+export interface SwapApprovalProgress {
+  readonly chainId: string
+  readonly networkName: string
+  readonly transactionHash?: string
+  readonly status: 'confirming' | 'confirmed' | 'failed'
+}
+
+export interface SwapReviewDetails {
+  readonly senderAddress?: string
+  readonly recipient?: string
+  readonly privateRecipient?: boolean
+  readonly fee?: { readonly value: string; readonly symbol: string; readonly label?: string }
+}
+
 export interface SwapApprovalContinuation {
   readonly transactionId: string
   readonly network: 'mainnet' | 'testnet'

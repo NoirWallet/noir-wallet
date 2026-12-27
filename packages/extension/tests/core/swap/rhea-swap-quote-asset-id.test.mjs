@@ -6,7 +6,6 @@ import {
 } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { serializeQuoteRequest } from '../../../src/services/swap/rhea/rhea-swap-protocol.ts'
 import {
-  parseRheaSwapQuoteRequest,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
 } from '../../../src/services/swap/rhea/rhea-swap-model.ts'
@@ -25,6 +24,7 @@ import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapSessionCoordinator
 } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { parseRheaSwapQuoteRequest } from '../../../src/core/swap/rhea-swap-request.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',

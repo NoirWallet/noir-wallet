@@ -1,14 +1,14 @@
 import { create } from 'zustand'
-import type { GasStationBalance, GasStationChain } from '@/services/gas-station/api/endpoints'
+import type { GasStationBalance, GasStationChain } from '@/core/gas-station/catalog-types'
 import {
   filterSupportedGasStationChains,
   gasStationCatalogNetwork
-} from '@/services/gas-station/supported-chains'
+} from '@/core/gas-station/supported-chains'
 
 import {
   parseGasStationDepositTarget,
   type GasStationDepositTarget
-} from '@/services/gas-station/deposit-target'
+} from '@/core/gas-station/deposit-target'
 
 interface ChainSnapshot {
   network: string

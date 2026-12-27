@@ -48,7 +48,7 @@ import type {
   CompatibilityWorkerRequest,
   CompatibilityWorkerResult
 } from './migration/compatibility-worker-protocol'
-import { parseRawEncryptedVault } from './multichain/raw-wallet-engine'
+import { parseRawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   decodeV1EncryptedCredentialEnvelope,
   encodeV1EncryptedCredentialEnvelope,

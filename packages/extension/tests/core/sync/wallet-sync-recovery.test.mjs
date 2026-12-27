@@ -2,7 +2,7 @@ import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { getRpcTimeout, ZcashWorkerClient } from '../../../src/core/worker/client.ts'
+import { getRpcTimeout, ZcashWorkerClient } from '../../../src/infrastructure/worker/client.ts'
 import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-height.ts'
 
 const describe = it.describe

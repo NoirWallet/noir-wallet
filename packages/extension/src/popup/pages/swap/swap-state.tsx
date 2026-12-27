@@ -22,7 +22,8 @@ import type { ShieldTokenPickerItem } from '@/services/confidential/shield-trans
 import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
-import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/services/confidential/confidential-funding-client'
 import {

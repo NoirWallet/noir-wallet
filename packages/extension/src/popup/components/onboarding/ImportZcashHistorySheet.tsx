@@ -18,6 +18,7 @@ import { useNavigate } from '../../provider/Router'
 import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
 import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { importOnboardingWallet } from '@/services/wallet/onboarding'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -49,7 +50,6 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
     importZcashHistorySelection,
     setBirthdayHeight,
     setImportZcashHistorySelection,
-    addImportedWallet,
     setNearImportIntent
   } = useOnboardingStore()
   const fullRecoveryHeight = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
@@ -146,7 +146,7 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
           navigate(NEAR_NAMED_ACCOUNT_PATH)
           return
         }
-        const path = await addImportedWallet()
+        const path = await importOnboardingWallet('addWallet')
         if (!continueAttempts.current.isCurrent(attempt)) return
         if (path) replace(path)
         else {

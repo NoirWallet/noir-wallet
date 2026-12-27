@@ -11,15 +11,17 @@ import {
   decodeKeystoneSignature,
   encodeKeystoneTransaction,
   type EvmDeviceApproval,
-  type EvmDeviceSignature,
-  type KeystoneEvmSigningRequest as SigningRequest
+  type EvmDeviceSignature
 } from '@/infrastructure/keyring/evm-device-adapter'
 import {
   createKeystoneEthereumPersonalSignRequest,
   createKeystoneEthereumTypedDataSignRequest
 } from '@/lib/keystone/ethereum-ur'
 import { recoverEvmSigner } from '@/infrastructure/chains/evm/evm-message-signature'
-import type { KeystoneEvmSigningView } from '@/core/keyring/protocol/keystone-evm-signing-view'
+import type {
+  KeystoneEvmSigningView,
+  KeystoneEvmSigningRequest as SigningRequest
+} from '@/core/keyring/protocol/keystone-evm-signing-view'
 
 export type { KeystoneEvmSigningView } from '@/core/keyring/protocol/keystone-evm-signing-view'
 

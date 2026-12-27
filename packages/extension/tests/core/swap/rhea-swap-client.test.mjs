@@ -17,7 +17,6 @@ import {
   RheaSwapClientError,
   SWAP_AWAITING_BROADCAST_MESSAGE
 } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
-import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/rhea/index.ts'
 import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
 import { rankTokenSearchFields } from '../../../src/services/swap/swap-token-selection.ts'
 import {
@@ -28,6 +27,7 @@ import { isSwapQuotePriceMoved } from '../../../src/services/swap/swap-quote-err
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/swap/rhea-swap-request.ts'
 
 function nearReview(quoteHandle, executionId) {
   const sender = 'alice.near'

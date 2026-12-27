@@ -13,7 +13,7 @@ import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-a
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
-import type { GasStationDepositTarget } from './deposit-target'
+import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { resolveProtocolAssetIdForWalletAsset } from '@/services/swap/portfolio-token-swap-icon'

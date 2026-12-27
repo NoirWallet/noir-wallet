@@ -10,7 +10,7 @@ import { credentialSession } from '../wallet/credential-session'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
 import { retainedWalletSwitchRoute } from '@/core/wallet/retained-wallet-switch-route'
-import { inspectZcashTransparentAccountHistory } from '@/core/wallet/zcash-account-history'
+import { inspectZcashTransparentAccountHistory } from '@/services/chains/zcash/zcash-account-history'
 import { softwareAccountPreviewIndexes } from '@/core/wallet/account-index'
 import { isSoftwareAccountPathFamily } from '@/core/wallet/software-account-path'
 import {
@@ -26,7 +26,7 @@ import { buildAccountKey } from '@/core/wallet/account-scope'
 import { rehydrateWalletStore, useWalletStore, flushWalletStore } from '@/store/wallet-store'
 import { waitForAccountDataHydration } from '@/store/account-data-store'
 import { syncScheduler, withSyncPriority } from '../sync/sync-scheduler'
-import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
+import type { ZcashWalletCore } from '@/infrastructure/zcash/wallet-core'
 
 export function withZcashAccountOperation<T>(
   walletId: string,

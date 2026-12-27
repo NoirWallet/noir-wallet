@@ -5,7 +5,6 @@ import { RheaSwapHttpError } from './rhea-swap-error'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   isRheaQuoteFundingScopeValid,
-  parseRheaSwapQuoteRequest,
   readRheaSwapRouterName,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope,
@@ -19,6 +18,7 @@ import {
   type QuoteRequest,
   type SwapQuoteDataRaw
 } from './rhea-swap-protocol'
+import { parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 interface QuoteSnapshot {
   readonly request: QuoteRequest

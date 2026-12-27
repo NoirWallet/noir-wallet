@@ -12,6 +12,7 @@ import {
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
+import { watchIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { useWalletStore } from '@/store/wallet-store'
 import { useZcashReceivingWallets } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -186,7 +187,7 @@ export function RecipientSelector({
     return scopes
   }, [catalog, chainId, currentNetwork])
   useEffect(() => {
-    const unsubscribe = incognitoScopes.map(scope => useIncognitoSetupStore.getState().watch(scope))
+    const unsubscribe = incognitoScopes.map(watchIncognitoSetup)
     return () => {
       for (const stop of unsubscribe) stop()
     }

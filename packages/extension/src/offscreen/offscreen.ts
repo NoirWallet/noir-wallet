@@ -1,7 +1,7 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
-import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
+import { getOffscreenClient, onZcashWorkerCreated } from '@/infrastructure/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import { zcashDeviceOperations } from '@/core/keyring/domain/hardware-capabilities'

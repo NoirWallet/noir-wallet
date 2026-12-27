@@ -1,10 +1,7 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
-import {
-  addEvmL1FeeWei,
-  type EvmFeeEstimate,
-  type EvmFeeSelection
-} from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
 import {
   parseNearIntentsTransactionBinding,
@@ -24,7 +21,6 @@ import type {
 import {
   getRheaSwapQuoteDeadline,
   isPrivateWithdrawPurpose,
-  RHEA_SWAP_CHAIN_CATALOG,
   rheaFeePurpose,
   resolveRheaSwapCanonicalAssetId
 } from '@/services/swap/rhea'
@@ -103,6 +99,7 @@ import {
 } from '@/services/chains/near/near-wallet-client'
 import { selectEvmQuoteAssetExecution } from './evm-quote-asset-execution'
 import { selectNearQuoteAssetExecution } from './near-quote-asset-execution'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
 

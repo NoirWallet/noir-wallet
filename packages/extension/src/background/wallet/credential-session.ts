@@ -5,7 +5,7 @@ import {
   type KeyringSessionDescriptor
 } from '@/core/keyring/ports'
 import { WALLET_CONFIG } from '@/config/wallet'
-import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
+import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { RPCSchema } from '@/core/worker/types'
 import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
 import { credentialLifecycle } from './credential-lifecycle'

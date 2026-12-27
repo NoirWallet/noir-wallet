@@ -79,3 +79,19 @@ export function parseAssetMarketHistoryReadModel(value: unknown): AssetMarketHis
     points: Object.freeze(points)
   })
 }
+
+export class UnsupportedAssetMarketHistoryError extends Error {
+  constructor() {
+    super('Market history is unavailable for this asset')
+    this.name = 'UnsupportedAssetMarketHistoryError'
+  }
+}
+
+export function normalizeMarketHistoryPrice(value: unknown): string {
+  if ((typeof value !== 'number' && typeof value !== 'string') || !new Big(value).gt(0)) {
+    throw new Error('Invalid market history price')
+  }
+  const canonical = new Big(value).toFixed(18).replace(/\.?0+$/, '')
+  if (!DECIMAL_PATTERN.test(canonical)) throw new Error('Invalid market history price')
+  return canonical
+}

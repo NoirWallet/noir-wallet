@@ -1,13 +1,20 @@
-import type { ConfidentialFundingPhase, ConfidentialFundingProgress } from '@/services/confidential'
-import type { SwapStatus } from '@/services/swap/intents/intents-api'
+import type {
+  ConfidentialFundingPhase,
+  ConfidentialFundingProgress
+} from '@/core/transactions/confidential-funding-progress'
+import type { SwapStatus } from '@/core/swap/swap-progress'
 import { isRheaIntentsRoute } from '@/core/transactions/domain'
 import { isZcashDestination } from '@/lib/cross-chain-transaction'
-import type { TransactionResultCopy, TransactionResultStatus } from '@/lib/transaction-status-copy'
+import type {
+  TransactionResultCopy,
+  TransactionResultStatus
+} from '@/core/transactions/transaction-status-copy'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
-import { formatExplorerUrl, getChainFromAssetId } from '@/lib/format'
+import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
+import { getChainFromAssetId } from '@/lib/format'
 import type { Network } from '@/types'
-import { isInternalSwapProvider } from '@/services/swap/rhea/rhea-swap-client'
-import type { TransactionProgressStep } from './transaction-progress'
+import { isInternalSwapProvider } from '@/core/swap/rhea-quote-view'
+import type { TransactionProgressStep } from '@/core/swap/transaction-progress'
 
 export type ConfidentialFundingStatusView = ConfidentialFundingProgress &
   Readonly<{ phase: ConfidentialFundingPhase }>

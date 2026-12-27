@@ -29,7 +29,7 @@ import {
   type RawDerivedEd25519Account,
   type RawNearMlDsaAccessKey,
   type UnknownRecord
-} from './raw-wallet-engine'
+} from '@/core/keyring/protocol/raw-wallet-engine'
 import {
   canonicalContent,
   decodeBase64,

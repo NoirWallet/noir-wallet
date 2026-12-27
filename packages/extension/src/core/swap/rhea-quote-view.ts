@@ -1,3 +1,9 @@
+export type RheaSwapQuoteMode = 'fast' | 'best-price'
+
+export function isInternalSwapProvider(router: string): boolean {
+  return /\brhea(?:\b|_|swap|finance)/i.test(router)
+}
+
 export interface RheaSwapQuoteView {
   readonly quoteHandle: string
   readonly appFeeBps?: number

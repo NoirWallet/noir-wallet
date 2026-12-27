@@ -10,12 +10,9 @@ import {
   type TransactionGraph,
   type TransactionProtocolBinding
 } from '@/core/transactions/domain'
-import type {
-  EvmContractCallIntent,
-  EvmTransferIntent,
-  PeaEvmExecutionAccount
-} from '@/infrastructure/chains/evm'
+import type { PeaEvmExecutionAccount } from '@/infrastructure/chains/evm'
 import { getRheaSwapSessionCoordinator } from './rhea/rhea-swap'
+import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
 export interface TransferBindingOptions {
   readonly validateRheaSwapQuote?: (

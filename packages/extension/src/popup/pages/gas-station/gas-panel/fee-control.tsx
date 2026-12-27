@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import type { EvmFeeDefaults, NetworkFeePreviews } from '@/services/send/network-fee-presentation'
 import { formatGasStationFeeUsd } from '@/services/gas-station/fee-display'

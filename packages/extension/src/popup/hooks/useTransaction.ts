@@ -11,7 +11,7 @@ import {
   waitForZcashTxCompleted
 } from '@/services/chains/zcash/zcash-transaction-completion'
 import { TimeoutError } from '@/lib/async-utils'
-import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { toast } from '@/store/toast-store'
 import { isZcashPreBroadcastError, ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'

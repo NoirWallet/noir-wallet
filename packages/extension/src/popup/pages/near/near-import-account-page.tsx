@@ -39,6 +39,7 @@ import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useNavigate } from '@/popup/provider/Router'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { importOnboardingWallet } from '@/services/wallet/onboarding'
 import { useWalletStore } from '@/store/wallet-store'
 
 import { nearEnableFinishHistorySteps } from './near-enable-return'
@@ -173,10 +174,7 @@ export function NearImportAccountPage({
         const store = useOnboardingStore.getState()
         store.setNearImportIntent({ type: 'implicit', mlDsaFullAccess })
         markWrite('writing')
-        const path =
-          store.flowMode === 'addWallet'
-            ? await store.addImportedWallet()
-            : await store.importWallet()
+        const path = await importOnboardingWallet(store.flowMode)
         if (cancelled || left.current) return
         if (!path) {
           markWrite('idle')
@@ -472,10 +470,7 @@ export function NearImportAccountPage({
     try {
       const store = useOnboardingStore.getState()
       if (stageChain) await stageNearChainOpened()
-      let path =
-        store.flowMode === 'addWallet'
-          ? await store.addImportedWallet()
-          : await store.importWallet()
+      let path = await importOnboardingWallet(store.flowMode)
       if (left.current) return { path: null, written: false }
       const after = useWalletStore.getState().currentWalletId
       const wrote = path !== null || (after !== null && after !== before)

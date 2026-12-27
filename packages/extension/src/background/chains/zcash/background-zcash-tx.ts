@@ -18,7 +18,7 @@ import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflig
 import { readHardwareSignRequest } from '@/lib/hardware-tab'
 import { loadTransactions } from '@/lib/indexed-db'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import { buildHardwarePczt, type PcztBuildInput } from '@/core/zcash/hardware-pczt'
+import { buildHardwarePczt, type PcztBuildInput } from '@/infrastructure/keyring/hardware-pczt'
 import { signingAdapter } from '../../hardware/registry'
 import {
   getRetryableWalletRpcUserMessage,
@@ -26,7 +26,7 @@ import {
 } from '@/core/zcash/wallet-rpc-errors'
 import { withTxSyncPause, syncScheduler } from '../../sync/sync-scheduler'
 import { createTaskZcashFundingPort, type TaskZcashAccount } from '../../task/task-zcash-funding'
-import { getWorkerClient } from '@/core/worker/client'
+import { getWorkerClient } from '@/infrastructure/worker/client'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
 import {

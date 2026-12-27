@@ -9,16 +9,7 @@ import {
   type OneClickOrder,
   type OneClickViewer
 } from '@/core/transactions/one-click-order'
-
-export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
-
-export interface AssetRef {
-  chain: ChainRef
-  address: string
-  symbol?: string
-  decimals?: number
-  isNative?: boolean
-}
+import type { ChainRef, AssetRef } from '@/core/swap/rhea-swap-request'
 
 interface OmniQuoteOptions {
   enableOmniTrade?: true

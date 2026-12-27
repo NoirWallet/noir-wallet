@@ -1,5 +1,5 @@
 import { gasStationNetworkScope } from '@/store/gas-station-store'
-import type { GasStationChain } from '@/services/gas-station/api/endpoints'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import { createGasStationQuote } from '@/services/gas-station/operation'
 import type { GasStationPanelPreviewModel } from './preview'
 

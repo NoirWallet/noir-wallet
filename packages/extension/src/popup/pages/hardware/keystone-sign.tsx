@@ -53,10 +53,10 @@ import {
   getConfirmedTransactionResultCopy,
   getStandardTransactionResultCopy,
   TRANSACTION_PENDING_MESSAGE
-} from '@/lib/transaction-status-copy'
+} from '@/core/transactions/transaction-status-copy'
 import { publishHardwareSignResult } from '@/lib/hardware-sign-result'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
-import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
+import { toHardwarePcztError } from '@/infrastructure/keyring/hardware-pczt'
 import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled

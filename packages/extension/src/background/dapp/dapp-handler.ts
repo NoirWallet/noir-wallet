@@ -15,7 +15,7 @@ import {
   type WalletConnectedDApp
 } from '@/core/dapp/workbench-site-connections'
 import { syncScheduler, withTxSyncPause } from '../sync/sync-scheduler'
-import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
+import type { ZcashWalletCore } from '@/infrastructure/zcash/wallet-core'
 import type { AccountData, Network, SendTransactionParams, WalletItem } from '@/types'
 import type { FundingSource, Nu8PaymentReview, ZcashProviderAddresses } from '@/types/wallet'
 import { toZcashProviderBalance } from '@/core/wallet/balance-summary'
@@ -52,7 +52,7 @@ import { zcashTxMonitor, computeExpiryHeight } from '../chains/zcash/zcash-tx-mo
 import { catchUpAfterOnChainTx } from '../transactions/tx-sync'
 import { checkZcashMcaAccount } from '@/services/chains/zcash/zcash-mca-account'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
-import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
 import { HARDWARE_SIGN_REQUEST_TTL_MS, openHardwareSignTab } from '@/lib/hardware-tab'
 import { fetchCachedIdentity, type IdentitySigningMode } from '@/core/wallet/identity-cache'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
@@ -93,7 +93,7 @@ import {
   type DAppSessionAccountSelection
 } from './dapp-session-accounts'
 import { dappExecutionModeRequestGate } from './dapp-execution-mode'
-import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near-configured-rpc-client'
 import { ChromeConfidentialFundingStore } from '../confidential/confidential-funding-store'
 import { ChromeWorkbenchConnectionStore } from './workbench/workbench-connections'

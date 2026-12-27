@@ -34,14 +34,12 @@ import {
   getSafeRheaSwapRuntimeErrorMessage,
   RheaSwapHttpError
 } from '@/services/swap/rhea/rhea-swap-error'
-import { parseOmniAccountAction } from '@/services/swap/rhea/rhea-swap-runtime'
 import { resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
 import { omniReceiptStore } from '../../swap/rhea/rhea-swap-pending-store'
 import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {
   assertPrivateQuoteRoute,
   isPrivateQuotePurpose,
-  parseRheaSwapQuoteRequest,
   resolveNewRheaQuoteFundingSource,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope
@@ -59,13 +57,14 @@ import {
 } from '@/infrastructure/chains/evm'
 import { hasBackgroundEvmTransferCapability } from '../../chains/evm/evm-transfer'
 import { getErrorCause } from '@/lib/errors'
-import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import { accountContextTransition } from '../../account/account-context-transition'
 import { runWithSigningHost } from '../../hardware/signing-host'
 import { backgroundSwapTokenCatalog } from '../../swap/swap-token-catalog'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
+import { parseOmniAccountAction, parseRheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 function respondWithCombinedEvmSwap(
   sender: chrome.runtime.MessageSender,

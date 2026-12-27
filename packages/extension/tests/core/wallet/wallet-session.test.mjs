@@ -641,7 +641,7 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
 })
 
 test('a bound software session derives public addresses for both the active and target networks', async context => {
-  const { getWorkerClient, removeWorkerClient } = await import('../../../src/core/worker/client.ts')
+  const { getWorkerClient, removeWorkerClient } = await import('../../../src/infrastructure/worker/client.ts')
   const runtime = new BackgroundZcashWalletRuntime()
   const originalState = useWalletStore.getState()
   const walletId = 'wallet-network-selection'

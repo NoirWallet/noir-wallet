@@ -1,12 +1,10 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { base58 } from '@scure/base'
-import type { AssetRef, ChainRef } from './rhea-swap-protocol'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
 import { parseChainId } from '@/core/chains/registry'
 import {
   readRheaSwapRouterName,
-  RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
   rheaSwapCatalogTokenKey,
   type RheaSwapCatalogResult,
@@ -19,7 +17,6 @@ import {
   type RheaSwapNearTransactionBatchReview,
   type RheaSwapSignedOrderResult,
   type RheaSwapQuoteView,
-  type OmniAccountAction,
   type OmniAccountResult,
   type OmniPaymentTransaction,
   type OmniSetupFee,
@@ -27,52 +24,16 @@ import {
   type RheaSwapSubmissionView,
   type RheaSwapToken
 } from './rhea-swap-model'
-
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
-const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
-
-function assertKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[],
-  label: string
-): void {
-  const allowed = new Set([...required, ...optional])
-  if (
-    required.some(key => !Object.prototype.hasOwnProperty.call(value, key)) ||
-    Object.keys(value).some(key => !allowed.has(key))
-  ) {
-    throw new Error(`${label} has invalid fields`)
-  }
-}
-
-function readString(value: unknown, label: string, maximum = 512): string {
-  if (
-    typeof value !== 'string' ||
-    value.length === 0 ||
-    value.length > maximum ||
-    value.trim() !== value ||
-    CONTROL_CHARACTERS.test(value)
-  ) {
-    throw new Error(`${label} must be a bounded non-empty string`)
-  }
-  return value
-}
-
-function readChainRef(value: unknown, label: string): ChainRef {
-  const chain = readString(value, label, 32) as ChainRef
-  if (!RHEA_SWAP_CHAIN_CATALOG.some(candidate => candidate.apiChainId === chain)) {
-    throw new Error(`${label} is unsupported`)
-  }
-  return chain
-}
-
-function readRawAmount(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !RAW_AMOUNT_PATTERN.test(value)) {
-    throw new Error(`${label} must be a base-unit integer`)
-  }
-  return value
-}
+import {
+  type AssetRef,
+  RHEA_SWAP_CHAIN_CATALOG,
+  RHEA_RAW_AMOUNT_PATTERN as RAW_AMOUNT_PATTERN,
+  assertRheaSwapFields as assertKeys,
+  readRheaSwapString as readString,
+  readRheaSwapRawAmount as readRawAmount,
+  readRheaSwapChainRef as readChainRef,
+  readOmniSetupFeeToken as readFeeToken
+} from '@/core/swap/rhea-swap-request'
 
 function parseEvmCall(value: unknown, label: string): RheaSwapEvmCallView {
   if (!isRecord(value)) throw new Error(`${label} must be an object`)
@@ -542,33 +503,6 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
     receivedAt: value.receivedAt,
     expiresAt: value.expiresAt
   })
-}
-
-function readFeeToken(value: unknown): OmniSetupFee['token'] {
-  if (value !== 'USDC' && value !== 'USDT') throw new Error('Invalid setup fee token')
-  return value
-}
-
-export function parseOmniAccountAction(value: unknown): OmniAccountAction {
-  if (!isRecord(value)) throw new Error('Invalid Omni Trade action')
-  const { kind } = value
-  if (kind === 'check') {
-    assertKeys(value, ['kind'], [], 'Omni Trade check')
-    return { kind }
-  }
-  if (kind === 'create' || kind === 'upgrade') {
-    assertKeys(
-      value,
-      kind === 'create' ? ['kind', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
-      [],
-      'Omni Trade confirmation'
-    )
-    const maxAmount = readRawAmount(value.maxAmount, 'Maximum fee')
-    return kind === 'create'
-      ? { kind, token: readFeeToken(value.token), maxAmount }
-      : { kind, maxAmount }
-  }
-  throw new Error('Invalid Omni Trade action')
 }
 
 export function parseOmniPaymentTransaction(value: unknown): OmniPaymentTransaction {

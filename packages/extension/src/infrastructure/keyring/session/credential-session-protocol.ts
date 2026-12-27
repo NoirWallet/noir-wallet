@@ -5,7 +5,7 @@ import {
   parseSessionKeyDomainId,
   type KeyringSessionDescriptor
 } from '@/core/keyring/ports'
-import { parseRawEncryptedVault, readRecord } from '../multichain/raw-wallet-engine'
+import { parseRawEncryptedVault, readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { Network } from '@/types'
 import {

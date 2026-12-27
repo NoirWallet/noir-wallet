@@ -1,7 +1,7 @@
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { zeroIndexerUpdateQueue } from '../bootstrap/context'
-import { applyZeroIndexerOptionsToActiveWorker } from '@/core/worker/client'
+import { applyZeroIndexerOptionsToActiveWorker } from '@/infrastructure/worker/client'
 import {
   getZeroIndexerBroadcastOptions,
   refreshZeroIndexerRegistry
