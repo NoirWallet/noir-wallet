@@ -24,6 +24,22 @@ export interface SwapTokenSelectorCatalog {
   readonly defaultRoutes: ReadonlySet<string>
 }
 
+export function resolveSavedWalletSwapToken(
+  assetId: string | null | undefined,
+  portfolio: PortfolioReadModel | null,
+  managed: {
+    readonly rows: readonly ManagedTokenRow[]
+    readonly hiddenAssetIds: ReadonlySet<string>
+  }
+) {
+  if (!assetId?.startsWith('eip155:') || managed.hiddenAssetIds.has(assetId)) return null
+  const owned = portfolio?.assets.find(asset => asset.asset.id === assetId)
+  const walletToken = owned && toWalletEvmQuoteToken(owned)
+  if (walletToken) return walletToken
+  const row = managed.rows.find(asset => asset.assetId === assetId)
+  return row ? toManagedEvmSwapToken(row) : null
+}
+
 function swapTokenAssetRoute(token: RheaSwapToken): string {
   return `${token.rheaChainId}:${token.isNative ? 'native' : token.rheaAddress.toLowerCase()}:${token.decimals}`
 }

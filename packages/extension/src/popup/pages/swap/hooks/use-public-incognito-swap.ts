@@ -34,6 +34,8 @@ import {
   getNetworkExecutionCapabilities
 } from '@/services/account/account-networks-client'
 import { useSwapState } from '@/popup/hooks/useSwapState'
+import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
+import { resolveSavedWalletSwapToken } from '@/services/swap/swap-token-selector-catalog'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
@@ -920,11 +922,29 @@ export function usePublicIncognitoSwap(
       ) ?? null
     )
   }, [enabledChains, portfolio, receiveTargets, requestedSourceAssetId, swap.sourceTokens])
-  const appliedPairKey = useRef<string | null>(null)
+  const needsWalletCatalog =
+    active &&
+    (displayPair?.tokenInId?.startsWith('eip155:') ||
+      displayPair?.tokenOutId?.startsWith('eip155:'))
+  const {
+    ready: catalogReady,
+    rows,
+    hiddenAssetIds
+  } = useManagedTokenCatalog({
+    network: currentNetwork,
+    walletId: needsWalletCatalog ? walletId : null,
+    accountId: needsWalletCatalog ? accountId : null
+  })
 
   useEffect(() => {
     if (!active || !session.hydrated || !swap.selectionReady || resumeApprovalId) return
     const savedSelection = displayPair ?? session.saved
+    const walletToken = (assetId?: string | null) =>
+      catalogReady
+        ? resolveSavedWalletSwapToken(assetId, portfolio, { rows, hiddenAssetIds })
+        : null
+    const savedSource = walletToken(savedSelection?.tokenInId) ?? swap.tokenIn
+    const savedDestination = walletToken(savedSelection?.tokenOutId) ?? swap.tokenOut
     const resolved = resolveSwapTokenSelection({
       tokens: swap.sourceTokens,
       sourceTokens: swap.sourceTokens,
@@ -933,6 +953,13 @@ export function usePublicIncognitoSwap(
       walletSourceTokens: sourceTokens,
       savedSelection,
       preserveSavedSelection: restoreSavedSwapPair,
+      savedWalletSource:
+        savedSource &&
+        isSwapAssetOnEnabledChain(savedSource.assetId, enabledChains) &&
+        isSupportedSource(savedSource)
+          ? savedSource
+          : null,
+      savedWalletDestination: savedDestination ? filterDestinations([savedDestination])[0] : null,
       requestedSourceAssetId: requestedSourceToken?.assetId ?? requestedSourceAssetId,
       requestedDestinationAssetId,
       selectedSourceAssetId: restoreSavedSwapPair ? null : swap.selectedSourceAssetId,
@@ -943,7 +970,12 @@ export function usePublicIncognitoSwap(
       preferStableDestination: domain === 'private',
       enabledChains
     })
-    if (!resolved?.tokenIn) return
+    if (!resolved?.tokenIn) {
+      if (restoreSavedSwapPair && savedSelection?.tokenInId && (swap.tokenIn || swap.tokenOut)) {
+        swap.clearTokenPairForFlow()
+      }
+      return
+    }
     const { tokenIn, tokenOut } = resolved
     if (
       shouldWaitForSwapDestination({
@@ -954,15 +986,14 @@ export function usePublicIncognitoSwap(
     ) {
       return
     }
-    const key = `${tokenIn.assetId}:${tokenOut?.assetId ?? ''}:${swap.catalogError}`
     if (
-      appliedPairKey.current === key &&
       isSameSwapTokenRouteIdentity(swap.tokenIn, tokenIn) &&
+      swap.tokenIn?.isDisplaySeed === tokenIn.isDisplaySeed &&
+      swap.tokenOut?.isDisplaySeed === tokenOut?.isDisplaySeed &&
       isSameSwapTokenRouteIdentity(swap.tokenOut, tokenOut)
     ) {
       return
     }
-    appliedPairKey.current = key
     swap.setTokenPair(tokenIn, tokenOut)
   }, [
     active,
@@ -970,6 +1001,12 @@ export function usePublicIncognitoSwap(
     displayPair,
     domain,
     enabledChains,
+    filterDestinations,
+    isSupportedSource,
+    catalogReady,
+    hiddenAssetIds,
+    rows,
+    portfolio,
     requestedDestinationAssetId,
     requestedSourceAssetId,
     requestedSourceToken,
@@ -978,7 +1015,7 @@ export function usePublicIncognitoSwap(
     session.hydrated,
     session.saved,
     sourceTokens,
-    swap.catalogError,
+    swap.clearTokenPairForFlow,
     swap.destinationTokensLoading,
     swap.selectedSourceAssetId,
     swap.selectionReady,
@@ -1001,21 +1038,23 @@ export function usePublicIncognitoSwap(
           spendable: zcashAvailability.amount
         })
       : false
-    const insufficient = swap.isZecSource
-      ? Boolean(swap.amountIn) && zcashAmountError
-      : isSwapSourceAmountInsufficient({
-          isZecSource: false,
-          amount: swap.amountIn,
-          amountRaw: walletAmountRaw,
-          sourceAvailableRaw: walletOwnedSource?.asset.balance.availableRaw ?? null,
-          ...(nearNativeSwapSpendable !== null
-            ? { sourceSpendableRaw: nearNativeSwapSpendable }
-            : nearSettlement?.kind === 'direct-wrap' && nearWrapSpendableRaw
-              ? { sourceSpendableRaw: nearWrapSpendableRaw }
-              : {}),
-          sourceSelected: Boolean(swap.tokenIn),
-          zcashAvailable: zcashAvailability.amount
-        })
+    const insufficient =
+      sourceMatches &&
+      (swap.isZecSource
+        ? Boolean(swap.amountIn) && zcashAmountError
+        : isSwapSourceAmountInsufficient({
+            isZecSource: false,
+            amount: swap.amountIn,
+            amountRaw: walletAmountRaw,
+            sourceAvailableRaw: walletOwnedSource?.asset.balance.availableRaw ?? null,
+            ...(nearNativeSwapSpendable !== null
+              ? { sourceSpendableRaw: nearNativeSwapSpendable }
+              : nearSettlement?.kind === 'direct-wrap' && nearWrapSpendableRaw
+                ? { sourceSpendableRaw: nearWrapSpendableRaw }
+                : {}),
+            sourceSelected: Boolean(swap.tokenIn),
+            zcashAvailable: zcashAvailability.amount
+          }))
     const selectedFee = selectDepositFee(feeEstimate, feeTier)
     const ordinaryFormFeePending =
       !swap.isZecSource &&
@@ -1120,8 +1159,8 @@ export function usePublicIncognitoSwap(
       destinationTokens,
       amountIn: swap.amountIn,
       amountOut: nearDirectExchange ? swap.amountIn : swap.amountOut,
-      fromFiat: swap.fromFiat,
-      toFiat: swap.toFiat,
+      fromFiat: sourceMatches ? swap.fromFiat : '',
+      toFiat: sourceMatches && destinationMatches ? swap.toFiat : '',
       rate: nearDirectExchange ? '1' : swap.rate,
       slippage: swap.slippage,
       catalogError: Boolean(swap.catalogError && !swap.tokenIn),
