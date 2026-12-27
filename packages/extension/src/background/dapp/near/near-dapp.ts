@@ -4,10 +4,10 @@ import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runti
 import { parseNearAccountId } from '@/core/chains/near'
 import { dappManager } from '@/core/dapp/dapp-manager'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 import { accountContextTransition } from '../../account/account-context-transition'
 import { credentialSession } from '../../wallet/credential-session'
+import { createNativeDAppAccountAccess } from '../../chains/native/native-dapp-account-access'
 import { createNearSigner } from '../../chains/native/native-signing'
 import { dappHandler } from '../dapp-handler'
 import { BackgroundNativeTransferDAppHandler } from '../native-transfer-dapp-handler'
@@ -15,17 +15,17 @@ import { BackgroundNearDAppHandler } from './near-dapp-handler'
 import { resolveNearDAppExecutionIdentity } from './near-dapp-identity'
 import { loadActiveNearTransferContext } from '../../chains/near/near-transfer'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
-import {
-  filterEnabledDAppContext,
-  isDAppNetworkEnabled,
-  listDAppChainAccounts
-} from '../dapp-chain-account-catalog'
 
 export function createBackgroundNearDAppHandler(
   endpointSettings?: ChainEndpointSettings
 ): BackgroundNearDAppHandler {
   const network = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
-  const storageRepository = new IndexedDbStorageV2Repository()
+  const accountAccess = createNativeDAppAccountAccess(
+    network.chainId,
+    'near',
+    loadActiveNearTransferContext,
+    parseNearAccountId
+  )
   const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
   const signer = createNearSigner(rpc)
   const resolveExecutionIdentity = (account: {
@@ -46,25 +46,9 @@ export function createBackgroundNearDAppHandler(
     connectApprovalAction: 'nearConnect',
     manager: dappManager,
     approval: dappHandler,
-    loadActiveContext: async () =>
-      filterEnabledDAppContext(
-        await loadActiveNearTransferContext(storageRepository, network.chainId),
-        'near'
-      ),
-    listAccounts: () =>
-      listDAppChainAccounts({
-        repository: storageRepository,
-        chainId: network.chainId,
-        family: 'near',
-        isNetworkEnabled: isDAppNetworkEnabled,
-        resolveAddress: ({ chainAccount }) =>
-          chainAccount.identity.kind === 'account-identifier'
-            ? parseNearAccountId(chainAccount.identity.value)
-            : null
-      }),
+    ...accountAccess,
     hasUnlockSession: () => credentialSession.hasUnlockSession(),
     runActiveOperation: operation => accountContextTransition.runActiveOperation(operation),
-    parseAddress: parseNearAccountId,
     resolveExecutionIdentity: ({ context, reference }) =>
       resolveExecutionIdentity({ context, reference })
   })
