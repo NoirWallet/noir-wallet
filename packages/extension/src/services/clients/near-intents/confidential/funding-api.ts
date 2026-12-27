@@ -10,6 +10,7 @@ import {
   type RheaFeePurpose
 } from '@/config/intents'
 import { readRheaDestinationHash } from '@/services/clients/crosschain-dex/order-response'
+import { FetchError, FetchTimeoutError } from '@/lib/fetch/errors'
 import {
   createOneClickOrder,
   parseOneClickDepositMemo,
@@ -53,6 +54,12 @@ const MAX_CONFIDENTIAL_PROVIDER_FEE_BPS = 25
 const INTENTS_CONTRACT = 'intents.near'
 const VERSIONED_NONCE_PREFIX = new Uint8Array([86, 40, 246, 198])
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+function canRetryDepositProbe(error: unknown): boolean {
+  if (!(error instanceof ConfidentialFundingApiError) || !FetchError.canRetry(error)) return false
+  if (error.status !== null) return error.status === 408 || error.status >= 500
+  return error.cause instanceof TypeError || error.cause instanceof FetchTimeoutError
+}
 
 export interface ConfidentialSession {
   readonly accessToken: string
@@ -1026,12 +1033,13 @@ export class ConfidentialFundingApi {
     }
     let minimumInputRaw: string
     let usedZeroFloorProbe = false
+    const probe = () => this.requestQuote(request, 'send', { viewer: null })
     try {
-      const quote = parseQuote(
-        await this.requestQuote(request, 'send', { viewer: null }),
-        null,
-        'wallet-optional'
-      )
+      const response = await probe().catch(error => {
+        if (!canRetryDepositProbe(error)) throw error
+        return probe()
+      })
+      const quote = parseQuote(response, null, 'wallet-optional')
       assertFlexibleExternalDepositQuoteBinding(quote, binding, Date.now(), true)
       if (nearSource && quote.quote.depositMemo) {
         throw new Error('NEAR Shield quote must not include a memo')
