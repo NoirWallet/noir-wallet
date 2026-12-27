@@ -10,8 +10,6 @@ import {
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { english, type Translator } from '@/i18n/translator'
 
-export const RETRY_TRANSFER_NOTICE = 'Check your connection and try again.'
-
 export function getOnchainResultAction(
   status: TransactionLifecycleStatus,
   explorerUrl: string | null

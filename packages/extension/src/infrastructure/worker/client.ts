@@ -221,14 +221,6 @@ const WALLET_UNHEALTHY_ON_TIMEOUT_METHODS = new Set([
 
 const unhealthyWalletIds = new Set<string>()
 
-export function isWalletWorkerUnhealthy(walletId: string): boolean {
-  return unhealthyWalletIds.has(walletId)
-}
-
-export function clearWalletWorkerUnhealthy(walletId: string): void {
-  unhealthyWalletIds.delete(walletId)
-}
-
 export function markWalletWorkerUnhealthy(walletId: string): void {
   unhealthyWalletIds.add(walletId)
 }

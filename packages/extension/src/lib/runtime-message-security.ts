@@ -78,7 +78,6 @@ const METHODS_BY_PROVIDER = {
 
 export const DAPP_RUNTIME_METHODS = Object.freeze(Object.values(METHODS_BY_PROVIDER).flat())
 
-export type ZcashDAppRuntimeMethod = (typeof ZCASH_DAPP_RUNTIME_METHODS)[number]
 export type DAppRuntimeMethod = (typeof DAPP_RUNTIME_METHODS)[number]
 export type { NoirRuntimeEventMessage }
 
