@@ -7,10 +7,8 @@ import {
   generateAddWalletMnemonic,
   provisionAdditionalSoftwareWallet
 } from '@/core/wallet/software-wallet-provisioning-client'
-import {
-  zcashWalletRuntimeClient,
-  type SoftwareWalletAddressPreviewResult
-} from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import type { SoftwareWalletAddressPreviewResult } from '@/core/wallet/software-wallet-preview'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import {
   selectDifferentVerificationIndices,

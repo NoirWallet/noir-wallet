@@ -6,6 +6,11 @@
  * prepared operation in place. The next resume completes it from the chain
  * list without a second broadcast when the key is already present.
  */
+import {
+  chainHasFullAccess,
+  chainListsKey,
+  rankNearSignableFullAccessKeys
+} from '@/core/chains/near/access-keys/chain-key-selection'
 import type { NearMlDsaPublicKeyLookup } from '@/core/chains/near/access-keys/nearblocks-public-key'
 import { nearAccessKeyCreatedBlock } from '@/core/chains/near/access-keys/nearblocks-account-keys'
 import { parseNearAnyPublicKey } from '@/core/chains/near/keys/public-key'
@@ -283,16 +288,12 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     chainKeys: readonly NearChainAccessKey[]
   ): Promise<OnChainSigningKey> {
     const scope = await deps.keys.readScope(keyScope(account))
-    const candidates = scope.records
-      .filter(
-        record =>
-          nearAccessKeySignerCanSign(record.signer) &&
-          chainHasFullAccess(chainKeys, record.publicKey)
-      )
-      .sort(compareNearAutoPrimary)
+    const candidates = rankNearSignableFullAccessKeys(scope.records, chainKeys)
     const primaryPublicKey = scope.primaryPublicKey
     if (primaryPublicKey) {
-      const primary = candidates.find(record => sameNearKey(record.publicKey, primaryPublicKey))
+      const primary = candidates.find(record =>
+        sameNearChainPublicKey(record.publicKey, primaryPublicKey)
+      )
       if (primary) return { publicKey: primary.publicKey, signer: primary.signer }
     }
     if (account.signer && chainHasFullAccess(chainKeys, account.signer.publicKey)) {
@@ -421,7 +422,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     views: readonly NearAccessKeyView[],
     publicKey: string
   ): NearAccessKeyView | null {
-    return views.find(view => sameNearKey(view.publicKey, publicKey)) ?? null
+    return views.find(view => sameNearChainPublicKey(view.publicKey, publicKey)) ?? null
   }
 
   async function saveRecord(record: NearAccessKeyRecord): Promise<void> {
@@ -613,7 +614,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   async function completeAdd(op: NearAccessKeyOp): Promise<void> {
     const catalog = await deps.keys.readAll()
     const record = catalog.records.find(
-      item => sameAccount(item, op) && sameNearKey(item.publicKey, op.publicKey)
+      item => sameAccount(item, op) && sameNearChainPublicKey(item.publicKey, op.publicKey)
     )
     if (!record) throw new NearAccessKeyRequestError('save-failed')
     const rewritten =
@@ -629,7 +630,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   async function applyRevoke(op: NearAccessKeyOp): Promise<void> {
     const catalog = await deps.keys.readAll()
     for (const record of catalog.records) {
-      if (record.chainId !== op.chainId || !sameNearKey(record.publicKey, op.publicKey)) continue
+      if (record.chainId !== op.chainId || !sameNearChainPublicKey(record.publicKey, op.publicKey))
+        continue
       const current = sameAccount(record, op)
       if (!current && record.nearAccountId !== op.nearAccountId) continue
       await dropAbsentRecord(record, current ? op.keyDomainId : record.walletId)
@@ -640,7 +642,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     if (op.rollback === 'none' || op.rollback === 'keep-record') return
     const catalog = await deps.keys.readAll()
     const record = catalog.records.find(
-      item => sameAccount(item, op) && sameNearKey(item.publicKey, op.publicKey)
+      item => sameAccount(item, op) && sameNearChainPublicKey(item.publicKey, op.publicKey)
     )
     if (!record || record.addedAt !== undefined) return
     await deps.keys.deleteRecord(
@@ -681,7 +683,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (!current && record.nearAccountId !== account.nearAccountId) continue
       if (
         prepared.some(
-          op => op.chainId === record.chainId && sameNearKey(op.publicKey, record.publicKey)
+          op =>
+            op.chainId === record.chainId && sameNearChainPublicKey(op.publicKey, record.publicKey)
         )
       ) {
         continue
@@ -780,7 +783,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     if (
       scope.records.some(
         record =>
-          sameNearKey(record.publicKey, imported.publicKey) &&
+          sameNearChainPublicKey(record.publicKey, imported.publicKey) &&
           nearAccessKeySignerCanSign(record.signer)
       )
     ) {
@@ -843,8 +846,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   ): Promise<void> {
     const scope = await deps.keys.readScope(keyScope(account))
     if (scope.primaryPublicKey !== null) return
-    const publicKey = chooseNearAutoPrimary(scope.records, chainKeys)
-    if (publicKey === null) return
+    const publicKey = rankNearSignableFullAccessKeys(scope.records, chainKeys)[0]?.publicKey
+    if (publicKey === undefined) return
     await deps.keys.setPrimary(account.walletId, account.accountId, account.chainId, publicKey)
   }
 
@@ -1083,7 +1086,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         }
         const scope = await deps.keys.readScope(keyScope(account))
         const existing = scope.records.find(record =>
-          sameNearKey(record.publicKey, listed.derived?.publicKey ?? '')
+          sameNearChainPublicKey(record.publicKey, listed.derived?.publicKey ?? '')
         )
         const rollback: NearAccessKeyOpRollback = existing ? 'keep-record' : 'new-record'
         if (!existing) {
@@ -1229,7 +1232,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         throw new NearAccessKeyRequestError('key-not-on-account')
       }
       const scope = await deps.keys.readScope(keyScope(account))
-      if (scope.records.some(record => sameNearKey(record.publicKey, publicKey))) {
+      if (scope.records.some(record => sameNearChainPublicKey(record.publicKey, publicKey))) {
         throw new NearAccessKeyRequestError('already-added')
       }
       if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
@@ -1273,7 +1276,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const signing = await onChainSigner(account, chain.keys)
       await password(account, input.password)
       const scope = await deps.keys.readScope(keyScope(account))
-      if (scope.records.some(record => sameNearKey(record.publicKey, publicKey))) {
+      if (scope.records.some(record => sameNearChainPublicKey(record.publicKey, publicKey))) {
         throw new NearAccessKeyRequestError('already-added')
       }
       if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
@@ -1310,7 +1313,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const account = await requireAccount(input)
       rejectSecrets(account)
       const scope = await deps.keys.readScope(keyScope(account))
-      const record = scope.records.find(item => sameNearKey(item.publicKey, input.publicKey))
+      const record = scope.records.find(item =>
+        sameNearChainPublicKey(item.publicKey, input.publicKey)
+      )
       if (!record || !nearAccessKeySignerCanSign(record.signer)) {
         throw new NearAccessKeyRequestError('not-signable')
       }
@@ -1377,7 +1382,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const account = await requireAccount(input)
       rejectSecrets(account)
       const scope = await deps.keys.readScope(keyScope(account))
-      const record = scope.records.find(item => sameNearKey(item.publicKey, input.publicKey))
+      const record = scope.records.find(item =>
+        sameNearChainPublicKey(item.publicKey, input.publicKey)
+      )
       if (!record || !nearAccessKeySignerCanSign(record.signer)) {
         throw new NearAccessKeyRequestError('not-signable')
       }
@@ -1389,7 +1396,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
           item =>
             item.accountId === account.accountId &&
             item.attachmentId === signer.attachmentId &&
-            sameNearKey(item.publicKey, record.publicKey)
+            sameNearChainPublicKey(item.publicKey, record.publicKey)
         )
         if (!slot) throw new NearAccessKeyRequestError('not-signable')
         const phrase = await readSlotPhrase(slot, input.password)
@@ -1746,7 +1753,7 @@ function otherPrimaryKeys(
     if (!record) continue
     if (
       record.nearAccountId === account.nearAccountId ||
-      keys.some(key => sameNearKey(key.publicKey, record.publicKey))
+      keys.some(key => sameNearChainPublicKey(key.publicKey, record.publicKey))
     ) {
       warning.push(primary.publicKey)
     }
@@ -1819,53 +1826,6 @@ function confirmedMlDsaKey(publicKey: string, publicKeyHash: string): string {
   throw new NearAccessKeyRequestError('hash-only')
 }
 
-function chainListsKey(keys: readonly NearChainAccessKey[], publicKey: string): boolean {
-  return keys.some(key => sameNearKey(key.publicKey, publicKey))
-}
-
-function chainHasFullAccess(keys: readonly NearChainAccessKey[], publicKey: string): boolean {
-  return keys.some(key => key.permission === 'full-access' && sameNearKey(key.publicKey, publicKey))
-}
-
-function chooseNearAutoPrimary(
-  records: readonly NearAccessKeyRecord[],
-  chainKeys: readonly NearChainAccessKey[]
-): string | null {
-  const candidates = records
-    .filter(
-      record =>
-        nearAccessKeySignerCanSign(record.signer) && chainHasFullAccess(chainKeys, record.publicKey)
-    )
-    .sort(compareNearAutoPrimary)
-  return candidates[0]?.publicKey ?? null
-}
-
-function compareNearAutoPrimary(left: NearAccessKeyRecord, right: NearAccessKeyRecord): number {
-  const scheme = autoPrimarySchemeRank(left.scheme) - autoPrimarySchemeRank(right.scheme)
-  if (scheme !== 0) return scheme
-  const added = compareAddedAt(left.addedAt, right.addedAt)
-  if (added !== 0) return added
-  if (left.publicKey < right.publicKey) return -1
-  if (left.publicKey > right.publicKey) return 1
-  return 0
-}
-
-function autoPrimarySchemeRank(scheme: NearAccessKeyScheme): number {
-  switch (scheme) {
-    case 'ml-dsa-65':
-      return 0
-    case 'ed25519':
-      return 1
-  }
-}
-
-function compareAddedAt(left: number | undefined, right: number | undefined): number {
-  if (left === undefined && right === undefined) return 0
-  if (left === undefined) return 1
-  if (right === undefined) return -1
-  return left - right
-}
-
 function listsAddSource(options: readonly { readonly source: string }[], source: string): boolean {
   return options.some(option => option.source === source)
 }
@@ -1886,10 +1846,6 @@ function droppedWhenAbsent(record: NearAccessKeyRecord, nearAccountId: string): 
     kind === 'mnemonic-vault' ||
     kind === 'account'
   )
-}
-
-function sameNearKey(left: string, right: string): boolean {
-  return sameNearChainPublicKey(left, right)
 }
 
 function answersMatch(draft: NearAccessKeyDraft, answers: readonly [string, string]): boolean {

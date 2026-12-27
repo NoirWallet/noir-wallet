@@ -34,7 +34,7 @@ import {
   requestNearAccessKeyAddHardware,
   requestNearAccessKeyImportHardware,
   type NearAccessKeyCopyKey
-} from '@/popup/pages/near/access-keys/access-key-client'
+} from '@/services/chains/near/near-access-key-client'
 
 type Phase = 'loading' | 'ready' | 'connecting' | 'done' | 'error' | 'unavailable'
 

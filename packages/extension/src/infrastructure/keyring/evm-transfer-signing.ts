@@ -1,3 +1,5 @@
+import type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
+export type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
 import type { ActiveEvmPortfolioContext, PeaEvmExecutionAccount } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { resolveIdentity } from '@/infrastructure/chains/evm/evm-account-identity'
@@ -128,7 +130,6 @@ export function transactionInteraction(
   }
 }
 
-export type EvmTransferExecutionMode = 'main' | 'private'
 export interface EvmSigningSources {
   readonly resolveExternalSigner: (
     chainAccount: ActiveEvmPortfolioContext['chainAccount'],

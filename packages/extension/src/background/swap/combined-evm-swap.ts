@@ -31,12 +31,7 @@ import type {
   CombinedEvmSwapInput,
   CombinedEvmSwapProgress,
   CombinedReviewReason
-} from '@/services/swap/swap-approval-types'
-
-export type {
-  CombinedEvmSwapInput,
-  CombinedEvmSwapProgress
-} from '@/services/swap/swap-approval-types'
+} from '@/core/swap/swap-approval-types'
 
 export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'

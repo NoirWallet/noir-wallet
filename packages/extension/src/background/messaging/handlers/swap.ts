@@ -10,9 +10,9 @@ import {
   saveSwapApprovalContinuation,
   readSwapApprovalContinuation,
   continueSwapAfterApproval,
-  clearSwapApprovalContinuation,
-  type SwapApprovalContinuation
+  clearSwapApprovalContinuation
 } from '../../swap/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'

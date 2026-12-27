@@ -9,7 +9,7 @@ import {
   type PrivateKeyFooterAction
 } from '@/services/wallet/private-key-export'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import { requestNearAccessKeyVerifyPassword } from '@/popup/pages/near/access-keys/access-key-client'
+import { requestNearAccessKeyVerifyPassword } from '@/services/chains/near/near-access-key-client'
 import { nearAccessKeysPath } from '@/popup/pages/near/access-keys/access-key-screen'
 import {
   buildExportPrivateKeyMessage,

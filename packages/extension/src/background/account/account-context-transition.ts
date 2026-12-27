@@ -1,11 +1,7 @@
-export interface WalletAccountContext {
-  readonly walletId: string
-  readonly accountId: string
-}
-
-export type AccountContextInvalidation =
-  | Readonly<{ mode: 'scope'; scope: WalletAccountContext }>
-  | Readonly<{ mode: 'except'; scope: WalletAccountContext }>
+import type {
+  AccountContextInvalidation,
+  WalletAccountContext
+} from '@/core/accounts/account-context'
 
 export interface AccountContextInvalidator {
   readonly invalidate: (request: AccountContextInvalidation) => Promise<void>

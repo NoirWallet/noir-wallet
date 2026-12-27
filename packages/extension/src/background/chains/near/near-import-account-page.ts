@@ -50,7 +50,7 @@ import {
 } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
-import type { MatchingSoftwareWallet } from '@/background/wallet/software-wallet-provisioning'
+import type { MatchingSoftwareWallet } from '@/core/wallet/software-wallet-preview'
 import { backgroundZcashWalletRuntime } from '@/background/chains/zcash/zcash-wallet-runtime'
 import { withNearImportTools, type NearImportTools } from './near-mnemonic-import'
 

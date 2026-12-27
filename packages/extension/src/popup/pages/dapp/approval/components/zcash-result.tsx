@@ -1,5 +1,5 @@
 import { StandardTransactionResult } from '@/popup/components/transaction/StandardTransactionResult'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
+import type { TransactionStep } from '@/core/transactions/transaction-step'
 import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
 
 export function ZcashResult({

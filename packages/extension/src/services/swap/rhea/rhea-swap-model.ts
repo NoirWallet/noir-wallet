@@ -1,3 +1,5 @@
+import type { RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
+export type { RheaSwapQuoteView, RheaSwapRouteView } from '@/core/swap/rhea-quote-view'
 import { isFundingSource, parseZcashAddress } from '@/core/zcash/address'
 import { zcashAccountOwnership, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
 import type {
@@ -807,21 +809,6 @@ export interface RheaSwapQuoteRequest {
 
 export type RheaSwapQuoteMode = 'fast' | 'best-price'
 
-export interface RheaSwapQuoteView {
-  readonly quoteHandle: string
-  readonly appFeeBps?: number
-  readonly recipient: string
-  readonly estimatedOut: string
-  readonly minAmountOut: string
-  /** Actual amount debited from the sender. For EXACT_OUTPUT this is larger than the requested receive amount. */
-  readonly amountIn?: string
-  readonly router: string
-  readonly routerName?: string
-  readonly alternatives?: readonly RheaSwapRouteView[]
-  readonly receivedAt: number
-  readonly expiresAt: number | null
-}
-
 export type OmniAccountAction =
   | { kind: 'check' }
   | { kind: 'create'; token: 'USDC' | 'USDT'; maxAmount: string }
@@ -855,14 +842,6 @@ export type OmniAccountResult =
       mcaAccountId: string
       sender: string
     }
-
-export interface RheaSwapRouteView {
-  readonly index: number
-  readonly router: string
-  readonly routerName?: string
-  readonly estimatedOut: string
-  readonly minAmountOut: string
-}
 
 export function readRheaSwapRouterName(value: unknown): string | undefined {
   const name = typeof value === 'string' ? value.trim() : ''

@@ -10,13 +10,7 @@ import type {
   SwapApprovalContinuation,
   SwapApprovalContinuationInput,
   SwapApprovalContinuationResult
-} from '@/services/swap/swap-approval-types'
-
-export type {
-  SwapApprovalContinuation,
-  SwapApprovalContinuationInput,
-  SwapApprovalContinuationResult
-} from '@/services/swap/swap-approval-types'
+} from '@/core/swap/swap-approval-types'
 
 const APPROVE_ABI = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])
 const PREFIX = 'swap_approval_continuation_v1:'

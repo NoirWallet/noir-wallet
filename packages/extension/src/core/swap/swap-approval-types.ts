@@ -1,7 +1,7 @@
-import type { RheaSwapQuoteView } from '@/services/swap/rhea'
-import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { EvmTransferExecutionMode } from '@/infrastructure/keyring/evm-transfer-signing'
+import type { RheaSwapQuoteView } from './rhea-quote-view'
+import type { RheaSwapTransactionBinding, TransactionGraph } from '@/core/transactions/domain'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
 
 export interface SwapApprovalContinuation {
   readonly transactionId: string
@@ -61,4 +61,28 @@ export interface CombinedEvmSwapInput {
   readonly existingTransactionId?: string
   readonly existingSegmentId?: string
   readonly gasStationBuffer?: boolean
+}
+
+export interface SubmittedSwapApproval {
+  readonly graph: TransactionGraph
+  readonly awaitingHardwareSignature?: boolean
+  readonly token: string
+  readonly spender: string
+  readonly amountRaw: string
+  readonly owner: string
+  readonly executionMode: 'main' | 'private'
+}
+
+export interface SwapApprovalIntent {
+  readonly sourceAssetId?: string
+  readonly destinationAssetId?: string
+  readonly amountIn: string
+  readonly recipientAddress: string | null | undefined
+  readonly sourceMode: 'main' | 'private'
+  readonly destinationMode: 'main' | 'private'
+}
+
+export interface SwapApprovalReview {
+  readonly restoredQuote: RheaSwapQuoteView | null
+  readonly reuseApprovedQuote: boolean
 }

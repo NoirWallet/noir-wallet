@@ -11,8 +11,8 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import type { NearAccessKeyOpPhaseName } from './access-key-client'
-import type { NearAccessKeyCopyKey } from './access-key-client'
+import type { NearAccessKeyOpPhaseName } from '@/services/chains/near/near-access-key-client'
+import type { NearAccessKeyCopyKey } from '@/services/chains/near/near-access-key-client'
 import type { NearAccessKeyCardModel } from './access-key-screen'
 import { revokeNoticeKeys, setPrimaryNoticeKeys } from './access-key-screen'
 

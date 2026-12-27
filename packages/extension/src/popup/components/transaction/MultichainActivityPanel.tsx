@@ -55,7 +55,7 @@ import {
   getConfidentialFundingPlanId
 } from '@/services/confidential/confidential-funding-client'
 import { getClusterSettledDestination } from '@/services/activity/multichain-activity-presentation'
-import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useWalletStore } from '@/store/wallet-store'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 

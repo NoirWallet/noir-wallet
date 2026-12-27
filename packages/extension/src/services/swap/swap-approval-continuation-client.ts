@@ -4,41 +4,19 @@ import type {
   CombinedEvmSwapProgress,
   SwapApprovalContinuation,
   SwapApprovalContinuationInput,
-  SwapApprovalContinuationResult
-} from '@/services/swap/swap-approval-types'
+  SwapApprovalContinuationResult,
+  SubmittedSwapApproval,
+  SwapApprovalIntent,
+  SwapApprovalReview
+} from '@/core/swap/swap-approval-types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { parseTransactionId, type TransactionGraph } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
-import type { QuoteDepositExecutionMode } from './quote-deposit-transfer-client'
 import { isCurrentRheaSwapQuote } from './quote-review'
 import { RheaSwapClientError } from '@/services/swap/rhea/rhea-swap-client'
-
-export interface SubmittedSwapApproval {
-  readonly graph: TransactionGraph
-  readonly awaitingHardwareSignature?: boolean
-  readonly token: string
-  readonly spender: string
-  readonly amountRaw: string
-  readonly owner: string
-  readonly executionMode: QuoteDepositExecutionMode
-}
-
-export interface SwapApprovalIntent {
-  readonly sourceAssetId?: string
-  readonly destinationAssetId?: string
-  readonly amountIn: string
-  readonly recipientAddress: string | null | undefined
-  readonly sourceMode: QuoteDepositExecutionMode
-  readonly destinationMode: QuoteDepositExecutionMode
-}
-
-export interface SwapApprovalReview {
-  readonly restoredQuote: RheaSwapQuoteView | null
-  readonly reuseApprovedQuote: boolean
-}
 
 type SwapApprovalState =
   | { readonly kind: 'submitted'; readonly graph: TransactionGraph }

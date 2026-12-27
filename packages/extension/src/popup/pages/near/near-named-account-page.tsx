@@ -34,20 +34,24 @@ import { NearImportAccountPage } from './near-import-account-page'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
 import {
   namedAccountCreationView,
-  nearAccountNamePrefix,
-  nearNamedAccountAbandonMessage,
-  nearNamedAccountCheckMessage,
-  nearNamedAccountCreateMessage,
-  nearNamedAccountStatusMessage,
+  nearAccountNamePrefix
+} from '@/popup/pages/near/near-named-account-view'
+import type {
+  NearAccountCreationResult,
+  NearAccountScope
+} from '@/core/chains/near/account-creation'
+import {
+  requestNearNamedAccountAbandon,
+  requestNearNamedAccountCheck,
+  requestNearNamedAccountCreate,
+  requestNearNamedAccountStatus,
   readRecoverableNamedAccount,
   requestNearChainOpenAbort,
   requestNearChainOpenPhrase,
   requestNearImplicitAccountCreate,
-  requestNearNamedAccount,
   requestNearNamedAccountNameAvailable,
-  requestNearNamedMlDsaDelete,
-  type NearNamedAccountMessageScope
-} from './near-named-account-client'
+  requestNearNamedMlDsaDelete
+} from '@/services/chains/near/near-named-account-client'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
   nearNamedAccountCreationFailureSticks,
@@ -62,7 +66,7 @@ function randomNearAccountNameBytes(size: number): Uint8Array {
 
 async function loadCreatePageImplicitAddress(
   deferred: boolean,
-  scope: NearNamedAccountMessageScope | null
+  scope: NearAccountScope | null
 ): Promise<string | null> {
   if (deferred) {
     const phrase = useOnboardingStore.getState().seedPhrase
@@ -101,7 +105,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const [localWrite, setLocalWrite] = useState<NearOpenPageWrite>('idle')
   const [commitCreated, setCommitCreated] = useState(false)
   const phraseInMemory = useOnboardingStore(state => state.seedPhrase.length > 0)
-  const scope = useRef<NearNamedAccountMessageScope | null>(null)
+  const scope = useRef<NearAccountScope | null>(null)
   const left = useRef(false)
   const fromAddAccount = useRef(false)
   const seededName = useRef(false)
@@ -149,7 +153,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       }
       const nextScope = { walletId, accountId }
       scope.current = nextScope
-      const status = await requestNearNamedAccount(nearNamedAccountStatusMessage(nextScope))
+      const status = await requestNearNamedAccountStatus(nextScope)
       if (cancelled || left.current) return
       const view = namedAccountCreationView(status)
       if (view.type === 'success') {
@@ -178,7 +182,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     const timer = window.setInterval(() => {
       const current = scope.current
       if (!current) return
-      void requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+      void requestNearNamedAccountStatus(current)
         .then(result => {
           if (cancelled || left.current) return
           const view = namedAccountCreationView(result)
@@ -227,9 +231,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     const timer = window.setTimeout(() => {
       dispatch({ type: 'checking' })
       const request = current
-        ? requestNearNamedAccount(
-            nearNamedAccountCheckMessage({ ...current, nearAccountId: accountId })
-          )
+        ? requestNearNamedAccountCheck({ ...current, nearAccountId: accountId })
         : requestNearNamedAccountNameAvailable(accountId)
       void request
         .then(result => {
@@ -268,7 +270,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     const current = scope.current
     if (!current) return
     dispatch({ type: 'creating' })
-    void requestNearNamedAccount(nearNamedAccountCreateMessage({ ...current, nearAccountId }))
+    void requestNearNamedAccountCreate({ ...current, nearAccountId })
       .then(result => {
         if (left.current) return
         return settleNamedCreation(result, current)
@@ -293,7 +295,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       ...input
     }).mayLeave
 
-  const rememberWalletScope = (): NearNamedAccountMessageScope | null => {
+  const rememberWalletScope = (): NearAccountScope | null => {
     const wallet = useWalletStore.getState()
     const walletId = wallet.currentWalletId
     const record = walletId ? wallet.getWallet(walletId) : undefined
@@ -365,9 +367,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         dispatch({ type: 'failure', error: 'unavailable' })
         return
       }
-      const result = await requestNearNamedAccount(
-        nearNamedAccountCreateMessage({ ...nextScope, nearAccountId })
-      )
+      const result = await requestNearNamedAccountCreate({ ...nextScope, nearAccountId })
       if (left.current) return
       if (result.status === 'created') setCommitCreated(true)
       if (
@@ -384,11 +384,11 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   }
 
   const settleNamedCreation = async (
-    result: Awaited<ReturnType<typeof requestNearNamedAccount>>,
-    current: NearNamedAccountMessageScope
+    result: NearAccountCreationResult,
+    current: NearAccountScope
   ) => {
     if (result.status === 'abandoned') {
-      const status = await requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+      const status = await requestNearNamedAccountStatus(current)
       if (left.current) return
       const view = namedAccountCreationView(status)
       if (view.type === 'success') {
@@ -467,7 +467,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     dispatch({ type: 'creating' })
     void (async () => {
       try {
-        const cancelled = await requestNearNamedAccount(nearNamedAccountAbandonMessage(current))
+        const cancelled = await requestNearNamedAccountAbandon(current)
         if (left.current) return
         if (cancelled.status !== 'abandoned') {
           dispatch({ type: 'failure', error: 'unavailable' })

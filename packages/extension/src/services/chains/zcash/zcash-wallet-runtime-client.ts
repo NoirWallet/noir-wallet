@@ -5,7 +5,11 @@ import type { AccountNetworkFamily } from '@/core/wallet/account-network-selecti
 import { isSoftwareAccountIndex } from '@/core/wallet/account-index'
 import type { SoftwareAccountPathFamily } from '@/core/wallet/software-account-path'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
-import type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
+import type {
+  MatchingSoftwareWallet,
+  SoftwareWalletAddressPreview,
+  SoftwareWalletAddressPreviewResult
+} from '@/core/wallet/software-wallet-preview'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { parseVotingProgress, type VotingProgress } from '@/lib/voting'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -216,18 +220,6 @@ function requireFeeEstimate(response: RuntimeResponse): QuotedFeeEstimate {
     ),
     feeQuote: requireFeeQuote(response)
   }
-}
-
-export type MatchingSoftwareWallet = {
-  readonly walletId: string
-  readonly walletName: string
-  readonly nearAccountId: string | null
-}
-
-export type SoftwareWalletAddressPreviewResult = {
-  readonly status: 'ready'
-  readonly addresses: readonly SoftwareWalletAddressPreview[]
-  readonly matchingWallet: MatchingSoftwareWallet | null
 }
 
 const PREVIEW_SECRET_FIELDS = ['publicKey', 'mnemonic', 'password'] as const

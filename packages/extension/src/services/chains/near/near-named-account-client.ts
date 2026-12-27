@@ -1,54 +1,36 @@
+import type {
+  NearAccountCreationResult,
+  NearAccountScope,
+  NearNamedAccountRequest
+} from '@/core/chains/near/account-creation'
 import {
-  NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
-  NEAR_NAMED_ACCOUNT_PATH,
-  nearNamedAvailabilityAccountId,
   recoverableNamedAccount,
   type NamedAccountRecovery
 } from '@/core/chains/near/mnemonic-create'
+import { readNearAccountCreationIntents } from '@/infrastructure/persistence/near-account-creation-intent-reader'
 import { initializeRuntimeNetwork } from '@/lib/runtime-network'
-import {
-  createNearAccountCreationIntentStore,
-  type NearAccountCreationResult
-} from '@/background/chains/near/near-named-account'
-import type { NearNamedAccountError } from '@/popup/components/near/near-account-ui-model'
 
-export { NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, NEAR_NAMED_ACCOUNT_PATH }
-
-export interface NearNamedAccountMessageScope {
-  readonly walletId: string
-  readonly accountId: string
-}
-
-export interface NearNamedAccountCreateMessage extends NearNamedAccountMessageScope {
+export interface NearNamedAccountCreateMessage extends NearAccountScope {
   readonly type: 'NEAR_NAMED_ACCOUNT_CREATE'
   readonly nearAccountId: string
 }
 
-export interface NearNamedAccountCheckMessage extends NearNamedAccountMessageScope {
+export interface NearNamedAccountCheckMessage extends NearAccountScope {
   readonly type: 'NEAR_NAMED_ACCOUNT_CHECK'
   readonly nearAccountId: string
 }
 
-export interface NearNamedAccountScopeMessage extends NearNamedAccountMessageScope {
+export interface NearNamedAccountScopeMessage extends NearAccountScope {
   readonly type: 'NEAR_NAMED_ACCOUNT_STATUS' | 'NEAR_NAMED_ACCOUNT_ABANDON'
 }
 
-export interface NearImplicitAccountCreateMessage extends NearNamedAccountMessageScope {
+export interface NearImplicitAccountCreateMessage extends NearAccountScope {
   readonly type: 'NEAR_IMPLICIT_ACCOUNT_CREATE'
 }
 
-export type NamedAccountPageView =
-  | { readonly type: 'success' }
-  | { readonly type: 'confirming' }
-  | { readonly type: 'pending'; readonly nearAccountId: string }
-  | { readonly type: 'failure'; readonly error: NearNamedAccountError }
-  | { readonly type: 'ignore' }
-
-export function nearNamedAccountCreateMessage(input: {
-  readonly walletId: string
-  readonly accountId: string
-  readonly nearAccountId: string
-}): NearNamedAccountCreateMessage {
+export function nearNamedAccountCreateMessage(
+  input: NearNamedAccountRequest
+): NearNamedAccountCreateMessage {
   return {
     type: 'NEAR_NAMED_ACCOUNT_CREATE',
     walletId: input.walletId,
@@ -57,11 +39,9 @@ export function nearNamedAccountCreateMessage(input: {
   }
 }
 
-export function nearNamedAccountCheckMessage(input: {
-  readonly walletId: string
-  readonly accountId: string
-  readonly nearAccountId: string
-}): NearNamedAccountCheckMessage {
+export function nearNamedAccountCheckMessage(
+  input: NearNamedAccountRequest
+): NearNamedAccountCheckMessage {
   return {
     type: 'NEAR_NAMED_ACCOUNT_CHECK',
     walletId: input.walletId,
@@ -71,13 +51,13 @@ export function nearNamedAccountCheckMessage(input: {
 }
 
 export function nearNamedAccountStatusMessage(
-  scope: NearNamedAccountMessageScope
+  scope: NearAccountScope
 ): NearNamedAccountScopeMessage {
   return { type: 'NEAR_NAMED_ACCOUNT_STATUS', walletId: scope.walletId, accountId: scope.accountId }
 }
 
 export function nearNamedAccountAbandonMessage(
-  scope: NearNamedAccountMessageScope
+  scope: NearAccountScope
 ): NearNamedAccountScopeMessage {
   return {
     type: 'NEAR_NAMED_ACCOUNT_ABANDON',
@@ -97,7 +77,7 @@ export interface NearChainOpenAbortMessage {
   readonly type: 'NEAR_CHAIN_OPEN_ABORT'
 }
 
-export interface NearNamedMlDsaDeleteMessage extends NearNamedAccountMessageScope {
+export interface NearNamedMlDsaDeleteMessage extends NearAccountScope {
   readonly type: 'NEAR_NAMED_ML_DSA_DELETE'
 }
 
@@ -137,14 +117,12 @@ export function nearChainOpenAccountMessage(input: {
   return { type: 'NEAR_CHAIN_OPEN_ACCOUNT', ...input }
 }
 
-export function nearNamedMlDsaDeleteMessage(
-  scope: NearNamedAccountMessageScope
-): NearNamedMlDsaDeleteMessage {
+export function nearNamedMlDsaDeleteMessage(scope: NearAccountScope): NearNamedMlDsaDeleteMessage {
   return { type: 'NEAR_NAMED_ML_DSA_DELETE', walletId: scope.walletId, accountId: scope.accountId }
 }
 
 export function nearImplicitAccountCreateMessage(
-  scope: NearNamedAccountMessageScope
+  scope: NearAccountScope
 ): NearImplicitAccountCreateMessage {
   return {
     type: 'NEAR_IMPLICIT_ACCOUNT_CREATE',
@@ -153,63 +131,17 @@ export function nearImplicitAccountCreateMessage(
   }
 }
 
-export function namedAccountCreationView(result: {
-  readonly status: string
-  readonly nearAccountId?: string
-}): NamedAccountPageView {
-  if (result.status === 'created') return { type: 'success' }
-  if (result.status === 'confirming') return { type: 'confirming' }
-  if (result.status === 'pending' && typeof result.nearAccountId === 'string') {
-    return { type: 'pending', nearAccountId: result.nearAccountId }
-  }
-  if (result.status === 'taken' || result.status === 'rejected' || result.status === 'timeout') {
-    return { type: 'failure', error: result.status }
-  }
-  if (
-    result.status === 'unavailable' ||
-    result.status === 'invalid' ||
-    result.status === 'unsupported'
-  ) {
-    return { type: 'failure', error: 'unavailable' }
-  }
-  return { type: 'ignore' }
-}
-
-export function nearAccountNamePrefix(accountId: string): string {
-  const account = nearNamedAvailabilityAccountId(accountId.slice(0, -'.near'.length))
-  if (!accountId.endsWith('.near') || account !== accountId) return ''
-  return accountId.slice(0, -'.near'.length)
-}
-
-export function namedAccountRecoveryPath(
-  recovery: NamedAccountRecovery | null,
-  currentPath: string
-): string | null {
-  if (!recovery || currentPath === NEAR_NAMED_ACCOUNT_PATH) return null
-  if (
-    currentPath === '/' ||
-    currentPath.startsWith('/?') ||
-    currentPath.startsWith('/onboarding')
-  ) {
-    return NEAR_NAMED_ACCOUNT_PATH
-  }
-  return null
-}
-
 export async function readRecoverableNamedAccount(): Promise<NamedAccountRecovery | null> {
   try {
     const network = await initializeRuntimeNetwork()
     if (network !== 'mainnet') return null
-    const intents = createNearAccountCreationIntentStore({
+    const intents = await readNearAccountCreationIntents({
       async get(key) {
         const stored = await chrome.storage.local.get(key)
         return Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : undefined
-      },
-      async set() {
-        throw new Error('NEAR named account recovery does not write intents')
       }
     })
-    return recoverableNamedAccount(await intents.list())
+    return recoverableNamedAccount(intents)
   } catch {
     return null
   }
@@ -226,7 +158,7 @@ export async function requestNearNamedAccountNameAvailable(
 }
 
 export function requestNearImplicitAccountCreate(
-  scope: NearNamedAccountMessageScope
+  scope: NearAccountScope
 ): Promise<NearAccountCreationResult> {
   return requestNearNamedAccount(nearImplicitAccountCreateMessage(scope))
 }
@@ -248,12 +180,36 @@ export function requestNearChainOpenAccount(
 }
 
 export function requestNearNamedMlDsaDelete(
-  scope: NearNamedAccountMessageScope
+  scope: NearAccountScope
 ): Promise<NearAccountCreationResult> {
   return requestNearNamedAccount(nearNamedMlDsaDeleteMessage(scope))
 }
 
-export async function requestNearNamedAccount(
+export function requestNearNamedAccountCheck(
+  input: NearNamedAccountRequest
+): Promise<NearAccountCreationResult> {
+  return requestNearNamedAccount(nearNamedAccountCheckMessage(input))
+}
+
+export function requestNearNamedAccountCreate(
+  input: NearNamedAccountRequest
+): Promise<NearAccountCreationResult> {
+  return requestNearNamedAccount(nearNamedAccountCreateMessage(input))
+}
+
+export function requestNearNamedAccountStatus(
+  input: NearAccountScope
+): Promise<NearAccountCreationResult> {
+  return requestNearNamedAccount(nearNamedAccountStatusMessage(input))
+}
+
+export function requestNearNamedAccountAbandon(
+  input: NearAccountScope
+): Promise<NearAccountCreationResult> {
+  return requestNearNamedAccount(nearNamedAccountAbandonMessage(input))
+}
+
+async function requestNearNamedAccount(
   message:
     | NearNamedAccountCreateMessage
     | NearNamedAccountCheckMessage

@@ -19,11 +19,9 @@ import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
 import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
-import {
-  NEAR_NAMED_ACCOUNT_PATH,
-  namedAccountRecoveryPath,
-  readRecoverableNamedAccount
-} from '@/popup/pages/near/near-named-account-client'
+import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
+import { namedAccountRecoveryPath } from '@/popup/pages/near/near-named-account-view'
+import { readRecoverableNamedAccount } from '@/services/chains/near/near-named-account-client'
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath

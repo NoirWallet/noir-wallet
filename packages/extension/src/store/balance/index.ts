@@ -13,7 +13,7 @@ import {
   waitForAccountDataHydration,
   type SyncState
 } from '@/store/account-data-store'
-import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
+import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useSettingsStore } from '@/store/settings-store'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'

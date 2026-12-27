@@ -20,7 +20,7 @@ import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-r
 import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
 import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { SoftwareWalletAddressPreview } from '@/background/wallet/software-wallet-provisioning'
+import type { SoftwareWalletAddressPreview } from '@/core/wallet/software-wallet-preview'
 import { Checkbox } from '../../components/ui/checkbox'
 
 export function ImportAccounts() {

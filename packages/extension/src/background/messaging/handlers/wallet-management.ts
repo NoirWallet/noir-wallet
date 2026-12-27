@@ -29,9 +29,9 @@ import {
   generatePrimaryWalletMnemonic,
   previewSoftwareWalletAddresses,
   provisionPrimarySoftwareWallet,
-  softwareWalletAddressPreviewMessage,
-  type SoftwareWalletProvisioningMode
+  softwareWalletAddressPreviewMessage
 } from '../../wallet/software-wallet-provisioning'
+import type { SoftwareWalletProvisioningMode } from '@/core/wallet/software-wallet-preview'
 import {
   provisionKeystoneHardware,
   provisionLedgerHardware,

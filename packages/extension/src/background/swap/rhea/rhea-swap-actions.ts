@@ -1,5 +1,5 @@
 import { createBackgroundBatchExecution } from './rhea-swap-batch'
-import type { AccountContextInvalidation } from '../../account/account-context-transition'
+import type { AccountContextInvalidation } from '@/core/accounts/account-context'
 import { readBoundSwapBuild } from '../transfer-binding'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'

@@ -22,7 +22,7 @@ import type {
   NearAccessKeyScope,
   ParsedNearAccessKeyList,
   ParsedNearAccessKeyView
-} from './access-key-client'
+} from '@/services/chains/near/near-access-key-client'
 
 export type { NearAccessKeyScope }
 

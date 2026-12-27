@@ -1,7 +1,8 @@
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
-import { accountContextTransition, type WalletAccountContext } from './account-context-transition'
+import { accountContextTransition } from './account-context-transition'
+import type { WalletAccountContext } from '@/core/accounts/account-context'
 import { networkSwitchFallback } from '@/store/wallet-network-projection'
 import { isAccountProjected } from '@/core/wallet/account-network-selection'
 

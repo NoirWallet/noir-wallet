@@ -1,3 +1,11 @@
+import type {
+  NearAccountCreationKind,
+  NearAccountCreationRejectionReason
+} from '@/core/chains/near/account-creation'
+export type {
+  NearAccountCreationKind,
+  NearAccountCreationRejectionReason
+} from '@/core/chains/near/account-creation'
 import { isNearNamedAccountId } from '@/core/chains/near/account-name'
 import {
   nearImplicitAccountIdFromPublicKey,
@@ -15,16 +23,6 @@ import {
 
 const NEAR_ACCOUNT_CREATE_TIMEOUT_MS = 60_000
 const CREATE_MAX_BYTES = 4_096
-
-export type NearAccountCreationKind = 'named' | 'implicit'
-
-export type NearAccountCreationRejectionReason =
-  | 'evm-address'
-  | 'private-execution-address'
-  | 'named-account'
-  | 'implicit-account'
-  | 'ml-dsa-implicit'
-  | 'implicit-key-mismatch'
 
 export class NearAccountCreationRequestError extends Error {
   readonly reason: NearAccountCreationRejectionReason

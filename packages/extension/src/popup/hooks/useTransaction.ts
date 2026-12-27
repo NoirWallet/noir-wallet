@@ -21,7 +21,6 @@ import type {
 } from '@/services/chains/zcash/zcash-transaction-types'
 
 export type { SendTransactionParams, TransactionResult }
-export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
 
 type SendOutcome = TransactionResult | { step: 'sync-required' }
 
