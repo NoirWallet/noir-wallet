@@ -48,21 +48,11 @@ export function usePrivacy(
     setPrivacyUpdateError('')
     input.setIsLoading(true)
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE',
-        requestId: input.requestId,
-        enabled
-      })) as unknown
-      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error(t('dapp.updateRouteFailed'))
-      }
-      const responseError = Reflect.get(response, 'error')
-      if (typeof responseError === 'string') throw new Error(responseError)
-      const updatedData = Reflect.get(response, 'data')
-      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error(t('dapp.invalidTransferReview'))
-      }
-      input.setData(updatedData)
+      await input.updateReview(
+        { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE', enabled },
+        'dapp.updateRouteFailed',
+        'dapp.invalidTransferReview'
+      )
       setPrivacyRetryEnabled(null)
     } catch (cause) {
       setPrivacyRetryEnabled(enabled)

@@ -8,7 +8,7 @@ import { TaskKeyExportApproval } from '@/popup/components/dapp/TaskKeyExportAppr
 import { WorkbenchConnectApproval } from '@/popup/components/dapp/WorkbenchConnectApproval'
 import { useNavigate } from '@/popup/provider/Router'
 import type { DAppSite } from '@/services/dapp/dapp-site'
-import { ApprovalFooter } from './components/approval-footer'
+import { ApprovalFrame } from './components/approval-footer'
 import { ConnectAccounts } from './components/connect-accounts'
 import { ConnectMultichain } from './components/connect-multichain'
 import { EvmNetworkReview } from './components/evm-network'
@@ -17,6 +17,7 @@ import { SignMessageReview } from './components/sign-message'
 import { renderSigningRequest } from './components/signing-request'
 import { UnknownRequest } from './components/unknown-request'
 import { ViewingKeyReview } from './components/viewing-key-review'
+import { ViewingKeyShareConfirmation } from './components/viewing-key-share'
 import { ZcashTransactionReview } from './components/zcash-transaction'
 import { ErrorState } from './components/error-state'
 import { LoadingState } from './components/loading-state'
@@ -27,10 +28,13 @@ import { usePalette } from './hooks/use-palette'
 import { usePrivacy } from './hooks/use-privacy'
 import { useRequest } from './hooks/use-request'
 import { useScope } from './hooks/use-scope'
-import { useSelection } from './hooks/use-selection'
 import { approvalActionFlags } from './utils/actions'
 import { readLabeledNetwork } from './utils/accounts'
-import { approvalConfirmLabel, isApprovalConfirmDisabled } from './utils/labels'
+import {
+  approvalConfirmLabel,
+  approvalRejectLabel,
+  isApprovalConfirmDisabled
+} from './utils/labels'
 import { approvalPalette, parseApprovalReview } from './utils/review'
 
 export function Approval() {
@@ -50,7 +54,6 @@ export function Approval() {
       isEvmGasFunding: flags.isEvmGasFunding
     })
   )
-  const selection = useSelection(requestState)
   const fees = useFees(requestState, flags)
   const privacy = usePrivacy(requestState, flags.isEvmTransaction, review.evmExecutionMode)
   const decision = useDecision(requestState, flags, fees, privacy)
@@ -104,57 +107,23 @@ export function Approval() {
     review,
     fees,
     privacy,
-    decision
+    decision,
+    onReject,
+    onConfirm
   })
   if (signingReview) return signingReview
 
-  if (action === 'taskAuthorization') {
-    return (
-      <TaskAuthorizationApproval
-        data={data}
-        domain={site.domain}
-        pageUrl={site.pageUrl}
-        isLoading={isLoading}
-        onDecision={onDecision}
-      />
-    )
-  }
-
-  if (action === 'taskFunding') {
-    return (
-      <TaskFundingApproval
-        data={data}
-        domain={site.domain}
-        pageUrl={site.pageUrl}
-        isLoading={isLoading}
-        onDecision={onDecision}
-      />
-    )
-  }
+  const taskProps = { data, domain: site.domain, pageUrl: site.pageUrl }
+  const promptProps = { ...taskProps, isLoading, onDecision }
+  if (action === 'taskAuthorization') return <TaskAuthorizationApproval {...promptProps} />
+  if (action === 'taskFunding') return <TaskFundingApproval {...promptProps} />
 
   if (requestId && action === 'taskKeyExport') {
-    return (
-      <TaskKeyExportApproval
-        data={data}
-        domain={site.domain}
-        pageUrl={site.pageUrl}
-        requestId={requestId}
-        onCancel={onReject}
-      />
-    )
+    return <TaskKeyExportApproval {...taskProps} requestId={requestId} onCancel={onReject} />
   }
 
   if (action === 'workbenchConnect') {
-    return (
-      <WorkbenchConnectApproval
-        origin={site.origin}
-        data={data}
-        domain={site.domain}
-        pageUrl={site.pageUrl}
-        isLoading={isLoading}
-        onDecision={onDecision}
-      />
-    )
+    return <WorkbenchConnectApproval {...promptProps} origin={site.origin} />
   }
 
   if (action === 'shieldReceive' || action === 'shieldTransfer') {
@@ -180,12 +149,10 @@ export function Approval() {
   })
 
   return (
-    <ApprovalFooter
-      action={action}
-      isMultichainConnect={flags.isMultichainConnect}
+    <ApprovalFrame
       isLoading={isLoading}
-      retryFee={Boolean(fees.retryFee)}
-      confirmLabel={confirmLabel}
+      rejectLabel={approvalRejectLabel(t, action, flags.isMultichainConnect)}
+      confirmLabel={fees.retryFee ? t('common.retry') : confirmLabel}
       confirmDisabled={isApprovalConfirmDisabled({
         isLoading,
         hasEnoughShieldingBalance: fees.hasEnoughShieldingBalance,
@@ -204,19 +171,25 @@ export function Approval() {
         nativeSigningSummary: review.nativeSigningSummary,
         action,
         accountsLength: data.accounts?.length ?? 0,
-        selectedIdsLength: selection.selectedIds.length,
+        selectedIdsLength: requestState.selectedIds.length,
         scopes: data.scopes,
-        selectedScopes: selection.selectedScopes
+        selectedScopes: requestState.selectedScopes
       })}
-      viewingKeyReview={viewingKeyReview}
-      site={site}
+      confirmation={
+        viewingKeyReview && (
+          <ViewingKeyShareConfirmation
+            key={viewingKeyReview.id}
+            site={site}
+            isLoading={isLoading}
+            onConfirm={() => void decision.handleDecision(true, true)}
+          />
+        )
+      }
       onReject={onReject}
-      onConfirm={onConfirm}
-      onRetryFee={fees.feeEstimate.retry}
-      onShareViewingKey={() => void decision.handleDecision(true, true)}
+      onConfirm={fees.retryFee ? fees.feeEstimate.retry : onConfirm}
     >
       {renderContent(site)}
-    </ApprovalFooter>
+    </ApprovalFrame>
   )
 
   function renderContent(site: DAppSite) {
@@ -226,9 +199,8 @@ export function Approval() {
           <ConnectMultichain
             site={site}
             scopes={data.scopes}
-            selections={selection.selectedScopes}
-            onToggleAccount={selection.toggleMultichainAccount}
-            onTogglePermission={selection.toggleScopeAccount}
+            selections={requestState.selectedScopes}
+            setSelections={requestState.setSelectedScopes}
           />
         )
 
@@ -246,7 +218,8 @@ export function Approval() {
             evmConnectionNetwork={evmConnectionNetwork}
             accountDisplayName={scope.accountDisplayName}
             currentAccount={scope.currentAccount}
-            selection={selection}
+            selectedIds={requestState.selectedIds}
+            setSelectedIds={requestState.setSelectedIds}
           />
         )
 

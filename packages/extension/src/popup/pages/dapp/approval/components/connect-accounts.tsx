@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatAccountName, formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -13,12 +14,13 @@ import { WarningBox } from '@/popup/components/ui/WarningBox'
 import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { AccountData } from '@/types'
 import {
+  isRequiredAccountOption,
   parseBatchAccountOptions,
   parseChainAccountOptions,
   type BatchAccountOption
 } from '../utils/accounts'
 import { selectedAccountLabel } from '../utils/labels'
-import type { useSelection } from '../hooks/use-selection'
+import type { ApprovalRequestState } from '../hooks/use-request'
 import { ApprovalBackIcon } from './back-icon'
 
 export function ConnectAccounts({
@@ -29,7 +31,8 @@ export function ConnectAccounts({
   evmConnectionNetwork,
   accountDisplayName,
   currentAccount,
-  selection
+  selectedIds,
+  setSelectedIds
 }: {
   readonly site: DAppSite
   readonly data: { readonly accounts?: unknown; readonly address?: unknown }
@@ -38,11 +41,11 @@ export function ConnectAccounts({
   readonly evmConnectionNetwork: { readonly label: string; readonly icon: string } | null
   readonly accountDisplayName: string
   readonly currentAccount: AccountData | null | undefined
-  readonly selection: ReturnType<typeof useSelection>
+  readonly selectedIds: string[]
+  readonly setSelectedIds: ApprovalRequestState['setSelectedIds']
 }) {
   const { t } = useTranslation()
-  const { selectedIds, editingAccounts, setEditingAccounts, setSelectedIds, toggleAccount } =
-    selection
+  const [editingAccounts, setEditingAccounts] = useState(false)
   const accounts = zcash
     ? parseBatchAccountOptions(data.accounts)
     : parseChainAccountOptions(data.accounts)
@@ -52,6 +55,12 @@ export function ConnectAccounts({
   const selectAll = () => {
     setSelectedIds(
       accounts.filter(account => !allSelected || account.required).map(account => account.id)
+    )
+  }
+  const toggleAccount = (id: string) => {
+    if (isRequiredAccountOption(data.accounts, id)) return
+    setSelectedIds(previous =>
+      previous.includes(id) ? previous.filter(selectedId => selectedId !== id) : [...previous, id]
     )
   }
 

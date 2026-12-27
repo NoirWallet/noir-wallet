@@ -1,42 +1,26 @@
-import { useTranslation } from '@/i18n'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import { Button } from '@/popup/components/ui/button'
-import type { DAppApprovalRequest } from '@/services/dapp/dapp-approval-request'
-import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { ReactNode } from 'react'
-import { approvalRejectLabel } from '../utils/labels'
-import { ViewingKeyShareConfirmation } from './viewing-key-share'
 
-export function ApprovalFooter({
-  action,
-  isMultichainConnect,
+export function ApprovalFrame({
   isLoading,
-  retryFee,
+  rejectLabel,
   confirmLabel,
   confirmDisabled,
-  viewingKeyReview,
-  site,
+  confirmation,
   onReject,
   onConfirm,
-  onRetryFee,
-  onShareViewingKey,
   children
 }: {
-  readonly action: string
-  readonly isMultichainConnect: boolean
   readonly isLoading: boolean
-  readonly retryFee: boolean
+  readonly rejectLabel: string
   readonly confirmLabel: string
   readonly confirmDisabled: boolean
-  readonly viewingKeyReview: Extract<DAppApprovalRequest, { action: 'exportViewingKey' }> | null
-  readonly site: DAppSite
+  readonly confirmation?: ReactNode
   readonly onReject: () => void
   readonly onConfirm: () => void
-  readonly onRetryFee: () => void
-  readonly onShareViewingKey: () => void
   readonly children: ReactNode
 }) {
-  const { t } = useTranslation()
   return (
     <ApprovalWindowLayout
       footer={
@@ -48,24 +32,17 @@ export function ApprovalFooter({
             disabled={isLoading}
             size="lg"
           >
-            {approvalRejectLabel(t, action, isMultichainConnect)}
+            {rejectLabel}
           </Button>
-          {viewingKeyReview ? (
-            <ViewingKeyShareConfirmation
-              key={viewingKeyReview.id}
-              site={site}
-              isLoading={isLoading}
-              onConfirm={onShareViewingKey}
-            />
-          ) : (
+          {confirmation ?? (
             <Button
               className="flex-1 bg-primary hover:bg-primary/90"
-              onClick={retryFee ? onRetryFee : onConfirm}
+              onClick={onConfirm}
               isLoading={isLoading}
               disabled={confirmDisabled}
               size="lg"
             >
-              {retryFee ? t('common.retry') : confirmLabel}
+              {confirmLabel}
             </Button>
           )}
         </div>
