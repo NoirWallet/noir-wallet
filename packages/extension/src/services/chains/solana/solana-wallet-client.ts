@@ -13,10 +13,14 @@ import {
   type TransactionGraph,
   type TransactionId
 } from '@/core/transactions/domain'
+import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import {
-  parseOnchainTransferActivityResponse,
-  type OnchainTransferActivity
-} from '@/services/activity/onchain-transfer-activity'
+  createWalletRuntimeClient,
+  parseSigningExpiry,
+  sendWalletRuntimeMessage,
+  type TransferSubmission,
+  type WalletRuntimeMessenger
+} from '../wallet-runtime-client'
 
 export interface SolanaTransferIntent {
   readonly assetId: string
@@ -38,10 +42,7 @@ export interface SolanaTransferReview {
   }
 }
 
-export interface SolanaTransferSubmission {
-  readonly status: 'broadcast' | 'signed-pending-broadcast'
-  readonly graph: TransactionGraph
-}
+export type SolanaTransferSubmission = TransferSubmission
 
 export type SolanaWalletClientErrorCode = SolanaWalletRuntimeErrorCode | 'invalid-response'
 
@@ -72,69 +73,14 @@ export interface SolanaWalletClient {
   readonly getTransferActivity: (graph: TransactionGraph) => Promise<OnchainTransferActivity | null>
 }
 
-export type SolanaRuntimeMessenger = (
-  message: Readonly<Record<string, unknown>>
-) => Promise<unknown>
+export type SolanaRuntimeMessenger = WalletRuntimeMessenger
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
-const runtimeErrorCodes = new Set<SolanaWalletRuntimeErrorCode>(SOLANA_WALLET_RUNTIME_ERROR_CODES)
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new SolanaWalletClientError('invalid-response', `${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new SolanaWalletClientError('invalid-response', `${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
-}
-
-function assertExactKeys(value: Record<string, unknown>, keys: readonly string[], label: string) {
-  if (
-    Object.keys(value).length !== keys.length ||
-    !keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
-  ) {
-    throw new SolanaWalletClientError('invalid-response', `${label} has invalid fields`)
-  }
-}
-
-function parseRuntimeError(value: unknown): SolanaWalletClientError {
-  const record = readRecord(value, 'Solana runtime error')
-  assertExactKeys(record, ['code', 'message'], 'Solana runtime error')
-  if (
-    typeof record.code !== 'string' ||
-    !runtimeErrorCodes.has(record.code as SolanaWalletRuntimeErrorCode) ||
-    typeof record.message !== 'string'
-  ) {
-    throw new SolanaWalletClientError('invalid-response', 'Invalid Solana runtime error')
-  }
-  const canonical = createSolanaWalletRuntimeError(record.code as SolanaWalletRuntimeErrorCode)
-  if (record.message !== canonical.message) {
-    throw new SolanaWalletClientError('invalid-response', 'Invalid Solana runtime error')
-  }
-  return new SolanaWalletClientError(canonical.code, canonical.message)
-}
-
-function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
-  const response = readRecord(value, 'Solana runtime response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    assertExactKeys(response, ['error'], 'Solana runtime error response')
-    throw parseRuntimeError(response.error)
-  }
-  assertExactKeys(response, ['result'], 'Solana runtime result response')
-  try {
-    return parseResult(response.result)
-  } catch (error) {
-    if (error instanceof SolanaWalletClientError) throw error
-    throw new SolanaWalletClientError('invalid-response', 'Invalid Solana runtime result')
-  }
-}
-
-function parseTimestamp(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`Invalid ${label}`)
-  return value as number
-}
+const { readRecord, assertExactKeys, parseClientInput, parseSubmission, bindMessenger } =
+  createWalletRuntimeClient('Solana', SolanaWalletClientError, {
+    codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
+    create: createSolanaWalletRuntimeError
+  })
 
 function parseIntent(value: SolanaTransferIntent): SolanaTransferIntent {
   const record = readRecord(value, 'Solana transfer intent')
@@ -260,39 +206,16 @@ function parseReview(
         algorithm: 'sha256' as const,
         digestHex: fingerprint.digestHex
       }),
-      expiresAt: parseTimestamp(review.expiresAt, 'Solana signing expiry')
+      expiresAt: parseSigningExpiry(review.expiresAt, 'Solana')
     })
   })
 }
 
-function parseSubmission(value: unknown, transactionId: TransactionId): SolanaTransferSubmission {
-  const record = readRecord(value, 'Solana transfer submission')
-  assertExactKeys(record, ['status', 'graph'], 'Solana transfer submission')
-  if (record.status !== 'broadcast' && record.status !== 'signed-pending-broadcast') {
-    throw new Error('Invalid Solana transfer submission status')
-  }
-  const graph = parseTransactionGraph(record.graph)
-  const expectedStatus = record.status === 'broadcast' ? 'broadcast' : 'signed'
-  if (graph.root.id !== transactionId || graph.root.status !== expectedStatus) {
-    throw new Error('Solana transfer submission does not match its transaction')
-  }
-  return Object.freeze({ status: record.status, graph })
-}
-
-function parseClientInput<T>(parse: () => T): T {
-  try {
-    return parse()
-  } catch (error) {
-    if (error instanceof SolanaWalletClientError) throw error
-    throw new SolanaWalletClientError('invalid-request', 'The Solana wallet request is invalid')
-  }
-}
-
 export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): SolanaWalletClient {
-  const send = async <T>(
-    message: Readonly<Record<string, unknown>>,
-    parser: (value: unknown) => T
-  ): Promise<T> => parseRuntimeResult(await sendMessage(message), parser)
+  const { send, getTransferActivity } = bindMessenger(sendMessage, {
+    type: 'GET_ACTIVITY',
+    errors: 'activity'
+  })
 
   return Object.freeze({
     prepareTransfer: async (
@@ -343,18 +266,8 @@ export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): S
         parseSubmission(value, transactionId)
       )
     },
-    getTransferActivity: async (graphValue: TransactionGraph) => {
-      const graph = parseClientInput(() => parseTransactionGraph(graphValue))
-      const response = await sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
-      try {
-        return parseOnchainTransferActivityResponse(response, graph)
-      } catch {
-        throw new SolanaWalletClientError('invalid-response', 'Invalid Solana activity result')
-      }
-    }
+    getTransferActivity
   })
 }
 
-export const solanaWalletClient = createSolanaWalletClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const solanaWalletClient = createSolanaWalletClient(sendWalletRuntimeMessage)

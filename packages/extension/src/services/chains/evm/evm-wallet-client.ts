@@ -24,31 +24,39 @@ import {
   type EvmNonceRecoveryState,
   type EvmTransferIntent
 } from '@/infrastructure/chains/evm'
+import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
+import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
 import {
-  parseOnchainTransferActivityResponse,
-  type OnchainTransferActivity
-} from '@/services/activity/onchain-transfer-activity'
-import {
-  assertExactKeys,
-  EvmWalletClientError,
-  parseClientInput,
-  parseRuntimeError,
-  parseRuntimeResult,
-  readRecord,
-  type RuntimeMessenger
-} from '@/ports/runtime/evm-wallet-response'
+  createWalletRuntimeClient,
+  parseCanonicalBase64,
+  parseSigningExpiry,
+  sendWalletRuntimeMessage,
+  type ExternalSignatureRequired,
+  type TransferSubmission,
+  type WalletRuntimeMessenger
+} from '../wallet-runtime-client'
 
 export type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 
 export {
-  assertExactKeys,
   EvmWalletClientError,
+  type EvmWalletClientErrorCode
+} from '@/ports/runtime/evm-wallet-response'
+export type EvmRuntimeMessenger = WalletRuntimeMessenger
+
+const {
+  readRecord,
+  assertExactKeys,
   parseClientInput,
   parseRuntimeResult,
-  readRecord,
-  type EvmWalletClientErrorCode,
-  type RuntimeMessenger as EvmRuntimeMessenger
-} from '@/ports/runtime/evm-wallet-response'
+  parseSubmission,
+  parseApprovalResult,
+  bindMessenger
+} = createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
+
+export { readRecord, assertExactKeys, parseClientInput, parseRuntimeResult }
+
+const MAXIMUM_SIGNING_BASE64_LENGTH = 512 * 1024
 
 export interface EvmTransferReview {
   readonly graph: TransactionGraph
@@ -64,23 +72,14 @@ export interface EvmTransferReview {
   }
 }
 
-export interface EvmTransferSubmission {
-  readonly status: 'broadcast' | 'signed-pending-broadcast'
-  readonly graph: TransactionGraph
-}
+export type EvmTransferSubmission = TransferSubmission
 
 export interface EvmConfirmationEstimate {
   readonly minimumSeconds: number
   readonly maximumSeconds: number
 }
 
-export interface EvmExternalSignatureRequired {
-  readonly status: 'external-signature-required'
-  readonly graph: TransactionGraph
-  readonly transactionId: TransactionId
-  readonly payloadFingerprint: string
-  readonly expiresAt: number
-}
+export type EvmExternalSignatureRequired = ExternalSignatureRequired
 
 export type EvmTransferApprovalResult = EvmTransferSubmission | EvmExternalSignatureRequired
 
@@ -295,13 +294,6 @@ function parseFeeEstimate(
   return Object.freeze(record) as unknown as EvmFeeEstimate
 }
 
-function readTimestamp(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Invalid ${label}`)
-  }
-  return value as number
-}
-
 function assertGraphTransactionId(graph: TransactionGraph, expected: TransactionId): void {
   if (graph.root.id !== expected) {
     throw new Error('EVM transaction response does not match the request')
@@ -486,72 +478,9 @@ function parseTransferReview(
         algorithm: 'sha256' as const,
         digestHex: fingerprint.digestHex
       }),
-      expiresAt: readTimestamp(review.expiresAt, 'EVM signing expiry')
+      expiresAt: parseSigningExpiry(review.expiresAt, 'EVM')
     })
   })
-}
-
-function parseSubmission(
-  value: unknown,
-  expectedTransactionId: TransactionId
-): EvmTransferSubmission {
-  const record = readRecord(value, 'EVM transfer submission')
-  assertExactKeys(record, ['status', 'graph'], 'EVM transfer submission')
-  if (record.status !== 'broadcast' && record.status !== 'signed-pending-broadcast') {
-    throw new Error('Invalid EVM transfer submission status')
-  }
-  const graph = parseTransactionGraph(record.graph)
-  assertGraphTransactionId(graph, expectedTransactionId)
-  const expectedStatus = record.status === 'broadcast' ? 'broadcast' : 'signed'
-  if (graph.root.status !== expectedStatus) {
-    throw new Error('EVM transfer submission status does not match its graph')
-  }
-  return Object.freeze({ status: record.status, graph })
-}
-
-function parseApprovalResult(
-  value: unknown,
-  expectedTransactionId: TransactionId
-): EvmTransferApprovalResult {
-  const record = readRecord(value, 'EVM transfer approval result')
-  if (record.status !== 'external-signature-required') {
-    return parseSubmission(value, expectedTransactionId)
-  }
-  assertExactKeys(
-    record,
-    ['status', 'graph', 'transactionId', 'payloadFingerprint', 'expiresAt'],
-    'EVM external signing handoff'
-  )
-  const graph = parseTransactionGraph(record.graph)
-  assertGraphTransactionId(graph, expectedTransactionId)
-  if (
-    graph.root.status !== 'approved' ||
-    record.transactionId !== expectedTransactionId ||
-    typeof record.payloadFingerprint !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(record.payloadFingerprint)
-  ) {
-    throw new Error('EVM external signing handoff does not match its transaction')
-  }
-  return Object.freeze({
-    status: 'external-signature-required' as const,
-    graph,
-    transactionId: expectedTransactionId,
-    payloadFingerprint: record.payloadFingerprint,
-    expiresAt: readTimestamp(record.expiresAt, 'EVM signing expiry')
-  })
-}
-
-function parseCanonicalBase64(value: unknown, label: string): string {
-  if (
-    typeof value !== 'string' ||
-    value.length === 0 ||
-    value.length > 512 * 1024 ||
-    value.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
-  ) {
-    throw new Error(`Invalid ${label}`)
-  }
-  return value
 }
 
 function parseExternalSigningRequest(
@@ -584,7 +513,11 @@ function parseExternalSigningRequest(
     chainId: chainId.id,
     operation: 'transaction'
   })
-  const bytes = parseCanonicalBase64(request.value, 'EVM signing request')
+  const bytes = parseCanonicalBase64(
+    request.value,
+    'EVM signing request',
+    MAXIMUM_SIGNING_BASE64_LENGTH
+  )
   return Object.freeze({
     ...parseDeviceTransfer('evm', record, chainId.id, bytes),
     transactionId: expectedTransactionId,
@@ -596,7 +529,7 @@ function parseExternalSigningRequest(
       value: bytes
     }),
     payloadFingerprint: record.payloadFingerprint,
-    expiresAt: readTimestamp(record.expiresAt, 'EVM signing expiry')
+    expiresAt: parseSigningExpiry(record.expiresAt, 'EVM')
   })
 }
 
@@ -607,11 +540,11 @@ function parseFingerprint(value: string): string {
   return value
 }
 
-export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletClient {
-  const send = async <T>(
-    message: Readonly<Record<string, unknown>>,
-    parseResult: (value: unknown) => T
-  ): Promise<T> => parseRuntimeResult(await sendMessage(message), parseResult)
+export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWalletClient {
+  const { send, getTransferActivity } = bindMessenger(sendMessage, {
+    type: 'GET_ACTIVITY',
+    errors: 'runtime'
+  })
 
   return Object.freeze({
     getConfirmationEstimate: async (request: {
@@ -1100,7 +1033,11 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
           signatureCborBase64: parseClientInput(() =>
             /^0x[0-9a-f]{130}$/.test(signatureCborBase64)
               ? signatureCborBase64
-              : parseCanonicalBase64(signatureCborBase64, 'EVM device signature')
+              : parseCanonicalBase64(
+                  signatureCborBase64,
+                  'EVM device signature',
+                  MAXIMUM_SIGNING_BASE64_LENGTH
+                )
           )
         },
         value => parseSubmission(value, parsedTransactionId)
@@ -1112,21 +1049,8 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
         parseSubmission(value, parsedTransactionId)
       )
     },
-    getTransferActivity: async (graph: TransactionGraph) => {
-      const parsedGraph = parseClientInput(() => parseTransactionGraph(graph))
-      const response = await sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
-      const envelope = readRecord(response, 'Activity response')
-      if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-        assertExactKeys(envelope, ['error'], 'Activity error response')
-        throw parseRuntimeError(envelope.error)
-      }
-      try {
-        return parseOnchainTransferActivityResponse(envelope, parsedGraph)
-      } catch {
-        throw new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
-      }
-    }
+    getTransferActivity
   })
 }
 
-export const evmWalletClient = createEvmWalletClient(message => chrome.runtime.sendMessage(message))
+export const evmWalletClient = createEvmWalletClient(sendWalletRuntimeMessage)

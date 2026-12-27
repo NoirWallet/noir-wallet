@@ -27,10 +27,16 @@ import {
   parseBitcoinTransferIntent,
   type BitcoinTransferIntent
 } from '@/infrastructure/chains/bitcoin'
+import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import {
-  parseOnchainTransferActivityResponse,
-  type OnchainTransferActivity
-} from '@/services/activity/onchain-transfer-activity'
+  createWalletRuntimeClient,
+  parseCanonicalBase64,
+  parseSigningExpiry,
+  sendWalletRuntimeMessage,
+  type ExternalSignatureRequired,
+  type TransferSubmission,
+  type WalletRuntimeMessenger
+} from '../wallet-runtime-client'
 
 export type BitcoinWalletClientErrorCode = BitcoinWalletRuntimeErrorCode | 'invalid-response'
 
@@ -58,18 +64,9 @@ export interface BitcoinTransferReview {
   }
 }
 
-export interface BitcoinTransferSubmission {
-  readonly status: 'broadcast' | 'signed-pending-broadcast'
-  readonly graph: TransactionGraph
-}
+export type BitcoinTransferSubmission = TransferSubmission
 
-export interface BitcoinExternalSignatureRequired {
-  readonly status: 'external-signature-required'
-  readonly graph: TransactionGraph
-  readonly transactionId: TransactionId
-  readonly payloadFingerprint: string
-  readonly expiresAt: number
-}
+export type BitcoinExternalSignatureRequired = ExternalSignatureRequired
 
 export interface BitcoinExternalSigningRequest extends DeviceTransfer<'bitcoin'> {
   readonly transactionId: TransactionId
@@ -125,75 +122,21 @@ export interface BitcoinWalletClient {
   readonly getTransferActivity: (graph: TransactionGraph) => Promise<OnchainTransferActivity | null>
 }
 
-export type BitcoinRuntimeMessenger = (
-  message: Readonly<Record<string, unknown>>
-) => Promise<unknown>
+export type BitcoinRuntimeMessenger = WalletRuntimeMessenger
 
 const chainId = parseChainId(getBitcoinNetworkConfig(DEFAULT_NETWORK).chainId).id
-const runtimeErrorCodes = new Set<BitcoinWalletRuntimeErrorCode>(BITCOIN_WALLET_RUNTIME_ERROR_CODES)
-
-function readRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new BitcoinWalletClientError('invalid-response', `${label} must be an object`)
-  }
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) {
-    throw new BitcoinWalletClientError('invalid-response', `${label} must be a plain object`)
-  }
-  return value as Record<string, unknown>
-}
-
-function assertExactKeys(
-  value: Record<string, unknown>,
-  required: readonly string[],
-  label: string
-): void {
-  if (
-    Object.keys(value).length !== required.length ||
-    required.some(key => !Object.prototype.hasOwnProperty.call(value, key))
-  ) {
-    throw new BitcoinWalletClientError('invalid-response', `${label} has invalid fields`)
-  }
-}
-
-function parseRuntimeError(value: unknown): BitcoinWalletClientError {
-  const error = readRecord(value, 'Bitcoin runtime error')
-  assertExactKeys(error, ['code', 'message'], 'Bitcoin runtime error')
-  if (
-    typeof error.code !== 'string' ||
-    !runtimeErrorCodes.has(error.code as BitcoinWalletRuntimeErrorCode) ||
-    typeof error.message !== 'string'
-  ) {
-    throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime error')
-  }
-  const canonical = createBitcoinWalletRuntimeError(error.code as BitcoinWalletRuntimeErrorCode)
-  if (error.message !== canonical.message) {
-    throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime error')
-  }
-  return new BitcoinWalletClientError(canonical.code, canonical.message)
-}
-
-function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
-  const response = readRecord(value, 'Bitcoin runtime response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    assertExactKeys(response, ['error'], 'Bitcoin runtime error response')
-    throw parseRuntimeError(response.error)
-  }
-  assertExactKeys(response, ['result'], 'Bitcoin runtime result response')
-  try {
-    return parseResult(response.result)
-  } catch (error) {
-    if (error instanceof BitcoinWalletClientError) throw error
-    throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime result')
-  }
-}
-
-function parseTimestamp(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error('Invalid Bitcoin signing expiry')
-  }
-  return value as number
-}
+const MAXIMUM_PSBT_BASE64_LENGTH = 2 * 1024 * 1024
+const {
+  readRecord,
+  assertExactKeys,
+  parseClientInput,
+  parseSubmission,
+  parseApprovalResult,
+  bindMessenger
+} = createWalletRuntimeClient('Bitcoin', BitcoinWalletClientError, {
+  codes: BITCOIN_WALLET_RUNTIME_ERROR_CODES,
+  create: createBitcoinWalletRuntimeError
+})
 
 function assertGraphTransactionId(graph: TransactionGraph, expected: TransactionId): void {
   if (graph.root.id !== expected) {
@@ -296,72 +239,9 @@ function parseTransferReview(
         algorithm: 'sha256' as const,
         digestHex: fingerprint.digestHex
       }),
-      expiresAt: parseTimestamp(review.expiresAt)
+      expiresAt: parseSigningExpiry(review.expiresAt, 'Bitcoin')
     })
   })
-}
-
-function parseSubmission(
-  value: unknown,
-  expectedTransactionId: TransactionId
-): BitcoinTransferSubmission {
-  const record = readRecord(value, 'Bitcoin transfer submission')
-  assertExactKeys(record, ['status', 'graph'], 'Bitcoin transfer submission')
-  if (record.status !== 'broadcast' && record.status !== 'signed-pending-broadcast') {
-    throw new Error('Invalid Bitcoin transfer submission status')
-  }
-  const graph = parseTransactionGraph(record.graph)
-  assertGraphTransactionId(graph, expectedTransactionId)
-  const expectedStatus = record.status === 'broadcast' ? 'broadcast' : 'signed'
-  if (graph.root.status !== expectedStatus) {
-    throw new Error('Bitcoin transfer submission status does not match its graph')
-  }
-  return Object.freeze({ status: record.status, graph })
-}
-
-function parseApprovalResult(
-  value: unknown,
-  expectedTransactionId: TransactionId
-): BitcoinTransferApprovalResult {
-  const record = readRecord(value, 'Bitcoin transfer approval result')
-  if (record.status !== 'external-signature-required') {
-    return parseSubmission(value, expectedTransactionId)
-  }
-  assertExactKeys(
-    record,
-    ['status', 'graph', 'transactionId', 'payloadFingerprint', 'expiresAt'],
-    'Bitcoin external signing handoff'
-  )
-  const graph = parseTransactionGraph(record.graph)
-  assertGraphTransactionId(graph, expectedTransactionId)
-  if (
-    graph.root.status !== 'approved' ||
-    record.transactionId !== expectedTransactionId ||
-    typeof record.payloadFingerprint !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(record.payloadFingerprint)
-  ) {
-    throw new Error('Bitcoin external signing handoff does not match its transaction')
-  }
-  return Object.freeze({
-    status: 'external-signature-required' as const,
-    graph,
-    transactionId: expectedTransactionId,
-    payloadFingerprint: record.payloadFingerprint,
-    expiresAt: parseTimestamp(record.expiresAt)
-  })
-}
-
-function parseCanonicalBase64(value: unknown, label: string): string {
-  if (
-    typeof value !== 'string' ||
-    value.length === 0 ||
-    value.length > 2 * 1024 * 1024 ||
-    value.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
-  ) {
-    throw new Error(`Invalid ${label}`)
-  }
-  return value
 }
 
 function parseExternalSigningRequest(
@@ -392,7 +272,11 @@ function parseExternalSigningRequest(
     chainId,
     operation: 'transaction'
   })
-  const bytes = parseCanonicalBase64(request.value, 'Bitcoin PSBT signing payload')
+  const bytes = parseCanonicalBase64(
+    request.value,
+    'Bitcoin PSBT signing payload',
+    MAXIMUM_PSBT_BASE64_LENGTH
+  )
   return Object.freeze({
     ...parseDeviceTransfer('bitcoin', record, chainId, bytes),
     transactionId: expectedTransactionId,
@@ -404,7 +288,7 @@ function parseExternalSigningRequest(
       value: bytes
     }),
     payloadFingerprint: record.payloadFingerprint,
-    expiresAt: parseTimestamp(record.expiresAt)
+    expiresAt: parseSigningExpiry(record.expiresAt, 'Bitcoin')
   })
 }
 
@@ -427,15 +311,6 @@ function parseWalletIdentity(value: unknown): BitcoinWalletIdentity {
   })
 }
 
-function parseClientInput<T>(operation: () => T): T {
-  try {
-    return operation()
-  } catch (error) {
-    if (error instanceof BitcoinWalletClientError) throw error
-    throw new BitcoinWalletClientError('invalid-request', 'The Bitcoin wallet request is invalid')
-  }
-}
-
 function parseFingerprint(value: string): string {
   if (!/^[0-9a-f]{64}$/.test(value)) {
     throw new Error('Invalid Bitcoin payload fingerprint')
@@ -446,10 +321,10 @@ function parseFingerprint(value: string): string {
 export function createBitcoinWalletClient(
   sendMessage: BitcoinRuntimeMessenger
 ): BitcoinWalletClient {
-  const send = async <T>(
-    message: Readonly<Record<string, unknown>>,
-    parseResult: (value: unknown) => T
-  ): Promise<T> => parseRuntimeResult(await sendMessage(message), parseResult)
+  const { send, getTransferActivity } = bindMessenger(sendMessage, {
+    type: 'GET_BITCOIN_ACTIVITY',
+    errors: 'runtime'
+  })
 
   return Object.freeze({
     getActiveIdentity: () => send({ type: 'GET_BITCOIN_WALLET_IDENTITY' }, parseWalletIdentity),
@@ -526,7 +401,11 @@ export function createBitcoinWalletClient(
           transactionId: parsedId,
           payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint)),
           signedPsbtBase64: parseClientInput(() =>
-            parseCanonicalBase64(signedPsbtBase64, 'signed Bitcoin PSBT')
+            parseCanonicalBase64(
+              signedPsbtBase64,
+              'signed Bitcoin PSBT',
+              MAXIMUM_PSBT_BASE64_LENGTH
+            )
           )
         },
         value => parseSubmission(value, parsedId)
@@ -538,23 +417,8 @@ export function createBitcoinWalletClient(
         parseSubmission(value, parsedId)
       )
     },
-    getTransferActivity: async (graph: TransactionGraph) => {
-      const parsedGraph = parseClientInput(() => parseTransactionGraph(graph))
-      const response = await sendMessage({ type: 'GET_BITCOIN_ACTIVITY', action: 'read' })
-      const envelope = readRecord(response, 'Activity response')
-      if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-        assertExactKeys(envelope, ['error'], 'Activity error response')
-        throw parseRuntimeError(envelope.error)
-      }
-      try {
-        return parseOnchainTransferActivityResponse(envelope, parsedGraph)
-      } catch {
-        throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime result')
-      }
-    }
+    getTransferActivity
   })
 }
 
-export const bitcoinWalletClient = createBitcoinWalletClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const bitcoinWalletClient = createBitcoinWalletClient(sendWalletRuntimeMessage)
