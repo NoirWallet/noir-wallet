@@ -1,77 +1,11 @@
-import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
-import type { GasStationChain } from '../api/endpoints'
-import { calculateGasFunding } from './requirement'
-import { createGasStationOperation, createGasStationQuote } from './operation'
+import type { GasStationChain } from '@/services/gas-station/api/endpoints'
+import { createGasStationQuote } from '@/services/gas-station/operation'
 import type { GasStationFeeView } from './panel'
 import type { GasStationPanelPreviewModel } from './preview'
-
-export interface GasStationReview {
-  readonly intentKey: string
-  readonly chainId: string
-  readonly chain: string
-  readonly sourceAddress: string
-  readonly feeRaw: string
-  readonly feeKey: string
-}
-
-export function openEvmGasStationReview(input: {
-  readonly intentKey: string
-  readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly l1FeeWei?: string | null
-  readonly scope: string
-  readonly chainId: string
-  readonly feeKey: string
-  readonly chains?: readonly GasStationChain[] | null
-}): { ok: true; review: GasStationReview } | { ok: false; error: string } {
-  const maximumNetworkFee = addEvmL1FeeWei(input.maximumNetworkFee, input.l1FeeWei)
-  let funded = maximumNetworkFee
-  try {
-    funded = calculateGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee
-    })
-  } catch (cause) {
-    return {
-      ok: false,
-      error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
-    }
-  }
-  const operation = createGasStationOperation(
-    {
-      scope: input.scope,
-      chainId: input.chainId,
-      sourceAddress: input.sourceAddress,
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee,
-      feeLoading: false,
-      feeKey: input.feeKey
-    },
-    input.chains
-  )
-  if (!operation.supported || funded === '0') {
-    return { ok: false, error: english('gasStation.unavailableOnChain') }
-  }
-  return {
-    ok: true,
-    review: {
-      intentKey: input.intentKey,
-      chainId: input.chainId,
-      chain: operation.chain,
-      sourceAddress: input.sourceAddress,
-      feeRaw: funded,
-      feeKey: input.feeKey
-    }
-  }
-}
 
 export function createEvmGasStationPreview(input: {
   readonly walletId: string | null

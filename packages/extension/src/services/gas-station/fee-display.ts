@@ -1,7 +1,7 @@
 import Big from '@/lib/big'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import { inflateGasStationGasAmount } from './requirement'
-import type { GasQuote } from '../api/endpoints'
+import type { GasQuote } from './api/endpoints'
 
 const integer = (value: string) => /^(0|[1-9]\d*)$/.test(value)
 const decimal = (value: string) => /^\d+(?:\.\d+)?$/.test(value)

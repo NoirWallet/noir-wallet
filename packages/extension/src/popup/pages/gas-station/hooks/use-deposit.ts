@@ -6,15 +6,15 @@ import type { QuoteResult } from '@/services/swap/intents/intents-api'
 import { receiveTargetsClient } from '@/services/account/receive-targets-client'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import { gasStationApi } from '../api/popup-client'
-import { ensureGasStationDepositRefundBound } from '../ensure-binding'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
+import { ensureGasStationDepositRefundBound } from '@/services/gas-station/ensure-binding'
 import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { toast } from '@/store/toast-store'
 import { useWalletStore } from '@/store/wallet-store'
-import { readGasStationAccountIdentitySync } from '../account-scope'
+import { readGasStationAccountIdentitySync } from '@/services/gas-station/account-scope'
 import { useGasStationAccountScope } from './use-gas-station-account-scope'
 import {
   gasStationBalanceScope,
@@ -30,7 +30,7 @@ import {
   prepareGasStationDepositSend,
   rejectGasStationDepositSend,
   type PreparedDepositSend
-} from '../deposit-modal/send'
+} from '@/services/gas-station/deposit-client'
 import {
   isDepositTokenAmountInput,
   isDepositUsdAmountInput,
@@ -39,7 +39,7 @@ import {
   tokenToUsd,
   usdToToken,
   type DepositAsset
-} from '../deposit-modal/deposit-assets'
+} from '@/services/gas-station/deposit-assets'
 import {
   gasStationDepositIntentKey,
   isCurrentGasStationDepositIntent,
@@ -50,7 +50,7 @@ import {
   resolveGasStationDepositCreditAccount,
   resolveGasStationDepositOrigin,
   resolveGasStationDepositPair
-} from '../deposit-modal/quote'
+} from '@/services/gas-station/deposit-quote'
 
 interface UseDepositOptions {
   open: boolean

@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
-import { localizeGasStationMessage } from '../localize'
+import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { useDeposit } from '../hooks/use-deposit'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import { GasStationDepositReview } from './review'

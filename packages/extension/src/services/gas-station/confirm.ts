@@ -1,18 +1,17 @@
 import { english, type Translator } from '@/i18n/translator'
 import { currentGasStationChains } from '@/store/gas-station-store'
-import { localizeGasStationMessage } from '../localize'
+import { localizeGasStationMessage } from './localize'
 import { supportsGasStation } from './dispatch'
-import { openEvmGasStationReview, type GasStationReview } from './evm'
-import { openNearGasStationReview } from './near'
-
-type GasStationReviewDraft =
-  | Parameters<typeof openEvmGasStationReview>[0]
-  | Parameters<typeof openNearGasStationReview>[0]
+import type { openEvmGasStationReview, openNearGasStationReview, GasStationReview } from './review'
 import type {
   GasStationFundingActivityIntent,
   GasStationFundingContinuation,
   GasStationFundingTask
-} from '@/background/gas-station/gas-station-funding-task'
+} from '@/core/gas-station/funding-task'
+
+type GasStationReviewDraft =
+  | Parameters<typeof openEvmGasStationReview>[0]
+  | Parameters<typeof openNearGasStationReview>[0]
 
 type OpenReviewResult = { ok: true; review: GasStationReview } | { ok: false; error: string }
 

@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import type { GasStationWithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   getEvmNetworkConfigs,
@@ -21,7 +22,7 @@ import {
   type ChainFamily,
   type CreateWithdrawalRequest,
   type Submission
-} from '@/popup/pages/gas-station/api/endpoints'
+} from '@/services/gas-station/api/endpoints'
 import { NoirApiError } from '@/services/api/noir-api-client'
 import { getNoirAccountToken } from '../wallet/noir-account-token'
 import { credentialSession } from '../wallet/credential-session'
@@ -48,7 +49,6 @@ function scopedGasStationApi(scope: Scope): GasStationApi {
   return api
 }
 
-type Intent = Pick<CreateWithdrawalRequest, 'chain' | 'token' | 'recipient' | 'amount'>
 type Scope = { network: Network; keyDomainId: string; accountId: string }
 interface Dependencies {
   network: Network
@@ -58,7 +58,7 @@ interface Dependencies {
   isUnavailable: () => boolean
 }
 interface Pending {
-  intent: Intent
+  intent: GasStationWithdrawalIntent
   scope: Scope
   unlockEpoch: string
   documentId: string
@@ -83,7 +83,7 @@ interface Recovery {
   id: string
   scope: Scope
   unlockEpoch: string
-  intent: Intent
+  intent: GasStationWithdrawalIntent
   signed: CreateWithdrawalRequest
   expiresAt: number
   result?: Submission
@@ -156,7 +156,7 @@ function isRecovery(value: unknown): value is Recovery {
       return false
     const intent = parseIntent(record.intent)
     return Object.entries(intent).every(
-      ([key, value]) => record.signed?.[key as keyof Intent] === value
+      ([key, value]) => record.signed?.[key as keyof GasStationWithdrawalIntent] === value
     )
   } catch {
     return false
@@ -176,7 +176,7 @@ function units(value: string): bigint {
     BigInt((fraction + '000000').slice(0, 6))
   return negative ? -magnitude : magnitude
 }
-function parseIntent(input: unknown): Intent {
+function parseIntent(input: unknown): GasStationWithdrawalIntent {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new Error('Invalid withdrawal intent')
   const fields = input as Record<string, unknown>

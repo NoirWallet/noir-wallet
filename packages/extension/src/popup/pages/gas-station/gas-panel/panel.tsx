@@ -1,16 +1,20 @@
 import { useRef } from 'react'
 import { useTranslation } from '@/i18n'
-import { localizeGasStationMessage } from '../localize'
+import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { GasStationPanelRates } from './components/rates'
 import { GasStationPanelEmpty } from './components/empty'
-import { gasStationApi } from '../api/popup-client'
+import { gasStationApi } from '@/services/gas-station/api/popup-client'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
 import { GasStationPanelTabs } from './components/tabs'
-import { createGasStationQuote, type GasStationQuoteTarget } from './operation'
+import { createGasStationQuote, type GasStationQuoteTarget } from '@/services/gas-station/operation'
 import { useGasFundingPreview } from './use-funding-preview'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
-import { exceedsGasStationBalance, gasTokenUsd, referenceTierFreezeUsd } from './fee-display'
+import {
+  exceedsGasStationBalance,
+  gasTokenUsd,
+  referenceTierFreezeUsd
+} from '@/services/gas-station/fee-display'
 
 export interface GasStationFeeView {
   readonly selectedSpeed: 'low' | 'standard' | 'fast' | 'custom'

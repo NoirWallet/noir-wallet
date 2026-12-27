@@ -4,7 +4,7 @@ import {
   formatInsufficientNativeAndGasStationBalance
 } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
-import { exceedsGasStationBalance } from '@/popup/pages/gas-station/gas-panel/fee-display'
+import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
 import { assertRoutableAssetId } from '@/services/send/send-transfer-model'
 import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
 import { buildAddToPrivateEvmPath } from '@/services/send/evm-send-routing'

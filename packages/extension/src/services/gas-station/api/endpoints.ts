@@ -1,3 +1,4 @@
+import type { GasStationWithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
 import { GasStationClient, type GasStationClientOptions } from './client'
 
 export type ChainFamily = 'evm' | 'solana' | 'near' | 'zec'
@@ -105,12 +106,8 @@ export interface GasRequest {
   frozen_at: number | null
   settled_at: number | null
 }
-export interface CreateWithdrawalRequest {
+export interface CreateWithdrawalRequest extends GasStationWithdrawalIntent {
   idempotency_key: string
-  chain: string
-  token: 'USDC' | 'USDT'
-  recipient: string
-  amount: string
   time: number
   signature: string
   signer_family?: ChainFamily

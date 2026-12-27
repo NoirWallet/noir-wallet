@@ -14,7 +14,7 @@ import {
 } from '@/services/swap/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
 import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
-import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel/near'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews

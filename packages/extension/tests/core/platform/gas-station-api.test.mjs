@@ -1,15 +1,13 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { GasStationApi } from '../../../src/popup/pages/gas-station/api/endpoints.ts'
+import { GasStationApi } from '../../../src/services/gas-station/api/endpoints.ts'
 import {
   applyHistoryPoll,
   mergeHistoryPage
-} from '../../../src/popup/pages/gas-station/history-page.ts'
-import {
-  parseGasStationDepositTarget,
-  useGasStationChainStore
-} from '../../../src/store/gas-station-store.ts'
-import { filterSupportedGasStationChains } from '../../../src/popup/pages/gas-station/supported-chains.ts'
+} from '../../../src/services/gas-station/history-page.ts'
+import { useGasStationChainStore } from '../../../src/store/gas-station-store.ts'
+import { parseGasStationDepositTarget } from '../../../src/services/gas-station/deposit-target.ts'
+import { filterSupportedGasStationChains } from '../../../src/services/gas-station/supported-chains.ts'
 Object.defineProperty(globalThis, '__RHEA_SEND_ACCESS_TOKEN__', {
   value: 'test-rhea-send-access-token',
   configurable: true
@@ -20,14 +18,14 @@ Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
 })
 
 const { prepareGasStationDepositSend } =
-  await import('../../../src/popup/pages/gas-station/deposit-modal/send.ts')
+  await import('../../../src/services/gas-station/deposit-client.ts')
 const {
   resolveGasStationDepositPair,
   resolveGasStationDepositCreditAccount,
   fetchGasStationDepositQuote
-} = await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
+} = await import('../../../src/services/gas-station/deposit-quote.ts')
 const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
-  await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+  await import('../../../src/services/gas-station/withdraw-quote.ts')
 const { selectGasStationWithdrawAddresses } =
   await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
@@ -36,7 +34,7 @@ import {
   resolveDepositTokenAmount,
   tokenToUsd,
   usdToToken
-} from '../../../src/popup/pages/gas-station/deposit-modal/deposit-assets.ts'
+} from '../../../src/services/gas-station/deposit-assets.ts'
 
 const origin = 'https://apinoir.refburrow.top'
 const balance = { balance: '1.5', frozen: '0.5', available: '1', debt: '0' }

@@ -1,5 +1,7 @@
-import type { GasStationFundingStartInput } from '@/background/gas-station/gas-station-funding-coordinator'
-import type { GasStationFundingTask } from '@/background/gas-station/gas-station-funding-task'
+import type {
+  GasStationFundingStartInput,
+  GasStationFundingTask
+} from '@/core/gas-station/funding-task'
 
 async function sendFundingMessage(message: Record<string, unknown>): Promise<unknown> {
   const response: unknown = await chrome.runtime.sendMessage(message)

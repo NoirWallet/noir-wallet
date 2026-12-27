@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import type { HistoryPage } from './api/endpoints'
+import type { HistoryPage } from '@/services/gas-station/api/endpoints'
 import { GasStationBalance } from './components/balance'
 import { GasStationHeader } from './components/header'
 import { GasStationHistory } from './components/history'
@@ -11,7 +11,7 @@ import { GasStationWithdrawButton } from './components/withdraw-button'
 import { GasStationDepositButton } from './deposit-modal/button'
 import { GasStationDepositDialog } from './deposit-modal/dialog'
 import { GasStationWithdrawDialog } from './withdraw-modal/dialog'
-import { isLowGasStationBalance } from './low-balance'
+import { isLowGasStationBalance } from '@/services/gas-station/low-balance'
 
 export function GasStationNonEmpty({
   balance,

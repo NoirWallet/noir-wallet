@@ -1,15 +1,9 @@
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { useGasStationBindingStore } from '@/store/gas-station-store'
 import type { ChainFamily, GasStationApi } from './api/endpoints'
+import { GasStationBindingError } from './binding-error'
 
 export type GasStationBindFamily = Exclude<ChainFamily, 'zec'>
-
-export class GasStationBindingError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'GasStationBindingError'
-  }
-}
 
 export function normalizeGasStationBindingAddress(
   family: GasStationBindFamily,

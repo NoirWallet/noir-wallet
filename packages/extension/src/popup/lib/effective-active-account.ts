@@ -1,9 +1,14 @@
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 
-export interface ActiveAccountIdentity {
-  readonly walletId: string
-  readonly accountId: string
-}
+import {
+  resolveEffectiveActiveAccountIdentity,
+  type ActiveAccountIdentity
+} from '@/core/accounts/active-account-identity'
+
+export {
+  resolveEffectiveActiveAccountIdentity,
+  type ActiveAccountIdentity
+} from '@/core/accounts/active-account-identity'
 
 export function shouldSkipAccountListSwitch(input: {
   readonly currentWalletId: string | null
@@ -23,25 +28,6 @@ export function shouldSkipAccountListSwitch(input: {
   }
   // Native current accounts leave the wallet-store pointer empty.
   return true
-}
-
-export function resolveEffectiveActiveAccountIdentity(input: {
-  readonly currentWalletId: string | null
-  readonly currentAccountId: string | null
-  readonly nativeAccount: ActiveAccountIdentity | null
-}): ActiveAccountIdentity | null {
-  if (input.currentWalletId && input.currentAccountId) {
-    return Object.freeze({
-      walletId: input.currentWalletId,
-      accountId: input.currentAccountId
-    })
-  }
-  return input.nativeAccount
-    ? Object.freeze({
-        walletId: input.nativeAccount.walletId,
-        accountId: input.nativeAccount.accountId
-      })
-    : null
 }
 
 export function resolveEffectiveAccountNetworks(

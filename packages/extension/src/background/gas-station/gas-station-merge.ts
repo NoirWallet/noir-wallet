@@ -12,7 +12,7 @@ import {
   type GasStationBalance,
   type MergePartyProof,
   type MergeRecord
-} from '@/popup/pages/gas-station/api/endpoints'
+} from '@/services/gas-station/api/endpoints'
 import { NoirApiError } from '@/services/api/noir-api-client'
 import { credentialSession } from '../wallet/credential-session'
 import {

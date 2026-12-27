@@ -10,7 +10,10 @@ import {
 } from '@/core/transactions/domain'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { TransactionRepository } from '@/ports/repositories'
-import { gasStationFundingReference, type GasStationFundingTask } from './gas-station-funding-task'
+import {
+  gasStationFundingReference,
+  type GasStationFundingTask
+} from '@/core/gas-station/funding-task'
 
 export function createGasStationFundingActivityGraph(
   task: Pick<

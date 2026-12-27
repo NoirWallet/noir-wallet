@@ -11,7 +11,10 @@ import type { RheaSwapService } from '../swap/rhea/rhea-swap-service'
 import type { BackgroundNearTransferController } from '../chains/near/near-transfer-controller'
 import type { createRheaSwapActions } from '../swap/rhea/rhea-swap-actions'
 import { saveSwapApprovalContinuation } from '../swap/swap-approval-continuation'
-import type { GasStationFundingResult, GasStationFundingTask } from './gas-station-funding-task'
+import type {
+  GasStationFundingResult,
+  GasStationFundingTask
+} from '@/core/gas-station/funding-task'
 
 export class GasStationFundingLockedError extends Error {
   constructor() {

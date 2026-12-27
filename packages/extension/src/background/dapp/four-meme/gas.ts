@@ -1,10 +1,7 @@
 import { fourMemeGasIdempotencyKey } from './gas-key'
-import { GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
+import { GasStationApi } from '@/services/gas-station/api/endpoints'
 import { NoirApiError } from '@/services/api/noir-api-client'
-import {
-  GAS_REQUEST_TERMINAL,
-  gasRequestPollDelay
-} from '@/popup/pages/gas-station/gas-panel/request-gas'
+import { GAS_REQUEST_TERMINAL, gasRequestPollDelay } from '@/services/gas-station/request-gas'
 import { getNoirAccountToken } from '../../wallet/noir-account-token'
 import { signGasStationGasRequest } from '../../gas-station/gas-station-signer'
 import type { Network } from '@/types'

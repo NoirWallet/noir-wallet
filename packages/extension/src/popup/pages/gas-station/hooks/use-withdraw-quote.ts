@@ -4,12 +4,12 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { selectGasStationDepositTarget, useGasStationChainStore } from '@/store/gas-station-store'
 import type { Network } from '@/types'
-import type { GasStationChain } from '../api/endpoints'
+import type { GasStationChain } from '@/services/gas-station/api/endpoints'
 import {
   fetchGasStationWithdrawQuote,
   gasStationWithdrawAmountRaw,
   resolveGasStationWithdrawPair
-} from '../withdraw-modal/quote'
+} from '@/services/gas-station/withdraw-quote'
 
 export function useWithdrawQuote(input: {
   readonly open: boolean

@@ -1,8 +1,8 @@
 import { english, type Translator } from '@/i18n/translator'
 import { NoirApiError } from '@/services/api/noir-api-client'
-import type { GasStationApi } from '../api/endpoints'
-import { GasStationBindingError } from '../ensure-binding'
-import { localizeGasStationMessage } from '../localize'
+import type { GasStationApi } from './api/endpoints'
+import { GasStationBindingError } from './binding-error'
+import { localizeGasStationMessage } from './localize'
 
 export const GAS_REQUEST_TERMINAL = new Set(['SETTLED', 'RELEASED', 'REJECTED', 'FAILED'])
 

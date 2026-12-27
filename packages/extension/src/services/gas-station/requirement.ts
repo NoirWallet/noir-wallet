@@ -58,3 +58,24 @@ export function validateGasFundingRange(amount: string, minimum: string, maximum
     (BigInt(maximum) === 0n || value <= BigInt(maximum))
   )
 }
+
+export function nearGasStationPreviewFundingAmount(input: {
+  readonly nativeBalance: string
+  readonly nativePrincipal: string
+  readonly maximumNetworkFee: string | null
+  readonly storageReserve?: string | null
+  readonly attachedDeposits?: string | null
+}): string | null {
+  if (!input.maximumNetworkFee) return null
+  try {
+    return calculateNearGasFunding({
+      nativeBalance: input.nativeBalance,
+      nativePrincipal: input.nativePrincipal,
+      maximumNetworkFee: input.maximumNetworkFee,
+      storageReserve: input.storageReserve ?? '0',
+      attachedDeposits: input.attachedDeposits ?? '0'
+    })
+  } catch {
+    return null
+  }
+}

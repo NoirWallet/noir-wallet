@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { Bindings, GasStationApi } from '../api/endpoints'
+import type { Bindings, GasStationApi } from '@/services/gas-station/api/endpoints'
 
 const familyOf = (family: string) => {
   if (family === 'evm' || family === 'solana' || family === 'near') return family

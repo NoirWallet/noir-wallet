@@ -3,12 +3,12 @@ import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { GasStationDepositTarget } from '@/store/gas-station-store'
+import type { GasStationDepositTarget } from './deposit-target'
 import type { Network } from '@/types'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
-import type { ChainToken, GasStationChain } from '../api/endpoints'
-import { gasStationWalletChainId } from '../supported-chains'
-import { GAS_STATION_QUOTE_ENDPOINT } from '../deposit-modal/quote'
+import type { ChainToken, GasStationChain } from './api/endpoints'
+import { gasStationWalletChainId } from './supported-chains'
+import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'
 
 const USD_AMOUNT = /^\d+(?:\.\d{1,6})?$/
 

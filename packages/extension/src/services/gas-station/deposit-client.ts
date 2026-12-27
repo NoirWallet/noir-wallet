@@ -10,8 +10,8 @@ import {
   type QuoteDepositTransferSubmission,
   type WalletOwnedQuoteAsset
 } from '@/services/swap/quote-deposit-transfer-client'
-import type { GasStationDepositTarget } from '@/store/gas-station-store'
-import { resolveGasStationDepositPair } from './quote'
+import type { GasStationDepositTarget } from './deposit-target'
+import { resolveGasStationDepositPair } from './deposit-quote'
 
 type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>

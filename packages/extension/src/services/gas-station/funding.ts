@@ -1,4 +1,4 @@
-import type { GasStationApi, GasQuote } from '../api/endpoints'
+import type { GasStationApi, GasQuote } from './api/endpoints'
 import { inflateGasStationGasAmount } from './requirement'
 
 export interface GasStationQuoteRequest {

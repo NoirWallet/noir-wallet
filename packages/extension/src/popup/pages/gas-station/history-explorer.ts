@@ -1,6 +1,6 @@
 import { formatExplorerUrl } from '@/lib/format'
 import type { Network } from '@/types'
-import type { GasStationChain } from './api/endpoints'
+import type { GasStationChain } from '@/services/gas-station/api/endpoints'
 
 export function gasStationHistoryExplorerUrl(
   chainName: string | null,

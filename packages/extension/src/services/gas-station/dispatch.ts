@@ -1,4 +1,4 @@
-import type { GasStationChain } from '../api/endpoints'
+import type { GasStationChain } from './api/endpoints'
 import { findGasEnabledStationChain } from './operation'
 
 export type GasStationFamily = 'evm' | 'solana' | 'near'

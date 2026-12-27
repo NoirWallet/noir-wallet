@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GasStationApi } from '../api/endpoints'
+import type { GasStationApi } from '@/services/gas-station/api/endpoints'
 import { useGasStationBalanceStore, selectGasStationBalance } from '@/store/gas-station-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 
