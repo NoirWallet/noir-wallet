@@ -216,6 +216,14 @@ export const portfolioMessages = {
   ],
   receiveBitcoin: ['Receive Bitcoin', 'Bitcoin 받기', '接收 Bitcoin'],
   zcashSyncing: ['Zcash Syncing', 'Zcash 동기화 중', '正在同步 Zcash'],
+  paused: ['Paused', '일시 중지', '已暫停'],
+  syncPaused: ['Zcash sync paused', 'Zcash 동기화 일시 중지', 'Zcash 同步已暫停'],
+  syncConnection: ['Check your connection.', '인터넷 연결을 확인하세요.', '請檢查網路連線。'],
+  syncStalled: [
+    'Balances and activity may be out of date.',
+    '잔액과 거래 내역이 최신 상태가 아닐 수 있습니다.',
+    '餘額和交易紀錄可能尚未更新。'
+  ],
   syncProgress: [
     'Zcash sync progress: {progress}',
     'Zcash 동기화 진행률: {progress}',
