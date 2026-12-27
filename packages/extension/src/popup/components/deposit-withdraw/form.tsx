@@ -248,12 +248,10 @@ import { NativeZcashMoveForm } from '@/popup/components/deposit-withdraw/native-
 
 export function DepositWithdraw({
   receiveEntry = false,
-  fixedShield,
-  intent
+  fixedShield
 }: {
   readonly receiveEntry?: boolean
   readonly fixedShield?: ShieldFundsFormProps
-  readonly intent?: 'deposit' | 'withdraw'
 }) {
   const [params] = useSearchParams()
   const walletId = useWalletStore(state => state.currentWalletId)
@@ -268,19 +266,16 @@ export function DepositWithdraw({
       key={`${scope}:${entryKey}`}
       receiveEntry={receiveEntry}
       fixedShield={fixedShield}
-      intent={intent}
     />
   )
 }
 
-export function DepositWithdrawForm({
+function DepositWithdrawForm({
   receiveEntry,
-  fixedShield,
-  intent: intentOverride
+  fixedShield
 }: {
   readonly receiveEntry: boolean
   readonly fixedShield?: ShieldFundsFormProps
-  readonly intent?: 'deposit' | 'withdraw'
 }) {
   const { t } = useTranslation()
   const [params] = useSearchParams()
@@ -306,7 +301,7 @@ export function DepositWithdrawForm({
     ? null
     : receiveEntry
       ? 'deposit'
-      : (intentOverride ?? resolveBalanceTransferIntent(params.get('intent')))
+      : resolveBalanceTransferIntent(params.get('intent'))
   const fixedSide = fixedTransferSide(intent)
   const routeAssetId = fixedShield ? (fixedShield.assetId ?? null) : params.get('assetId')
   const startsWithPicker =

@@ -64,7 +64,7 @@ import { NearAccessKeyExportPage } from './pages/near/access-keys/near-access-ke
 
 // Transaction Pages
 import { Send } from './pages/send/send-page'
-import { TransferPage } from './pages/transactions/deposit-withdraw/page'
+import { DepositWithdraw } from './components/deposit-withdraw/form'
 import { ShieldFundsPage } from './pages/shield/shield/page'
 import { UnshieldFundsPage } from './pages/shield/unshield/page'
 import { QuantumSafeMigrationPage } from './pages/transactions/quantum-safe/page'
@@ -237,7 +237,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
 
       <Route path="/unlock" element={<Unlock />} />
       <Route path="/send" element={<Send multiChainEnabled={multichainSendEnabled} />} />
-      <Route path="/transfer" element={<TransferPage />} />
+      <Route path="/transfer" element={<DepositWithdraw />} />
       <Route path="/shield" element={<ShieldFundsPage />} />
       <Route path="/unshield" element={<UnshieldFundsPage />} />
       <Route path="/transaction-result" element={<TransactionOutcome />} />
