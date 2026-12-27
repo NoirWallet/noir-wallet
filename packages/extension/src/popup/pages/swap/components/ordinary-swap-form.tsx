@@ -39,7 +39,8 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       requiresRecipientAddress={false}
       canSwitchTokens={state.canSwitchTokens}
       reverseUnavailableReason={state.reverseUnavailableReason}
-      amountIn={state.amountIn}
+      amountIn={state.amountDraft}
+      amountDecimals={state.amountDecimals}
       estimatedOut={state.amountOut}
       fromFiat={state.fromFiat}
       toFiat={state.toFiat}

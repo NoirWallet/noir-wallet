@@ -382,8 +382,7 @@ export function resolvePrivateBalanceTransferAmount(input: {
   readonly availableRaw: string
   readonly symbol: string
 }): PrivateBalanceTransferAmountState {
-  if (input.amount.length === 0 || input.amount === '.')
-    return Object.freeze({ amountRaw: null, error: null })
+  if (!input.amount) return Object.freeze({ amountRaw: null, error: null })
   try {
     const amountRaw = parseDisplayUnitAmount(input.amount, input.decimals)
     if (BigInt(amountRaw) === 0n) {
@@ -399,9 +398,4 @@ export function resolvePrivateBalanceTransferAmount(input: {
   } catch {
     return Object.freeze({ amountRaw: null, error: 'Enter a valid amount' })
   }
-}
-
-export function normalizePrivateBalanceTransferInput(value: string): string | null {
-  if (value.length > 128 || !/^\d*(?:\.\d*)?$/.test(value)) return null
-  return value
 }

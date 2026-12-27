@@ -478,7 +478,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
         selectedDestinationChainId={send.selectedDestinationChainId}
         destinationNetworksLoading={send.destinationNetworksLoading}
         onSelectDestination={send.selectDestination}
-        amount={send.state.amountIn || options.draft.amount}
+        amount={send.flow.swap.amountDraft}
         estimatedOut={send.state.amountOut}
         payAtMost={send.payAtMost}
         routeCost={send.formRouteCost}

@@ -7,7 +7,12 @@ import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview
 } from '@/services/shield'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitAmount,
+  formatBaseUnitDecimalAmount,
+  formatSendFiatValue,
+  isAmountDraft
+} from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
@@ -24,9 +29,9 @@ import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
-import { formatSendFiatValue } from '@/services/send/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapPreferences } from '@/store/swap-store'
+import { BALANCE_TRANSFER_AMOUNT_MAX_LENGTH } from '@/services/send/balance-transfer-draft'
 import { SendFormView, SendFormActions } from '@/popup/components/transaction/SendInputCards'
 import { ConfidentialRouteDetails } from '@/popup/components/transaction/ConfidentialRouteDetails'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -92,10 +97,7 @@ import {
   resolveShieldManagedAsset,
   type ShieldFundingAsset
 } from '@/services/shield/transfer'
-import {
-  normalizePrivateBalanceTransferInput,
-  resolvePrivateBalanceTransferAmount
-} from '@/services/workflows/private-balance-transfer'
+import { resolvePrivateBalanceTransferAmount } from '@/services/workflows/private-balance-transfer'
 import { estimateConfidentialSendTime } from '@/services/send/send-time-estimate'
 import {
   insufficientBalanceLabel,
@@ -214,7 +216,7 @@ export function ConfidentialSendForm({
     awaitingCatalog: false
   })
   const { sourceId, destinationNetworkId, awaitingCatalog } = routeSelection
-  const [amount, setAmount] = useState(routeAmount)
+  const [amountDraft, setAmount] = useState(routeAmount)
   const [recipient, setRecipient] = useState(routeRecipient)
   const [recipientPickerOpen, setRecipientPickerOpen] = useState(false)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
@@ -273,7 +275,7 @@ export function ConfidentialSendForm({
     sourceId,
     destinationNetworkId,
     recipient,
-    amount,
+    amountDraft,
     slippage,
     feeCoverage,
     evmMoveFee,
@@ -452,6 +454,10 @@ export function ConfidentialSendForm({
       null)
     : selectDefaultShieldWithdrawSource(options, displayBalances, pickerPrices, network)
   const selectedSourceAssetId = source?.asset.asset.id
+  const decimals = source?.asset.metadata.decimals
+  const amount = isAmountDraft(amountDraft, decimals, BALANCE_TRANSFER_AMOUNT_MAX_LENGTH)
+    ? amountDraft
+    : ''
   const routes = useMemo(() => createShieldSendRoutes(options, network), [options, network])
   const selectedDestinationNetworkId = destinationNetworkId ?? source?.chain.chain.id ?? null
   const destination = routes.getDestination(source, selectedDestinationNetworkId)
@@ -1892,15 +1898,14 @@ export function ConfidentialSendForm({
           },
           amount: {
             ariaLabel: t('send.sendAmount'),
+            maxLength: BALANCE_TRANSFER_AMOUNT_MAX_LENGTH,
+            decimals,
             disabled: busy,
-            value: amount,
+            value: amountDraft,
             invalid: Boolean(amountState?.error),
             onChange: value => {
-              const next = normalizePrivateBalanceTransferInput(value)
-              if (next !== null) {
-                keepSelectedSource()
-                setAmount(next)
-              }
+              keepSelectedSource()
+              setAmount(value)
             },
             notice: amountState?.error ? { message: amountState.error, tone: 'warning' } : null
           },

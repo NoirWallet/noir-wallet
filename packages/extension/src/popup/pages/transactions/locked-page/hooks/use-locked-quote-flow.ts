@@ -213,6 +213,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       sourceAssetId: config.sourceAssetId,
       destinationAssetId: config.destinationAssetId,
       destinationApiChainId: config.destinationChain,
+      exactOutput: config.swapType === 'EXACT_OUTPUT',
       allowSameZecAssetPair: true
     },
     currentNetwork,
@@ -325,7 +326,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     if (destinationToken && swap.tokenOut?.assetId !== destinationToken.assetId) {
       swap.selectTokenOutForFlow(destinationToken)
     }
-    if (config.amount && !swap.amountIn) swap.updateAmountIn(config.amount)
+    if (config.amount && !swap.amountDraft) swap.updateAmountIn(config.amount)
     if (config.recipient && config.allowRecipientEdit && !swap.recipientAddress) {
       swap.setRecipientAddress(config.recipient)
     }

@@ -3,8 +3,7 @@ import { ZEC_DECIMALS } from '@/config/wallet'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { parseSendAmount } from '@/services/send/send-transfer-model'
+import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import type { SendTransactionParams } from '@/services/chains/zcash/zcash-transaction-types'
 import { captureActiveAccountScope } from '@/popup/lib/active-account-scope'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -75,7 +74,7 @@ export interface MigrationQuote {
 }
 
 export function parseMigrationAmount(value: string): string | null {
-  const amount = parseSendAmount(value, ZEC_DECIMALS)
+  const amount = parsePositiveDisplayUnitAmount(value, ZEC_DECIMALS)
   return amount && amount.length <= 16 ? amount : null
 }
 

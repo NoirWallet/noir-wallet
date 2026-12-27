@@ -994,7 +994,8 @@ export function usePublicIncognitoSwap(
     ) {
       return
     }
-    swap.setTokenPair(tokenIn, tokenOut)
+    const sameSource = (swap.tokenIn?.assetId ?? savedSelection?.tokenInId) === tokenIn.assetId
+    swap.setTokenPair(tokenIn, tokenOut, sameSource)
   }, [
     active,
     destinationTokens,
@@ -1158,6 +1159,8 @@ export function usePublicIncognitoSwap(
       sourceTokens,
       destinationTokens,
       amountIn: swap.amountIn,
+      amountDraft: swap.amountDraft,
+      amountDecimals: swap.tokenIn?.decimals,
       amountOut: nearDirectExchange ? swap.amountIn : swap.amountOut,
       fromFiat: sourceMatches ? swap.fromFiat : '',
       toFiat: sourceMatches && destinationMatches ? swap.toFiat : '',

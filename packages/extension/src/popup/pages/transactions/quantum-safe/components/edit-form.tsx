@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { ZEC_DECIMALS } from '@/config/wallet'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -69,6 +70,7 @@ export function EditForm({
         amount={{
           ariaLabel: t('send.assetAmount', { symbol: 'ZEC' }),
           value: amount,
+          decimals: ZEC_DECIMALS,
           onChange: onEdit,
           onFocus: onFocusAmount,
           onBlur: onBlurAmount,

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
-import { formatSendFiatValue } from '@/services/send/send-transfer-model'
 import { InsufficientBalanceError } from '@/lib/errors'
 import {
   EvmWalletClientError,
@@ -12,6 +11,8 @@ import {
 import {
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,
+  formatSendFiatValue,
+  isAmountDraft,
   parseDisplayUnitAmount
 } from '@/lib/number-format'
 import {
@@ -183,7 +184,7 @@ export function useEvmSendTransfer({
   }>
   onSubmitted: (submission: EvmTransferSubmission) => void
 }) {
-  const [inputAmount, setAmount] = useState(initialAmount ?? '')
+  const [amountDraft, setAmount] = useState(initialAmount ?? '')
   const [privateSendScope, setPrivateSendScope] = useState<string | null>(null)
   const [feeCoverage, setFeeCoverage] = useState<'cover' | 'deduct'>('deduct')
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
@@ -209,6 +210,7 @@ export function useEvmSendTransfer({
   const reviewAttempt = useRef(new LatestAttempt())
   const { navigate } = useNavigate()
   const asset = selection.asset
+  const inputAmount = isAmountDraft(amountDraft, asset.metadata.decimals) ? amountDraft : ''
   const chain = selection.chain
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -1420,7 +1422,6 @@ export function useEvmSendTransfer({
   }
 
   const setInputAmount = (value: string) => {
-    if (!/^\d*\.?\d*$/.test(value)) return
     clearMaximum()
     setAmount(value)
   }
@@ -1462,6 +1463,7 @@ export function useEvmSendTransfer({
     sourceMode,
     feeSelection,
     amount,
+    amountDraft: maxSelected ? amount : amountDraft,
     recipient,
     error,
     preparing,

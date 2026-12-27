@@ -5,7 +5,11 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { findAssetPrice } from '@/core/prices'
 import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
-import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitDecimalAmount,
+  isAmountDraft,
+  parseDisplayUnitAmount
+} from '@/lib/number-format'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
 import {
@@ -99,7 +103,7 @@ export function usePrivateSwap(
   const privatePath = useSwapWorkflowState(state => state.privatePath)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const picker = useSwapWorkflowState(state => state.picker)
-  const amountIn = useSwapWorkflowState(state => state.amountIn)
+  const amountDraft = useSwapWorkflowState(state => state.amountDraft)
   const slippagePref = useSwapPreferences(state => state.slippage)
   const feeTier = useSettingsStore(state => state.feeTier)
   const {
@@ -491,6 +495,11 @@ export function usePrivateSwap(
     loading: !displayBalances && (shieldBalances.loading || portfolioSnapshot.status === 'loading')
   })
   const fromToken = resolveShieldFormDisplayToken(catalog, from)
+  const decimals = from?.asset.metadata.decimals ?? fromToken?.decimals
+  const amountIn = isAmountDraft(amountDraft, decimals) ? amountDraft : ''
+  const updateConfidentialAmount = (value: string) => {
+    patch({ amountDraft: value, amountOut: '' })
+  }
   const toToken = resolveShieldFormDisplayToken(catalog, to)
   const slippageBps = Math.round(slippagePref * 100)
   const nativeZecRecipient = nativeZecDestination
@@ -791,7 +800,7 @@ export function usePrivateSwap(
         }
       : undefined,
     amount: amountIn,
-    onAmountChange: amount => patch({ amountIn: amount })
+    onAmountChange: updateConfidentialAmount
   })
 
   const confidentialReverseUnavailableReason =
@@ -835,6 +844,8 @@ export function usePrivateSwap(
       sourceTokens: swap.sourceTokens,
       destinationTokens: nativeDestinationTokens,
       amountIn: swap.amountIn,
+      amountDraft: swap.amountDraft,
+      amountDecimals: swap.tokenIn?.decimals,
       amountOut: swap.amountOut,
       fromFiat: swap.fromFiat,
       toFiat: swap.toFiat,
@@ -943,6 +954,7 @@ export function usePrivateSwap(
       tokenOut: toToken,
       displayPair: undefined,
       amountIn,
+      amountDecimals: decimals,
       amountOut: previewOutput,
       fromFiat: confidentialFiat.fromFiat,
       toFiat: confidentialFiat.toFiat,
@@ -1040,6 +1052,7 @@ export function usePrivateSwap(
     activeAccount,
     amountError,
     amountIn,
+    decimals,
     canManageNear,
     confidentialGasNotice,
     confidentialStationPayment,
@@ -1106,6 +1119,7 @@ export function usePrivateSwap(
         patch({
           privatePath: 'native-zec',
           amountIn: '',
+          amountDraft: '',
           amountOut: '',
           quote: null,
           review: null,
@@ -1124,6 +1138,7 @@ export function usePrivateSwap(
       })
       patch({
         amountIn: '',
+        amountDraft: '',
         amountOut: '',
         quote: null,
         review: null,
@@ -1153,6 +1168,7 @@ export function usePrivateSwap(
     patch({
       privatePath: 'confidential',
       amountIn: '',
+      amountDraft: '',
       amountOut: '',
       quote: null,
       review: null,
@@ -1217,7 +1233,13 @@ export function usePrivateSwap(
           to: to && shieldSwapReference(to),
           selection: { kind: 'confidential', destination: nativeZecDestination }
         })
-        patch({ privatePath: 'confidential', picker: null, amountIn: '', amountOut: '' })
+        patch({
+          privatePath: 'confidential',
+          picker: null,
+          amountIn: '',
+          amountDraft: '',
+          amountOut: ''
+        })
         return
       }
       if (nativeActive) {
@@ -1302,6 +1324,7 @@ export function usePrivateSwap(
     connect: () => {
       void shieldBalances.refreshBalances(true)
     },
+    updateAmountIn: nativeActive ? swap.updateAmountIn : updateConfidentialAmount,
     selectMaximum: () => {
       if (confidentialActive) confidentialMaximum.selectMaximum()
       else if (nativeActive) nativeMaximum.selectMaximum()

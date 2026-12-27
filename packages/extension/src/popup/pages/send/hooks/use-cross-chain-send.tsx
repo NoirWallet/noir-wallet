@@ -227,7 +227,7 @@ export function useCrossChainSend(options: {
     flow.walletSourcesScope
   )
   const coverageAmounts = confidentialFeeCoverageAmounts({
-    entered: state.amountIn || options.draft.amount,
+    entered: state.amountIn,
     quotedReceive: state.amountOut,
     exactInput: feeCoverage === 'deduct'
   })
@@ -393,7 +393,7 @@ export function useCrossChainSend(options: {
             : null,
         destinationChainId: nextDestinationChainId,
         recipient: state.recipientAddress,
-        amount: state.amountIn || options.draft.amount
+        amount: flow.swap.amountDraft
       },
       action
     )
