@@ -1494,6 +1494,34 @@ test('RHEA Swap quote sends the Noir Swap referral', () => {
   expect(serializeQuoteRequest(request)).toMatchObject({ referral: 'noir_swap' })
 })
 
+test('a restored quote cannot be built by a replacement pricing provider', async () => {
+  const client = id =>
+    new RheaSwapCatalogClient({
+      baseUrl: 'https://dex.invalid',
+      accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
+      now: () => 1000,
+      pricingRoutes: [
+        {
+          id,
+          matches: () => true,
+          provider: {
+            async quote() {
+              return { bestQuote: { router: 'nearintents', amountOut: '100', minAmountOut: '99' } }
+            },
+            async build() {
+              throw new Error('Unexpected build with a different provider')
+            }
+          }
+        }
+      ]
+    })
+  const request = toRheaSwapProtocolRequest(parseRheaSwapQuoteRequest(quoteRequest))
+  const quote = structuredClone(await client('original').quote(request))
+  await expect(client('replacement').buildSwap({ quote })).rejects.toMatchObject({
+    code: 'QUOTE_EXPIRED'
+  })
+})
+
 test('public cross-chain cover quotes through 1click with the same-chain cover body', async () => {
   const usdcAddress = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
   const arbitrumAddress = '0xaf88d065e77c8cc2239327c5edb3a432268e5831'
