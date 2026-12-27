@@ -11,9 +11,9 @@ import { RheaSwapTransactionMonitor } from './rhea-swap-transaction-monitor'
 import { prepareRheaSwapZcashDestinationCatchUp } from './rhea-swap-zcash-sync'
 
 export function createRheaSwapTransactionMonitor(): RheaSwapTransactionMonitor | null {
-  const rheaSwapService = backgroundServices.rheaSwapService
-  if (!rheaSwapService) return null
-  return new RheaSwapTransactionMonitor(rheaSwapService, {
+  const rheaSwapSessions = backgroundServices.rheaSwapSessions
+  if (!rheaSwapSessions) return null
+  return new RheaSwapTransactionMonitor(rheaSwapSessions, {
     loadZcashAccountScopes: getZcashAccountScopes,
     recoverWithdrawActivity: recoverRheaWithdrawActivity,
     recheckEvmTransactions: async () => {

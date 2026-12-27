@@ -15,7 +15,7 @@ import {
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { TransactionRepository } from '@/ports/repositories'
 import type { RheaSwapPendingStore, StoredSwapReview } from './rhea-swap-pending-store'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 
 type NativeChain = string
 type NativeSource =
@@ -186,7 +186,7 @@ export async function applyRheaSwapNativeFailure(input: {
 }
 
 type CompletionOptions = Readonly<{
-  service: Pick<RheaSwapService, 'reportSubmission'>
+  service: Pick<RheaSwapSessionCoordinator, 'reportSubmission'>
   pending: Pick<RheaSwapPendingStore<never>, 'delete'>
   scheduleMonitoring: () => Promise<void>
 }>
@@ -213,7 +213,7 @@ type ExecutionOptions<Pending extends StoredReview, Review, Result, Input> = {
   joinConfirmation?: boolean
   hasProgress?: (pending: Pending) => boolean
   beforeSign?: (pending: Pending) => Promise<void>
-  service?: Pick<RheaSwapService, 'discard'>
+  service?: Pick<RheaSwapSessionCoordinator, 'discard'>
   build: (handle: string, input: Input) => Promise<{ pending: Pending; review: Review }>
   remaining: (pending: Pending) => number
   validate: (pending: Pending) => Promise<void>
@@ -428,7 +428,7 @@ type SignedAction = Readonly<{
 export async function submitRheaTransactions(
   options: CompletionOptions & {
     repository: Pick<TransactionRepository, 'get' | 'create' | 'applySegmentEvent'>
-    service: Pick<RheaSwapService, 'recordTransactionSubmission'>
+    service: Pick<RheaSwapSessionCoordinator, 'recordTransactionSubmission'>
     now?: () => number
     createId?: () => string
   },

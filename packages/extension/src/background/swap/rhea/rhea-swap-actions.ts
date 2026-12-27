@@ -16,12 +16,12 @@ import { SOLANA_TRANSACTION_MONITOR_ALARM } from '../../chains/native/native-tra
 import { loadActiveSolanaTransferContext } from '../../chains/solana/solana-transfer'
 import { createRheaOrderExecution, parsePendingOrder } from './rhea-swap-order'
 import { ChromeSessionRheaSwapPendingStore } from './rhea-swap-pending-store'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import { createTransactionExecution, parsePendingTransaction } from './rhea-swap-transaction'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
 
 export function createRheaSwapActions(
-  service: RheaSwapService,
+  service: RheaSwapSessionCoordinator,
   settings: ChainEndpointSettings | undefined,
   enabled: { solana: boolean; near: boolean },
   refresh: Parameters<typeof createBackgroundBatchExecution>[2]

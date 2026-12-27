@@ -3,7 +3,7 @@ import type {
   RheaSwapSolanaTransactionPlan,
   RheaSwapSolanaTransactionReview
 } from '@/services/swap/rhea'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { parseSolanaPublicKey } from '@/infrastructure/chains/solana'
 import {
@@ -79,7 +79,7 @@ export function parsePendingTransaction(value: unknown): PendingSolanaExecution 
 
 export interface TransactionOptions {
   readonly service: Pick<
-    RheaSwapService,
+    RheaSwapSessionCoordinator,
     'readSolanaTransactionPlan' | 'recordTransactionSubmission' | 'reportSubmission' | 'discard'
   >
   readonly signer: Pick<SolanaMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>

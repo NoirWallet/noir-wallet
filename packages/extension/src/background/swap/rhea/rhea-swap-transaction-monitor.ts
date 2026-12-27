@@ -1,5 +1,5 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import {
   isRheaIntentsRoute,
@@ -156,7 +156,7 @@ export class RheaSwapTransactionMonitor {
   private readonly storageRepository = new IndexedDbStorageV2Repository()
 
   constructor(
-    private readonly service: RheaSwapService,
+    private readonly service: RheaSwapSessionCoordinator,
     private readonly options: RheaSwapTransactionMonitorOptions = {}
   ) {}
 

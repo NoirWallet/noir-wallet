@@ -85,9 +85,9 @@ export async function requireCurrentPrivateSwapQuote(
   binding?: RheaSwapTransactionBinding,
   executionAccount?: PeaEvmExecutionAccount
 ): Promise<RheaSwapTransactionBinding | undefined> {
-  const rheaSwapService = backgroundServices.rheaSwapService
-  if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
-  const quote = await rheaSwapService.readQuoteSecurityContext(quoteHandle)
+  const rheaSwapSessions = backgroundServices.rheaSwapSessions
+  if (!rheaSwapSessions) throw new Error('RHEA Swap is unavailable')
+  const quote = await rheaSwapSessions.readQuoteSecurityContext(quoteHandle)
   const catalog = await backgroundState.accountNetworksCoordinator.readCatalog()
   if (!catalog && /^[1-9]\d*$/.test(quote.request.fromChain)) {
     throw new Error('Wallet accounts are unavailable')
@@ -169,7 +169,7 @@ export async function requireCurrentPrivateSwapQuote(
       throw new Error('Private quote execution does not match its reviewed route.')
     }
     if (!isWithdraw) return binding
-    const build = await rheaSwapService.readPreparedBuild(quoteHandle)
+    const build = await rheaSwapSessions.readPreparedBuild(quoteHandle)
     const viewer = build.deposit?.viewer
     const expectedViewer = await resolvePrivateWithdrawViewer(quote.scope)
     if (

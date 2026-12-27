@@ -33,8 +33,8 @@ import {
 import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
+  RheaSwapSessionCoordinator
+} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -810,7 +810,7 @@ it('clears pending monitoring and RHEA sessions on wallet reset', async () => {
   values.set('wallet_settings', { networkMode: 'mainnet' })
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   await sessions.put({ schemaVersion: 1, quoteHandle: 'rhea-quote:old' })
-  const service = new RheaSwapService({}, sessions)
+  const service = new RheaSwapSessionCoordinator({}, sessions)
   const monitor = new RheaSwapTransactionMonitor(service)
   await monitor.add({
     quoteHandle: 'rhea-quote:old',
@@ -983,7 +983,7 @@ it('discards deleted account quotes while retaining other account sessions and j
   for (const quoteHandle of ['rhea-quote:graph', 'rhea-quote:pending', 'rhea-quote:other']) {
     await sessions.put({ schemaVersion: 1, quoteHandle })
   }
-  const service = new RheaSwapService({}, sessions)
+  const service = new RheaSwapSessionCoordinator({}, sessions)
   const monitor = new RheaSwapTransactionMonitor(service)
   monitor.repository = {
     async listRheaSwapQuoteHandlesByAccountScope(accountScope) {
@@ -1056,7 +1056,7 @@ it('removes every account of one wallet without affecting another wallet', async
     ['rhea-quote:wallet-a-two', 'wallet:a', 'account:two'],
     ['rhea-quote:wallet-b-one', 'wallet:b', 'account:one']
   ]
-  const monitor = new RheaSwapTransactionMonitor(new RheaSwapService({}, sessions))
+  const monitor = new RheaSwapTransactionMonitor(new RheaSwapSessionCoordinator({}, sessions))
   monitor.repository = {
     async listRheaSwapQuoteHandlesByAccountScope(accountScope) {
       return jobs
@@ -1151,13 +1151,13 @@ it('retries a terminal graph report after restart and deduplicates concurrent se
       if (!available) throw new Error('offline')
     }
   }
-  const initial = new RheaSwapService(client, sessions)
+  const initial = new RheaSwapSessionCoordinator(client, sessions)
   await initial.retireReportedSubmission(handle)
   assert.equal(await initial.retryPendingReports(), true)
   assert.equal((await sessions.get(handle)).submission.disposeAfterReport, true)
 
   available = true
-  const resumed = new RheaSwapService(client, sessions)
+  const resumed = new RheaSwapSessionCoordinator(client, sessions)
   await Promise.all([resumed.reportSubmission(handle), resumed.reportSubmission(handle)])
   assert.equal(attempts, 2)
   assert.equal(await sessions.get(handle), null)
@@ -1189,7 +1189,7 @@ it('keeps terminal disposal when retirement overlaps an in-flight report', async
   const gate = new Promise(resolve => {
     release = resolve
   })
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async reportRaw() {
         started()
@@ -1232,7 +1232,7 @@ it('waits for an in-flight report before clearing wallet sessions', async () => 
   const gate = new Promise(resolve => {
     finishReport = resolve
   })
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async reportRaw() {
         reportStarted()

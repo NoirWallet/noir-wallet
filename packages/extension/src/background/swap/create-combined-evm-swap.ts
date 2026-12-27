@@ -12,7 +12,7 @@ export function createCombinedEvmSwap(): CombinedEvmSwap {
   const combinedSwapRepository = new IndexedDbTransactionRepository()
   return new CombinedEvmSwap({
     router: () => backgroundState.evmTransferRouter,
-    quote: backgroundServices.rheaSwapService,
+    quote: backgroundServices.rheaSwapSessions,
     readAccount: async () => {
       const active = await readActiveWalletScope()
       return {

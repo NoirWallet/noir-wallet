@@ -192,7 +192,7 @@ import {
   authorizeOneClickOrderOwner,
   type queryOneClickOrderStatus
 } from '../swap/one-click/one-click-status'
-import { OneClickAuthorizationRequired } from '../swap/one-click/one-click-status-client'
+import { OneClickAuthorizationRequired } from '@/services/swap/intents/one-click-status-client'
 import {
   sameNativeZecQuoteBinding,
   zecToZats,

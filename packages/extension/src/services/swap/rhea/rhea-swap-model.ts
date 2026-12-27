@@ -1,4 +1,5 @@
 import type { RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
+import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
 export type { RheaSwapQuoteView, RheaSwapRouteView } from '@/core/swap/rhea-quote-view'
 import { isFundingSource, parseZcashAddress } from '@/core/zcash/address'
 import { zcashAccountOwnership, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
@@ -454,15 +455,6 @@ function assertEstablishedPrivateQuoteRoute(
   ) {
     throw new Error('Private Swap must stay in this Account.')
   }
-}
-
-export function isEvmNativeQuoteAddress(chain: string, address: string): boolean {
-  return new Set([
-    '0x0000000000000000000000000000000000000000',
-    '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
-    getEvmNativeProtocolAssetId(`eip155:${chain}`)?.toLowerCase(),
-    ...(chain === '137' ? ['0x0000000000000000000000000000000000001010'] : [])
-  ]).has(address.toLowerCase())
 }
 
 export function sameQuotedAccount(left: string, right: string | undefined, chain: string): boolean {

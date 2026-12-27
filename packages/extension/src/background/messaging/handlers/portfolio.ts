@@ -312,7 +312,7 @@ const handleRefreshActiveWallet: RuntimeHandler = (_message, _sender, sendRespon
         !(await credentialSession.hasUnlockSession())
       )
         return
-      if (!backgroundState.intentsProtocolCatalogKey && backgroundServices.rheaSwapService)
+      if (!backgroundState.intentsProtocolCatalogKey && backgroundServices.rheaSwapSessions)
         void refreshIntentsProtocolAssets().catch(() => {})
       await backgroundServices.activityNotifications.refreshReceipts()
     })

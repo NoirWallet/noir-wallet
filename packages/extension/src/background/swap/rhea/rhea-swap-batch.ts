@@ -29,7 +29,7 @@ import type {
   RheaSwapNearTransactionBatchPlan,
   RheaSwapNearTransactionBatchReview
 } from '@/services/swap/rhea'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import {
   isNearWrapSwapSource,
   nearDirectNativeHoldYocto,
@@ -432,7 +432,7 @@ async function fingerprintBatch(fingerprints: readonly string[]): Promise<string
 
 export interface BatchOptions {
   readonly service: Pick<
-    RheaSwapService,
+    RheaSwapSessionCoordinator,
     | 'readNearTransactionBatchPlan'
     | 'readPreparedBuild'
     | 'readQuoteSecurityContext'
@@ -1792,7 +1792,7 @@ export function createBatchExecution(options: BatchOptions) {
 }
 
 export function createBackgroundBatchExecution(
-  service: RheaSwapService,
+  service: RheaSwapSessionCoordinator,
   settings?: ChainEndpointSettings,
   refreshChainBalances?: BatchOptions['refreshChainBalances']
 ) {

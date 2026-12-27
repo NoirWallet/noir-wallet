@@ -7,7 +7,7 @@ import {
   parseOneClickChallenge,
   type OneClickChallenge,
   type OneClickStatusRequest
-} from '@/services/swap/one-click-status-api'
+} from '../one-click-status-api'
 import type { Network } from '@/types/wallet'
 
 export interface OneClickAccount {

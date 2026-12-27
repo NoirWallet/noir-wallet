@@ -469,7 +469,8 @@ test.describe('Background EVM transfer controller', () => {
   })
 
   test('binds a Private contract call to the prepared quote, including value and calldata', async t => {
-    const { RheaSwapService } = await import('../../../../src/background/swap/rhea/rhea-swap-service.ts')
+    const { RheaSwapSessionCoordinator } =
+      await import('../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts')
     for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
       const previous = Object.getOwnPropertyDescriptor(globalThis, key)
       Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })
@@ -514,7 +515,7 @@ test.describe('Background EVM transfer controller', () => {
         minimumAmountRaw: '99'
       }
     }
-    const service = RheaSwapService.prototype
+    const service = RheaSwapSessionCoordinator.prototype
     t.mock.method(service, 'readQuoteSecurityContext', async () => ({
       scope: {
         walletId: chainAccount.scope.keyDomainId,
@@ -568,7 +569,8 @@ test.describe('Background EVM transfer controller', () => {
   })
 
   test('binds a native empty-calldata transfer to the prepared quote', async t => {
-    const { RheaSwapService } = await import('../../../../src/background/swap/rhea/rhea-swap-service.ts')
+    const { RheaSwapSessionCoordinator } =
+      await import('../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts')
     for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
       const previous = Object.getOwnPropertyDescriptor(globalThis, key)
       Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })
@@ -616,7 +618,7 @@ test.describe('Background EVM transfer controller', () => {
         minimumAmountRaw: '99'
       }
     }
-    const service = RheaSwapService.prototype
+    const service = RheaSwapSessionCoordinator.prototype
     t.mock.method(service, 'readQuoteSecurityContext', async () => ({
       scope: {
         walletId: chainAccount.scope.keyDomainId,

@@ -82,8 +82,10 @@ function createHarness({
     now += milliseconds
   }
   const service = {
-    async listTokens() {
-      return { tokens }
+    catalog: {
+      async listTokens() {
+        return { tokens }
+      }
     },
     async quote(request, _signal, scope) {
       calls.quotes.push(request)

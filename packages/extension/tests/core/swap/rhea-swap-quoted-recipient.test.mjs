@@ -6,8 +6,8 @@ import {
 } from '../../../src/services/swap/rhea/rhea-swap-model.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
+  RheaSwapSessionCoordinator
+} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import { parseRheaSwapQuoteView } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import { createRheaSwapBinding } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 
@@ -34,7 +34,7 @@ it('returns the requested recipient with the quote and binds transfer activity t
   assert.equal(fastRequest.crossChainTimeoutMs, 2_000)
   assert.equal('quoteMode' in fastRequest, false)
   assert.throws(() => parseRheaSwapQuoteRequest({ ...request, quoteMode: 'turbo' }), /quote mode/)
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       async quote() {
         return {

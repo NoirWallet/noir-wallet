@@ -13,6 +13,7 @@ import {
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest,
+  type ConfidentialOneClickViewerChoice,
   type Quote,
   type QuoteRequest,
   type SwapBuild,
@@ -23,7 +24,6 @@ import {
   type SwapQuoteDataRaw,
   type SwapTokenListItem
 } from '@/services/swap/rhea/rhea-swap-protocol'
-import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 
 interface PublicConfidentialStatusScope {
   readonly walletId: string
@@ -32,7 +32,14 @@ interface PublicConfidentialStatusScope {
 
 export type PublicConfidentialBuildScope = RheaSwapQuoteScope
 
+export type LoadConfidentialViewerChoice = (input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly nearAccountId: string | null
+}) => Promise<ConfidentialOneClickViewerChoice>
+
 interface RheaSwapClientConfig {
+  loadViewerChoice?: LoadConfidentialViewerChoice
   baseUrl: string
   accessTokens: RheaAccessTokens
   timeoutMs?: number
@@ -78,15 +85,17 @@ function readString(value: unknown): string | null {
 export class RheaSwapCatalogClient {
   private readonly api: RheaSwapApi
   private readonly sendApi: RheaSwapApi | undefined
+  private readonly loadViewerChoice: LoadConfidentialViewerChoice | undefined
   private readonly now: () => number
   private readonly publicConfidentialTransfer: RheaSwapClientConfig['publicConfidentialTransfer']
 
   constructor(config: RheaSwapClientConfig) {
-    const { accessTokens, ...apiConfig } = config
+    const { accessTokens, loadViewerChoice, ...apiConfig } = config
     this.api = new RheaSwapApi({ ...apiConfig, apiKey: accessTokens.swap })
     if (accessTokens.send) {
       this.sendApi = new RheaSwapApi({ ...apiConfig, apiKey: accessTokens.send })
     }
+    this.loadViewerChoice = loadViewerChoice
     this.now = config.now ?? Date.now
     this.publicConfidentialTransfer = config.publicConfidentialTransfer
   }
@@ -130,11 +139,11 @@ export class RheaSwapCatalogClient {
       ? await this.requirePublicConfidentialTransfer().build(input.quote, input.signal, input.scope)
       : await this.pricingApi(input.scope).build(request, input.signal)
     const choice = input.scope
-      ? await loadConfidentialViewerChoice({
+      ? ((await this.loadViewerChoice?.({
           walletId: input.scope.walletId,
           accountId: input.scope.accountId,
           nearAccountId: null
-        }).catch(() => null)
+        }).catch(() => null)) ?? null)
       : null
     return normalizeBuild(raw, crypto.randomUUID(), request, choice)
   }
@@ -259,3 +268,16 @@ export class RheaSwapCatalogClient {
     return tokens
   }
 }
+
+export type RheaSwapProtocolClient = Pick<
+  RheaSwapCatalogClient,
+  | 'getFromTokens'
+  | 'getCrossChainToTokens'
+  | 'quote'
+  | 'buildSwap'
+  | 'finalizeOmniTrade'
+  | 'submitOrderRaw'
+  | 'reportRaw'
+  | 'getOrderStatusRaw'
+> &
+  Partial<Pick<RheaSwapCatalogClient, 'getPublicConfidentialTransferStatus'>>

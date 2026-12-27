@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
+  RheaSwapSessionCoordinator
+} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import { toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import {
@@ -153,11 +153,14 @@ it('recognizes Arbitrum native ETH by its chain-specific protocol ID when the AP
 })
 
 it('retains Arbitrum ETH as a Private destination after merging native provider aliases', async () => {
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     { getFromTokens: async () => arbitrumNativeCatalog() },
     new MemoryRheaSwapQuoteSessionStore()
   )
-  const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [42161] })
+  const catalog = await service.catalog.listTokens({
+    direction: 'from',
+    tokenListChainIds: [42161]
+  })
   const arbUsdc = {
     ...token('arb', 42161, 'USDC'),
     assetId: 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near',
@@ -202,11 +205,11 @@ it('selects the current BNB USDC protocol route when legacy and current rows sha
       56
     )
     assert.equal(normalized.length, 2)
-    const service = new RheaSwapService(
+    const service = new RheaSwapSessionCoordinator(
       { getFromTokens: async () => normalized },
       new MemoryRheaSwapQuoteSessionStore()
     )
-    const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [56] })
+    const catalog = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [56] })
     assert.deepEqual(catalog.failedChainIds, [])
     assert.equal(catalog.tokens.length, 1)
     assert.equal(catalog.tokens[0].assetId, currentId)
@@ -214,18 +217,19 @@ it('selects the current BNB USDC protocol route when legacy and current rows sha
   }
 
   const normalized = normalizeFromTokenList({ legacy, current }, 56)
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     { getFromTokens: async () => [normalized[0], { ...normalized[1], sources: [] }] },
     new MemoryRheaSwapQuoteSessionStore()
   )
-  const catalog = await service.listTokens({ direction: 'from', tokenListChainIds: [56] })
+  const catalog = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [56] })
   assert.deepEqual(catalog.tokens[0].sources, [])
-  const legacyOnlyService = new RheaSwapService(
+  const legacyOnlyService = new RheaSwapSessionCoordinator(
     { getFromTokens: async () => normalizeFromTokenList({ legacy }, 56) },
     new MemoryRheaSwapQuoteSessionStore()
   )
   assert.deepEqual(
-    (await legacyOnlyService.listTokens({ direction: 'from', tokenListChainIds: [56] })).tokens,
+    (await legacyOnlyService.catalog.listTokens({ direction: 'from', tokenListChainIds: [56] }))
+      .tokens,
     []
   )
 })
@@ -275,16 +279,16 @@ it('shares a repaired destination snapshot and retains it after a failed explici
       )
     }
   })
-  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
   const request = { direction: 'cross-chain-to', tokenListChainIds: [1] }
 
-  const partial = await service.listTokens(request)
+  const partial = await service.catalog.listTokens(request)
   assert.equal(partial.tokens.length, 1)
   assert.deepEqual(partial.failedChainIds, [1])
 
   const [repaired, shared] = await Promise.all([
-    service.listTokens(request),
-    service.listTokens(request)
+    service.catalog.listTokens(request),
+    service.catalog.listTokens(request)
   ])
   assert.equal(repaired.tokens.length, 2)
   assert.deepEqual(shared, repaired)
@@ -293,10 +297,13 @@ it('shares a repaired destination snapshot and retains it after a failed explici
     repaired.tokens.map(token => token.price),
     [0, 0]
   )
-  assert.deepEqual(await service.listTokens(request), repaired)
+  assert.deepEqual(await service.catalog.listTokens(request), repaired)
   assert.equal(calls, 2)
-  assert.deepEqual((await service.listTokens({ ...request, refresh: true })).failedChainIds, [1])
+  assert.deepEqual(
+    (await service.catalog.listTokens({ ...request, refresh: true })).failedChainIds,
+    [1]
+  )
   assert.equal(calls, 3)
-  assert.deepEqual(await service.listTokens(request), repaired)
+  assert.deepEqual(await service.catalog.listTokens(request), repaired)
   assert.equal(calls, 3)
 })

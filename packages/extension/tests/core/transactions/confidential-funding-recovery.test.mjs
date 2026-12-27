@@ -7,7 +7,7 @@ import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/so
 import {
   OneClickAuthorizationRequired,
   OneClickStatusClient
-} from '../../../src/background/swap/one-click/one-click-status-client.ts'
+} from '../../../src/services/swap/intents/one-click-status-client.ts'
 import {
   ConfidentialFundingApiError,
   parseConfidentialOneClickStatus
@@ -641,7 +641,10 @@ async function harness(
       assets: {
         get: id =>
           id === assetId
-            ? { asset: { id, chainId: id.split('/')[0] }, metadata: near ? { symbol: 'NEAR', decimals: 24 } : { symbol: 'ETH', decimals: 18 } }
+            ? {
+                asset: { id, chainId: id.split('/')[0] },
+                metadata: near ? { symbol: 'NEAR', decimals: 24 } : { symbol: 'ETH', decimals: 18 }
+              }
             : undefined,
         list: () => []
       },

@@ -5,7 +5,7 @@ import type { TaskAuthorizationManager } from '../task/task-authorizations'
 import type { CombinedEvmSwap } from '../swap/combined-evm-swap'
 import type { GasStationFundingCoordinator } from '../gas-station/gas-station-funding-coordinator'
 import type { RheaSwapTransactionMonitor } from '../swap/rhea/rhea-swap-transaction-monitor'
-import type { RheaSwapService } from '../swap/rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from '../swap/rhea/rhea-swap-session-coordinator'
 import type { WalletDAppConnectionCoordinator } from '../dapp/wallet-dapp-connection'
 import type { CurrentDAppEvmNetworkCoordinator } from '../dapp/wallet-dapp-evm-networks'
 import type { DAppExecutionModeTransitionCoordinator } from '@/core/dapp/dapp-execution-mode'
@@ -19,7 +19,7 @@ export const backgroundServices = {
   taskAuthorizations: undefined as unknown as TaskAuthorizationManager,
   activityNotifications: undefined as unknown as ActivityNotifications,
   assetPriceStore: undefined as unknown as Promise<AssetPriceStore>,
-  rheaSwapService: null as RheaSwapService | null,
+  rheaSwapSessions: null as RheaSwapSessionCoordinator | null,
   combinedEvmSwap: undefined as unknown as CombinedEvmSwap,
   gasStationFundingCoordinator: undefined as unknown as GasStationFundingCoordinator,
   rheaSwapTransactionMonitor: null as RheaSwapTransactionMonitor | null,

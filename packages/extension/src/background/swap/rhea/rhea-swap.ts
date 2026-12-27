@@ -1,3 +1,4 @@
+import { loadConfidentialViewerChoice } from '../../confidential/confidential-viewer-choice'
 import { RHEA_API_URL } from '@/config/intents'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { encodeFunctionData, erc20Abi, isAddress } from 'viem'
@@ -13,12 +14,12 @@ import {
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
 } from '@/services/swap/rhea/rhea-swap-protocol'
-import { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
+import { RheaSwapCatalogClient } from '@/services/swap/rhea/rhea-swap-catalog-client'
 import {
-  RheaSwapService,
+  RheaSwapSessionCoordinator,
   type RheaSwapQuoteSessionRecord,
   type RheaSwapQuoteSessionStore
-} from './rhea-swap-service'
+} from './rhea-swap-session-coordinator'
 import {
   getPrivateWithdrawAsset,
   isPrivateQuotePurpose,
@@ -457,7 +458,7 @@ export async function readRheaZcashTransferDeadline(
   from?: string
 ): Promise<number | undefined> {
   if (binding?.provider !== 'rhea-cross-chain-dex') return undefined
-  const service = createBackgroundRheaSwapService()
+  const service = getRheaSwapSessionCoordinator()
   if (!service || !binding.quoteHandle || !binding.executionId || !to || !amount) {
     throw new Error('RHEA Swap quote is unavailable. Get a new quote and review it again.')
   }
@@ -1162,11 +1163,11 @@ export async function rheaOrderStatusAuthorization(
   return false
 }
 
-let service: RheaSwapService | null | undefined
+let service: RheaSwapSessionCoordinator | null | undefined
 
-export function createBackgroundRheaSwapService(
+export function getRheaSwapSessionCoordinator(
   resolvePrivateWithdrawViewer?: ResolvePrivateWithdrawViewer
-): RheaSwapService | null {
+): RheaSwapSessionCoordinator | null {
   if (service !== undefined) return service
   const accessTokens = getRheaAccessTokens()
   if (!accessTokens.swap) {
@@ -1178,6 +1179,7 @@ export function createBackgroundRheaSwapService(
     baseUrl: RHEA_API_URL,
     accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    loadViewerChoice: loadConfidentialViewerChoice,
     ...(confidentialConfig
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
@@ -1190,22 +1192,24 @@ export function createBackgroundRheaSwapService(
         }
       : {})
   })
-  service = new RheaSwapService(client, new ChromeRheaSwapQuoteStore())
+  service = new RheaSwapSessionCoordinator(client, new ChromeRheaSwapQuoteStore(), {
+    loadViewerChoice: loadConfidentialViewerChoice
+  })
   return service
 }
 
 const EMPTY_SOURCE_CATALOG: readonly RheaSwapToken[] = Object.freeze([])
 
 export function getCachedBackgroundRheaSwapTokens(): readonly RheaSwapToken[] {
-  return service?.getCachedSourceTokens() ?? EMPTY_SOURCE_CATALOG
+  return service?.catalog.getCachedSourceTokens() ?? EMPTY_SOURCE_CATALOG
 }
 
 export async function readBackgroundRheaSwapCatalog(
-  input: Parameters<RheaSwapService['listTokens']>[0]
+  input: Parameters<RheaSwapSessionCoordinator['catalog']['listTokens']>[0]
 ) {
-  const service = createBackgroundRheaSwapService()
+  const service = getRheaSwapSessionCoordinator()
   if (!service) throw new Error('RHEA Swap is unavailable')
-  return service.listTokens(input)
+  return service.catalog.listTokens(input)
 }
 
 export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Promise<void> {
@@ -1216,11 +1220,11 @@ export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Pro
   if (!origin || origin.status !== 'broadcast' || !sourceHash) {
     throw new Error('RHEA Swap source transaction evidence is incomplete')
   }
-  const rheaSwapService = createBackgroundRheaSwapService()
-  if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
+  const rheaSwapSessions = getRheaSwapSessionCoordinator()
+  if (!rheaSwapSessions) throw new Error('RHEA Swap is unavailable')
   await chrome.alarms.create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   try {
-    await rheaSwapService.recordTransactionSubmission(binding.quoteHandle, sourceHash)
+    await rheaSwapSessions.recordTransactionSubmission(binding.quoteHandle, sourceHash)
     console.info('[RHEA Swap Monitor] Source submission recorded', {
       quoteHandle: binding.quoteHandle,
       transactionId: graph.root.id

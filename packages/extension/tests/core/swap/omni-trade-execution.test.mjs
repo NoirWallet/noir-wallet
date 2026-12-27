@@ -6,10 +6,11 @@ import { PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web
 import { encodeFunctionData, erc20Abi, parseAbi } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-const { RheaSwapService } = await import('../../../src/background/swap/rhea/rhea-swap-service.ts')
+const { RheaSwapSessionCoordinator } =
+  await import('../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts')
 const { ChromeRheaSwapQuoteStore } = await import('../../../src/background/swap/rhea/rhea-swap.ts')
 const { RheaSwapCatalogClient } =
-  await import('../../../src/background/swap/rhea/rhea-swap-catalog-client.ts')
+  await import('../../../src/services/swap/rhea/rhea-swap-catalog-client.ts')
 const { parseOmniAccountResult, parseRheaSwapReviewView } =
   await import('../../../src/services/swap/rhea/rhea-swap-runtime.ts')
 const { prepareOmniTradeExecution } =
@@ -324,7 +325,7 @@ async function checkReview(context, input) {
     }
   }
   const sessions = new ChromeRheaSwapQuoteStore()
-  const service = new RheaSwapService(client, sessions, { now })
+  const service = new RheaSwapSessionCoordinator(client, sessions, { now })
   const first = await service.quote(request, undefined, scope)
   const wallet = {
     ...scope,
@@ -371,7 +372,7 @@ async function checkReview(context, input) {
   const review = parseRheaSwapReviewView(await confirm(fresh))
   await assert.rejects(confirm(fresh))
   assert.equal(signatures, 1)
-  const restarted = new RheaSwapService(client, new ChromeRheaSwapQuoteStore(), { now })
+  const restarted = new RheaSwapSessionCoordinator(client, new ChromeRheaSwapQuoteStore(), { now })
   const build = await restarted.readPreparedBuild(review.quoteHandle)
   assert.equal(build.order.orderId, 'order')
   assert.equal(build.raw.mcaSigning, undefined)

@@ -41,7 +41,10 @@ import {
   readZcashOneClickRuntime,
   readZcashOneClickSync
 } from '../../chains/zcash/zcash-one-click-access'
-import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
+import type {
+  OneClickAccount,
+  OneClickTokenScope
+} from '@/services/swap/intents/one-click-status-client'
 import {
   OneClickUnsupportedWalletError,
   type OneClickChallenge

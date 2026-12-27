@@ -9,7 +9,7 @@ import type {
   TransactionAccountScope,
   TransactionGraph
 } from '@/core/transactions/domain'
-import type { RheaSwapService } from './rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from './rhea/rhea-swap-session-coordinator'
 import type { SigningSummary } from '@/core/keyring/domain'
 import { KeyringError } from '@/core/keyring/ports'
 import {
@@ -78,7 +78,7 @@ interface RecordEntry {
 
 interface Options {
   readonly router: () => BackgroundEvmTransferRouter | null
-  readonly quote: RheaSwapService | null
+  readonly quote: RheaSwapSessionCoordinator | null
   readonly readAccount: () => Promise<AccountContext>
   readonly readGraph: (
     scope: TransactionAccountScope,

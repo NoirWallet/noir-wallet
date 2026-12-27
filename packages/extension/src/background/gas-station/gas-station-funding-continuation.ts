@@ -7,7 +7,7 @@ import type {
   ConfidentialFundingCoordinator,
   PrepareConfidentialFundingInput
 } from '../confidential/confidential-funding-coordinator'
-import type { RheaSwapService } from '../swap/rhea/rhea-swap-service'
+import type { RheaSwapSessionCoordinator } from '../swap/rhea/rhea-swap-session-coordinator'
 import type { BackgroundNearTransferController } from '../chains/near/near-transfer-controller'
 import type { createRheaSwapActions } from '../swap/rhea/rhea-swap-actions'
 import { saveSwapApprovalContinuation } from '../swap/swap-approval-continuation'
@@ -33,7 +33,7 @@ export interface GasStationFundingContinuationDeps {
   } | null>
   readonly router: () => BackgroundEvmTransferRouter | null
   readonly near: () => BackgroundNearTransferController | null
-  readonly rhea: RheaSwapService | null
+  readonly rhea: RheaSwapSessionCoordinator | null
   readonly rheaActions: () => ReturnType<typeof createRheaSwapActions> | null
   readonly combined: CombinedEvmSwap | null
   readonly confidential: () => ConfidentialFundingCoordinator | null

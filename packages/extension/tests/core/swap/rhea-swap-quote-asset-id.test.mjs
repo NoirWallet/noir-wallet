@@ -23,8 +23,8 @@ import { buildInitialSwapCatalogPlan } from '../../../src/services/swap/swap-cat
 import { resolveSwapTokenSelection } from '../../../src/services/swap/swap-token-selection.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService
-} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
+  RheaSwapSessionCoordinator
+} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',
@@ -59,7 +59,7 @@ it('keeps custom EVM native assets distinct while quoting their native sentinel'
 it('quotes Zcash catalog aliases in both directions without changing the wallet asset identity', async () => {
   const legacyRow = { ...zcashCatalogRow, assetId: 'nep141:zec.omft.near', address: 'zec' }
   const rows = [zcashCatalogRow, legacyRow]
-  const service = new RheaSwapService(
+  const service = new RheaSwapSessionCoordinator(
     {
       getFromTokens: async () =>
         normalizeFromTokenList({ native: rows[0], legacy: rows[1] }, 900010),
@@ -68,7 +68,7 @@ it('quotes Zcash catalog aliases in both directions without changing the wallet 
     new MemoryRheaSwapQuoteSessionStore()
   )
   for (const direction of ['from', 'cross-chain-to']) {
-    const result = await service.listTokens({ direction, tokenListChainIds: [900010] })
+    const result = await service.catalog.listTokens({ direction, tokenListChainIds: [900010] })
     assert.deepEqual(result.failedChainIds, [])
     assert.equal(result.tokens.length, 1)
     const [token] = result.tokens
