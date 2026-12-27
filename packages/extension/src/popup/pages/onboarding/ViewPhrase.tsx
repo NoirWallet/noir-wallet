@@ -65,8 +65,8 @@ export function ViewPhrase() {
     )
   }
 
-  // Show error if WASM loading failed
-  if (error) {
+  // A failed word check shares this error field. Back should reopen the existing phrase.
+  if (error && seedPhrase.length === 0) {
     return (
       <div className="page-container">
         <PageHeader showBack />

@@ -228,6 +228,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       if (!generationAttempts.isCurrent(attempt)) return
       set({
         seedPhrase: words,
+        acknowledgedWarning: false,
         verificationIndices: [],
         selectedVerificationWords: [],
         verificationPassed: false,
