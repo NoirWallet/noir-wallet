@@ -5,7 +5,8 @@ import {
   readEvmWalletPreference,
   type EvmWalletChoiceRequest
 } from '@/lib/evm-wallet-preference'
-import { isOwnExtensionRouteSender, isTrustedExtensionSender } from '@/lib/runtime-message-security'
+import { isOwnExtensionRouteSender } from '@/lib/runtime-message-security'
+import { isTrustedExtensionSender } from '@/lib/runtime-sender'
 import { bindDappDocument, getDappSender } from '../../dapp/dapp-document'
 import {
   isAssignedSidePanelPromptSender,

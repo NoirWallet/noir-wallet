@@ -1,5 +1,5 @@
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import { NO_SWAP_ROUTE_NOTICE } from '@/services/swap/rhea/rhea-swap-error'
+import { NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
 import type { Network } from '@/types'
 import {
   assertConfidentialQuoteBinding,

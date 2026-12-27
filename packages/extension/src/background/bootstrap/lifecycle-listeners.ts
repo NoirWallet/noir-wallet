@@ -6,7 +6,7 @@ import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-sess
 import { RPC_REGISTRY_CACHE_KEY } from '@/infrastructure/chains/rpc-endpoints'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { formatLogError, logger } from '@/lib/logger'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
 import { hasWalletDb } from '@/lib/indexed-db'
 import { syncJobStore } from '@/lib/sync-job-store'

@@ -1,6 +1,7 @@
 import { EXTENSION_POPUP_PATH, UI_CONFIG } from '@/config/extension'
 import { InFlightRequests, ReadyFlag, SerialTaskQueue, withTimeout } from '@/lib/async-utils'
-import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
+import { isRuntimeRecord } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { AccountRef } from '@/core/dapp/dapp-manager'
 import { accountNetworksPath, type ActivityRoute, type WalletEntryRoute } from '@/lib/wallet-entry'
 import { getAppliedSidePanelMode, openWalletPopup } from '../settings/extension-display-mode'

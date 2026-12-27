@@ -1,11 +1,13 @@
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential/confidential-funding-model'
-import {
-  getRheaSwapMinimumAmount,
-  NO_SWAP_ROUTE_NOTICE
-} from '@/services/swap/rhea/rhea-swap-error'
+import { getRheaSwapMinimumAmount } from '@/services/swap/rhea/rhea-swap-error'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { english, type Translator } from '@/i18n/translator'
-import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/lib/errors'
+import {
+  NO_SWAP_ROUTE_NOTICE,
+  classifyError,
+  isWalletLockedError,
+  type ErrorBalanceSymbols
+} from '@/lib/errors'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 
 export { readNearBalanceShortage }

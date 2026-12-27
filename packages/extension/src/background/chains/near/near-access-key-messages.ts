@@ -68,10 +68,8 @@ import {
   parseRawNearMlDsaAccessKey,
   type RawEncryptedVault
 } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
-import {
-  isTrustedRuntimeMessageSender,
-  type RuntimeMessageSenderLike
-} from '@/lib/runtime-message-security'
+import { isTrustedRuntimeMessageSender } from '@/lib/runtime-message-security'
+import { type RuntimeMessageSenderLike } from '@/lib/runtime-sender'
 import {
   DEFAULT_NETWORK,
   initializeRuntimeNetwork,

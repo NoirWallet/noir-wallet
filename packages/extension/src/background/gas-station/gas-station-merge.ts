@@ -1,5 +1,5 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { shareInFlight } from '@/lib/async-utils'
 import {
   hasMergeableGasStationBalance,

@@ -24,7 +24,7 @@ import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { credentialSession } from '../../wallet/credential-session'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   createOmniWalletContext,
   readBackgroundRheaSwapCatalog,

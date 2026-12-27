@@ -6,12 +6,12 @@
 import { canInjectDappProvider } from '@/core/dapp/access-policy'
 import {
   DAPP_RUNTIME_METHODS,
-  getOwnExtensionSenderContext,
   parseDAppRuntimeRequestMessage,
   parseNoirRuntimeEventMessage,
   type DAppRuntimeRequestMessage,
   type NoirRuntimeEventMessage
 } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 const RATE_LIMIT = { maxPerSecond: 10, burstCapacity: 20 }
 let tokenBucket = RATE_LIMIT.burstCapacity

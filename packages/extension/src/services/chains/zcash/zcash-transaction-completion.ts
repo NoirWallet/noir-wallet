@@ -9,7 +9,7 @@ import {
   WALLET_BUSY_MESSAGE,
   ZCASH_TRANSACTION_EXPIRED_MESSAGE
 } from '@/core/zcash/wallet-rpc-errors'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 import type { ZcashTxCompletedMessage } from '@/types/transaction-messages'
 

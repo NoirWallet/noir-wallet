@@ -23,7 +23,7 @@ import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { logger } from '@/lib/logger'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 type Step = 'loading' | 'show-qr' | 'scan' | 'verifying' | 'success' | 'failed' | 'invalid'
 

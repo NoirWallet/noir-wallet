@@ -12,7 +12,7 @@ import type {
 } from '@/core/wallet/software-wallet-preview'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { parseVotingProgress, type VotingProgress } from '@/lib/voting'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { WalletRemovalNearAck } from '@/core/chains/near/wallet-mnemonic-near-control'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource, Nu8PaymentReview } from '@/types/wallet'

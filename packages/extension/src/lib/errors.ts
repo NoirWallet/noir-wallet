@@ -7,9 +7,10 @@
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
 import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
-import { NO_SWAP_ROUTE_NOTICE } from '@/services/swap/rhea/rhea-swap-error'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { formatInsufficientBalance } from './format'
+
+export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'
 
 export const WALLET_SNAPSHOT_RECOVERY_MESSAGE =
   'Wallet data needs to be resynced before sending again.'

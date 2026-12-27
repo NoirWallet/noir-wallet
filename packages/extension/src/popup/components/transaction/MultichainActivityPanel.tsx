@@ -31,7 +31,7 @@ import { MultichainActivityRow } from './MultichainActivityRow'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import {

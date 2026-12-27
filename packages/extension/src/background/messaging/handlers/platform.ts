@@ -20,11 +20,11 @@ import {
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { credentialSession } from '../../wallet/credential-session'
 import {
-  getOwnExtensionSenderContext,
   hasExactRuntimeKeys,
   isRuntimeRecord,
   parseWorkerRpcRuntimeMessage
 } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { authorizeMultichainExtensionCommand } from '../../settings/multichain-rpc-policy'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {

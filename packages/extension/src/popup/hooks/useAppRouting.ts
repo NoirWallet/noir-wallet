@@ -14,7 +14,7 @@ import {
   didCredentialSessionStart
 } from '@/core/wallet/credential-session-state'
 import { sessionEndDestination } from '@/core/wallet/session-end-destination'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'

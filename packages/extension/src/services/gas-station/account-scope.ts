@@ -3,7 +3,7 @@ import {
   type ActiveAccountIdentity
 } from '@/core/accounts/active-account-identity'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { useWalletStore } from '@/store/wallet-store'
 
 let lastNativeAccount: ActiveAccountIdentity | null = null

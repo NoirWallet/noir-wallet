@@ -46,7 +46,7 @@ import {
   type TransportRelayResponse
 } from '@/core/transport/private-fetch-relay'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from './rpc-errors'
 import { readZeroIndexerOptionsForWorker } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'

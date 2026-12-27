@@ -16,7 +16,7 @@ import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { request } from '@/lib/fetch'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   resolvePersistedTaskPauseAfterMs,
   SETTINGS_STORAGE_KEY

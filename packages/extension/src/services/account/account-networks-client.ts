@@ -26,7 +26,7 @@ import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
 import type { StorageV2GenerationId } from '@/ports/repositories'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 const ADDRESS_PRIVACY = new Set(['transparent', 'shielded', 'mixed'])
 

@@ -2,7 +2,7 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { DedupPromise } from '@/lib/async-utils'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
 import type { TransactionRepository } from '@/ports/repositories'
 import {

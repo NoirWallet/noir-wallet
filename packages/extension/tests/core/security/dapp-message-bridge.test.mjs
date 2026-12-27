@@ -4,11 +4,8 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { canInjectDappProvider } from '../../../src/core/dapp/access-policy.ts'
-import {
-  DAPP_RUNTIME_METHODS,
-  getOwnExtensionSenderContext,
-  parseDAppRuntimeRequestMessage
-} from '../../../src/lib/runtime-message-security.ts'
+import { DAPP_RUNTIME_METHODS, parseDAppRuntimeRequestMessage } from '../../../src/lib/runtime-message-security.ts'
+import { getOwnExtensionSenderContext } from '../../../src/lib/runtime-sender.ts'
 
 const describe = it.describe
 const contentScriptSource = readFileSync(
@@ -16,7 +13,7 @@ const contentScriptSource = readFileSync(
   'utf-8'
 )
 const executableContentScriptSource = contentScriptSource.replace(
-  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/runtime-message-security)'\s*/g,
+  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/runtime-message-security|lib\/runtime-sender)'\s*/g,
   ''
 )
 const compiledContentScript = ts.transpileModule(executableContentScriptSource, {

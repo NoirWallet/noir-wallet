@@ -30,7 +30,7 @@ import {
   readZeroIndexerEnabled,
   writeZeroIndexerEnabled
 } from '@/infrastructure/chains/zero-indexer-preferences'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { accountContextTransition } from '../../account/account-context-transition'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
