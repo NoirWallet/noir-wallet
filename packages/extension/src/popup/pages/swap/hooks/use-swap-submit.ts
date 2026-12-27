@@ -9,6 +9,7 @@ import { getChainFromAssetId } from '@/lib/format'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
+import { presentSwapApproval } from '../utils/swap-view-model'
 import { submitZcashQuoteDeposit } from '@/services/swap/quote-deposit-transfer-client'
 import {
   buildSwapStationPayment,
@@ -157,6 +158,7 @@ export function useSwapSubmit(
             state.tokenIn?.blockchain ||
             getChainFromAssetId(state.tokenIn?.assetId || ''),
           originTxHash: txHash,
+          approvalProgress: presentSwapApproval(state),
           activityTransactionId,
           sourceExecutionMode: sourceMode
         },

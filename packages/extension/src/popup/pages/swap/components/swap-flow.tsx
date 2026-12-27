@@ -45,6 +45,12 @@ export function SwapFlow({
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const preparing = useSwapWorkflowState(state => state.preparing)
   const sending = useSwapWorkflowState(state => state.sending)
+  const awaitingSignature = useSwapWorkflowState(
+    state => state.submittedApproval?.awaitingHardwareSignature
+  )
+  const tokenApproval = useSwapWorkflowState(
+    state => state.pendingApproval && !state.pendingApproval.combined
+  )
   const confidentialActivityId = useSwapWorkflowState(state => state.confidentialActivityId)
   const tokenIn = useSwapWorkflowState(state => state.tokenIn)
   const tokenOut = useSwapWorkflowState(state => state.tokenOut)
@@ -81,7 +87,9 @@ export function SwapFlow({
       {viewStep === 'review' ? (
         <div className="flex h-14 shrink-0 items-center justify-between bg-background px-5">
           <h1 className="min-w-0 truncate text-lg font-medium leading-[23px]">
-            {t('swap.confirmAction', { action: t('portfolio.swap') })}
+            {tokenApproval
+              ? t('swap.tokenApproval')
+              : t('swap.confirmAction', { action: t('portfolio.swap') })}
           </h1>
           <button
             type="button"
@@ -94,7 +102,7 @@ export function SwapFlow({
           </button>
         </div>
       ) : viewStep === 'approval-pending' ? (
-        <PageHeader title={t('swap.tokenApproval')} />
+        <PageHeader title={awaitingSignature ? t('swap.tokenApproval') : t('portfolio.swap')} />
       ) : (
         <PageHeader
           title={

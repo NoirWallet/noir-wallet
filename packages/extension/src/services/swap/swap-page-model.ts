@@ -46,6 +46,10 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/services/swap/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
+import {
+  getNetworkExecutionCapabilities,
+  type AccountNetworksView
+} from '@/services/account/account-networks-client'
 import type { AccountAddresses, FundingSource, Network } from '@/types'
 
 import { resolveAccountAvailableRaw } from '@/services/send/transfer-availability'
@@ -715,6 +719,27 @@ export function matchesSwapApprovalRecipient(
 ): boolean {
   if (!reviewed || !current) return false
   return isEvm ? reviewed.toLowerCase() === current.toLowerCase() : reviewed === current
+}
+
+export function canRestoreSwapApprovalSource(
+  record: SwapApprovalContinuation,
+  token: RheaSwapToken,
+  account: AccountNetworksView,
+  portfolio: PortfolioReadModel,
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  privateAddresses: ReadonlyMap<string, string>
+) {
+  const source = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
+  if (source?.kind !== 'evm' || source.chain.id !== record.chainId) return false
+  const owner =
+    record.sourceMode === 'private'
+      ? resolvePrivateQuoteAddress(source, privateAddresses)
+      : source.address
+  return (
+    matchesSwapApprovalRecipient(record.owner, owner, true) &&
+    getNetworkExecutionCapabilities(account, record.chainId, record.sourceMode, record.network)
+      .approval
+  )
 }
 
 export function resolveSwapApprovalDestination(

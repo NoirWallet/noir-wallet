@@ -1,9 +1,15 @@
-import { useEffect, useRef } from 'react'
-import { isZecToken } from '@/core/chains/swap-token-catalog'
+import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from '@/i18n'
-import { resolveSwapApprovalDestination } from '@/services/swap/swap-page-model'
+import {
+  canRestoreSwapApprovalSource,
+  resolveSwapApprovalDestination
+} from '@/services/swap/swap-page-model'
 import { resolveSwapApprovalTokenPair } from '@/services/swap/swap-token-selection'
-import { useSwapApprovalContinuation } from '@/popup/hooks/useSwapApprovalContinuation'
+import {
+  useSwapApprovalContinuation,
+  type SubmittedSwapApproval,
+  type SwapApprovalError
+} from '@/popup/hooks/useSwapApprovalContinuation'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useSwapAccount, useSwapStore, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
@@ -24,6 +30,9 @@ export function useSwapApprovalResume(
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const submittedApproval = useSwapWorkflowState(state => state.submittedApproval)
+  const recovering = useSwapWorkflowState(state => state.recoveringApproval)
+  const recoveryKey = useSwapWorkflowState(state => state.approvalRecoveryKey)
+  const combined = useSwapWorkflowState(state => state.combinedProgress)
   const quote = useSwapWorkflowState(state => state.quote)
   const quoteKey = useSwapWorkflowState(state => state.quoteKey)
   const tokenIn = useSwapWorkflowState(state => state.tokenIn)
@@ -50,7 +59,20 @@ export function useSwapApprovalResume(
       swap.setQuoteError(t('swap.assetsUnavailable'))
       return
     }
-    if (!isZecToken(pair.tokenOut) && !publicSwap.receiveTargetsReady) return
+    if (!publicSwap.receiveTargetsReady) return
+    if (
+      !canRestoreSwapApprovalSource(
+        record,
+        pair.tokenIn,
+        activeAccount,
+        portfolio,
+        receiveTargets,
+        publicSwap.privateExecutionAddresses
+      )
+    ) {
+      swap.setQuoteError(t('swap.resumeFailed'))
+      return
+    }
     const destination = resolveSwapApprovalDestination(
       record,
       pair.tokenOut,
@@ -83,9 +105,44 @@ export function useSwapApprovalResume(
   }, [activeAccount, patch, portfolio, publicSwap, restore, restoredId, t, zcashOptions])
 
   const requestKey = publicSwap?.liveQuoteRequest?.key
+  const onError = useCallback(
+    (error: SwapApprovalError | null) =>
+      patch({
+        approvalError: error?.message ?? null,
+        approvalFailed: error?.approvalFailed ?? false
+      }),
+    [patch]
+  )
+  const onApprovalSubmitted = useCallback(
+    (approval: SubmittedSwapApproval) => patch({ submittedApproval: approval }),
+    [patch]
+  )
+  const resumeCombined = useCallback(() => {
+    const state = getState()
+    if (
+      !requestKey ||
+      !state.scopeKey ||
+      state.combinedProgress?.status !== 'review-required' ||
+      state.viewStep !== 'approval-pending' ||
+      state.recoveringApproval ||
+      state.preparing ||
+      state.sending
+    )
+      return
+    patch({ recoveringApproval: true, approvalRecoveryKey: requestKey, approvalError: null })
+    void review.reviewPublic(undefined, {
+      requestKey,
+      reuseApprovedQuote: state.combinedProgress.reason === 'fee-cap-exceeded'
+    })
+  }, [getState, patch, requestKey, review.reviewPublic])
+
+  useEffect(() => {
+    if (combined?.status === 'review-required' && combined.reason) resumeCombined()
+  }, [combined, resumeCombined])
+
   const continueApproval = useSwapApprovalContinuation({
     phase: viewStep === 'progress' ? 'input' : viewStep,
-    approval: submittedApproval,
+    approval: recovering ? null : submittedApproval,
     continuation: restore?.record,
     walletId,
     accountId,
@@ -105,12 +162,11 @@ export function useSwapApprovalResume(
     onPreparing: preparingNext => {
       if (!getState().recoveringApproval) patch({ preparing: preparingNext })
     },
-    onError: error => patch({ approvalError: error?.message ?? null }),
-    onApprovalSubmitted: approval => patch({ submittedApproval: approval }),
+    onError,
+    onApprovalSubmitted,
     onReady: ({ restoredQuote, reuseApprovedQuote }) => {
       if (!requestKey) return
       patch({
-        submittedApproval: null,
         approvalRecoveryKey: requestKey,
         approvalError: null,
         recoveringApproval: true,
@@ -128,6 +184,8 @@ export function useSwapApprovalResume(
 
   const continueAfterApproval = () => {
     const state = getState()
+    if (state.approvalFailed || state.combinedProgress?.status === 'approval-failed') return
+    if (!state.recoveringApproval && state.combinedProgress) return resumeCombined()
     if (!state.recoveringApproval) return continueApproval()
     if (!state.approvalRecoveryKey || state.preparing || state.quoting) return
     return review.reviewPublic(undefined, {
@@ -136,5 +194,8 @@ export function useSwapApprovalResume(
     })
   }
 
-  return { continueAfterApproval }
+  return {
+    continueAfterApproval,
+    canContinue: Boolean(requestKey && (!recovering || requestKey === recoveryKey))
+  }
 }
