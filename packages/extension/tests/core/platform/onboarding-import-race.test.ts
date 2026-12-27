@@ -8,7 +8,11 @@ test('ignores an obsolete import error after the recovery phrase changes', async
   const started = Promise.withResolvers<void>()
   const response = Promise.withResolvers<{ success: false; error: string }>()
   globalThis.chrome = {
-    storage: { local: { get: async () => ({}) }, session: { set: async () => {} } },
+    storage: {
+      local: { get: async () => ({}) },
+      session: { set: async () => {} },
+      onChanged: { addListener() {} }
+    },
     runtime: {
       sendMessage: () => {
         started.resolve()
