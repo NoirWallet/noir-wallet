@@ -23,7 +23,11 @@ import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea
 import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
-import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
+import {
+  isCurrentRheaSwapQuote,
+  nativeZecQuoteTerms,
+  rheaQuoteTerms
+} from '@/services/swap/quote-review'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
 import { canOpenShieldActivity, isUnsignedShieldTerminal } from '@/services/shield/transfer'
 import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/swap-form'
@@ -52,6 +56,14 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
   const preparing = useRef(false)
   const uncertainPlan = useRef<string | null>(null)
   const currentScope = useRef<string | null>(null)
+  const currentRequestKey = useRef<string | undefined>(undefined)
+  const requestKey = publicSwap?.liveQuoteRequest?.key
+  useLayoutEffect(() => {
+    currentRequestKey.current = requestKey
+    return () => {
+      currentRequestKey.current = undefined
+    }
+  }, [requestKey])
   useLayoutEffect(() => {
     currentScope.current = walletSourcesScope
     uncertainPlan.current = null
@@ -62,11 +74,32 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
   const feeTier = useSwapWorkflowState(state => state.networkFeeTier)
 
   const reviewPublic = useCallback(
-    async (finalized?: FinalizedOmniTrade) => {
+    async (
+      finalized?: FinalizedOmniTrade,
+      recovery?: { requestKey: string; reuseApprovedQuote: boolean }
+    ) => {
       if (!publicSwap || preparing.current) return
       const state = getState()
+      if (recovery) {
+        if (!state.recoveringApproval || state.approvalRecoveryKey !== recovery.requestKey) return
+        if (
+          currentRequestKey.current !== recovery.requestKey ||
+          publicSwap.liveQuoteRequest?.key !== recovery.requestKey ||
+          !publicSwap.swap.tokenIn ||
+          !publicSwap.swap.tokenOut ||
+          state.insufficient
+        ) {
+          patch({ preparing: false, approvalError: t('swap.inputsChanged') })
+          return
+        }
+      }
       if (state.insufficient) return
-      if (publicSwap.nearDirectExchange && publicSwap.swap.tokenIn && publicSwap.swap.tokenOut) {
+      if (
+        !recovery &&
+        publicSwap.nearDirectExchange &&
+        publicSwap.swap.tokenIn &&
+        publicSwap.swap.tokenOut
+      ) {
         if (!publicSwap.refundAddress || publicSwap.walletOwnedSource?.family !== 'near') {
           patch({ quoteError: 'The source wallet does not support this swap route.' })
           return
@@ -122,14 +155,35 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       let resultToReview = finalized?.quote ?? state.quote
       if (!liveQuoteRequest || !publicSwap.swap.tokenIn || !publicSwap.swap.tokenOut) return
       preparing.current = true
-      patch({ preparing: true, preparationError: null })
+      patch({ preparing: true, preparationError: null, ...(recovery && { approvalError: null }) })
       const sequence = ++publicSwap.sequence.current
+      const isCurrent = () => {
+        if (sequence !== publicSwap.sequence.current) return false
+        if (!recovery) return true
+        const current = getState()
+        return (
+          current.scopeKey === state.scopeKey &&
+          current.approvalRecoveryKey === recovery.requestKey &&
+          currentRequestKey.current === recovery.requestKey
+        )
+      }
       try {
         if (state.preparedTransfer) {
           await quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
+          if (!isCurrent()) return
           patch({ preparedTransfer: null, pendingApproval: null })
         }
-        if (!finalized && (!resultToReview || !isRheaSwapQuoteFresh(resultToReview))) {
+        if (
+          !finalized &&
+          (recovery
+            ? !recovery.reuseApprovedQuote ||
+              !isCurrentRheaSwapQuote(resultToReview, state.quoteKey, liveQuoteRequest.key)
+            : !resultToReview || !isRheaSwapQuoteFresh(resultToReview))
+        ) {
+          if (recovery) {
+            resultToReview = null
+            patch({ quote: null, quoteKey: null, review: null })
+          }
           resultToReview = await retrySwapRead(
             () =>
               rheaSwapClient.quote(
@@ -137,21 +191,24 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
                 publicSwap.purpose,
                 publicSwap.swap.isZecSource ? publicSwap.fundingSource : undefined
               ),
-            () => sequence === publicSwap.sequence.current
+            isCurrent
           )
         }
-        if (sequence !== publicSwap.sequence.current) {
+        if (!isCurrent()) {
           if (resultToReview)
             void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
           return
         }
-        if (!resultToReview) return
+        if (!resultToReview) {
+          if (recovery) patch({ approvalError: t('swap.checkDetails') })
+          return
+        }
         const review =
           finalized?.review ??
-          (publicSwap.formFee.review?.quoteHandle === resultToReview.quoteHandle
+          (!recovery && publicSwap.formFee.review?.quoteHandle === resultToReview.quoteHandle
             ? publicSwap.formFee.review
             : await rheaSwapClient.prepare(resultToReview.quoteHandle))
-        if (sequence !== publicSwap.sequence.current) {
+        if (!isCurrent()) {
           void rheaSwapClient.discard(review.quoteHandle).catch(() => {})
           return
         }
@@ -187,7 +244,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             feeEdit: undefined,
             customFee: current.gasCustomFee,
             debugRequestId: `swap-prepare-${sequence}`,
-            isCurrent: () => sequence === publicSwap.sequence.current,
+            isCurrent,
             measure: async <Result>(_stage: string, operation: () => Promise<Result>) =>
               operation(),
             measureRead: async <Result>(_stage: string, operation: () => Promise<Result>) =>
@@ -211,18 +268,20 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
                     ? { stationPaysGas: true }
                     : {})
                 })
-          if (sequence !== publicSwap.sequence.current || action.kind === 'cancelled') {
+          if (!isCurrent() || action.kind === 'cancelled') {
             if (action.kind === 'prepared') {
               void quoteDepositTransferClient.reject(action.transfer).catch(() => {})
             } else if (action.kind === 'signing') {
               void rheaSwapClient.cancelExecution(action.signing.review.quoteHandle).catch(() => {})
             }
+            if (recovery && isCurrent()) patch({ approvalError: t('swap.checkDetails') })
             return
           }
           if (action.kind === 'signature-required') {
             throw new Error('The source wallet does not support this swap route.')
           }
           if (action.kind === 'blocked') {
+            if (recovery) throw new Error(action.notice)
             patch({ preparationError: action.notice, stationEvmEstimate: null })
           } else if (action.kind === 'signing') {
             patch({ signingReview: action.signing, stationEvmEstimate: null })
@@ -258,6 +317,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           quote: resultToReview,
           quoteKey: liveQuoteRequest.key,
           review,
+          ...(recovery && { recoveringApproval: false, approvalRecoveryKey: null }),
           amountOut: formatBaseUnitDecimalAmount(
             review.estimatedOut,
             publicSwap.swap.tokenOut.decimals
@@ -271,8 +331,14 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           viewStep: 'review'
         })
       } catch (error) {
-        if (sequence !== publicSwap.sequence.current) return
+        if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
+        if (recovery) {
+          if (resultToReview)
+            void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
+          patch({ approvalError: failure.message, quote: null, quoteKey: null, review: null })
+          return
+        }
         if (
           state.viewStep === 'input' &&
           error instanceof EvmWalletClientError &&
@@ -294,11 +360,19 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       } finally {
         if (sequence === publicSwap.sequence.current) {
           preparing.current = false
-          patch({ preparing: false })
+          const current = getState()
+          if (current.scopeKey === state.scopeKey) {
+            patch({
+              preparing: false,
+              ...(recovery &&
+                current.recoveringApproval &&
+                !isCurrent() && { approvalError: t('swap.inputsChanged') })
+            })
+          }
         }
       }
     },
-    [feeTier, getState, patch, publicSwap, quoteReview, portfolio]
+    [feeTier, getState, patch, publicSwap, quoteReview, portfolio, t]
   )
 
   const reviewNativeZec = useCallback(async () => {
@@ -529,6 +603,13 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     patch({
       viewStep: 'input',
       preparing: false,
+      ...(state.recoveringApproval && {
+        recoveringApproval: false,
+        approvalRecoveryKey: null,
+        approvalError: null,
+        quote: null,
+        quoteKey: null
+      }),
       review: null,
       nativeReview: null,
       confidentialReview: null,

@@ -98,7 +98,17 @@ export function SwapApprovalPending({ actions }: { readonly actions: SwapInterac
         originChain={state.tokenIn.blockchain || getChainFromAssetId(state.tokenIn.assetId)}
         destinationChain={state.tokenOut.blockchain}
         router={state.review?.router}
-        beforeSubmission={{ kind: 'submitting' }}
+        beforeSubmission={
+          state.recoveringApproval && state.approvalError
+            ? {
+                kind: 'retry',
+                error: state.approvalError,
+                onEdit: actions.cancelReview,
+                onRetry: actions.continueApproval,
+                disabled: state.preparing || state.quoting || state.insufficient
+              }
+            : { kind: 'submitting' }
+        }
         onClose={actions.cancelReview}
         onViewActivity={() => navigate(homeActivityPath(activityDomain))}
       />

@@ -5,7 +5,7 @@ import { resolveSwapApprovalDestination } from '@/services/swap/swap-page-model'
 import { resolveSwapApprovalTokenPair } from '@/services/swap/swap-token-selection'
 import { useSwapApprovalContinuation } from '@/popup/hooks/useSwapApprovalContinuation'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import { useSwapAccount, useSwapStore, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
 import type { useSwapMode } from '@/popup/pages/swap/hooks/use-swap-mode'
@@ -19,6 +19,7 @@ export function useSwapApprovalResume(
   { restore, restoredId }: ReturnType<typeof useSwapMode>
 ) {
   const { t } = useTranslation()
+  const { getState } = useSwapStore()
   const { walletId, accountId, activeAccount, portfolio, zcashOptions } = useSwapAccount()
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
@@ -81,7 +82,8 @@ export function useSwapApprovalResume(
     })
   }, [activeAccount, patch, portfolio, publicSwap, restore, restoredId, t, zcashOptions])
 
-  const continueAfterApproval = useSwapApprovalContinuation({
+  const requestKey = publicSwap?.liveQuoteRequest?.key
+  const continueApproval = useSwapApprovalContinuation({
     phase: viewStep === 'progress' ? 'input' : viewStep,
     approval: submittedApproval,
     continuation: restore?.record,
@@ -95,30 +97,44 @@ export function useSwapApprovalResume(
       sourceMode,
       destinationMode: sourceMode
     },
-    requestKey: publicSwap?.liveQuoteRequest?.key,
+    requestKey,
     quote,
     quoteKey,
     preparing,
     sequence: publicSwap?.sequence ?? { current: 0 },
-    onPreparing: preparingNext => patch({ preparing: preparingNext }),
+    onPreparing: preparingNext => {
+      if (!getState().recoveringApproval) patch({ preparing: preparingNext })
+    },
     onError: error => patch({ approvalError: error?.message ?? null }),
     onApprovalSubmitted: approval => patch({ submittedApproval: approval }),
-    onReady: ({ restoredQuote }) => {
-      if (restoredQuote && tokenOut) {
-        patch({
-          quote: restoredQuote,
-          quoteKey: publicSwap?.liveQuoteRequest?.key ?? null,
-          amountOut: formatBaseUnitDecimalAmount(restoredQuote.estimatedOut, tokenOut.decimals)
-        })
-      }
+    onReady: ({ restoredQuote, reuseApprovedQuote }) => {
+      if (!requestKey) return
       patch({
         submittedApproval: null,
+        approvalRecoveryKey: requestKey,
+        approvalError: null,
         recoveringApproval: true,
-        viewStep: 'input'
+        viewStep: 'approval-pending',
+        ...(restoredQuote &&
+          tokenOut && {
+            quote: restoredQuote,
+            quoteKey: requestKey,
+            amountOut: formatBaseUnitDecimalAmount(restoredQuote.estimatedOut, tokenOut.decimals)
+          })
       })
-      void review.reviewPublic().finally(() => patch({ recoveringApproval: false }))
+      void review.reviewPublic(undefined, { requestKey, reuseApprovedQuote })
     }
   })
+
+  const continueAfterApproval = () => {
+    const state = getState()
+    if (!state.recoveringApproval) return continueApproval()
+    if (!state.approvalRecoveryKey || state.preparing || state.quoting) return
+    return review.reviewPublic(undefined, {
+      requestKey: state.approvalRecoveryKey,
+      reuseApprovedQuote: false
+    })
+  }
 
   return { continueAfterApproval }
 }
