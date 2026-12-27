@@ -1,8 +1,12 @@
 import type { Network } from '@/types'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/core/transactions/rhea-swap-asset-identity'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import { catalogPriceAssetId, findAssetPrice, type AssetPriceReadModel } from './asset-price'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import {
+  catalogPriceAssetId,
+  findAssetPrice,
+  type AssetPriceReadModel
+} from '@/core/prices/asset-price'
 
 export function resolveCatalogPriceAssetId(
   token: SwapToken,

@@ -17,17 +17,14 @@ import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { assertConfidentialQuoteBinding, type ConfidentialQuote } from '@/services/confidential'
 import { resolveManagedIntentsAsset } from '@/services/tokens/intents-managed-assets'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmChainId
-} from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import {
   createOneClickOrder,
   parseOneClickDepositMemo,
   type OneClickOrder,
   type OneClickViewer
-} from '@/services/swap/intents/one-click-order'
+} from '@/core/transactions/one-click-order'
 import {
   isBonsaiNativeZecIntentsSwap,
   sameNativeZecQuoteBinding,
@@ -36,7 +33,7 @@ import {
   type NativeZecIntentsSwapRecord,
   type NativeZecIntentsSwapReview,
   type PrepareNativeZecIntentsSwapInput
-} from '@/services/swap/intents/native-zec-intents-swap'
+} from '@/core/transactions/native-zec-intents-swap'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'

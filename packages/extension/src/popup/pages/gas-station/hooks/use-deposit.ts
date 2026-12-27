@@ -121,7 +121,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     scope: string
   } | null>(null)
   const [catalog, setCatalog] = useState<
-    readonly import('@/services/swap/intents/intents-api').SwapToken[]
+    readonly import('@/core/chains/swap-token-catalog').SwapToken[]
   >([])
   const [receiveTargets, setReceiveTargets] = useState<{
     scope: string

@@ -10,7 +10,7 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import {
   lookupSwapTokenForWalletAsset,

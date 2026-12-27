@@ -1,5 +1,5 @@
 import type { FundingSource, Network, QuoteBinding } from '@/types/wallet'
-import type { OneClickOrder } from './one-click-order'
+import type { OneClickOrder } from '@/core/transactions/one-click-order'
 
 export interface PrepareNativeZecIntentsSwapInput {
   readonly network: Network
@@ -109,6 +109,6 @@ export function zecToZats(amountZec: string): string {
   if (!/^(0|[1-9][0-9]{0,69})(\.[0-9]{1,8})?$/.test(amountZec)) {
     throw new Error('Native ZEC swap amount is invalid')
   }
-  const [whole, fraction = ''] = amountZec.split('.')
+  const [whole, fraction = ''] = amountZec.split('@/services/swap/intents')
   return (BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, '0') || '0')).toString()
 }

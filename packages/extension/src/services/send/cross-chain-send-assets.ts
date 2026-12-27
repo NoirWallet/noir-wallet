@@ -33,7 +33,7 @@ import {
   getCrossChainSendDestinationAssetId,
   type CrossChainSendAssetGroup
 } from '@/core/chains/cross-chain-asset-group'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/core/transactions/rhea-swap-asset-identity'
 import type { Network } from '@/types'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'

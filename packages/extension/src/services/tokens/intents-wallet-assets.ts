@@ -9,8 +9,8 @@ import { createMarketAssetId, type MarketAssetId } from '@/core/prices'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana'
 
-import { resolveSwapTokenIconUrl, type SwapToken } from '@/services/swap/intents/intents-api'
-import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 
 export interface IntentsWalletAssetDescriptor {
   readonly assetId: string

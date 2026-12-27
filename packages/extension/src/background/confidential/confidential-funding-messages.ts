@@ -3,7 +3,7 @@ import type {
   ExternalShieldDepositScope
 } from '@/services/confidential'
 import type { AccountContextTransitionCoordinator } from '../account/account-context-transition'
-import type { PrepareNativeZecIntentsSwapInput } from '@/services/swap/intents/native-zec-intents-swap'
+import type { PrepareNativeZecIntentsSwapInput } from '@/core/transactions/native-zec-intents-swap'
 import type {
   ConfidentialFundingCoordinator,
   PrepareConfidentialFundingInput

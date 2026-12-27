@@ -8,24 +8,21 @@ import type { AssetRegistry, AssetRegistryEntry } from '@/core/chains/registry'
 import { getZcashChainId } from '@/core/chains/registry'
 import {
   NEAR_WRAPPED_PROTOCOL_ASSET_ID,
-  nearConfidentialPortfolioAssetId,
-  nearOperationWalletAssetId
+  nearConfidentialPortfolioAssetId
 } from '@/core/chains/near/near-portfolio-assets'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import type { Network } from '@/types'
 import Big from 'big.js'
 
-export interface ConfidentialPortfolioBalance {
-  readonly tokenId: string
-  readonly available: string
-}
-
-export interface ConfidentialPortfolioAssetMapping {
-  readonly assetId: string
-  readonly protocolAssetId: string
-}
+import {
+  type ConfidentialPortfolioAssetMapping,
+  type ConfidentialPortfolioBalance,
+  CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID,
+  confidentialProtocolAssetId,
+  withNearConfidentialMappings
+} from '@/core/portfolio/confidential-balances'
 
 export function filterConfidentialPortfolioMappings(
   mappings: readonly ConfidentialPortfolioAssetMapping[],
@@ -42,57 +39,12 @@ export function filterConfidentialPortfolioMappings(
   )
 }
 
-// Mainnet uses this shared treasury namespace; arbitrary IMT suffix matches are not equivalent assets.
-// https://docs.near-intents.org/integration/market-makers/confidential-intents
-export const CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID =
-  '51e8f94d77b5e90dc9852ca6113771e11e8382ce69473a75e313e41665de7cbe'
-
-export function confidentialPrivateTokenId(protocolAssetId: string): string {
-  return `imt:${CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID}:${protocolAssetId}`
-}
-
-function confidentialProtocolAssetId(tokenId: string): string | null {
-  const treasuryPrefix = `imt:${CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID}:`
-  if (!tokenId.startsWith(treasuryPrefix)) return tokenId || null
-  const protocolAssetId = tokenId.slice(treasuryPrefix.length)
-  return protocolAssetId || null
-}
-
 function lookupConfidentialAsset(
   assets: AssetRegistry,
   assetId: string
 ): AssetRegistryEntry | undefined {
   const entry = typeof assets.inspect === 'function' ? assets.inspect(assetId) : assets.get(assetId)
   return entry && entry.verification !== 'blocked' ? entry : undefined
-}
-
-function withNearConfidentialMappings(
-  mappings: readonly ConfidentialPortfolioAssetMapping[],
-  protocolAssetIds: readonly string[],
-  hasAsset: (assetId: string) => boolean
-): readonly ConfidentialPortfolioAssetMapping[] {
-  const usedProtocolIds = new Set(mappings.map(mapping => mapping.protocolAssetId))
-  const usedAssetIds = new Set(mappings.map(mapping => mapping.assetId))
-  const extra: ConfidentialPortfolioAssetMapping[] = []
-  for (const protocolAssetId of protocolAssetIds) {
-    if (usedProtocolIds.has(protocolAssetId)) continue
-    const assetId = nearOperationWalletAssetId(protocolAssetId)
-    if (!assetId || usedAssetIds.has(assetId) || !hasAsset(assetId)) continue
-    usedProtocolIds.add(protocolAssetId)
-    usedAssetIds.add(assetId)
-    extra.push(Object.freeze({ assetId, protocolAssetId }))
-  }
-  return extra.length === 0 ? mappings : Object.freeze([...mappings, ...extra])
-}
-
-export function getConfidentialAvailableForAsset(
-  balances: readonly ConfidentialPortfolioBalance[],
-  protocolAssetId: string
-): string | null {
-  const row =
-    balances.find(balance => balance.tokenId === confidentialPrivateTokenId(protocolAssetId)) ??
-    balances.find(balance => balance.tokenId === protocolAssetId)
-  return row && /^(0|[1-9][0-9]*)$/.test(row.available) ? row.available : null
 }
 
 function confidentialBalanceChoice(
@@ -172,28 +124,7 @@ export function buildConfidentialPortfolioView(
   mappings: readonly ConfidentialPortfolioAssetMapping[],
   assets: AssetRegistry
 ): ConfidentialPortfolioView {
-  const treasuryPrefix = `imt:${CONFIDENTIAL_PRIVATE_TREASURY_ACCOUNT_ID}:`
-  const byProtocolId = new Map<
-    string,
-    { balance: ConfidentialPortfolioBalance; priority: number }
-  >()
-  for (const balance of balances) {
-    if (!/^(0|[1-9][0-9]*)$/.test(balance.available)) {
-      throw new Error('Invalid Confidential balance')
-    }
-    const verifiedImt = balance.tokenId.startsWith(treasuryPrefix)
-    const protocolAssetId = verifiedImt
-      ? balance.tokenId.slice(treasuryPrefix.length)
-      : balance.tokenId
-    if (!protocolAssetId) throw new Error('Invalid Confidential token ID')
-    const priority = verifiedImt ? 1 : 0
-    const previous = byProtocolId.get(protocolAssetId)
-    if (previous && previous.priority === priority) {
-      throw new Error('Duplicate Confidential balance')
-    }
-    if (!previous || priority > previous.priority)
-      byProtocolId.set(protocolAssetId, { balance, priority })
-  }
+  const byProtocolId = confidentialBalanceChoice(balances)
 
   const tokenById = new Map(tokens.map(token => [token.assetId, token]))
   const managedById = new Map(managedAssets.map(asset => [asset.protocolAssetId, asset]))
@@ -205,8 +136,8 @@ export function buildConfidentialPortfolioView(
   const mappedById = new Map(
     portfolioMappings.map(mapping => [mapping.protocolAssetId, mapping.assetId])
   )
-  const entries = [...byProtocolId].flatMap(([protocolAssetId, { balance }]) => {
-    if (balance.available === '0') return []
+  const entries = [...byProtocolId].flatMap(([protocolAssetId, balance]) => {
+    if (balance.amount === 0n) return []
     const token = tokenById.get(protocolAssetId)
     if (isDeprecatedIntentsToken({ assetId: protocolAssetId, symbol: token?.symbol })) return []
     const managed = managedById.get(protocolAssetId)
@@ -233,7 +164,7 @@ export function buildConfidentialPortfolioView(
       Object.freeze({
         tokenId: balance.tokenId,
         protocolAssetId,
-        availableRaw: balance.available,
+        availableRaw: balance.amount.toString(),
         ...(assetId ? { assetId } : {}),
         ...(chainId ? { chainId } : {}),
         ...(token
@@ -263,87 +194,6 @@ export function buildConfidentialPortfolioView(
     ]
   })
   return Object.freeze({ status: 'ready', assets: Object.freeze(entries) })
-}
-
-function mergeAsset(
-  asset: PortfolioAssetView,
-  mappings: readonly ConfidentialPortfolioAssetMapping[],
-  balances: readonly ConfidentialPortfolioBalance[],
-  snapshot?: Readonly<{ freshness: 'fresh' | 'stale'; updatedAt: number }>
-): PortfolioAssetView {
-  const mapping = mappings.find(candidate => candidate.assetId === asset.asset.id)
-  if (!mapping || asset.balance.mainRaw === undefined || asset.balance.privateRaw === undefined) {
-    return asset
-  }
-  const confidentialRaw = isDeprecatedIntentsToken({ assetId: mapping.protocolAssetId })
-    ? '0'
-    : (getConfidentialAvailableForAsset(balances, mapping.protocolAssetId) ?? '0')
-  const previousConfidential = BigInt(asset.balance.confidentialRaw ?? '0')
-  const privateOnchain = BigInt(
-    asset.balance.privateOnchainRaw ??
-      (BigInt(asset.balance.privateRaw) - previousConfidential).toString()
-  )
-  const nextConfidential = BigInt(confidentialRaw)
-  const delta = nextConfidential - previousConfidential
-  const addDelta = (raw: string) => (BigInt(raw) + delta).toString()
-  return Object.freeze({
-    ...asset,
-    ...(snapshot?.freshness === 'stale'
-      ? {
-          freshness: 'stale' as const,
-          updatedAt:
-            typeof asset.updatedAt === 'number'
-              ? Math.min(asset.updatedAt, snapshot.updatedAt)
-              : snapshot.updatedAt
-        }
-      : {}),
-    balance: Object.freeze({
-      ...asset.balance,
-      totalRaw: addDelta(asset.balance.totalRaw),
-      privateRaw: (privateOnchain + nextConfidential).toString(),
-      privateOnchainRaw: privateOnchain.toString(),
-      confidentialRaw: nextConfidential.toString()
-    })
-  })
-}
-
-export function mergeConfidentialBalancesIntoPortfolio(
-  model: PortfolioReadModel,
-  mappings: readonly ConfidentialPortfolioAssetMapping[],
-  balances: readonly ConfidentialPortfolioBalance[],
-  snapshot?: Readonly<{ freshness: 'fresh' | 'stale'; updatedAt: number }>
-): PortfolioReadModel {
-  const portfolioMappings = withNearConfidentialMappings(
-    mappings,
-    balances.flatMap(balance => {
-      const protocolAssetId = confidentialProtocolAssetId(balance.tokenId)
-      return protocolAssetId ? [protocolAssetId] : []
-    }),
-    assetId => model.assets.some(asset => asset.asset.id === assetId)
-  )
-  const assets = model.assets.map(asset => mergeAsset(asset, portfolioMappings, balances, snapshot))
-  const byId = new Map(assets.map(asset => [asset.asset.id, asset]))
-  const chains = model.chains.map(chain =>
-    Object.freeze({
-      ...chain,
-      assets: Object.freeze(chain.assets.map(asset => byId.get(asset.asset.id) ?? asset)),
-      ...(snapshot?.freshness === 'stale' &&
-      chain.status === 'ready' &&
-      chain.assets.some(asset => byId.get(asset.asset.id)?.freshness === 'stale')
-        ? { status: 'partial' as const }
-        : {})
-    })
-  )
-  return Object.freeze({
-    ...model,
-    assets: Object.freeze(assets),
-    chains: Object.freeze(chains),
-    ...(snapshot?.freshness === 'stale' &&
-    model.status === 'ready' &&
-    chains.some(chain => chain.status === 'partial')
-      ? { status: 'partial' as const }
-      : {})
-  })
 }
 
 export function projectConfidentialOnlyEvmAssets(
@@ -436,42 +286,5 @@ export function projectConfidentialOnlyEvmAssets(
       : {}),
     chains: Object.freeze(chains),
     assets: Object.freeze(chains.flatMap(chain => chain.assets))
-  })
-}
-
-export function excludeDeprecatedConfidentialAssets(model: PortfolioReadModel): PortfolioReadModel {
-  const confidential = model.confidential
-  if (!confidential) return model
-  const hidden = confidential.assets.filter(asset =>
-    isDeprecatedIntentsToken({ assetId: asset.protocolAssetId, symbol: asset.symbol })
-  )
-  if (hidden.length === 0) return model
-  const visible = confidential.assets.filter(asset => !hidden.includes(asset))
-  const hiddenMappings = new Map(
-    hidden.flatMap(asset =>
-      asset.assetId
-        ? [
-            [
-              asset.assetId,
-              {
-                assetId: asset.assetId,
-                protocolAssetId:
-                  visible.find(current => current.assetId === asset.assetId)?.protocolAssetId ??
-                  asset.protocolAssetId
-              }
-            ] as const
-          ]
-        : []
-    )
-  )
-  // Replace only the projected Shield portion; public and private on-chain balances stay intact.
-  const projected = mergeConfidentialBalancesIntoPortfolio(
-    model,
-    [...hiddenMappings.values()],
-    visible.map(asset => ({ tokenId: asset.tokenId, available: asset.availableRaw }))
-  )
-  return Object.freeze({
-    ...projected,
-    confidential: Object.freeze({ ...confidential, assets: Object.freeze(visible) })
   })
 }

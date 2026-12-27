@@ -7,7 +7,7 @@ import {
   parseOneClickViewer,
   type OneClickOrder,
   type OneClickViewer
-} from '@/services/swap/intents/one-click-order'
+} from '@/core/transactions/one-click-order'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus

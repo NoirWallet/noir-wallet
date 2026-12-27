@@ -12,7 +12,8 @@ import {
   type NearIntentsTransactionBinding,
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
-import type { QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
@@ -84,10 +85,8 @@ import type {
   BitcoinWalletClient
 } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
-import {
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { BITCOIN_ADDRESS_POLICY, type BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import {

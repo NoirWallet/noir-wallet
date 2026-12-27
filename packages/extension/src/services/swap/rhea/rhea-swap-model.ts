@@ -8,8 +8,8 @@ import type {
   SwapExecution,
   SwapTokenListItem
 } from './rhea-swap-protocol'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'
 import type { ExecutionAccount } from '@/core/accounts/execution-identity'
 import type { TransactionGraph } from '@/core/transactions/domain'

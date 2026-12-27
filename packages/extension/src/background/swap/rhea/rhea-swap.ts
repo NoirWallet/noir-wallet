@@ -100,7 +100,7 @@ import {
   NOIR_SWAP_REFERRAL
 } from '@/config/intents'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
-import type { OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'

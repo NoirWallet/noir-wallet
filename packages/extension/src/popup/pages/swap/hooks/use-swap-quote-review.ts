@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/services/swap/rhea/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'

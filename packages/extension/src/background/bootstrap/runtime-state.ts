@@ -1,6 +1,6 @@
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { IntentsProtocolAssetPriceMapping } from '@/services/tokens/intents-wallet-assets'
 import type { UserEvmAssetCoordinator } from '@/infrastructure/chains/evm'
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'

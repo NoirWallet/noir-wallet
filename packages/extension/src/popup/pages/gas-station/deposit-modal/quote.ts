@@ -6,13 +6,11 @@ import {
   getBitcoinChainId,
   getZcashChainId
 } from '@/core/chains/registry/product-chain-definitions'
-import {
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId,
-  isDeprecatedIntentsToken
-} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmChainId, isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
-import type { QuoteParams, QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
+import type { QuoteParams, QuoteResult } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { QuoteResult, SwapToken } from '@/services/swap/intents/intents-api'
+import type { QuoteResult } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { swapTokenCatalogClient } from '@/services/swap/swap-token-catalog-client'
 import { selectGasStationDepositTarget, useGasStationChainStore } from '@/store/gas-station-store'
 import type { Network } from '@/types'

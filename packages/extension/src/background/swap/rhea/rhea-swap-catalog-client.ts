@@ -1,4 +1,4 @@
-import type { OneClickOrder } from '@/services/swap/intents/one-click-order'
+import type { OneClickOrder } from '@/core/transactions/one-click-order'
 import type { RheaAccessTokens } from '@/config/intents'
 import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/services/swap/rhea/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'

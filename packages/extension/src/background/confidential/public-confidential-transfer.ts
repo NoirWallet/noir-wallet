@@ -20,11 +20,11 @@ import {
   type NearIntentsDepositAction
 } from '@/core/chains/near'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
-import { isDeprecatedIntentsToken } from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { confidentialQuoteAppFeeBps, fingerprintConfidentialValue } from '@/services/confidential'
-import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
 import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
 import type { PublicConfidentialBuildScope } from '../swap/rhea/rhea-swap-catalog-client'
 import {

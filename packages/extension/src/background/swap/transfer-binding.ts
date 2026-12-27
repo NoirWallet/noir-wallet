@@ -1,7 +1,7 @@
 import type { ChainAccountScope } from '@/core/accounts/domain'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
 import { isEvmNativeQuoteAddress } from '@/services/swap/rhea/rhea-swap-model'
-import { getRheaSwapQuoteDeadline } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   assertNearIntentsTransferBinding,
   parseNearIntentsTransactionBinding,

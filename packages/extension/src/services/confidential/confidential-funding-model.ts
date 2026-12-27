@@ -1,6 +1,6 @@
 import type { Network } from '@/types'
-import type { OneClickOrder } from '@/services/swap/intents/one-click-order'
-import { confidentialPrivateTokenId } from './confidential-funding-portfolio'
+import type { OneClickOrder } from '@/core/transactions/one-click-order'
+import { confidentialPrivateTokenId } from '@/core/portfolio/confidential-balances'
 
 export const CONFIDENTIAL_WITHDRAW_MIN_COUNT = 2
 const CONFIDENTIAL_WITHDRAW_MAX_COUNT = 5

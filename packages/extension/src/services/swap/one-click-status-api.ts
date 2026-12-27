@@ -1,4 +1,4 @@
-import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
 import { FetchHttpError, request, type RequestOptions } from '@/lib/fetch'
 
 export type OneClickStatusRequest = (url: URL, options: RequestOptions) => Promise<unknown>

@@ -4,7 +4,7 @@ import { ChainSelector } from '@/popup/components/common/ChainSelector'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { ShieldReceiveFormState } from '../hooks/use-form'
 import { ShieldReceiveTokenList } from './token-list'
 

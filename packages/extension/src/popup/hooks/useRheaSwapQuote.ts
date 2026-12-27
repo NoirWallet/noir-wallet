@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { isCurrentRheaSwapQuote } from '@/services/swap/quote-review'
 import {

@@ -14,7 +14,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatShieldSymbol } from '@/lib/format'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { Network } from '@/types'
-import { excludeDeprecatedConfidentialAssets } from '@/services/confidential/confidential-funding-portfolio'
+import { excludeDeprecatedConfidentialAssets } from '@/core/portfolio/confidential-balances'
 
 type ConfidentialAsset = NonNullable<PortfolioReadModel['confidential']>['assets'][number]
 

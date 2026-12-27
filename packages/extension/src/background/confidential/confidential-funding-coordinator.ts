@@ -41,14 +41,11 @@ import { parseZcashAddress } from '@/core/address-book/address-book'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { externalRecipientsMatch, isValidExternalRecipient } from './confidential-funding-recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
-import type { OneClickOrder, OneClickViewer } from '@/services/swap/intents/one-click-order'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { resolveManagedIntentsAssets } from '@/services/tokens/intents-managed-assets'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -200,7 +197,7 @@ import {
   sameNativeZecQuoteBinding,
   zecToZats,
   type PrepareNativeZecIntentsSwapInput
-} from '@/services/swap/intents/native-zec-intents-swap'
+} from '@/core/transactions/native-zec-intents-swap'
 import type { QuoteBinding } from '@/types/wallet'
 
 const assertStoredConfidentialQuoteBinding = assertConfidentialQuoteBinding

@@ -6,15 +6,8 @@ import { ConfidentialFundingCoordinator } from '../../../src/background/confiden
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { fingerprintConfidentialValue } from '../../../src/services/confidential/confidential-funding-model.ts'
-import {
-  buildConfidentialPortfolioView,
-  excludeDeprecatedConfidentialAssets,
-  confidentialPrivateTokenId,
-  filterConfidentialPortfolioMappings,
-  getConfidentialAvailableForAsset,
-  mergeConfidentialBalancesIntoPortfolio,
-  projectConfidentialOnlyEvmAssets
-} from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { buildConfidentialPortfolioView, filterConfidentialPortfolioMappings, projectConfidentialOnlyEvmAssets } from '../../../src/services/confidential/confidential-funding-portfolio.ts'
+import { excludeDeprecatedConfidentialAssets, confidentialPrivateTokenId, getConfidentialAvailableForAsset, mergeConfidentialBalancesIntoPortfolio } from '../../../src/core/portfolio/confidential-balances.ts'
 import {
   projectShieldDappBalances,
   projectShieldDappCatalog,

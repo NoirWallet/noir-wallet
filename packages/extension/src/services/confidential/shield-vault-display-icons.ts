@@ -1,5 +1,5 @@
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import type { Network } from '@/types'
 import {

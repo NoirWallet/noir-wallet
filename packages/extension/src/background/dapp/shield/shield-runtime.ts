@@ -4,7 +4,7 @@ import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-setting
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/dapp/dapp-manager'
 import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { CreateExternalShieldDepositInput } from '@/services/confidential'
 import { ExternalShieldDepositError } from '@/services/confidential/confidential-external-deposit'
 import type { ZcashReceiverLookup } from '@/core/zcash/account-addresses'

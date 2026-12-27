@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { Network } from '@/types/wallet'
 import type { ShieldProvider } from '@/services/portfolio/asset-domains'
 import {

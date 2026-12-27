@@ -1,6 +1,6 @@
 import type { TaskPeaScope } from '@/core/accounts/task-pea'
-import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-zec-intents-swap'
-import { zatsToZec } from '@/services/swap/intents/native-zec-intents-swap'
+import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
+import { zatsToZec } from '@/core/transactions/native-zec-intents-swap'
 import type { SwapStatus } from '@/services/swap/intents/intents-api'
 import type { TaskFundingAsset } from '@/services/task'
 import type { QuoteBinding, SendTransactionParams } from '@/types/wallet'

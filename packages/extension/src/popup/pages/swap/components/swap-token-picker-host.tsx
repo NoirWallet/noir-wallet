@@ -18,7 +18,7 @@ import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenP
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { shieldTokenPickerBalance } from '@/services/confidential/shield-transfer'
 import type { TokenSelectorExtraItem } from '@/popup/pages/swap/components/swap-catalog-token-picker'
-import { isZecToken } from '@/services/swap/intents/intents-api'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import {
   isOrdinarySwapDestinationEnabled,
   isOrdinarySwapSourceCatalogToken,

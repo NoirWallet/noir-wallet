@@ -27,7 +27,7 @@ import {
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
-import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { IntentsProtocolAssetPriceMapping } from '@/services/tokens/intents-wallet-assets'
 import type { EvmNetworkConfig } from '@/config/networks'

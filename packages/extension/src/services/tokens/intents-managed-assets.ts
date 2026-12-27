@@ -1,12 +1,10 @@
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { Network } from '@/types'
 
-import type { SwapToken } from '@/services/swap/intents/intents-api'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { RheaSwapToken } from '@/services/swap/rhea/rhea-swap-model'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmAssets
-} from '@/services/tokens/intents-evm-assets'
+import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import {
   createIntentsWalletAssetCatalog,
   resolveIntentsWalletAsset

@@ -7,7 +7,7 @@ import type {
   RheaSwapQuoteView,
   RheaSwapReviewView
 } from '@/services/swap/rhea'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { isOmniTrade, resolveMcaWallet } from '@/services/swap/rhea/rhea-swap-protocol'
 import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
