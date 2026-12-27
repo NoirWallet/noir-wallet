@@ -11,7 +11,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NETWORKS } from '../../src/config/networks'
-import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../src/config/multichain-feature-flags'
+import { resolveBuildNetwork, resolveE2eProfile } from '../../scripts/lib/extension-build-config'
+import {
+  ALL_CHAIN_FEATURE_FLAGS,
+  parseEnabledChainFeatureFlags
+} from '../../src/config/multichain-feature-flags'
 
 export { waitForBackgroundWalletInitialization } from './background-initialization'
 
@@ -22,8 +26,8 @@ type ExtensionFixtures = {
   popup: Page
 }
 
-export const e2eNetworkMode = process.env.NETWORK_MODE === 'testnet' ? 'testnet' : 'mainnet'
-export const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${e2eNetworkMode}-default`
+export const e2eNetworkMode = resolveBuildNetwork(process.env.NETWORK_MODE)
+export const e2eBuildProfile = resolveE2eProfile(e2eNetworkMode, process.env.E2E_BUILD_PROFILE)
 const extensionPackageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const extensionPackage = JSON.parse(
   readFileSync(path.resolve(extensionPackageDir, 'package.json'), 'utf8')
@@ -36,13 +40,11 @@ interface E2EBuildProfileMetadata {
   enabledChainFeatureFlags?: unknown
 }
 
-export function resolveExtensionDir(profile: string, enabledFlags: readonly string[]): string {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile)) {
-    throw new Error(`Invalid E2E_BUILD_PROFILE: ${profile}`)
-  }
-  if (!profile.startsWith(`${e2eNetworkMode}-`)) {
-    throw new Error(`E2E_BUILD_PROFILE ${profile} does not match NETWORK_MODE ${e2eNetworkMode}`)
-  }
+export function resolveExtensionDir(
+  requestedProfile: string,
+  enabledFlags: readonly string[]
+): string {
+  const profile = resolveE2eProfile(e2eNetworkMode, requestedProfile)
   const directory = path.resolve(extensionPackageDir, 'e2e-dist', profile)
   const metadata = JSON.parse(
     readFileSync(path.resolve(directory, 'e2e-build-profile.json'), 'utf8')
@@ -63,13 +65,10 @@ export function resolveExtensionDir(profile: string, enabledFlags: readonly stri
   return directory
 }
 
-export const e2eEnabledChainFeatureFlags = [
-  'chain.zcash',
-  ...(process.env.ENABLED_CHAIN_FEATURE_FLAGS === undefined
-    ? DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS
-    : process.env.ENABLED_CHAIN_FEATURE_FLAGS.split(',').map(flag => flag.trim())
-  ).filter(flag => flag.length > 0 && flag !== 'chain.zcash')
-].sort()
+export const e2eEnabledChainFeatureFlags = parseEnabledChainFeatureFlags(
+  process.env.ENABLED_CHAIN_FEATURE_FLAGS,
+  ALL_CHAIN_FEATURE_FLAGS
+)
 
 export const extensionDir = resolveExtensionDir(e2eBuildProfile, e2eEnabledChainFeatureFlags)
 

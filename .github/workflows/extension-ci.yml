@@ -1,9 +1,13 @@
 name: Extension CI
+run-name: >-
+  ${{ (github.event.label && (github.event.pull_request.head.repo.full_name != github.repository ||
+  (github.event.label.name != 'build:staging' && github.event.label.name != 'build:both')))
+  && 'Skip extension preview' || format('Extension preview for PR #{0}', github.event.pull_request.number) }}
 
 on:
   pull_request:
     branches: [main, 'release/**']
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - 'packages/extension/**'
       - '!packages/extension/**/*.md'
@@ -12,6 +16,8 @@ on:
       - 'scripts/lib/extension-release-history.mjs'
       - 'scripts/extract-changelog.mjs'
       - 'scripts/extension-preview-comment.mjs'
+      - 'scripts/extension-preview-plan.mjs'
+      - 'scripts/lib/extension-preview.mjs'
       - 'scripts/wasm-package.mjs'
       - 'scripts/lib/wasm-package-integrity.mjs'
       - 'scripts/sync-wasm-pkg.js'
@@ -34,8 +40,11 @@ on:
       - '.github/workflows/extension-preview-config.yml'
 
 concurrency:
-  group: extension-ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: >-
+    extension-ci-${{ (github.event.label && (github.event.pull_request.head.repo.full_name != github.repository ||
+    (github.event.label.name != 'build:staging' && github.event.label.name != 'build:both')))
+    && format('skipped-{0}', github.run_id) || github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 permissions:
   contents: read
@@ -43,14 +52,58 @@ permissions:
 
 env:
   HUSKY: 0
+  PR_APP_ORIGIN: ${{ vars.PR_APP_ORIGIN }}
+  PR_WORKBENCH_ORIGIN: ${{ vars.PR_WORKBENCH_ORIGIN }}
 
 jobs:
-  verify:
+  check:
+    if: >-
+      !github.event.label || (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.label.name == 'build:staging' || github.event.label.name == 'build:both'))
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Plan missing previews for the tested merge commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVM_HISTORY_API_ORIGIN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.EVM_HISTORY_API_ORIGIN || '' }}
+          RHEA_SEND_ACCESS_TOKEN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.RHEA_SEND_ACCESS_TOKEN || '' }}
+          RHEA_SWAP_ACCESS_TOKEN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.RHEA_SWAP_ACCESS_TOKEN || '' }}
+          STAGING_RHEA_SEND_ACCESS_TOKEN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.STAGING_RHEA_SEND_ACCESS_TOKEN || '' }}
+          STAGING_RHEA_SWAP_ACCESS_TOKEN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.STAGING_RHEA_SWAP_ACCESS_TOKEN || '' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/extension-preview-plan.mjs
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        if: steps.plan.outputs.verify == 'true'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.plan.outputs.verify == 'true'
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Verify extension
+        if: steps.plan.outputs.verify == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint:eslint packages/extension/src
+          pnpm test
+  build:
+    name: Build ${{ matrix.service }}
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
     runs-on: ubuntu-latest
     env:
-      PREVIEW_BUILD_CHANNEL: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'beta' || 'development' }}
-      PR_APP_ORIGIN: ${{ vars.PR_APP_ORIGIN }}
-      PR_WORKBENCH_ORIGIN: ${{ vars.PR_WORKBENCH_ORIGIN }}
+      BUILD_CHANNEL: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'beta' || 'development' }}
+      SERVICE_ENV: ${{ matrix.service }}
     steps:
       - name: Download public preview configuration
         if: github.event.pull_request.head.repo.full_name != github.repository && github.repository == 'NoirWallet/noir-wallet'
@@ -84,22 +137,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: wallet/pnpm-lock.yaml
       - name: Verify the tested merge commit
-        id: source
         run: |
           set -euo pipefail
           test "$(git -C wallet rev-parse HEAD)" = "$GITHUB_SHA"
       - run: pnpm install --frozen-lockfile
         working-directory: wallet
-      - name: Lint extension source
-        run: pnpm lint:eslint packages/extension/src
-        working-directory: wallet
-      - run: pnpm test
-        working-directory: wallet
       - name: Build and type-check fork extension
         if: github.event.pull_request.head.repo.full_name != github.repository
         working-directory: wallet
-        env:
-          BUILD_CHANNEL: development
         run: |
           node --input-type=module <<'NODE'
           import { spawnSync } from 'node:child_process'
@@ -122,10 +167,9 @@ jobs:
         if: github.event.pull_request.head.repo.full_name == github.repository
         working-directory: wallet
         env:
-          BUILD_CHANNEL: beta
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
-          RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
-          RHEA_SEND_ACCESS_TOKEN: ${{ vars.RHEA_SEND_ACCESS_TOKEN }}
+          RHEA_SWAP_ACCESS_TOKEN: ${{ vars[matrix.service == 'staging' && 'STAGING_RHEA_SWAP_ACCESS_TOKEN' || 'RHEA_SWAP_ACCESS_TOKEN'] }}
+          RHEA_SEND_ACCESS_TOKEN: ${{ vars[matrix.service == 'staging' && 'STAGING_RHEA_SEND_ACCESS_TOKEN' || 'RHEA_SEND_ACCESS_TOKEN'] }}
         run: |
           for name in RHEA_SWAP_ACCESS_TOKEN RHEA_SEND_ACCESS_TOKEN; do
             value="${!name}"
@@ -135,58 +179,51 @@ jobs:
             fi
           done
           pnpm build:extension
-      - name: Stage tested ZIPs
-        run: |
-          set -euo pipefail
-          zips=(wallet/packages/extension/dist/*.zip)
-          if [ "${#zips[@]}" -ne 1 ] || [ ! -f "${zips[0]}" ]; then
-            echo '::error::Expected exactly one extension ZIP'
-            exit 1
-          fi
-          mkdir -p raw-zips/dist
-          cp "${zips[0]}" raw-zips/dist/
-      - name: Package tested previews
-        id: package
+      - name: Package tested preview
         env:
-          RELEASE_MODE: preview
-          SOURCE_SHA: ${{ github.sha }}
-          SOURCE_REF: ${{ github.ref }}
-          WORKFLOW_SHA: ${{ github.sha }}
-          BUILD_CHANNEL: ${{ env.PREVIEW_BUILD_CHANNEL }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           node --input-type=module <<'NODE'
-          import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+          import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
           import { createHash } from 'node:crypto'
           const { version } = JSON.parse(readFileSync('wallet/packages/extension/package.json', 'utf8'))
           if (!/^\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?$/.test(version)) throw new Error('Invalid preview version')
-          const { SOURCE_SHA, SOURCE_REF, WORKFLOW_SHA, BUILD_CHANNEL, PR_NUMBER, PR_HEAD_SHA, PR_BASE_SHA, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env
-          const artifactLabel = `v${version.split('-')[0]}-pr.${PR_NUMBER}.${SOURCE_SHA.slice(0, 7)}`
-          const zips = readdirSync('raw-zips/dist').filter(name => name.endsWith('.zip'))
-          if (zips.length !== 1) throw new Error('Expected one V2 preview ZIP')
+          const { GITHUB_SHA, GITHUB_REF, BUILD_CHANNEL, SERVICE_ENV, PR_NUMBER, PR_HEAD_SHA, PR_BASE_SHA, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env
+          const artifactLabel = `v${version.split('-')[0]}-pr.${PR_NUMBER}.${GITHUB_SHA.slice(0, 7)}`
+          const dist = 'wallet/packages/extension/dist'
+          const zips = readdirSync(dist, { withFileTypes: true }).filter(file => file.name.endsWith('.zip'))
+          if (zips.length !== 1 || !zips[0].isFile()) throw new Error('Expected one V2 preview ZIP')
           mkdirSync('release-assets')
-          const name = `noir-wallet-${artifactLabel}.zip`
-          copyFileSync(`raw-zips/dist/${zips[0]}`, `release-assets/${name}`)
-          const zip = readFileSync(`release-assets/${name}`)
+          const name = `noir-wallet-${artifactLabel}-${SERVICE_ENV}.zip`
+          const zip = readFileSync(`${dist}/${zips[0].name}`)
+          writeFileSync(`release-assets/${name}`, zip)
           const sha256 = createHash('sha256').update(zip).digest('hex')
           const metadata = {
-            schemaVersion: 1, mode: 'preview', buildChannel: BUILD_CHANNEL, version,
-            sourceSha: SOURCE_SHA, sourceRef: SOURCE_REF, workflowSha: WORKFLOW_SHA,
+            schemaVersion: 1, mode: 'preview', buildChannel: BUILD_CHANNEL, serviceEnv: SERVICE_ENV, version,
+            sourceSha: GITHUB_SHA, sourceRef: GITHUB_REF, workflowSha: GITHUB_SHA,
             repository: GITHUB_REPOSITORY, runId: GITHUB_RUN_ID, runAttempt: GITHUB_RUN_ATTEMPT,
             prNumber: PR_NUMBER, prHeadSha: PR_HEAD_SHA, prBaseSha: PR_BASE_SHA, artifactLabel,
             assets: [{ network: 'multichain', name, sha256, size: zip.length }]
           }
           writeFileSync('release-assets/release-metadata.json', `${JSON.stringify(metadata, null, 2)}\n`)
           writeFileSync('release-assets/SHA256SUMS', `${sha256}  ${name}\n`)
-          writeFileSync('release-assets/release-body.md', `PR preview ${version}\n\nTested merge commit: ${SOURCE_SHA}\n`)
-          appendFileSync(process.env.GITHUB_OUTPUT, `artifact_label=${artifactLabel}\n`)
+          writeFileSync('release-assets/release-body.md', `PR preview ${version}\n\nTested merge commit: ${GITHUB_SHA}\n`)
           NODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: noir-wallet-development-${{ steps.package.outputs.artifact_label }}
+          name: noir-wallet-${{ matrix.service }}-pr.${{ github.event.pull_request.number }}.${{ matrix.key }}
           path: release-assets/
           retention-days: 3
           if-no-files-found: error
           compression-level: 0
+  verify:
+    needs: [check, build]
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful validation and requested builds
+        run: |
+          test '${{ needs.check.result }}' = success
+          test '${{ needs.build.result }}' = '${{ needs.check.outputs.build == 'true' && 'success' || 'skipped' }}'

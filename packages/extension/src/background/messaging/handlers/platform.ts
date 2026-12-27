@@ -1,9 +1,8 @@
-import { backgroundState } from '../../bootstrap/runtime-state'
+import { backgroundState, runtimeNetworkReady } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { switchGlobalNetworkMode } from '../../bootstrap/network-mode'
 import { getZcashAccountScopes, silentInitializeWasm } from '../../bootstrap/startup'
 import { evmSigningConformanceClient } from '../../bootstrap/context'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { SecureStorage } from '../../../core/wallet/secure-storage'
 import { zcashTxMonitor } from '../../chains/zcash/zcash-tx-monitor'
 import { loadTransactions } from '@/lib/indexed-db'
@@ -345,12 +344,13 @@ const handleGetBackgroundInitializationState: RuntimeHandler = (
 }
 
 const handleGetNetworkMode: RuntimeHandler = (_message, _sender, sendResponse) => {
-  sendResponse({
-    result: {
-      networkMode: DEFAULT_NETWORK,
-      restartRequired: backgroundState.networkRestartRequired
-    }
-  })
+  void runtimeNetworkReady.then(
+    networkMode =>
+      sendResponse({
+        result: { networkMode, restartRequired: backgroundState.networkRestartRequired }
+      }),
+    () => sendResponse({ error: 'Wallet network initialization failed' })
+  )
   return true
 }
 

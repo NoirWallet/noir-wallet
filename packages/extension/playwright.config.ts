@@ -1,4 +1,9 @@
 import { defineConfig } from '@playwright/test'
+import { SERVICE_ENVIRONMENTS } from './src/config/service-environments'
+
+Object.assign(globalThis, {
+  __SERVICE_CONFIG__: { environment: 'production', ...SERVICE_ENVIRONMENTS.production }
+})
 
 export default defineConfig({
   testDir: './tests',

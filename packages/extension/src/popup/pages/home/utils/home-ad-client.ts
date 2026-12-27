@@ -1,8 +1,9 @@
 import { DedupPromise } from '@/lib/async-utils'
 import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
 
-const HOME_AD_URL = 'https://api.zknoir.com/v1/ad'
-const CACHE_KEY = 'home_ad_cache_v1'
+const HOME_AD_URL = `${__SERVICE_CONFIG__.noirApiUrl}/v1/ad`
+const CACHE_KEY =
+  __SERVICE_CONFIG__.environment === 'staging' ? 'home_ad_cache_staging_v1' : 'home_ad_cache_v1'
 const REQUEST_OPTIONS = { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 10_000 }
 
 interface HomeAd {

@@ -1,7 +1,11 @@
-import { RHEA_API_URL, getRheaAccessTokens } from '@/config/intents'
+import {
+  RHEA_MCA_MANAGER,
+  RHEA_ONE_CLICK_QUOTE_URL,
+  getRheaAccessTokens,
+  rheaOneClickStatusUrl
+} from '@/config/intents'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { request } from '@/lib/fetch'
-import { fourMemeMcaAccountManager } from './config'
 
 const FOUR_MEME_SLIPPAGE_BPS = 50
 const ONE_CLICK_BNB_ASSET = 'nep141:bnb.omdep.near'
@@ -17,14 +21,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null
-}
-
-function quoteUrl(): string {
-  return `${RHEA_API_URL.replace(/\/+$/, '')}/api/1click/quote`
-}
-
-function statusUrl(depositAddress: string): string {
-  return `${RHEA_API_URL.replace(/\/+$/, '')}/api/1click/status?depositAddress=${encodeURIComponent(depositAddress)}`
 }
 
 function rheaHeaders(): Record<string, string> {
@@ -47,7 +43,7 @@ export async function quoteFourMemeMcaSetupPayment(input: {
     ok,
     body: parsedBody,
     parseError
-  } = await request(quoteUrl(), {
+  } = await request(RHEA_ONE_CLICK_QUOTE_URL, {
     method: 'POST',
     headers: rheaHeaders(),
     json: {
@@ -58,7 +54,7 @@ export async function quoteFourMemeMcaSetupPayment(input: {
       destinationAsset: ONE_CLICK_NEAR_ZEC_ASSET,
       amount: input.amount,
       refundTo: input.refundTo,
-      recipient: fourMemeMcaAccountManager(),
+      recipient: RHEA_MCA_MANAGER,
       recipientType: 'DESTINATION_CHAIN',
       refundType: 'ORIGIN_CHAIN',
       depositType: 'ORIGIN_CHAIN',
@@ -91,7 +87,7 @@ export async function readFourMemeMcaSetupPaymentStatus(depositAddress: string):
     ok,
     body: parsedBody,
     parseError
-  } = await request(statusUrl(depositAddress), {
+  } = await request(rheaOneClickStatusUrl(depositAddress), {
     method: 'GET',
     headers: rheaHeaders(),
     responseType: 'jsonResponse'

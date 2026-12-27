@@ -31,15 +31,15 @@ export function mountBackgroundServices(): void {
   backgroundServices.balanceStore = createBalanceStore()
   backgroundServices.taskAuthorizations = createTaskAuthorizations()
   backgroundServices.activityNotifications = createActivityNotifications()
+  backgroundServices.assetPriceStore = createAssetPriceStore()
+  backgroundServices.walletDAppConnection = createWalletDAppConnection()
 }
 
 export function mountNetworkBackgroundServices(): void {
-  backgroundServices.assetPriceStore = createAssetPriceStore()
   backgroundServices.rheaSwapService = createRheaSwapService()
   backgroundServices.combinedEvmSwap = createCombinedEvmSwap()
   backgroundServices.gasStationFundingCoordinator = createGasStationFundingCoordinator()
   backgroundServices.rheaSwapTransactionMonitor = createRheaSwapTransactionMonitor()
-  backgroundServices.walletDAppConnection = createWalletDAppConnection()
 }
 
 export function mountAutoLockCoordinator(): void {

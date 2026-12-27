@@ -10,6 +10,8 @@ on:
       - '.github/workflows/extension-preview-comment.yml'
       - 'scripts/ci-validated-scope.mjs'
       - 'scripts/extension-preview-comment.mjs'
+      - 'scripts/extension-preview-plan.mjs'
+      - 'scripts/lib/extension-preview.mjs'
       - 'tests/**'
       - 'scripts/extension-store-*.mjs'
       - 'scripts/extension-release*.mjs'

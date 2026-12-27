@@ -639,10 +639,10 @@ async function harness(
       signer,
       repository,
       assets: {
-        get: id => ({
-          asset: { id, chainId: id.split('/')[0] },
-          metadata: { decimals: near ? 24 : 18, symbol: near ? 'NEAR' : 'ETH' }
-        }),
+        get: id =>
+          id === assetId
+            ? { asset: { id, chainId: id.split('/')[0] }, metadata: near ? { symbol: 'NEAR', decimals: 24 } : { symbol: 'ETH', decimals: 18 } }
+            : undefined,
         list: () => []
       },
       evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],

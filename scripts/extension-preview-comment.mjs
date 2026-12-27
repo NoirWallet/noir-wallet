@@ -1,33 +1,24 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import {
+  availablePreviews,
+  githubRequest,
+  matchesRunHead,
+  pages,
+  positiveId,
+  previewIdentity,
+  previewRuns,
+  previewTargets,
+  services,
+  shaPattern,
+  successfulBuild,
+  workflowPath
+} from './lib/extension-preview.mjs'
 
 const marker = /^<!-- noir-extension-preview:(\d+):(\d+) -->/
-const shaPattern = /^[0-9a-f]{40}$/
-const positiveId = value => Number.isSafeInteger(value) && value > 0
-const previewName = prNumber =>
-  new RegExp(`^noir-wallet-development-v(\\d+)\\.\\d+\\.\\d+-pr\\.${prNumber}\\.[0-9a-f]{7}$`)
-const workflowPath = '.github/workflows/extension-ci.yml'
-
-async function pages(request, route, key) {
-  const items = []
-  for (let page = 1; page <= 20; page++) {
-    const result = await request(
-      `${route}${route.includes('?') ? '&' : '?'}per_page=100&page=${page}`
-    )
-    const batch = key ? result?.[key] : result
-    if (!Array.isArray(batch)) throw new Error('Invalid GitHub list response')
-    items.push(...batch)
-    if (batch.length < 100) return items
-  }
-  throw new Error('GitHub list exceeds the supported limit')
-}
-
 const previewTarget = (pr, repository) =>
   pr.base?.repo?.full_name?.toLowerCase() === repository.toLowerCase() &&
   /^(main|release\/.+)$/.test(pr.base?.ref)
-
-const matchesRunHead = (pr, run) =>
-  pr.head?.sha === run.head_sha && pr.head.repo?.id === run.head_repository.id
 
 async function associatedPullRequests(request, run, repository) {
   if (run.pull_requests?.length) return run.pull_requests
@@ -48,61 +39,46 @@ async function associatedPullRequests(request, run, repository) {
   return matches.length === 1 ? matches : []
 }
 
-function previewArtifact(artifacts, run, prNumber) {
-  const name = previewName(prNumber)
-  const matches = artifacts.filter(artifact => {
-    const match = name.exec(artifact.name)
-    return (
-      match &&
-      Number(match[1]) >= 2 &&
-      positiveId(artifact.id) &&
-      artifact.size_in_bytes > 0 &&
-      !artifact.expired &&
-      artifact.workflow_run?.id === run.id &&
-      artifact.workflow_run.head_sha === run.head_sha &&
-      Date.parse(artifact.created_at) >= Date.parse(run.run_started_at) &&
-      Number.isFinite(Date.parse(artifact.expires_at))
-    )
-  })
-  return matches.length === 1 ? matches[0] : null
-}
-
-function commentBody(repository, run, artifact, forkPreview) {
+function commentBody(repository, run, pr, previews, legacy) {
   const root = `https://github.com/${repository}`
+  const targets = legacy ? ['legacy'] : previewTargets(pr)
+  const utc = date => new Date(date).toISOString().replace('.000Z', ' UTC')
   const lines = [
     `<!-- noir-extension-preview:${run.id}:${run.run_attempt} -->`,
-    '## Extension test package',
+    '## Extension preview',
     '',
     `PR commit: [\`${run.head_sha.slice(0, 7)}\`](${root}/commit/${run.head_sha})`,
     `Extension CI: [${run.id}, attempt ${run.run_attempt}](${root}/actions/runs/${run.id}/attempts/${run.run_attempt})`,
-    ''
+    '',
+    '| Services | Package | Built | Expires |',
+    '| --- | --- | --- | --- |'
   ]
-  if (artifact) {
-    lines.push(
-      'Preview package: **ready**',
-      '',
-      `[Download V2 development package for PR head ${run.head_sha.slice(0, 7)}](${root}/actions/runs/${run.id}/artifacts/${artifact.id})`,
-      '',
-      `Built: ${new Date(artifact.created_at).toISOString().replace('.000Z', ' UTC')}.`,
-      `Expires: ${new Date(artifact.expires_at).toISOString().replace('.000Z', ' UTC')}. GitHub sign-in and repository access are required.`,
-      'The package metadata records the tested PR merge commit.',
-      'Includes one extension ZIP with runtime Mainnet/Testnet Mode.'
-    )
-    if (forkPreview)
+  for (const service of legacy ? targets : services) {
+    const artifact = previews.get(service)
+    const label = legacy ? 'Preview' : service === 'production' ? 'Production' : 'Staging'
+    if (artifact) {
+      const url = `${root}/actions/runs/${artifact.workflow_run.id}/artifacts/${artifact.id}`
       lines.push(
-        'Unofficial fork build. Use a separate browser profile and a test wallet; never import a real recovery phrase.'
+        `| ${label} | [Download ZIP](${url}) | ${utc(artifact.created_at)} | ${utc(artifact.expires_at)} |`
       )
-  } else {
-    if (run.status !== 'completed') lines.push('Preview package: **building**.')
-    else if (run.conclusion === 'success')
-      lines.push(
-        'Preview package: **unavailable or expired**. Re-run Extension CI for this commit.'
-      )
-    else
-      lines.push(
-        `Preview build: **${run.conclusion}**. No package was produced; see the build logs above.`
-      )
+    } else if (targets.includes(service)) {
+      const status =
+        run.status !== 'completed'
+          ? 'building'
+          : run.conclusion === 'success'
+            ? 'unavailable or expired'
+            : run.conclusion
+      lines.push(`| ${label} | **${status}** | - | - |`)
+    }
   }
+  lines.push(
+    '',
+    'GitHub sign-in and repository access are required. Each preview supports runtime Mainnet/Testnet Mode.'
+  )
+  if (pr.head.repo.full_name !== pr.base.repo.full_name)
+    lines.push(
+      'Unofficial fork build. Use a separate browser profile and a test wallet; never import a real recovery phrase.'
+    )
   return `${lines.join('\n')}\n`
 }
 
@@ -111,7 +87,8 @@ export async function reportExtensionPreview({
   runId,
   runAttempt,
   eventAction = 'completed',
-  request
+  request,
+  env = process.env
 }) {
   if (
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository || '') ||
@@ -131,7 +108,7 @@ export async function reportExtensionPreview({
   ) {
     throw new Error('Expected a wallet verification PR run from this repository')
   }
-  if (run.run_attempt !== runAttempt) return []
+  if (run.run_attempt !== runAttempt || run.display_title === 'Skip extension preview') return []
   if (
     !['requested', 'queued', 'in_progress', 'completed', 'waiting', 'pending'].includes(run.status)
   )
@@ -154,10 +131,6 @@ export async function reportExtensionPreview({
   }
   if (!Array.isArray(run.pull_requests)) throw new Error('Invalid build PR response')
   const associated = await associatedPullRequests(request, run, repository)
-  const artifacts =
-    run.status === 'completed' && run.conclusion === 'success'
-      ? await pages(request, `actions/runs/${runId}/artifacts`, 'artifacts')
-      : []
   const updated = []
   for (const number of new Set(associated.map(pr => pr.number))) {
     if (!positiveId(number)) throw new Error('Invalid associated PR number')
@@ -182,42 +155,42 @@ export async function reportExtensionPreview({
     })
     if (newer) continue
     // A newer run may exist before its requested-event reporter creates a comment.
-    const runs = await pages(
-      request,
-      `actions/workflows/extension-ci.yml/runs?event=pull_request&head_sha=${run.head_sha}`,
-      'workflow_runs'
-    )
+    const runs = await previewRuns(request, run.head_sha)
+    const sources = [run]
     let newerRun = false
     for (const other of runs) {
       if (
-        other.id <= runId ||
-        other.path !== workflowPath ||
-        other.event !== 'pull_request' ||
-        other.head_repository?.id !== run.head_repository.id ||
-        other.head_sha !== run.head_sha
+        other.id === runId ||
+        !matchesRunHead(pr, other) ||
+        other.repository?.full_name?.toLowerCase() !== repository.toLowerCase()
       )
         continue
       const otherPrs = await associatedPullRequests(request, other, repository)
       if (otherPrs.some(associatedPr => associatedPr.number === number)) {
-        newerRun = true
-        break
+        if (other.id > runId) {
+          newerRun = true
+          break
+        }
+        if (pr.head.repo.full_name === pr.base.repo.full_name) sources.push(other)
       }
     }
     if (newerRun) continue
-    const artifact = previewArtifact(artifacts, run, number)
+    const legacy = run.display_title !== `Extension preview for PR #${number}`
+    const previews = await availablePreviews(request, pr, legacy ? [run] : sources, env, legacy)
     const existing = own[0]
-    const forkPreview = pr.head.repo.full_name?.toLowerCase() !== repository.toLowerCase()
-    const body = commentBody(repository, run, artifact, forkPreview)
+    const body = commentBody(repository, run, pr, previews, legacy)
     if (existing?.body === body && run.status !== 'completed') continue
     // A push while inventorying artifacts must not advertise an old commit as current.
     const current = await request(`pulls/${number}`)
     if (
       current.state !== 'open' ||
+      !matchesRunHead(current, run) ||
       current.base?.ref !== pr.base.ref ||
-      current.head?.repo?.id !== pr.head.repo.id
+      current.base?.sha !== pr.base.sha ||
+      current.merge_commit_sha !== pr.merge_commit_sha
     )
       continue
-    if (current.head.sha === run.head_sha && existing?.body !== body) {
+    if (existing?.body !== body) {
       if (existing) {
         if (!positiveId(existing.id)) throw new Error('Invalid preview comment ID')
         await request(`issues/comments/${existing.id}`, { method: 'PATCH', body: { body } })
@@ -226,82 +199,58 @@ export async function reportExtensionPreview({
       }
       updated.push(number)
     }
-    if (run.status === 'completed' && eventAction === 'completed') {
-      if (artifact && current.head.sha === run.head_sha)
-        await retainPreviewArtifacts({
-          request,
-          run,
-          repository,
-          prNumber: number,
-          headRepositoryId: pr.head.repo.id
-        })
+    if (previews.size && run.status === 'completed' && eventAction === 'completed') {
+      await retainPreviewArtifacts({ request, run, repository, prNumber: number })
     }
   }
   return updated
 }
 
-async function retainPreviewArtifacts({ request, run, repository, prNumber, headRepositoryId }) {
+async function retainPreviewArtifacts({ request, run, repository, prNumber }) {
   const all = await pages(request, 'actions/artifacts', 'artifacts')
-  const candidates = all.filter(artifact => {
-    const match = previewName(prNumber).exec(artifact.name)
-    return (
-      match &&
-      Number(match[1]) >= 2 &&
-      positiveId(artifact.id) &&
-      positiveId(artifact.workflow_run?.id) &&
-      shaPattern.test(artifact.workflow_run.head_sha) &&
-      !artifact.expired
-    )
-  })
-  if (candidates.length <= 2) return
-  const verified = []
-  for (const artifact of candidates) {
-    if (!Number.isFinite(Date.parse(artifact.created_at))) continue
-    const source =
-      artifact.workflow_run.id === run.id
-        ? run
-        : await request(`actions/runs/${artifact.workflow_run.id}`)
+  const candidates = new Map([...services, 'legacy'].map(service => [service, []]))
+  for (const artifact of all) {
+    const identity = previewIdentity(artifact, prNumber)
     if (
-      source?.id !== artifact.workflow_run.id ||
-      source.path !== workflowPath ||
-      source.event !== 'pull_request' ||
-      source.repository?.full_name?.toLowerCase() !== repository.toLowerCase() ||
-      source.status !== 'completed' ||
-      source.conclusion !== 'success' ||
-      source.head_repository?.id !== headRepositoryId ||
-      source.head_sha !== artifact.workflow_run.head_sha ||
-      !Number.isFinite(Date.parse(source.run_started_at)) ||
-      Date.parse(artifact.created_at) < Date.parse(source.run_started_at) ||
-      !Array.isArray(source.pull_requests)
+      !identity ||
+      !positiveId(artifact.workflow_run?.id) ||
+      !shaPattern.test(artifact.workflow_run.head_sha)
     )
       continue
-    const associated = source.pull_requests.length
-      ? source.pull_requests
-      : await pages(request, `commits/${source.head_sha}/pulls`)
-    if (!associated.some(pr => pr.number === prNumber)) continue
-    verified.push(artifact)
+    candidates.get(identity.service).push(artifact)
   }
-  verified.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
-  for (const artifact of verified.slice(2))
-    await request(`actions/artifacts/${artifact.id}`, { method: 'DELETE' })
-}
-
-function githubRequest(repository, token) {
-  if (!token) throw new Error('GH_TOKEN is required')
-  return async (route, { method = 'GET', body } = {}) => {
-    const response = await fetch(`https://api.github.com/repos/${repository}/${route}`, {
-      method,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        'Content-Type': 'application/json'
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30000)
-    })
-    if (!response.ok) throw new Error(`Preview comment request failed (${response.status})`)
-    return response.status === 204 ? null : response.json()
+  for (const [service, artifacts] of candidates) {
+    if (artifacts.length <= 2) continue
+    artifacts.sort(
+      (left, right) =>
+        Date.parse(right.created_at) - Date.parse(left.created_at) || right.id - left.id
+    )
+    let kept = 0
+    for (const artifact of artifacts) {
+      const source =
+        artifact.workflow_run.id === run.id
+          ? run
+          : await request(`actions/runs/${artifact.workflow_run.id}`)
+      if (
+        source?.id !== artifact.workflow_run.id ||
+        source.path !== workflowPath ||
+        source.event !== 'pull_request' ||
+        source.repository?.full_name?.toLowerCase() !== repository.toLowerCase() ||
+        source.status !== 'completed' ||
+        source.head_repository?.id !== run.head_repository.id ||
+        source.head_sha !== artifact.workflow_run.head_sha ||
+        !Number.isFinite(Date.parse(source.run_started_at)) ||
+        Date.parse(artifact.created_at) < Date.parse(source.run_started_at) ||
+        !Array.isArray(source.pull_requests)
+      )
+        continue
+      const associated = source.pull_requests.length
+        ? source.pull_requests
+        : await pages(request, `commits/${source.head_sha}/pulls`)
+      if (!associated.some(pr => pr.number === prNumber)) continue
+      if (!(await successfulBuild(request, source, service))) continue
+      if (++kept > 2) await request(`actions/artifacts/${artifact.id}`, { method: 'DELETE' })
+    }
   }
 }
 

@@ -3,7 +3,6 @@ import { backgroundState, runtimeNetworkReady } from './bootstrap/runtime-state'
 import {
   mountAutoLockCoordinator,
   mountBackgroundServices,
-  mountNetworkBackgroundServices,
   mountTransportRoutingSettings,
   mountWalletCleanupCoordinator,
   observeBackgroundTransactionCommits,
@@ -38,7 +37,6 @@ if (PRIVATE_TRANSPORT.available)
 
 mountBackgroundServices()
 observeBackgroundTransactionCommits()
-mountNetworkBackgroundServices()
 registerAccountContextInvalidators()
 mountAutoLockCoordinator()
 

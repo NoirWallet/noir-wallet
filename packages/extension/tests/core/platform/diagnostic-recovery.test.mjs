@@ -145,10 +145,8 @@ test('diagnostic recovery and export redact full records before enforcing the by
     storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) }
   }))
   globalThis.chrome = { runtime: { getManifest: () => ({ version: '0.0.0' }) } }
-  globalThis.__NETWORK_MODE__ = 'mainnet'
   t.after(() => {
     delete globalThis.chrome
-    delete globalThis.__NETWORK_MODE__
   })
   const request = message =>
     new Promise(resolve => {
@@ -156,7 +154,8 @@ test('diagnostic recovery and export redact full records before enforcing the by
         handleDiagnosticLogMessage(
           parseTrustedExtensionRuntimeMessage(message),
           resolve,
-          () => false
+          () => false,
+          async () => 'testnet'
         ),
         true
       )
@@ -169,6 +168,7 @@ test('diagnostic recovery and export redact full records before enforcing the by
   const result = await request({ type: 'EXPORT_DIAGNOSTIC_LOGS' })
   assert.equal(result.success, true)
   assert.equal(result.count, 2)
+  assert.match(result.text, /^Network: testnet$/m)
   assert.equal(files.has('indexeddb-migration.jsonl'), false)
   assert.doesNotMatch(files.get('entries-0.jsonl'), /0xc7c7/)
   assert.doesNotMatch(result.text, /0xc7c7/)

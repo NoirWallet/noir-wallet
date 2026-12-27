@@ -1,5 +1,4 @@
 export {
-  NEAR_ACCOUNT_CREATE_TIMEOUT_MS,
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
   NearAccountCreateUnavailableError,

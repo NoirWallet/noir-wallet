@@ -1,4 +1,4 @@
-import { backgroundState } from '../bootstrap/runtime-state'
+import { backgroundState, runtimeNetworkReady } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
 import { refreshIntentsProtocolAssets } from '../bootstrap/multichain-runtime'
 import { routeConfidentialFundingMessage } from '../dapp/shield/shield-runtime'
@@ -148,7 +148,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     handleDiagnosticLogMessage(
       trustedMessage,
       sendResponse,
-      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document',
+      () => runtimeNetworkReady
     )
   )
     return true
@@ -188,7 +189,9 @@ export function registerRuntimeMessageRouter(): void {
     if (preInit !== undefined) return preInit
     if (
       isRuntimeRecord(message) &&
-      (message.type === 'GET_WALLET_SESSION_STATE' || message.type === 'GET_SYNC_STATE')
+      (message.type === 'GET_WALLET_SESSION_STATE' ||
+        message.type === 'GET_SYNC_STATE' ||
+        message.type === 'GET_NETWORK_MODE')
     ) {
       return handleRuntimeMessage(message, sender, sendResponse)
     }

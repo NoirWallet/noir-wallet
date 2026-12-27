@@ -1,6 +1,7 @@
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
 import { backgroundServices } from './services'
+import { mountNetworkBackgroundServices } from './compose'
 import { BALANCE_SYNC_ALARM, BALANCE_SYNC_SCHEDULE_STATE_KEY, mempool } from './context'
 import { scheduleMultichainRuntimeReload } from './multichain-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
@@ -226,7 +227,10 @@ export function startBackgroundRuntime(): void {
   )
   credentialLifecycle.upgrade = walletUpgrade
   backgroundServices.walletUpgrade = walletUpgrade
-  const walletMetadataReady = runtimeNetworkReady.then(walletUpgrade?.prepare)
+  const walletMetadataReady = runtimeNetworkReady.then(() => {
+    mountNetworkBackgroundServices()
+    return walletUpgrade?.prepare()
+  })
   backgroundServices.walletMetadataReady = walletMetadataReady
   const multichainStartupReady = walletMetadataReady.then(async () => {
     void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)

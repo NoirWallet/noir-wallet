@@ -1,5 +1,5 @@
 import type { EvmNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { Network } from '@/types'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -26,7 +26,7 @@ import { getPancakeSwapTokenIcon } from '@/services/tokens/pancakeswap'
 import { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
 import { TokenTradabilityService } from '@/services/tokens/token-tradability'
 
-const tokenDiscoverySchedule = new EvmTokenDiscoverySchedule(DEFAULT_NETWORK)
+const tokenDiscoverySchedules = new Map<Network, EvmTokenDiscoverySchedule>()
 const tokenTradabilityOptions = { readCatalog: getCachedBackgroundRheaSwapTokens }
 export const backgroundTokenTradability = {
   mainnet: new TokenTradabilityService('mainnet', tokenTradabilityOptions),
@@ -44,22 +44,23 @@ interface BackgroundUserEvmAssetRuntime {
 }
 
 export async function createBackgroundUserEvmAssetRuntime(
+  network: Network,
   evmNetworks: readonly EvmNetworkConfig[],
   customEvmNetworks: readonly EvmNetworkConfig[],
   pools: { clearUserAssetPool(assetId: string): Promise<void> },
   refreshSwapCatalog: () => Promise<void>
 ): Promise<BackgroundUserEvmAssetRuntime> {
-  const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
+  const chains = createInitialProductChainRegistry(network, customEvmNetworks)
   const bundledAssets = createAssetRegistry(
     chains,
-    getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks)
+    getBundledInitialProductAssetDefinitions(network, customEvmNetworks)
   )
-  const repository = new ChromeUserEvmAssetCatalogRepository(DEFAULT_NETWORK, chains)
-  const detectedRepository = new ChromeDetectedEvmAssetCatalogRepository(DEFAULT_NETWORK, chains)
+  const repository = new ChromeUserEvmAssetCatalogRepository(network, chains)
+  const detectedRepository = new ChromeDetectedEvmAssetCatalogRepository(network, chains)
   const rpcByChainId = new Map<string, ReturnType<typeof createConfiguredEvmRpcClient>>(
-    evmNetworks.map(network => [
-      network.chainId,
-      createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+    evmNetworks.map(evmNetwork => [
+      evmNetwork.chainId,
+      createConfiguredEvmRpcClient(network, evmNetwork)
     ])
   )
   const resolveRpc = (chainId: string) => {
@@ -77,12 +78,17 @@ export async function createBackgroundUserEvmAssetRuntime(
         ?.metadata.iconUrl ?? (await getPancakeSwapTokenIcon(assetId)),
     resolveRpc
   })
-  const tradability = backgroundTokenTradability[DEFAULT_NETWORK]
+  let schedule = tokenDiscoverySchedules.get(network)
+  if (!schedule) {
+    schedule = new EvmTokenDiscoverySchedule(network)
+    tokenDiscoverySchedules.set(network, schedule)
+  }
+  const tradability = backgroundTokenTradability[network]
   const detectedCoordinator = new DetectedEvmAssetCoordinator({
     chains,
     repository: detectedRepository,
     discovery: new EvmTokenDiscoveryClient({ chains }),
-    schedule: tokenDiscoverySchedule,
+    schedule,
     bundledAssets,
     filterCandidates: candidates =>
       tradability.filter(candidates, { evmNetworks, refreshCatalog: refreshSwapCatalog }),
@@ -125,7 +131,7 @@ export async function createBackgroundUserEvmAssetRuntime(
   return Object.freeze({
     coordinator,
     detectedCoordinator,
-    visibility: new ChromeTokenVisibilityRepository(DEFAULT_NETWORK),
+    visibility: new ChromeTokenVisibilityRepository(network),
     records,
     detectedRecords,
     definitions: Object.freeze([
