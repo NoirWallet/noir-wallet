@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { CustomEvmNetwork } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
@@ -57,8 +57,8 @@ export function Networks() {
   const settings = useSettingsStore(state => state.chainEndpointSettings)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
   const loadSettings = useSettingsStore(state => state.loadSettings)
-  const [ready, setReady] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const ready = loadStatus === 'ready'
   const [editing, setEditing] = useState<CustomEvmNetwork | null | undefined>(undefined)
   const [detailChainId, setDetailChainId] = useState<string | null>(null)
   const [form, setForm] = useState<CustomEvmNetworkForm>(emptyCustomEvmNetworkForm)
@@ -69,6 +69,7 @@ export function Networks() {
   const error =
     failureMessage && typeof failureMessage !== 'string' ? t(failureMessage.key) : failureMessage
   const operation = useRef(0)
+  const readOperation = useRef(0)
   const options = useMemo(() => buildNetworkSettingsOptions(settings), [settings])
   const detail = options.find(option => option.chainId === detailChainId)
   const customNetwork =
@@ -79,44 +80,34 @@ export function Networks() {
     __ENABLED_CHAIN_FEATURE_FLAGS__
   ).newOperationsEnabled
 
+  const readSettings = useCallback(
+    async (initial: boolean) => {
+      const request = ++readOperation.current
+      setLoadStatus('loading')
+      setError(null)
+      try {
+        if (initial) await loadSettings().catch(() => {})
+        if (request !== readOperation.current) return
+        const result = await chainEndpointSettingsClient.read()
+        if (request !== readOperation.current) return
+        setSettings(result)
+        setLoadStatus('ready')
+      } catch (failure) {
+        if (request !== readOperation.current) return
+        setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
+        setLoadStatus('failed')
+      }
+    },
+    [loadSettings, setSettings]
+  )
+
   useEffect(() => {
-    let alive = true
-    void loadSettings()
-      .catch(() => {})
-      .then(() => chainEndpointSettingsClient.read())
-      .then(
-        result => {
-          if (!alive) return
-          setSettings(result)
-          setReady(true)
-          setLoading(false)
-        },
-        failure => {
-          if (!alive) return
-          setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
-          setLoading(false)
-        }
-      )
+    void readSettings(true)
     return () => {
-      alive = false
+      readOperation.current += 1
       operation.current += 1
     }
-  }, [loadSettings, setSettings])
-
-  const retryLoad = async () => {
-    if (loading) return
-    setLoading(true)
-    setError(null)
-    try {
-      const result = await chainEndpointSettingsClient.read()
-      setSettings(result)
-      setReady(true)
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
-    } finally {
-      setLoading(false)
-    }
-  }
+  }, [readSettings])
 
   const openEditor = (network: CustomEvmNetwork | null) => {
     setEditing(network)
@@ -245,8 +236,8 @@ export function Networks() {
             {error}
           </p>
         )}
-        {!ready && !loading && (
-          <Button size="sm" variant="outline" onClick={() => void retryLoad()}>
+        {loadStatus === 'failed' && (
+          <Button size="sm" variant="outline" onClick={() => void readSettings(false)}>
             {t('common.retry')}
           </Button>
         )}

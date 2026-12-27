@@ -6,9 +6,9 @@ import { resolvePersistedNetworkMode, SETTINGS_STORAGE_KEY } from '@/lib/wallet-
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
-import type { ReadyExportViewingKeyScope } from '../utils/scope'
+import type { Network } from '@/types'
 
-export function useExport(scope: ReadyExportViewingKeyScope) {
+export function useExport(walletId: string, accountId: string, network: Network) {
   const { t } = useTranslation()
   const [password, setPasswordState] = useState('')
   const [viewingKey, setViewingKey] = useState('')
@@ -18,7 +18,6 @@ export function useExport(scope: ReadyExportViewingKeyScope) {
   const active = useRef(false)
   const exportInFlight = useRef(false)
   const { copyToClipboard, copyFailed, showToast } = useCopyToClipboard()
-  const { walletId, accountId, network } = scope
 
   useLayoutEffect(() => {
     active.current = true

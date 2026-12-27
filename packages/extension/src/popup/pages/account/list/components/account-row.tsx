@@ -15,22 +15,6 @@ import type { AccountNetworkView } from '@/services/account/account-networks-cli
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { accountNetworkIconChain } from '@/services/account/account-network-presentation'
 
-function SelectedAccountIndicator({ selected }: { selected: boolean }) {
-  const { t } = useTranslation()
-  if (!selected) return null
-  return (
-    <span
-      aria-label={selected ? t('account.current') : undefined}
-      className={cn(
-        'flex size-[18px] shrink-0 items-center justify-center rounded-full',
-        selected && 'bg-foreground text-wallet-surface'
-      )}
-    >
-      {selected && <Icon icon="lucide:check" width={13} height={13} />}
-    </span>
-  )
-}
-
 function AccountChainIcons({ networks }: { networks: readonly AccountNetworkView[] }) {
   const families = new Set<string>()
   const iconNetworks = networks.filter(network => {
@@ -59,7 +43,6 @@ export function AccountRow({
   name,
   networks,
   active,
-  removing = false,
   onSelect,
   onRename,
   portfolioValue,
@@ -70,7 +53,6 @@ export function AccountRow({
   name: string
   networks: readonly AccountNetworkView[]
   active: boolean
-  removing?: boolean
   onSelect: () => void
   onRename: (name: string) => Promise<void>
   portfolioValue: AccountPortfolioValueSnapshot | null
@@ -96,7 +78,6 @@ export function AccountRow({
           aria-label={t('portfolio.switchAccount', { name })}
           aria-current={active ? 'true' : undefined}
           className="wallet-interactive absolute inset-0 z-0 enabled:hover:bg-wallet-surface enabled:active:bg-wallet-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed"
-          disabled={removing}
           onPointerDown={() => {
             selectionStartedWhileEditing.current = editingName
           }}
@@ -116,24 +97,21 @@ export function AccountRow({
                 kind="account"
                 onSave={onRename}
                 onEditingChange={setEditingName}
-                disabled={removing}
                 className="text-base font-medium leading-[21px]"
                 endContent={<AccountChainIcons networks={networks} />}
               />
             </div>
-            {removing ? (
-              <Icon
-                icon="lucide:loader-2"
-                className="animate-spin text-primary"
-                width={14}
-                height={14}
-              />
-            ) : (
-              <AccountTotalValue snapshot={portfolioValue} hidden={balancesHidden} />
-            )}
+            <AccountTotalValue snapshot={portfolioValue} hidden={balancesHidden} />
           </div>
           <div className="pointer-events-auto flex shrink-0 items-center gap-1">
-            <SelectedAccountIndicator selected={active} />
+            {active && (
+              <span
+                aria-label={t('account.current')}
+                className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-foreground text-wallet-surface"
+              >
+                <Icon icon="lucide:check" width={13} height={13} />
+              </span>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -141,7 +119,6 @@ export function AccountRow({
                   size="icon-sm"
                   aria-label={t('account.actions', { name })}
                   onClick={event => event.stopPropagation()}
-                  disabled={removing}
                   className="size-6 text-muted"
                 >
                   <Icon icon="lucide:ellipsis" width={16} height={16} />

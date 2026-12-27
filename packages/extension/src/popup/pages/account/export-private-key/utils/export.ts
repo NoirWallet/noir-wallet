@@ -4,16 +4,6 @@ import {
   type PrivateKeyExportFormat
 } from '@/services/wallet/private-key-export'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import type { BitcoinAddressType } from './networks'
-
-export type ExportPrivateKeyMessage = {
-  readonly type: 'EXPORT_PRIVATE_KEY'
-  readonly walletId: string
-  readonly accountId: string
-  readonly chainId: string
-  readonly password: string
-  readonly bitcoinAddressType?: BitcoinAddressType
-}
 
 export type ExportPrivateKeyReadResult =
   | {
@@ -30,24 +20,6 @@ export type ExportPrivateKeyReadResult =
       readonly ok: false
       readonly kind: 'invalid'
     }
-
-export function buildExportPrivateKeyMessage(input: {
-  readonly walletId: string
-  readonly accountId: string
-  readonly chainId: string
-  readonly password: string
-  readonly family: AccountNetworkView['chain']['family']
-  readonly bitcoinAddressType: BitcoinAddressType
-}): ExportPrivateKeyMessage {
-  return {
-    type: 'EXPORT_PRIVATE_KEY',
-    walletId: input.walletId,
-    accountId: input.accountId,
-    chainId: input.chainId,
-    password: input.password,
-    ...(input.family === 'bitcoin' ? { bitcoinAddressType: input.bitcoinAddressType } : {})
-  }
-}
 
 export function readExportPrivateKeyResult(
   response: unknown,
@@ -78,18 +50,4 @@ export function readExportPrivateKeyResult(
     privateKey: value.privateKey,
     format: value.format
   }
-}
-
-export function canManageNearKeys(input: {
-  readonly family: AccountNetworkView['chain']['family'] | undefined
-  readonly password: string
-  readonly walletId: string
-  readonly accountId: string
-}): boolean {
-  return (
-    input.family === 'near' &&
-    Boolean(input.password) &&
-    input.walletId.length > 0 &&
-    input.accountId.length > 0
-  )
 }

@@ -4,20 +4,18 @@ import { Button } from '@/popup/components/ui/button'
 export function GroupActionRow({
   label,
   adding = false,
-  disabled = false,
   emphasizedIcon = false,
   onClick
 }: {
   label: string
   adding?: boolean
-  disabled?: boolean
   emphasizedIcon?: boolean
   onClick: () => void
 }) {
   return (
     <Button
       onClick={onClick}
-      disabled={disabled}
+      disabled={adding}
       variant="ghost"
       className="h-[68px] w-full justify-start gap-2.5 rounded-none px-5 pb-[10px] pt-0 text-sm font-normal leading-[18px] text-foreground hover:bg-wallet-surface"
     >

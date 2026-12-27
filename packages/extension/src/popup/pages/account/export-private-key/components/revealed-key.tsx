@@ -13,8 +13,6 @@ export function RevealedKey({
   format,
   visible,
   selectedGroup,
-  selected,
-  selectedLabel,
   showToast,
   copied,
   onVisibleChange,
@@ -24,14 +22,13 @@ export function RevealedKey({
   readonly format: PrivateKeyExportFormat | null
   readonly visible: boolean
   readonly selectedGroup: AccountNetworkDisplayGroup | undefined
-  readonly selected: boolean
-  readonly selectedLabel: string | undefined
   readonly showToast: boolean
   readonly copied: boolean
   readonly onVisibleChange: (visible: boolean) => void
   readonly onCopy: () => void
 }) {
   const { t } = useTranslation()
+  const network = selectedGroup?.networks[0]
   return (
     <div className="page-container">
       <CopyToast show={showToast} />
@@ -45,7 +42,11 @@ export function RevealedKey({
           formatLabel={format ?? undefined}
           leading={selectedGroup ? <NetworkIcon group={selectedGroup} /> : undefined}
           title={
-            selected ? <p className="truncate text-sm font-medium">{selectedLabel}</p> : undefined
+            network ? (
+              <p className="truncate text-sm font-medium">
+                {selectedGroup?.family === 'evm' ? 'EVM' : network.chain.displayName}
+              </p>
+            ) : undefined
           }
         />
       </div>

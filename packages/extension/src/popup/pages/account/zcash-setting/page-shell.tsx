@@ -1,8 +1,10 @@
 import { useTranslation } from '@/i18n'
+import { getAccountDisplayName } from '@/lib/format'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { ShieldedAddressHistorySheet } from '@/popup/components/zcash/ShieldedAddressHistorySheet'
 import { useResyncZcash } from '@/popup/hooks/useResyncZcash'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { receivingAddresses } from '@/services/account/account-network-presentation'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashDerivationPaths } from '@/lib/zcash-derivation'
@@ -10,24 +12,37 @@ import { AccountSummary } from './components/account-summary'
 import { AddressesSection } from './components/addresses-section'
 import { BirthdaySection } from './components/birthday-section'
 import { DerivationPaths } from './components/derivation-paths'
-import type { useBirthday } from './hooks/use-birthday'
-import type { useCatalog } from './hooks/use-catalog'
-import type { useShielded } from './hooks/use-shielded'
-import type { ReadyZcashSettingsScope } from './utils/scope'
+import { useBirthday } from './hooks/use-birthday'
+import { useCatalog } from './hooks/use-catalog'
+import { useShielded } from './hooks/use-shielded'
+import { useWalletStore } from '@/store/wallet-store'
+import type { AccountData } from '@/types'
 
-export function PageShell({
-  scope,
-  catalog,
-  birthday,
-  shielded,
-  bonsai
+export function AccountZcashSettings({
+  walletId,
+  account
 }: {
-  readonly scope: ReadyZcashSettingsScope
-  readonly catalog: ReturnType<typeof useCatalog>
-  readonly birthday: ReturnType<typeof useBirthday>
-  readonly shielded: ReturnType<typeof useShielded>
-  readonly bonsai: string | undefined
+  walletId: string
+  account: AccountData
 }) {
+  const accountId = account.id
+  const isCurrentAccount = useWalletStore(
+    state => state.currentWalletId === walletId && state.currentAccountId === accountId
+  )
+  const accountName = useWalletStore(state =>
+    getAccountDisplayName(walletId, accountId, account.name, state.accountDisplayNames)
+  )
+  const currentAddresses = account.networkAddresses?.[DEFAULT_NETWORK] ?? account.addresses
+  const catalog = useCatalog(walletId, accountId)
+  const birthday = useBirthday(walletId, accountId, account.birthdayHeight)
+  const shielded = useShielded({
+    walletId,
+    accountId,
+    activeAccount: catalog.activeAccount,
+    canRotateShielded: catalog.canRotateShielded,
+    updateShieldedAddress: catalog.updateShieldedAddress
+  })
+  const bonsai = useBonsaiAddress(walletId, accountId)
   const { t } = useTranslation()
   const openResyncZcash = useResyncZcash()
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
@@ -35,7 +50,7 @@ export function PageShell({
   const derivationPaths = getZcashDerivationPaths(
     DEFAULT_NETWORK,
     catalog.network?.accountDerivationPath,
-    scope.currentAddresses,
+    currentAddresses,
     catalog.network?.addresses.find(address => address.scheme === 'zcash-transparent-p2pkh')?.value
   )
 
@@ -46,8 +61,8 @@ export function PageShell({
       <ShieldedAddressHistorySheet
         open={shielded.historyOpen}
         onOpenChange={shielded.setHistoryOpen}
-        addresses={scope.shieldedAddresses}
-        current={scope.currentAddresses}
+        addresses={account.networkShieldedReceiveAddressHistory?.[DEFAULT_NETWORK] ?? []}
+        current={currentAddresses}
         disabled={!catalog.activeAccount || shielded.isRotatingShielded}
         selectingAddress={shielded.selectingAddress}
         error={shielded.historyError}
@@ -56,32 +71,24 @@ export function PageShell({
         isCopied={index => isCopied(`history-${index}`)}
       />
       <div className="page-content space-y-3 pt-4">
-        <AccountSummary accountName={scope.accountName} network={catalog.network} />
+        <AccountSummary accountName={accountName} network={catalog.network} />
         <BirthdaySection
-          birthdayLoading={birthday.birthdayLoading}
-          birthdayDate={birthday.birthdayDate}
-          birthdayHeight={birthday.birthdayHeight}
-          isCurrentAccount={scope.isCurrentAccount}
+          {...birthday}
+          isCurrentAccount={isCurrentAccount}
           birthdayCopied={isCopied('birthday')}
           onCopyHeight={() => {
             if (birthday.birthdayHeight) {
               void copyToClipboard(String(birthday.birthdayHeight), 'birthday')
             }
           }}
-          onResync={() =>
-            void openResyncZcash(
-              scope.wallet.id,
-              scope.account.id,
-              scope.account.birthdayHeight || 0
-            )
-          }
+          onResync={() => void openResyncZcash(walletId, accountId, account.birthdayHeight || 0)}
         />
         <AddressesSection
           addressLoading={catalog.addressLoading}
           addressError={catalog.addressError}
           network={catalog.network}
           orderedAddresses={orderedAddresses}
-          isCurrentAccount={scope.isCurrentAccount}
+          isCurrentAccount={isCurrentAccount}
           activeAccount={catalog.activeAccount}
           canRotateShielded={catalog.canRotateShielded}
           isRotatingShielded={shielded.isRotatingShielded}

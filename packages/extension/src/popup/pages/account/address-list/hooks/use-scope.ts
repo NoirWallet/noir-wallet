@@ -1,57 +1,42 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
+import { getZcashChainId } from '@/core/chains/registry'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { useWalletStore } from '@/store/wallet-store'
-import { readAddressListRoute } from '../route'
 import {
-  addressListRemountKey,
-  isRequestedIncognito,
-  resolveAddressListIdentity,
-  resolvePreferredReceiveScheme,
-  type AddressListScope
-} from '../utils/scope'
+  publicZcashSchemes,
+  publicZcashSource
+} from '@/services/account/account-network-presentation'
+import { useWalletStore } from '@/store/wallet-store'
 
-export function useScope(
-  receive: boolean,
-  receiveAccount?: ActiveAccountIdentity
-): AddressListScope {
+export type ReadyAddressListScope = NonNullable<ReturnType<typeof useScope>>
+
+export function useScope(receive: boolean, receiveAccount?: ActiveAccountIdentity) {
   const location = useLocation()
-  const [searchParams] = useSearchParams()
-  const route = readAddressListRoute(searchParams)
+  const [params] = useSearchParams()
   const activeWalletId = useWalletStore(state => state.currentWalletId)
   const activeAccountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
-  const identity = resolveAddressListIdentity({
-    routeWalletId: route.walletId,
-    routeAccountId: route.accountId,
-    receive,
-    receiveAccount,
-    activeWalletId,
-    activeAccountId
-  })
-  const requestedIncognito = isRequestedIncognito(route.mode)
-  if (!identity) return { kind: 'missing' }
+  const walletId =
+    params.get('walletId') ?? (receive ? (receiveAccount?.walletId ?? activeWalletId) : null)
+  const accountId =
+    params.get('accountId') ?? (receive ? (receiveAccount?.accountId ?? activeAccountId) : null)
+  if (!walletId || !accountId) return null
 
+  const mode = params.get('mode')
+  const requestedIncognito = mode === 'incognito' || mode === 'private'
+  const chainId = params.get('chainId')
+  const source =
+    receive &&
+    chainId === getZcashChainId(network) &&
+    publicZcashSource(params.get('fundingSource'))
   return {
-    kind: 'ready',
-    walletId: identity.walletId,
-    accountId: identity.accountId,
+    walletId,
+    accountId,
     network,
-    active: identity.walletId === activeWalletId && identity.accountId === activeAccountId,
+    active: walletId === activeWalletId && accountId === activeAccountId,
     receive,
     requestedIncognito,
-    preferredReceiveScheme: resolvePreferredReceiveScheme({
-      receive,
-      chainId: route.chainId,
-      network,
-      fundingSource: route.fundingSource
-    }),
-    chainId: route.chainId,
-    remountKey: addressListRemountKey({
-      network,
-      walletId: identity.walletId,
-      accountId: identity.accountId,
-      locationKey: location.key,
-      requestedIncognito
-    })
+    preferredReceiveScheme: source ? publicZcashSchemes[source] : undefined,
+    chainId,
+    remountKey: JSON.stringify([network, walletId, accountId, location.key, requestedIncognito])
   }
 }

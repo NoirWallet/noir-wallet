@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
+import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type dayjs from '@/lib/dayjs'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useTranslation } from '@/i18n'
 import {
   nearAccountChoicePath,
@@ -14,13 +18,20 @@ import {
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import type { ReadyNetworksScope } from './use-scope'
-import type { useSelection } from './use-selection'
-import { chainIdsForFamilies, isManageableSoftwareWallet, sameFamilies } from '../utils/families'
+import type { AccountData, Network } from '@/types'
+import type { useNetworkOptions } from './use-network-options'
+import { shouldChooseZcashHistory, type ZcashHistory } from '../utils/zcash-history'
 
-export function useSave(
-  scope: ReadyNetworksScope,
-  selection: ReturnType<typeof useSelection>,
+export function useNetworkSelection(
+  options: ReturnType<typeof useNetworkOptions>,
+  scope: {
+    walletId: string
+    account: AccountData
+    guideMode: boolean
+    currentNetwork: Network
+    currentWalletId: string | null
+    currentAccountId: string | null
+  },
   refreshAddresses: () => void
 ) {
   const { t } = useTranslation()
@@ -28,32 +39,19 @@ export function useSave(
   const [saving, setSaving] = useState(false)
   const attempts = useRef(new LatestAttempt())
   const savingRef = useRef(false)
-  const {
-    walletId,
-    accountId,
-    wallet,
-    initial,
-    chains,
-    guideMode,
-    currentWalletId,
-    currentAccountId
-  } = scope
-  const {
-    selected,
-    history,
-    date,
-    height,
-    choosingZcashHistory,
-    recoveryFloor,
-    changed,
-    setError
-  } = selection
-
-  const resetSave = useCallback(() => {
-    attempts.current.invalidate()
-    savingRef.current = false
-    setSaving(false)
-  }, [])
+  const { walletId, account, guideMode, currentWalletId, currentAccountId, currentNetwork } = scope
+  const accountId = account.id
+  const { available, initial, suggested, addFamily, chains } = options
+  const [selected, setSelected] = useState<readonly AccountNetworkFamily[]>(suggested)
+  const [history, setHistory] = useState<ZcashHistory>('new')
+  const [date, setDate] = useState<dayjs.Dayjs | null>(null)
+  const [height, setHeight] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const initializedScope = useRef<string | null>(null)
+  const scopeKey = `${currentNetwork}:${walletId}:${accountId}:${addFamily}`
+  const choosingZcashHistory = shouldChooseZcashHistory(account, selected)
+  const recoveryFloor = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
+  const changed = available.some(family => selected.includes(family) !== initial.includes(family))
 
   useEffect(() => {
     const pending = attempts.current
@@ -61,8 +59,23 @@ export function useSave(
   }, [])
 
   useEffect(() => {
-    resetSave()
-  }, [walletId, accountId, scope.currentNetwork, scope.addFamily, resetSave])
+    if (initializedScope.current === scopeKey) return
+    initializedScope.current = scopeKey
+    setSelected(suggested)
+    setHistory('new')
+    setDate(null)
+    setHeight('')
+    setError(null)
+  }, [scopeKey, suggested])
+
+  useEffect(() => {
+    attempts.current.invalidate()
+    savingRef.current = false
+    setSaving(false)
+  }, [walletId, accountId, currentNetwork, addFamily])
+
+  const chainIdsFor = (families: readonly AccountNetworkFamily[]) =>
+    chains.filter(chain => families.includes(chain.family)).map(chain => chain.id)
 
   const save = async () => {
     if (savingRef.current) return
@@ -100,15 +113,16 @@ export function useSave(
         if (!attempts.current.isCurrent(attempt)) return
       }
       const familyPlan = planAccountNetworkFamilySave({ initial, selected })
-      const softwareMnemonic = isManageableSoftwareWallet(wallet)
-      if (familyPlan.action === 'choose-near' && softwareMnemonic && walletId && accountId) {
+      if (familyPlan.action === 'choose-near') {
         const keeping = familyPlan.families
-        if (keeping.length > 0 && !sameFamilies(keeping, initial)) {
+        const selectionChanged =
+          keeping.length !== initial.length || keeping.some(family => !initial.includes(family))
+        if (keeping.length > 0 && selectionChanged) {
           await setAccountNetworkSelection({
             walletId,
             accountId,
             families: keeping,
-            chainIds: chainIdsForFamilies(chains, keeping),
+            chainIds: chainIdsFor(keeping),
             ...(birthdayHeight === undefined ? {} : { birthdayHeight })
           })
           await rehydrateWalletStore()
@@ -128,7 +142,7 @@ export function useSave(
         walletId,
         accountId,
         families: selected,
-        chainIds: chainIdsForFamilies(chains, selected),
+        chainIds: chainIdsFor(selected),
         ...(birthdayHeight === undefined ? {} : { birthdayHeight })
       })
       await rehydrateWalletStore()
@@ -150,6 +164,21 @@ export function useSave(
   const leave = () => (guideMode ? navigate('/', { replace: true }) : goBack())
 
   return {
+    selected,
+    changed,
+    history,
+    setHistory,
+    date,
+    setDate,
+    height,
+    setHeight,
+    error,
+    choosingZcashHistory,
+    recoveryFloor,
+    changeSelected: (families: readonly AccountNetworkFamily[]) => {
+      setSelected(families)
+      setError(null)
+    },
     saving,
     save,
     leave

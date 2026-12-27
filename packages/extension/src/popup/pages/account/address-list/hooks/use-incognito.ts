@@ -6,12 +6,11 @@ import { incognitoPresentation } from '@/services/account/account-network-presen
 import { manageableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { useWalletStore } from '@/store/wallet-store'
 import {
-  canManageSoftwareNetworks,
-  filterVisibleNetworks,
   groupVisibleNetworks,
-  missingManageableFamilies
+  missingManageableFamilies,
+  type AddressMode
 } from '../utils/networks'
-import type { ReadyAddressListScope } from '../utils/scope'
+import type { ReadyAddressListScope } from './use-scope'
 import type { useCatalog } from './use-catalog'
 
 export function useIncognito(
@@ -26,7 +25,7 @@ export function useIncognito(
   const { incognito, loading, reload } = catalog
   const [verification, setVerification] = useState<'idle' | 'pending' | 'failed'>('idle')
   const [networkQuery, setNetworkQuery] = useState('')
-  const [selectedMode, setMode] = useState<'public' | 'private' | null>(
+  const [selectedMode, setMode] = useState<AddressMode | null>(
     requestedIncognito ? 'private' : null
   )
   const availableFamilies = useMemo(manageableSoftwareAccountFamilies, [])
@@ -35,9 +34,8 @@ export function useIncognito(
   const resumeIncognitoSetup = useIncognitoSetupResume(!loading)
   const defaultMode = !receive && executionMode.state?.mode === 'private' ? 'private' : 'public'
   const addressMode = showAddresses ? (selectedMode ?? defaultMode) : 'public'
-  const canManage = canManageSoftwareNetworks(wallet, account)
   const missingFamilies = missingManageableFamilies({
-    canManage,
+    wallet,
     account,
     network,
     availableFamilies,
@@ -45,21 +43,14 @@ export function useIncognito(
   })
   const groups = useMemo(
     () =>
-      groupVisibleNetworks(
-        filterVisibleNetworks({
-          networks: catalog.catalogAccount?.networks ?? [],
-          incognitoNetworks: incognito.networks,
-          addressMode,
-          query: networkQuery
-        }),
-        addressMode
-      ),
+      groupVisibleNetworks({
+        networks: catalog.catalogAccount?.networks ?? [],
+        incognitoNetworks: incognito.networks,
+        addressMode,
+        query: networkQuery
+      }),
     [addressMode, catalog.catalogAccount, incognito.networks, networkQuery]
   )
-
-  useEffect(() => {
-    setMode(requestedIncognito ? 'private' : null)
-  }, [walletId, accountId, requestedIncognito])
 
   useEffect(() => {
     if (showAddresses) return

@@ -2,7 +2,6 @@ import { AddWalletContent, type AddWalletAction } from '@/popup/components/accou
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
 import { openHardwareConnectTab } from '@/lib/hardware-tab'
-import { resolveAddWalletNavigation } from '../utils/add-wallet'
 
 export function useAddWallet() {
   const { navigate } = useNavigate()
@@ -14,12 +13,9 @@ export function useAddWallet() {
       body: resolve => <AddWalletContent onSelect={resolve} />
     })
 
-    const next = resolveAddWalletNavigation(action)
-    if (!next) return
-    if (next.type === 'navigate') {
-      navigate(next.path)
-      return
-    }
-    openHardwareConnectTab(next.vendor)
+    if (action === 'import') navigate('/import-wallet')
+    if (action === 'private-key') navigate('/import-private-key')
+    if (action === 'create') navigate('/add-wallet')
+    if (action === 'ledger' || action === 'keystone') openHardwareConnectTab(action)
   }
 }

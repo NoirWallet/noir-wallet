@@ -2,22 +2,19 @@ import { useTranslation } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
 import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-preview'
-import { nearDiscoveryListAccounts } from '../utils/near'
 
 export function NearDiscovery({
   preview,
   selectedAccountIds,
   networkMode,
   onSelectedAccountIdsChange,
-  onRetry,
-  onUseImplicitAccount
+  onRetry
 }: {
   readonly preview: PrivateKeyAddressPreview
   readonly selectedAccountIds: readonly string[]
   readonly networkMode: 'mainnet' | 'testnet'
   readonly onSelectedAccountIdsChange: (accountIds: readonly string[]) => void
   readonly onRetry: () => void
-  readonly onUseImplicitAccount: () => void
 }) {
   const { t } = useTranslation()
   const discovery = preview.nearDiscovery
@@ -27,7 +24,7 @@ export function NearDiscovery({
     <>
       <NearAccountDiscoveryList
         mode="multi"
-        accounts={nearDiscoveryListAccounts(preview)}
+        accounts={discovery.accounts.map(account => ({ ...account, balanceState: 'ready' }))}
         selectedAccountIds={selectedAccountIds}
         onSelectedAccountIdsChange={onSelectedAccountIdsChange}
         truncated={discovery.truncated}
@@ -42,7 +39,7 @@ export function NearDiscovery({
         }
         onRetryBalance={onRetry}
         onCreateNamedAccount={() => undefined}
-        onUseImplicitAccount={onUseImplicitAccount}
+        onUseImplicitAccount={() => undefined}
       />
       {discovery.namedLookup === 'unavailable' && (
         <InlineError

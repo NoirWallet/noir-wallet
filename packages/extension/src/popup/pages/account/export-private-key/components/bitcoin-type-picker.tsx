@@ -1,5 +1,12 @@
 import { useTranslation } from '@/i18n'
-import { BITCOIN_TYPES, type BitcoinAddressType } from '../utils/networks'
+const BITCOIN_TYPES = [
+  ['p2wpkh', 'Native SegWit'],
+  ['p2pkh', 'Legacy'],
+  ['p2sh-p2wpkh', 'Nested SegWit'],
+  ['p2tr', 'Taproot']
+] as const
+
+export type BitcoinAddressType = (typeof BITCOIN_TYPES)[number][0]
 
 export function BitcoinTypePicker({
   value,

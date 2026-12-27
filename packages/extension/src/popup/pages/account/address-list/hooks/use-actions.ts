@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { useBonsaiAddress, usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import type { AddressMode, ReadyAddressListScope } from '../utils/scope'
+import type { AddressMode } from '../utils/networks'
+import type { ReadyAddressListScope } from './use-scope'
 import { receiveFocusedChainId, type AddressQrTarget, type PrivateAddressAction } from '../utils/qr'
+
+export type AddressActionsState = ReturnType<typeof useActions>
 
 export function useActions(scope: ReadyAddressListScope) {
   const { walletId, accountId, active, receive } = scope
@@ -15,12 +17,11 @@ export function useActions(scope: ReadyAddressListScope) {
     null
   )
   const [evmExpanded, setEvmExpanded] = useState(false)
-  const [params] = useSearchParams()
 
   usePortfolioSnapshot(walletId, accountId, {
     enabled: active && receive,
     autoRefresh: false,
-    focusedChainId: receiveFocusedChainId(qrTarget, params.get('chainId'))
+    focusedChainId: receiveFocusedChainId(qrTarget, scope.chainId)
   })
 
   const resetActions = useCallback(() => {
@@ -32,10 +33,6 @@ export function useActions(scope: ReadyAddressListScope) {
     setQrTarget(target => (target?.confidential ? null : target))
     setPrivateAddressAction(null)
   }, [])
-
-  const copyAddress = (value: string, key: string) => {
-    void copyToClipboard(value, key)
-  }
 
   const showQr = (target: AddressQrTarget) => {
     if (target.confidential) {
@@ -49,28 +46,15 @@ export function useActions(scope: ReadyAddressListScope) {
     setPrivateAddressAction({ address })
   }
 
-  const copyEvmHeader = (address: string, mode: AddressMode) => {
-    if (mode === 'private') {
-      setPrivateAddressAction({ address })
-      return
-    }
-    void copyToClipboard(address, 'evm-header')
-  }
-
   const showEvmQr = (network: AccountNetworkView, address: string, mode: AddressMode) => {
     const target = network.addresses[0]
     if (!target || !address) return
-    const qr: AddressQrTarget = {
+    showQr({
       network,
       address: mode === 'private' ? { ...target, value: address } : target,
       displayName: 'Ethereum & EVM',
       confidential: mode === 'private'
-    }
-    if (mode === 'private') {
-      setPrivateAddressAction({ address, qrTarget: qr })
-      return
-    }
-    setQrTarget(qr)
+    })
   }
 
   const copyQrAddress = (target: AddressQrTarget) => {
@@ -102,7 +86,7 @@ export function useActions(scope: ReadyAddressListScope) {
   }
 
   return {
-    copyToClipboard,
+    copyAddress: copyToClipboard,
     showToast,
     isCopied,
     copyFailed,
@@ -113,10 +97,8 @@ export function useActions(scope: ReadyAddressListScope) {
     setEvmExpanded,
     resetActions,
     hidePrivateAddresses,
-    copyAddress,
     showQr,
     copyPrivateExecution,
-    copyEvmHeader,
     showEvmQr,
     copyQrAddress,
     closeQr,

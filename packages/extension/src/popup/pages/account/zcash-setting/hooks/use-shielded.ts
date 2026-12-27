@@ -1,22 +1,20 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useState } from 'react'
 import { classifyError } from '@/lib/errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
-import { replaceShieldedAddress } from '../utils/addresses'
 
 export function useShielded({
   walletId,
   accountId,
   activeAccount,
   canRotateShielded,
-  setNetwork
+  updateShieldedAddress
 }: {
   readonly walletId: string
   readonly accountId: string
   readonly activeAccount: boolean
   readonly canRotateShielded: boolean
-  readonly setNetwork: Dispatch<SetStateAction<AccountNetworkView | null>>
+  readonly updateShieldedAddress: (address: string) => void
 }) {
   const [isRotatingShielded, setIsRotatingShielded] = useState(false)
   const [waitingForSync, setWaitingForSync] = useState<boolean | null>(null)
@@ -71,7 +69,7 @@ export function useShielded({
         walletId,
         accountId
       )
-      setNetwork(current => replaceShieldedAddress(current, addresses.shielded))
+      updateShieldedAddress(addresses.shielded)
     } catch (error) {
       setRotationError(classifyError(error).userMessage)
     } finally {
@@ -89,7 +87,7 @@ export function useShielded({
         accountId,
         shielded
       )
-      setNetwork(current => replaceShieldedAddress(current, addresses.shielded))
+      updateShieldedAddress(addresses.shielded)
       setHistoryOpen(false)
     } catch (error) {
       setHistoryError(classifyError(error).userMessage)

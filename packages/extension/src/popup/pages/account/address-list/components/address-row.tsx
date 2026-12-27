@@ -5,32 +5,15 @@ import {
   accountNetworkAddressLabel,
   zcashAddressSource
 } from '@/services/account/account-network-presentation'
-import type {
-  AccountNetworkAddressView,
-  AccountNetworkView
-} from '@/services/account/account-networks-client'
 import { cn } from '@/lib/utils'
-import type { AddressQrTarget } from '../utils/qr'
-import { AddressActions } from './address-actions'
+import { AddressActions, type AddressProps } from './address-actions'
 import { AddressValue } from './address-value'
 
 export function AddressRow({
-  network,
-  address,
-  displayName,
   legacyDisclosure,
-  onCopy,
-  isCopied,
-  onShowQr
-}: {
-  readonly network: AccountNetworkView
-  readonly address: AccountNetworkAddressView
-  readonly displayName?: string
-  readonly legacyDisclosure?: ReactNode
-  readonly onCopy: (address: string, key: string) => void
-  readonly isCopied: (key: string) => boolean
-  readonly onShowQr: (target: AddressQrTarget) => void
-}) {
+  ...props
+}: AddressProps & { legacyDisclosure?: ReactNode }) {
+  const { network, address } = props
   const { t } = useTranslation()
   const zcashType = zcashAddressSource(address)
   const bitcoinType =
@@ -54,14 +37,7 @@ export function AddressRow({
       />
       {zcashType && <ZcashFundingBadge source={zcashType} />}
       {legacyDisclosure}
-      <AddressActions
-        network={network}
-        address={address}
-        displayName={displayName}
-        onCopy={onCopy}
-        isCopied={isCopied}
-        onShowQr={onShowQr}
-      />
+      <AddressActions {...props} />
     </div>
   )
 }

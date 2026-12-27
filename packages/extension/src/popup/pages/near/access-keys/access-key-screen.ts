@@ -5,17 +5,10 @@
  */
 import { sameNearChainPublicKey } from '@/core/chains/near/access-keys'
 import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
-import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
-import {
-  isAccountChainEnabled,
-  type AccountNetworkFamily
-} from '@/core/wallet/account-network-selection'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
-import { BUILD_DEFAULT_NETWORK, getNearNetworkConfig } from '@/config/networks'
-import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
-import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
 import { SETTINGS_STORAGE_KEY, resolvePersistedNetworkMode } from '@/lib/wallet-settings-storage'
-import type { AccountData, KeySource, Network } from '@/types'
+import type { KeySource, Network } from '@/types'
 import type { NearKeySecurityState } from '@/popup/components/near/access-keys/types'
 import type {
   NearAccessKeyCopyKey,
@@ -81,30 +74,6 @@ export interface NearAccessKeysScreenModel {
   readonly addOptions: ParsedNearAccessKeyList['addOptions']
 }
 
-export interface NearAccessKeySnapshot {
-  readonly publicKey: string
-  readonly presence: ParsedNearAccessKeyView['presence']
-}
-
-export function nearFeatureEnabled(): boolean {
-  return readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG)
-}
-
-export function nearAccessKeysEntryVisible(input: {
-  readonly nearFeatureEnabled: boolean
-  readonly account: AccountData
-  readonly network: Network
-}): boolean {
-  if (!input.nearFeatureEnabled) return false
-  const chainId = getNearNetworkConfig(input.network).chainId
-  return isAccountChainEnabled(
-    input.account,
-    input.network,
-    'near' satisfies AccountNetworkFamily,
-    chainId
-  )
-}
-
 export function readNearAccessKeyScope(
   walletId: string | null,
   accountId: string | null
@@ -120,15 +89,6 @@ export function nearAccessKeysPath(
   const params = new URLSearchParams({ walletId: scope.walletId, accountId: scope.accountId })
   const suffix = leaf.length > 0 ? `/${leaf}` : ''
   return `/near-access-keys${suffix}?${params.toString()}`
-}
-
-export function nearAccessKeyExportPath(scope: NearAccessKeyScope, publicKey: string): string {
-  const params = new URLSearchParams({
-    walletId: scope.walletId,
-    accountId: scope.accountId,
-    publicKey
-  })
-  return `/near-access-keys/export?${params.toString()}`
 }
 
 export function nearAccessKeysScreen(input: {
@@ -165,26 +125,6 @@ export function nearAccessKeysScreen(input: {
   }
 }
 
-export function nearAccessKeySnapshots(
-  views: readonly ParsedNearAccessKeyView[]
-): readonly NearAccessKeySnapshot[] {
-  return views
-    .filter(view => view.permission === 'full-access')
-    .map(view => ({ publicKey: view.publicKey, presence: view.presence }))
-}
-
-export function addedNearAccessKey(
-  before: readonly NearAccessKeySnapshot[] | null,
-  after: readonly NearAccessKeySnapshot[]
-): string | null {
-  if (!before) return null
-  const previous = new Map(before.map(item => [item.publicKey, item.presence]))
-  const changed = after.filter(
-    item => item.presence === 'on-chain' && previous.get(item.publicKey) !== 'on-chain'
-  )
-  return changed.length === 1 ? (changed[0]?.publicKey ?? null) : null
-}
-
 export function setPrimaryNoticeKeys(
   card: NearAccessKeyCardModel
 ): readonly NearAccessKeyCopyKey[] {
@@ -199,23 +139,6 @@ export function revokeNoticeKeys(card: NearAccessKeyCardModel): readonly NearAcc
   if (card.otherWalletPrimary) notices.push('otherWalletPrimaryWarning')
   notices.push(card.recoveryKey)
   return notices
-}
-
-export function blockReasonKey(
-  reason: 'hardware' | 'pea' | 'account-not-on-chain' | 'insufficient-balance'
-): NearAccessKeyCopyKey {
-  if (reason === 'hardware') return 'hardwareReadOnly'
-  if (reason === 'pea') return 'peaReadOnly'
-  return 'insufficientNearAdd'
-}
-
-export function detectedNearPrivateKeyFormat(
-  value: string
-): 'formatNearEd25519' | 'formatNearMlDsa65' | null {
-  const detected = detectPrivateKeyImport(value)
-  if (detected?.format === 'near-ed25519') return 'formatNearEd25519'
-  if (detected?.format === 'near-ml-dsa-65') return 'formatNearMlDsa65'
-  return null
 }
 
 export function exportFormatKey(
