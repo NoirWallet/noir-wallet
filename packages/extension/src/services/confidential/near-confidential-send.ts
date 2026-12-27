@@ -2,12 +2,6 @@ export const NEAR_CONFIDENTIAL_PROVIDER_LABEL = 'NEAR Confidential'
 
 export type NearIntentsSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT'
 
-export function isNearIntentsRouter(router: string | null | undefined): boolean {
-  if (!router) return false
-  const slug = router.trim().toLowerCase()
-  return slug === 'near-confidential' || slug.includes('nearintents')
-}
-
 export function feeCoverageSwapType(mode: 'cover' | 'deduct'): NearIntentsSwapType {
   return mode === 'cover' ? 'EXACT_OUTPUT' : 'EXACT_INPUT'
 }

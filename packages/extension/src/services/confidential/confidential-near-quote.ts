@@ -8,10 +8,6 @@ export const NEAR_CONFIDENTIAL_CHAIN_ASSET_ID = 'near:mainnet/slip44:397'
 export const NEAR_CONFIDENTIAL_DEPOSIT_MODE = 'SIMPLE'
 const NEAR_DEPOSIT_ADDRESS = /^[0-9a-f]{64}$/
 
-export function isNearConfidentialProtocolAsset(assetId: string): boolean {
-  return assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-}
-
 /** NEAR-chain nep141 ids and catalog `1cs_v1:near:` ids. Bare omft and omdep ids stay on their origin chain. */
 export function isNearChainConfidentialProtocolAsset(assetId: string): boolean {
   return nearOperationWalletAssetId(assetId) !== null

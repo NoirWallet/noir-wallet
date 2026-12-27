@@ -1,4 +1,3 @@
-import { formatBaseUnitAmount } from '@/lib/number-format'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
 import type { GasStationChain } from '@/services/gas-station/api/endpoints'
 import { createGasStationQuote } from '@/services/gas-station/operation'
@@ -47,8 +46,4 @@ export function createNearGasStationPreview(input: {
       customFee: false
     }
   }
-}
-
-export function formatNearGasStationFee(amountRaw: string, decimals: number): string {
-  return formatBaseUnitAmount(amountRaw, decimals)
 }

@@ -330,14 +330,6 @@ export function nearAccessKeyAddHardwareMessage(input: {
   }
 }
 
-export function nearAccessKeyWalletPhraseMessage(scope: NearAccessKeyScope): NearAccessKeyRequest {
-  return {
-    type: 'NEAR_ACCESS_KEY_WALLET_PHRASE',
-    walletId: scope.walletId,
-    accountId: scope.accountId
-  }
-}
-
 export function nearAccessKeyExportPhraseMessage(input: {
   readonly scope: NearAccessKeyScope
   readonly publicKey: string
@@ -509,13 +501,6 @@ export function requestNearAccessKeyAddHardware(
   return sendNearAccessKey(nearAccessKeyAddHardwareMessage(input), parseOp, send, 'add')
 }
 
-export function requestNearAccessKeyWalletPhrase(
-  scope: NearAccessKeyScope,
-  send?: NearAccessKeySender
-): Promise<NearAccessKeyResult<ParsedNearAccessKeyDraft>> {
-  return sendNearAccessKey(nearAccessKeyWalletPhraseMessage(scope), parseWalletPhrase, send)
-}
-
 export function requestNearAccessKeyExportPhrase(
   input: {
     readonly scope: NearAccessKeyScope
@@ -679,14 +664,6 @@ function parseList(value: unknown): ParsedNearAccessKeyList | null {
     accountOnChain: value.accountOnChain,
     otherWalletPrimaryPublicKeys
   }
-}
-
-function parseWalletPhrase(value: unknown): ParsedNearAccessKeyDraft | null {
-  if (!isRecord(value)) return null
-  const words = parseWords(value.words)
-  const confirmIndexes = parseConfirmIndexes(value.confirmIndexes)
-  if (!words || !confirmIndexes || !isPublicKey(value.publicKey)) return null
-  return { draftId: 'wallet-seed', publicKey: value.publicKey, words, confirmIndexes }
 }
 
 function parsePhrase(value: unknown): { readonly words: readonly string[] } | null {

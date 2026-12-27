@@ -293,10 +293,6 @@ export function resolveBalanceTransferIntent(value: string | null | undefined) {
 
 export type BalanceTransferIntent = NonNullable<ReturnType<typeof resolveBalanceTransferIntent>>
 
-export function balanceTransferLabel(intent: BalanceTransferIntent): 'Deposit' | 'Withdraw' {
-  return intent === 'deposit' ? 'Deposit' : 'Withdraw'
-}
-
 export function fixedTransferSide(intent: BalanceTransferIntent | null): 'to' | 'from' | null {
   return intent === 'deposit' ? 'to' : intent === 'withdraw' ? 'from' : null
 }
