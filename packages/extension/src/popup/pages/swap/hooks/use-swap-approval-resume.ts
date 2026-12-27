@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { useTranslation } from '@/i18n'
+import { resolveSwapApprovalDestination } from '@/services/swap/swap-page-model'
+import { resolveSwapApprovalTokenPair } from '@/services/swap/swap-token-selection'
 import { useSwapApprovalContinuation } from '@/popup/hooks/useSwapApprovalContinuation'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
@@ -16,7 +19,7 @@ export function useSwapApprovalResume(
   { restore, restoredId }: ReturnType<typeof useSwapMode>
 ) {
   const { t } = useTranslation()
-  const { walletId, accountId } = useSwapAccount()
+  const { walletId, accountId, activeAccount, portfolio, zcashOptions } = useSwapAccount()
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const submittedApproval = useSwapWorkflowState(state => state.submittedApproval)
@@ -32,24 +35,51 @@ export function useSwapApprovalResume(
 
   useEffect(() => {
     if (!restore || !publicSwap || restoredId.current === restore.record.transactionId) return
-    if (publicSwap.swap.areTokensLoading || publicSwap.swap.destinationTokensLoading) return
-    const restored = publicSwap.swap.restoreSelection({
-      sourceMode: restore.record.sourceMode,
-      sourceAssetId: restore.record.sourceAssetId,
-      destinationAssetId: restore.record.destinationAssetId,
-      amountIn: restore.record.amountIn,
+    const { swap, receiveTargets } = publicSwap
+    if (swap.areTokensLoading || swap.destinationTokensLoading || !activeAccount || !portfolio)
+      return
+    const { record } = restore
+    const pair = resolveSwapApprovalTokenPair({
+      sourceAssetId: record.sourceAssetId,
+      destinationAssetId: record.destinationAssetId,
+      sourceTokens: swap.sourceTokens,
+      destinationTokens: swap.destinationTokens
+    })
+    if (!pair) {
+      swap.setQuoteError(t('swap.assetsUnavailable'))
+      return
+    }
+    if (!isZecToken(pair.tokenOut) && !publicSwap.receiveTargetsReady) return
+    const destination = resolveSwapApprovalDestination(
+      record,
+      pair.tokenOut,
+      portfolio,
+      receiveTargets,
+      publicSwap.privateExecutionAddresses,
+      zcashOptions
+    )
+    if (!destination) {
+      swap.setQuoteError(t('swap.destinationChanged'))
+      return
+    }
+    const restored = swap.restoreSelection({
+      sourceMode: record.sourceMode,
+      sourceAssetId: record.sourceAssetId,
+      destinationAssetId: record.destinationAssetId,
+      amountIn: record.amountIn,
       recipientAddress: ''
     })
     if (!restored) {
-      patch({ quoteError: t('swap.restoreChanged') })
+      swap.setQuoteError(t('swap.restoreChanged'))
       return
     }
-    restoredId.current = restore.record.transactionId
+    if (destination.zcashType) swap.setAddressType(destination.zcashType)
+    restoredId.current = record.transactionId
     patch({
       submittedApproval: restore.submittedApproval,
       viewStep: 'approval-pending'
     })
-  }, [patch, publicSwap, restore, restoredId, t])
+  }, [activeAccount, patch, portfolio, publicSwap, restore, restoredId, t, zcashOptions])
 
   const continueAfterApproval = useSwapApprovalContinuation({
     phase: viewStep === 'progress' ? 'input' : viewStep,

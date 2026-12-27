@@ -31,6 +31,7 @@ import {
   filterConfidentialFundingSourceTokens,
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
+  resolveSwapApprovalDestination,
   resolveSwapReviewAction
 } from '../../../src/services/swap/swap-page-model.ts'
 
@@ -1402,6 +1403,29 @@ test.describe('quote deposit transfer client', () => {
         new Map([[EVM_CHAIN_ID, '0x1111111111111111111111111111111111111111']])
       )
     ).toBe(false)
+  })
+
+  test('restores only the reviewed managed recipient for a private swap approval', () => {
+    const evm = { ...token('nep141:eth.omft.near', 'eth', 18), rheaChainId: '1' }
+    const zec = { ...token('nep141:zec.omft.near', 'zec', 8), rheaChainId: 'zcash' }
+    const privateAddress = `0x${'ab'.repeat(20)}`
+    const restore = (asset, recipientAddress, customRecipient = false) =>
+      resolveSwapApprovalDestination(
+        { destinationMode: 'private', recipientAddress, customRecipient },
+        asset,
+        portfolio(),
+        receiveTargets,
+        new Map([[EVM_CHAIN_ID, privateAddress]]),
+        [
+          { type: 'shielded', address: 'u1own' },
+          { type: 'transparent', address: 't1own' }
+        ]
+      )
+    expect(restore(evm, `0x${'AB'.repeat(20)}`)).not.toBeNull()
+    expect(restore(evm, privateAddress, true)).toBeNull()
+    expect(restore(evm, `0x${'11'.repeat(20)}`)).toBeNull()
+    expect(restore(zec, 'u1own')).toEqual({ zcashType: 'shielded' })
+    expect(restore(zec, 't1own')).toBeNull()
   })
 
   test('builds a same-asset quote pair for a wallet ERC-20 absent from the RHEA catalog', () => {
