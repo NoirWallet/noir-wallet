@@ -11,7 +11,6 @@ import { request } from '@/lib/fetch'
 const FOUR_MEME_SLIPPAGE_BPS = 50
 const ONE_CLICK_BNB_ASSET = 'nep141:bnb.omdep.near'
 const ONE_CLICK_NEAR_ZEC_ASSET = '1cs_v1:near:nep141:zec.omft.near'
-const TERMINAL_MCA_SETUP_STATUSES = new Set(['SUCCESS', 'REFUNDED', 'FAILED'])
 
 export interface FourMemeMcaSetupQuote {
   readonly amountIn: string
@@ -99,10 +98,6 @@ export async function readFourMemeMcaSetupPaymentStatus(depositAddress: string):
     throw new ShieldProviderError(4900, 'MCA setup payment status is unavailable.')
   }
   return status
-}
-
-export function isFourMemeMcaSetupPaymentPending(status: string): boolean {
-  return !TERMINAL_MCA_SETUP_STATUSES.has(status)
 }
 
 export function fourMemeMcaSetupPreviewMessage(identityKey: string): string {

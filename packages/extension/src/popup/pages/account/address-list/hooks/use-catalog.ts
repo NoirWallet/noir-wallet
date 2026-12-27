@@ -1,36 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   accountNetworksClient,
   getIncognito,
   type AccountNetworksView
 } from '@/services/account/account-networks-client'
 import { useWalletStore } from '@/store/wallet-store'
-import type { ReadyAddressListScope } from '../utils/scope'
+import type { ReadyAddressListScope } from './use-scope'
 
-export type AddressCatalogError = 'noEnabledNetworkAddresses' | 'loadAccountAddressesFailed'
+type AddressCatalogError = 'noEnabledNetworkAddresses' | 'loadAccountAddressesFailed'
 
 export function useCatalog(scope: ReadyAddressListScope, resetActions: () => void) {
   const { walletId, accountId, network } = scope
   const currentShieldedAddress = useWalletStore(
     state => state.getAccount(walletId, accountId)?.networkAddresses?.[network]?.shielded
   )
-  const [catalogAccount, setCatalogAccount] = useState<AccountNetworksView | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<AddressCatalogError | null>(null)
-  const [canRetry, setCanRetry] = useState(false)
+  const [result, setResult] = useState<AccountNetworksView | AddressCatalogError>()
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const resetActionsRef = useRef(resetActions)
-  resetActionsRef.current = resetActions
 
   const reload = () => setLoadAttempt(value => value + 1)
 
   useEffect(() => {
     let cancelled = false
-    setCatalogAccount(null)
-    resetActionsRef.current()
-    setError(null)
-    setCanRetry(false)
-    setLoading(true)
+    setResult(undefined)
+    resetActions()
 
     void (async () => {
       try {
@@ -39,31 +31,22 @@ export function useCatalog(scope: ReadyAddressListScope, resetActions: () => voi
         const entry = catalog?.accounts.find(
           candidate => candidate.walletId === walletId && candidate.accountId === accountId
         )
-        if (!entry || entry.networks.length === 0) {
-          setError('noEnabledNetworkAddresses')
-          return
-        }
-        setCatalogAccount(entry)
+        setResult(entry?.networks.length ? entry : 'noEnabledNetworkAddresses')
       } catch {
-        if (!cancelled) {
-          setError('loadAccountAddressesFailed')
-          setCanRetry(true)
-        }
-      } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) setResult('loadAccountAddressesFailed')
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [walletId, accountId, currentShieldedAddress, loadAttempt])
+  }, [walletId, accountId, currentShieldedAddress, loadAttempt, resetActions])
 
+  const catalogAccount = typeof result === 'object' ? result : null
   return {
     catalogAccount,
-    loading,
-    error,
-    canRetry,
+    loading: result === undefined,
+    error: typeof result === 'string' ? result : null,
     reload,
     incognito: getIncognito(catalogAccount, network)
   }

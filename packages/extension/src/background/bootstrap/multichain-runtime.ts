@@ -2,7 +2,6 @@ import { createBackgroundPortfolioCoordinator } from '../portfolio/portfolio'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
-import { backgroundOperations } from './operations'
 import {
   accountNetworksPeaDerivation,
   chainEndpointSettingsCoordinator,
@@ -415,10 +414,11 @@ export async function reloadMultichainRuntime(
   backgroundState.nearTransactionMonitor = backgroundState.nearTransferController
     ? createBackgroundNativeTransactionMonitor('near', backgroundState.nearTransferController)
     : null
+  const handleNetworkRequest = handleEvmDAppNetworkRequest.bind(null, updateChainEndpointSettings)
   const nextEvmDAppHandler = createBackgroundEvmDAppHandler(
     backgroundState.evmTransferController,
     activeEvm,
-    handleEvmDAppNetworkRequest,
+    handleNetworkRequest,
     backgroundServices.rheaSwapSessions && backgroundState.swapActions
       ? {
           service: backgroundServices.rheaSwapSessions,
@@ -443,7 +443,7 @@ export async function reloadMultichainRuntime(
       return createBackgroundEvmDAppHandler(
         evmTransferRuntime?.controllers.get(chainId) ?? null,
         network,
-        handleEvmDAppNetworkRequest,
+        handleNetworkRequest,
         backgroundServices.rheaSwapSessions && backgroundState.swapActions
           ? {
               service: backgroundServices.rheaSwapSessions,
@@ -845,5 +845,3 @@ export async function refreshDetectedEvmAssetsForActiveAccount(
     })
   )
 }
-
-backgroundOperations.updateChainEndpointSettings = updateChainEndpointSettings

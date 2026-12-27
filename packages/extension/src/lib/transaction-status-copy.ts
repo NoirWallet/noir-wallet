@@ -1,7 +1,7 @@
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { ZCASH_TRANSACTION_EXPIRED_MESSAGE } from '@/core/zcash/wallet-rpc-errors'
 import type { SwapStatusType } from '@/services/swap/intents/intents-api'
-import type { Transaction, TransactionStatus, TransactionType } from '@/types'
+import type { Transaction, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import { INTENTS_PROGRESS_STALE_MS } from '@/lib/intents-progress'
@@ -290,23 +290,6 @@ export function getTransactionStatusCopy(
     key = 'failed'
   }
 
-  return { key, ...LOCAL_TRANSACTION_STATUS_COPY[key] }
-}
-
-export function getOnChainStatusCopy(
-  status: TransactionStatus,
-  type: TransactionType,
-  confirmations?: number,
-  requiredConfirmations?: number
-): TransactionStatusCopy & { key: LocalTransactionStatusKey } {
-  if (status === 'confirming' || status === 'relay_confirmed') {
-    return {
-      key: 'confirming',
-      ...getConfirmingStatusCopy(type, confirmations, requiredConfirmations)
-    }
-  }
-  const key: LocalTransactionStatusKey =
-    status === 'success' ? 'confirmed' : status === 'failed' ? 'failed' : 'pending'
   return { key, ...LOCAL_TRANSACTION_STATUS_COPY[key] }
 }
 

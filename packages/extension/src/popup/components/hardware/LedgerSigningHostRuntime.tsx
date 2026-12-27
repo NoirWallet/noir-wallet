@@ -42,8 +42,12 @@ import {
   type LedgerHostBinding,
   type LedgerWalletWork
 } from '@/services/hardware/ledger-wallet-session'
-import { confirmLedgerEvmIncognitoAccounts } from '@/lib/ledger/evm'
-import { checkLedgerNearIncognito } from '@/lib/ledger/near'
+import {
+  cancelLedgerIncognito,
+  confirmLedgerIncognito,
+  loadLedgerIncognitoView,
+  submitLedgerIncognitoResponse
+} from '@/services/hardware/ledger-incognito-client'
 import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { loadLedgerSigningView } from '@/services/hardware/ledger-signing-view'
 import { resolveLedgerSigningNetworkPresentation } from '@/services/hardware/ledger-signing-network'
@@ -631,119 +635,19 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
   }, [approval.phase, session])
 
-  async function loadLedgerIncognitoView(requestId: string) {
-    const response: unknown = await chrome.runtime.sendMessage({
-      type: 'GET_LEDGER_INCOGNITO_REQUEST',
-      requestId
-    })
-    if (!response || typeof response !== 'object') {
-      throw new Error('Ledger Incognito request unavailable')
-    }
-    if (typeof Reflect.get(response, 'error') === 'string') {
-      throw new Error(String(Reflect.get(response, 'error')))
-    }
-    const view = Reflect.get(response, 'result')
-    if (
-      !view ||
-      typeof view !== 'object' ||
-      Reflect.get(view, 'kind') !== 'ledger' ||
-      typeof Reflect.get(view, 'publicPath') !== 'string' ||
-      typeof Reflect.get(view, 'publicAddress') !== 'string' ||
-      typeof Reflect.get(view, 'incognitoPath') !== 'string' ||
-      typeof Reflect.get(view, 'expiresAt') !== 'number'
-    ) {
-      throw new Error('Ledger Incognito request unavailable')
-    }
-    if (Reflect.get(view, 'chain') === 'near') {
-      const chainId = Reflect.get(view, 'chainId')
-      if (
-        typeof Reflect.get(view, 'nonce') !== 'string' ||
-        (chainId !== 'near:mainnet' && chainId !== 'near:testnet') ||
-        typeof Reflect.get(view, 'publicKey') !== 'string' ||
-        typeof Reflect.get(view, 'accountIndex') !== 'number'
-      ) {
-        throw new Error('Ledger Incognito request unavailable')
-      }
-      return {
-        chain: 'near' as const,
-        requestId,
-        nonce: String(Reflect.get(view, 'nonce')),
-        chainId,
-        publicPath: String(Reflect.get(view, 'publicPath')),
-        publicAddress: String(Reflect.get(view, 'publicAddress')),
-        publicKey: String(Reflect.get(view, 'publicKey')),
-        accountIndex: Number(Reflect.get(view, 'accountIndex')),
-        incognitoPath: String(Reflect.get(view, 'incognitoPath')),
-        expiresAt: Number(Reflect.get(view, 'expiresAt'))
-      }
-    }
-    return {
-      chain: 'evm' as const,
-      requestId,
-      publicPath: String(Reflect.get(view, 'publicPath')),
-      publicAddress: String(Reflect.get(view, 'publicAddress')),
-      incognitoPath: String(Reflect.get(view, 'incognitoPath')),
-      expiresAt: Number(Reflect.get(view, 'expiresAt'))
-    }
-  }
-
-  async function submitIncognitoResponse(requestId: string, response: unknown): Promise<void> {
-    const submission: unknown = await chrome.runtime.sendMessage({
-      type: 'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
-      requestId,
-      response
-    })
-    if (
-      !submission ||
-      typeof submission !== 'object' ||
-      typeof Reflect.get(submission, 'error') === 'string'
-    ) {
-      throw new Error(
-        submission &&
-          typeof submission === 'object' &&
-          typeof Reflect.get(submission, 'error') === 'string'
-          ? String(Reflect.get(submission, 'error'))
-          : 'Ledger Incognito confirmation failed'
-      )
-    }
-  }
-
   async function confirmIncognito(
     work: Extract<LedgerWalletWork, { kind: 'incognito' }>
   ): Promise<void> {
     const view = await loadLedgerIncognitoView(work.requestId)
     const device = deviceRef.current
     if (!device) throw new Error('Ledger device disconnected')
-    if (view.chain === 'near') {
-      const verified = await checkLedgerNearIncognito(
-        {
-          kind: 'ledger',
-          chain: 'near',
-          nonce: view.nonce,
-          chainId: view.chainId,
-          publicPath: view.publicPath,
-          publicAddress: view.publicAddress,
-          publicKey: view.publicKey,
-          accountIndex: view.accountIndex
-        },
-        {
-          transport: USB,
-          device,
-          signal: lifetime.current.signal,
-          onInteraction: () => {}
-        },
-        () => {}
-      )
-      await submitIncognitoResponse(work.requestId, { kind: 'ledger', verified })
-      return
-    }
-    const accounts = await confirmLedgerEvmIncognitoAccounts(view, {
+    const response = await confirmLedgerIncognito(view, {
       transport: USB,
       device,
       signal: lifetime.current.signal,
       onInteraction: () => {}
     })
-    await submitIncognitoResponse(work.requestId, { kind: 'ledger', ...accounts })
+    await submitLedgerIncognitoResponse(work.requestId, response)
   }
 
   async function acceptIncognitoRequest(requestId: string): Promise<void> {
@@ -758,9 +662,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       })
     } catch (cause) {
       if (cause instanceof Error && /cancelled|interrupted/i.test(cause.message)) return
-      await chrome.runtime
-        .sendMessage({ type: 'CANCEL_LEDGER_INCOGNITO_REQUEST', requestId })
-        .catch(() => {})
+      await cancelLedgerIncognito(requestId)
       setError(cause instanceof Error ? cause.message : t('hardware.confirmAddress'))
     }
   }
@@ -948,9 +850,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         .sendMessage({ type: 'CANCEL_LEDGER_SIGNING_REQUEST', requestId: work.requestId })
         .catch(() => {})
     } else if (work?.kind === 'incognito') {
-      await chrome.runtime
-        .sendMessage({ type: 'CANCEL_LEDGER_INCOGNITO_REQUEST', requestId: work.requestId })
-        .catch(() => {})
+      await cancelLedgerIncognito(work.requestId)
     } else if (work?.kind === 'durable') {
       const client = await import('@/services/hardware/ledger-signing-client')
       const view = await loadLedgerSigningView({

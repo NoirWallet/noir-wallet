@@ -3,7 +3,6 @@ import { findAssetPrice } from '@/core/prices'
 import { summarizePortfolioFiat } from '@/core/portfolio/portfolio-fiat'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { useTranslation } from '@/i18n'
-import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { getPortfolioSwitchPreview } from '@/store/balance'
 import { useSettingsStore } from '@/store/settings-store'
@@ -20,7 +19,8 @@ import {
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
 } from '@/services/portfolio/home-asset-breakdown'
-import type { HomeAssetDomain, HomeDefaultTab } from '../utils/home-navigation'
+import type { HomeDefaultTab } from '../utils/home-navigation'
+import type { useIncognito } from './use-incognito'
 import { canSwapNativeShieldZec } from '@/services/confidential/shield-swap-zec-sources'
 import {
   BNB_PRICE_ASSET_ID,
@@ -35,24 +35,23 @@ export function usePortfolio({
   scope,
   switchingTo,
   activeTab,
-  isShieldView,
-  assetDomain,
-  walletMode
+  incognito: { isShieldView, assetDomain, walletMode }
 }: {
   readonly scope: ReturnType<typeof useScope>
   readonly switchingTo: ReturnType<typeof useAccountSwitch>['switchingTo']
   readonly activeTab: HomeDefaultTab
-  readonly isShieldView: boolean
-  readonly assetDomain: HomeAssetDomain
-  readonly walletMode: 'private' | 'public'
+  readonly incognito: Pick<
+    ReturnType<typeof useIncognito>,
+    'isShieldView' | 'assetDomain' | 'walletMode'
+  >
 }) {
   const { t } = useTranslation()
-  const currentNetwork = useWalletStore(state => state.currentNetwork)
   const portfolioValues = useAccountDataStore(state => state.portfolioValues)
   const setPortfolioValueFor = useAccountDataStore(state => state.setPortfolioValueFor)
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const setBalancesHidden = useSettingsStore(state => state.setBalancesHidden)
   const {
+    currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
     storageV2Account,
@@ -141,7 +140,6 @@ export function usePortfolio({
   const shieldSendProviders = homeActions.providersFor('send')
   const shieldReceiveProviders = homeActions.providersFor('receive')
 
-  const network = currentNetwork
   const multichainFiat = useMemo(
     () => summarizePortfolioFiat(multichainPortfolio, assetPrices),
     [multichainPortfolio, assetPrices]
@@ -178,7 +176,7 @@ export function usePortfolio({
       return
     }
 
-    setPortfolioValueFor(network, effectiveWalletId, effectiveAccountId, {
+    setPortfolioValueFor(currentNetwork, effectiveWalletId, effectiveAccountId, {
       valuationBasis: 'wallet-assets-v2',
       totalUsd: multichainTotalUsd,
       updatedAt: Date.now(),
@@ -197,7 +195,7 @@ export function usePortfolio({
     multichainFiat.staleAssetCount,
     multichainPortfolio,
     multichainTotalUsd,
-    network,
+    currentNetwork,
     switchingTo,
     setPortfolioValueFor
   ])
@@ -228,7 +226,7 @@ export function usePortfolio({
     cachedTotalUsd: canUseSharedPortfolioTotalCache
       ? resolveHomeCachedTotal(
           portfolioValues,
-          network,
+          currentNetwork,
           effectiveWalletId,
           effectiveAccountId,
           undefined
@@ -268,38 +266,34 @@ export function usePortfolio({
     shieldPortfolioEmpty &&
     (showNearConfidentialSetup ||
       (quickShield.eligible && !showShieldBalanceLoading && !shieldBalances.errorCode))
-  const showProviders = isShieldView
-
   return {
     portfolioValues,
-    balancesHidden,
     setBalancesHidden,
-    assetPrices,
+    assets: {
+      model: multichainPortfolio,
+      status: portfolioLoadStatus,
+      prices: assetPrices,
+      balancesHidden
+    },
     assetPriceStatus,
     refreshPortfolio,
-    portfolioSettled,
-    initialChainBalancesPending,
-    multichainPortfolio,
-    portfolioLoadStatus,
-    shieldBalances,
+    refreshShieldBalances: shieldBalances.refreshBalances,
     showShieldBalanceLoading,
     showNearConfidentialSetup,
-    accountActionsReady,
-    canSwapShield,
-    canSwapNativeZec,
-    shieldSendProviders,
-    shieldReceiveProviders,
-    network,
+    availability: {
+      accountActionsReady,
+      canSwapShield,
+      canSwapNativeZec,
+      shieldSendProviders,
+      shieldReceiveProviders
+    },
     balanceDisplay,
     taskWalletsSummary,
-    syncProgress,
-    currentHeight,
-    latestHeight,
-    etaMs,
-    showInlineSyncProgress,
+    sync: showInlineSyncProgress ? { syncProgress, currentHeight, latestHeight, etaMs } : null,
     quickShield,
     shieldPortfolioEmpty,
-    showShieldIntro,
-    showProviders
+    showShieldIntro
   }
 }
+
+export type HomePortfolio = ReturnType<typeof usePortfolio>

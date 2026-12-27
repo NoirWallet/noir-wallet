@@ -1,8 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
-  NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   ONBOARDING_CONGRATULATIONS_PATH,
   nearNamedAccountFinishPath,
   nearNamedAvailabilityAccountId,
@@ -59,26 +57,22 @@ import type {
   NearAccountScope
 } from '@/core/chains/near/account-creation'
 import {
-  requestNearNamedAccountCheck,
   requestNearNamedAccountCreate,
-  requestNearNamedAccountStatus,
   requestNearChainOpenAbort,
   requestNearChainOpenAccount,
-  requestNearChainOpenPhrase,
-  requestNearNamedAccountNameAvailable
+  requestNearChainOpenPhrase
 } from '@/services/chains/near/near-named-account-client'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
-  nearNamedAccountCreationFailureSticks,
   reduceNearNamedAccountForm
 } from './near-named-account-state'
 
-const STATUS_POLL_MS = 1_000
-
-function randomNearAccountNameBytes(size: number): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(size))
-}
+import {
+  pollNamedAccountStatus,
+  scheduleNamedAccountCheck,
+  suggestNamePrefix
+} from './named-account-observation'
 
 export function NearImportAccountPage({
   deferred = false,
@@ -390,26 +384,7 @@ export function NearImportAccountPage({
   useEffect(() => {
     if (choice) return
     if (!ready || (form.phase !== 'creating' && form.phase !== 'confirming')) return
-    let cancelled = false
-    const timer = window.setInterval(() => {
-      const current = scope.current
-      if (!current) return
-      void requestNearNamedAccountStatus(current)
-        .then(result => {
-          if (cancelled || left.current) return
-          const view = namedAccountCreationView(result)
-          if (view.type === 'success') void finish()
-          else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-          else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
-        })
-        .catch(() => {
-          // A failed status read retries on the next tick while create or confirm is in progress.
-        })
-    }, STATUS_POLL_MS)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
+    return pollNamedAccountStatus(scope, left, dispatch, finish)
   }, [choice, form.phase, ready, replace])
 
   useEffect(() => {
@@ -417,42 +392,21 @@ export function NearImportAccountPage({
     if (!pageView(data, choice).showCreateNamed) return
     seededName.current = true
     if (form.namePrefix.length === 0) {
-      dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
+      suggestNamePrefix(dispatch)
     }
   }, [ready, data, form.phase, form.namePrefix])
 
   useEffect(() => {
     if (!ready || form.phase !== 'idle' || selection?.type !== 'create-named') return
-    if (nearNamedAccountCreationFailureSticks(form.error)) return
-    const accountId = nearNamedAvailabilityAccountId(form.namePrefix)
-    const current = scope.current
-    if (!accountId || (!current && !deferred && !choice)) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      dispatch({ type: 'checking' })
-      const request =
-        current && !choice
-          ? requestNearNamedAccountCheck({ ...current, nearAccountId: accountId })
-          : requestNearNamedAccountNameAvailable(accountId)
-      void request
-        .then(result => {
-          if (controller.signal.aborted || left.current) return
-          if (result.status === 'created') {
-            if (current) void finish()
-            return
-          }
-          if (result.status === 'available') dispatch({ type: 'available' })
-          else if (result.status === 'taken') dispatch({ type: 'taken' })
-          else dispatch({ type: 'check-unavailable' })
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && !left.current) dispatch({ type: 'check-unavailable' })
-        })
-    }, NEAR_NAME_AVAILABILITY_DEBOUNCE_MS)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
+    return scheduleNamedAccountCheck({
+      form,
+      current: scope.current,
+      allowUnscoped: deferred || Boolean(choice),
+      choice: Boolean(choice),
+      left,
+      dispatch,
+      finish
+    })
   }, [choice, deferred, form.error, form.namePrefix, form.phase, ready, selection])
 
   const view = data ? pageView(data, choice) : null
@@ -475,7 +429,7 @@ export function NearImportAccountPage({
 
   const suggestName = () => {
     if (form.phase !== 'idle') return
-    dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
+    suggestNamePrefix(dispatch)
   }
 
   const settleNamedImport = async (result: NearAccountCreationResult) => {

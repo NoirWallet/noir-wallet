@@ -18,14 +18,3 @@ export function keepSelectableAccounts(
     )
   )
 }
-
-export function nearDiscoveryListAccounts(preview: PrivateKeyAddressPreview): readonly (NonNullable<
-  PrivateKeyAddressPreview['nearDiscovery']
->['accounts'][number] & {
-  readonly balanceState: 'ready'
-})[] {
-  return (preview.nearDiscovery?.accounts ?? []).map(account => ({
-    ...account,
-    balanceState: 'ready' as const
-  }))
-}

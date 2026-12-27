@@ -1,11 +1,15 @@
 import { MultichainActivityDetail } from '../../../components/transaction/MultichainActivityDetail'
 import { useSpeedUp } from '../../../hooks/useSpeedUp'
 import { openModal } from '../../../provider/ModalManager'
-import { useLocation, useNavigate } from '../../../provider/Router'
+import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
+import {
+  migrationEntryState,
+  migrationPath
+} from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import type { ActivityItem } from '@/core/activity'
 import { buildHomeReceivePath, buildHomeSendPath, buildHomeSwapPath } from '../utils/actions'
 import type { useIncognito } from './use-incognito'
-import type { usePortfolio } from './use-portfolio'
+import type { HomePortfolio } from './use-portfolio'
 import type { useRouteSync } from './use-route-sync'
 import type { useScope } from './use-scope'
 
@@ -18,10 +22,9 @@ export function useActions({
   readonly scope: ReturnType<typeof useScope>
   readonly route: ReturnType<typeof useRouteSync>
   readonly incognito: ReturnType<typeof useIncognito>
-  readonly portfolio: ReturnType<typeof usePortfolio>
+  readonly portfolio: Pick<HomePortfolio, 'assets' | 'availability'>
 }) {
-  const navigate = useNavigate()
-  const location = useLocation()
+  const { navigate, location } = route
   const { requestSpeedUp, speedUpSheet } = useSpeedUp()
   const {
     effectiveAccount,
@@ -31,15 +34,10 @@ export function useActions({
     storageV2Account,
     homeActions
   } = scope
-  const { isShieldView, assetDomain } = incognito
-  const {
-    shieldSendProviders,
-    canSwapShield,
-    canSwapNativeZec,
-    shieldReceiveProviders,
-    multichainPortfolio,
-    network
-  } = portfolio
+  const { isShieldView, assetDomain, walletMode } = incognito
+  const { model } = portfolio.assets
+  const { shieldSendProviders, canSwapShield, canSwapNativeZec, shieldReceiveProviders } =
+    portfolio.availability
 
   const openSend = () => {
     const originPath = `${location.pathname}${location.search}`
@@ -93,6 +91,21 @@ export function useActions({
     )
   }
 
+  const onSelectAsset = (assetId: string, fundingSource?: string) => {
+    const query = new URLSearchParams({ assetId, domain: assetDomain, mode: walletMode })
+    if (fundingSource) query.set('fundingSource', fundingSource)
+    navigate.navigate(`/asset-detail?${query}`)
+  }
+
+  const onSelectConfidentialAsset = (tokenId: string) => {
+    const assetId = resolveConfidentialDetailAssetId(model, tokenId)
+    navigate.navigate(
+      assetId
+        ? `/asset-detail?assetId=${encodeURIComponent(assetId)}&domain=shield&mode=${walletMode}`
+        : `/shield-provider?provider=near-confidential&assetId=${encodeURIComponent(tokenId)}`
+    )
+  }
+
   const handleMultichainActivityClick = async (item: ActivityItem) => {
     route.setFocusTransactionId(null)
     await openModal({
@@ -100,8 +113,8 @@ export function useActions({
       body: (resolve: (value: unknown) => void, close: () => void) => (
         <MultichainActivityDetail
           item={item}
-          network={network}
-          portfolio={multichainPortfolio}
+          network={currentNetwork}
+          portfolio={model}
           accountNetworks={storageV2Account?.networks}
           perspective={{ viewedDomain: assetDomain }}
           onSpeedUp={requestSpeedUp}
@@ -125,9 +138,28 @@ export function useActions({
 
   return {
     speedUpSheet,
-    openSend,
-    openSwap,
-    openReceive,
+    wallet: {
+      onSend: openSend,
+      onSwap: openSwap,
+      onReceive: openReceive,
+      onDeposit: () =>
+        navigate.navigate('/transfer?intent=deposit&mode=private&from=public&to=private'),
+      onWithdraw: () =>
+        navigate.navigate('/transfer?intent=withdraw&mode=private&from=private&to=public'),
+      onShield: () => navigate.navigate('/shield'),
+      onUnshield: () => navigate.navigate('/unshield')
+    },
+    assets: {
+      onSelectAsset,
+      onSelectConfidentialAsset,
+      onManageTokens: () => navigate.navigate('/manage-tokens'),
+      onMoveZecToQuantumSafe: incognito.canMigrateZcash
+        ? () =>
+            navigate.navigate(migrationPath(incognito.migrationSource), {
+              state: migrationEntryState(location)
+            })
+        : undefined
+    },
     handleMultichainActivityClick,
     openTaskWorkbench
   }

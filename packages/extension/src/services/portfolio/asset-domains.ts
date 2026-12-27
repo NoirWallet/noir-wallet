@@ -1,5 +1,5 @@
 import Big from '@/lib/big'
-import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import {
@@ -23,11 +23,6 @@ import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-fla
 export type AssetDomain = PortfolioDomain
 export type HomeAssetDomain = Exclude<AssetDomain, 'all'>
 export type ShieldProvider = 'near-confidential' | 'zcash-shield'
-
-export function formatAssetDomainFiat(value: string | number | null, partial = false): string {
-  if (value === null) return '—'
-  return `${partial ? '~' : ''}${formatFiatAmount(value, { showSign: true })}`
-}
 
 export function getAssetShieldProvider(asset: PortfolioAssetView): ShieldProvider | null {
   const family = domainBalanceFamily(asset)

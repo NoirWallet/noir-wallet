@@ -50,16 +50,14 @@ export function formatBalanceFiat(value: string | null | undefined): string {
 }
 
 export function marketChangeView(percent24h: string | undefined): {
-  readonly change: Big | null
   readonly formattedChange: string | null
   readonly direction: 'positive' | 'negative' | 'neutral'
 } {
   if (percent24h === undefined) {
-    return { change: null, formattedChange: null, direction: 'neutral' }
+    return { formattedChange: null, direction: 'neutral' }
   }
   const change = new Big(percent24h)
   return {
-    change,
     formattedChange: formatPercentage(percent24h, { maxDigits: 2, showPlus: true }),
     direction: change.gt(0) ? 'positive' : change.lt(0) ? 'negative' : 'neutral'
   }

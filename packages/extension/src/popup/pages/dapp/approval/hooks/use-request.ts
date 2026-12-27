@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import type { MessageKey } from '@/i18n'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
+import type { NetworkFeeTier } from '@/core/transactions/domain'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   canRetryPendingApprovalLoad,
@@ -9,25 +11,43 @@ import {
 import { presentDAppSite } from '@/services/dapp/dapp-site'
 import { isZcashBoundApprovalAction } from '../utils/actions'
 import { readPreselectedIds, readScopeSelections } from '../utils/accounts'
-import type { ApprovalBinding } from './use-scope'
+
+type ReviewUpdate =
+  | { type: 'DAPP_NETWORK_FEE_TIER_CHANGE'; feeTier: NetworkFeeTier }
+  | { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE'; amountRaw: string }
+  | { type: 'DAPP_EVM_FEE_SELECTION_CHANGE'; feeSelection: EvmFeeSelection }
+  | { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE'; enabled: boolean }
+
+interface LoadedApproval {
+  request: DAppApprovalRequest
+  reviewData?: Record<string, unknown>
+  selectedIds: string[]
+  selectedScopes: Record<string, string[]>
+}
+
+const emptyData = {}
 
 export function useRequest(requestId: string | null) {
-  const [approvalBinding, setApprovalBinding] = useState<ApprovalBinding | null>(null)
-  const [loadedRequest, setLoadedRequest] = useState<DAppApprovalRequest | null>(null)
-  const request = loadedRequest?.id === requestId ? loadedRequest : null
+  const { t } = useTranslation()
+  const [loaded, setLoaded] = useState<LoadedApproval | null>(null)
+  const current = loaded?.request.id === requestId ? loaded : null
+  const request = current?.request
   const site = presentDAppSite(request?.origin, request?.data)
   const action = request?.action ?? 'unknown'
   const viewingKeyReview = request?.action === 'exportViewingKey' ? request : null
-  const [data, setData] = useState<any>({})
+  const approvalBinding =
+    request?.walletId && request.accountId && isZcashBoundApprovalAction(action)
+      ? { walletId: request.walletId, accountId: request.accountId }
+      : null
+  const data: any = current?.reviewData ?? request?.data ?? emptyData
   const [error, setError] = useState<string | { key: MessageKey }>(
     requestId ? '' : { key: 'dapp.invalidRequest' }
   )
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [canRetryLoad, setCanRetryLoad] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [walletReady, setWalletReady] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [selectedScopes, setSelectedScopes] = useState<Record<string, string[]>>({})
+  const [readyRequest, setReadyRequest] = useState<DAppApprovalRequest>()
+  const walletReady = Boolean(approvalBinding || (request && request === readyRequest))
   const fetchedRequestId = useRef<string | null>(null)
 
   useEffect(() => {
@@ -36,7 +56,7 @@ export function useRequest(requestId: string | null) {
     if (fetchedRequestId.current === requestId) return
 
     fetchedRequestId.current = requestId
-    setLoadedRequest(null)
+    setLoaded(null)
     setError('')
     setCanRetryLoad(false)
     let cancelled = false
@@ -57,22 +77,13 @@ export function useRequest(requestId: string | null) {
         return
       }
 
-      const requestData: Record<string, unknown> = { ...parsed.request.data }
-      setData(requestData)
-      if (
-        isZcashBoundApprovalAction(parsed.request.action) &&
-        parsed.request.walletId &&
-        parsed.request.accountId
-      ) {
-        setApprovalBinding({
-          walletId: parsed.request.walletId,
-          accountId: parsed.request.accountId
-        })
-        setWalletReady(true)
-      }
-      setSelectedIds(readPreselectedIds(requestData))
-      setSelectedScopes(readScopeSelections(requestData))
-      setLoadedRequest(parsed.request)
+      const request = parsed.request
+      const connectionData = request.action === 'exportViewingKey' ? emptyData : request.data
+      setLoaded({
+        request,
+        selectedIds: readPreselectedIds(connectionData),
+        selectedScopes: readScopeSelections(connectionData)
+      })
     })
 
     return () => {
@@ -81,20 +92,50 @@ export function useRequest(requestId: string | null) {
     }
   }, [requestId, loadAttempt])
 
-  const isSend = action === 'sendTransaction'
-  const isShield = action === 'shieldFunds'
-
   useEffect(() => {
-    if ((!isSend && !isShield) || walletReady || approvalBinding) return
+    if (!request || (action !== 'sendTransaction' && action !== 'shieldFunds') || walletReady)
+      return
     let cancelled = false
     zcashWalletRuntimeClient
       .waitForAccountReady(20000)
-      .then(() => !cancelled && setWalletReady(true))
+      .then(() => !cancelled && setReadyRequest(request))
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [isSend, isShield, walletReady, approvalBinding])
+  }, [request, action, walletReady])
+
+  const setData = useCallback(
+    (
+      update:
+        | Record<string, unknown>
+        | ((previous: Record<string, unknown>) => Record<string, unknown>)
+    ) => {
+      setLoaded(previous => {
+        if (!request || request.action === 'exportViewingKey' || previous?.request !== request)
+          return previous
+        const reviewData =
+          typeof update === 'function' ? update(previous.reviewData ?? request.data) : update
+        return { ...previous, reviewData }
+      })
+    },
+    [request]
+  )
+
+  const updateReview = async (message: ReviewUpdate, failure: MessageKey, invalid: MessageKey) => {
+    if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
+    const response: unknown = await chrome.runtime.sendMessage({ ...message, requestId })
+    if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+      throw new Error(t(failure))
+    }
+    const responseError = Reflect.get(response, 'error')
+    if (typeof responseError === 'string') throw new Error(responseError)
+    const updatedData = Reflect.get(response, 'data')
+    if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
+      throw new Error(t(invalid))
+    }
+    setData(updatedData)
+  }
 
   return {
     requestId,
@@ -104,6 +145,7 @@ export function useRequest(requestId: string | null) {
     viewingKeyReview,
     data,
     setData,
+    updateReview,
     error,
     setError,
     retryLoad: () => setLoadAttempt(value => value + 1),
@@ -113,10 +155,25 @@ export function useRequest(requestId: string | null) {
     setIsLoading,
     walletReady,
     approvalBinding,
-    selectedIds,
-    setSelectedIds,
-    selectedScopes,
-    setSelectedScopes,
+    selectedIds: current?.selectedIds ?? [],
+    setSelectedIds: (update: string[] | ((previous: string[]) => string[])) =>
+      setLoaded(previous =>
+        previous && previous.request === request
+          ? {
+              ...previous,
+              selectedIds: typeof update === 'function' ? update(previous.selectedIds) : update
+            }
+          : previous
+      ),
+    selectedScopes: current?.selectedScopes ?? {},
+    setSelectedScopes: (update: (previous: Record<string, string[]>) => Record<string, string[]>) =>
+      setLoaded(previous => {
+        if (!previous || previous.request !== request) return previous
+        const selectedScopes = update(previous.selectedScopes)
+        return selectedScopes === previous.selectedScopes
+          ? previous
+          : { ...previous, selectedScopes }
+      }),
     fetchedRequestId
   }
 }

@@ -1,5 +1,5 @@
-import { PageShell } from './page-shell'
+import { IncognitoTransferPage } from '../transfer-page'
 
 export function IncognitoDepositPage() {
-  return <PageShell />
+  return <IncognitoTransferPage intent="deposit" />
 }

@@ -1,114 +1,66 @@
 import { useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { getAccountDisplayName } from '@/lib/format'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { catalogAccountDisplayName } from '@/services/account/account-list-model'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import { readDetailRoute } from '../route'
-import { buildMenuItems } from '../utils/menu'
-import {
-  isFullCatalogAccount,
-  resolveCapabilities,
-  resolveCatalogAccount,
-  resolveRetainedAccount,
-  type AccountRemovalPhase,
-  type DetailScope,
-  type RetainedAccount
-} from '../utils/scope'
+import type { useAccountRoute } from '../../use-account-route'
+import { resolveCapabilities, type RetainedAccount } from '../utils/scope'
 
-export function useScope(removal: AccountRemovalPhase): DetailScope {
-  const [searchParams] = useSearchParams()
-  const { walletId, accountId } = readDetailRoute(searchParams)
+export type FullDetailScope = Extract<ReturnType<typeof useScope>, { kind: 'full' }>
+
+export function useScope(
+  { walletId, accountId }: ReturnType<typeof useAccountRoute>,
+  removing: boolean
+) {
   const { accountDisplayNames, wallets, currentWalletId, currentAccountId } = useWalletStore()
   const { catalog, publicCatalog, loading, refresh } = useActiveAccountNetworks()
-  const retainedRef = useRef<RetainedAccount | null>(null)
-  const catalogAccountRef = useRef<AccountNetworksView | undefined>(undefined)
+  const retainedRef = useRef<RetainedAccount | undefined>(undefined)
+  const catalogRef = useRef<AccountNetworksView | undefined>(undefined)
 
   const wallet = wallets.find(item => item.id === walletId)
   const account = wallet?.accounts.find(item => item.id === accountId)
-  const liveRetained = wallet && account ? { wallet, account } : null
-  if (liveRetained) retainedRef.current = liveRetained
-  const retained = resolveRetainedAccount(
-    liveRetained,
-    retainedRef.current,
-    walletId,
-    accountId,
-    removal
-  )
-
-  const liveCatalogAccount = (catalog ?? publicCatalog)?.accounts.find(
-    entry => entry.walletId === walletId && entry.accountId === accountId
-  )
-  if (liveCatalogAccount) catalogAccountRef.current = liveCatalogAccount
-  const catalogAccount = resolveCatalogAccount(
-    liveCatalogAccount,
-    catalogAccountRef.current,
-    walletId,
-    accountId,
-    removal
-  )
-
-  if (retained) {
-    const capabilities = resolveCapabilities({
-      walletId: retained.wallet.id,
-      accountId: retained.account.id,
-      currentWalletId,
-      currentAccountId,
-      wallet: retained.wallet,
-      account: retained.account
-    })
-    return {
-      kind: 'full',
-      walletId: retained.wallet.id,
-      accountId: retained.account.id,
-      accountName: getAccountDisplayName(
-        retained.wallet.id,
-        retained.account.id,
-        retained.account.name,
-        accountDisplayNames
-      ),
-      wallet: retained.wallet,
-      account: retained.account,
-      retained: true,
-      refresh: rehydrateWalletStore,
-      capabilities,
-      menuItems: buildMenuItems({ wallet: retained.wallet, capabilities })
-    }
+  let retained = wallet && account ? { wallet, account } : undefined
+  if (retained) retainedRef.current = retained
+  else if (
+    removing &&
+    retainedRef.current?.wallet.id === walletId &&
+    retainedRef.current.account.id === accountId
+  ) {
+    retained = retainedRef.current
   }
 
-  if (isFullCatalogAccount(catalogAccount) && catalogAccount) {
-    const capabilities = resolveCapabilities({
-      walletId: catalogAccount.walletId,
-      accountId: catalogAccount.accountId,
-      currentWalletId,
-      currentAccountId,
-      catalogAccount
-    })
-    return {
-      kind: 'full',
-      walletId: catalogAccount.walletId,
-      accountId: catalogAccount.accountId,
-      accountName: catalogAccountDisplayName(catalogAccount, accountDisplayNames),
-      catalogAccount,
-      retained: false,
-      refresh,
-      capabilities,
-      menuItems: buildMenuItems({ capabilities })
-    }
+  let entry = (catalog ?? publicCatalog)?.accounts.find(
+    item => item.walletId === walletId && item.accountId === accountId
+  )
+  if (entry) catalogRef.current = entry
+  else if (
+    removing &&
+    catalogRef.current?.walletId === walletId &&
+    catalogRef.current.accountId === accountId
+  ) {
+    entry = catalogRef.current
   }
 
+  if (walletId === null || accountId === null || (!retained && !entry)) {
+    return { kind: 'missing', loading } as const
+  }
+  const accountName = retained
+    ? getAccountDisplayName(walletId, accountId, retained.account.name, accountDisplayNames)
+    : catalogAccountDisplayName(entry!, accountDisplayNames)
+  const source = retained ? undefined : entry?.walletSource
+  if (!retained && source?.kind !== 'private-key' && source?.kind !== 'hardware') {
+    return { kind: 'fallback', walletId, accountId, accountName } as const
+  }
   return {
-    kind: 'fallback',
+    kind: 'full',
     walletId,
     accountId,
-    loading,
-    account: catalogAccount
-      ? {
-          walletId: catalogAccount.walletId,
-          accountId: catalogAccount.accountId,
-          name: catalogAccountDisplayName(catalogAccount, accountDisplayNames)
-        }
-      : undefined
-  }
+    accountName,
+    wallet: retained?.wallet,
+    account: retained?.account,
+    isCurrentAccount: walletId === currentWalletId && accountId === currentAccountId,
+    refresh: retained ? rehydrateWalletStore : refresh,
+    ...resolveCapabilities(retained, source)
+  } as const
 }

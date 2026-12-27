@@ -1,11 +1,9 @@
-import { resolveKeyDomain } from '@/core/accounts/application'
 import { readStoredNearImplicitAddress, resolveNearTransferSigner } from '@/core/chains/near'
 import { parseAccountIndex } from '@/core/accounts/domain/account'
 import { resolveNearSigner } from '@/core/chains/near/access-keys'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -25,8 +23,11 @@ import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
 
+import {
+  readActiveNativeAccount,
+  type NativeAccountRepository
+} from '../native/active-native-account'
 import { createNearSigner } from '../native/native-signing'
 import { NEAR_TRANSACTION_MONITOR_ALARM } from '../native/native-transaction-monitor'
 import {
@@ -38,41 +39,20 @@ import {
   type ActiveNearTransferContext
 } from './near-transfer-controller'
 
-type NearTransferStorageRepository = Pick<
-  StorageV2ReadRepository,
-  'getActivePointer' | 'getSnapshot'
->
-
 export async function loadActiveNearTransferContext(
-  repository: NearTransferStorageRepository,
+  repository: NativeAccountRepository,
   chainId: string
 ): Promise<ActiveNearTransferContext | null> {
-  const snapshot = await readActiveStorageV2Snapshot(repository)
-  if (!snapshot) return null
-  const active = snapshot.manifest.activeAccount
+  const active = await readActiveNativeAccount(repository, chainId, 'NEAR')
   if (!active) return null
-  const accounts = snapshot.accounts.filter(
-    account => account.keyDomainId === active.keyDomainId && account.id === active.accountId
-  )
-  if (accounts.length !== 1) throw new Error('Active Account metadata is missing or ambiguous')
-  const chainAccounts = snapshot.chainAccounts.filter(
-    chainAccount =>
-      chainAccount.scope.keyDomainId === active.keyDomainId &&
-      chainAccount.scope.accountId === active.accountId &&
-      chainAccount.scope.chainId === chainId
-  )
-  if (chainAccounts.length === 0) return null
-  if (chainAccounts.length !== 1) throw new Error('Active Account has ambiguous NEAR ChainAccounts')
-  const chainAccount = chainAccounts[0]
-  const account = accounts[0]
-  const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
+  const { account, chainAccount, keyDomain, addresses } = active
   const signing = await resolveNearTransferSigner({
     chainId,
     walletAccountId: account.id,
     identityKind: chainAccount.identity.kind,
     walletKind: keyDomain.source.kind,
     nearKeyType: keyDomain.source.kind === 'private-key' ? keyDomain.source.nearKeyType : undefined,
-    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id),
+    implicitAddress: readStoredNearImplicitAddress(addresses, chainAccount.id),
     resolveSigner: (walletAccountId, signerChainId, wallet) =>
       resolveNearSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
   })

@@ -18,18 +18,6 @@ import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const handleGetUserEvmAssets: RuntimeHandler = (_message, _sender, sendResponse) => {
-  if (!backgroundState.userEvmAssetCoordinator) {
-    sendResponse({ error: 'User EVM Tokens are unavailable' })
-    return true
-  }
-  void backgroundState.userEvmAssetCoordinator
-    .list()
-    .then(result => sendResponse({ result }))
-    .catch(() => sendResponse({ error: 'User EVM Tokens could not be loaded' }))
-  return true
-}
-
 const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResponse) => {
   if (
     !backgroundState.userEvmAssetCoordinator ||
@@ -77,25 +65,6 @@ const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResp
       }
     })
   })().catch(() => sendResponse({ error: 'Managed Tokens could not be loaded' }))
-  return true
-}
-
-const handleInspectUserEvmAsset: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.userEvmAssetCoordinator) {
-    sendResponse({ error: 'User EVM Tokens are unavailable' })
-    return true
-  }
-  void backgroundState.userEvmAssetCoordinator
-    .inspect({ chainId: message.chainId, contractAddress: message.contractAddress })
-    .then(result => sendResponse({ result }))
-    .catch(error =>
-      sendResponse({
-        error:
-          error instanceof Error && error.message.length <= 256
-            ? error.message
-            : 'Token contract could not be verified'
-      })
-    )
   return true
 }
 
@@ -264,106 +233,121 @@ const handleSetTokenHidden: RuntimeHandler = (message, _sender, sendResponse) =>
   return true
 }
 
-const handleGetEvmPortfolio: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.evmPortfolioConformanceCoordinator) {
-    sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
-    return true
-  }
-  const operation =
-    message.action === 'read'
-      ? backgroundState.evmPortfolioConformanceCoordinator.readCachedActive()
-      : backgroundState.evmPortfolioConformanceCoordinator.refreshActive()
-  void operation
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      sendResponse({ error: mapEvmWalletRuntimeError(error) })
-    })
-  return true
-}
-
-const handleRefreshIntentsProtocolAssets: RuntimeHandler = (message, _sender, sendResponse) => {
-  void refreshIntentsProtocolAssets(message.force === true)
-    .then(() => sendResponse({ result: { refreshed: true } }))
-    .catch(error =>
-      sendResponse({
-        error:
-          error instanceof Error && error.message.length <= 256
-            ? error.message
-            : 'Intents Token catalog could not be refreshed'
-      })
-    )
-  return true
-}
-
-const handleGetTokenContractIcon: RuntimeHandler = (message, _sender, sendResponse) => {
-  void lookupTokenContractIcon(message.identity as string, () => true).then(
-    result => sendResponse({ result }),
-    () => sendResponse({ result: null })
-  )
-  return true
-}
-
-const handleRefreshActiveWallet: RuntimeHandler = (_message, _sender, sendResponse) => {
-  void backgroundServices.multichainStartupReady
-    .then(async () => {
-      if (
-        backgroundState.networkRestartRequired ||
-        backgroundState.walletLockCleanupPending ||
-        !(await credentialSession.hasUnlockSession())
-      )
-        return
-      if (!backgroundState.intentsProtocolCatalogKey && backgroundServices.rheaSwapSessions)
-        void refreshIntentsProtocolAssets().catch(() => {})
-      await backgroundServices.activityNotifications.refreshReceipts()
-    })
-    .then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false })
-    )
-  return true
-}
-
-const handleRefreshAssetPrices: RuntimeHandler = (message, _sender, sendResponse) => {
-  void runtimeNetworkReady
-    .then(async network => {
-      if (message.network !== network) return null
-      const assetId =
-        typeof message.assetId === 'string' ? parseAssetId(message.assetId).id : undefined
-      if (typeof message.swapTokenDecimals === 'number') {
-        return assetId
-          ? (await backgroundServices.assetPriceStore).refreshSwapPrice(
-              assetId,
-              message.swapTokenDecimals
-            )
-          : null
-      }
-      return refreshAssetPrices(assetId)
-    })
-    .then(result => sendResponse({ result }))
-    .catch(() => sendResponse({ result: null }))
-  return true
-}
-
-const handleGetAssetMarketHistory: RuntimeHandler = (message, _sender, sendResponse) => {
-  void backgroundServices.assetPriceStore
-    .then(store => store.getMarketHistory(message.assetId, message.range, message.action))
-    .then(sendResponse)
-    .catch(() => sendResponse({ error: 'Asset market history unavailable' }))
-  return true
-}
-
 export const portfolioHandlers: RuntimeHandlerMap = {
-  GET_USER_EVM_ASSETS: handleGetUserEvmAssets,
+  GET_USER_EVM_ASSETS: (_message, _sender, sendResponse) => {
+    if (!backgroundState.userEvmAssetCoordinator) {
+      sendResponse({ error: 'User EVM Tokens are unavailable' })
+      return true
+    }
+    void backgroundState.userEvmAssetCoordinator
+      .list()
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'User EVM Tokens could not be loaded' }))
+    return true
+  },
   GET_MANAGED_TOKEN_ASSETS: handleGetManagedTokenAssets,
-  INSPECT_USER_EVM_ASSET: handleInspectUserEvmAsset,
+  INSPECT_USER_EVM_ASSET: (message, _sender, sendResponse) => {
+    if (!backgroundState.userEvmAssetCoordinator) {
+      sendResponse({ error: 'User EVM Tokens are unavailable' })
+      return true
+    }
+    void backgroundState.userEvmAssetCoordinator
+      .inspect({ chainId: message.chainId, contractAddress: message.contractAddress })
+      .then(result => sendResponse({ result }))
+      .catch(error =>
+        sendResponse({
+          error:
+            error instanceof Error && error.message.length <= 256
+              ? error.message
+              : 'Token contract could not be verified'
+        })
+      )
+    return true
+  },
   ADD_USER_EVM_ASSET: handleAddUserEvmAsset,
   ENABLE_INTENTS_EVM_ASSETS: handleEnableIntentsEvmAssets,
   REMOVE_USER_EVM_ASSET: handleRemoveUserEvmAsset,
   SET_TOKEN_HIDDEN: handleSetTokenHidden,
-  GET_EVM_PORTFOLIO: handleGetEvmPortfolio,
-  REFRESH_INTENTS_PROTOCOL_ASSETS: handleRefreshIntentsProtocolAssets,
-  GET_TOKEN_CONTRACT_ICON: handleGetTokenContractIcon,
-  REFRESH_ACTIVE_WALLET: handleRefreshActiveWallet,
-  REFRESH_ASSET_PRICES: handleRefreshAssetPrices,
-  GET_ASSET_MARKET_HISTORY: handleGetAssetMarketHistory
+  GET_EVM_PORTFOLIO: (message, _sender, sendResponse) => {
+    if (!backgroundState.evmPortfolioConformanceCoordinator) {
+      sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
+      return true
+    }
+    const operation =
+      message.action === 'read'
+        ? backgroundState.evmPortfolioConformanceCoordinator.readCachedActive()
+        : backgroundState.evmPortfolioConformanceCoordinator.refreshActive()
+    void operation
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        sendResponse({ error: mapEvmWalletRuntimeError(error) })
+      })
+    return true
+  },
+  REFRESH_INTENTS_PROTOCOL_ASSETS: (message, _sender, sendResponse) => {
+    void refreshIntentsProtocolAssets(message.force === true)
+      .then(() => sendResponse({ result: { refreshed: true } }))
+      .catch(error =>
+        sendResponse({
+          error:
+            error instanceof Error && error.message.length <= 256
+              ? error.message
+              : 'Intents Token catalog could not be refreshed'
+        })
+      )
+    return true
+  },
+  GET_TOKEN_CONTRACT_ICON: (message, _sender, sendResponse) => {
+    void lookupTokenContractIcon(message.identity as string, () => true).then(
+      result => sendResponse({ result }),
+      () => sendResponse({ result: null })
+    )
+    return true
+  },
+  REFRESH_ACTIVE_WALLET: (_message, _sender, sendResponse) => {
+    void backgroundServices.multichainStartupReady
+      .then(async () => {
+        if (
+          backgroundState.networkRestartRequired ||
+          backgroundState.walletLockCleanupPending ||
+          !(await credentialSession.hasUnlockSession())
+        )
+          return
+        if (!backgroundState.intentsProtocolCatalogKey && backgroundServices.rheaSwapSessions)
+          void refreshIntentsProtocolAssets().catch(() => {})
+        await backgroundServices.activityNotifications.refreshReceipts()
+      })
+      .then(
+        () => sendResponse({ success: true }),
+        () => sendResponse({ success: false })
+      )
+    return true
+  },
+  REFRESH_ASSET_PRICES: (message, _sender, sendResponse) => {
+    void runtimeNetworkReady
+      .then(async network => {
+        if (message.network !== network) return null
+        const assetId =
+          typeof message.assetId === 'string' ? parseAssetId(message.assetId).id : undefined
+        if (typeof message.swapTokenDecimals === 'number') {
+          return assetId
+            ? (await backgroundServices.assetPriceStore).refreshSwapPrice(
+                assetId,
+                message.swapTokenDecimals
+              )
+            : null
+        }
+        return refreshAssetPrices(assetId)
+      })
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ result: null }))
+    return true
+  },
+  GET_ASSET_MARKET_HISTORY: (message, _sender, sendResponse) => {
+    void backgroundServices.assetPriceStore
+      .then(store => store.getMarketHistory(message.assetId, message.range, message.action))
+      .then(sendResponse)
+      .catch(() => sendResponse({ error: 'Asset market history unavailable' }))
+    return true
+  }
 }

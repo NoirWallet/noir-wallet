@@ -20,30 +20,22 @@ import type { AccountNetworksView } from '@/services/account/account-networks-cl
 import { getAccountDisplayName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useWalletStore } from '@/store/wallet-store'
-import type { AccountNetworkAddressView } from '@/services/account/account-networks-client'
-import { isQuantumSafeQr, qrDialogOpen, type AddressQrTarget } from '../utils/qr'
+import type { AddressActionsState } from '../hooks/use-actions'
+import type { ReadyAddressListScope } from '../hooks/use-scope'
+import { isQuantumSafeQr, qrDialogOpen } from '../utils/qr'
 
 export function QrDialog({
-  walletId,
-  accountId,
+  scope,
   catalogAccount,
-  qrTarget,
-  bonsai,
-  preferredReceiveScheme,
-  copied,
-  onClose,
-  onCopy
+  actions
 }: {
-  readonly walletId: string
-  readonly accountId: string
+  readonly scope: ReadyAddressListScope
   readonly catalogAccount: AccountNetworksView | null
-  readonly qrTarget: AddressQrTarget | null
-  readonly bonsai: string | undefined
-  readonly preferredReceiveScheme: AccountNetworkAddressView['scheme'] | undefined
-  readonly copied: boolean
-  readonly onClose: () => void
-  readonly onCopy: (target: AddressQrTarget) => void
+  readonly actions: AddressActionsState
 }) {
+  const { walletId, accountId, preferredReceiveScheme } = scope
+  const { qrTarget, bonsai, closeQr: onClose, copyQrAddress: onCopy } = actions
+  const copied = actions.isCopied('qr-address')
   const { t } = useTranslation()
   const labels = useZcashFundingLabels()
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)

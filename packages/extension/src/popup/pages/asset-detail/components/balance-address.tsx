@@ -1,17 +1,18 @@
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { CopyFeedbackIcon } from '@/popup/components/common/CopyToast'
+import type { AssetDetailActions } from '../hooks/use-actions'
 
 export function BalanceAddress({
   address,
   label,
-  copied,
-  onCopy
+  actions,
+  privateAddress = false
 }: {
   readonly address: string | undefined
   readonly label: string
-  readonly copied: boolean
-  readonly onCopy: () => void
+  readonly actions: Pick<AssetDetailActions, 'copyAddress' | 'isCopied'>
+  readonly privateAddress?: boolean
 }) {
   const { t } = useTranslation()
   if (!address) return null
@@ -23,10 +24,10 @@ export function BalanceAddress({
       <button
         type="button"
         aria-label={t('portfolio.copyFundingAddress', { source: label })}
-        onClick={onCopy}
+        onClick={() => actions.copyAddress(address, label, privateAddress)}
         className="wallet-interactive pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded text-muted hover:text-foreground"
       >
-        <CopyFeedbackIcon copied={copied} width={12} />
+        <CopyFeedbackIcon copied={actions.isCopied(label)} width={12} />
       </button>
     </>
   )

@@ -2,116 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import { discoverLedger, type LedgerTransport } from '@/lib/ledger/device'
-import { confirmLedgerEvmIncognitoAccounts } from '@/lib/ledger/evm'
-import { checkLedgerNearIncognito } from '@/lib/ledger/near'
+import {
+  cancelLedgerIncognito,
+  confirmLedgerIncognito,
+  loadLedgerIncognitoView,
+  submitLedgerIncognitoResponse,
+  type LedgerIncognitoView
+} from '@/services/hardware/ledger-incognito-client'
 import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error'
 import { PageHeader } from '../../components/common/PageHeader'
 import { HardwareWalletLogo } from '../../components/hardware/HardwareWalletLogo'
 import { Button } from '../../components/ui/button'
 
-type LedgerIncognitoView =
-  | {
-      readonly chain: 'evm'
-      readonly requestId: string
-      readonly publicPath: string
-      readonly publicAddress: string
-      readonly incognitoPath: string
-      readonly expiresAt: number
-    }
-  | {
-      readonly chain: 'near'
-      readonly requestId: string
-      readonly nonce: string
-      readonly chainId: 'near:mainnet' | 'near:testnet'
-      readonly publicPath: string
-      readonly publicAddress: string
-      readonly publicKey: string
-      readonly accountIndex: number
-      readonly incognitoPath: string
-      readonly expiresAt: number
-    }
-
 function readRequestId(): string | null {
   const requestId = new URLSearchParams(location.hash.split('?')[1] ?? '').get('requestId')
   return requestId && requestId.length > 0 ? requestId : null
-}
-
-async function loadLedgerIncognitoView(requestId: string): Promise<LedgerIncognitoView> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'GET_LEDGER_INCOGNITO_REQUEST',
-    requestId
-  })
-  if (!response || typeof response !== 'object') {
-    throw new Error('Ledger Incognito request unavailable')
-  }
-  if (typeof Reflect.get(response, 'error') === 'string') {
-    throw new Error(String(Reflect.get(response, 'error')))
-  }
-  const view = Reflect.get(response, 'result')
-  if (
-    !view ||
-    typeof view !== 'object' ||
-    Reflect.get(view, 'kind') !== 'ledger' ||
-    typeof Reflect.get(view, 'publicPath') !== 'string' ||
-    typeof Reflect.get(view, 'publicAddress') !== 'string' ||
-    typeof Reflect.get(view, 'incognitoPath') !== 'string' ||
-    typeof Reflect.get(view, 'expiresAt') !== 'number'
-  ) {
-    throw new Error('Ledger Incognito request unavailable')
-  }
-  if (Reflect.get(view, 'chain') === 'near') {
-    const chainId = Reflect.get(view, 'chainId')
-    if (
-      typeof Reflect.get(view, 'nonce') !== 'string' ||
-      (chainId !== 'near:mainnet' && chainId !== 'near:testnet') ||
-      typeof Reflect.get(view, 'publicKey') !== 'string' ||
-      typeof Reflect.get(view, 'accountIndex') !== 'number'
-    ) {
-      throw new Error('Ledger Incognito request unavailable')
-    }
-    return {
-      chain: 'near',
-      requestId,
-      nonce: String(Reflect.get(view, 'nonce')),
-      chainId,
-      publicPath: String(Reflect.get(view, 'publicPath')),
-      publicAddress: String(Reflect.get(view, 'publicAddress')),
-      publicKey: String(Reflect.get(view, 'publicKey')),
-      accountIndex: Number(Reflect.get(view, 'accountIndex')),
-      incognitoPath: String(Reflect.get(view, 'incognitoPath')),
-      expiresAt: Number(Reflect.get(view, 'expiresAt'))
-    }
-  }
-  return {
-    chain: 'evm',
-    requestId,
-    publicPath: String(Reflect.get(view, 'publicPath')),
-    publicAddress: String(Reflect.get(view, 'publicAddress')),
-    incognitoPath: String(Reflect.get(view, 'incognitoPath')),
-    expiresAt: Number(Reflect.get(view, 'expiresAt'))
-  }
-}
-
-async function submitLedgerIncognitoResponse(requestId: string, response: unknown): Promise<void> {
-  const submission: unknown = await chrome.runtime.sendMessage({
-    type: 'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
-    requestId,
-    response
-  })
-  if (
-    !submission ||
-    typeof submission !== 'object' ||
-    typeof Reflect.get(submission, 'error') === 'string'
-  ) {
-    throw new Error(
-      submission &&
-        typeof submission === 'object' &&
-        typeof Reflect.get(submission, 'error') === 'string'
-        ? String(Reflect.get(submission, 'error'))
-        : 'Ledger Incognito confirmation failed'
-    )
-  }
 }
 
 export function LedgerIncognito() {
@@ -127,9 +33,7 @@ export function LedgerIncognito() {
   const cancelRequest = () => {
     const requestId = requestIdRef.current
     if (!requestId || submitted.current) return
-    void chrome.runtime
-      .sendMessage({ type: 'CANCEL_LEDGER_INCOGNITO_REQUEST', requestId })
-      .catch(() => {})
+    void cancelLedgerIncognito(requestId)
   }
 
   useEffect(() => {
@@ -209,46 +113,25 @@ export function LedgerIncognito() {
       const selected = await discoverLedger(transport, signal)
       signal.throwIfAborted()
       setInteraction('hardware.openLedgerApp')
-      if (view.chain === 'near') {
-        const verified = await checkLedgerNearIncognito(
-          {
-            kind: 'ledger',
-            chain: 'near',
-            nonce: view.nonce,
-            chainId: view.chainId,
-            publicPath: view.publicPath,
-            publicAddress: view.publicAddress,
-            publicKey: view.publicKey,
-            accountIndex: view.accountIndex
-          },
-          {
-            transport,
-            device: selected,
-            signal,
-            onInteraction: () => setInteraction('hardware.confirmAddress')
-          },
-          stage => {
-            setInteraction(
-              stage === 'transaction'
-                ? 'hardware.verifyNearTransaction'
-                : stage === 'message'
-                  ? 'hardware.verifyNearMessage'
-                  : 'hardware.confirmAddress'
-            )
-          }
-        )
-        signal.throwIfAborted()
-        await submitLedgerIncognitoResponse(view.requestId, { kind: 'ledger', verified })
-      } else {
-        const accounts = await confirmLedgerEvmIncognitoAccounts(view, {
+      const response = await confirmLedgerIncognito(
+        view,
+        {
           transport,
           device: selected,
           signal,
           onInteraction: () => setInteraction('hardware.confirmAddress')
-        })
-        signal.throwIfAborted()
-        await submitLedgerIncognitoResponse(view.requestId, { kind: 'ledger', ...accounts })
-      }
+        },
+        stage =>
+          setInteraction(
+            stage === 'transaction'
+              ? 'hardware.verifyNearTransaction'
+              : stage === 'message'
+                ? 'hardware.verifyNearMessage'
+                : 'hardware.confirmAddress'
+          )
+      )
+      signal.throwIfAborted()
+      await submitLedgerIncognitoResponse(view.requestId, response)
       submitted.current = true
       window.close()
     } catch (cause) {

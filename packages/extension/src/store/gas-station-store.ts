@@ -43,13 +43,6 @@ export function selectGasStationDepositTarget(
   return state.chainSnapshot?.network === network ? state.chainSnapshot.depositTarget : null
 }
 
-export function selectGasStationChains(
-  state: ChainState,
-  network: string
-): readonly GasStationChain[] | null {
-  return state.chainSnapshot?.network === network ? state.chainSnapshot.chains : null
-}
-
 /** In-memory catalog for the current extension context. Network switches reload the wallet. */
 export function currentGasStationChains(): readonly GasStationChain[] | null {
   return useGasStationChainStore.getState().chainSnapshot?.chains ?? null

@@ -1,33 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { privateKeyFooterAction } from '@/services/wallet/private-key-export'
 import {
   accountNetworksClient,
   type AccountNetworkView
 } from '@/services/account/account-networks-client'
-import {
-  exportableNetworks,
-  resolveSelectedChainId,
-  resolveSelectedGroup,
-  type BitcoinAddressType
-} from '../utils/networks'
+import { groupAccountNetworksForDisplay } from '@/services/account/account-network-presentation'
 
 export function useCatalog(walletId: string, accountId: string) {
-  const [networks, setNetworks] = useState<readonly AccountNetworkView[]>([])
-  const [hardware, setHardware] = useState(false)
+  const [catalogAccount, setCatalogAccount] = useState<{
+    hardware: boolean
+    networks: readonly AccountNetworkView[]
+  }>()
   const [chainId, setChainId] = useState('')
-  const [bitcoinAddressType, setBitcoinAddressType] = useState<BitcoinAddressType>('p2wpkh')
   const [loading, setLoading] = useState(true)
-  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false)
-  const [catalogErrorMessage, setCatalogErrorMessage] = useState<string | null>(null)
+  const [catalogError, setCatalogError] = useState<{ message: string | null }>()
   const [loadAttempt, setLoadAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    setCatalogLoadFailed(false)
-    setCatalogErrorMessage(null)
-    setNetworks([])
-    setHardware(false)
+    setCatalogError(undefined)
+    setCatalogAccount(undefined)
     void accountNetworksClient
       .getCatalog()
       .then(catalog => {
@@ -35,15 +28,23 @@ export function useCatalog(walletId: string, accountId: string) {
         const account = catalog?.accounts.find(
           item => item.walletId === walletId && item.accountId === accountId
         )
-        const next = exportableNetworks(account)
-        setHardware(next.hardware)
-        setNetworks(next.networks)
-        setChainId(current => resolveSelectedChainId(next.networks, current))
+        const hardware = account?.walletSource.kind === 'hardware'
+        const networks =
+          account?.networks.filter(
+            ({ chain: { family } }) =>
+              family === 'near' ||
+              (!hardware && (family === 'evm' || family === 'bitcoin' || family === 'solana'))
+          ) ?? []
+        setCatalogAccount({ hardware, networks })
+        setChainId(current =>
+          networks.some(network => network.chain.id === current)
+            ? current
+            : (networks[0]?.chain.id ?? '')
+        )
       })
       .catch(reason => {
         if (!cancelled) {
-          setCatalogLoadFailed(true)
-          setCatalogErrorMessage(reason instanceof Error ? reason.message : null)
+          setCatalogError({ message: reason instanceof Error ? reason.message : null })
         }
       })
       .finally(() => {
@@ -54,25 +55,25 @@ export function useCatalog(walletId: string, accountId: string) {
     }
   }, [accountId, walletId, loadAttempt])
 
-  const selection = useMemo(() => resolveSelectedGroup(networks, chainId), [chainId, networks])
+  const networks = catalogAccount?.networks ?? []
+  const groups = groupAccountNetworksForDisplay(networks)
+  const selectedGroup = groups.find(group =>
+    group.networks.some(network => network.chain.id === chainId)
+  )
   const footerAction = privateKeyFooterAction({
-    hardware,
-    family: selection.selected?.chain.family
+    hardware: catalogAccount?.hardware ?? false,
+    family: selectedGroup?.networks[0]?.chain.family
   })
 
   return {
-    networks,
-    hardware,
-    chainId,
+    groups,
+    selectedGroup,
+    hasNear: networks.some(network => network.chain.family === 'near'),
     setChainId,
-    bitcoinAddressType,
-    setBitcoinAddressType,
     loading,
-    catalogLoadFailed,
-    catalogErrorMessage,
+    catalogError,
     loadAttempt,
     retry: () => setLoadAttempt(value => value + 1),
-    ...selection,
     footerAction
   }
 }

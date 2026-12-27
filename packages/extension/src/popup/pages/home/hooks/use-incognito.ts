@@ -9,22 +9,20 @@ import { migrationAddresses } from '@/popup/pages/transactions/quantum-safe/util
 import { buildAccountKey } from '@/store/account-data-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
-import { useLocation, useNavigate } from '../../../provider/Router'
 import { homeAssetDomainPath, type HomeAssetDomain } from '../utils/home-navigation'
-import { readHomeRoute } from '../route'
+import type { useRouteSync } from './use-route-sync'
 import type { useScope } from './use-scope'
 
-export function useIncognito({
-  scope,
-  switchingTo,
-  setFocusTransactionId
-}: {
-  readonly scope: ReturnType<typeof useScope>
-  readonly switchingTo: ReturnType<typeof useAccountSwitch>['switchingTo']
-  readonly setFocusTransactionId: (value: string | null) => void
-}) {
-  const navigate = useNavigate()
-  const location = useLocation()
+export function useIncognito(
+  scope: ReturnType<typeof useScope>,
+  switchingTo: ReturnType<typeof useAccountSwitch>['switchingTo'],
+  {
+    navigate,
+    location,
+    requestedAssetDomain,
+    setFocusTransactionId
+  }: ReturnType<typeof useRouteSync>
+) {
   const balances = useZcashBalances()
   const {
     currentNetwork,
@@ -59,7 +57,6 @@ export function useIncognito({
     switchingTo && !storageV2Account
       ? Boolean(currentWallet && !interactionRequired && enabledIncognito)
       : (!contextChanging || Boolean(switchingTo)) && presentation.enabled
-  const requestedAssetDomain = readHomeRoute(location.search).requestedAssetDomain
   const assetDomain =
     requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
   const walletMode: 'private' | 'public' = assetDomain === 'private' ? 'private' : 'public'

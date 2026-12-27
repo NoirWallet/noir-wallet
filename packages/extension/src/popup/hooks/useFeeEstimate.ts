@@ -239,6 +239,39 @@ function useEstimateForTier(
 }
 
 /** Each tier keeps the fee produced by its own WASM proposal. */
+export function useSwapDepositFee(
+  enabled: boolean,
+  source: { readonly address: string } | null | undefined,
+  fundingSource: FundingSource,
+  feeTier: FeeTier,
+  { amountIn, depositAddress }: { amountIn: string; depositAddress: string }
+) {
+  const sourceAddress = source?.address
+  const estimateDeposit = useCallback(
+    (tier: FeeTier, to = depositAddress) => {
+      if (sourceAddress === undefined) throw new Error('Select a Zcash funding source.')
+      return zcashWalletRuntimeClient.estimateDeposit({
+        sourceAddress,
+        fundingSource,
+        amount: amountIn,
+        to,
+        feeTier: tier
+      })
+    },
+    [sourceAddress, fundingSource, amountIn, depositAddress]
+  )
+  const feeEstimate = useFeeEstimate({
+    type: 'send',
+    to: depositAddress,
+    amount: amountIn,
+    fundingSource,
+    feeTier,
+    enabled: enabled && Boolean(sourceAddress && depositAddress),
+    estimate: estimateDeposit
+  })
+  return { estimateDeposit, feeEstimate }
+}
+
 export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)

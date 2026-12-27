@@ -14,47 +14,36 @@ export function useRouteSync({
 }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const route = readHomeRoute(location.search)
-  const [focusTransactionId, setFocusTransactionId] = useState<string | null>(
-    () => route.transactionId
-  )
+  const { transactionId, assetId, activeTab, requestedAssetDomain, legacyShieldPath } =
+    readHomeRoute(location.search)
+  const [focusTransactionId, setFocusTransactionId] = useState(transactionId)
 
   useEffect(() => {
-    const shieldPath = readHomeRoute(location.search).legacyShieldPath
-    if (shieldPath) navigate.replace(shieldPath)
-  }, [location.search, navigate])
-
-  useEffect(() => {
-    const nextRoute = readHomeRoute(location.search)
-    if (nextRoute.legacyShieldPath) return
-    if (nextRoute.transactionId) setFocusTransactionId(nextRoute.transactionId)
+    if (legacyShieldPath) {
+      navigate.replace(legacyShieldPath)
+      return
+    }
+    if (transactionId) setFocusTransactionId(transactionId)
     const cleanPath = clearHomeTransactionFocus(location.search)
     if (cleanPath !== null) navigate.replace(cleanPath)
-  }, [location.search, navigate])
+  }, [location.search, navigate, legacyShieldPath, transactionId])
 
   const previousActivityScope = useRef<string | null>(null)
   useEffect(() => {
     if (!effectiveWalletId || !effectiveAccountId) return
     const previousScope = previousActivityScope.current
     previousActivityScope.current = modeScopeKey
-    if (previousScope && previousScope !== modeScopeKey && route.assetId) {
+    if (previousScope && previousScope !== modeScopeKey && assetId) {
       navigate.replace(clearHomeActivityAssetFilter(location.search))
     }
-  }, [
-    route.assetId,
-    effectiveWalletId,
-    effectiveAccountId,
-    modeScopeKey,
-    location.search,
-    navigate
-  ])
+  }, [assetId, effectiveWalletId, effectiveAccountId, modeScopeKey, location.search, navigate])
 
   return {
     location,
     navigate,
-    activeTab: route.activeTab,
-    requestedAssetDomain: route.requestedAssetDomain,
-    activityFilterAssetId: route.assetId,
+    activeTab,
+    requestedAssetDomain,
+    activityFilterAssetId: assetId,
     focusTransactionId,
     setFocusTransactionId
   }

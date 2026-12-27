@@ -1,45 +1,31 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
-import { CopyFeedbackIcon } from '@/popup/components/common/CopyToast'
-import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import type { ReactNode } from 'react'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
-import type { AddressMode } from '../utils/scope'
-import type { AddressQrTarget } from '../utils/qr'
+import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import type { AddressMode } from '../utils/networks'
+import type { AddressActionsState } from '../hooks/use-actions'
+import { AddressActionButtons } from './address-actions'
 import { AddressValue } from './address-value'
-import { NetworkGroup } from './network-group'
 
 export function EvmGroup({
-  networks,
-  address,
-  expanded,
+  network,
+  actions,
   mode,
-  bonsai,
-  preferredReceiveScheme,
-  copied,
-  onToggle,
-  onCopy,
-  isCopied,
-  onCopyPrivateExecution,
-  onShowQr,
-  onCopyHeader,
-  onShowHeaderQr
+  children
 }: {
-  readonly networks: readonly AccountNetworkView[]
-  readonly address: string | undefined
-  readonly expanded: boolean
+  readonly network: AccountNetworkView
+  readonly actions: AddressActionsState
   readonly mode: AddressMode
-  readonly bonsai?: string
-  readonly preferredReceiveScheme?: AccountNetworkView['addresses'][number]['scheme']
-  readonly copied: boolean
-  readonly onToggle: (expanded: boolean) => void
-  readonly onCopy: (address: string, key: string) => void
-  readonly isCopied: (key: string) => boolean
-  readonly onCopyPrivateExecution: (address: string) => void
-  readonly onShowQr: (target: AddressQrTarget) => void
-  readonly onCopyHeader: () => void
-  readonly onShowHeaderQr: () => void
+  readonly children: ReactNode
 }) {
   const { t } = useTranslation()
+  const { evmExpanded: expanded, setEvmExpanded: onToggle } = actions
+  const address = mode === 'private' ? network.privateExecutionAddress : network.addresses[0]?.value
+  const labels = {
+    network: 'EVM',
+    type: mode === 'public' ? t('portfolio.addressModePublic') : 'Incognito'
+  }
   return (
     <div className="mt-2">
       {expanded ? (
@@ -79,51 +65,24 @@ export function EvmGroup({
             )}
           </button>
           {address && (
-            <div className="flex shrink-0">
-              <button
-                type="button"
-                title={t('portfolio.copyAddress')}
-                aria-label={t('portfolio.copyTypedAddress', {
-                  network: 'EVM',
-                  type: mode === 'public' ? t('portfolio.addressModePublic') : 'Incognito'
-                })}
-                onClick={onCopyHeader}
-                className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-              >
-                <CopyFeedbackIcon copied={copied} width={17} height={17} />
-              </button>
-              <button
-                type="button"
-                title={t('portfolio.showQr')}
-                aria-label={t('portfolio.showTypedAddressQr', {
-                  network: 'EVM',
-                  type: mode === 'public' ? t('portfolio.addressModePublic') : 'Incognito'
-                })}
-                onClick={onShowHeaderQr}
-                className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-              >
-                <Icon icon="lucide:qr-code" width={17} height={17} />
-              </button>
-            </div>
+            <AddressActionButtons
+              className="flex shrink-0"
+              copyTitle={t('portfolio.copyAddress')}
+              copyLabel={t('portfolio.copyTypedAddress', labels)}
+              qrTitle={t('portfolio.showQr')}
+              qrLabel={t('portfolio.showTypedAddressQr', labels)}
+              copied={actions.isCopied('evm-header')}
+              onCopy={() =>
+                mode === 'private'
+                  ? actions.copyPrivateExecution(address)
+                  : actions.copyAddress(address, 'evm-header')
+              }
+              onShowQr={() => actions.showEvmQr(network, address, mode)}
+            />
           )}
         </div>
       )}
-      {expanded &&
-        networks.map(network => (
-          <NetworkGroup
-            key={network.chain.id}
-            network={network}
-            bonsai={network.chain.family === 'zcash' ? bonsai : undefined}
-            preferredReceiveScheme={
-              network.chain.family === 'zcash' ? preferredReceiveScheme : undefined
-            }
-            mode={mode}
-            onCopy={onCopy}
-            isCopied={isCopied}
-            onCopyPrivateExecution={onCopyPrivateExecution}
-            onShowQr={onShowQr}
-          />
-        ))}
+      {expanded && children}
     </div>
   )
 }

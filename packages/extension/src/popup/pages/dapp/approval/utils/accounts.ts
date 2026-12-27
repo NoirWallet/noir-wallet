@@ -1,5 +1,8 @@
 import type { ZcashProviderAddresses } from '@/types/wallet'
-import type { MultichainConnectionScope as MultichainScopeOption } from '@/services/dapp/dapp-connection-presentation'
+import type {
+  MultichainConnectionScope as MultichainScopeOption,
+  MultichainConnectionAccountOption
+} from '@/services/dapp/dapp-connection-presentation'
 
 export interface BatchAccountOption {
   id: string
@@ -76,6 +79,21 @@ export function isRequiredAccountOption(accounts: unknown, id: string): boolean 
       )
     : undefined
   return Boolean(option && Reflect.get(option, 'required') === true)
+}
+
+export function toggleScopeAccount(
+  { chainId }: MultichainScopeOption,
+  { id, required }: MultichainConnectionAccountOption,
+  previous: Record<string, string[]>
+): Record<string, string[]> {
+  if (required) return previous
+  const selected = previous[chainId] ?? []
+  return {
+    ...previous,
+    [chainId]: selected.includes(id)
+      ? selected.filter(selectedId => selectedId !== id)
+      : [...selected, id]
+  }
 }
 
 export function readLabeledNetwork(

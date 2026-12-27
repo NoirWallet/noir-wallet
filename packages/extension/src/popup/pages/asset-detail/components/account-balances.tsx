@@ -14,15 +14,13 @@ export function AccountBalances({
   balances,
   actions,
   privateAddress,
-  loadingConfidentialBalance,
-  onCopy
+  loadingConfidentialBalance
 }: {
   readonly asset: PortfolioAssetView
   readonly balances: AssetDetailBalances
   readonly actions: AssetDetailActions
   readonly privateAddress: string | undefined
   readonly loadingConfidentialBalance: boolean
-  readonly onCopy: (address: string, label: string, privateAddress?: boolean) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -35,48 +33,33 @@ export function AccountBalances({
         )
         .map(domain => {
           const raw = balances.categories?.raw[domain] ?? null
+          const label =
+            domain === 'shield'
+              ? 'Shield'
+              : domain === 'private'
+                ? 'Incognito'
+                : t('portfolio.public')
+          const address =
+            domain === 'shield'
+              ? balances.evmIntentsAddress
+              : domain === 'private'
+                ? privateAddress
+                : balances.publicAddress
           return (
             <AssetDetailBalanceRow
               key={domain}
               shielded={domain === 'shield'}
               onSelect={() => actions.selectDetailMode(domain)}
-              label={
-                domain === 'shield'
-                  ? 'Shield'
-                  : domain === 'private'
-                    ? 'Incognito'
-                    : t('portfolio.public')
-              }
+              label={label}
               subtitle={
-                domain === 'shield' ? (
-                  balances.evmIntentsAddress ? (
-                    <BalanceAddress
-                      address={balances.evmIntentsAddress}
-                      label="Shield"
-                      copied={actions.isCopied('Shield')}
-                      onCopy={() => onCopy(balances.evmIntentsAddress!, 'Shield')}
-                    />
-                  ) : (
-                    'NEAR Confidential Intents'
-                  )
-                ) : domain === 'private' ? (
-                  <BalanceAddress
-                    address={privateAddress}
-                    label="Incognito"
-                    copied={actions.isCopied('Incognito')}
-                    onCopy={() => {
-                      if (privateAddress) onCopy(privateAddress, 'Incognito', true)
-                    }}
-                  />
+                domain === 'shield' && !address ? (
+                  'NEAR Confidential Intents'
                 ) : (
                   <BalanceAddress
-                    address={balances.publicAddress}
-                    label={t('portfolio.public')}
-                    copied={actions.isCopied(t('portfolio.public'))}
-                    onCopy={() => {
-                      if (balances.publicAddress)
-                        onCopy(balances.publicAddress, t('portfolio.public'))
-                    }}
+                    address={address}
+                    label={label}
+                    actions={actions}
+                    privateAddress={domain === 'private'}
                   />
                 )
               }

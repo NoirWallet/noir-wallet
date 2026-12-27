@@ -8,21 +8,10 @@ import {
 } from '@/popup/components/ui/dropdown-menu'
 import { AccountPreferenceItems } from '@/popup/components/account/AccountPreferenceItems'
 import { useResyncZcash } from '@/popup/hooks/useResyncZcash'
-import type { AccountData } from '@/types'
+import type { FullDetailScope } from '../hooks/use-scope'
 
-export function MoreMenu({
-  walletId,
-  accountId,
-  account,
-  isCurrentAccount,
-  zcashEnabled
-}: {
-  readonly walletId: string
-  readonly accountId: string
-  readonly account?: AccountData
-  readonly isCurrentAccount: boolean
-  readonly zcashEnabled: boolean
-}) {
+export function MoreMenu({ scope }: { scope: FullDetailScope }) {
+  const { walletId, accountId, account, isCurrentAccount, zcashEnabled } = scope
   const { t } = useTranslation()
   const openResyncZcash = useResyncZcash()
   return (

@@ -7,8 +7,6 @@ import {
 } from '@/lib/account-data-persistence'
 import { useWalletStore } from './wallet-store'
 import { loadTransactions, deleteTransactions, deleteTransparentTxCache } from '@/lib/indexed-db'
-import { formatTokenQuantity } from '@/lib/number-format'
-import { getTransactionStatusCopy } from '@/lib/transaction-status-copy'
 import { needsReceiveBalanceRefresh } from '@/lib/wallet-settlement'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import {
@@ -640,30 +638,4 @@ export async function flushAccountDataStore(deletion?: AccountDataDeletion): Pro
 
 export async function rehydrateAccountDataStore(): Promise<void> {
   await useAccountDataStore.persist.rehydrate()
-}
-
-/** Formats transaction for UI display. */
-export function formatTransactionForDisplay(tx: Transaction) {
-  const isIncoming = tx.type === 'receive' || tx.type === 'withdraw' || tx.type === 'claim'
-  const statusCopy = getTransactionStatusCopy(tx)
-
-  return {
-    id: tx.id,
-    type: tx.type,
-    amount: `${isIncoming ? '+' : '-'}${formatTokenQuantity(tx.amount)} ZEC`,
-    status: statusCopy.label,
-    statusKey: statusCopy.key,
-    statusTone: statusCopy.tone,
-    statusDescription: statusCopy.description,
-    date: new Date(tx.timestamp).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    }),
-    time: new Date(tx.timestamp).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit'
-    }),
-    txHash: tx.txHash
-  }
 }

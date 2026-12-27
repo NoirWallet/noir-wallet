@@ -1,40 +1,25 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { MultichainActivityPanel } from '@/popup/components/transaction/MultichainActivityPanel'
-import type { ActivityItem } from '@/core/activity'
-import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { Network } from '@/types/wallet'
-import type { AssetDomain } from '@/services/portfolio/asset-domains'
+import type { AssetDetailActions } from '../hooks/use-actions'
+import type { AssetDetailBalances } from '../hooks/use-balances'
+import type { ReadyAssetDetailScope } from '../hooks/use-scope'
 
 export function ActivitySection({
-  walletId,
-  accountId,
-  network,
-  portfolio,
-  accountNetworks,
-  filterAssetId,
-  filterDomain,
-  showStatusFilter,
-  historyUrl,
-  splitPublicZcashDetail,
-  transparentLabel,
+  scope,
+  balances,
   onItemClick
 }: {
-  readonly walletId: string | null
-  readonly accountId: string | null
-  readonly network: Network
-  readonly portfolio: PortfolioReadModel | null
-  readonly accountNetworks: AccountNetworksView['networks'] | undefined
-  readonly filterAssetId: string
-  readonly filterDomain: Exclude<AssetDomain, 'all'> | undefined
-  readonly showStatusFilter: boolean
-  readonly historyUrl: string | null
-  readonly splitPublicZcashDetail: boolean
-  readonly transparentLabel: string
-  readonly onItemClick: (item: ActivityItem) => void
+  readonly scope: ReadyAssetDetailScope
+  readonly balances: Pick<
+    AssetDetailBalances,
+    'historyUrl' | 'splitPublicZcashDetail' | 'zcashFundingLabels' | 'activityFilterDomain'
+  >
+  readonly onItemClick: AssetDetailActions['handleActivityClick']
 }) {
   const { t } = useTranslation()
+  const { historyUrl, splitPublicZcashDetail, activityFilterDomain, zcashFundingLabels } = balances
+  const transparentLabel = zcashFundingLabels.transparent
   const historyFooter = historyUrl ? (
     <div className="flex justify-center border-t border-border/60 px-5 py-4 text-xs">
       <a
@@ -62,15 +47,15 @@ export function ActivitySection({
       <h2 className="text-sm font-semibold">{t('portfolio.recentActivity')}</h2>
       <div className="-mx-5 mt-2">
         <MultichainActivityPanel
-          walletId={walletId}
-          accountId={accountId}
-          network={network}
-          portfolio={portfolio}
-          accountNetworks={accountNetworks}
-          filterAssetId={filterAssetId}
-          filterDomain={filterDomain}
-          showStatusFilter={showStatusFilter}
-          accountMode={'main'}
+          walletId={scope.effectiveWalletId}
+          accountId={scope.effectiveAccountId}
+          network={scope.currentNetwork}
+          portfolio={scope.model}
+          accountNetworks={scope.storageV2Account?.networks}
+          filterAssetId={scope.asset.asset.id}
+          filterDomain={activityFilterDomain}
+          showStatusFilter={activityFilterDomain === 'shield'}
+          accountMode="main"
           showToolbar={false}
           pageSize={5}
           localPagination

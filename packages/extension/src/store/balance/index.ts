@@ -131,10 +131,6 @@ export function readZcashBalance(network: Network, walletId: string, accountId: 
   return useAccountDataStore.getState().getBalance(network, walletId, accountId)
 }
 
-export function readActiveZcashBalance() {
-  return useAccountDataStore.getState().getCurrentBalance()
-}
-
 function mirrorZcashBalance(...args: Parameters<AccountData['setBalanceFor']>) {
   useAccountDataStore.getState().setBalanceFor(...args)
 }

@@ -1,3 +1,4 @@
+import { respondToAction } from '../types'
 import { backgroundState, runtimeNetworkReady } from '../../bootstrap/runtime-state'
 import {
   assertActiveBackgroundAccountScope,
@@ -52,83 +53,19 @@ import { TimeoutError } from '@/lib/async-utils'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const handleRunZcashVoting: RuntimeHandler = (message, _sender, sendResponse) => {
-  return handleZcashVotingMessage(message, sendResponse, {
-    accountNetworksCoordinator: backgroundState.accountNetworksCoordinator,
-    assertActiveBackgroundAccountScope,
-    prepareWalletCoreForTx
-  })
-}
-
 const handleResyncZcashWallet: RuntimeHandler = (message, _sender, sendResponse) => {
   const scope = createZcashRecoveryScope(message.walletId, message.accountId)
-  scope
-    .assertCurrent()
-    .then(() =>
-      syncScheduler.runRecoveryStep(scope.walletId, () =>
-        resyncZcashWallet(scope, message.birthdayHeight)
-      )
-    )
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Zcash resync failed'
-      })
-    )
-  return true
-}
-
-const handleGetZcashSeedPhrase: RuntimeHandler = (message, _sender, sendResponse) => {
-  void rehydrateWalletStore()
-    .then(() => backgroundZcashWalletRuntime.getSeedPhrase(message.password, message.walletId))
-    .then(seedPhrase => sendResponse({ success: true, seedPhrase }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Failed to retrieve seed phrase'
-      })
-    )
-  return true
-}
-
-const handleGetZcashBlockByTime: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundZcashWalletRuntime
-    .getBlockByTime(message.timestamp)
-    .then(height => sendResponse({ success: true, height }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to resolve Zcash block height'
-      })
-    )
-  return true
-}
-
-const handleGetZcashBlockTime: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundZcashWalletRuntime
-    .getBlockTime(message.height)
-    .then(timestamp => sendResponse({ success: true, timestamp }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to resolve Zcash block time'
-      })
-    )
-  return true
-}
-
-const handleResolveZcashBirthdayHeight: RuntimeHandler = (message, _sender, sendResponse) => {
-  accountContextTransition
-    .runActiveOperation(async () => {
-      await rehydrateWalletStore()
-      await backgroundZcashWalletRuntime.initialize()
-      if (backgroundZcashWalletRuntime.isLocked()) await restoreBackgroundZcashRuntimeFromSession()
-      return backgroundZcashWalletRuntime.resolveBirthdayHeight(message.walletId, message.accountId)
-    })
-    .then(result => sendResponse({ success: true, ...result }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to resolve wallet birthday height'
-      })
-    )
-  return true
+  return respondToAction(
+    sendResponse,
+    scope
+      .assertCurrent()
+      .then(() =>
+        syncScheduler.runRecoveryStep(scope.walletId, () =>
+          resyncZcashWallet(scope, message.birthdayHeight)
+        )
+      ),
+    'Zcash resync failed'
+  )
 }
 
 function respondWithZcashFeeEstimate(
@@ -178,147 +115,6 @@ const estimateZcashPayment: RuntimeHandler = (message, _sender, sendResponse) =>
       )
     )
   )
-  return true
-}
-
-const handleEstimateZcashShieldFee: RuntimeHandler = (message, _sender, sendResponse) => {
-  const activeWalletId = useWalletStore.getState().currentWalletId || undefined
-  const measure = createZcashFeeMeasure(message)
-  respondWithZcashFeeEstimate(
-    sendResponse,
-    measure('background-account-transition', () =>
-      withSelectedZcashAccountOperation(activeWalletId, async (walletId, accountId) => {
-        await measure('background-prepare-wallet-core', () =>
-          prepareWalletCoreForTx(walletId, accountId)
-        )
-        return measure('background-estimate-shield-fee', () =>
-          backgroundZcashWalletRuntime.estimateShieldFee(
-            message.marginalFeeZats,
-            message.feeQuoteId
-          )
-        )
-      })
-    )
-  )
-  return true
-}
-
-const handleGetZcashFeeQuote: RuntimeHandler = (_message, _sender, sendResponse) => {
-  withSelectedZcashAccountOperation(
-    undefined,
-    async (walletId, accountId) => {
-      const core = await prepareWalletCoreForTx(walletId, accountId)
-      return core.getFeeQuote()
-    },
-    core => core.getFeeQuote()
-  )
-    .then(feeQuote => sendResponse({ success: true, feeQuote }))
-    .catch(error => sendResponse({ error: error instanceof Error ? error.message : String(error) }))
-  return true
-}
-
-const handleWaitForZcashAccountReady: RuntimeHandler = (message, _sender, sendResponse) => {
-  withSelectedZcashAccountOperation(
-    undefined,
-    async () => {
-      await assertCurrentZcashNetworkEnabled()
-      await rehydrateWalletStore()
-      await backgroundZcashWalletRuntime.initialize()
-      if (
-        backgroundZcashWalletRuntime.isLocked() &&
-        !(await restoreBackgroundZcashRuntimeFromSession())
-      ) {
-        throw new Error('Wallet is locked. Please unlock and try again.')
-      }
-      await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
-    },
-    async () => {}
-  )
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Zcash account initialization failed'
-      })
-    )
-  return true
-}
-
-const handleRotateZcashShieldedAddress: RuntimeHandler = (message, _sender, sendResponse) => {
-  withZcashAccountOperation(message.walletId, async () => {
-    await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-    await prepareWalletCoreForTx(message.walletId, message.accountId)
-    const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
-      message.walletId,
-      message.accountId
-    )
-    await dappHandler.notifyAccountAddressesChanged({
-      walletId: message.walletId,
-      accountId: message.accountId,
-      accounts: {
-        transparent: addresses.transparent,
-        shielded: addresses.shielded
-      }
-    })
-    return addresses
-  })
-    .then(addresses => sendResponse({ success: true, addresses }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to rotate shielded receive address'
-      })
-    )
-  return true
-}
-
-const handleSetZcashShieldedAddress: RuntimeHandler = (message, _sender, sendResponse) => {
-  accountContextTransition
-    .runActiveOperation(async () => {
-      await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-      if (!(await credentialSession.hasUnlockSession())) {
-        throw new Error('Wallet is locked. Please unlock and try again.')
-      }
-      const addresses = await backgroundZcashWalletRuntime.setShieldedReceiveAddress(
-        message.walletId,
-        message.accountId,
-        message.shielded
-      )
-      await dappHandler.notifyAccountAddressesChanged({
-        walletId: message.walletId,
-        accountId: message.accountId,
-        accounts: { transparent: addresses.transparent, shielded: addresses.shielded }
-      })
-      return addresses
-    })
-    .then(addresses => sendResponse({ success: true, addresses }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to select shielded receive address'
-      })
-    )
-  return true
-}
-
-const handleGetSyncState: RuntimeHandler = (message, _sender, sendResponse) => {
-  void Promise.all([runtimeNetworkReady, waitForHydration(), waitForAccountDataHydration()])
-    .then(([network]) => {
-      sendResponse(syncScheduler.getSyncState(message.walletId, message.accountId, network))
-    })
-    .catch(() => sendResponse({ error: 'Unable to read Zcash sync state' }))
-  return true
-}
-
-const handleAbortSync: RuntimeHandler = (message, _sender, sendResponse) => {
-  syncScheduler.abortSync(message.walletId)
-  sendResponse({ success: true })
-  return true
-}
-
-const handleBackgroundSync: RuntimeHandler = (_message, _sender, sendResponse) => {
-  rehydrateWalletStore()
-    .catch(() => {})
-    .then(() => syncScheduler.onRequestSync())
-    .catch(console.warn)
-  sendResponse({ success: true })
   return true
 }
 
@@ -505,34 +301,187 @@ function submitHardwarePczt(
   return true
 }
 
-const handleSubmitHardwarePczt: RuntimeHandler = (message, sender, sendResponse) =>
-  submitHardwarePczt(message, sender, sendResponse)
-
-const handleSubmitLedgerSignatures: RuntimeHandler = (message, sender, sendResponse) =>
-  submitHardwarePczt(message, sender, sendResponse)
-
 export const zcashExtensionHandlers: RuntimeHandlerMap = {
-  RUN_ZCASH_VOTING: handleRunZcashVoting
+  RUN_ZCASH_VOTING: (message, _sender, sendResponse) => {
+    return handleZcashVotingMessage(message, sendResponse, {
+      accountNetworksCoordinator: backgroundState.accountNetworksCoordinator,
+      assertActiveBackgroundAccountScope,
+      prepareWalletCoreForTx
+    })
+  }
 }
 
 export const zcashHandlers: RuntimeHandlerMap = {
   RESYNC_ZCASH_WALLET: handleResyncZcashWallet,
-  GET_ZCASH_SEED_PHRASE: handleGetZcashSeedPhrase,
-  GET_ZCASH_BLOCK_BY_TIME: handleGetZcashBlockByTime,
-  GET_ZCASH_BLOCK_TIME: handleGetZcashBlockTime,
-  RESOLVE_ZCASH_BIRTHDAY_HEIGHT: handleResolveZcashBirthdayHeight,
+  GET_ZCASH_SEED_PHRASE: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      rehydrateWalletStore().then(() =>
+        backgroundZcashWalletRuntime.getSeedPhrase(message.password, message.walletId)
+      ),
+      'Failed to retrieve seed phrase',
+      seedPhrase => ({ success: true, seedPhrase })
+    ),
+  GET_ZCASH_BLOCK_BY_TIME: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundZcashWalletRuntime.getBlockByTime(message.timestamp),
+      'Unable to resolve Zcash block height',
+      height => ({ success: true, height })
+    ),
+  GET_ZCASH_BLOCK_TIME: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundZcashWalletRuntime.getBlockTime(message.height),
+      'Unable to resolve Zcash block time',
+      timestamp => ({ success: true, timestamp })
+    ),
+  RESOLVE_ZCASH_BIRTHDAY_HEIGHT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        await rehydrateWalletStore()
+        await backgroundZcashWalletRuntime.initialize()
+        if (backgroundZcashWalletRuntime.isLocked())
+          await restoreBackgroundZcashRuntimeFromSession()
+        return backgroundZcashWalletRuntime.resolveBirthdayHeight(
+          message.walletId,
+          message.accountId
+        )
+      }),
+      'Unable to resolve wallet birthday height',
+      result => ({ success: true, ...result })
+    ),
   ESTIMATE_ZCASH_TRANSFER_FEE: estimateZcashPayment,
   ESTIMATE_ZCASH_MAX_TRANSFER: estimateZcashPayment,
-  ESTIMATE_ZCASH_SHIELD_FEE: handleEstimateZcashShieldFee,
-  GET_ZCASH_FEE_QUOTE: handleGetZcashFeeQuote,
-  WAIT_FOR_ZCASH_ACCOUNT_READY: handleWaitForZcashAccountReady,
-  ROTATE_ZCASH_SHIELDED_ADDRESS: handleRotateZcashShieldedAddress,
-  SET_ZCASH_SHIELDED_ADDRESS: handleSetZcashShieldedAddress,
-  GET_SYNC_STATE: handleGetSyncState,
-  ABORT_SYNC: handleAbortSync,
-  BACKGROUND_SYNC: handleBackgroundSync,
+  ESTIMATE_ZCASH_SHIELD_FEE: (message, _sender, sendResponse) => {
+    const activeWalletId = useWalletStore.getState().currentWalletId || undefined
+    const measure = createZcashFeeMeasure(message)
+    respondWithZcashFeeEstimate(
+      sendResponse,
+      measure('background-account-transition', () =>
+        withSelectedZcashAccountOperation(activeWalletId, async (walletId, accountId) => {
+          await measure('background-prepare-wallet-core', () =>
+            prepareWalletCoreForTx(walletId, accountId)
+          )
+          return measure('background-estimate-shield-fee', () =>
+            backgroundZcashWalletRuntime.estimateShieldFee(
+              message.marginalFeeZats,
+              message.feeQuoteId
+            )
+          )
+        })
+      )
+    )
+    return true
+  },
+  GET_ZCASH_FEE_QUOTE: (_message, _sender, sendResponse) => {
+    withSelectedZcashAccountOperation(
+      undefined,
+      async (walletId, accountId) => {
+        const core = await prepareWalletCoreForTx(walletId, accountId)
+        return core.getFeeQuote()
+      },
+      core => core.getFeeQuote()
+    )
+      .then(feeQuote => sendResponse({ success: true, feeQuote }))
+      .catch(error =>
+        sendResponse({ error: error instanceof Error ? error.message : String(error) })
+      )
+    return true
+  },
+  WAIT_FOR_ZCASH_ACCOUNT_READY: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      withSelectedZcashAccountOperation(
+        undefined,
+        async () => {
+          await assertCurrentZcashNetworkEnabled()
+          await rehydrateWalletStore()
+          await backgroundZcashWalletRuntime.initialize()
+          if (
+            backgroundZcashWalletRuntime.isLocked() &&
+            !(await restoreBackgroundZcashRuntimeFromSession())
+          ) {
+            throw new Error('Wallet is locked. Please unlock and try again.')
+          }
+          await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
+        },
+        async () => {}
+      ),
+      'Zcash account initialization failed'
+    ),
+  ROTATE_ZCASH_SHIELDED_ADDRESS: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      withZcashAccountOperation(message.walletId, async () => {
+        await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
+        await prepareWalletCoreForTx(message.walletId, message.accountId)
+        const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
+          message.walletId,
+          message.accountId
+        )
+        await dappHandler.notifyAccountAddressesChanged({
+          walletId: message.walletId,
+          accountId: message.accountId,
+          accounts: {
+            transparent: addresses.transparent,
+            shielded: addresses.shielded
+          }
+        })
+        return addresses
+      }),
+      'Unable to rotate shielded receive address',
+      addresses => ({ success: true, addresses })
+    ),
+  SET_ZCASH_SHIELDED_ADDRESS: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
+        if (!(await credentialSession.hasUnlockSession())) {
+          throw new Error('Wallet is locked. Please unlock and try again.')
+        }
+        const addresses = await backgroundZcashWalletRuntime.setShieldedReceiveAddress(
+          message.walletId,
+          message.accountId,
+          message.shielded
+        )
+        await dappHandler.notifyAccountAddressesChanged({
+          walletId: message.walletId,
+          accountId: message.accountId,
+          accounts: { transparent: addresses.transparent, shielded: addresses.shielded }
+        })
+        return addresses
+      }),
+      'Unable to select shielded receive address',
+      addresses => ({ success: true, addresses })
+    ),
+  GET_SYNC_STATE: (message, _sender, sendResponse) => {
+    void Promise.all([runtimeNetworkReady, waitForHydration(), waitForAccountDataHydration()])
+      .then(([network]) => {
+        sendResponse(syncScheduler.getSyncState(message.walletId, message.accountId, network))
+      })
+      .catch(() => sendResponse({ error: 'Unable to read Zcash sync state' }))
+    return true
+  },
+  ABORT_SYNC: (message, _sender, sendResponse) => {
+    syncScheduler.abortSync(message.walletId)
+    sendResponse({ success: true })
+    return true
+  },
+  BACKGROUND_SYNC: (_message, _sender, sendResponse) => {
+    rehydrateWalletStore()
+      .catch(() => {})
+      .then(() => syncScheduler.onRequestSync())
+      .catch(console.warn)
+    sendResponse({ success: true })
+    return true
+  },
   BACKGROUND_ZCASH_TX: handleBackgroundZcashTx,
   HW_PCZT_BUILD: handleHwPcztBuild,
-  SUBMIT_HARDWARE_PCZT: handleSubmitHardwarePczt,
-  SUBMIT_LEDGER_SIGNATURES: handleSubmitLedgerSignatures
+  SUBMIT_HARDWARE_PCZT: (message, sender, sendResponse) =>
+    submitHardwarePczt(message, sender, sendResponse),
+  SUBMIT_LEDGER_SIGNATURES: (message, sender, sendResponse) =>
+    submitHardwarePczt(message, sender, sendResponse)
 }

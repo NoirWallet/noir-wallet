@@ -1,7 +1,8 @@
+import { respondToAction } from '../types'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { cancelDeviceInteractions } from '../../bootstrap/device-interactions'
-import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../bootstrap/network-mode'
+import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../wallet/software-network-metadata'
 import { handleAccountSwitched as applyAccountSwitched } from '../../wallet/session-transitions'
 import {
   captureAccountSwitchCompletion,
@@ -43,49 +44,6 @@ import { mapBitcoinWalletRuntimeError } from '../../chains/bitcoin/bitcoin-walle
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const handleGetBitcoinWalletIdentity: RuntimeHandler = (_message, _sender, sendResponse) => {
-  if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
-    sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
-    return true
-  }
-  void backgroundState.bitcoinDAppHandler
-    .getActiveWalletIdentity()
-    .then(result => sendResponse({ result }))
-    .catch(error => sendResponse({ error: mapBitcoinWalletRuntimeError(error) }))
-  return true
-}
-
-const handleGetAdditionalReceiveTargets: RuntimeHandler = (message, _sender, sendResponse) => {
-  void backgroundState.additionalReceiveTargetsCoordinator
-    .readActive({
-      keyDomainId: parseKeyDomainId(message.walletId),
-      accountId: parseAccountId(message.accountId)
-    })
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      console.warn(
-        '[Background] Receive targets request failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-      sendResponse({ error: 'Receive targets unavailable' })
-    })
-  return true
-}
-
-const handleGetAccountNetworks: RuntimeHandler = (message, _sender, sendResponse) => {
-  void backgroundState.accountNetworksCoordinator
-    .readCatalog({ deriveMissingAddresses: message.deriveMissingAddresses })
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      console.warn(
-        '[Background] Account networks request failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-      sendResponse({ error: 'Account networks unavailable' })
-    })
-  return true
-}
-
 const handleSetActiveBitcoinAddressType: RuntimeHandler = (message, _sender, sendResponse) => {
   if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
     sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
@@ -117,38 +75,29 @@ const handleSetActiveBitcoinAddressType: RuntimeHandler = (message, _sender, sen
   return true
 }
 
-const handleInspectNextZcashAccountHistory: RuntimeHandler = (message, _sender, sendResponse) => {
-  inspectNextZcashAccountHistory(message.walletId, message.derivationIndex)
-    .then(result => sendResponse({ success: true, ...result }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to inspect Zcash account history'
-      })
-    )
-  return true
-}
+const handleInspectNextZcashAccountHistory: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    inspectNextZcashAccountHistory(message.walletId, message.derivationIndex),
+    'Unable to inspect Zcash account history',
+    result => ({ success: true, ...result })
+  )
 
-const handleGetSoftwareAccountDraft: RuntimeHandler = (message, _sender, sendResponse) => {
-  readSoftwareAccountDraft(message.walletId)
-    .then(result => sendResponse({ success: true, ...result }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to prepare a new account'
-      })
-    )
-  return true
-}
+const handleGetSoftwareAccountDraft: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    readSoftwareAccountDraft(message.walletId),
+    'Unable to prepare a new account',
+    result => ({ success: true, ...result })
+  )
 
-const handlePreviewSoftwareAccountAddresses: RuntimeHandler = (message, _sender, sendResponse) => {
-  previewSoftwareAccountAddresses(message.walletId, message.family, message.indexes)
-    .then(addresses => sendResponse({ success: true, addresses }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to preview account addresses'
-      })
-    )
-  return true
-}
+const handlePreviewSoftwareAccountAddresses: RuntimeHandler = (message, _sender, sendResponse) =>
+  respondToAction(
+    sendResponse,
+    previewSoftwareAccountAddresses(message.walletId, message.family, message.indexes),
+    'Unable to preview account addresses',
+    addresses => ({ success: true, addresses })
+  )
 
 const handleAddAccount: RuntimeHandler = (message, _sender, sendResponse) => {
   accountContextTransition
@@ -181,8 +130,9 @@ const handleAddAccount: RuntimeHandler = (message, _sender, sendResponse) => {
 const handleSetAccountNetworkSelection: RuntimeHandler = (message, _sender, sendResponse) => {
   const walletId = message.walletId as string
   const accountId = message.accountId as string
-  accountContextTransition
-    .runScopedMutation([{ walletId, accountId }], async () => {
+  return respondToAction(
+    sendResponse,
+    accountContextTransition.runScopedMutation([{ walletId, accountId }], async () => {
       const families = parseSelectedNetworkFamilies(message.families)
       const selectedChainIds = parseSelectedChainIds(message.chainIds)
       const customEvmNetworks = resolveEvmNetworkCatalog(
@@ -278,73 +228,10 @@ const handleSetAccountNetworkSelection: RuntimeHandler = (message, _sender, send
       } finally {
         if (zcashChanged) syncScheduler.resumeAfterTx()
       }
-    })
-    .then(result => sendResponse({ success: true, ...result }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to update account networks'
-      })
-    )
-  return true
-}
-
-const handleSwitchAccount: RuntimeHandler = (message, _sender, sendResponse) => {
-  handleSwitchWalletAccount(message.walletId, message.accountId)
-    .then(result => sendResponse({ success: true, ...result }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Account switch failed'
-      })
-    )
-  return true
-}
-
-const handleRemoveAccount: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundServices.walletCleanupCoordinator
-    .removeAccount(message.walletId, message.accountId, message.derivationIndex)
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Account cleanup failed'
-      })
-    )
-  return true
-}
-
-const handleRenameAccount: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundServices.walletCleanupCoordinator
-    .renameAccount(message.walletId, message.accountId, message.displayName)
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Account rename failed'
-      })
-    )
-  return true
-}
-
-const handleSetAccountPinned: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundServices.walletCleanupCoordinator
-    .setAccountPinned(message.walletId, message.accountId, message.pinned)
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Account preference update failed'
-      })
-    )
-  return true
-}
-
-const handleSetAccountHidden: RuntimeHandler = (message, _sender, sendResponse) => {
-  backgroundServices.walletCleanupCoordinator
-    .setAccountHidden(message.walletId, message.accountId, message.hidden)
-    .then(() => sendResponse({ success: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Account preference update failed'
-      })
-    )
-  return true
+    }),
+    'Unable to update account networks',
+    result => ({ success: true, ...result })
+  )
 }
 
 const handleAccountSwitched: RuntimeHandler = (message, _sender, sendResponse) => {
@@ -374,19 +261,98 @@ const handleAccountSwitched: RuntimeHandler = (message, _sender, sendResponse) =
 }
 
 export const accountsHandlers: RuntimeHandlerMap = {
-  GET_BITCOIN_WALLET_IDENTITY: handleGetBitcoinWalletIdentity,
-  GET_ADDITIONAL_RECEIVE_TARGETS: handleGetAdditionalReceiveTargets,
-  GET_ACCOUNT_NETWORKS: handleGetAccountNetworks,
+  GET_BITCOIN_WALLET_IDENTITY: (_message, _sender, sendResponse) => {
+    if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
+      sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
+      return true
+    }
+    void backgroundState.bitcoinDAppHandler
+      .getActiveWalletIdentity()
+      .then(result => sendResponse({ result }))
+      .catch(error => sendResponse({ error: mapBitcoinWalletRuntimeError(error) }))
+    return true
+  },
+  GET_ADDITIONAL_RECEIVE_TARGETS: (message, _sender, sendResponse) => {
+    void backgroundState.additionalReceiveTargetsCoordinator
+      .readActive({
+        keyDomainId: parseKeyDomainId(message.walletId),
+        accountId: parseAccountId(message.accountId)
+      })
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        console.warn(
+          '[Background] Receive targets request failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+        sendResponse({ error: 'Receive targets unavailable' })
+      })
+    return true
+  },
+  GET_ACCOUNT_NETWORKS: (message, _sender, sendResponse) => {
+    void backgroundState.accountNetworksCoordinator
+      .readCatalog({ deriveMissingAddresses: message.deriveMissingAddresses })
+      .then(result => sendResponse({ result }))
+      .catch(error => {
+        console.warn(
+          '[Background] Account networks request failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+        sendResponse({ error: 'Account networks unavailable' })
+      })
+    return true
+  },
   SET_ACTIVE_BITCOIN_ADDRESS_TYPE: handleSetActiveBitcoinAddressType,
   INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: handleInspectNextZcashAccountHistory,
   GET_SOFTWARE_ACCOUNT_DRAFT: handleGetSoftwareAccountDraft,
   PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES: handlePreviewSoftwareAccountAddresses,
   ADD_ACCOUNT: handleAddAccount,
   SET_ACCOUNT_NETWORK_SELECTION: handleSetAccountNetworkSelection,
-  SWITCH_ACCOUNT: handleSwitchAccount,
-  REMOVE_ACCOUNT: handleRemoveAccount,
-  RENAME_ACCOUNT: handleRenameAccount,
-  SET_ACCOUNT_PINNED: handleSetAccountPinned,
-  SET_ACCOUNT_HIDDEN: handleSetAccountHidden,
+  SWITCH_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      handleSwitchWalletAccount(message.walletId, message.accountId),
+      'Account switch failed',
+      result => ({ success: true, ...result })
+    ),
+  REMOVE_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.removeAccount(
+        message.walletId,
+        message.accountId,
+        message.derivationIndex
+      ),
+      'Account cleanup failed'
+    ),
+  RENAME_ACCOUNT: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.renameAccount(
+        message.walletId,
+        message.accountId,
+        message.displayName
+      ),
+      'Account rename failed'
+    ),
+  SET_ACCOUNT_PINNED: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.setAccountPinned(
+        message.walletId,
+        message.accountId,
+        message.pinned
+      ),
+      'Account preference update failed'
+    ),
+  SET_ACCOUNT_HIDDEN: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundServices.walletCleanupCoordinator.setAccountHidden(
+        message.walletId,
+        message.accountId,
+        message.hidden
+      ),
+      'Account preference update failed'
+    ),
   ACCOUNT_SWITCHED: handleAccountSwitched
 }

@@ -8,6 +8,18 @@ export type RuntimeHandler = (
 
 export type RuntimeHandlerMap = Readonly<Record<string, RuntimeHandler>>
 
+export function respondToAction<Result>(
+  sendResponse: RuntimeSendResponse,
+  action: Promise<Result>,
+  fallback: string,
+  success: (result: Result) => object = () => ({ success: true })
+): true {
+  void action
+    .then(result => sendResponse(success(result)))
+    .catch(error => sendResponse({ error: error instanceof Error ? error.message : fallback }))
+  return true
+}
+
 export function mergeHandlerMaps(...maps: readonly RuntimeHandlerMap[]): RuntimeHandlerMap {
   const merged: Record<string, RuntimeHandler> = {}
   for (const map of maps) {

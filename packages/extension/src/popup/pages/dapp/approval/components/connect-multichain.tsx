@@ -3,29 +3,21 @@ import {
   DAppConnectionHeader
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
 import { MultichainConnectionAccounts } from '@/popup/components/dapp/MultichainConnectionAccounts'
-import type {
-  MultichainConnectionAccount,
-  MultichainConnectionAccountOption,
-  MultichainConnectionScope
-} from '@/services/dapp/dapp-connection-presentation'
+import { toggleMultichainConnectionAccount } from '@/services/dapp/dapp-connection-presentation'
 import type { DAppSite } from '@/services/dapp/dapp-site'
-import { parseMultichainScopes } from '../utils/accounts'
+import type { ApprovalRequestState } from '../hooks/use-request'
+import { parseMultichainScopes, toggleScopeAccount } from '../utils/accounts'
 
 export function ConnectMultichain({
   site,
   scopes,
   selections,
-  onToggleAccount,
-  onTogglePermission
+  setSelections
 }: {
   readonly site: DAppSite
   readonly scopes: unknown
   readonly selections: Record<string, string[]>
-  readonly onToggleAccount: (account: MultichainConnectionAccount) => void
-  readonly onTogglePermission: (
-    scope: MultichainConnectionScope,
-    account: MultichainConnectionAccountOption
-  ) => void
+  readonly setSelections: ApprovalRequestState['setSelectedScopes']
 }) {
   return (
     <div className="space-y-5">
@@ -34,8 +26,12 @@ export function ConnectMultichain({
       <MultichainConnectionAccounts
         scopes={parseMultichainScopes(scopes)}
         selections={selections}
-        onToggleAccount={onToggleAccount}
-        onTogglePermission={onTogglePermission}
+        onToggleAccount={account =>
+          setSelections(previous => toggleMultichainConnectionAccount(account, previous))
+        }
+        onTogglePermission={(scope, account) =>
+          setSelections(previous => toggleScopeAccount(scope, account, previous))
+        }
       />
 
       <ConnectionPermissionSummary />

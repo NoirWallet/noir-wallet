@@ -9,19 +9,17 @@ import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import { findSavedSwapToken, isSameSwapAsset } from '@/services/swap/swap-token-selection'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
 import { useNativeZecSwapQuote } from '@/popup/hooks/useNativeZecSwapQuote'
+import { useQuoteOutput } from '@/popup/hooks/useRheaSwapQuote'
 import type { PrepareNativeZecIntentsSwapInput } from '@/core/transactions/native-zec-intents-swap'
-import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
+import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
-import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
 import {
   confidentialDestinationFormToken,
   resolveNativeZecIntentsDestination,
@@ -54,7 +52,6 @@ import {
   nearShieldKeyUnsupported
 } from '@/services/confidential/shield-login'
 import { needsShieldHardwareTab } from '@/services/confidential/shield-hardware-tab'
-import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/confidential'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -97,7 +94,6 @@ export function usePrivateSwap(
   const feeTier = useSettingsStore(state => state.feeTier)
   const {
     currentNetwork,
-    currentAccount,
     activeAccount,
     accountError,
     walletId,
@@ -105,12 +101,11 @@ export function usePrivateSwap(
     preferenceScope,
     walletSourcesScope,
     portfolio,
-    zcashBalance
+    zcashBalance,
+    enabledChains,
+    nearMessageKey,
+    zcashOptions
   } = useSwapAccount()
-  const enabledChains = useMemo(
-    () => activeAccount?.networks.map(network => network.chain),
-    [activeAccount]
-  )
   const nativeActive = active && privatePath === 'native-zec'
   const confidentialActive = active && privatePath === 'confidential'
   const session = useSwapPageSession(active ? preferenceScope : null)
@@ -200,17 +195,9 @@ export function usePrivateSwap(
     session
   )
 
-  const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
-  const zcashOptions = useZcashFundingOptions(
-    zcashBalance,
-    currentAccount?.addresses,
-    depositCapabilities.zcash.keySource,
-    currentNetwork,
-    depositCapabilities.zcash.bonsai
-  )
-  const nativeZecPrices = useAssetPrices(currentNetwork, active)
+  const prices = useAssetPrices(currentNetwork, active)
   const walletZecPrice = findAssetPrice(
-    nativeZecPrices,
+    prices,
     `${getZcashChainId(currentNetwork)}/slip44:133`
   )?.priceUsd
   const { sources: zecSourceRows } = useMemo(
@@ -332,6 +319,7 @@ export function usePrivateSwap(
     swap.tokenOut
   ])
 
+  const updateQuote = useQuoteOutput(swap, patch)
   const nativeQuoteState = useNativeZecSwapQuote({
     active: nativeActive && swap.isZecSource,
     request: nativeRequest ? { key: nativeRequest.key, input: nativeRequest.input } : null,
@@ -339,51 +327,19 @@ export function usePrivateSwap(
     effectiveWalletId: walletId,
     effectiveAccountId: accountId,
     quoteRequestSequence: sequence,
-    setAmountOut: amount => {
-      swap.setAmountOut(amount)
-      patch({ amountOut: amount })
-    },
-    setDepositAddress: address => {
-      swap.setDepositAddress(address)
-      patch({ depositAddress: address })
-    },
-    setQuoteError: message => {
-      swap.setQuoteError(message)
-      patch({ quoteError: message })
-    },
-    setIsQuoting: quoting => {
-      swap.setIsQuoting(quoting)
-      patch({ quoting })
-    },
-    setQuoteRetryable: retryable => patch({ quoteRetryable: retryable }),
+    update: updateQuote,
     isSending: viewStep === 'review',
     onExpire: () => setRefreshTick(value => value + 1)
   })
 
-  const estimateDeposit = useCallback(
-    (tier: typeof feeTier, to = swap.depositAddress, _debug?: string, amount = swap.amountIn) => {
-      if (!selectedZecSource) throw new Error('Select a Zcash funding source.')
-      return zcashWalletRuntimeClient.estimateDeposit({
-        sourceAddress: selectedZecSource.option.address,
-        fundingSource,
-        amount,
-        to,
-        feeTier: tier
-      })
-    },
-    [fundingSource, selectedZecSource, swap.amountIn, swap.depositAddress]
-  )
-  const feeEstimate = useFeeEstimate({
-    type: 'send',
-    to: swap.depositAddress,
-    amount: swap.amountIn,
+  const { estimateDeposit, feeEstimate } = useSwapDepositFee(
+    nativeActive,
+    selectedZecSource?.option,
     fundingSource,
     feeTier,
-    enabled: nativeActive && Boolean(selectedZecSource?.option.address && swap.depositAddress),
-    estimate: estimateDeposit
-  })
+    swap
+  )
 
-  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const canManageNear = canAuthorizeNearConfidentialShield(
     activeAccount,
     currentNetwork === 'mainnet',
@@ -425,7 +381,6 @@ export function usePrivateSwap(
       null)
   const fromToken = resolveShieldFormDisplayToken(catalog, from)
   const toToken = resolveShieldFormDisplayToken(catalog, to)
-  const prices = useAssetPrices(currentNetwork, active)
   const slippageBps = Math.round(slippagePref * 100)
   const nativeZecRecipient = nativeZecDestination
     ? zcashOptions.find(option => option.type === nativeZecDestination)?.address

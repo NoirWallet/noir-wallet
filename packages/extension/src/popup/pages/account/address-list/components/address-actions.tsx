@@ -7,7 +7,7 @@ import type {
   AccountNetworkAddressView,
   AccountNetworkView
 } from '@/services/account/account-networks-client'
-import type { AddressQrTarget } from '../utils/qr'
+import type { AddressActionsState } from '../hooks/use-actions'
 
 export function AddressActionButtons({
   copyLabel,
@@ -16,7 +16,8 @@ export function AddressActionButtons({
   qrTitle = 'Show QR code',
   copied = false,
   onCopy,
-  onShowQr
+  onShowQr,
+  className = 'ml-auto flex shrink-0 items-center'
 }: {
   readonly copyLabel: string
   readonly copyTitle?: string
@@ -25,11 +26,12 @@ export function AddressActionButtons({
   readonly copied?: boolean
   readonly onCopy: () => void
   readonly onShowQr: () => void
+  readonly className?: string
 }) {
   const buttonClass =
     'wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2'
   return (
-    <div className="ml-auto flex shrink-0 items-center">
+    <div className={className}>
       <button
         type="button"
         aria-label={copyLabel}
@@ -37,7 +39,7 @@ export function AddressActionButtons({
         className={buttonClass}
         onClick={onCopy}
       >
-        <CopyFeedbackIcon copied={copied} width={17} />
+        <CopyFeedbackIcon copied={copied} width={17} height={17} />
       </button>
       <button
         type="button"
@@ -52,38 +54,30 @@ export function AddressActionButtons({
   )
 }
 
-export function AddressActions({
-  network,
-  address,
-  displayName,
-  onCopy,
-  isCopied,
-  onShowQr
-}: {
+export type AddressProps = {
   readonly network: AccountNetworkView
   readonly address: AccountNetworkAddressView
-  readonly displayName?: string
-  readonly onCopy: (address: string, key: string) => void
-  readonly isCopied: (key: string) => boolean
-  readonly onShowQr: (target: AddressQrTarget) => void
-}) {
+  readonly displayName: string
+  readonly actions: Pick<AddressActionsState, 'copyAddress' | 'isCopied' | 'showQr'>
+}
+
+export function AddressActions({ network, address, displayName, actions }: AddressProps) {
   const labels = useZcashFundingLabels()
   const { t } = useTranslation()
   const type =
     network.chain.family === 'evm'
       ? t('portfolio.addressModePublic')
       : accountNetworkAddressLabel(network, address, labels)
-  const networkName = displayName ?? network.chain.displayName
-  const copyLabel = t('portfolio.copyTypedAddress', { network: networkName, type })
+  const labelsForAddress = { network: displayName, type }
   const copyKey = `${network.chain.id}-${address.scheme}`
   return (
     <AddressActionButtons
-      copyLabel={copyLabel}
-      qrLabel={t('portfolio.showTypedAddressQr', { network: networkName, type })}
+      copyLabel={t('portfolio.copyTypedAddress', labelsForAddress)}
+      qrLabel={t('portfolio.showTypedAddressQr', labelsForAddress)}
       qrTitle={t('portfolio.showQr')}
-      copied={isCopied(copyKey)}
-      onCopy={() => onCopy(address.value, copyKey)}
-      onShowQr={() => onShowQr({ network, address, displayName })}
+      copied={actions.isCopied(copyKey)}
+      onCopy={() => void actions.copyAddress(address.value, copyKey)}
+      onShowQr={() => actions.showQr({ network, address, displayName })}
     />
   )
 }

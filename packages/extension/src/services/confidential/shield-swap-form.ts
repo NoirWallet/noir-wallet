@@ -15,15 +15,10 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import type { ConfidentialFundingReview } from '@/services/confidential'
-import Big from '@/lib/big'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol } from '@/lib/format'
 import type { Translator } from '@/i18n/translator'
-import {
-  formatBaseUnitDecimalAmount,
-  formatTokenQuantity,
-  parseDisplayUnitAmount
-} from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
 import type { NativeZecSwapRow } from './shield-swap-zec-sources'
 import {
@@ -241,15 +236,6 @@ export function shieldSwapFormBalance(
         asset.asset.metadata.decimals
       )
     : null
-}
-
-export function formatShieldSwapPreviewRate(
-  amount: string,
-  amountOutRaw: string,
-  outputDecimals: number
-): string {
-  const output = formatBaseUnitDecimalAmount(amountOutRaw, outputDecimals)
-  return formatTokenQuantity(new Big(output).div(amount).toString())
 }
 
 function getShieldSwapAmountIssue(

@@ -14,8 +14,8 @@ import type {
   AccountNetworkView
 } from '@/services/account/account-networks-client'
 import { cn } from '@/lib/utils'
-import type { AddressMode } from '../utils/scope'
-import type { AddressQrTarget } from '../utils/qr'
+import type { AddressMode } from '../utils/networks'
+import type { AddressActionsState } from '../hooks/use-actions'
 import { AddressActionButtons, AddressActions } from './address-actions'
 import { AddressRow } from './address-row'
 import { AddressValue } from './address-value'
@@ -23,30 +23,22 @@ import { PrivateAddressRisk } from './private-address-risk'
 
 export function NetworkGroup({
   network,
-  bonsai,
+  actions,
   preferredReceiveScheme,
   mode,
-  onCopy,
-  isCopied,
-  onCopyPrivateExecution,
-  onShowQr,
   onOpenSettings
 }: {
   readonly network: AccountNetworkView
   readonly mode: AddressMode
-  readonly bonsai?: string
+  readonly actions: AddressActionsState
   readonly preferredReceiveScheme?: AccountNetworkAddressView['scheme']
-  readonly onCopy: (address: string, key: string) => void
-  readonly isCopied: (key: string) => boolean
-  readonly onCopyPrivateExecution: (address: string) => void
-  readonly onShowQr: (target: AddressQrTarget) => void
   readonly onOpenSettings?: () => void
 }) {
   const { t } = useTranslation()
   const [legacyExpanded, setLegacyExpanded] = useState(false)
   const { addresses, preferredAddress, legacyToggleAddress } = receivingAddresses(
     network,
-    bonsai,
+    network.chain.family === 'zcash' ? actions.bonsai : undefined,
     legacyExpanded,
     preferredReceiveScheme
   )
@@ -93,9 +85,9 @@ export function NetworkGroup({
           copyTitle={t('portfolio.copyAddress')}
           qrLabel={t('portfolio.showTypedAddressQr', { network: displayName, type: 'Incognito' })}
           qrTitle={t('portfolio.showQr')}
-          onCopy={() => onCopyPrivateExecution(privateExecutionAddress)}
+          onCopy={() => actions.copyPrivateExecution(privateExecutionAddress)}
           onShowQr={() =>
-            onShowQr({
+            actions.showQr({
               network,
               displayName,
               confidential: true,
@@ -134,9 +126,7 @@ export function NetworkGroup({
             network={network}
             address={singleAddress}
             displayName={displayName}
-            onCopy={onCopy}
-            isCopied={isCopied}
-            onShowQr={onShowQr}
+            actions={actions}
           />
         </div>
       </section>
@@ -188,9 +178,7 @@ export function NetworkGroup({
                 />
               )
             }
-            onCopy={onCopy}
-            isCopied={isCopied}
-            onShowQr={onShowQr}
+            actions={actions}
           />
         ))}
       </div>

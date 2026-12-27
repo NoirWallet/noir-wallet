@@ -147,77 +147,36 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
     return { marginalFeeZats, feeQuoteId: feeQuote.id, feeTier, feeZats }
   }
 
-  const handleNetworkFeeTierChange = async (nextTier: NetworkFeeTier) => {
+  const updateFeeReview = async (...args: Parameters<ApprovalRequestState['updateReview']>) => {
     if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
     input.setIsLoading(true)
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_NETWORK_FEE_TIER_CHANGE',
-        requestId: input.requestId,
-        feeTier: nextTier
-      })) as unknown
-      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error(t('send.updateFeeFailed'))
-      }
-      const responseError = Reflect.get(response, 'error')
-      if (typeof responseError === 'string') throw new Error(responseError)
-      const updatedData = Reflect.get(response, 'data')
-      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error(t('dapp.invalidFeeReview'))
-      }
-      input.setData(updatedData)
+      await input.updateReview(...args)
     } finally {
       input.setIsLoading(false)
     }
   }
 
-  const handleEvmApprovalAmountChange = async (amountRaw: string) => {
-    if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
-    input.setIsLoading(true)
-    try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE',
-        requestId: input.requestId,
-        amountRaw
-      })) as unknown
-      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error(t('dapp.capUpdateFailed'))
-      }
-      const responseError = Reflect.get(response, 'error')
-      if (typeof responseError === 'string') throw new Error(responseError)
-      const updatedData = Reflect.get(response, 'data')
-      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error(t('dapp.invalidCapReview'))
-      }
-      input.setData(updatedData)
-    } finally {
-      input.setIsLoading(false)
-    }
-  }
+  const handleNetworkFeeTierChange = (feeTier: NetworkFeeTier) =>
+    updateFeeReview(
+      { type: 'DAPP_NETWORK_FEE_TIER_CHANGE', feeTier },
+      'send.updateFeeFailed',
+      'dapp.invalidFeeReview'
+    )
 
-  const handleEvmFeeSelectionChange = async (feeSelection: EvmFeeSelection) => {
-    if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
-    input.setIsLoading(true)
-    try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_EVM_FEE_SELECTION_CHANGE',
-        requestId: input.requestId,
-        feeSelection
-      })) as unknown
-      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error(t('send.updateFeeFailed'))
-      }
-      const responseError = Reflect.get(response, 'error')
-      if (typeof responseError === 'string') throw new Error(responseError)
-      const updatedData = Reflect.get(response, 'data')
-      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error(t('dapp.invalidFeeReview'))
-      }
-      input.setData(updatedData)
-    } finally {
-      input.setIsLoading(false)
-    }
-  }
+  const handleEvmApprovalAmountChange = (amountRaw: string) =>
+    updateFeeReview(
+      { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE', amountRaw },
+      'dapp.capUpdateFailed',
+      'dapp.invalidCapReview'
+    )
+
+  const handleEvmFeeSelectionChange = (feeSelection: EvmFeeSelection) =>
+    updateFeeReview(
+      { type: 'DAPP_EVM_FEE_SELECTION_CHANGE', feeSelection },
+      'send.updateFeeFailed',
+      'dapp.invalidFeeReview'
+    )
 
   const dappNetworkFeeTier = readDappNetworkFeeTier(input.data)
   const dappEvmFeeSelection = readDappEvmFeeSelection(input.data)

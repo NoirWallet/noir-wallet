@@ -3,6 +3,10 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { evmApprovalIconChain } from '@/config/icons'
 import { readDisplayedErc20MetadataList } from '@/core/chains/evm/displayed-erc20-metadata'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
+import {
+  SigningSummaryReview,
+  type SigningSummaryReviewProps
+} from '@/popup/components/signing/SigningSummaryReview'
 import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/evm-review-metadata'
 import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { ApprovalActionFlags } from '../utils/actions'
@@ -16,7 +20,7 @@ import type { useScope } from '../hooks/use-scope'
 import { ConfidentialTransferReview } from './confidential-transfer'
 import { PrivacyControl } from './privacy-control'
 import { PrivateTransferReview } from './private-transfer'
-import { SigningReviewHost, SigningSummaryReview } from './signing-review-host'
+import { SigningReviewHost } from './signing-review-host'
 
 export function renderSigningRequest({
   t,
@@ -27,7 +31,9 @@ export function renderSigningRequest({
   review,
   fees,
   privacy,
-  decision
+  decision,
+  onReject,
+  onConfirm
 }: {
   readonly t: Translator
   readonly requestState: ApprovalRequestState
@@ -38,9 +44,22 @@ export function renderSigningRequest({
   readonly fees: ReturnType<typeof useFees>
   readonly privacy: ReturnType<typeof usePrivacy>
   readonly decision: ReturnType<typeof useDecision>
+  readonly onReject: () => void
+  readonly onConfirm: () => void
 }) {
-  const onReject = () => void decision.handleDecision(false)
-  const onConfirm = () => void decision.handleDecision(true)
+  const actions = { onReject, onConfirm }
+  const summaryProps = {
+    networkName: typeof data.chainName === 'string' ? data.chainName : t('dapp.unknownNetwork'),
+    accountName: scope.accountDisplayName,
+    source: { kind: 'dapp', site },
+    isSubmitting: isLoading,
+    ...actions
+  } satisfies Partial<SigningSummaryReviewProps>
+  const evmProps = {
+    chainName: 'EVM',
+    accountMode: review.evmExecutionMode
+  }
+  const feeDisabled = isLoading || decision.inlineSigningActive
   const evmTokenMetadata = bundledTrustedErc20Metadata(
     scope.currentNetwork,
     review.evmMessageSummary?.chainId ?? review.evmTransactionSummary?.chainId
@@ -50,39 +69,28 @@ export function renderSigningRequest({
   const renderSigningReview = (reviewNode: Parameters<typeof SigningReviewHost>[0]['review']) => (
     <SigningReviewHost
       review={reviewNode}
-      accountNetworksLoading={scope.accountNetworksLoading}
-      account={scope.storageV2Account}
-      currentNetwork={scope.currentNetwork}
+      scope={scope}
       requestId={requestId}
-      onSigningChange={decision.setInlineSigningActive}
-      onApprove={() => decision.handleDecision(true, false, { inlineSigning: true })}
-      onApproveExternal={onFailure => decision.handleDecision(true, false, { onFailure })}
-      onReject={() => decision.handleDecision(false)}
+      decision={decision}
     />
   )
 
   if (flags.isEvmMessage && review.evmMessageSummary) {
     return renderSigningReview(
       <SigningSummaryReview
+        {...summaryProps}
+        {...evmProps}
         summary={review.evmMessageSummary}
-        chainName="EVM"
         iconChain={evmApprovalIconChain(
           review.evmMessageSummary.chainId,
           typeof data.iconChain === 'string' ? data.iconChain : undefined
         )}
-        networkName={typeof data.chainName === 'string' ? data.chainName : t('dapp.unknownNetwork')}
-        accountName={scope.accountDisplayName}
         accountAddress={review.evmMessageSummary.fields.signer}
-        source={{ kind: 'dapp', site }}
-        accountMode={review.evmExecutionMode}
         evmPresentation={{
           tokenMetadata: evmTokenMetadata,
           displayTokenMetadata: evmDisplayTokenMetadata
         }}
         typedDataJson={typeof data.typedDataJson === 'string' ? data.typedDataJson : undefined}
-        isSubmitting={isLoading}
-        onReject={onReject}
-        onConfirm={onConfirm}
       />
     )
   }
@@ -110,8 +118,7 @@ export function renderSigningRequest({
         privateTransferReady={privacy.privateTransferReady}
         isLoading={isLoading}
         privacyControl={evmPrivacyControl}
-        onReject={onReject}
-        onConfirm={onConfirm}
+        {...actions}
         onRetryPrivacy={() => void privacy.handleEvmTransferPrivacyChange(true)}
       />
     )
@@ -125,18 +132,14 @@ export function renderSigningRequest({
     )
     return renderSigningReview(
       <SigningSummaryReview
+        {...summaryProps}
+        {...evmProps}
         summary={review.evmTransactionSummary}
-        chainName="EVM"
         iconChain={evmApprovalIconChain(
           review.evmTransactionSummary.chainId,
           typeof data.iconChain === 'string' ? data.iconChain : undefined
         )}
-        networkName={typeof data.chainName === 'string' ? data.chainName : t('dapp.unknownNetwork')}
-        accountName={scope.accountDisplayName}
         accountAddress={review.evmTransactionSummary.fields.from}
-        source={{ kind: 'dapp', site }}
-        accountMode={review.evmExecutionMode}
-        isSubmitting={isLoading}
         confirmDisabled={!!privacy.privacyUpdateError || !privacy.privacyRevisionReady}
         notice={evmPrivacyControl}
         evmPresentation={{
@@ -170,12 +173,10 @@ export function renderSigningRequest({
               onTierChange={fees.handleNetworkFeeTierChange}
               onSelectionChange={fees.handleEvmFeeSelectionChange}
               loadTierPreviews={fees.loadEvmFeeTierPreviews}
-              disabled={isLoading || decision.inlineSigningActive}
+              disabled={feeDisabled}
             />
           ) : undefined
         }
-        onReject={onReject}
-        onConfirm={onConfirm}
       />
     )
   }
@@ -186,8 +187,7 @@ export function renderSigningRequest({
         site={site}
         transfer={review.evmPrivateTransfer}
         isLoading={isLoading}
-        onReject={onReject}
-        onConfirm={onConfirm}
+        {...actions}
       />
     )
   }
@@ -199,13 +199,10 @@ export function renderSigningRequest({
         : review.bitcoinSigningSummary.fields.address
     return renderSigningReview(
       <SigningSummaryReview
+        {...summaryProps}
         summary={review.bitcoinSigningSummary}
         chainName="Bitcoin"
-        networkName={typeof data.chainName === 'string' ? data.chainName : t('dapp.unknownNetwork')}
-        accountName={scope.accountDisplayName}
         accountAddress={address}
-        source={{ kind: 'dapp', site }}
-        isSubmitting={isLoading}
         feeControl={
           flags.isBitcoinTransaction &&
           review.bitcoinSigningSummary.schema === 'bitcoin.psbt.v1' &&
@@ -216,12 +213,10 @@ export function renderSigningRequest({
               amount={formatBaseUnitDecimalAmount(review.bitcoinSigningSummary.fields.feeSats, 8)}
               symbol="BTC"
               onTierChange={fees.handleNetworkFeeTierChange}
-              disabled={isLoading || decision.inlineSigningActive}
+              disabled={feeDisabled}
             />
           ) : undefined
         }
-        onReject={onReject}
-        onConfirm={onConfirm}
       />
     )
   }
@@ -236,15 +231,10 @@ export function renderSigningRequest({
           : review.nativeSigningSummary.fields.signerId
     return renderSigningReview(
       <SigningSummaryReview
+        {...summaryProps}
         summary={review.nativeSigningSummary}
         chainName={solana ? 'Solana' : 'NEAR'}
-        networkName={typeof data.chainName === 'string' ? data.chainName : t('dapp.unknownNetwork')}
-        accountName={scope.accountDisplayName}
         accountAddress={address}
-        source={{ kind: 'dapp', site }}
-        isSubmitting={isLoading}
-        onReject={onReject}
-        onConfirm={onConfirm}
       />
     )
   }

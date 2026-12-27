@@ -18,13 +18,8 @@ import type { PrivateKeyAddressPreview } from '@/services/wallet/private-key-pre
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { AVAILABLE_FAMILIES, AVAILABLE_FAMILY_SET, familyPresentation } from '../utils/families'
-import {
-  buildPrivateKeyImportMessage,
-  importFooterDisabled,
-  isSuccessfulRuntimeResponse
-} from '../utils/import'
+import { isSuccessfulRuntimeResponse, readPrivateKeyPreview } from '../utils/preview'
 import { keepSelectableAccounts } from '../utils/near'
-import { buildPrivateKeyPreviewMessage, readPrivateKeyPreview } from '../utils/preview'
 
 export function useImport() {
   const { t } = useTranslation()
@@ -82,12 +77,11 @@ export function useImport() {
     if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) {
       throw new Error(t('account.previewFailed'))
     }
-    const response: unknown = await chrome.runtime.sendMessage(
-      buildPrivateKeyPreviewMessage({
-        privateKey: privateKey.trim(),
-        chainFamily
-      })
-    )
+    const response: unknown = await chrome.runtime.sendMessage({
+      type: 'PREVIEW_PRIVATE_KEY_WALLET',
+      privateKey: privateKey.trim(),
+      chainFamily
+    })
     return readPrivateKeyPreview(response, chainFamily, {
       failed: t('account.previewFailed'),
       mismatch: t('account.previewMismatch')
@@ -189,13 +183,12 @@ export function useImport() {
     setSubmitting(true)
     setError(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage(
-        buildPrivateKeyImportMessage({
-          privateKey: privateKey.trim(),
-          chainFamily,
-          displayName: displayName.trim()
-        })
-      )
+      const response: unknown = await chrome.runtime.sendMessage({
+        type: 'IMPORT_PRIVATE_KEY_WALLET',
+        privateKey: privateKey.trim(),
+        chainFamily,
+        displayName: displayName.trim()
+      })
       if (!isSuccessfulRuntimeResponse(response)) {
         throw new Error(getResponseErrorMessage(response) ?? t('account.importFailed'))
       }
@@ -239,8 +232,6 @@ export function useImport() {
     setShowFamilyPicker(true)
   }
 
-  const useImplicitAccount = () => undefined
-
   return {
     privateKey,
     displayName,
@@ -257,15 +248,13 @@ export function useImport() {
     networkMode,
     showingNearAccounts,
     openTarget,
-    footerDisabled: importFooterDisabled({
-      privateKey,
-      chainFamily,
-      previewing,
-      submitting,
-      preview,
-      displayName,
-      selectedAccountIds
-    }),
+    footerDisabled:
+      !privateKey.trim() ||
+      !chainFamily ||
+      previewing ||
+      submitting ||
+      (preview !== null && !preview.nearDiscovery && !displayName.trim()) ||
+      (showingNearAccounts && selectedAccountIds.length === 0),
     goBack,
     changePrivateKey,
     changeDisplayName,
@@ -276,7 +265,6 @@ export function useImport() {
     previewKey,
     submit,
     refreshNearPreview,
-    useImplicitAccount,
     openImportedAccount,
     returnToPrivateKey,
     changePreviewFamily

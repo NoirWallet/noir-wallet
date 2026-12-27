@@ -21,8 +21,6 @@ import {
   isOrdinarySwapSourceCatalogToken,
   resolveSwapSelectorBalanceMode
 } from '@/services/swap/swap-page-model'
-import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
-import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
 
 export function SwapTokenPicker({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
@@ -45,17 +43,10 @@ export function SwapTokenPicker({ actions }: { readonly actions: SwapInteraction
     walletId,
     accountId,
     walletSourcesScope,
-    zcashBalance
+    zcashBalance,
+    zcashOptions
   } = useSwapAccount()
   const enabledChains = useSwapWorkflowState(state => state.enabledChains)
-  const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
-  const zcashOptions = useZcashFundingOptions(
-    zcashBalance,
-    currentAccount?.addresses,
-    depositCapabilities.zcash.keySource,
-    currentNetwork,
-    depositCapabilities.zcash.bonsai
-  )
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const zecSourceRows = useSwapWorkflowState(state => state.zecSourceRows)
   const zecDestinationRows = useSwapWorkflowState(state => state.zecDestinationRows)

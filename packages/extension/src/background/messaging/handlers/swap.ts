@@ -88,20 +88,6 @@ function respondWithCombinedEvmSwap(
     )
 }
 
-const handleStartCombinedEvmSwap: RuntimeHandler = (message, sender, sendResponse) => {
-  respondWithCombinedEvmSwap(sender, sendResponse, () =>
-    backgroundServices.combinedEvmSwap.start(message.input)
-  )
-  return true
-}
-
-const handleGetCombinedEvmSwap: RuntimeHandler = (message, sender, sendResponse) => {
-  respondWithCombinedEvmSwap(sender, sendResponse, () =>
-    backgroundServices.combinedEvmSwap.get(parseTransactionId(message.transactionId))
-  )
-  return true
-}
-
 async function readActiveSwapContinuationScope() {
   await rehydrateWalletStore()
   const state = useWalletStore.getState()
@@ -192,55 +178,6 @@ async function readContinuedSwapQuote(record: SwapApprovalContinuation) {
   })
 }
 
-const handleSaveSwapApprovalContinuation: RuntimeHandler = (message, sender, sendResponse) =>
-  respondWithSwapContinuation(sender, sendResponse, async () => {
-    if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
-    return saveSwapApprovalContinuation(
-      message.input,
-      backgroundState.evmTransferRouter,
-      readActiveSwapContinuationScope
-    )
-  })
-
-const handleGetSwapApprovalContinuation: RuntimeHandler = (message, sender, sendResponse) =>
-  respondWithSwapContinuation(sender, sendResponse, async () => {
-    if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
-    return readSwapApprovalContinuation(message.transactionId, readActiveSwapContinuationScope)
-  })
-
-const handleContinueSwapAfterApproval: RuntimeHandler = (message, sender, sendResponse) =>
-  respondWithSwapContinuation(sender, sendResponse, async () => {
-    if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
-    if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
-    return continueSwapAfterApproval(
-      message.transactionId,
-      backgroundState.evmTransferRouter,
-      readActiveSwapContinuationScope,
-      readContinuedSwapQuote
-    )
-  })
-
-const handleClearSwapApprovalContinuation: RuntimeHandler = (message, sender, sendResponse) =>
-  respondWithSwapContinuation(sender, sendResponse, async () => {
-    if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
-    await clearSwapApprovalContinuation(message.transactionId)
-    return true
-  })
-
-const handleGetSwapTokenCatalog: RuntimeHandler = (_message, _sender, sendResponse) => {
-  void backgroundSwapTokenCatalog
-    .read()
-    .then(tokens => {
-      sendResponse({ result: tokens })
-      if (!backgroundState.intentsProtocolCatalogKey)
-        void refreshIntentsProtocolAssets().catch(() => {})
-    })
-    .catch(() =>
-      sendResponse({ error: 'Token list is temporarily unavailable. Please try again shortly.' })
-    )
-  return true
-}
-
 async function createOmniTradeWallet(handle: string) {
   if (
     !backgroundServices.rheaSwapSessions ||
@@ -284,35 +221,6 @@ function respondWithOmniTrade(
   )
 }
 
-const handleResolveRheaOmniAccount: RuntimeHandler = (message, _sender, sendResponse) => {
-  const handle = message.quoteHandle as string
-  respondWithOmniTrade(
-    sendResponse,
-    accountContextTransition.runActiveOperation(async () => {
-      const { service, wallet } = await createOmniTradeWallet(handle)
-      return service.resolveOmniTrade(
-        handle,
-        parseOmniAccountAction(message.action),
-        wallet,
-        omniReceiptStore
-      )
-    })
-  )
-  return true
-}
-
-const handleConfirmRheaOmniTrade: RuntimeHandler = (message, _sender, sendResponse) => {
-  const handle = message.quoteHandle as string
-  respondWithOmniTrade(
-    sendResponse,
-    accountContextTransition.runActiveOperation(async () => {
-      const { service, wallet } = await createOmniTradeWallet(handle)
-      return service.confirmOmniTrade(handle, message.payloadFingerprint as string, wallet)
-    })
-  )
-  return true
-}
-
 function respondWithRheaOrderAuthorization(
   message: { transactionId?: unknown },
   sender: chrome.runtime.MessageSender,
@@ -336,16 +244,6 @@ function respondWithRheaOrderAuthorization(
         void backgroundServices.rheaSwapTransactionMonitor?.recheckNow().catch(() => {})
     })
     .catch(() => sendResponse({ error: 'Order authorization unavailable' }))
-}
-
-const handleGetRheaOrderAuthorization: RuntimeHandler = (message, sender, sendResponse) => {
-  respondWithRheaOrderAuthorization(message, sender, sendResponse, false)
-  return true
-}
-
-const handleAuthorizeRheaOrderStatus: RuntimeHandler = (message, sender, sendResponse) => {
-  respondWithRheaOrderAuthorization(message, sender, sendResponse, true)
-  return true
 }
 
 function swapHandler(
@@ -606,67 +504,101 @@ const handleDiscardRheaSwap = swapHandler(async ({ rheaSwapSessions }, message) 
   await rheaSwapSessions.discard(handle)
 }, true)
 
-const handleStartRheaSwapMonitor: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundServices.rheaSwapTransactionMonitor) {
-    const error = 'RHEA Swap monitor is unavailable'
-    console.error(error)
-    sendResponse({ success: false, error })
-    return true
-  }
-  backgroundServices.rheaSwapTransactionMonitor
-    .add(message.transaction)
-    .then(() => sendResponse({ success: true }))
-    .catch(error => {
-      console.error(error)
-      sendResponse({
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to start RHEA Swap monitor'
-      })
-    })
-  return true
-}
-
-const handleRegisterIntentsProgress: RuntimeHandler = (message, _sender, sendResponse) => {
-  transactionMonitor
-    .addTransaction(message.progress)
-    .then(() => sendResponse({ success: true }))
-    .catch(err =>
-      sendResponse({
-        success: false,
-        error: err instanceof Error ? err.message : 'Failed to save Intents progress'
-      })
-    )
-  return true
-}
-
-const handleGetIntentsProgress: RuntimeHandler = (message, _sender, sendResponse) => {
-  transactionMonitor
-    .getProgress(message.accountKey)
-    .then(progress => sendResponse({ success: true, progress }))
-    .catch(err =>
-      sendResponse({
-        success: false,
-        error: err instanceof Error ? err.message : 'Failed to load Intents progress'
-      })
-    )
-  return true
-}
-
 export const swapExtensionHandlers: RuntimeHandlerMap = {
-  START_COMBINED_EVM_SWAP: handleStartCombinedEvmSwap,
-  GET_COMBINED_EVM_SWAP: handleGetCombinedEvmSwap,
-  SAVE_SWAP_APPROVAL_CONTINUATION: handleSaveSwapApprovalContinuation,
-  GET_SWAP_APPROVAL_CONTINUATION: handleGetSwapApprovalContinuation,
-  CONTINUE_SWAP_AFTER_APPROVAL: handleContinueSwapAfterApproval,
-  CLEAR_SWAP_APPROVAL_CONTINUATION: handleClearSwapApprovalContinuation
+  START_COMBINED_EVM_SWAP: (message, sender, sendResponse) => {
+    respondWithCombinedEvmSwap(sender, sendResponse, () =>
+      backgroundServices.combinedEvmSwap.start(message.input)
+    )
+    return true
+  },
+  GET_COMBINED_EVM_SWAP: (message, sender, sendResponse) => {
+    respondWithCombinedEvmSwap(sender, sendResponse, () =>
+      backgroundServices.combinedEvmSwap.get(parseTransactionId(message.transactionId))
+    )
+    return true
+  },
+  SAVE_SWAP_APPROVAL_CONTINUATION: (message, sender, sendResponse) =>
+    respondWithSwapContinuation(sender, sendResponse, async () => {
+      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      return saveSwapApprovalContinuation(
+        message.input,
+        backgroundState.evmTransferRouter,
+        readActiveSwapContinuationScope
+      )
+    }),
+  GET_SWAP_APPROVAL_CONTINUATION: (message, sender, sendResponse) =>
+    respondWithSwapContinuation(sender, sendResponse, async () => {
+      if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
+      return readSwapApprovalContinuation(message.transactionId, readActiveSwapContinuationScope)
+    }),
+  CONTINUE_SWAP_AFTER_APPROVAL: (message, sender, sendResponse) =>
+    respondWithSwapContinuation(sender, sendResponse, async () => {
+      if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
+      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      return continueSwapAfterApproval(
+        message.transactionId,
+        backgroundState.evmTransferRouter,
+        readActiveSwapContinuationScope,
+        readContinuedSwapQuote
+      )
+    }),
+  CLEAR_SWAP_APPROVAL_CONTINUATION: (message, sender, sendResponse) =>
+    respondWithSwapContinuation(sender, sendResponse, async () => {
+      if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
+      await clearSwapApprovalContinuation(message.transactionId)
+      return true
+    })
 }
 
 export const swapHandlers: RuntimeHandlerMap = {
-  GET_SWAP_TOKEN_CATALOG: handleGetSwapTokenCatalog,
-  RESOLVE_RHEA_OMNI_ACCOUNT: handleResolveRheaOmniAccount,
-  CONFIRM_RHEA_OMNI_TRADE: handleConfirmRheaOmniTrade,
-  GET_RHEA_ORDER_AUTHORIZATION: handleGetRheaOrderAuthorization,
-  AUTHORIZE_RHEA_ORDER_STATUS: handleAuthorizeRheaOrderStatus,
+  GET_SWAP_TOKEN_CATALOG: (_message, _sender, sendResponse) => {
+    void backgroundSwapTokenCatalog
+      .read()
+      .then(tokens => {
+        sendResponse({ result: tokens })
+        if (!backgroundState.intentsProtocolCatalogKey)
+          void refreshIntentsProtocolAssets().catch(() => {})
+      })
+      .catch(() =>
+        sendResponse({ error: 'Token list is temporarily unavailable. Please try again shortly.' })
+      )
+    return true
+  },
+  RESOLVE_RHEA_OMNI_ACCOUNT: (message, _sender, sendResponse) => {
+    const handle = message.quoteHandle as string
+    respondWithOmniTrade(
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        const { service, wallet } = await createOmniTradeWallet(handle)
+        return service.resolveOmniTrade(
+          handle,
+          parseOmniAccountAction(message.action),
+          wallet,
+          omniReceiptStore
+        )
+      })
+    )
+    return true
+  },
+  CONFIRM_RHEA_OMNI_TRADE: (message, _sender, sendResponse) => {
+    const handle = message.quoteHandle as string
+    respondWithOmniTrade(
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        const { service, wallet } = await createOmniTradeWallet(handle)
+        return service.confirmOmniTrade(handle, message.payloadFingerprint as string, wallet)
+      })
+    )
+    return true
+  },
+  GET_RHEA_ORDER_AUTHORIZATION: (message, sender, sendResponse) => {
+    respondWithRheaOrderAuthorization(message, sender, sendResponse, false)
+    return true
+  },
+  AUTHORIZE_RHEA_ORDER_STATUS: (message, sender, sendResponse) => {
+    respondWithRheaOrderAuthorization(message, sender, sendResponse, true)
+    return true
+  },
   READ_RHEA_SWAP_NEAR_NATIVE_HOLD: readSwapEstimate,
   READ_RHEA_SWAP_NEAR_NETWORK_FEE: readSwapEstimate,
   READ_NEAR_WRAP_EXCHANGE_SPENDABLE: readSwapEstimate,
@@ -682,7 +614,47 @@ export const swapHandlers: RuntimeHandlerMap = {
   RECORD_RHEA_SWAP_SUBMISSION: handleRecordRheaSwapSubmission,
   REPORT_RHEA_SWAP_SUBMISSION: handleReportRheaSwapSubmission,
   DISCARD_RHEA_SWAP: handleDiscardRheaSwap,
-  START_RHEA_SWAP_MONITOR: handleStartRheaSwapMonitor,
-  REGISTER_INTENTS_PROGRESS: handleRegisterIntentsProgress,
-  GET_INTENTS_PROGRESS: handleGetIntentsProgress
+  START_RHEA_SWAP_MONITOR: (message, _sender, sendResponse) => {
+    if (!backgroundServices.rheaSwapTransactionMonitor) {
+      const error = 'RHEA Swap monitor is unavailable'
+      console.error(error)
+      sendResponse({ success: false, error })
+      return true
+    }
+    backgroundServices.rheaSwapTransactionMonitor
+      .add(message.transaction)
+      .then(() => sendResponse({ success: true }))
+      .catch(error => {
+        console.error(error)
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : 'Failed to start RHEA Swap monitor'
+        })
+      })
+    return true
+  },
+  REGISTER_INTENTS_PROGRESS: (message, _sender, sendResponse) => {
+    transactionMonitor
+      .addTransaction(message.progress)
+      .then(() => sendResponse({ success: true }))
+      .catch(err =>
+        sendResponse({
+          success: false,
+          error: err instanceof Error ? err.message : 'Failed to save Intents progress'
+        })
+      )
+    return true
+  },
+  GET_INTENTS_PROGRESS: (message, _sender, sendResponse) => {
+    transactionMonitor
+      .getProgress(message.accountKey)
+      .then(progress => sendResponse({ success: true, progress }))
+      .catch(err =>
+        sendResponse({
+          success: false,
+          error: err instanceof Error ? err.message : 'Failed to load Intents progress'
+        })
+      )
+    return true
+  }
 }

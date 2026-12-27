@@ -28,211 +28,70 @@ import {
 } from '@/lib/runtime-message-security'
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const LEDGER_RUNTIME_TYPES = [
-  'GET_LEDGER_SIGNING_REQUEST',
-  'SUBMIT_LEDGER_SIGNING_RESPONSE',
-  'CANCEL_LEDGER_SIGNING_REQUEST',
-  'GET_LEDGER_INCOGNITO_REQUEST',
-  'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
-  'CANCEL_LEDGER_INCOGNITO_REQUEST',
-  'OPEN_LEDGER_SIGNING_TAB',
-  'OPEN_LEDGER_INCOGNITO_TAB',
-  'REGISTER_LEDGER_WALLET_HOST',
-  'UNREGISTER_LEDGER_WALLET_HOST',
-  'GET_LEDGER_PROVISIONING_CREDENTIAL',
-  'GET_HARDWARE_TRANSFER_VENDOR'
-]
-
-function parseLedgerRuntimeMessage(
-  message: Record<string, any>,
-  sender: chrome.runtime.MessageSender,
-  sendResponse: (response?: unknown) => void
-): Record<string, any> | null {
-  if (typeof message.type !== 'string' || !LEDGER_RUNTIME_TYPES.includes(message.type)) {
-    return message
-  }
-  if (!isTrustedRuntimeMessageSender(message.type, sender, chrome.runtime.id)) {
-    sendResponse({ error: 'Unauthorized Ledger runtime sender' })
-    return null
-  }
-  try {
-    return parseTrustedExtensionRuntimeMessage(message) as Record<string, any>
-  } catch {
-    sendResponse({ error: 'Invalid Ledger runtime message' })
-    return null
-  }
-}
-
 function withLedgerParse(handler: RuntimeHandler): RuntimeHandler {
   return (message, sender, sendResponse) => {
-    const parsed = parseLedgerRuntimeMessage(message, sender, sendResponse)
-    if (!parsed) return true
+    if (
+      typeof message.type !== 'string' ||
+      !isTrustedRuntimeMessageSender(message.type, sender, chrome.runtime.id)
+    ) {
+      sendResponse({ error: 'Unauthorized Ledger runtime sender' })
+      return true
+    }
+    let parsed
+    try {
+      parsed = parseTrustedExtensionRuntimeMessage(message)
+    } catch {
+      sendResponse({ error: 'Invalid Ledger runtime message' })
+      return true
+    }
     return handler(parsed, sender, sendResponse)
   }
 }
 
-const handleRegisterLedgerWalletHost: RuntimeHandler = (message, sender, sendResponse) => {
-  if (
-    typeof message.type !== 'string' ||
-    !isTrustedRuntimeMessageSender(message.type, sender, chrome.runtime.id)
-  ) {
-    sendResponse({ error: 'Unauthorized Ledger runtime sender' })
-    return true
-  }
-  try {
-    sendResponse({ result: registerSigningHost(sender) })
-  } catch (error) {
-    sendResponse({
-      error: error instanceof Error ? error.message : 'Ledger signing host unavailable'
-    })
-  }
-  return true
-}
-
-const handleUnregisterLedgerWalletHost: RuntimeHandler = (message, sender, sendResponse) => {
-  if (
-    typeof message.type !== 'string' ||
-    !isTrustedRuntimeMessageSender(message.type, sender, chrome.runtime.id)
-  ) {
-    sendResponse({ error: 'Unauthorized Ledger runtime sender' })
-    return true
-  }
-  try {
-    const host = registeredSigningHost(sender)
-    unregisterSigningHost(sender)
-    if (host) {
-      cancelLedgerIncognitoRequestsForHost(
-        host,
-        'Incognito setup was interrupted. Review this action again.'
-      )
+function signingHostAction(action: (sender: chrome.runtime.MessageSender) => unknown) {
+  return withLedgerParse((_message, sender, sendResponse) => {
+    try {
+      sendResponse({ result: action(sender) })
+    } catch (error) {
+      sendResponse({
+        error: error instanceof Error ? error.message : 'Ledger signing host unavailable'
+      })
     }
-    sendResponse({ result: true })
-  } catch (error) {
-    sendResponse({
-      error: error instanceof Error ? error.message : 'Ledger signing host unavailable'
-    })
-  }
-  return true
+    return true
+  })
 }
 
-const handleOpenLedgerSigningTab: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerSigningSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger signing sender' })
-    return true
-  }
-  void openLedgerSigningTab(message.requestId as string, sender.tab?.id, sender)
-    .then(() => sendResponse({ result: true }))
-    .catch(error =>
+type LedgerOperation = (
+  requestId: string,
+  sender: chrome.runtime.MessageSender,
+  response: unknown
+) => Promise<unknown>
+
+function ledgerRequest(
+  kind: 'signing' | 'incognito' | 'open-incognito',
+  operation: LedgerOperation
+) {
+  const signing = kind === 'signing'
+  const accepts = signing
+    ? acceptsLedgerSigningSender
+    : kind === 'open-incognito'
+      ? senderIsRegisteredSigningHost
+      : acceptsLedgerIncognitoSender
+  return withLedgerParse((message, sender, sendResponse) => {
+    if (!accepts(sender)) {
       sendResponse({
-        error: error instanceof Error ? error.message : 'Ledger signing failed'
+        error: signing
+          ? 'Unauthorized Ledger signing sender'
+          : 'Unauthorized Ledger Incognito sender'
       })
-    )
-  return true
-}
-
-const handleOpenLedgerIncognitoTab: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!senderIsRegisteredSigningHost(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
+      return true
+    }
+    const fallback = signing ? 'Ledger signing failed' : 'Ledger Incognito confirmation failed'
+    void operation(message.requestId, sender, message.response)
+      .then(result => sendResponse({ result: result ?? true }))
+      .catch(error => sendResponse({ error: error instanceof Error ? error.message : fallback }))
     return true
-  }
-  void openLedgerIncognitoTab(message.requestId as string, sender)
-    .then(() => sendResponse({ result: true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
-      })
-    )
-  return true
-}
-
-const handleGetLedgerSigningRequest: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerSigningSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger signing sender' })
-    return true
-  }
-  void getLedgerSigningRequest(message.requestId as string, sender.tab?.id, sender)
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({ error: error instanceof Error ? error.message : 'Ledger signing failed' })
-    )
-  return true
-}
-
-const handleSubmitLedgerSigningResponse: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerSigningSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger signing sender' })
-    return true
-  }
-  void submitLedgerSigningResponse(
-    message.requestId as string,
-    message.response,
-    sender.tab?.id,
-    sender
-  )
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({ error: error instanceof Error ? error.message : 'Ledger signing failed' })
-    )
-  return true
-}
-
-const handleCancelLedgerSigningRequest: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerSigningSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger signing sender' })
-    return true
-  }
-  void getLedgerSigningRequest(message.requestId as string, sender.tab?.id, sender)
-    .then(() => cancelLedgerSigning(message.requestId as string))
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({ error: error instanceof Error ? error.message : 'Ledger signing failed' })
-    )
-  return true
-}
-
-const handleGetLedgerIncognitoRequest: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerIncognitoSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
-    return true
-  }
-  void getLedgerIncognitoRequest(message.requestId as string, sender)
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
-      })
-    )
-  return true
-}
-
-const handleSubmitLedgerIncognitoResponse: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerIncognitoSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
-    return true
-  }
-  void submitLedgerIncognitoResponse(message.requestId as string, message.response, sender)
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
-      })
-    )
-  return true
-}
-
-const handleCancelLedgerIncognitoRequest: RuntimeHandler = (message, sender, sendResponse) => {
-  if (!acceptsLedgerIncognitoSender(sender)) {
-    sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
-    return true
-  }
-  void cancelLedgerIncognitoRequest(message.requestId as string, sender)
-    .then(result => sendResponse({ result: result ?? true }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
-      })
-    )
-  return true
+  })
 }
 
 const handleGetLedgerProvisioningCredential: RuntimeHandler = (message, sender, sendResponse) => {
@@ -276,16 +135,37 @@ const handleGetHardwareTransferVendor: RuntimeHandler = (message, _sender, sendR
 }
 
 export const hardwareExtensionHandlers: RuntimeHandlerMap = {
-  GET_LEDGER_SIGNING_REQUEST: withLedgerParse(handleGetLedgerSigningRequest),
-  SUBMIT_LEDGER_SIGNING_RESPONSE: withLedgerParse(handleSubmitLedgerSigningResponse),
-  CANCEL_LEDGER_SIGNING_REQUEST: withLedgerParse(handleCancelLedgerSigningRequest),
-  GET_LEDGER_INCOGNITO_REQUEST: withLedgerParse(handleGetLedgerIncognitoRequest),
-  SUBMIT_LEDGER_INCOGNITO_RESPONSE: withLedgerParse(handleSubmitLedgerIncognitoResponse),
-  CANCEL_LEDGER_INCOGNITO_REQUEST: withLedgerParse(handleCancelLedgerIncognitoRequest),
-  OPEN_LEDGER_SIGNING_TAB: withLedgerParse(handleOpenLedgerSigningTab),
-  OPEN_LEDGER_INCOGNITO_TAB: withLedgerParse(handleOpenLedgerIncognitoTab),
-  REGISTER_LEDGER_WALLET_HOST: withLedgerParse(handleRegisterLedgerWalletHost),
-  UNREGISTER_LEDGER_WALLET_HOST: withLedgerParse(handleUnregisterLedgerWalletHost),
+  GET_LEDGER_SIGNING_REQUEST: ledgerRequest('signing', (requestId, sender) =>
+    getLedgerSigningRequest(requestId, sender.tab?.id, sender)
+  ),
+  SUBMIT_LEDGER_SIGNING_RESPONSE: ledgerRequest('signing', (requestId, sender, response) =>
+    submitLedgerSigningResponse(requestId, response, sender.tab?.id, sender)
+  ),
+  CANCEL_LEDGER_SIGNING_REQUEST: ledgerRequest('signing', (requestId, sender) =>
+    getLedgerSigningRequest(requestId, sender.tab?.id, sender).then(() =>
+      cancelLedgerSigning(requestId)
+    )
+  ),
+  GET_LEDGER_INCOGNITO_REQUEST: ledgerRequest('incognito', getLedgerIncognitoRequest),
+  SUBMIT_LEDGER_INCOGNITO_RESPONSE: ledgerRequest('incognito', (requestId, sender, response) =>
+    submitLedgerIncognitoResponse(requestId, response, sender)
+  ),
+  CANCEL_LEDGER_INCOGNITO_REQUEST: ledgerRequest('incognito', cancelLedgerIncognitoRequest),
+  OPEN_LEDGER_SIGNING_TAB: ledgerRequest('signing', (requestId, sender) =>
+    openLedgerSigningTab(requestId, sender.tab?.id, sender)
+  ),
+  OPEN_LEDGER_INCOGNITO_TAB: ledgerRequest('open-incognito', openLedgerIncognitoTab),
+  REGISTER_LEDGER_WALLET_HOST: signingHostAction(registerSigningHost),
+  UNREGISTER_LEDGER_WALLET_HOST: signingHostAction(sender => {
+    const host = registeredSigningHost(sender)
+    unregisterSigningHost(sender)
+    if (host)
+      cancelLedgerIncognitoRequestsForHost(
+        host,
+        'Incognito setup was interrupted. Review this action again.'
+      )
+    return true
+  }),
   GET_LEDGER_PROVISIONING_CREDENTIAL: withLedgerParse(handleGetLedgerProvisioningCredential),
   GET_HARDWARE_TRANSFER_VENDOR: withLedgerParse(handleGetHardwareTransferVendor)
 }

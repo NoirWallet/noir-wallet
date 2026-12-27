@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '@/popup/provider/Router'
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
@@ -11,12 +11,8 @@ import {
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
 import { requestNearAccessKeyVerifyPassword } from '@/services/chains/near/near-access-key-client'
 import { nearAccessKeysPath } from '@/popup/pages/near/access-keys/access-key-screen'
-import {
-  buildExportPrivateKeyMessage,
-  canManageNearKeys,
-  readExportPrivateKeyResult
-} from '../utils/export'
-import type { BitcoinAddressType } from '../utils/networks'
+import { readExportPrivateKeyResult } from '../utils/export'
+import type { BitcoinAddressType } from '../components/bitcoin-type-picker'
 
 export function useExport(input: {
   readonly walletId: string
@@ -24,6 +20,7 @@ export function useExport(input: {
   readonly selected: AccountNetworkView | undefined
   readonly bitcoinAddressType: BitcoinAddressType
   readonly footerAction: PrivateKeyFooterAction
+  readonly loadAttempt: number
 }) {
   const { t } = useTranslation()
   const { replace } = useNavigate()
@@ -35,9 +32,9 @@ export function useExport(input: {
   const [exporting, setExporting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const clearError = useCallback(() => {
+  useEffect(() => {
     setErrorMessage(null)
-  }, [])
+  }, [input.accountId, input.loadAttempt, input.walletId])
 
   const changePassword = (next: string) => {
     setPassword(next)
@@ -49,16 +46,15 @@ export function useExport(input: {
     setExporting(true)
     setErrorMessage(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage(
-        buildExportPrivateKeyMessage({
-          walletId: input.walletId,
-          accountId: input.accountId,
-          chainId: input.selected.chain.id,
-          password,
-          family: input.selected.chain.family,
-          bitcoinAddressType: input.bitcoinAddressType
-        })
-      )
+      const { id: chainId, family } = input.selected.chain
+      const response: unknown = await chrome.runtime.sendMessage({
+        type: 'EXPORT_PRIVATE_KEY',
+        walletId: input.walletId,
+        accountId: input.accountId,
+        chainId,
+        password,
+        ...(family === 'bitcoin' ? { bitcoinAddressType: input.bitcoinAddressType } : {})
+      })
       const parsed = readExportPrivateKeyResult(response, input.selected.chain.family)
       if (!parsed.ok) {
         throw new Error(
@@ -80,12 +76,10 @@ export function useExport(input: {
 
   const manageNearKeys = async () => {
     if (
-      !canManageNearKeys({
-        family: input.selected?.chain.family,
-        password,
-        walletId: input.walletId,
-        accountId: input.accountId
-      })
+      input.selected?.chain.family !== 'near' ||
+      !password ||
+      !input.walletId ||
+      !input.accountId
     ) {
       return
     }
@@ -118,7 +112,6 @@ export function useExport(input: {
     setVisible,
     exporting,
     errorMessage,
-    clearError,
     submitFooter,
     copyToClipboard,
     showToast,

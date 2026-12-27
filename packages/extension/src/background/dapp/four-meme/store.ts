@@ -291,38 +291,6 @@ export async function readFourMemeMcaFundingReceipt(
   })
 }
 
-export async function listFourMemeMcaFundingReceipts(
-  network: Network,
-  keyDomainId: string,
-  accountId: string
-): Promise<readonly FourMemeMcaFundingReceipt[]> {
-  const prefix = `four-meme:mca-funding:${network}:${keyDomainId}:${accountId}:`
-  const stored = await chrome.storage.local.get(null)
-  const receipts: FourMemeMcaFundingReceipt[] = []
-  for (const [key, value] of Object.entries(stored)) {
-    if (
-      !key.startsWith(prefix) ||
-      typeof value !== 'object' ||
-      value === null ||
-      Array.isArray(value)
-    ) {
-      continue
-    }
-    const record = value as Partial<FourMemeMcaFundingReceipt>
-    if (typeof record.transactionHash !== 'string' || record.transactionHash.length === 0) continue
-    receipts.push(
-      Object.freeze({
-        transactionHash: record.transactionHash,
-        ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
-          ? { depositAddress: record.depositAddress }
-          : {}),
-        updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
-      })
-    )
-  }
-  return Object.freeze(receipts)
-}
-
 const EXECUTION_DIAGNOSTIC_KEY = 'fourmeme:last-execution'
 
 export interface FourMemeExecutionDiagnostic {

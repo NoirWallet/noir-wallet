@@ -1,6 +1,6 @@
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
-import { backgroundOperations } from '../bootstrap/operations'
+import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../wallet/software-network-metadata'
 import { walletStorageRepository } from '../bootstrap/context'
 import { restoreBackgroundZcashRuntimeFromSession } from '../dapp/dapp-entry'
 import { handleAccountSwitched } from '../wallet/session-transitions'
@@ -206,7 +206,7 @@ export async function handleAddWalletAccount(
     } finally {
       credentialSession.releaseDescriptorRemoval()
     }
-    await backgroundOperations.synchronizeCurrentSoftwareWalletNetworkMetadata()
+    await synchronizeCurrentSoftwareWalletNetworkMetadata()
     await restoreAccountIncognitoSetup({
       network: DEFAULT_NETWORK,
       keyDomainId: walletId,

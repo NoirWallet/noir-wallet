@@ -1,53 +1,34 @@
 import { useTranslation } from '@/i18n'
 import { formatTokenPrice } from '@/lib/number-format'
 import { MarketPriceChart } from '@/popup/components/portfolio/MarketPriceChart'
-import type { AssetMarketHistoryRange } from '@/core/prices'
-import type { AssetMarketHistoryReadModel } from '@/core/prices'
+import type { AssetDetailBalances } from '../hooks/use-balances'
 
 export function MarketSection({
-  points,
-  range,
-  historyStatus,
-  priceStatus,
-  priceUsd,
-  formattedChange,
-  changeDirection,
-  priceAsOf,
-  historyRanges,
-  onRangeChange,
-  onRetry
-}: {
-  readonly points: AssetMarketHistoryReadModel['points'] | null
-  readonly range: AssetMarketHistoryRange
-  readonly historyStatus: 'loading' | 'ready' | 'unsupported' | 'error'
-  readonly priceStatus: 'loading' | 'error' | 'ready'
-  readonly priceUsd: string | undefined
-  readonly formattedChange: string | null
-  readonly changeDirection: 'positive' | 'negative' | 'neutral'
-  readonly priceAsOf: number | undefined
-  readonly historyRanges: readonly AssetMarketHistoryRange[]
-  readonly onRangeChange: (range: AssetMarketHistoryRange) => void
-  readonly onRetry: () => void
-}) {
+  marketHistory,
+  quote,
+  change,
+  priceStatus
+}: AssetDetailBalances['market']) {
   const { t } = useTranslation()
+  const { history, status, range, availableRanges, setRange, retry } = marketHistory
+  if (status === 'unsupported' && !quote) return null
+  const points = history?.points ?? null
   return (
     <section className="py-4">
       <MarketPriceChart
         points={points}
         range={range}
-        loading={historyStatus === 'loading'}
+        loading={status === 'loading'}
         priceLoading={priceStatus === 'loading'}
-        priceLabel={priceUsd ? formatTokenPrice(priceUsd, { showSign: true }) : null}
-        changeLabel={formattedChange}
-        changeDirection={changeDirection}
-        priceAsOf={priceAsOf}
-        showRanges={historyStatus !== 'unsupported'}
-        availableRanges={historyRanges}
-        onRangeChange={onRangeChange}
-        error={
-          historyStatus === 'error' && !points?.length ? t('portfolio.chartUnavailable') : null
-        }
-        onRetry={onRetry}
+        priceLabel={quote?.priceUsd ? formatTokenPrice(quote.priceUsd, { showSign: true }) : null}
+        changeLabel={change.formattedChange}
+        changeDirection={change.direction}
+        priceAsOf={quote?.freshness === 'stale' ? quote.sourceUpdatedAt : undefined}
+        showRanges={status !== 'unsupported'}
+        availableRanges={availableRanges}
+        onRangeChange={setRange}
+        error={status === 'error' && !points?.length ? t('portfolio.chartUnavailable') : null}
+        onRetry={retry}
       />
     </section>
   )

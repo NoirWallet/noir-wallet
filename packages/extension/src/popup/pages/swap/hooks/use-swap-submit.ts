@@ -1,19 +1,19 @@
 import { useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import {
-  isRheaSwapQuoteFresh,
-  getRheaSwapQuoteDeadline
-} from '@/core/transactions/rhea-swap-quote-validity'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getChainFromAssetId } from '@/lib/format'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
+import { submitZcashQuoteDeposit } from '@/services/swap/quote-deposit-transfer-client'
 import {
-  quoteDepositTransferClient,
-  submitZcashQuoteDeposit
-} from '@/services/swap/quote-deposit-transfer-client'
+  buildSwapStationPayment,
+  reviewZcashDepositFee,
+  rheaZcashDeposit
+} from '@/services/swap/quote-payment'
+import { submitPreparedQuote } from '@/popup/hooks/quote-submission'
 import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
 import {
   rheaSwapClient,
@@ -24,7 +24,6 @@ import {
   type NativeZecIntentsSwapReview
 } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { sameNativeZecQuoteBinding } from '@/core/transactions/native-zec-intents-swap'
-import { selectDepositFee, resolveReviewedPayment } from '@/core/zcash/fee-policy'
 import { confidentialFundingClient } from '@/services/confidential/confidential-funding-client'
 import { canOpenShieldActivity } from '@/services/confidential/shield-transfer'
 import {
@@ -32,24 +31,16 @@ import {
   usesWalletSigning,
   handoffWalletConfirm
 } from '@/services/hardware/wallet-signing'
-import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
-import { ZEC_DECIMALS } from '@/config/wallet'
-import { previewFeeZats } from '@/core/zcash/fee-policy'
 import {
   isPreparedSwapFeeUnaffordable,
   resolveSwapResultReturnPaths,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
-import {
-  nearGasStationPreviewFundingAmount,
-  nearGasStationReviewDraft
-} from '@/popup/pages/gas-station/gas-panel'
+import { nearGasStationReviewDraft } from '@/popup/pages/gas-station/gas-panel'
 import { parseShieldSwapZecSourceParam } from '@/services/confidential/shield-swap-zec-sources'
-import { finishQuoteDepositSubmission } from '@/popup/pages/swap/utils/quote-deposit-hardware'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
-import { createRheaSwapBinding } from '@/services/swap/quote-deposit-transfer-client'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -178,46 +169,33 @@ export function useSwapSubmit(
           const payment = state.confidentialStationPayment
           const intentKey = JSON.stringify(payment.request)
           const feeKey = `${intentKey}:${payment.feeRaw}`
+          const draft = {
+            intentKey,
+            sourceAddress: payment.sourceAddress,
+            nativeBalance: payment.nativeBalanceRaw,
+            nativePrincipal: payment.nativePrincipal,
+            maximumNetworkFee: payment.feeRaw,
+            scope: JSON.stringify([
+              currentNetwork,
+              walletId,
+              accountId,
+              payment.chainId,
+              payment.sourceAddress
+            ]),
+            chainId: payment.chainId,
+            feeKey
+          }
           const funded = await gas.confirm({
             feeKey,
             draft:
               payment.family === 'near'
                 ? nearGasStationReviewDraft({
-                    intentKey,
-                    sourceAddress: payment.sourceAddress,
-                    nativeBalance: payment.nativeBalanceRaw,
-                    nativePrincipal: payment.nativePrincipal,
-                    maximumNetworkFee: payment.feeRaw,
+                    ...draft,
                     storageReserve: payment.storageReserveRaw,
-                    attachedDeposits: payment.attachedDepositsRaw,
-                    scope: JSON.stringify([
-                      currentNetwork,
-                      walletId,
-                      accountId,
-                      payment.chainId,
-                      payment.sourceAddress
-                    ]),
-                    chainId: payment.chainId,
-                    feeKey
+                    attachedDeposits: payment.attachedDepositsRaw
                   })
-                : {
-                    intentKey,
-                    sourceAddress: payment.sourceAddress,
-                    nativeBalance: payment.nativeBalanceRaw,
-                    nativePrincipal: payment.nativePrincipal,
-                    maximumNetworkFee: payment.feeRaw,
-                    l1FeeWei: payment.l1FeeWei,
-                    scope: JSON.stringify([
-                      currentNetwork,
-                      walletId,
-                      accountId,
-                      payment.chainId,
-                      payment.sourceAddress
-                    ]),
-                    chainId: payment.chainId,
-                    feeKey
-                  },
-            describeError: cause => getSwapSubmissionErrorMessage(cause),
+                : { ...draft, l1FeeWei: payment.l1FeeWei },
+            describeError: getSwapSubmissionErrorMessage,
             expiresAt: payment.expiresAt,
             continuation: {
               kind: 'confidential',
@@ -242,9 +220,7 @@ export function useSwapSubmit(
               }
             }
           })
-          if (funded && 'error' in funded && funded.error) {
-            patch({ preparationError: funded.error })
-          }
+          if (funded.error) patch({ preparationError: funded.error })
           return
         }
         const confidentialReview = state.confidentialReview
@@ -292,26 +268,16 @@ export function useSwapSubmit(
         ) {
           throw new Error('Intents Swap quote changed. Review again.')
         }
-        const selectedFee = selectDepositFee(privateSwap.feeEstimate, feeTier)
-        let estimate
+        let payment
         try {
-          estimate = await privateSwap.estimateDeposit(feeTier, nativeReview.depositAddress)
+          payment = await reviewZcashDepositFee(feeTier, privateSwap.feeEstimate, () =>
+            privateSwap.estimateDeposit(feeTier, nativeReview.depositAddress)
+          )
         } catch (error) {
-          if (recoverZcashSyncRequired(error, () => privateSwap.feeEstimate.retry())) return
+          if (recoverZcashSyncRequired(error, privateSwap.feeEstimate.retry)) return
           throw error
         }
-        const payment = resolveReviewedPayment(selectedFee, selectedFee, estimate)
-        if (!payment) {
-          privateSwap.feeEstimate.retry()
-          return
-        }
-        const networkFee =
-          selectedFee.feeZats === null
-            ? formatBaseUnitDecimalAmount(
-                String(previewFeeZats(feeTier, privateSwap.feeEstimate.feeByTier[feeTier])),
-                ZEC_DECIMALS
-              )
-            : formatBaseUnitDecimalAmount(String(selectedFee.feeZats), ZEC_DECIMALS)
+        if (!payment) return
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -338,9 +304,7 @@ export function useSwapSubmit(
               originChain: 'zcash',
               destinationChain: state.tokenOut.blockchain
             },
-            ...payment,
-            feeTier,
-            fee: networkFee
+            ...payment
           },
           sendTransaction
         )
@@ -361,107 +325,18 @@ export function useSwapSubmit(
         return
       }
 
-      if (state.signingReview) {
-        if (
-          publicSwap?.walletOwnedSource?.family === 'near' &&
-          gasStationSupported &&
-          gas.payer === 'station' &&
-          (state.signingReview.kind === 'batch' || state.signingReview.kind === 'exchange') &&
-          state.quote &&
-          state.review &&
-          state.tokenIn &&
-          state.tokenOut
-        ) {
-          const source = publicSwap.walletOwnedSource
-          const nearReview = state.signingReview
-          const feeKey = `${state.quote.quoteHandle}:${nearReview.review.networkFeeYocto}`
-          const binding = createRheaSwapBinding({
-            source,
-            portfolio,
-            purpose: publicSwap.purpose,
-            tokenIn: state.tokenIn,
-            tokenOut: state.tokenOut,
-            quote: state.quote,
-            review: state.review,
-            confidentiality: publicSwap.liveQuoteRequest?.request.confidentiality
-          })
-          const funded = await gas.confirm({
-            feeKey,
-            draft: nearGasStationReviewDraft({
-              intentKey: state.quote.quoteHandle,
-              sourceAddress: source.refundAddress,
-              nativeBalance: source.networkFeeAsset.balance.availableRaw,
-              nativePrincipal:
-                source.asset.asset.kind === 'native' ? (state.review.amountIn ?? '0') : '0',
-              maximumNetworkFee: nearReview.review.networkFeeYocto,
-              storageReserve: nearReview.review.storageReserveYocto,
-              attachedDeposits: nearReview.review.attachedDepositsYocto,
-              scope: JSON.stringify([
-                currentNetwork,
-                walletId,
-                accountId,
-                source.chain.chain.id,
-                source.refundAddress
-              ]),
-              chainId: source.chain.chain.id,
-              feeKey
-            }),
-            describeError: cause => getSwapSubmissionErrorMessage(cause),
-            expiresAt: getRheaSwapQuoteDeadline(state.quote),
-            continuation: {
-              kind: 'swap',
-              quoteHandle: state.quote.quoteHandle,
-              binding,
-              executionMode: publicSwap.sourceMode,
-              allowCombinedApproval: false,
-              approvalMode: 'unavailable',
-              sourceChainId: source.chain.chain.id,
-              sourceAssetId: source.asset.asset.id,
-              sourceAddress: source.refundAddress,
-              sourceAssetKind: source.asset.asset.kind === 'native' ? 'native' : 'token',
-              nativeBalanceRaw: source.networkFeeAsset.balance.availableRaw,
-              amountIn: state.amountIn,
-              destinationAssetId: binding.destination.assetId,
-              recipientAddress: state.recipientAddress || state.quote.recipient,
-              destinationMode: publicSwap.sourceMode,
-              customRecipient: false,
-              ...(publicSwap.liveQuoteRequest?.key
-                ? { quoteRequestKey: publicSwap.liveQuoteRequest.key }
-                : {})
-            },
-            activity: {
-              kind: 'swap',
-              senderAddress: source.refundAddress,
-              recipientAddress: state.recipientAddress || state.quote.recipient,
-              recipientChainId: source.chain.chain.id,
-              assetId: source.asset.asset.id,
-              amountRaw: state.review.amountIn,
-              feeAssetId: source.networkFeeAsset.asset.id,
-              feeLimitRaw:
-                nearGasStationPreviewFundingAmount({
-                  nativeBalance: source.networkFeeAsset.balance.availableRaw,
-                  nativePrincipal:
-                    source.asset.asset.kind === 'native' ? (state.review.amountIn ?? '0') : '0',
-                  maximumNetworkFee: nearReview.review.networkFeeYocto,
-                  storageReserve: nearReview.review.storageReserveYocto,
-                  attachedDeposits: nearReview.review.attachedDepositsYocto
-                }) ?? nearReview.review.networkFeeYocto
-            },
-            continue: async task => {
-              patch({ signingReview: null })
-              if (task?.result?.kind !== 'swap') return
-              navigateToSwapResult(
-                task.result.transactionHash,
-                undefined,
-                task.result.transactionId
-              )
-            }
-          })
-          if (funded && 'error' in funded && funded.error) {
-            patch({ preparationError: funded.error })
-          }
-          return
-        }
+      const stationPaysGas = gasStationSupported && gas.payer === 'station'
+      const nearReview =
+        stationPaysGas &&
+        publicSwap?.walletOwnedSource?.family === 'near' &&
+        (state.signingReview?.kind === 'batch' || state.signingReview?.kind === 'exchange') &&
+        state.quote &&
+        state.review &&
+        state.tokenIn &&
+        state.tokenOut
+          ? state.signingReview.review
+          : null
+      if (state.signingReview && !nearReview) {
         const result = await runWalletConfirm(hostedSigning, () =>
           confirmWalletReview(state.signingReview!)
         )
@@ -476,37 +351,27 @@ export function useSwapSubmit(
 
       if (!publicSwap || !state.quote || !state.review) return
       if (
-        publicSwap.refundAddress !== state.refundAddress ||
-        publicSwap.recipientAddress !== state.recipientAddress
+        !nearReview &&
+        (publicSwap.refundAddress !== state.refundAddress ||
+          publicSwap.recipientAddress !== state.recipientAddress ||
+          !isRheaSwapQuoteFresh(state.quote) ||
+          (gas.payer !== state.gasPayer && state.gasStationSupported))
       ) {
         await review.reviewPublic()
         return
       }
-      if (!isRheaSwapQuoteFresh(state.quote)) {
-        await review.reviewPublic()
-        return
-      }
-      if (gas.payer !== state.gasPayer && state.gasStationSupported) {
-        await review.reviewPublic()
-        return
-      }
-
-      if (publicSwap.swap.isZecSource) {
+      if (!nearReview && publicSwap.swap.isZecSource) {
         if (!publicSwap.zcashSource || !publicSwap.fundingSource) return
-        const selectedFee = selectDepositFee(publicSwap.feeEstimate, feeTier)
-        let estimate
+        let payment
         try {
-          estimate = await publicSwap.estimateDeposit(feeTier)
+          payment = await reviewZcashDepositFee(feeTier, publicSwap.feeEstimate, () =>
+            publicSwap.estimateDeposit(feeTier)
+          )
         } catch (error) {
-          if (recoverZcashSyncRequired(error, () => publicSwap.feeEstimate.retry())) return
+          if (recoverZcashSyncRequired(error, publicSwap.feeEstimate.retry)) return
           throw error
         }
-        const payment = resolveReviewedPayment(selectedFee, selectedFee, estimate)
-        if (!payment) {
-          publicSwap.feeEstimate.retry()
-          return
-        }
-        const amount = formatBaseUnitDecimalAmount(state.review.amountIn, ZEC_DECIMALS)
+        if (!payment) return
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -515,35 +380,10 @@ export function useSwapSubmit(
             account: activeAccount
           },
           {
-            to: state.depositAddress,
-            amount,
+            ...rheaZcashDeposit(state, state.quote, state.review),
             from: publicSwap.zcashSource.address,
             fromType: publicSwap.fundingSource,
-            displayTo: state.quote.recipient,
-            quoteBinding: {
-              provider: 'rhea-cross-chain-dex',
-              quoteHandle: state.quote.quoteHandle,
-              executionId: state.review.executionId,
-              router: state.review.router,
-              isCrossChain: state.review.isCrossChain,
-              destinationChain: state.tokenOut?.blockchain,
-              depositAddress: state.depositAddress,
-              originAsset: state.tokenIn?.assetId,
-              destinationAsset: state.tokenOut?.assetId,
-              expectedAmountOut: state.review.estimatedOut,
-              minAmountOut: state.review.minAmountOut,
-              recipient: state.quote.recipient,
-              deadline: getRheaSwapQuoteDeadline(state.quote)
-            },
-            ...payment,
-            feeTier,
-            fee: formatBaseUnitDecimalAmount(
-              String(
-                selectedFee.feeZats ??
-                  previewFeeZats(feeTier, publicSwap.feeEstimate.feeByTier[feeTier])
-              ),
-              ZEC_DECIMALS
-            )
+            ...payment
           },
           sendTransaction
         )
@@ -577,83 +417,55 @@ export function useSwapSubmit(
         hasPreparedTransfer: Boolean(preparedTransfer),
         stationEstimateReady
       })
-      if (reviewAction === 'unavailable') {
+      if (!nearReview && reviewAction === 'unavailable') {
         await review.reviewPublic()
         return
       }
       if (gas.payer !== 'station' && isPreparedSwapFeeUnaffordable(preparedTransfer)) {
         return
       }
-      const pendingApproval = state.pendingApproval
+      const scope = { network: currentNetwork, walletId, accountId, hostedSigning }
+      const route = {
+        kind: 'swap' as const,
+        sourceMode: publicSwap.sourceMode,
+        destinationMode: publicSwap.sourceMode,
+        customRecipient: false,
+        amountIn: state.amountIn,
+        recipientAddress: state.recipientAddress,
+        quoteRequestKey: publicSwap.liveQuoteRequest?.key
+      }
       if (
-        gasStationSupported &&
-        gas.payer === 'station' &&
+        stationPaysGas &&
         publicSwap.walletOwnedSource &&
-        state.quote &&
-        state.review &&
         state.tokenIn &&
         state.tokenOut &&
-        (preparedTransfer || stationEstimateReady)
+        (nearReview || preparedTransfer || stationEstimateReady)
       ) {
-        const source = publicSwap.walletOwnedSource
-        const feeKey = `${state.quote.quoteHandle}:${state.gasFeeAmountRaw ?? '0'}`
-        const binding = createRheaSwapBinding({
-          source,
-          portfolio,
-          purpose: publicSwap.purpose,
-          tokenIn: state.tokenIn,
-          tokenOut: state.tokenOut,
-          quote: state.quote,
-          review: state.review,
-          confidentiality: publicSwap.liveQuoteRequest?.request.confidentiality
-        })
+        const payment = buildSwapStationPayment(
+          scope,
+          route,
+          {
+            source: publicSwap.walletOwnedSource,
+            portfolio,
+            purpose: publicSwap.purpose,
+            tokenIn: state.tokenIn,
+            tokenOut: state.tokenOut,
+            quote: state.quote,
+            review: state.review,
+            confidentiality: publicSwap.liveQuoteRequest?.request.confidentiality
+          },
+          {
+            nearReview,
+            feeRaw: nearReview?.networkFeeYocto ?? state.gasFeeAmountRaw ?? '0',
+            maximumNetworkFee: nearReview ? undefined : state.stationEvmEstimate?.maximumNetworkFee,
+            allowCombinedApproval: !nearReview,
+            approvalMode: 'unavailable'
+          }
+        )
         const funded = await gas.confirm({
-          feeKey,
-          draft: {
-            intentKey: state.quote.quoteHandle,
-            sourceAddress: source.refundAddress,
-            nativeBalance: source.networkFeeAsset.balance.availableRaw,
-            nativePrincipal: source.asset.asset.kind === 'native' ? state.review.amountIn : '0',
-            maximumNetworkFee:
-              state.stationEvmEstimate?.maximumNetworkFee ?? state.gasFeeAmountRaw ?? '0',
-            scope: JSON.stringify([currentNetwork, walletId, accountId, source.chain.chain.id]),
-            chainId: source.chain.chain.id,
-            feeKey
-          },
-          describeError: cause => getSwapSubmissionErrorMessage(cause),
-          expiresAt: getRheaSwapQuoteDeadline(state.quote),
-          continuation: {
-            kind: 'swap',
-            quoteHandle: state.quote.quoteHandle,
-            binding,
-            executionMode: publicSwap.sourceMode,
-            allowCombinedApproval: true,
-            approvalMode: 'unavailable',
-            sourceChainId: source.chain.chain.id,
-            sourceAssetId: source.asset.asset.id,
-            sourceAddress: source.refundAddress,
-            sourceAssetKind: source.asset.asset.kind === 'native' ? 'native' : 'token',
-            nativeBalanceRaw: source.networkFeeAsset.balance.availableRaw,
-            amountIn: state.amountIn,
-            destinationAssetId: binding.destination.assetId,
-            recipientAddress: state.recipientAddress || state.quote.recipient,
-            destinationMode: publicSwap.sourceMode,
-            customRecipient: false,
-            ...(publicSwap.liveQuoteRequest?.key
-              ? { quoteRequestKey: publicSwap.liveQuoteRequest.key }
-              : {})
-          },
-          activity: {
-            kind: 'swap',
-            senderAddress: source.refundAddress,
-            recipientAddress: state.recipientAddress || state.quote.recipient,
-            recipientChainId: source.chain.chain.id,
-            assetId: source.asset.asset.id,
-            amountRaw: state.review.amountIn,
-            feeAssetId: source.networkFeeAsset.asset.id,
-            feeLimitRaw: state.stationEvmEstimate?.maximumNetworkFee ?? state.gasFeeAmountRaw ?? '0'
-          },
+          ...payment,
           continue: async task => {
+            if (nearReview) patch({ signingReview: null })
             if (task?.result?.kind !== 'swap') return
             navigateToSwapResult(task.result.transactionHash, undefined, task.result.transactionId)
           }
@@ -665,89 +477,8 @@ export function useSwapSubmit(
         await review.reviewPublic()
         return
       }
-      if (pendingApproval?.combined && preparedTransfer.family === 'evm') {
-        const { graph, review: evmReview } = preparedTransfer.review
-        const input = {
-          approvalId: graph.root.id,
-          approvalFingerprint: evmReview.payloadFingerprint.digestHex,
-          binding: pendingApproval.combined.binding,
-          executionMode: publicSwap.sourceMode,
-          feeBudgetWei: (
-            pendingApproval.combined.limit.approvalFeeWei +
-            pendingApproval.combined.limit.swapFeeWei
-          ).toString(),
-          feeSelection: pendingApproval.combined.feeSelection
-        }
-        const progress = await swapApprovalContinuationClient.startCombined(input)
-        patch({
-          preparedTransfer: null,
-          pendingApproval: null,
-          combinedProgress: progress,
-          viewStep: 'approval-pending'
-        })
-        return
-      }
-      const rawSubmission = await runWalletConfirm(hostedSigning, () =>
-        quoteDepositTransferClient.approve(preparedTransfer)
-      )
-      patch({ preparedTransfer: null })
-      const finished = await finishQuoteDepositSubmission({
-        submission: rawSubmission,
-        preparedTransfer,
-        hostedSigning,
-        pendingApproval,
-        network: currentNetwork,
-        walletId,
-        accountId,
-        sourceAssetId: state.tokenIn?.assetId ?? '',
-        destinationAssetId: state.tokenOut?.assetId ?? '',
-        amountIn: state.amountIn,
-        recipientAddress: state.recipientAddress,
-        sourceMode: publicSwap.sourceMode,
-        destinationMode: publicSwap.sourceMode,
-        customRecipient: false,
-        quoteHandle: state.quote?.quoteHandle,
-        quoteRequestKey: publicSwap.liveQuoteRequest?.key,
-        networkName: preparedTransfer.source.chain.chain.displayName
-      })
-      if (finished.kind === 'closed') return
-      if (finished.kind === 'submitted') {
-        patch({
-          submittedApproval: finished.approval,
-          pendingApproval: null,
-          viewStep: 'approval-pending'
-        })
-        return
-      }
-      const submission = finished.submission
-      const result = submission.value
-      if (pendingApproval) {
-        if (result.status !== 'broadcast') {
-          patch({
-            viewStep: 'input',
-            quote: null,
-            review: null,
-            quoteError: 'Approval was not submitted.'
-          })
-          return
-        }
-        patch({
-          submittedApproval: {
-            graph: result.graph,
-            owner: preparedTransfer.source.refundAddress,
-            executionMode: publicSwap.sourceMode,
-            ...pendingApproval.approval
-          },
-          pendingApproval: null,
-          viewStep: 'approval-pending'
-        })
-        return
-      }
-      if (!('graph' in result) || !result.graph) {
-        throw new Error('This swap route is not ready for confirmation.')
-      }
-      const origin = result.graph.segments.filter(segment => segment.role === 'origin').at(-1)
-      navigateToSwapResult(origin?.evidence?.transactionHash, undefined, result.graph.root.id)
+      const result = await submitPreparedQuote(scope, route, preparedTransfer, state, patch)
+      if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
     } catch (error) {
       if (
         recoverZcashSyncRequired(error, () => {

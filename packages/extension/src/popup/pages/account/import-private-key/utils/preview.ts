@@ -4,17 +4,16 @@ import {
   type PrivateKeyAddressPreview
 } from '@/services/wallet/private-key-preview'
 import type { PrivateKeyImportChainFamily } from '@/core/keyring/application/private-key-import-detection'
-import { isSuccessfulRuntimeResponse } from './import'
 
-export function buildPrivateKeyPreviewMessage(input: {
-  readonly privateKey: string
-  readonly chainFamily: PrivateKeyImportChainFamily
-}) {
-  return {
-    type: 'PREVIEW_PRIVATE_KEY_WALLET' as const,
-    privateKey: input.privateKey,
-    chainFamily: input.chainFamily
-  }
+export function isSuccessfulRuntimeResponse(
+  response: unknown
+): response is { readonly success: true; readonly result?: unknown } {
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    !Array.isArray(response) &&
+    (response as { success?: unknown }).success === true
+  )
 }
 
 export function readPrivateKeyPreview(

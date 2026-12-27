@@ -10,11 +10,10 @@ import {
   DAppNetworkCard,
   DAppRequestHeader
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
-import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
-import { Button } from '@/popup/components/ui/button'
 import { WarningBox } from '@/popup/components/ui/WarningBox'
 import type { EvmPrivateTransferApprovalSummary } from '@/services/dapp/dapp-approval-summary'
 import type { DAppSite } from '@/services/dapp/dapp-site'
+import { ApprovalFrame } from './approval-footer'
 
 export function PrivateTransferReview({
   site,
@@ -46,29 +45,13 @@ export function PrivateTransferReview({
     transfer ? formatBaseUnitDecimalAmount(raw, transfer.asset.decimals) : ''
 
   return (
-    <ApprovalWindowLayout
-      footer={
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={onReject}
-            disabled={isLoading}
-            size="lg"
-          >
-            {t('dapp.reject')}
-          </Button>
-          <Button
-            className="flex-1 bg-primary hover:bg-primary/90"
-            onClick={onConfirm}
-            isLoading={isLoading}
-            disabled={!privateTransferReady || isLoading || !!privacyUpdateError}
-            size="lg"
-          >
-            {t('common.confirm')}
-          </Button>
-        </div>
-      }
+    <ApprovalFrame
+      isLoading={isLoading}
+      rejectLabel={t('dapp.reject')}
+      confirmLabel={t('common.confirm')}
+      confirmDisabled={!privateTransferReady || isLoading || !!privacyUpdateError}
+      onReject={onReject}
+      onConfirm={onConfirm}
     >
       <div className="space-y-4">
         <DAppRequestHeader {...site} action={t('dapp.confidentialTransfer')} />
@@ -144,6 +127,6 @@ export function PrivateTransferReview({
           />
         )}
       </div>
-    </ApprovalWindowLayout>
+    </ApprovalFrame>
   )
 }

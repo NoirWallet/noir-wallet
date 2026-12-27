@@ -1,3 +1,4 @@
+import { respondToAction } from '../types'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import {
@@ -32,69 +33,6 @@ import { runWithSigningHost } from '../../hardware/signing-host'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
-const handleGetConnectedDapps: RuntimeHandler = (_message, _sender, sendResponse) => {
-  dappHandler
-    .getAllConnectedDApps()
-    .then(dapps => sendResponse({ dapps }))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
-const handleGetCurrentTabDapp: RuntimeHandler = (_message, _sender, sendResponse) => {
-  backgroundServices.walletDAppConnection
-    .getCurrentTabDAppStatus()
-    .then(status => sendResponse(status))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
-const handleGetCurrentDappEvmNetworks: RuntimeHandler = (_message, _sender, sendResponse) => {
-  void backgroundState.multichainRuntimeReady
-    .then(() => currentDAppEvmNetworks.get())
-    .then(state => sendResponse({ state }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Site networks are unavailable'
-      })
-    )
-  return true
-}
-
-const handleSetCurrentDappEvmNetwork: RuntimeHandler = (message, _sender, sendResponse) => {
-  void backgroundState.multichainRuntimeReady
-    .then(() =>
-      currentDAppEvmNetworks.set(
-        message.chainId as string,
-        message.selectionContext as unknown as CurrentDAppEvmNetworkSelectionContext
-      )
-    )
-    .then(state => sendResponse({ success: true, state }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Site network could not be selected'
-      })
-    )
-  return true
-}
-
-const handleGetDappExecutionMode: RuntimeHandler = (_message, _sender, sendResponse) => {
-  accountContextTransition
-    .runActiveOperation(async () => {
-      await rehydrateWalletStore()
-      return readDAppExecutionModeState(
-        await requireActiveDAppExecutionModeScope(),
-        resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
-      )
-    })
-    .then(state => sendResponse({ success: true, state }))
-    .catch(error =>
-      sendResponse({
-        error: error instanceof Error ? error.message : 'Unable to read dApp execution mode'
-      })
-    )
-  return true
-}
-
 function respondWithIncognitoSetup(
   sender: chrome.runtime.MessageSender,
   sendResponse: (response?: unknown) => void,
@@ -126,24 +64,6 @@ async function assertIncognitoSetupScope(message: { scope: unknown }) {
     throw new Error('Unlock the wallet to manage Incognito addresses.')
   }
   return scope
-}
-
-const handleGetAccountIncognitoSetup: RuntimeHandler = (message, sender, sendResponse) => {
-  respondWithIncognitoSetup(
-    sender,
-    sendResponse,
-    accountContextTransition.runActiveOperation(async () => {
-      const scope = await assertIncognitoSetupScope(message)
-      if (await dappExecutionModeCoordinator.readPrivateSetup(scope)) {
-        await rememberAccountIncognitoSetup(scope)
-      }
-      return readAccountIncognitoSetup(
-        scope,
-        resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
-      )
-    })
-  )
-  return true
 }
 
 const handleCompleteAccountIncognitoSetup: RuntimeHandler = (message, sender, sendResponse) => {
@@ -216,62 +136,115 @@ const handleSetDappExecutionMode: RuntimeHandler = (message, _sender, sendRespon
   return true
 }
 
-const handleConnectCurrentAccountToDapp: RuntimeHandler = (message, _sender, sendResponse) => {
-  Promise.resolve()
-    .then(() => backgroundServices.walletDAppConnection.connectCurrentAccount(message.origin))
-    .then(() => sendResponse({ success: true }))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
-const handleDisconnectDapp: RuntimeHandler = (message, _sender, sendResponse) => {
-  accountContextTransition
-    .runActiveOperation(async () => {
-      // Task authorizations go first: if that fails, the site stays listed for a retry.
-      await backgroundServices.taskAuthorizations.revokeOrigin(message.origin)
-      await dappHandler.revokeAllPermissions(message.origin)
-    })
-    .then(() => sendResponse({ success: true }))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
-const handleGetPendingRequest: RuntimeHandler = (message, _sender, sendResponse) => {
-  getApprovalContext(message.requestId)
-    .then(request => sendResponse({ request }))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
-const handleEstimateApprovalFee: RuntimeHandler = (message, sender, sendResponse) => {
-  if (
-    !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval') &&
-    !isSidePanelPromptSender(sender, `/approval?requestId=${message.requestId}`)
-  ) {
-    sendResponse({ error: 'Unauthorized approval fee request' })
-    return true
-  }
-  estimateApprovalFee(message.requestId, {
-    marginalFeeZats: message.marginalFeeZats,
-    feeQuoteId: message.feeQuoteId,
-    feeTier: message.feeTier
-  })
-    .then(result => sendResponse(result))
-    .catch(error => sendResponse({ error: error.message }))
-  return true
-}
-
 export const dapp_connectionsHandlers: RuntimeHandlerMap = {
-  GET_CONNECTED_DAPPS: handleGetConnectedDapps,
-  GET_CURRENT_TAB_DAPP: handleGetCurrentTabDapp,
-  GET_CURRENT_DAPP_EVM_NETWORKS: handleGetCurrentDappEvmNetworks,
-  SET_CURRENT_DAPP_EVM_NETWORK: handleSetCurrentDappEvmNetwork,
-  GET_DAPP_EXECUTION_MODE: handleGetDappExecutionMode,
-  GET_ACCOUNT_INCOGNITO_SETUP: handleGetAccountIncognitoSetup,
+  GET_CONNECTED_DAPPS: (_message, _sender, sendResponse) => {
+    dappHandler
+      .getAllConnectedDApps()
+      .then(dapps => sendResponse({ dapps }))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  },
+  GET_CURRENT_TAB_DAPP: (_message, _sender, sendResponse) => {
+    backgroundServices.walletDAppConnection
+      .getCurrentTabDAppStatus()
+      .then(status => sendResponse(status))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  },
+  GET_CURRENT_DAPP_EVM_NETWORKS: (_message, _sender, sendResponse) => {
+    void backgroundState.multichainRuntimeReady
+      .then(() => currentDAppEvmNetworks.get())
+      .then(state => sendResponse({ state }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Site networks are unavailable'
+        })
+      )
+    return true
+  },
+  SET_CURRENT_DAPP_EVM_NETWORK: (message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      backgroundState.multichainRuntimeReady.then(() =>
+        currentDAppEvmNetworks.set(
+          message.chainId as string,
+          message.selectionContext as unknown as CurrentDAppEvmNetworkSelectionContext
+        )
+      ),
+      'Site network could not be selected',
+      state => ({ success: true, state })
+    ),
+  GET_DAPP_EXECUTION_MODE: (_message, _sender, sendResponse) =>
+    respondToAction(
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        await rehydrateWalletStore()
+        return readDAppExecutionModeState(
+          await requireActiveDAppExecutionModeScope(),
+          resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+        )
+      }),
+      'Unable to read dApp execution mode',
+      state => ({ success: true, state })
+    ),
+  GET_ACCOUNT_INCOGNITO_SETUP: (message, sender, sendResponse) => {
+    respondWithIncognitoSetup(
+      sender,
+      sendResponse,
+      accountContextTransition.runActiveOperation(async () => {
+        const scope = await assertIncognitoSetupScope(message)
+        if (await dappExecutionModeCoordinator.readPrivateSetup(scope)) {
+          await rememberAccountIncognitoSetup(scope)
+        }
+        return readAccountIncognitoSetup(
+          scope,
+          resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+        )
+      })
+    )
+    return true
+  },
   COMPLETE_ACCOUNT_INCOGNITO_SETUP: handleCompleteAccountIncognitoSetup,
   SET_DAPP_EXECUTION_MODE: handleSetDappExecutionMode,
-  CONNECT_CURRENT_ACCOUNT_TO_DAPP: handleConnectCurrentAccountToDapp,
-  DISCONNECT_DAPP: handleDisconnectDapp,
-  GET_PENDING_REQUEST: handleGetPendingRequest,
-  ESTIMATE_APPROVAL_FEE: handleEstimateApprovalFee
+  CONNECT_CURRENT_ACCOUNT_TO_DAPP: (message, _sender, sendResponse) => {
+    Promise.resolve()
+      .then(() => backgroundServices.walletDAppConnection.connectCurrentAccount(message.origin))
+      .then(() => sendResponse({ success: true }))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  },
+  DISCONNECT_DAPP: (message, _sender, sendResponse) => {
+    accountContextTransition
+      .runActiveOperation(async () => {
+        // Task authorizations go first: if that fails, the site stays listed for a retry.
+        await backgroundServices.taskAuthorizations.revokeOrigin(message.origin)
+        await dappHandler.revokeAllPermissions(message.origin)
+      })
+      .then(() => sendResponse({ success: true }))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  },
+  GET_PENDING_REQUEST: (message, _sender, sendResponse) => {
+    getApprovalContext(message.requestId)
+      .then(request => sendResponse({ request }))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  },
+  ESTIMATE_APPROVAL_FEE: (message, sender, sendResponse) => {
+    if (
+      !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval') &&
+      !isSidePanelPromptSender(sender, `/approval?requestId=${message.requestId}`)
+    ) {
+      sendResponse({ error: 'Unauthorized approval fee request' })
+      return true
+    }
+    estimateApprovalFee(message.requestId, {
+      marginalFeeZats: message.marginalFeeZats,
+      feeQuoteId: message.feeQuoteId,
+      feeTier: message.feeTier
+    })
+      .then(result => sendResponse(result))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  }
 }

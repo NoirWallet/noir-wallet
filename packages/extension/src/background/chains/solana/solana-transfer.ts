@@ -1,8 +1,6 @@
-import { resolveKeyDomain } from '@/core/accounts/application'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -18,7 +16,11 @@ import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+
+import {
+  readActiveNativeAccount,
+  type NativeAccountRepository
+} from '../native/active-native-account'
 import { createSolanaSigner } from '../native/native-signing'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from '../native/native-transaction-monitor'
 import {
@@ -30,36 +32,16 @@ import {
   type ActiveSolanaTransferContext
 } from './solana-transfer-controller'
 
-type SolanaTransferStorageRepository = Pick<
-  StorageV2ReadRepository,
-  'getActivePointer' | 'getSnapshot'
->
-
 export async function loadActiveSolanaTransferContext(
-  repository: SolanaTransferStorageRepository,
+  repository: NativeAccountRepository,
   chainId: string
 ): Promise<ActiveSolanaTransferContext | null> {
-  const snapshot = await readActiveStorageV2Snapshot(repository)
-  if (!snapshot) return null
-  const active = snapshot.manifest.activeAccount
+  const active = await readActiveNativeAccount(repository, chainId, 'Solana')
   if (!active) return null
-  const accounts = snapshot.accounts.filter(
-    account => account.keyDomainId === active.keyDomainId && account.id === active.accountId
-  )
-  if (accounts.length !== 1) throw new Error('Active Account metadata is missing or ambiguous')
-  const chainAccounts = snapshot.chainAccounts.filter(
-    chainAccount =>
-      chainAccount.scope.keyDomainId === active.keyDomainId &&
-      chainAccount.scope.accountId === active.accountId &&
-      chainAccount.scope.chainId === chainId
-  )
-  if (chainAccounts.length === 0) return null
-  if (chainAccounts.length !== 1)
-    throw new Error('Active Account has ambiguous Solana ChainAccounts')
-  const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
+  const { account, chainAccount, keyDomain } = active
   return Object.freeze({
-    chainAccount: chainAccounts[0],
-    accountIndex: accounts[0].accountIndex,
+    chainAccount,
+    accountIndex: account.accountIndex,
     keyDomainSource: keyDomain.source
   })
 }

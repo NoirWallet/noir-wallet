@@ -1,8 +1,14 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { createStore, useStore } from 'zustand'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
+import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import {
+  usePortfolioSnapshot,
+  useZcashBalance,
+  useZcashFundingOptions
+} from '@/popup/hooks/usePortfolioSnapshot'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selection'
 import { useSettingsStore } from '@/store/settings-store'
@@ -344,6 +350,19 @@ function useSwapAccountSnapshot() {
   const accountId = effective?.accountId ?? null
   const portfolioSnapshot = usePortfolioSnapshot(walletId, accountId)
   const zcashBalance = useZcashBalance(currentNetwork, walletId, accountId)
+  const enabledChains = useMemo(
+    () => activeAccount?.networks.map(network => network.chain),
+    [activeAccount]
+  )
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
+  const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
+  const zcashOptions = useZcashFundingOptions(
+    zcashBalance,
+    currentAccount?.addresses,
+    depositCapabilities.zcash.keySource,
+    currentNetwork,
+    depositCapabilities.zcash.bonsai
+  )
   return {
     currentNetwork,
     currentWalletId,
@@ -355,6 +374,10 @@ function useSwapAccountSnapshot() {
     effective,
     walletId,
     accountId,
+    enabledChains,
+    nearMessageKey,
+    depositCapabilities,
+    zcashOptions,
     portfolioSnapshot,
     portfolio: portfolioSnapshot.model,
     zcashBalance,

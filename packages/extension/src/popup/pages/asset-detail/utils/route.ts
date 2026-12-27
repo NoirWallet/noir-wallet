@@ -24,7 +24,3 @@ export function resolveInitialDomain(route: ReturnType<typeof readAssetDetailRou
   if (route.mode === 'private') return 'private'
   return 'all'
 }
-
-export function isAssetDetailInfoView(view: string | null): boolean {
-  return view === 'info'
-}
