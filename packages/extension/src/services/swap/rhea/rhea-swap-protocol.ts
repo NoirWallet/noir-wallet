@@ -138,6 +138,12 @@ export const INCOGNITO_VIEWER_UNAUTHORIZED = 'The Incognito address cannot autho
 export const NEAR_ML_DSA_VIEWER_UNAVAILABLE =
   'This NEAR account uses ML-DSA-65 and has no EVM address. Set an Ed25519 key as primary to use this feature.'
 
+export type LoadConfidentialViewerChoice = (input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly nearAccountId: string | null
+}) => Promise<ConfidentialOneClickViewerChoice>
+
 export interface ConfidentialOneClickViewerChoice {
   readonly blocked: boolean
   readonly nearAccountId: string | null

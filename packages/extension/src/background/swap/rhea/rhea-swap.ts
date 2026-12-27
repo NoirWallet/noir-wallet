@@ -119,7 +119,8 @@ import {
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawViewer
-} from '../../confidential/public-confidential-transfer'
+} from '@/services/confidential/public-confidential-transfer'
+import { backgroundSwapTokenCatalog } from '../swap-token-catalog'
 
 type WalletInput = Pick<
   OmniWalletContext,
@@ -1180,7 +1181,7 @@ export function getRheaSwapSessionCoordinator(
           publicConfidentialTransfer: new PublicConfidentialTransfer(
             new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             queryOneClickOrderStatus,
-            undefined,
+            () => backgroundSwapTokenCatalog.refresh().catch(() => []),
             resolveZcashOneClickViewer,
             resolvePrivateWithdrawViewer
           )

@@ -21,14 +21,17 @@ import {
 } from '@/core/chains/near'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
+import type {
+  OneClickAccount,
+  OneClickStatusQuery
+} from '@/services/swap/intents/one-click-status-client'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import { confidentialQuoteAppFeeBps, fingerprintConfidentialValue } from '@/services/confidential'
 import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea'
+import { resolveRheaSwapCanonicalAssetId } from '@/core/transactions/rhea-swap-asset-identity'
 import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
-import type { PublicConfidentialBuildScope } from '@/services/swap/rhea/rhea-swap-catalog-client'
 import {
+  type RheaSwapQuoteScope,
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
@@ -42,6 +45,7 @@ import {
 } from '@/services/swap/rhea/rhea-swap-protocol'
 import type {
   AssetRef,
+  LoadConfidentialViewerChoice,
   Quote,
   QuoteRequest,
   SwapBuildDataRaw,
@@ -52,15 +56,11 @@ import {
   readConfidentialQuoteAppFees,
   type ConfidentialFundingApi
 } from '@/services/confidential/confidential-funding-api'
-import type {
-  queryOneClickOrderStatus,
-  resolveZcashOneClickViewer
-} from '../swap/one-click/one-click-status'
-import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
+import type { FundingSource } from '@/types/wallet'
 
 const ROUTER = 'nearintents'
 export type ResolvePrivateWithdrawViewer = (
-  scope: Pick<PublicConfidentialBuildScope, 'walletId' | 'accountId'>
+  scope: Pick<RheaSwapQuoteScope, 'walletId' | 'accountId'>
 ) => Promise<OneClickViewer>
 
 function nearDepositContractId(address: string): string {
@@ -180,17 +180,20 @@ function conservativeNearDepositActions(
 export class PublicConfidentialTransfer {
   constructor(
     private readonly api: Pick<ConfidentialFundingApi, 'quote'>,
-    private readonly queryStatus: typeof queryOneClickOrderStatus,
-    private readonly getTokens: () => Promise<readonly SwapToken[]> = () =>
-      backgroundSwapTokenCatalog.refresh().catch(() => []),
-    private readonly resolveZcashViewer?: typeof resolveZcashOneClickViewer,
+    private readonly queryStatus: (input: OneClickStatusQuery) => Promise<unknown>,
+    private readonly getTokens: () => Promise<readonly SwapToken[]>,
+    private readonly resolveZcashViewer?: (
+      scope: OneClickAccount,
+      refundTo: string,
+      fundingSource: FundingSource
+    ) => Promise<OneClickViewer | undefined>,
     private readonly resolvePrivateWithdrawViewer?: ResolvePrivateWithdrawViewer
   ) {}
 
   async quote(
     request: QuoteRequest,
     signal?: AbortSignal,
-    scope?: PublicConfidentialBuildScope
+    scope?: RheaSwapQuoteScope
   ): Promise<SwapQuoteDataRaw> {
     const { origin, destination } = await this.resolveAssets(request, signal)
     const result = await this.requestQuote(
@@ -224,7 +227,8 @@ export class PublicConfidentialTransfer {
   async build(
     quote: Quote,
     signal?: AbortSignal,
-    scope?: PublicConfidentialBuildScope
+    scope?: RheaSwapQuoteScope,
+    loadViewerChoice?: LoadConfidentialViewerChoice
   ): Promise<SwapBuildDataRaw> {
     const { request, bridge } = quote.buildContext
     const { origin, destination } = await this.resolveAssets(quote, signal)
@@ -247,7 +251,7 @@ export class PublicConfidentialTransfer {
       quote.fromChain === 'zcash' && !bonsaiRefund
         ? parseZcashAddress(request.sender, 'mainnet').scheme
         : undefined
-    const zcashViewer =
+    const resolved =
       directViewer ??
       (scope &&
       (bonsaiRefund || refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
@@ -256,11 +260,11 @@ export class PublicConfidentialTransfer {
             request.sender,
             bonsaiRefund ? 'bonsai' : 'shielded'
           )
-        : undefined)
-    const resolved = directViewer ?? zcashViewer ?? null
+        : undefined) ??
+      null
     const choice =
-      scope && resolved?.chainFamily === 'near'
-        ? await loadConfidentialViewerChoice({
+      scope && resolved?.chainFamily === 'near' && loadViewerChoice
+        ? await loadViewerChoice({
             walletId: scope.walletId,
             accountId: scope.accountId,
             nearAccountId: resolved.walletAddress
@@ -357,7 +361,7 @@ export class PublicConfidentialTransfer {
     originAsset: string,
     destinationAsset: string,
     ownership: { dry: true } | { dry: false; viewer: OneClickViewer | null },
-    scope?: PublicConfidentialBuildScope,
+    scope?: RheaSwapQuoteScope,
     signal?: AbortSignal
   ) {
     const referral = request.extensions?.referral

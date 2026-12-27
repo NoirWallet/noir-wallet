@@ -1,8 +1,5 @@
 import { assertBuildMatchesQuote, parseBoundedString } from '@/core/transactions/rhea-swap-binding'
-import type {
-  LoadConfidentialViewerChoice,
-  RheaSwapProtocolClient
-} from '@/services/swap/rhea/rhea-swap-catalog-client'
+import type { RheaSwapProtocolClient } from '@/services/swap/rhea/rhea-swap-catalog-client'
 import { RheaSwapCatalog } from '@/services/swap/rhea/rhea-swap-catalog'
 import {
   assertRheaSwapQuoteFresh,
@@ -48,6 +45,7 @@ import {
   type SwapBuildDataRaw,
   type SwapBuildRequestRaw,
   type SwapOrderSubmitDataRaw,
+  type LoadConfidentialViewerChoice,
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
 } from '@/services/swap/rhea/rhea-swap-protocol'

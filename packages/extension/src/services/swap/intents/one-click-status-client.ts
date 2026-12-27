@@ -16,6 +16,12 @@ export interface OneClickAccount {
   readonly accountId: string
 }
 
+export interface OneClickStatusQuery extends OneClickAccount {
+  readonly order: OneClickOrder
+  readonly signal?: AbortSignal
+  readonly requireAuthorization?: boolean
+}
+
 export interface OneClickTokenScope extends OneClickAccount {
   readonly endpoint: string
   readonly viewer: OneClickViewer
