@@ -1,20 +1,22 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from '@/i18n'
-import {
-  useApprovalRestore,
-  useSwapApprovalContinuation
-} from '@/popup/hooks/useSwapApprovalContinuation'
+import { useSwapApprovalContinuation } from '@/popup/hooks/useSwapApprovalContinuation'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
+import type { useSwapMode } from '@/popup/pages/swap/hooks/use-swap-mode'
 
 type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type QuoteReview = ReturnType<typeof useSwapQuoteReview>
 
-export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: QuoteReview) {
+export function useSwapApprovalResume(
+  publicSwap: PublicSwap | null,
+  review: QuoteReview,
+  { restore, restoredId }: ReturnType<typeof useSwapMode>
+) {
   const { t } = useTranslation()
-  const { currentNetwork, walletId, accountId } = useSwapAccount()
+  const { walletId, accountId } = useSwapAccount()
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const submittedApproval = useSwapWorkflowState(state => state.submittedApproval)
@@ -25,13 +27,6 @@ export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: Quo
   const amountIn = useSwapWorkflowState(state => state.amountIn)
   const recipientAddress = useSwapWorkflowState(state => state.recipientAddress)
   const domain = useSwapWorkflowState(state => state.domain)
-  const { restore, restoredId } = useApprovalRestore(
-    currentNetwork,
-    walletId,
-    accountId,
-    'swap',
-    patch
-  )
   const preparing = useRef(false)
   const sourceMode = publicSwap?.sourceMode ?? (domain === 'private' ? 'private' : 'main')
 
@@ -52,10 +47,9 @@ export function useSwapApprovalResume(publicSwap: PublicSwap | null, review: Quo
     restoredId.current = restore.record.transactionId
     patch({
       submittedApproval: restore.submittedApproval,
-      viewStep: 'approval-pending',
-      domain: restore.record.sourceMode === 'private' ? 'private' : 'public'
+      viewStep: 'approval-pending'
     })
-  }, [patch, publicSwap, restore, t])
+  }, [patch, publicSwap, restore, restoredId, t])
 
   const continueAfterApproval = useSwapApprovalContinuation({
     phase: viewStep === 'progress' ? 'input' : viewStep,

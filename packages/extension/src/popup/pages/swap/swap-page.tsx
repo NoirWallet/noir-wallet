@@ -135,7 +135,7 @@ function SwapWorkflow() {
     review,
     gas
   )
-  const approvalResume = useSwapApprovalResume(publicActive ? publicSwap : null, review)
+  const approvalResume = useSwapApprovalResume(publicActive ? publicSwap : null, review, mode)
   useSwapCombinedApproval((swapHash, swapId) => {
     submit.navigateToSwapResult(swapHash, undefined, swapId)
   })

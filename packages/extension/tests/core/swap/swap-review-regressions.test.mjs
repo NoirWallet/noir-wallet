@@ -77,6 +77,10 @@ import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { reconcileSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import {
+  resolveSwapBalanceDomain,
+  swapSearchWithDomain
+} from '../../../src/popup/pages/swap/swap-route.ts'
+import {
   marginalFeeForTier,
   resolveReviewedPayment,
   selectDepositFee
@@ -1767,6 +1771,40 @@ it('keeps public Send privately on its selected receiver type and private Swap o
     resolveShieldDomainZecFundingSource({ ...source, privateSwapRequested: true }),
     'shielded'
   )
+})
+
+it('keeps private Swap approval amounts after a signer return and honors manual mode changes', () => {
+  const record = { transactionId: 'approval-id', sourceMode: 'private', amountIn: '1' }
+  const returned = new URLSearchParams(`resumeApproval=${record.transactionId}`)
+  const canonical = swapSearchWithDomain(returned, resolveSwapBalanceDomain(returned))
+  assert.equal(canonical.get('resumeApproval'), record.transactionId)
+  assert.equal(canonical.get('balanceDomain'), 'public')
+
+  const entry = resolveSwapEntry('/swap', canonical)
+  const restored = swapSessionReducer(entry, {
+    type: 'restore',
+    domain: 'private',
+    from: { assetId: 'nep141:eth.omft.near', symbol: 'ETH' },
+    to: { assetId: 'nep141:zec.omft.near', symbol: 'ZEC' },
+    amount: record.amountIn
+  })
+  for (const params of [returned, canonical]) {
+    const domain = resolveSwapBalanceDomain(params, record)
+    const synced =
+      domain === restored.domain ? restored : swapSessionReducer(restored, { type: 'domain', domain })
+    assert.equal(synced.amount, record.amountIn)
+    assert.equal(synced.domain, 'private')
+  }
+  assert.equal(resolveSwapBalanceDomain(canonical, { ...record, transactionId: 'other' }), 'public')
+  assert.equal(resolveSwapBalanceDomain(returned, { ...record, sourceMode: 'main' }), 'public')
+  const switched = swapSearchWithDomain(canonical, 'public', 'manual')
+  assert.equal(switched.has('resumeApproval'), false)
+  assert.equal(resolveSwapBalanceDomain(switched, record), 'public')
+  const fresh = swapSessionReducer(restored, { type: 'domain', domain: 'public' })
+  assert.equal(fresh.amount, '')
+  const switchedBack = swapSearchWithDomain(switched, 'private', 'manual')
+  assert.equal(switchedBack.has('resumeApproval'), false)
+  assert.equal(resolveSwapBalanceDomain(switchedBack), 'private')
 })
 
 it('keeps Shield native ZEC routes on their selected funding source', () => {
