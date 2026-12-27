@@ -48,12 +48,7 @@ export function ReceivePickers({
         open={form.picker === 'provider'}
         onClose={form.closePicker}
         selected={form.route?.provider ?? null}
-        available={{
-          'zcash-shield': form.providerRoutes.some(item => item.provider === 'zcash-shield'),
-          'near-confidential': form.providerRoutes.some(
-            item => item.provider === 'near-confidential'
-          )
-        }}
+        available={Object.fromEntries(form.providerRoutes.map(item => [item.provider, true]))}
         onSelect={form.selectProvider}
         networks={account.networks.map(item => item.chain)}
         tokens={catalogTokens}

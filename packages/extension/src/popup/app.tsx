@@ -71,6 +71,7 @@ import { QuantumSafeMigrationPage } from './pages/transactions/quantum-safe/page
 import { TransactionOutcome } from './pages/transactions/result/page'
 import { AssetDetail } from './pages/asset-detail/page'
 import { ShieldProviderDetail } from './pages/shield/provider/page'
+import { acceptsShieldRoute } from '@/services/shield/provider-registry'
 import { Receive } from './pages/receive/page'
 
 // Swap Page
@@ -204,6 +205,8 @@ function VotingCapabilityEntry({ children }: { children: ReactNode }) {
 function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
   const { t } = useTranslation()
   const accountSwitch = useAccountSwitch()
+  if (!acceptsShieldRoute(location.pathname, location.search))
+    return <Navigate replace to="/?domain=shield&tab=providers" />
 
   return (
     <Routes location={location}>

@@ -153,8 +153,8 @@ function ShieldReceiveForm({
           network={network}
           account={account}
           accountCatalog={accountCatalog}
-          asset={form.route.provider === 'near-confidential' ? form.route.asset : null}
-          zcashAddress={form.route.provider === 'zcash-shield' ? form.route.address : undefined}
+          asset={'asset' in form.route ? form.route.asset : null}
+          direct={'address' in form.route ? form.route : undefined}
           slippageBps={form.slippageBps}
         />
       )}

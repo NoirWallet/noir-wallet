@@ -16,7 +16,7 @@ import { getZcashFundingReceivers } from '@/services/send/zcash-send-validation'
 import type { ShieldFundingAsset } from './transfer'
 import { getZcashTokenPickerChain } from './transfer'
 import { selectShieldProvider, shieldProviders } from '@/services/shield/provider-registry'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { isSameSwapAsset } from '@/core/transactions/rhea-swap-asset-identity'
 
 export type ShieldSwapZecSourceKind = 'intents' | `native-${FundingSource}`

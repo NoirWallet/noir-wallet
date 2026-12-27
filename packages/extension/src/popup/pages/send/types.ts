@@ -1,7 +1,7 @@
 import type { EvmTransferSubmission } from '@/services/chains/evm/evm-wallet-client'
 import type { SendTransferSubmission } from '@/popup/components/transaction/NetworkSendForm'
 import type { ShieldWithdrawEntry } from '@/popup/components/transaction/ConfidentialSendForm'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { FundingSource } from '@/types'
 
 export type SendSubmission =

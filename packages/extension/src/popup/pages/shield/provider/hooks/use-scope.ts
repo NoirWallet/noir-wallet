@@ -3,7 +3,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { Network } from '@/types/wallet'
 import {
   readNearAccessKeyScope,

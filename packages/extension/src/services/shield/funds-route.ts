@@ -1,6 +1,6 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { ConfidentialFundingReview } from '@/services/shield'
 import type { PrepareConfidentialFundingRequest } from './funding/client'
 import {

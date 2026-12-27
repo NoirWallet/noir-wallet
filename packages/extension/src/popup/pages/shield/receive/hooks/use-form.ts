@@ -4,7 +4,7 @@ import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useShieldReceiveCatalog } from '@/popup/hooks/useShieldReceiveCatalog'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import {
   canReceiveNearShield,
   createShieldReceiveBalanceReader,

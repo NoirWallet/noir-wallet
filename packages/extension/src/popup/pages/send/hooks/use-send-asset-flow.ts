@@ -12,7 +12,7 @@ import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capabil
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSource } from '@/types'
-import { type ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {

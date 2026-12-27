@@ -1,4 +1,9 @@
+import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
+import { domainBalanceFamily } from '@/core/portfolio/domain-balance-policy'
+import type { ShieldProviderDefinition } from '../provider-types'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import { getZcashChainId } from '@/core/chains/registry'
 import { getConfidentialAvailableForAsset } from '@/core/portfolio/confidential-balances'
@@ -173,8 +178,47 @@ function selectConfidentialFundingSource(
   return asset ? { asset, availableRaw: shieldFundingAvailableRaw(asset, balances) } : null
 }
 
+export function canManageNearShield(
+  account: AccountNetworksView | null,
+  network: Network,
+  facts?: NearMessageKeyFacts | null
+) {
+  return (
+    canAuthorizeNearConfidentialShield(account, network === 'mainnet', facts) ||
+    getShieldTransferChainIds(account, network === 'mainnet').length > 0
+  )
+}
+
 export const nearConfidentialProvider = {
   id: 'near-confidential',
+  operations: ['send', 'receive', 'swap', 'shield', 'unshield'],
+  pickerOrder: 20,
+  matchesChain: chain =>
+    chain.network.kind === 'mainnet' &&
+    (chain.family === 'evm' ||
+      (chain.family === 'near' &&
+        readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
+        chain.capabilities.transaction.status === 'available')),
+  readBalance(asset) {
+    if (!['evm', 'near'].includes(domainBalanceFamily(asset))) return null
+    return {
+      raw: getAssetDomainRaw(asset, 'shield'),
+      known: asset.balance.confidentialRaw !== undefined
+    }
+  },
+  matchesActivity: (_item, _chainId, selected, confidential) => selected && confidential,
+  vault({ account, network, facts, near, directory, loading, loadingShieldBalances }) {
+    const canManage = canManageNearShield(account, network, facts)
+    return {
+      visible: true,
+      available: canManage || near.entries.length > 0,
+      needsActivation: false,
+      networks: network === 'mainnet' ? directory : [],
+      fiat: near.fiat,
+      loading: near.status !== 'ready' && (loading || loadingShieldBalances),
+      actions: canManage ? ['send', 'receive', 'swap'] : []
+    }
+  },
   isEligible,
   selectFundingAsset: selectConfidentialFundingSource,
   fundedAssets(
@@ -202,4 +246,4 @@ export const nearConfidentialProvider = {
       ? asset
       : null
   }
-} as const
+} as const satisfies ShieldProviderDefinition & Record<string, unknown>

@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import type { Network } from '@/types'
 import { Button } from '../ui/button'
@@ -69,7 +70,7 @@ interface MultichainActivityPanelProps {
   readonly onItemClick?: (item: ActivityItem) => void
   readonly filterAssetId?: string
   readonly filterDomain?: 'public' | 'private' | 'shield'
-  readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
+  readonly shieldProvider?: ShieldProvider
   readonly showToolbar?: boolean
   readonly showStatusFilter?: boolean
   readonly toolbarAction?: (context: {

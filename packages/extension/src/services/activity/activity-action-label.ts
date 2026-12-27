@@ -1,3 +1,4 @@
+import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { ActivityItem } from '@/core/activity'
 import { parseAssetId } from '@/core/chains/registry'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
@@ -7,7 +8,7 @@ import { isExternalShieldDepositActivity } from './activity-balance-route'
 
 export type ActivityPerspective = {
   readonly viewedDomain?: 'public' | 'private' | 'shield'
-  readonly shieldProvider?: 'near-confidential' | 'zcash-shield' | null
+  readonly shieldProvider?: ShieldProvider | null
 }
 
 export type ActivityAction = {

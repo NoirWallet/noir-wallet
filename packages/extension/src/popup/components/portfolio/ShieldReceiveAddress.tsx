@@ -39,7 +39,8 @@ import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import type { ShieldProvider } from '@/services/shield/provider-registry'
+import type { ShieldAddress } from '@/services/shield/provider-types'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
@@ -70,6 +71,7 @@ export interface ShieldReceiveAddressProps {
   readonly accountCatalog: AccountNetworksCatalogView | null
   readonly asset: { assetId: string; token: SwapToken; chain: ChainDefinition } | null
   readonly zcashAddress?: string
+  readonly direct?: ShieldAddress
   readonly slippageBps: number
   readonly enabled: boolean
   readonly inline?: boolean
@@ -111,11 +113,14 @@ export function ShieldReceiveAddress({
   accountCatalog,
   asset,
   zcashAddress,
+  direct,
   slippageBps,
   enabled,
   inline = false
 }: ShieldReceiveAddressProps) {
   const { t } = useTranslation()
+  const directAddress = direct?.address ?? (provider === 'zcash-shield' ? zcashAddress : undefined)
+  const copyKey = `${provider}-address`
   const hardwareShield =
     provider === 'near-confidential' && account?.walletSource.kind === 'hardware'
   const walletId = account?.walletId ?? ''
@@ -207,9 +212,8 @@ export function ShieldReceiveAddress({
   const canGenerate =
     enabled &&
     Boolean(walletId && accountId) &&
-    (provider === 'zcash-shield'
-      ? Boolean(zcashAddress)
-      : nearReady && !depositRefundAddressError(refundAddress, asset?.chain ?? null))
+    (Boolean(directAddress) ||
+      (nearReady && !depositRefundAddressError(refundAddress, asset?.chain ?? null)))
   const manualRefundError =
     needsManualRefund && typedRefund
       ? depositRefundAddressError(typedRefund, asset?.chain ?? null)
@@ -342,7 +346,7 @@ export function ShieldReceiveAddress({
       return
     }
     setError(null)
-    if (provider === 'zcash-shield') {
+    if (directAddress) {
       setOpen(true)
       return
     }
@@ -485,9 +489,10 @@ export function ShieldReceiveAddress({
     refundNetwork?.privateExecutionAddress?.toLowerCase() ===
       currentRecord?.refundAddress.toLowerCase()
   const sourceChain = asset && asset.chain.id === currentRecord?.source.chainId ? asset.chain : null
-  const symbol = formatShieldSymbol(currentRecord?.sourceSymbol ?? 'ZEC')
+  const symbol = formatShieldSymbol(currentRecord?.sourceSymbol ?? direct?.symbol ?? 'ZEC')
   const displayNetwork =
     currentRecord?.source.chainName ??
+    direct?.chain.displayName ??
     account?.networks.find(item => item.chain.family === 'zcash')?.chain.displayName ??
     'Zcash'
   const receiveWarning = t('portfolio.receiveWarning', { symbol, network: displayNetwork })
@@ -550,7 +555,12 @@ export function ShieldReceiveAddress({
                   size={40}
                 />
               ) : (
-                <TokenIcon symbol="ZEC" nativeChain="zcash" blockchain="zcash" size={40} />
+                <TokenIcon
+                  symbol={symbol}
+                  nativeChain={direct ? chainIcon(direct.chain) : 'zcash'}
+                  blockchain={direct ? chainIcon(direct.chain) : 'zcash'}
+                  size={40}
+                />
               )}
               <Icon icon="lucide:arrow-right" width={20} className="text-muted" />
               <ShieldProviderLogo provider={provider} size={40} />
@@ -566,8 +576,14 @@ export function ShieldReceiveAddress({
           <p className="text-center text-base font-medium">{paymentRequirement}</p>
         ) : undefined
       }
-      qrValue={currentRecord ? (canPay ? currentRecord.depositAddress : undefined) : zcashAddress}
-      qrLabel={currentRecord ? t('portfolio.oneTimeQr') : t('portfolio.zcashQr')}
+      qrValue={currentRecord ? (canPay ? currentRecord.depositAddress : undefined) : directAddress}
+      qrLabel={
+        currentRecord
+          ? t('portfolio.oneTimeQr')
+          : provider === 'zcash-shield'
+            ? t('portfolio.zcashQr')
+            : t('portfolio.receiveAddress')
+      }
       warning={
         !inline &&
         (!currentRecord || canPay) && <TransactionNotice tone="warning" message={receiveWarning} />
@@ -842,20 +858,20 @@ export function ShieldReceiveAddress({
         <div className={inline ? 'mt-12 w-full' : 'mt-8 w-full'}>
           <p className="mb-2 text-base text-muted">{t('portfolio.receiveAddress')}</p>
           <div className="flex min-h-12 items-center gap-2 rounded-lg bg-wallet-surface px-3">
-            <span className="min-w-0 flex-1 truncate font-mono text-sm" title={zcashAddress}>
-              {zcashAddress ? formatSortAddress(zcashAddress) : ''}
+            <span className="min-w-0 flex-1 truncate font-mono text-sm" title={directAddress}>
+              {directAddress ? formatSortAddress(directAddress) : ''}
             </span>
             <button
               type="button"
-              aria-label={t('portfolio.copyNetworkAddress', { network: 'Zcash Shield' })}
-              disabled={!zcashAddress}
-              onClick={() =>
-                zcashAddress && void copyToClipboard(zcashAddress, 'zcash-shield-address')
-              }
+              aria-label={t('portfolio.copyNetworkAddress', {
+                network: SHIELD_PROVIDERS[provider].name
+              })}
+              disabled={!directAddress}
+              onClick={() => directAddress && void copyToClipboard(directAddress, copyKey)}
               className="wallet-interactive flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-wallet-selected px-3 disabled:opacity-45"
             >
-              <CopyFeedbackIcon copied={isCopied('zcash-shield-address')} width={16} />
-              {isCopied('zcash-shield-address') ? t('common.copied') : t('common.copy')}
+              <CopyFeedbackIcon copied={isCopied(copyKey)} width={16} />
+              {isCopied(copyKey) ? t('common.copied') : t('common.copy')}
             </button>
           </div>
           {inline && inlineWarning}
@@ -868,7 +884,7 @@ export function ShieldReceiveAddress({
     return (
       <>
         {refundField}
-        {currentRecord || (provider === 'zcash-shield' && zcashAddress) ? (
+        {currentRecord || directAddress ? (
           addressContent
         ) : canGenerate && hardwareShield && !error ? (
           <button

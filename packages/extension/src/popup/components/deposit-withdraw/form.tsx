@@ -66,7 +66,7 @@ import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenP
 import { shieldTokenPickerBalance, type ShieldTokenPickerItem } from '@/services/shield/transfer'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
-import type { ShieldProvider } from '@/services/portfolio/asset-domains'
+import { parseShieldProvider, type ShieldProvider } from '@/services/shield/provider-registry'
 import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider,
@@ -394,8 +394,7 @@ export function DepositWithdrawForm({
   const [preferredReceiveProvider, setPreferredReceiveProvider] = useState<ShieldProvider | null>(
     () => {
       if (fixedShield) return fixedShield.provider ?? null
-      const provider = params.get('provider')
-      return provider === 'zcash-shield' || provider === 'near-confidential' ? provider : null
+      return parseShieldProvider(params.get('provider'))
     }
   )
   const [nativeReceiveState, setNativeReceiveState] = useState({ reviewing: false, busy: false })
@@ -950,7 +949,7 @@ export function DepositWithdrawForm({
     })
   )
   const fixedZec = fixedAssetId === zcashAssetId
-  const fixedAvailableProviders = {
+  const fixedAvailableProviders: Partial<Record<ShieldProvider, boolean>> = {
     'zcash-shield': fixedZec && fixedZcashNativeAvailable,
     'near-confidential':
       fixedZec &&
