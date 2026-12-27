@@ -736,6 +736,15 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   },
   GET_ZCASH_BLOCK_BY_TIME: { required: { timestamp: isFiniteNumber } },
   GET_ZCASH_BLOCK_TIME: { required: { height: isBirthdayHeight } },
+  RECOVER_ZCASH_BIRTHDAY: { required: { mnemonic: isMnemonicPhrase } },
+  RECOVER_ZCASH_ACCOUNT_BIRTHDAY: {
+    required: { walletId: isShortString, derivationIndex: isSelectableAccountIndex }
+  },
+  GET_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
+  ACK_ZCASH_BIRTHDAY_BACKUP: { required: { walletId: isShortString, accountId: isShortString } },
+  SET_ZCASH_BIRTHDAY_BACKUP: {
+    required: { walletId: isShortString, accountId: isShortString, enabled: isBoolean }
+  },
   RESOLVE_ZCASH_BIRTHDAY_HEIGHT: {
     required: { walletId: isShortString, accountId: isShortString }
   },
@@ -1535,6 +1544,11 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
     GET_ZCASH_BLOCK_TIME: ['extension-page'],
     RESOLVE_ZCASH_BIRTHDAY_HEIGHT: ['extension-page'],
+    RECOVER_ZCASH_BIRTHDAY: ['extension-page'],
+    RECOVER_ZCASH_ACCOUNT_BIRTHDAY: ['extension-page'],
+    GET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
+    ACK_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
+    SET_ZCASH_BIRTHDAY_BACKUP: ['extension-page'],
     GET_ZCASH_FEE_QUOTE: ['extension-page'],
     ESTIMATE_ZCASH_TRANSFER_FEE: ['extension-page'],
     ESTIMATE_ZCASH_MAX_TRANSFER: ['extension-page'],
@@ -2155,6 +2169,49 @@ function parseWorkerRpcMessage(
     !isRuntimeRecord(value.payload)
   ) {
     throw new Error('Invalid Worker RPC message')
+  }
+
+  if (value.method.startsWith('credential.birthday')) {
+    const {
+      network,
+      accountIndex,
+      mnemonic,
+      walletId,
+      globalUnlockEpoch,
+      credentialGenerationId,
+      record
+    } = value.payload
+    const query = value.method === 'credential.birthdayQuery'
+    const open = value.method === 'credential.birthdayOpen'
+    const register = value.method === 'credential.birthdayRegister'
+    const importing = 'mnemonic' in value.payload
+    const identity = importing
+      ? ['mnemonic']
+      : ['walletId', 'globalUnlockEpoch', 'credentialGenerationId']
+    const fields = open ? ['record'] : register ? ['timestamp', 'height'] : ['timestamp']
+    if (
+      expectedType !== 'KEYRING_WORKER_RPC' ||
+      !(query || open || register) ||
+      !hasExactRuntimeKeys(value.payload, ['network', 'accountIndex', ...identity, ...fields]) ||
+      !isNetworkMode(network) ||
+      !isSoftwareAccountIndex(accountIndex) ||
+      (importing
+        ? register || accountIndex !== 0 || !isMnemonicPhrase(mnemonic)
+        : !isShortString(walletId) ||
+          !isShortString(globalUnlockEpoch) ||
+          !isShortString(credentialGenerationId)) ||
+      (!open && !isPositiveSafeInteger(value.payload.timestamp)) ||
+      (register && !isPositiveBirthdayHeight(value.payload.height)) ||
+      (open &&
+        (!isRuntimeRecord(record) ||
+          !hasExactRuntimeKeys(record, ['address', 'timestamp', 'signature', 'ciphertext']) ||
+          !isShortString(record.address) ||
+          !isPositiveSafeInteger(record.timestamp) ||
+          !isShortString(record.signature) ||
+          !isShortString(record.ciphertext)))
+    ) {
+      throw new Error('Invalid Birthday Registry request')
+    }
   }
 
   if (

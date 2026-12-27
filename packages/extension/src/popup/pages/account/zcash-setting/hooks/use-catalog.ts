@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
 import type { MessageKey } from '@/i18n'
 import {
   accountNetworksClient,
@@ -63,6 +64,7 @@ export function useCatalog(walletId: string, accountId: string) {
     addressLoading,
     addressError,
     activeAccount: entry?.active ?? false,
+    supportsBirthdayBackup: supportsZcashBirthdayBackup(entry),
     canRotateShielded:
       source?.kind === 'software' ||
       (source?.kind === 'hardware' && source.hardware.capabilities.includes('zcash'))

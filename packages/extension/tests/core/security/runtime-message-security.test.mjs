@@ -1000,6 +1000,43 @@ test.describe('Runtime message security', () => {
     ).toThrow(/limits/i)
   })
 
+  test('isolates birthday recovery and backup from public RPC and mixed credentials', () => {
+    const scope = { walletId: 'wallet', accountId: 'account' }
+    const mnemonic = 'abandon '.repeat(11) + 'about'
+    for (const message of [
+      { type: 'RECOVER_ZCASH_BIRTHDAY', mnemonic },
+      { type: 'RECOVER_ZCASH_ACCOUNT_BIRTHDAY', walletId: scope.walletId, derivationIndex: 1 },
+      { type: 'GET_ZCASH_BIRTHDAY_BACKUP', ...scope },
+      { type: 'ACK_ZCASH_BIRTHDAY_BACKUP', ...scope },
+      { type: 'SET_ZCASH_BIRTHDAY_BACKUP', ...scope, enabled: false }
+    ]) {
+      expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+      const sender = { id: extensionId, url: `chrome-extension://${extensionId}/index.html` }
+      expect(isTrustedRuntimeMessageSender(message.type, sender, extensionId)).toBe(true)
+      expect(isTrustedRuntimeMessageSender(message.type, { ...sender, url: 'https://example.com' }, extensionId)).toBe(false)
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...message, extra: true })).toThrow()
+    }
+    const identity = { network: 'mainnet', accountIndex: 0 }
+    const credential = { walletId: 'wallet', globalUnlockEpoch: 'epoch', credentialGenerationId: 'generation' }
+    const query = { ...identity, mnemonic, timestamp: 1 }
+    const register = { ...identity, ...credential, timestamp: 1, height: 419_200 }
+    const record = { address: 'address', timestamp: 1, signature: 'proof', ciphertext: 'ciphertext' }
+    for (const [method, payload] of [
+      ['credential.birthdayQuery', query],
+      ['credential.birthdayOpen', { ...identity, mnemonic, record }],
+      ['credential.birthdayRegister', register]
+    ]) {
+      const message = { type: 'KEYRING_WORKER_RPC', method, payload }
+      expect(parseKeyringWorkerRpcRuntimeMessage(message)).toEqual(message)
+      expect(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'WORKER_RPC' })).toThrow()
+    }
+    for (const payload of [{ ...register, mnemonic }, { ...query, height: 419_200 }, { ...register, height: 0 }]) {
+      expect(() => parseKeyringWorkerRpcRuntimeMessage({
+        type: 'KEYRING_WORKER_RPC', method: 'credential.birthdayRegister', payload
+      })).toThrow()
+    }
+  })
+
   test('restricts Bonsai receive probes and cancellation to validated internal requests', () => {
     const target = { walletId: 'wallet', requestId: crypto.randomUUID() }
     const probe = { ...target, network: 'mainnet', globalUnlockEpoch: 'global-unlock:test' }

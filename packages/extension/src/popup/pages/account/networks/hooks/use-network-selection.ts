@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
+import {
+  getFullZcashRecoveryBirthdayHeight,
+  parseZcashBirthdayHeightInput
+} from '@/core/wallet/birthday-height'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type dayjs from '@/lib/dayjs'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -11,10 +14,7 @@ import {
 import { LatestAttempt } from '@/lib/async-utils'
 import { useNavigate } from '@/popup/provider/Router'
 import { setAccountNetworkSelection } from '@/services/account/account-network-selection-client'
-import {
-  parseZcashHistoryRecoveryHeight,
-  resolveZcashHistoryRecoveryDate
-} from '@/services/chains/zcash/import-zcash-history-selection'
+import { resolveZcashHistoryRecoveryDate } from '@/core/wallet/zcash-history-selection'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -89,11 +89,11 @@ export function useNetworkSelection(
     try {
       let birthdayHeight: number | undefined
       if (choosingZcashHistory && history === 'height') {
-        const parsed = parseZcashHistoryRecoveryHeight(height, recoveryFloor)
-        if (parsed.error) {
+        const parsed = parseZcashBirthdayHeightInput(height, recoveryFloor)
+        if (parsed === null) {
           throw new Error(t('account.enterHeight', { height: recoveryFloor.toLocaleString() }))
         }
-        birthdayHeight = parsed.height
+        birthdayHeight = parsed
       } else if (choosingZcashHistory && history === 'date') {
         if (!date) throw new Error(t('account.selectFirstDate'))
         birthdayHeight = await resolveZcashHistoryRecoveryDate(date, recoveryFloor, timestamp =>

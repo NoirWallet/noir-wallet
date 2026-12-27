@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { ZcashBirthdayBackupSetting } from '@/popup/components/zcash/ZcashBirthdayBackupSetting'
 import { getAccountDisplayName } from '@/lib/format'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { PageHeader } from '@/popup/components/common/PageHeader'
@@ -83,6 +84,9 @@ export function AccountZcashSettings({
           }}
           onResync={() => void openResyncZcash(walletId, accountId, account.birthdayHeight || 0)}
         />
+        {catalog.supportsBirthdayBackup && (
+          <ZcashBirthdayBackupSetting walletId={walletId} accountId={accountId} />
+        )}
         <AddressesSection
           addressLoading={catalog.addressLoading}
           addressError={catalog.addressError}

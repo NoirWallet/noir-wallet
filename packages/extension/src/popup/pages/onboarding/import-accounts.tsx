@@ -226,6 +226,9 @@ export function ImportAccounts() {
         </div>
       </div>
       <div className="page-footer">
+        {selected.includes('zcash') && (
+          <p className="mb-2 text-xs text-muted">{t('onboarding.zcashBirthdayLookupPrivacy')}</p>
+        )}
         {error && (
           <p role="alert" className="mb-2 text-sm text-destructive">
             {error}

@@ -11,11 +11,6 @@ import type { BonsaiAccountProjection } from '@/core/zcash/bonsai'
 export type AddressType = 'transparent' | 'shielded' | 'bonsai'
 export type FundingSource = AddressType
 
-export type ImportZcashHistorySelection =
-  | Readonly<{ mode: 'new' }>
-  | Readonly<{ mode: 'restore'; method: 'height' }>
-  | Readonly<{ mode: 'restore'; method: 'date'; date: string }>
-
 export type Nu8PaymentReview = Readonly<{
   intent: 'payment' | 'migration'
   sourceAddress: string

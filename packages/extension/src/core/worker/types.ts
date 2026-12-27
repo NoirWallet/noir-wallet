@@ -10,6 +10,7 @@ import type {
 } from '@/core/zcash/transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
+import type { BirthdayProof, BirthdayRecord } from '@/core/zcash/birthday-record'
 import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
@@ -54,6 +55,11 @@ export interface ZcashTransactionContext {
 interface WalletRouted {
   walletId: string
 }
+
+export type BirthdayIdentity = { network: Network; accountIndex: number } & (
+  | { mnemonic: string }
+  | { walletId: string; globalUnlockEpoch: string; credentialGenerationId: string }
+)
 
 export interface WalletSummaryOptions {
   allowDuringSync?: boolean
@@ -172,6 +178,18 @@ export interface RPCSchema {
   'credential.cancelBonsaiReceiveAddresses': {
     request: WalletRouted & { requestId: string }
     response: true
+  }
+  'credential.birthdayQuery': {
+    request: BirthdayIdentity & { timestamp: number }
+    response: BirthdayProof
+  }
+  'credential.birthdayOpen': {
+    request: BirthdayIdentity & { record: BirthdayRecord }
+    response: number
+  }
+  'credential.birthdayRegister': {
+    request: Extract<BirthdayIdentity, WalletRouted> & { timestamp: number; height: number }
+    response: BirthdayRecord
   }
   'credential.getBonsaiSigningAddress': {
     request: WalletRouted & {

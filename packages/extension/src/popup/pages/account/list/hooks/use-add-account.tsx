@@ -8,10 +8,8 @@ import {
   softwareMnemonicNearIsOn
 } from '@/core/chains/near/near-choice-entry'
 import { openSoftwareAccountForm } from '@/popup/components/account/AddSoftwareAccountForm'
-import {
-  AddAccountZcashHistoryContent,
-  type AddAccountZcashHistorySelection
-} from '@/popup/components/account/AddAccountZcashHistoryContent'
+import type { ZcashHistorySelection } from '@/core/wallet/zcash-history-selection'
+import { AddAccountZcashHistoryContent } from '@/popup/components/account/AddAccountZcashHistoryContent'
 import { useDialog } from '@/popup/hooks/useDialog'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
@@ -55,21 +53,20 @@ export function useAddAccount() {
         walletId,
         selection.derivationIndex
       )
-      let birthdayHeight = inspection.birthdayHeight
-
-      if (inspection.status === 'unknown' || birthdayHeight === undefined) {
-        const history = await openModal<AddAccountZcashHistorySelection | undefined>({
-          className: 'max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0',
-          body: resolve => (
-            <AddAccountZcashHistoryContent
-              priorUsageDetected={inspection.status === 'used'}
-              onConfirm={resolve}
-            />
-          )
-        })
-        if (!history) return
-        birthdayHeight = history.mode === 'restore' ? history.birthdayHeight : undefined
-      }
+      const history = await openModal<ZcashHistorySelection | undefined>({
+        className: 'max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0',
+        body: resolve => (
+          <AddAccountZcashHistoryContent
+            walletId={walletId}
+            derivationIndex={selection.derivationIndex}
+            priorUsageDetected={inspection.status === 'used'}
+            inferredHeight={inspection.birthdayHeight}
+            onConfirm={resolve}
+          />
+        )
+      })
+      if (!history) return
+      const birthdayHeight = history.height
 
       if (nearFlow) {
         await stageNearAddAccountChoice({
