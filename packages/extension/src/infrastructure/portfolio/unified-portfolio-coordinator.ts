@@ -1,26 +1,15 @@
 import { mapWithConcurrency } from '@/lib/async-utils'
 import { loadActiveReceiveWalletSet } from '@/core/accounts/application/active-wallet-set'
-import type { AccountId } from '@/core/accounts/domain'
+import { chainAccountsEqual, type AccountId } from '@/core/accounts/domain'
 import type { AddressGatedChainRegistry, AssetRegistry } from '@/core/chains/registry'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import {
   buildPortfolioReadModel,
-  type PortfolioReadErrorCode,
   type PortfolioChainView,
   type PortfolioReadModel,
-  type PortfolioSourceSnapshot,
-  type PortfolioSourceStatus
+  type PortfolioSourceSnapshot
 } from '@/core/portfolio'
-import type { ActiveEvmPortfolioSource } from '@/infrastructure/chains/evm'
-import {
-  BitcoinDiscoveryReadError,
-  BitcoinPortfolioCoordinatorError,
-  type ActiveBitcoinPortfolioSource
-} from '@/infrastructure/chains/bitcoin'
-import type { ActiveSingleChainPortfolioSource } from './single-chain-portfolio-coordinator'
-import { readZcashPortfolioSource } from '@/infrastructure/chains/zcash'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
-import type { ZcashBalance } from '@/types'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 type UnifiedPortfolioStorageRepository = Pick<
@@ -30,11 +19,14 @@ type UnifiedPortfolioStorageRepository = Pick<
 
 const PORTFOLIO_SOURCE_CONCURRENCY = 8
 
-interface PortfolioRefreshOptions {
+interface ReaderRefreshOptions {
   readonly awaitBitcoin?: boolean
   readonly requireNewBitcoinScan?: boolean
-  readonly claimChainRefresh?: (chainId: string) => boolean
   readonly trackBlockHeight?: (chainId: string) => boolean
+}
+
+interface PortfolioRefreshOptions extends ReaderRefreshOptions {
+  readonly claimChainRefresh?: (chainId: string) => boolean
   readonly onChainRefreshed?: (
     chainId: string,
     chain?: PortfolioChainView,
@@ -42,35 +34,26 @@ interface PortfolioRefreshOptions {
   ) => void
 }
 
-export interface ZcashPortfolioRuntimeState {
-  readonly balance: ZcashBalance | null
-  readonly status: PortfolioSourceStatus
-  readonly updatedAt: number
-  readonly errorCode?: PortfolioReadErrorCode
+export interface ActivePortfolioSource {
+  readonly generationId: StorageV2GenerationId
+  readonly chainAccount: PortfolioSourceSnapshot['chainAccount']
+  readonly source: PortfolioSourceSnapshot
+  readonly blockHeight?: number
 }
 
-export interface EvmPortfolioSourceReader {
-  readonly readCachedActiveSource: () => Promise<ActiveEvmPortfolioSource | null>
-  readonly refreshActiveSource: (
-    trackBlockHeight?: boolean
-  ) => Promise<ActiveEvmPortfolioSource | null>
+export interface PortfolioSourceReader {
+  readonly readCachedActiveSource: (
+    context: Pick<ActivePortfolioSource, 'generationId' | 'chainAccount'>
+  ) => Promise<ActivePortfolioSource | null>
+  readonly refreshActiveSource?: (
+    options: ReaderRefreshOptions
+  ) => Promise<ActivePortfolioSource | null>
+  readonly reportError?: (error: unknown, chainId: string) => void
 }
 
-export interface EvmPortfolioSourceRegistration {
+export interface PortfolioSourceRegistration {
   readonly chainId: string
-  readonly portfolio: EvmPortfolioSourceReader
-}
-
-export interface BitcoinPortfolioSourceReader {
-  readonly readCachedActiveSource: () => Promise<ActiveBitcoinPortfolioSource | null>
-  readonly refreshActiveSource: (
-    options?: Readonly<{ requireNewScan?: boolean }>
-  ) => Promise<ActiveBitcoinPortfolioSource | null>
-}
-
-export interface SingleChainPortfolioSourceReader {
-  readonly readCachedActiveSource: () => Promise<ActiveSingleChainPortfolioSource | null>
-  readonly refreshActiveSource: () => Promise<ActiveSingleChainPortfolioSource | null>
+  readonly reader: PortfolioSourceReader
 }
 
 export interface UnifiedPortfolioCoordinatorOptions {
@@ -85,16 +68,7 @@ export interface UnifiedPortfolioCoordinatorOptions {
     family: AccountNetworkFamily,
     chainId: string
   ) => boolean | Promise<boolean>
-  readonly evmPortfolios?: readonly EvmPortfolioSourceRegistration[]
-  readonly bitcoinPortfolio?: BitcoinPortfolioSourceReader
-  readonly solanaPortfolio?: SingleChainPortfolioSourceReader
-  readonly nearPortfolio?: SingleChainPortfolioSourceReader
-  readonly onBackgroundBitcoinRefreshError?: (error: unknown) => void
-  readonly onBackgroundBitcoinRefreshSettled?: (source: ActiveBitcoinPortfolioSource | null) => void
-  readonly readZcashState: (scope: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-  }) => ZcashPortfolioRuntimeState
+  readonly readers: readonly PortfolioSourceRegistration[]
 }
 
 export const PORTFOLIO_COORDINATOR_STAGES = Object.freeze(['active-wallet', 'read-model'] as const)
@@ -126,10 +100,7 @@ async function atStage<T>(
 }
 
 function sameActiveScope(
-  source:
-    | ActiveEvmPortfolioSource
-    | ActiveBitcoinPortfolioSource
-    | ActiveSingleChainPortfolioSource,
+  source: ActivePortfolioSource,
   generationId: StorageV2GenerationId,
   keyDomainId: KeyDomainId,
   accountId: AccountId
@@ -141,22 +112,13 @@ function sameActiveScope(
   )
 }
 
-function sourceUpdatedAt(source: ActiveBitcoinPortfolioSource): number {
-  return source.source.balances.reduce((latest, balance) => Math.max(latest, balance.updatedAt), 0)
-}
-
 function failedSource(
   chainAccount: PortfolioSourceSnapshot['chainAccount'],
-  error: unknown
+  error: unknown,
+  reader?: PortfolioSourceReader
 ): PortfolioSourceSnapshot {
-  const bitcoin = error instanceof BitcoinPortfolioCoordinatorError ? error : null
-  const discovery = bitcoin?.cause instanceof BitcoinDiscoveryReadError ? bitcoin.cause : null
-  console.error(
-    '[Portfolio] Source unavailable:',
-    chainAccount.scope.chainId,
-    ...[bitcoin?.stage, discovery?.stage].filter(Boolean),
-    discovery?.cause ?? bitcoin?.cause ?? error
-  )
+  if (reader?.reportError) reader.reportError(error, chainAccount.scope.chainId)
+  else console.error('[Portfolio] Source unavailable:', chainAccount.scope.chainId, error)
   return Object.freeze({
     chainAccount,
     balances: Object.freeze([]),
@@ -167,10 +129,13 @@ function failedSource(
 
 export class UnifiedPortfolioCoordinator {
   private readonly options: UnifiedPortfolioCoordinatorOptions
-  private backgroundBitcoinSource: ActiveBitcoinPortfolioSource | null = null
+  private readonly readers = new Map<string, PortfolioSourceReader | null>()
 
   constructor(options: UnifiedPortfolioCoordinatorOptions) {
     this.options = options
+    for (const { chainId, reader } of options.readers) {
+      this.readers.set(chainId, this.readers.has(chainId) ? null : reader)
+    }
   }
 
   readCachedActive(): Promise<PortfolioReadModel | null> {
@@ -220,147 +185,84 @@ export class UnifiedPortfolioCoordinator {
     const refreshChainIds = chainIds ? new Set(chainIds) : null
     const shouldRefreshChain = (chainId: string) =>
       action === 'refresh' && (refreshChainIds === null || refreshChainIds.has(chainId))
-    const sources: PortfolioSourceSnapshot[] = []
-    const zcashAccount = availableChainAccounts.find(item => item.chain.family === 'zcash')
-    if (zcashAccount) {
+    const local = []
+    const remote = []
+    for (const item of availableChainAccounts) {
+      const { chain } = item
+      const reader = this.readers.get(chain.id)
+      if (reader === null) {
+        throw new Error(`Enabled ${chain.family} Portfolio source is duplicated`)
+      }
+      if (reader && !reader.refreshActiveSource) local.push(item)
+      else remote.push(item)
+    }
+    const readSource = async ({ chain, chainAccount }: (typeof availableChainAccounts)[number]) => {
+      const reader = this.readers.get(chain.id) ?? undefined
+      const refresh =
+        shouldRefreshChain(chain.id) &&
+        (!reader || reader.refreshActiveSource !== undefined) &&
+        (options.claimChainRefresh?.(chain.id) ?? true)
+      let source
       try {
-        sources.push(
-          readZcashPortfolioSource({
-            chainId: zcashAccount.chain.id,
-            chainAccount: zcashAccount.chainAccount,
-            chains: this.options.chains,
-            assets: this.options.assets,
-            ...this.options.readZcashState(scope)
-          })
-        )
-      } catch (error) {
-        sources.push(failedSource(zcashAccount.chainAccount, error))
-      }
-    }
-
-    const registrations = new Map<string, EvmPortfolioSourceReader>()
-    if (availableChainAccounts.some(item => item.chain.family === 'evm')) {
-      for (const registration of this.options.evmPortfolios ?? []) {
-        if (registrations.has(registration.chainId)) {
-          throw new Error('Enabled EVM Portfolio source is duplicated')
-        }
-        registrations.set(registration.chainId, registration.portfolio)
-      }
-    }
-
-    const readBitcoin = (refresh: boolean) => {
-      const bitcoinPortfolio = this.options.bitcoinPortfolio
-      if (!bitcoinPortfolio) {
-        throw new Error('Enabled Bitcoin Portfolio source is unavailable')
-      }
-      if (!refresh) return this.readBitcoinSource(bitcoinPortfolio)
-      return options.awaitBitcoin
-        ? bitcoinPortfolio.refreshActiveSource({ requireNewScan: options.requireNewBitcoinScan })
-        : this.refreshBitcoinInBackground(bitcoinPortfolio)
-    }
-
-    const otherAccounts = availableChainAccounts.filter(({ chain }) => chain.family !== 'zcash')
-    const otherSources = await mapWithConcurrency(
-      otherAccounts,
-      PORTFOLIO_SOURCE_CONCURRENCY,
-      async ({ chain, chainAccount }) => {
-        const family = chain.family
-        if (family !== 'evm' && family !== 'bitcoin' && family !== 'solana' && family !== 'near')
-          return undefined
-        const refresh =
-          shouldRefreshChain(chain.id) && (options.claimChainRefresh?.(chain.id) ?? true)
-        let source
-        try {
-          if (family === 'bitcoin') {
-            source = await readBitcoin(refresh)
-          } else {
-            const portfolio =
-              family === 'evm'
-                ? registrations.get(chain.id)
-                : family === 'solana'
-                  ? this.options.solanaPortfolio
-                  : this.options.nearPortfolio
-            if (!portfolio) throw new Error(`Enabled ${family} Portfolio source is unavailable`)
-            source = refresh
-              ? await portfolio.refreshActiveSource(options.trackBlockHeight?.(chain.id))
-              : await portfolio.readCachedActiveSource()
-          }
-        } catch (error) {
-          if (refresh) options.onChainRefreshed?.(chain.id)
-          return failedSource(chainAccount, error)
-        }
-        if (!source) {
-          return action === 'read'
-            ? Object.freeze({
-                chainAccount,
-                status: 'loading' as const,
-                balances: Object.freeze([])
+        if (!reader) throw new Error(`Enabled ${chain.family} Portfolio source is unavailable`)
+        source =
+          refresh && reader.refreshActiveSource
+            ? await reader.refreshActiveSource({
+                awaitBitcoin: options.awaitBitcoin,
+                requireNewBitcoinScan: options.requireNewBitcoinScan,
+                trackBlockHeight: options.trackBlockHeight
               })
-            : null
-        }
-        if (!sameActiveScope(source, active.generationId, scope.keyDomainId, scope.accountId)) {
-          return null
-        }
-        if (source.chainAccount.id !== chainAccount.id) {
-          throw new Error(`${family} Portfolio source does not match the active ChainAccount`)
-        }
-        if (refresh && options.onChainRefreshed) {
-          const [result] = buildPortfolioReadModel(
-            scope,
-            [source.source],
-            this.options.chains,
-            this.options.assets
-          ).chains
-          const height = 'blockHeight' in source ? source.blockHeight : undefined
-          options.onChainRefreshed(
-            chain.id,
-            result,
-            typeof height === 'number' ? height : undefined
-          )
-        }
-        return source.source
+            : await reader.readCachedActiveSource({
+                generationId: active.generationId,
+                chainAccount
+              })
+      } catch (error) {
+        if (refresh) options.onChainRefreshed?.(chain.id)
+        return failedSource(chainAccount, error, reader)
       }
-    )
-    for (const source of otherSources) {
-      if (source === null) return null
-      if (source) sources.push(source)
+      if (!source) {
+        return action === 'read'
+          ? Object.freeze({
+              chainAccount,
+              status: 'loading' as const,
+              balances: Object.freeze([])
+            })
+          : null
+      }
+      if (!sameActiveScope(source, active.generationId, scope.keyDomainId, scope.accountId)) {
+        return null
+      }
+      if (
+        source.chainAccount.id !== chainAccount.id ||
+        source.chainAccount.scope.chainId !== chain.id ||
+        !chainAccountsEqual(source.source.chainAccount, source.chainAccount)
+      ) {
+        throw new Error(`${chain.family} Portfolio source does not match the active ChainAccount`)
+      }
+      if (refresh && options.onChainRefreshed) {
+        const [result] = buildPortfolioReadModel(
+          scope,
+          [source.source],
+          this.options.chains,
+          this.options.assets
+        ).chains
+        const height = source.blockHeight
+        options.onChainRefreshed(chain.id, result, typeof height === 'number' ? height : undefined)
+      }
+      return source.source
     }
-
+    const sources = [
+      ...(await Promise.all(local.map(readSource))),
+      ...(await mapWithConcurrency(remote, PORTFOLIO_SOURCE_CONCURRENCY, readSource))
+    ]
+    if (sources.some(source => source === null)) return null
     return atStage('read-model', () =>
-      buildPortfolioReadModel(scope, sources, this.options.chains, this.options.assets)
+      buildPortfolioReadModel(
+        scope,
+        sources.filter(source => source !== null),
+        this.options.chains,
+        this.options.assets
+      )
     )
-  }
-
-  private async readBitcoinSource(
-    bitcoinPortfolio: BitcoinPortfolioSourceReader
-  ): Promise<ActiveBitcoinPortfolioSource | null> {
-    const cached = await bitcoinPortfolio.readCachedActiveSource()
-    const background = this.backgroundBitcoinSource
-    const useBackground = Boolean(
-      cached &&
-      background &&
-      background.generationId === cached.generationId &&
-      background.chainAccount.id === cached.chainAccount.id &&
-      sourceUpdatedAt(background) >= sourceUpdatedAt(cached)
-    )
-    if (useBackground && background) {
-      return background
-    }
-    return cached
-  }
-
-  private refreshBitcoinInBackground(
-    bitcoinPortfolio: BitcoinPortfolioSourceReader
-  ): Promise<ActiveBitcoinPortfolioSource | null> {
-    void bitcoinPortfolio
-      .refreshActiveSource()
-      .then(source => {
-        this.backgroundBitcoinSource = source
-        this.options.onBackgroundBitcoinRefreshSettled?.(source)
-      })
-      .catch(error => {
-        this.options.onBackgroundBitcoinRefreshError?.(error)
-      })
-    return this.readBitcoinSource(bitcoinPortfolio)
   }
 }

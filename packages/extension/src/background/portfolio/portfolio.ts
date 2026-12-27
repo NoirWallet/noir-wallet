@@ -109,9 +109,24 @@ export function createBackgroundPortfolioCoordinator(
     evmNetworks,
     evmRpc: (config, chainId) => createEvmBalanceRpc(DEFAULT_NETWORK, config, chainId),
     identityReaders: accountIdentityReaders,
-    bitcoin: createBackgroundBitcoinPortfolioCoordinator,
-    solana: () => createSolanaBalanceSource(DEFAULT_NETWORK, endpointSettings),
-    near: () => createNearBalanceSource(DEFAULT_NETWORK, endpointSettings, nearPortfolioOptions),
+    bitcoin: () => ({
+      portfolio: createBackgroundBitcoinPortfolioCoordinator(),
+      onError: error => {
+        const { currentWalletId, currentAccountId } = useWalletStore.getState()
+        logger.warn(
+          `Bitcoin portfolio refresh failed: ${formatLogError(error)}`,
+          currentWalletId ?? undefined,
+          currentAccountId ?? undefined
+        )
+      },
+      onSettled: source => {
+        if (source) void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
+      }
+    }),
+    sources: {
+      solana: () => createSolanaBalanceSource(DEFAULT_NETWORK, endpointSettings),
+      near: () => createNearBalanceSource(DEFAULT_NETWORK, endpointSettings, nearPortfolioOptions)
+    },
     zcash: scope => {
       const wallet = useWalletStore.getState()
       if (
@@ -142,19 +157,7 @@ export function createBackgroundPortfolioCoordinator(
     chains,
     assets,
     isNetworkEnabled,
-    ...readers,
-    onBackgroundBitcoinRefreshError: error => {
-      const { currentWalletId, currentAccountId } = useWalletStore.getState()
-      logger.warn(
-        `Bitcoin portfolio refresh failed: ${formatLogError(error)}`,
-        currentWalletId ?? undefined,
-        currentAccountId ?? undefined
-      )
-    },
-    onBackgroundBitcoinRefreshSettled: source => {
-      if (!source) return
-      void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
-    }
+    readers
   })
   let progressTimer: ReturnType<typeof setTimeout> | undefined
   return new BackgroundPortfolioService({

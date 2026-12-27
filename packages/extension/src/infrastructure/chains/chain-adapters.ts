@@ -20,14 +20,17 @@ import type { ActivityScope } from '@/core/activity'
 import {
   SingleChainPortfolioCoordinator,
   type SingleChainPortfolioCoordinatorOptions,
-  type UnifiedPortfolioCoordinatorOptions
+  type PortfolioSourceReader,
+  type PortfolioSourceRegistration
 } from '@/infrastructure/portfolio'
 import { EvmPortfolioCoordinator, type EvmPortfolioCoordinatorOptions } from './evm'
-
-type BalanceReaders = Pick<
-  UnifiedPortfolioCoordinatorOptions,
-  'evmPortfolios' | 'bitcoinPortfolio' | 'solanaPortfolio' | 'nearPortfolio' | 'readZcashState'
->
+import {
+  BitcoinDiscoveryReadError,
+  BitcoinPortfolioCoordinatorError,
+  type ActiveBitcoinPortfolioSource,
+  type BitcoinPortfolioCoordinator
+} from './bitcoin'
+import { readZcashPortfolioSource, type ReadZcashPortfolioInput } from './zcash'
 
 interface BalanceContext {
   readonly common: Pick<
@@ -50,10 +53,16 @@ interface BalanceContext {
     | 'rpc'
     | 'resolvePreferredBalanceRpc'
   >
-  readonly bitcoin: () => BalanceReaders['bitcoinPortfolio']
-  readonly solana: () => Pick<SingleChainPortfolioCoordinatorOptions, 'chainId' | 'readSource'>
-  readonly near: () => Pick<SingleChainPortfolioCoordinatorOptions, 'chainId' | 'readSource'>
-  readonly zcash: BalanceReaders['readZcashState']
+  readonly bitcoin: () => BitcoinReaderOptions
+  readonly sources: Partial<
+    Record<
+      ChainFamily,
+      () => Pick<SingleChainPortfolioCoordinatorOptions, 'chainId' | 'readSource'>
+    >
+  >
+  readonly zcash: (
+    scope: ActivityScope
+  ) => Omit<ReadZcashPortfolioInput, 'chainId' | 'chainAccount' | 'chains' | 'assets'>
 }
 
 type HistoryReader = (
@@ -81,7 +90,10 @@ interface Resync<Scope extends Recovery> {
 
 interface Adapter {
   readonly family: ChainFamily
-  readonly balance: (chain: ChainDefinition, context: BalanceContext) => Partial<BalanceReaders>
+  readonly balance: (
+    chain: ChainDefinition,
+    context: BalanceContext
+  ) => readonly PortfolioSourceReader[]
   readonly history?: (
     scope: ActivityScope,
     options: ActivityReadOptions,
@@ -100,22 +112,97 @@ interface Adapter {
   ) => Promise<void>
 }
 
-function singleChain(family: 'near' | 'solana'): Adapter {
+export function singleChainAdapter(family: ChainFamily): Adapter {
   return {
     family,
     balance: (chain, context) => {
-      const source = context[family]()
-      if (parseChainId(source.chainId).id !== chain.id) return {}
-      const reader = new SingleChainPortfolioCoordinator({ ...context.common, ...source, family })
-      return family === 'near' ? { nearPortfolio: reader } : { solanaPortfolio: reader }
+      const source = context.sources[family]?.()
+      if (!source || parseChainId(source.chainId).id !== chain.id) return []
+      return [new SingleChainPortfolioCoordinator({ ...context.common, ...source, family })]
     }
+  }
+}
+
+interface BitcoinReaderOptions {
+  readonly portfolio: Pick<
+    BitcoinPortfolioCoordinator,
+    'readCachedActiveSource' | 'refreshActiveSource'
+  >
+  readonly onError?: (error: unknown) => void
+  readonly onSettled?: (source: ActiveBitcoinPortfolioSource | null) => void
+}
+
+export function bitcoinBalanceReader({
+  portfolio,
+  onError,
+  onSettled
+}: BitcoinReaderOptions): PortfolioSourceReader {
+  let background: ActiveBitcoinPortfolioSource | null = null
+  const updatedAt = (source: ActiveBitcoinPortfolioSource) =>
+    source.source.balances.reduce((latest, balance) => Math.max(latest, balance.updatedAt), 0)
+  const readCachedActiveSource = async () => {
+    const cached = await portfolio.readCachedActiveSource()
+    if (
+      cached &&
+      background &&
+      cached.generationId === background.generationId &&
+      cached.chainAccount.id === background.chainAccount.id &&
+      updatedAt(background) >= updatedAt(cached)
+    )
+      return background
+    return cached
+  }
+  return {
+    readCachedActiveSource,
+    refreshActiveSource: options => {
+      if (options.awaitBitcoin) {
+        return portfolio.refreshActiveSource({ requireNewScan: options.requireNewBitcoinScan })
+      }
+      void portfolio
+        .refreshActiveSource()
+        .then(source => {
+          background = source
+          onSettled?.(source)
+        })
+        .catch(error => onError?.(error))
+      return readCachedActiveSource()
+    },
+    reportError: (error, chainId) => {
+      const bitcoin = error instanceof BitcoinPortfolioCoordinatorError ? error : null
+      const discovery = bitcoin?.cause instanceof BitcoinDiscoveryReadError ? bitcoin.cause : null
+      console.error(
+        '[Portfolio] Source unavailable:',
+        chainId,
+        ...[bitcoin?.stage, discovery?.stage].filter(Boolean),
+        discovery?.cause ?? bitcoin?.cause ?? error
+      )
+    }
+  }
+}
+
+export function zcashBalanceReader(
+  common: Pick<BalanceContext['common'], 'chains' | 'assets'>,
+  readState: BalanceContext['zcash']
+): PortfolioSourceReader {
+  return {
+    readCachedActiveSource: async ({ generationId, chainAccount }) => ({
+      generationId,
+      chainAccount,
+      source: readZcashPortfolioSource({
+        chains: common.chains,
+        assets: common.assets,
+        chainId: chainAccount.scope.chainId,
+        chainAccount,
+        ...readState(chainAccount.scope)
+      })
+    })
   }
 }
 
 const adapters: readonly Adapter[] = [
   {
     family: 'zcash',
-    balance: (_, context) => ({ readZcashState: context.zcash }),
+    balance: (_, context) => [zcashBalanceReader(context.common, context.zcash)],
     history: async (scope, options, load) => {
       const transactions = options.protocolProvider ? [] : await load(scope, options)
       return {
@@ -140,41 +227,45 @@ const adapters: readonly Adapter[] = [
   },
   {
     family: 'evm',
-    balance: (chain, context) => ({
-      evmPortfolios: context.evmNetworks
+    balance: (chain, context) =>
+      context.evmNetworks
         .filter(config => parseChainId(config.chainId).id === chain.id)
-        .map(config => ({
-          chainId: chain.id,
-          portfolio: new EvmPortfolioCoordinator({
+        .map(config => {
+          const portfolio = new EvmPortfolioCoordinator({
             ...context.common,
             chainId: chain.id,
             ...context.evmRpc(config, chain.id),
             ...context.identityReaders
           })
-        }))
-    })
+          return {
+            readCachedActiveSource: () => portfolio.readCachedActiveSource(),
+            refreshActiveSource: options =>
+              portfolio.refreshActiveSource(options.trackBlockHeight?.(chain.id))
+          }
+        })
   },
-  { family: 'bitcoin', balance: (_, context) => ({ bitcoinPortfolio: context.bitcoin() }) },
-  singleChain('solana'),
-  singleChain('near')
+  { family: 'bitcoin', balance: (_, context) => [bitcoinBalanceReader(context.bitcoin())] },
+  singleChainAdapter('solana'),
+  singleChainAdapter('near')
 ]
 
-export function createChainAdapters(network: Network, chains: AddressGatedChainRegistry) {
-  return new ChainAdapterRegistry(network, chains, adapters)
+export function createChainAdapters(
+  network: Network,
+  chains: AddressGatedChainRegistry,
+  additional: readonly Adapter[] = []
+) {
+  return new ChainAdapterRegistry(network, chains, [...adapters, ...additional])
 }
 
 export function registerBalanceReaders(
   registry: ReturnType<typeof createChainAdapters>,
   context: BalanceContext
-): BalanceReaders {
-  const readers: BalanceReaders = { readZcashState: context.zcash, evmPortfolios: [] }
-  for (const { chain, adapter } of registry.registrations()) {
-    const registration = adapter.balance(chain, context)
-    Object.assign(readers, registration, {
-      evmPortfolios: [...(readers.evmPortfolios ?? []), ...(registration.evmPortfolios ?? [])]
-    })
-  }
-  return readers
+): readonly PortfolioSourceRegistration[] {
+  return registry
+    .registrations()
+    .flatMap(({ chain, adapter }) =>
+      adapter.balance(chain, context).map(reader => ({ chainId: chain.id, reader }))
+    )
 }
 
 export function resolveZcashHistory(
