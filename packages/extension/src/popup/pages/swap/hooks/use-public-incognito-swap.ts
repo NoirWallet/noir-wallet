@@ -14,7 +14,6 @@ import { safeBig } from '@/lib/big'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
-import { useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   getDefaultSwapSourceAssetId,
   resolveSwapTokenSelection,
@@ -34,7 +33,7 @@ import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-sessi
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
-import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
+import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useOmniTrade, type FinalizedOmniTrade } from '@/popup/hooks/useOmniTrade'
 import {
@@ -42,7 +41,6 @@ import {
   type AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
 import {
-  getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
   resolvePrivateQuoteAddress,
   resolveWalletOwnedQuoteAsset,
@@ -74,7 +72,6 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
 import { buildZcashSwapRows } from '@/services/confidential/shield-swap-zec-sources'
-import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
   nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
@@ -127,13 +124,12 @@ export function usePublicIncognitoSwap(
     walletSourcesScope,
     portfolioSnapshot,
     portfolio,
-    zcashBalance
+    zcashBalance,
+    enabledChains,
+    depositCapabilities,
+    zcashOptions
   } = useSwapAccount()
   const gasCustomFee = useSwapWorkflowState(state => state.gasCustomFee)
-  const enabledChains = useMemo(
-    () => activeAccount?.networks.map(network => network.chain),
-    [activeAccount]
-  )
   const incognito = getIncognito(activeAccount, currentNetwork)
   const privateExecutionAddresses = useMemo(
     () =>
@@ -237,14 +233,6 @@ export function usePublicIncognitoSwap(
     session
   )
 
-  const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
-  const zcashOptions = useZcashFundingOptions(
-    zcashBalance,
-    currentAccount?.addresses,
-    depositCapabilities.zcash.keySource,
-    currentNetwork,
-    depositCapabilities.zcash.bonsai
-  )
   const prices = useAssetPrices(currentNetwork, active)
   const walletZecPrice = findAssetPrice(
     prices,
@@ -695,33 +683,13 @@ export function usePublicIncognitoSwap(
     setDepositAddress
   })
 
-  const estimateDeposit = useCallback(
-    (
-      tier: NonNullable<typeof feeTier>,
-      to = swap.depositAddress,
-      _debug?: string,
-      amount = swap.amountIn
-    ) => {
-      if (!zcashSource) throw new Error('Select a Zcash funding source.')
-      return zcashWalletRuntimeClient.estimateDeposit({
-        sourceAddress: zcashSource.address,
-        fundingSource,
-        amount,
-        to,
-        feeTier: tier
-      })
-    },
-    [fundingSource, swap.amountIn, swap.depositAddress, zcashSource]
-  )
-  const feeEstimate = useFeeEstimate({
-    type: 'send',
-    to: swap.depositAddress,
-    amount: swap.amountIn,
+  const { estimateDeposit, feeEstimate } = useSwapDepositFee(
+    active && swap.isZecSource,
+    zcashSource,
     fundingSource,
     feeTier,
-    enabled: active && swap.isZecSource && Boolean(zcashSource?.address && swap.depositAddress),
-    estimate: estimateDeposit
-  })
+    swap
+  )
   const standardFeeZats = previewFeeZats('standard', feeEstimate.feeByTier.standard)
   const selectedFeeZats = previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier])
   const zcashAvailability = resolveZcashTransferAvailability({

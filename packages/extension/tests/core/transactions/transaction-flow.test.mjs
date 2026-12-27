@@ -50,7 +50,7 @@ const resultStoreSource = readFileSync(
 const swapSource = [
   '../../../src/popup/pages/swap/swap-page.tsx',
   '../../../src/popup/pages/swap/hooks/use-public-incognito-swap.ts',
-  '../../../src/popup/pages/swap/components/swap-token-picker-host.tsx'
+  '../../../src/popup/pages/swap/components/swap-token-picker.tsx'
 ]
   .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
   .join('\n')

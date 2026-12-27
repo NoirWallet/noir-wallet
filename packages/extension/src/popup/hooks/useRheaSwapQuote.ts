@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import type { useSwapState } from './useSwapState'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
@@ -33,23 +33,44 @@ interface RheaSwapQuoteOptions {
   lastRequestedKey: RefObject<string | null>
   reviewRefreshTarget: RefObject<SwapQuoteRefreshTarget | null>
   autoReviewStartedScope: RefObject<string | null>
-  swap: Pick<
-    ReturnType<typeof useSwapState>,
-    'setAmountOut' | 'setDepositAddress' | 'setQuoteError' | 'setIsQuoting'
-  >
+  swap: QuoteForm
   patch: (changes: Partial<QuoteState>) => void
   setQuoteRetryable: (retryable: boolean) => void
 }
 
-interface QuoteState {
-  quote: RheaSwapQuoteView | null
-  review: RheaSwapReviewView | null
-  quoteKey: string | null
+type QuoteForm = Pick<
+  ReturnType<typeof useSwapState>,
+  'setAmountOut' | 'setDepositAddress' | 'setQuoteError' | 'setIsQuoting'
+>
+
+export interface QuoteOutput {
   amountOut: string
   depositAddress: string
   quoteError: string | null
   quoting: boolean
+}
+
+interface QuoteState extends QuoteOutput {
+  quote: RheaSwapQuoteView | null
+  review: RheaSwapReviewView | null
+  quoteKey: string | null
   preparationError: string | null
+}
+
+export function useQuoteOutput<State extends QuoteOutput>(
+  swap: QuoteForm,
+  patch: (changes: Partial<State>) => void
+) {
+  const setters = useRef({ swap, patch })
+  setters.current = { swap, patch }
+  return useCallback((changes: Partial<State>) => {
+    const { swap, patch } = setters.current
+    if (changes.amountOut !== undefined) swap.setAmountOut(changes.amountOut)
+    if (changes.depositAddress !== undefined) swap.setDepositAddress(changes.depositAddress)
+    if (changes.quoteError !== undefined) swap.setQuoteError(changes.quoteError)
+    if (changes.quoting !== undefined) swap.setIsQuoting(changes.quoting)
+    patch(changes)
+  }, [])
 }
 
 export function useRheaSwapQuote({
@@ -78,18 +99,11 @@ export function useRheaSwapQuote({
   const snapshot = useRef({ request, currentQuote, currentKey, immediate })
   snapshot.current = { request, currentQuote, currentKey, immediate }
   // Callers may pass inline setters; quote requests must follow intent, not callback identity.
-  const setters = useRef({ swap, patch, setQuoteRetryable })
-  setters.current = { swap, patch, setQuoteRetryable }
+  const update = useQuoteOutput(swap, patch)
+  const retryable = useRef(setQuoteRetryable)
+  retryable.current = setQuoteRetryable
 
   useEffect(() => {
-    const update = (changes: Partial<QuoteState>) => {
-      const { swap, patch } = setters.current
-      if (changes.amountOut !== undefined) swap.setAmountOut(changes.amountOut)
-      if (changes.depositAddress !== undefined) swap.setDepositAddress(changes.depositAddress)
-      if (changes.quoteError !== undefined) swap.setQuoteError(changes.quoteError)
-      if (changes.quoting !== undefined) swap.setIsQuoting(changes.quoting)
-      patch(changes)
-    }
     const refreshingReview = viewStep === 'review' && reviewRefreshTarget.current !== null
     if (recoveringApproval || (viewStep !== 'input' && !refreshingReview)) {
       update({ quoting: false })
@@ -114,7 +128,7 @@ export function useRheaSwapQuote({
       update(refreshingReview ? emptyOutput : { ...emptyOutput, quote: null, review: null })
     }
     update({ quoteError: null })
-    setters.current.setQuoteRetryable(false)
+    retryable.current(false)
 
     if (
       !request ||
@@ -156,7 +170,7 @@ export function useRheaSwapQuote({
           quoteError: failure.message,
           ...(refreshingReview ? { preparationError: failure.message } : { quote: null })
         })
-        setters.current.setQuoteRetryable(failure.retryable)
+        retryable.current(failure.retryable)
       } finally {
         if (isCurrent()) update({ quoting: false })
       }

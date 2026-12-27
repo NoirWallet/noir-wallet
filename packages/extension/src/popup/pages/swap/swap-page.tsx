@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { canAuthorizeNearConfidentialShield } from '@/services/confidential/shield-login'
-import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   hasNativeZecConfidentialSwapRoute,
   resolveShieldNativeZecSwapAvailable
@@ -56,12 +55,10 @@ function SwapWorkflow() {
     refreshAccountNetworks,
     walletSourcesScope,
     portfolio,
-    preferenceScope
+    preferenceScope,
+    enabledChains,
+    nearMessageKey
   } = useSwapAccount()
-  const enabledChains = useMemo(
-    () => activeAccount?.networks.map(network => network.chain),
-    [activeAccount]
-  )
   const incognito = getIncognito(activeAccount, currentNetwork)
   const privateExecutionSupported = useMemo(
     () =>
@@ -69,7 +66,6 @@ function SwapWorkflow() {
         .size > 0,
     [incognito.transactionNetworks]
   )
-  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const confidentialAvailable = canAuthorizeNearConfidentialShield(
     activeAccount,
     currentNetwork === 'mainnet',
