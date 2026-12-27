@@ -29,6 +29,10 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
     <SwapInputView
       tokenIn={state.tokenIn}
       tokenOut={state.tokenOut}
+      tokenInAssetId={state.displayPair?.tokenInId ?? undefined}
+      tokenOutAssetId={state.displayPair?.tokenOutId ?? undefined}
+      tokenInSymbol={state.displayPair?.tokenInSymbol}
+      tokenOutSymbol={state.displayPair?.tokenOutSymbol}
       isZecSource={state.isZecSource}
       isZecDestination={state.isZecDestination}
       requiresRecipientAddress={false}

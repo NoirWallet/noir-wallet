@@ -1,4 +1,5 @@
 import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
+import { isSameSwapAsset } from '@/core/transactions/rhea-swap-asset-identity'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
@@ -189,6 +190,13 @@ export function canManageNearShield(
   )
 }
 
+export function matchesConfidentialSwapAsset(item: ShieldFundingAsset, assetId: string): boolean {
+  return (
+    isSameSwapAsset(item.asset.asset.id, assetId) ||
+    isSameSwapAsset(item.managed.protocolAssetId, assetId)
+  )
+}
+
 export const nearConfidentialProvider = {
   id: 'near-confidential',
   operations: ['send', 'receive', 'swap', 'shield', 'unshield'],
@@ -238,11 +246,9 @@ export const nearConfidentialProvider = {
     const asset =
       assetId === null
         ? choices[0]
-        : choices.find(
-            item => item.asset.asset.id === assetId || item.managed.protocolAssetId === assetId
-          )
+        : choices.find(item => matchesConfidentialSwapAsset(item, assetId))
     return asset &&
-      isEligible({ ...context, operation: 'swap', asset, assetId: assetId ?? undefined })
+      isEligible({ ...context, operation: 'swap', asset, assetId: asset.asset.asset.id })
       ? asset
       : null
   }

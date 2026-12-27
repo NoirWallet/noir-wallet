@@ -57,6 +57,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   amountFocusToken: number
   sourceTokens: readonly RheaSwapToken[]
   destinationTokens: readonly RheaSwapToken[]
+  displayPair?: SavedSwapTokenSelection
   shieldPickerRows: readonly ShieldTokenPickerItem[]
   fromFiat: string
   toFiat: string
@@ -138,6 +139,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   confidentialActivityId: string | null
   gasPayer: 'token' | 'station'
   zecSourceRows: readonly NativeZecSwapRow[]
+  selectedZecSource: NativeZecSwapRow | undefined
   zecDestinationRows: ReturnType<typeof buildZcashSwapRows>['destinations']
   canEnableReceiveNetwork: boolean
   session: SwapSession
@@ -229,6 +231,8 @@ const initialState: SwapPageState = {
   confidentialActivityId: null,
   gasPayer: 'token',
   zecSourceRows: [],
+  selectedZecSource: undefined,
+  displayPair: undefined,
   zecDestinationRows: [],
   canEnableReceiveNetwork: false,
   session: EMPTY_SWAP_SESSION,

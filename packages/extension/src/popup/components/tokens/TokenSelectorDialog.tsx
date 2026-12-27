@@ -26,11 +26,13 @@ export function TokenSelectorContent({
 export function TokenSelectorDialog({
   open,
   onOpenChange,
+  position = 'fullscreen',
   title,
   children
 }: {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
+  readonly position?: 'fullscreen' | 'bottom'
   readonly title?: string
   readonly children: ReactNode
 }) {
@@ -38,7 +40,8 @@ export function TokenSelectorDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        position="fullscreen"
+        position={position}
+        fixedHeight={position === 'bottom'}
         scroll="body"
         showCloseButton={false}
         className="gap-0 p-0"

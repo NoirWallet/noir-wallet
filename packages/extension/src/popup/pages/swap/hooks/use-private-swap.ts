@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { isZecToken } from '@/core/chains/swap-token-catalog'
 import type { RheaSwapToken } from '@/services/swap/rhea'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { ZEC_DECIMALS } from '@/config/wallet'
@@ -9,7 +8,11 @@ import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { findSavedSwapToken } from '@/services/swap/swap-token-selection'
+import {
+  resolveNativeShieldDestination,
+  presentSharedSwapPair,
+  resolveSharedSwapPair
+} from '@/services/swap/swap-token-selection'
 import { isSameSwapAsset } from '@/core/transactions/rhea-swap-asset-identity'
 import { useSwapState } from '@/popup/hooks/useSwapState'
 import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-session'
@@ -42,10 +45,12 @@ import {
 import {
   buildShieldSwapPreviewRequest,
   buildShieldDestinationPickerRows,
+  resolveConfidentialSwapPair,
   resolveShieldFormDisplayToken,
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
-  shieldSwapPickerChain
+  shieldSwapPickerChain,
+  shieldSwapReference
 } from '@/services/shield/swap-form'
 import {
   buildShieldSwapZecSourceOption,
@@ -58,7 +63,7 @@ import {
 import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
-import { getZcashChainId } from '@/core/chains/registry'
+import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import { useTranslation } from '@/i18n'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
@@ -104,9 +109,11 @@ export function usePrivateSwap(
     accountId,
     preferenceScope,
     walletSourcesScope,
+    portfolioSnapshot,
     portfolio,
     zcashBalance,
     enabledChains,
+    depositCapabilities,
     nearMessageKey,
     zcashOptions
   } = useSwapAccount()
@@ -130,7 +137,8 @@ export function usePrivateSwap(
   ])
   const sequence = useRef(0)
   const [catalog, setCatalog] = useState<readonly RheaSwapToken[]>([])
-  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [settledCatalogScope, setSettledCatalogScope] = useState<string | null>(null)
+  const catalogLoading = !walletSourcesScope || settledCatalogScope !== walletSourcesScope
   const [catalogTick, setCatalogTick] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)
   const [params] = useSearchParams()
@@ -158,32 +166,41 @@ export function usePrivateSwap(
   ])
 
   useEffect(() => {
-    if (!active) return
+    if (!active || !walletSourcesScope) {
+      setSettledCatalogScope(null)
+      setCatalog([])
+      return
+    }
     let cancelled = false
-    setCatalogLoading(true)
+    let refreshed = false
+    setSettledCatalogScope(null)
     void swapTokenCatalogClient
       .readCached()
       .then(tokens => {
-        if (!cancelled && tokens.length > 0) {
+        if (!cancelled && !refreshed && tokens.length > 0) {
           setCatalog(tokens as readonly RheaSwapToken[])
-          setCatalogLoading(false)
         }
       })
       .catch(() => {})
     void swapTokenCatalogClient
       .refresh()
       .then(tokens => {
+        refreshed = true
         if (!cancelled) setCatalog(tokens as readonly RheaSwapToken[])
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setCatalogLoading(false)
+        if (!cancelled) setSettledCatalogScope(walletSourcesScope)
       })
     return () => {
       cancelled = true
     }
-  }, [active, accountId, catalogTick, walletId])
+  }, [active, catalogTick, walletSourcesScope])
 
+  const nativeChains = useMemo(
+    () => createInitialProductChainRegistry(currentNetwork).list(),
+    [currentNetwork]
+  )
   const swap = useSwapState(
     nativeActive && session.hydrated ? preferenceScope : null,
     {
@@ -191,7 +208,8 @@ export function usePrivateSwap(
       allowSameZecAssetPair: nativeActive,
       sourceAssetId: requestedAssetId,
       destinationAssetId: requestedDestinationAssetId,
-      enabledChains: enabledChains,
+      enabledChains: nativeActive ? nativeChains : enabledChains,
+      defaultSourceChainId: nativeActive ? getZcashChainId(currentNetwork) : undefined,
       enabledChainsError: accountError
     },
     currentNetwork,
@@ -255,22 +273,80 @@ export function usePrivateSwap(
     })
   }, [catalog, nativeConfidentialDestinations])
 
+  const nativeDestinationScope =
+    nativeActive && preferenceScope
+      ? JSON.stringify([preferenceScope, requestedDestinationAssetId])
+      : null
+  const [initializedDestinationScope, setInitializedDestinationScope] = useState<string | null>(
+    null
+  )
+  const restoringDestination = initializedDestinationScope !== nativeDestinationScope
+  const awaitingDestination =
+    !session.hydrated ||
+    !swap.selectionReady ||
+    (restoringDestination &&
+      (catalogLoading || !portfolioSnapshot.settled || nativeDestinationTokens.length > 0))
   useEffect(() => {
-    if (!nativeActive || !swap.selectionReady) return
+    if (!nativeDestinationScope) {
+      setInitializedDestinationScope(null)
+      return
+    }
+    if (!session.hydrated || !swap.selectionReady) return
     if (!swap.isZecSource) {
       const zec = swap.getNativeZecSource()
       if (zec) swap.selectTokenIn(zec, false)
       return
     }
-    if (swap.tokenOut) return
-    const savedDestination = findSavedSwapToken(nativeDestinationTokens, session.saved?.tokenOutId)
-    const nextDestination = savedDestination ?? nativeDestinationTokens[0]
-    if (nextDestination) swap.selectTokenOutForFlow(nextDestination)
-  }, [nativeActive, nativeDestinationTokens, session.saved?.tokenOutId, swap])
+    if (!nativeDestinationTokens.length) return
+    const current =
+      swap.tokenOut &&
+      resolveNativeZecIntentsDestination(
+        swap.tokenOut,
+        portfolio,
+        currentNetwork,
+        managedAssets,
+        catalog,
+        nativeConfidentialDestinations
+      )
+    const selected = resolveNativeShieldDestination({
+      tokens: nativeDestinationTokens,
+      currentAssetId: current?.assetId,
+      requestedAssetId: requestedDestinationAssetId,
+      savedAssetId: session.saved?.tokenOutId,
+      restoring: restoringDestination,
+      catalogSettled: !catalogLoading,
+      portfolioSettled: portfolioSnapshot.settled,
+      restrictedDestinations: depositCapabilities.zcash.restrictedDestinations
+    })
+    if (!selected) return
+    setInitializedDestinationScope(nativeDestinationScope)
+    if (
+      swap.tokenOut?.assetId !== selected.assetId ||
+      (swap.tokenOut.isDisplaySeed && !selected.isDisplaySeed)
+    )
+      swap.selectTokenOutForFlow(selected)
+  }, [
+    nativeDestinationScope,
+    session.hydrated,
+    swap,
+    nativeDestinationTokens,
+    portfolio,
+    currentNetwork,
+    managedAssets,
+    catalog,
+    nativeConfidentialDestinations,
+    requestedDestinationAssetId,
+    session.saved?.tokenOutId,
+    restoringDestination,
+    catalogLoading,
+    portfolioSnapshot.settled,
+    depositCapabilities.zcash.restrictedDestinations
+  ])
 
   const nativeRequest = useMemo(() => {
     if (
       !nativeActive ||
+      awaitingDestination ||
       !swap.selectionReady ||
       !swap.isZecSource ||
       !swap.tokenOut ||
@@ -317,6 +393,7 @@ export function usePrivateSwap(
       return null
     }
   }, [
+    awaitingDestination,
     catalog,
     fundingSource,
     managedAssets,
@@ -389,14 +466,29 @@ export function usePrivateSwap(
     const fundedIds = new Set(funded.map(asset => asset.asset.asset.id))
     return [...funded, ...confidentialOptions.filter(asset => !fundedIds.has(asset.asset.asset.id))]
   }, [confidentialOptions, displayBalances])
-  const from = isPortfolioModelForScope(portfolio, walletId, accountId)
-    ? shieldProviders['near-confidential'].selectSwapSource(sourceContext, sourceChoices, fromId)
-    : null
-  const to = nativeZecDestination
-    ? (confidentialOptions.find(asset => asset.managed.protocolAssetId === ZEC_ZCASH_ASSET) ?? null)
-    : (confidentialOptions.find(asset => asset.asset.asset.id === toId) ??
-      confidentialOptions.find(asset => asset.asset.asset.id !== from?.asset.asset.id) ??
-      null)
+  const sharedPair = useMemo(() => {
+    if (session.state.pair) return session.state.pair
+    if (!session.hydrated || requestedAssetId || requestedDestinationAssetId) return undefined
+    return presentSharedSwapPair(resolveSharedSwapPair(session.saved, enabledChains), true)
+  }, [
+    session.state.pair,
+    session.hydrated,
+    session.saved,
+    enabledChains,
+    requestedAssetId,
+    requestedDestinationAssetId
+  ])
+  const { from, to } = resolveConfidentialSwapPair({
+    context: sourceContext,
+    choices: isPortfolioModelForScope(portfolio, walletId, accountId) ? sourceChoices : [],
+    options: confidentialOptions,
+    balances: displayBalances,
+    prices,
+    sourceId: sharedPair?.tokenInId ?? fromId,
+    destinationId: sharedPair?.tokenOutId ?? toId,
+    nativeZecDestination,
+    loading: !displayBalances && (shieldBalances.loading || portfolioSnapshot.status === 'loading')
+  })
   const fromToken = resolveShieldFormDisplayToken(catalog, from)
   const toToken = resolveShieldFormDisplayToken(catalog, to)
   const slippageBps = Math.round(slippagePref * 100)
@@ -636,6 +728,15 @@ export function usePrivateSwap(
       )
     return [...zecSourceRows, ...zecRows, ...nonZecRows]
   }, [displayBalances, prices, currentNetwork, sourceChoices, zecSourceOption, zecSourceRows])
+  const nativeDestinationRows = useMemo(() => {
+    if (!nativeActive || picker !== 'out') return []
+    return buildShieldDestinationPickerRows({
+      options: nativeConfidentialDestinations,
+      prices,
+      balances: shieldPortfolioBalances(portfolio),
+      network: currentNetwork
+    })
+  }, [nativeActive, picker, nativeConfidentialDestinations, prices, portfolio, currentNetwork])
   const confidentialDestinationRows = useMemo(
     () =>
       buildShieldDestinationPickerRows({
@@ -728,7 +829,8 @@ export function usePrivateSwap(
     const selectedFee = selectDepositFee(feeEstimate, feeTier)
     patch({
       tokenIn: swap.tokenIn,
-      tokenOut: swap.tokenOut,
+      tokenOut: awaitingDestination ? null : swap.tokenOut,
+      displayPair: undefined,
       sourceTokens: swap.sourceTokens,
       destinationTokens: nativeDestinationTokens,
       amountIn: swap.amountIn,
@@ -738,7 +840,7 @@ export function usePrivateSwap(
       rate: swap.rate,
       slippage: swap.slippage,
       isZecSource: true,
-      isZecDestination: isZecToken(swap.tokenOut),
+      isZecDestination: false,
       sourceBadge: fundingSource,
       destinationBadge: 'Confidential',
       destinationIsConfidential: true,
@@ -787,23 +889,28 @@ export function usePrivateSwap(
           : null,
       quoting: swap.isQuoting,
       quoteError: swap.quoteError,
-      catalogError: Boolean(swap.catalogError),
-      tokensLoading: swap.areTokensLoading,
-      destinationLoading: swap.destinationTokensLoading,
+      catalogError: Boolean(swap.catalogError && !swap.tokenIn),
+      tokensLoading: swap.areTokensLoading && swap.sourceTokens.length === 0,
+      destinationLoading: swap.isZecSource
+        ? awaitingDestination
+        : swap.destinationTokensLoading && swap.destinationTokens.length === 0,
       providerName: nativeQuoteState.ready ? 'near-confidential' : undefined,
-      pickerKind: picker === 'out' ? 'catalog' : 'shield',
-      shieldPickerRows: confidentialSourceRows,
+      pickerKind: 'shield',
+      shieldPickerRows: picker === 'out' ? nativeDestinationRows : confidentialSourceRows,
       zecSourceRows,
+      selectedZecSource,
       connectRequired: false,
       nativeReview: nativeQuoteState.quote?.review ?? null,
       maxDisabled: nativeMaximum.selectableAmount === null
     })
   }, [
+    awaitingDestination,
     confidentialSourceRows,
     feeEstimate,
     feeTier,
     fundingSource,
     nativeActive,
+    nativeDestinationRows,
     nativeDestinationTokens,
     nativeQuoteState.quote,
     nativeQuoteState.ready,
@@ -832,6 +939,7 @@ export function usePrivateSwap(
     patch({
       tokenIn: fromToken,
       tokenOut: toToken,
+      displayPair: undefined,
       amountIn,
       amountOut: previewOutput,
       fromFiat: confidentialFiat.fromFiat,
@@ -915,6 +1023,7 @@ export function usePrivateSwap(
       pickerKind: 'shield',
       shieldPickerRows: picker === 'out' ? confidentialDestinationRows : confidentialSourceRows,
       zecSourceRows,
+      selectedZecSource: undefined,
       connectRequired,
       actionLabel: connectRequired ? 'Connect' : '',
       maxDisabled: confidentialMaximum.selectableAmount === null
@@ -999,18 +1108,10 @@ export function usePrivateSwap(
         })
         return
       }
-      setFromId(to.asset.asset.id)
-      setToId(from.asset.asset.id)
       session.dispatch({
         type: 'reverse',
-        from: {
-          assetId: from.managed.protocolAssetId,
-          symbol: fromToken?.symbol ?? from.asset.metadata.symbol
-        },
-        to: {
-          assetId: to.managed.protocolAssetId,
-          symbol: toToken?.symbol ?? to.asset.metadata.symbol
-        },
+        from: shieldSwapReference(from),
+        to: shieldSwapReference(to),
         selection: { kind: 'confidential', destination: null }
       })
       patch({
@@ -1100,59 +1201,65 @@ export function usePrivateSwap(
           })
           return
         }
-        setFromId(key)
+        const source = sourceChoices.find(item => item.asset.asset.id === key)
+        if (!source) return
         session.dispatch({
-          type: 'funding',
+          type: 'pair',
+          from: shieldSwapReference(source),
+          to: to && shieldSwapReference(to),
           selection: { kind: 'confidential', destination: nativeZecDestination }
         })
-        patch({ privatePath: 'confidential', picker: null, amountOut: '' })
+        patch({ privatePath: 'confidential', picker: null, amountIn: '', amountOut: '' })
         return
       }
       if (nativeActive) {
         const token = nativeDestinationTokens.find(item => item.assetId === key)
-        if (token) swap.selectTokenOut(token)
+        if (!token) return
+        setInitializedDestinationScope(nativeDestinationScope)
+        swap.selectTokenOut(token)
         patch({ picker: null, amountOut: '' })
         return
       }
       const nativeDestination = confidentialDestinationRows.find(
         row => row.key === key && 'kind' in row && row.kind === 'native-zec'
       )
-      if (nativeDestination && 'fundingSource' in nativeDestination) {
-        setNativeZecDestination(nativeDestination.fundingSource)
-        const zec = confidentialOptions.find(
-          asset => asset.managed.protocolAssetId === ZEC_ZCASH_ASSET
-        )
-        if (zec) setToId(zec.asset.asset.id)
-        session.dispatch({
-          type: 'funding',
-          selection: { kind: 'confidential', destination: nativeDestination.fundingSource }
-        })
-      } else {
-        setNativeZecDestination(null)
-        setToId(key)
-        session.dispatch({
-          type: 'funding',
-          selection: { kind: 'confidential', destination: null }
-        })
-      }
+      const destination =
+        nativeDestination && 'fundingSource' in nativeDestination
+          ? nativeDestination.fundingSource
+          : null
+      const target = confidentialOptions.find(item =>
+        destination ? item.managed.protocolAssetId === ZEC_ZCASH_ASSET : item.asset.asset.id === key
+      )
+      if (!target) return
+      setNativeZecDestination(destination)
+      session.dispatch({
+        type: 'pair',
+        from: from && shieldSwapReference(from),
+        to: shieldSwapReference(target),
+        keepAmount: true,
+        selection: { kind: 'confidential', destination }
+      })
       patch({ picker: null, amountOut: '' })
     },
     [
       confidentialDestinationRows,
       confidentialOptions,
+      from,
       nativeActive,
+      nativeDestinationScope,
       nativeDestinationTokens,
       nativeZecDestination,
       patch,
       session,
+      sourceChoices,
       swap,
+      to,
       zecSourceRows
     ]
   )
 
   return {
     requiresHardwareTab: confidentialActive && canManageNear && needsShieldHardwareTab(hardware),
-    swap,
     nativeRequest,
     nativeQuote: nativeQuoteState.quote,
     nativeReady: nativeQuoteState.ready,
@@ -1160,7 +1267,6 @@ export function usePrivateSwap(
     estimateDeposit,
     fundingSource,
     zcashSourceAddress: selectedZecSource?.option.address,
-    nativeDestinationTokens,
     applyShieldPickerKey,
     switchAssets,
     confidential: confidentialActive

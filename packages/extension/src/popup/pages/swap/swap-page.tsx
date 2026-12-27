@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import {
   hasNativeZecConfidentialSwapRoute,
-  resolveShieldNativeZecSwapAvailable
+  resolveShieldNativeZecSwapAvailable,
+  selectZcashSwapSource
 } from '@/services/shield/swap-zec-sources'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
@@ -16,10 +18,6 @@ import { useHydrateSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-pag
 import { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
 import { useSearchParams } from 'react-router-dom'
-import {
-  isOrdinarySwapDestinationEnabled,
-  isOrdinarySwapSourceCatalogToken
-} from '@/services/swap/swap-page-model'
 import { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
 import { useSwapSubmit } from '@/popup/pages/swap/hooks/use-swap-submit'
 import { useSwapApprovalResume } from '@/popup/pages/swap/hooks/use-swap-approval-resume'
@@ -48,9 +46,6 @@ function SwapWorkflow() {
   const { getState } = useSwapStore()
   const {
     currentNetwork,
-    currentWalletId,
-    currentAccountId,
-    currentAccount,
     activeAccount,
     refreshAccountNetworks,
     walletSourcesScope,
@@ -101,14 +96,6 @@ function SwapWorkflow() {
     enabledChains
   })
   const { domain } = mode
-  const zecSourceRows = useSwapWorkflowState(state => state.zecSourceRows)
-  const hasManagedZcashDestination = Boolean(
-    currentAccount?.addresses.shielded &&
-    currentAccount.addresses.transparent &&
-    currentWalletId === activeAccount?.walletId &&
-    currentAccountId === activeAccount.accountId &&
-    activeAccount.networks.some(network => network.chain.family === 'zcash')
-  )
   const reset = useSwapWorkflowState(state => state.reset)
   const patch = useSwapWorkflowState(state => state.patch)
   const publicActive = domain !== 'shield'
@@ -157,31 +144,12 @@ function SwapWorkflow() {
       else patch({ amountIn: value.replace(/[^0-9.]/g, ''), amountOut: '' })
     },
     selectToken: side => patch({ picker: side }),
+    filterCatalogTokens: publicSwap.filterCatalogTokens,
     loadCatalogTokens: async (side, filter, onTokens, isCancelled) => {
-      const swapState = publicActive ? publicSwap.swap : privateSwap.swap
-      if (!swapState) {
-        onTokens(side === 'in' ? getState().sourceTokens : getState().destinationTokens)
-        return
-      }
-      await swapState.loadSelectorTokens(
+      if (!publicActive) return
+      await publicSwap.swap.loadSelectorTokens(
         side === 'in' ? 'from' : 'cross-chain-to',
-        tokens =>
-          onTokens(
-            side === 'out' && !publicActive
-              ? privateSwap.nativeDestinationTokens.filter(token =>
-                  tokens.some(candidate => candidate.assetId === token.assetId)
-                )
-              : side === 'out'
-                ? tokens.filter(token =>
-                    isOrdinarySwapDestinationEnabled(token, enabledChains, currentNetwork)
-                  )
-                : tokens.filter(token =>
-                    isOrdinarySwapSourceCatalogToken(token, {
-                      zecSourceRowCount: zecSourceRows.length,
-                      hasManagedZcashDestination
-                    })
-                  )
-          ),
+        onTokens,
         isCancelled,
         getSwapDisplayChains(enabledChains ?? [])
           .filter(chain => filter.network === 'all' || chain.blockchain === filter.network)
@@ -189,14 +157,9 @@ function SwapWorkflow() {
       )
     },
     applyCatalogToken: (side, token) => {
-      if (getState().picker !== side) return
-      if (publicActive) {
-        if (side === 'in') publicSwap.swap.selectTokenIn(token)
-        else publicSwap.swap.selectTokenOut(token)
-      } else if (privateSwap.swap) {
-        if (side === 'in') privateSwap.swap.selectTokenIn(token, false)
-        else privateSwap.swap.selectTokenOut(token)
-      }
+      if (!publicActive || getState().picker !== side) return
+      if (side === 'in') publicSwap.swap.selectTokenIn(token)
+      else publicSwap.swap.selectTokenOut(token)
       patch({ picker: null, quote: null, review: null, amountOut: '' })
     },
     applyShieldPickerKey: (side, key) => {
@@ -273,15 +236,30 @@ function SwapWorkflow() {
       if (publicActive) publicSwap.refreshQuote()
       else privateSwap.refreshQuote()
     },
-    selectZecSource: fundingSource => {
+    selectZecSource: (fundingSource, address) => {
       if (!publicActive) return
+      if (!selectZcashSwapSource(getState().zecSourceRows, fundingSource, address)) return
       const zec = publicSwap.swap.getNativeZecSource()
-      if (zec) publicSwap.swap.selectTokenIn(zec, false)
+      if (!zec) return
+      const target = isZecToken(publicSwap.swap.tokenOut)
+        ? publicSwap.swap.tokenIn
+        : publicSwap.swap.tokenOut
+      publicSwap.swap.selectTokenPair(zec, target)
       publicSwap.session.dispatch({
-        type: 'funding',
-        selection: { kind: 'wallet', fundingSource }
+        type: 'pair',
+        from: zec,
+        to: target,
+        selection: { kind: 'wallet', fundingSource, address }
       })
-      patch({ picker: null, quote: null, review: null, amountOut: '', fundingSource })
+      patch({
+        picker: null,
+        quote: null,
+        quoteKey: null,
+        review: null,
+        depositAddress: '',
+        amountOut: '',
+        fundingSource
+      })
     },
     selectZecDestination: fundingSource => {
       if (!publicActive) return

@@ -22,6 +22,18 @@ import { isSameSwapAsset } from '@/core/transactions/rhea-swap-asset-identity'
 export type ShieldSwapZecSourceKind = 'intents' | `native-${FundingSource}`
 export type NativeZecSwapRow = ReturnType<typeof buildZcashSwapRows>['sources'][number]
 
+export function selectZcashSwapSource(
+  rows: readonly NativeZecSwapRow[],
+  fundingSource: FundingSource,
+  address?: string
+) {
+  return rows.find(
+    row =>
+      row.zcashFundingSource === fundingSource &&
+      (address === undefined || row.option.address === address)
+  )
+}
+
 export function buildZcashSwapRows(
   options: readonly FundingSourceOption[],
   balance: ZcashBalance | null,
