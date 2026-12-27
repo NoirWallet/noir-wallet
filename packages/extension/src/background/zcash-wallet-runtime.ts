@@ -141,6 +141,8 @@ import {
 import { TransactionRecipientRecovery } from './transaction-recipient-recovery'
 import { mapWasmAccountAddresses, mergeAccountAddresses } from '@/core/zcash/account-addresses'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
+import { wasmTxidToHex } from '@/lib/bytes'
+import { backupSyncedBirthdays } from '@/services/birthday-registry/registry'
 import { withRetry, isRpcEndpointError } from '@/lib/errors'
 import {
   forwardKeyringRpcToOffscreen,
@@ -352,13 +354,6 @@ type PaymentEstimateRequest = (
 type WalletSummaryCacheEntry = {
   latestHeight: number
   summary: Awaited<ReturnType<ZcashWalletCore['getWalletSummary']>>
-}
-
-function wasmTxidToHex(txid: number[]): string {
-  return Array.from(txid)
-    .reverse()
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
 }
 
 function mapWasmKind(kind: string): TransactionType {
@@ -1729,6 +1724,7 @@ export class BackgroundZcashWalletRuntime {
 
     const debugRequestId = __DEBUG_LOGS__ ? createDebugRequestId('zcash-history') : undefined
     let changed = false
+    let drained = false
     try {
       for (let slices = 0; slices < 3 && isCurrent() && !signal.aborted; slices++) {
         const result = await traceDebugStage(debugRequestId, 'background-history-slice', () =>
@@ -1736,7 +1732,10 @@ export class BackgroundZcashWalletRuntime {
         )
         if (!result) return
         changed ||= result.walletChanged
-        if (!result.pending) return
+        if (!result.pending) {
+          drained = result.state === 'drained'
+          return
+        }
         if (result.retryAfterMs !== undefined) return result.retryAfterMs
         if (result.state === 'drained' || result.state === 'cancelled') return
         if (result.state !== 'more') return 1_000
@@ -1756,6 +1755,17 @@ export class BackgroundZcashWalletRuntime {
             signal
           })
         }
+      }
+      if (drained && refreshProjections && isCurrent() && !signal.aborted) {
+        void backupSyncedBirthdays({
+          walletId,
+          credentials: credentialSession,
+          isCurrent: () => !signal.aborted && isCurrent(),
+          historyFor: accountId =>
+            this.hasTransactionHistoryRefreshFailure(walletId, accountId)
+              ? undefined
+              : this.wasmTxHistoryCache.get(this.transactionHistoryCacheKey(walletId, accountId))
+        }).catch(() => {})
       }
     }
   }
@@ -1868,13 +1878,10 @@ export class BackgroundZcashWalletRuntime {
               label: 'getLatestBlock'
             })
             effectiveBirthdayHeight = getSafeNewWalletBirthdayHeight(chainTip)
-            logger.log(`Fetched safe new-wallet birthday: ${effectiveBirthdayHeight}`, walletId)
           } catch (e) {
             logger.warn('Failed to get latest block for birthday:', walletId)
           }
         }
-      } else if (skipInit) {
-        logger.log(`Using provided birthday height: ${effectiveBirthdayHeight}`, walletId)
       }
 
       if (skipInit) {
@@ -1883,7 +1890,6 @@ export class BackgroundZcashWalletRuntime {
         await core.reset()
         await core.initialize()
 
-        logger.log(`Creating account with birthday: ${effectiveBirthdayHeight}`, walletId)
         await withRetry(() => core.createAccount(seedPhrase, 0, effectiveBirthdayHeight), {
           label: 'createAccount'
         })
@@ -2881,11 +2887,6 @@ export class BackgroundZcashWalletRuntime {
     credential: WalletCredential
   ): Promise<void> {
     const storedBirthday = account.birthdayHeight || 0
-    logger.log(
-      `Registering missing account (derivation ${account.derivationIndex}, birthday ${storedBirthday})`,
-      walletId,
-      account.id
-    )
     await this.createWasmAccount(walletId, account, core, credential)
 
     if (!storedBirthday || storedBirthday <= 0) {
@@ -2908,11 +2909,6 @@ export class BackgroundZcashWalletRuntime {
           birthdayHeight: effectiveBirthday
         })
         await flushWalletStore()
-        logger.log(
-          `Persisted effective birthday ${effectiveBirthday} for account`,
-          walletId,
-          accountId
-        )
         return effectiveBirthday
       }
     } catch {
@@ -4408,14 +4404,6 @@ export class BackgroundZcashWalletRuntime {
 
     const core = this.getOrCreateWalletCore(walletId)
 
-    logger.log(
-      `Zcash resync: recreating all accounts with birthday heights: ${wallet.accounts
-        .map(acc => `${acc.derivationIndex}:${birthdayHeight}`)
-        .join(', ')}`,
-      walletId,
-      accountId
-    )
-
     const ZERO_BALANCE: ZcashBalance = zeroZcashBalance()
 
     for (const acc of wallet.accounts) {
@@ -4427,12 +4415,6 @@ export class BackgroundZcashWalletRuntime {
 
       this.setBalanceFor(walletId, acc.id, ZERO_BALANCE)
       this.broadcastBalanceUpdate(walletId, acc.id, ZERO_BALANCE)
-
-      logger.log(
-        `Zcash resync: reset account ${acc.id.slice(0, 6)} (derivation ${acc.derivationIndex}, birthday ${birthdayHeight})`,
-        walletId,
-        acc.id
-      )
     }
 
     if (wallet.accounts.some(item => item.birthdayHeight !== birthdayHeight))
@@ -4490,9 +4472,7 @@ export class BackgroundZcashWalletRuntime {
         })
       )
       birthdayHeight = getSafeNewWalletBirthdayHeight(cachedChainTip)
-      if (cachedChainTip) {
-        logger.log(`Using cached safe birthday for new wallet: ${birthdayHeight}`)
-      } else {
+      if (!cachedChainTip) {
         try {
           const heightCore = this.getOrCreateWalletCore(`__height_query_${this.network}`)
           await heightCore.ensureInitialized()
@@ -4506,7 +4486,6 @@ export class BackgroundZcashWalletRuntime {
             throw new Error('Invalid chain tip for new wallet birthday')
           }
           birthdayHeight = getSafeNewWalletBirthdayHeight(validatedChainTip)
-          logger.log(`Using latest safe birthday for new wallet: ${birthdayHeight}`)
         } catch {
           logger.warn('Failed to get latest block for new wallet birthday')
         }
@@ -6128,7 +6107,7 @@ export class BackgroundZcashWalletRuntime {
               automaticResync = { birthdayHeight: Math.min(...birthdayHeights) }
               this.automaticResyncAttemptedWalletIds.add(syncWalletId)
               logger.warn(
-                `Wallet chain cache conflict detected; automatically resyncing from ${automaticResync.birthdayHeight}`,
+                'Wallet chain cache conflict detected; automatically resyncing',
                 syncWalletId,
                 syncAccountId
               )

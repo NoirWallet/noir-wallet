@@ -4,6 +4,9 @@ import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import { useZcashFundingLabels, ZcashFundingBadge } from '../../components/zcash/ZcashFundingBadge'
 import { ShieldedAddressHistorySheet } from '../../components/zcash/ShieldedAddressHistorySheet'
+import { ZcashBirthdayBackupSetting } from '../../components/zcash/ZcashBirthdayBackupSetting'
+import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
+import type { ZcashBirthdayBackupAccount } from '@/services/birthday-registry/client'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -70,6 +73,7 @@ export function ZcashSettings() {
   const { wallets, currentWalletId, currentAccountId, accountDisplayNames } = useWalletStore()
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
   const [network, setNetwork] = useState<AccountNetworkView | null>(null)
+  const [backupAccount, setBackupAccount] = useState<ZcashBirthdayBackupAccount | null>(null)
   const [addressLoading, setAddressLoading] = useState(true)
   const [addressError, setAddressError] = useState<MessageKey | null>(null)
   const [birthdayHeight, setBirthdayHeight] = useState<number | null>(null)
@@ -106,6 +110,7 @@ export function ZcashSettings() {
   useEffect(() => {
     let cancelled = false
     setNetwork(null)
+    setBackupAccount(null)
     setAddressError(null)
     setRotationError(null)
     setHistoryOpen(false)
@@ -138,6 +143,7 @@ export function ZcashSettings() {
           return
         }
         setNetwork(zcashNetwork)
+        if (supportsZcashBirthdayBackup(entry)) setBackupAccount({ walletId, accountId })
         setActiveAccount(entry.active)
         setCanRotateShielded(
           entry.walletSource.kind === 'software' ||
@@ -395,6 +401,14 @@ export function ZcashSettings() {
               <span className="text-muted">—</span>
             )}
           </div>
+          {backupAccount &&
+            backupAccount.walletId === walletId &&
+            backupAccount.accountId === accountId && (
+              <ZcashBirthdayBackupSetting
+                key={JSON.stringify([walletId, accountId])}
+                {...backupAccount}
+              />
+            )}
           {isCurrentAccount && (
             <Button
               type="button"

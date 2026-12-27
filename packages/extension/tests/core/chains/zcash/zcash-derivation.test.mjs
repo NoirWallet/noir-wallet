@@ -51,6 +51,104 @@ async function loadZcashWasm(context) {
   return wasm
 }
 
+function signBirthdayRecord(wasm, phrase, network, accountIndex, record) {
+  const message = `NoirWallet Birthday Registry\nAction: Register\nAddress: ${record.address}\nTimestamp: ${record.timestamp}\nCiphertext: ${record.ciphertext}`
+  const { signature } = wasm.sign_message_with_transparent(
+    network,
+    wasm.mnemonic_to_spending_key(network, phrase, '', accountIndex),
+    message
+  )
+  return { ...record, signature }
+}
+
+test('Birthday Registry uses the fixed WASM receiver and V1 signed message on each network', async context => {
+  const wasm = await loadZcashWasm(context)
+  const { createBirthdayIdentity } =
+    await import('../../../../src/services/birthday-registry/worker.ts')
+  const phrase = 'abandon '.repeat(11) + 'about'
+  const timestamp = 1796745600
+  const vectors = [
+    {
+      network: 'mainnet',
+      wasmNetwork: 'main',
+      accountIndex: 0,
+      address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+      querySignature:
+        '20c50da32abfc23f71fe64ca81bc9a819a749c3cc8c331b6c966f4cc5118d0dc9a44da3eaf237b3e765ef809886b922d41defa360c7d5c751bdeef9d2782575a7d'
+    },
+    {
+      network: 'testnet',
+      wasmNetwork: 'test',
+      accountIndex: 0,
+      address: 'tmV1zYhR2xisn6VWdCNKHpeD4S7L1U1nPH6',
+      querySignature:
+        '1f4c6da33769d936ef275c6593d10df9c9a1f6b95e3015151d4640f66839da920e32338b7929e92e842e784039af7b3f7eea75716b9cd7f576b4c376fd415b6d4e'
+    }
+  ]
+
+  for (const { network, wasmNetwork, accountIndex, address, querySignature } of vectors) {
+    const identity = createBirthdayIdentity(phrase, network, accountIndex)
+    assert.equal(identity.address, address)
+    assert.deepEqual(identity.query(timestamp), { address, timestamp, signature: querySignature })
+    const record = await identity.register(2800000, timestamp)
+    const signed = signBirthdayRecord(wasm, phrase, wasmNetwork, accountIndex, record)
+    assert.equal(record.address, address)
+    assert.equal(record.timestamp, timestamp)
+    assert.equal(record.signature.slice(2), signed.signature.slice(2))
+    const reopened = createBirthdayIdentity(phrase, network, accountIndex)
+    assert.equal(await reopened.open(record), 2800000)
+  }
+})
+
+test('Birthday Registry authenticates historical records before recovering the height', async context => {
+  const wasm = await loadZcashWasm(context)
+  const { createBirthdayIdentity } =
+    await import('../../../../src/services/birthday-registry/worker.ts')
+  const phrase = 'abandon '.repeat(11) + 'about'
+  const identity = createBirthdayIdentity(phrase, 'testnet', 1)
+  const record = {
+    address: 'tmWgoFsWH9MuH6iADAcDqp8boc4MgaP2SfK',
+    timestamp: 1796745600,
+    ciphertext:
+      'AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGht6iK1EyDqJ4wPT-f8vwd23YSUQiX_ADwJ9gImiYRUO8jlNeNWGBytoO2QWcNg37QgGjAXbm4W1XD24F9f0Aay9oOnwrwWc5RsQDefsRXvthCCtsadiGlAy6qHVR5hBk9WYxPD7s32OtETXA2eXJ5BKSrUHp4cuKafwF57o7RK0nf8DLIHv',
+    signature:
+      '1c881a42fafa933cef97836c8f10ceccb17f455c28fca6adeace23e1ec0f9d5bac704efc77a43e4e6bb7bbd8a5650df7fe23d0add9c2873d82ad68e41b2912dcd2'
+  }
+  for (const signature of [
+    `0x${record.signature.toUpperCase()}`,
+    Buffer.from(record.signature, 'hex').toString('base64')
+  ]) {
+    assert.equal(await identity.open({ ...record, signature }), 2800000)
+  }
+
+  const signRecord = (candidate, network = 'test', accountIndex = 1) =>
+    signBirthdayRecord(wasm, phrase, network, accountIndex, candidate)
+
+  const invalidRecord = { message: 'Invalid Birthday Registry record' }
+  const tampered = Buffer.from(record.ciphertext, 'base64url')
+  tampered[tampered.length - 1] ^= 1
+  const tamperedCiphertext = { ...record, ciphertext: tampered.toString('base64url') }
+  const otherNetwork = createBirthdayIdentity(phrase, 'mainnet', 1)
+  const otherAccount = createBirthdayIdentity(phrase, 'testnet', 0)
+  for (const candidate of [
+    { ...record, timestamp: record.timestamp + 1 },
+    { ...record, signature: identity.query(record.timestamp).signature },
+    signRecord(record, 'test', 0),
+    tamperedCiphertext,
+    signRecord(tamperedCiphertext)
+  ]) {
+    await assert.rejects(identity.open(candidate), invalidRecord)
+  }
+  await assert.rejects(
+    otherNetwork.open(signRecord({ ...record, address: otherNetwork.address }, 'main')),
+    invalidRecord
+  )
+  await assert.rejects(
+    otherAccount.open(signRecord({ ...record, address: otherAccount.address }, 'test', 0)),
+    invalidRecord
+  )
+})
+
 test('a viewing key matches the WASM transparent identity only for its own network and receiver', async context => {
   const wasm = await loadZcashWasm(context)
   const phrase = 'abandon '.repeat(11) + 'about'

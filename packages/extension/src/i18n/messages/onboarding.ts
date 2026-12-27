@@ -122,6 +122,16 @@ export const onboardingMessages = {
   ],
   newZcashAccount: ['New Zcash Account', '새 Zcash 계정', '新的 Zcash 帳戶'],
   restoreZcashAccount: ['Restore Zcash Account', 'Zcash 계정 복원', '還原 Zcash 帳戶'],
+  zcashBirthdayLookupPrivacy: [
+    'To look for a Zcash birthday backup, the server sees your transparent address and IP address.',
+    'Zcash 동기화 시작점 백업을 조회할 때 서버에 투명 주소와 IP 주소가 표시됩니다.',
+    '查詢 Zcash 同步起點備份時，伺服器可見您的透明地址和 IP 位址。'
+  ],
+  zcashBirthdayRecovered: [
+    'Wallet birthday recovered at block {height}.',
+    '지갑 동기화 시작점을 블록 {height}(으)로 복구했습니다.',
+    '已找回錢包同步起點，區塊高度為 {height}。'
+  ],
   zcashHistoryStart: ['Zcash history start', 'Zcash 내역 시작 지점', 'Zcash 紀錄起點'],
   date: ['Date', '날짜', '日期'],
   blockHeight: ['Block height', '블록 높이', '區塊高度'],

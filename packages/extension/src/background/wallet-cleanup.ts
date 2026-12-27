@@ -1,4 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import { clearBirthdayBackup } from '@/services/birthday-registry/registry'
 import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
 import {
   deleteStoredNearAccessKeyLabelsForAccount,
@@ -743,6 +744,9 @@ export class WalletCleanupCoordinator {
       await Promise.all([
         deleteIndexedDbTransactionPersistence(),
         ...wallets.map(wallet => removeOneClickStatusTokens(wallet.id)),
+        ...wallets.flatMap(wallet =>
+          wallet.accounts.map(account => clearBirthdayBackup(wallet.id, account.id))
+        ),
         BalanceStore.clearCache(),
         deleteIndexedDbBitcoinDiscovery(),
         deleteIndexedDbBitcoinChangeReservations(),
@@ -800,6 +804,7 @@ export class WalletCleanupCoordinator {
     await Promise.all([
       this.bitcoinDiscovery.deleteByAccountScope(scope),
       removeOneClickStatusTokens(walletId, accountId),
+      clearBirthdayBackup(walletId, accountId),
       this.bitcoinChangeReservations.deleteByAccountScope(scope),
       this.bitcoinInputReservations.deleteByAccountScope(scope),
       deleteHistoryCacheByAccountScope(scope),
