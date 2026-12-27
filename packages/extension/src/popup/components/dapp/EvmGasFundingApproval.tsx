@@ -14,7 +14,7 @@ import {
   parseEvmGasFundingDetails,
   type EvmGasFundingPreview
 } from '@/services/send/evm-gas-funding'
-import { buildPrivateGasFundingPath } from '@/popup/lib/evm-send-validation'
+import { buildPrivateGasFundingPath } from '@/services/send/evm-send-routing'
 
 interface EvmGasFundingApprovalProps {
   readonly data: unknown

@@ -7,7 +7,7 @@ import {
   GasStationNetworkFee,
   gasStationSubmissionCopy
 } from '@/popup/pages/gas-station/gas-panel'
-import { swapFormEvmTierPreviews } from '@/popup/lib/swap-form-network-fee'
+import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
 import { useSettingsStore } from '@/store/settings-store'

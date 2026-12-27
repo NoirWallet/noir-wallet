@@ -51,7 +51,7 @@ import {
 import {
   previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei
-} from '@/popup/lib/swap-form-network-fee'
+} from '@/services/swap/swap-network-fee'
 import {
   getNearBatchNetworkFee,
   getPreparedSwapNetworkFee,

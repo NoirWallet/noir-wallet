@@ -198,7 +198,8 @@ import {
   type PrivateBalanceTransferDirection,
   type TransferDomain
 } from '@/services/confidential/private-balance-transfer'
-import { buildMoveToMainEvmPath, getEvmTokenFeeBalanceError } from '@/popup/lib/evm-send-validation'
+import { getEvmTokenFeeBalanceError } from '@/services/send/evm-send-validation'
+import { buildMoveToMainEvmPath } from '@/services/send/evm-send-routing'
 import {
   initialBalanceTransferDraft,
   readBalanceTransferAssetHint,

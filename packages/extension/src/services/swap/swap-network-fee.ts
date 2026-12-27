@@ -1,3 +1,4 @@
+import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
@@ -305,4 +306,3 @@ export function swapFormEvmTierPreviews(
     reviewedTier
   )
 }
-import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'

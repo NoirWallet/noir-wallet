@@ -17,7 +17,7 @@ import {
   getRheaSwapQuoteFailure,
   retrySwapRead
 } from '@/services/swap/rhea/rhea-swap-client'
-import { assertSwapReviewMatchesRequest } from '@/popup/lib/swap-form-network-fee'
+import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient

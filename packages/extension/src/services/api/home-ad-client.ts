@@ -76,7 +76,7 @@ async function fetchHomeAd(): Promise<HomeAd | null> {
   return null
 }
 
-async function loadImage(url: string): Promise<string> {
+async function fetchImage(url: string): Promise<Blob> {
   const response = await request(url, {
     ...REQUEST_OPTIONS,
     responseType: 'response',
@@ -85,16 +85,7 @@ async function loadImage(url: string): Promise<string> {
   const blob = await response.blob()
   if (!blob.type.startsWith('image/')) throw new Error('Invalid home banner image type')
 
-  const imageSrc = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-  const image = new Image()
-  image.src = imageSrc
-  await image.decode()
-  return imageSrc
+  return blob
 }
 
 async function restoreCache(): Promise<void> {
@@ -120,13 +111,16 @@ export function readCachedHomeAd(): LoadedHomeAd | null {
   return cachedAd
 }
 
-export async function loadHomeAd(onUpdate: (ad: LoadedHomeAd | null) => void): Promise<void> {
+export async function loadHomeAd(
+  decodeImage: (blob: Blob) => Promise<string>,
+  onUpdate: (ad: LoadedHomeAd | null) => void
+): Promise<void> {
   await (cacheReady ??= restoreCache())
   onUpdate(cachedAd)
 
   const nextAd = await refresh.run(async () => {
     const ad = await fetchHomeAd()
-    const next = ad ? { ...ad, imageSrc: await loadImage(ad.imageUrl) } : null
+    const next = ad ? { ...ad, imageSrc: await decodeImage(await fetchImage(ad.imageUrl)) } : null
     await storeCache(next)
     return next
   })
