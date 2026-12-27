@@ -4,7 +4,7 @@ import { Input } from '../ui/input'
 import { Button } from '../ui/button'
 import { DatePicker } from '../ui/date-picker'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
-import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
+import { getRecoveryDayStartTimestamp } from '@/lib/zcash-birthday'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import dayjs from '@/lib/dayjs'
 
@@ -52,7 +52,7 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
         const client = lightwalletd(getNetworkConfig(DEFAULT_NETWORK), {
           signal: controller.signal
         })
-        height = await client.getBlockHeightByTime(getUtcDayStartTimestamp(syncDate))
+        height = await client.getBlockHeightByTime(getRecoveryDayStartTimestamp(syncDate))
       }
 
       if (activeRequest.current === controller && !controller.signal.aborted) {

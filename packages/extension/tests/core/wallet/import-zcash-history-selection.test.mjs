@@ -53,18 +53,28 @@ test('validates Zcash recovery height against the supported history floor', () =
   })
 })
 
-test('resolves recovery date at UTC day start and rejects invalid network heights', async () => {
-  let requestedTimestamp
-  const height = await resolveZcashHistoryRecoveryDate(
-    dayjs('2026-10-01'),
-    419_200,
-    async timestamp => {
-      requestedTimestamp = timestamp
-      return 419_199
+test('covers both the local and UTC recovery day and rejects invalid network heights', async () => {
+  const originalZone = process.env.TZ
+  try {
+    for (const [zone, start] of [
+      ['Asia/Hong_Kong', Date.UTC(2026, 8, 30, 16)],
+      ['America/New_York', Date.UTC(2026, 9, 1)]
+    ]) {
+      process.env.TZ = zone
+      const height = await resolveZcashHistoryRecoveryDate(
+        dayjs('2026-10-01'),
+        419_200,
+        async timestamp => {
+          assert.equal(timestamp, start / 1_000)
+          return 419_199
+        }
+      )
+      assert.equal(height, 419_200)
     }
-  )
-  assert.equal(requestedTimestamp, Date.UTC(2026, 9, 1) / 1_000)
-  assert.equal(height, 419_200)
+  } finally {
+    if (originalZone === undefined) delete process.env.TZ
+    else process.env.TZ = originalZone
+  }
   await assert.rejects(
     resolveZcashHistoryRecoveryDate(dayjs('2026-10-01'), 419_200, async () => 0),
     /invalid block height/
