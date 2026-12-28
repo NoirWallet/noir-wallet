@@ -1,6 +1,5 @@
-import { parseSigningSummary } from '@/core/keyring/domain'
 import { SCHEMA_EXPECTATIONS } from '@/core/keyring/domain/signing-summary-validation'
-import { parseChainId } from '@/core/chains/registry'
+import { parseChainId, type ChainFamily } from '@/core/chains/registry'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import type { LedgerEvmSigningRequest, LedgerEvmSigningResponse } from '@/lib/ledger/evm'
 import type {
@@ -10,10 +9,12 @@ import type {
 import type { LedgerSolanaSigningRequest, LedgerSolanaSigningResponse } from '@/lib/ledger/solana'
 import type { LedgerNearSigningRequest, LedgerNearSigningResponse } from '@/lib/ledger/near'
 import type { DeviceSigningBinding } from '@/infrastructure/keyring/multichain/signing-adapter-common'
-import type {
-  LedgerDeviceSigningRequest,
-  LedgerDeviceSigningResponse,
-  LedgerPendingSigning
+import {
+  parseLedgerSigningRequest,
+  parseLedgerSigningSummary,
+  type LedgerDeviceSigningRequest,
+  type LedgerDeviceSigningResponse,
+  type LedgerPendingSigning
 } from '@/core/keyring/protocol/ledger-signing'
 import { reportInlineSigningFailure } from '@/lib/inline-signing'
 import { sidePanelApprovalDocumentMatches } from '../surface/extension-prompt-surface'
@@ -37,7 +38,10 @@ function ledgerSignTabUrl(requestId: string): string {
     `index.html#/hardware/ledger-sign?requestId=${encodeURIComponent(requestId)}`
   )
 }
-let validateScope: (scope: LedgerSigningBinding['scope']) => Promise<void> = async () => {
+let validateScope: (
+  scope: LedgerSigningBinding['scope'],
+  family: ChainFamily
+) => Promise<void> = async () => {
   throw new Error('Ledger signing runtime is not ready')
 }
 
@@ -58,7 +62,7 @@ async function validate(item: WaitingRequest): Promise<void> {
   if (Date.now() >= item.record.expiresAt)
     throw new Error('Ledger request expired. Review this action again.')
   item.binding.signal?.throwIfAborted()
-  await validateScope(item.record.scope)
+  await validateScope(item.record.scope, SCHEMA_EXPECTATIONS[item.record.summary.schema].family)
   await item.binding.validate()
   item.binding.signal?.throwIfAborted()
   if (Date.now() >= item.record.expiresAt)
@@ -153,18 +157,21 @@ export async function requestLedgerSignature(
       throw new Error('Invalid Ledger request expiry')
     const origin = binding.origin
     if (origin !== undefined) parseDappSiteKey(origin)
-    await validateScope(binding.scope)
+    const chainId = parseChainId(binding.scope.chainId).id
+    const summary = parseLedgerSigningSummary(
+      parseLedgerSigningRequest(request, chainId),
+      chainId,
+      binding.summary
+    )
+    const { family } = SCHEMA_EXPECTATIONS[summary.schema]
+    await validateScope(binding.scope, family)
     await binding.validate()
     binding.signal?.throwIfAborted()
     const signingId = crypto.randomUUID()
     requestId = signingId
-    const evmRequest =
-      request.kind === 'transaction' ||
-      request.kind === 'personal-sign' ||
-      request.kind === 'typed-data'
     // Display metadata is not part of the signed request, so it stays out of requestDigest.
     const displayTokenMetadata =
-      evmRequest && binding.displayTokenMetadata && binding.displayTokenMetadata.length > 0
+      family === 'evm' && binding.displayTokenMetadata && binding.displayTokenMetadata.length > 0
         ? binding.displayTokenMetadata
         : undefined
     const record: LedgerPendingSigning = Object.freeze({
@@ -175,10 +182,7 @@ export async function requestLedgerSignature(
       expiresAt: binding.expiresAt,
       ...(origin === undefined ? {} : { origin }),
       ...(binding.purpose ? { purpose: binding.purpose } : {}),
-      summary: parseSigningSummary(binding.summary, {
-        ...SCHEMA_EXPECTATIONS[binding.summary.schema],
-        chainId: parseChainId(binding.scope.chainId).id
-      }),
+      summary,
       ...(displayTokenMetadata ? { displayTokenMetadata } : {}),
       ...(binding.clusterTransfer ? { clusterTransfer: binding.clusterTransfer } : {}),
       requestDigest: await digest(request)

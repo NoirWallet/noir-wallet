@@ -173,6 +173,12 @@ export function createAddressBookContact(
   })
 }
 
+export function supportsPublicRecipient(
+  family: unknown
+): family is Exclude<AddressBookContact['chainFamily'], 'zcash'> {
+  return family === 'evm' || family === 'bitcoin'
+}
+
 export function parseAddressBookContact(value: unknown): AddressBookContact {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Invalid address book contact')
@@ -183,9 +189,7 @@ export function parseAddressBookContact(value: unknown): AddressBookContact {
   }
   if (
     typeof contact.chainId !== 'string' ||
-    (contact.chainFamily !== 'zcash' &&
-      contact.chainFamily !== 'evm' &&
-      contact.chainFamily !== 'bitcoin') ||
+    (contact.chainFamily !== 'zcash' && !supportsPublicRecipient(contact.chainFamily)) ||
     (contact.network !== 'mainnet' && contact.network !== 'testnet') ||
     typeof contact.address !== 'string'
   ) {

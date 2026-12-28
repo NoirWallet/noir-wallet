@@ -1,7 +1,15 @@
-import type { Network } from '@/types/wallet'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { KeySource, Network } from '@/types'
+import type { ChainDefinition } from '@/core/chains/registry'
+import {
+  getNetworkExecutionCapabilities,
+  type AccountNetworksView
+} from '@/services/account/account-networks-client'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
-import { canSignChainAction, nativeShieldActions } from '@/services/shield/providers/zcash-shield'
+import {
+  canSignChainAction,
+  nativeShieldActions,
+  selectNativeZcashActions
+} from '@/services/shield/providers/zcash-shield'
 import { nearConfidentialProvider } from '@/services/shield/providers/near-confidential'
 import { eligibleShieldProviders, selectShieldProvider } from '@/services/shield/provider-registry'
 export {
@@ -74,6 +82,32 @@ export function buildShieldActionPath(
   return `/swap?${query}`
 }
 
+const publicTransferFamilies = new Set<ChainDefinition['family']>(['evm', 'bitcoin', 'near'])
+
+export function selectAssetActions(input: {
+  readonly chain: ChainDefinition | null | undefined
+  readonly account: AccountNetworksView | null | undefined
+  readonly network: Network
+  readonly keySource: KeySource | undefined
+  readonly token: boolean
+}) {
+  const { chain, account, network, keySource, token } = input
+  const nativeZcash = selectNativeZcashActions(
+    chain?.family === 'zcash' ? chain : undefined,
+    keySource
+  )
+  if (!chain || !publicTransferFamilies.has(chain.family)) {
+    return { nativeZcash, canSend: nativeZcash.canSendPublic, canReceive: nativeZcash.canReceive }
+  }
+  return {
+    nativeZcash,
+    canSend:
+      getNetworkExecutionCapabilities(account, chain.id, 'main', network).transaction &&
+      canSignChainAction(chain, token ? 'token-transfer' : 'native-transfer'),
+    canReceive: chain.capabilities.address.status === 'available'
+  }
+}
+
 export function selectHomeActions(
   account: AccountNetworksView | null,
   network: Network,
@@ -83,9 +117,7 @@ export function selectHomeActions(
   const canManageNear = nearConfidentialProvider.isEligible({ ...context, operation: 'send' })
   const chains = account?.networks.map(({ chain }) => chain) ?? []
   const otherPublicChains = chains.filter(
-    chain =>
-      chain.network.kind === network &&
-      (chain.family === 'evm' || chain.family === 'bitcoin' || chain.family === 'near')
+    chain => chain.network.kind === network && publicTransferFamilies.has(chain.family)
   )
   const nativeZcash = nativeShieldActions({ ...context, operation: 'send' })
   const canSendPublic =

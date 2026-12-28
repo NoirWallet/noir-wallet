@@ -1,10 +1,24 @@
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
 import { nearAccessKeyMessages } from '@/i18n/messages/near-access-key'
-import type { AccountNetworkView } from '@/services/account/account-networks-client'
+import type {
+  AccountNetworkView,
+  AccountNetworksView
+} from '@/services/account/account-networks-client'
 
 export type PrivateKeyExportFormat = 'hex' | 'wif' | 'base58' | 'near_ed25519' | 'near_ml_dsa_65'
 
 export type PrivateKeyFooterAction = 'reveal' | 'manage'
+
+const revealFamilies = new Set<AccountNetworkView['chain']['family']>(['evm', 'bitcoin', 'solana'])
+
+export function privateKeyExportCatalog(account: AccountNetworksView | undefined) {
+  const hardware = account?.walletSource.kind === 'hardware'
+  const networks =
+    account?.networks.filter(
+      ({ chain }) => chain.family === 'near' || (!hardware && revealFamilies.has(chain.family))
+    ) ?? []
+  return { hardware, networks }
+}
 
 export function privateKeyFooterAction(input: {
   readonly hardware: boolean

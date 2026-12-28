@@ -18,7 +18,6 @@ import { setDismissedInlineSigningCanceller } from './dapp/dapp-handler'
 import { initializeExtensionUpdates } from './surface/extension-update'
 import { zcashTxMonitor } from './chains/zcash/zcash-tx-monitor'
 import { appendDiagnosticLog, logger } from '@/lib/logger'
-import { parseChainId } from '@/core/chains/registry'
 import { forwardTransportPrivateFetchToOffscreen } from '@/infrastructure/worker/client'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import { setTransportPrivateFetchRelay } from '@/infrastructure/transport/private-fetch-relay'
@@ -48,21 +47,9 @@ if (__EXTENSION_UPDATES_ENABLED__) {
 }
 
 logger.configureDiagnostics(appendDiagnosticLog)
-configureLedgerSigningCoordinator(async scope => {
+configureLedgerSigningCoordinator(async (scope, family) => {
   if (backgroundState.networkRestartRequired || !(await credentialSession.hasUnlockSession()))
     throw new Error('Wallet is locked or restarting')
-  const namespace = parseChainId(scope.chainId).namespace
-  const family =
-    namespace === 'eip155'
-      ? 'evm'
-      : namespace === 'solana'
-        ? 'solana'
-        : namespace === 'near'
-          ? 'near'
-          : namespace === 'bip122'
-            ? 'bitcoin'
-            : null
-  if (!family) throw new Error('Unsupported Ledger chain')
   await credentialLifecycle.assertActiveAccountSupportsChain(
     scope.keyDomainId,
     scope.accountId,

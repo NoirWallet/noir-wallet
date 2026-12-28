@@ -9,6 +9,7 @@ import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/co
 import { validateLedgerEvmDerivationPath } from '@/core/wallet/ledger-derivation-path'
 import { hardwareIncognitoPath, isIncognitoLegacyPath } from '@/core/wallet/hardware-incognito-path'
 import {
+  SCHEMA_EXPECTATIONS,
   assertExactKeys,
   readBoundedString,
   readRecord,
@@ -290,7 +291,9 @@ export function parseLedgerSigningRequest(
   throw new Error('Unsupported Ledger signing request')
 }
 
-const summarySchema: Readonly<Record<LedgerDeviceSigningRequest['kind'], string>> = {
+const summarySchema: Readonly<
+  Record<LedgerDeviceSigningRequest['kind'], SigningSummary['schema']>
+> = {
   transaction: 'evm.transaction.v1',
   'personal-sign': 'evm.personal-message.v1',
   'typed-data': 'evm.typed-data.v1',
@@ -300,6 +303,17 @@ const summarySchema: Readonly<Record<LedgerDeviceSigningRequest['kind'], string>
   'near-transaction': 'near.transaction.v1',
   'near-nep413-message': 'near.nep413-message.v1',
   'near-delegate-action': 'near.delegate-action.v1'
+}
+
+export function parseLedgerSigningSummary(
+  request: LedgerDeviceSigningRequest,
+  chainId: SigningSummary['chainId'],
+  value: unknown
+) {
+  const summary = readRecord(value, 'Ledger signing summary')
+  const schema = summarySchema[request.kind]
+  if (summary.schema !== schema) throw new Error('Ledger signing summary does not match request')
+  return parseSigningSummary(summary, { chainId, ...SCHEMA_EXPECTATIONS[schema] })
 }
 
 export function parseLedgerPendingSigning(value: unknown, now = Date.now()): LedgerPendingSigning {
@@ -359,29 +373,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   const expiresAt = readSafeInteger(item.expiresAt, 'Ledger request expiry')
   if (expiresAt <= now || expiresAt > now + 10 * 60_000)
     throw new Error('Ledger request expired or has invalid expiry')
-  const summary = readRecord(item.summary, 'Ledger signing summary')
-  if (summary.schema !== summarySchema[parsedRequest.kind])
-    throw new Error('Ledger signing summary does not match request')
-  const parsedSummary = parseSigningSummary(summary, {
-    chainId,
-    family:
-      parsedRequest.kind === 'transaction' ||
-      parsedRequest.kind === 'personal-sign' ||
-      parsedRequest.kind === 'typed-data'
-        ? 'evm'
-        : parsedRequest.kind === 'psbt' || parsedRequest.kind === 'bip322-simple'
-          ? 'bitcoin'
-          : parsedRequest.kind === 'solana-transaction'
-            ? 'solana'
-            : 'near',
-    operation:
-      parsedRequest.kind === 'personal-sign' ||
-      parsedRequest.kind === 'typed-data' ||
-      parsedRequest.kind === 'bip322-simple' ||
-      parsedRequest.kind === 'near-nep413-message'
-        ? 'message'
-        : 'transaction'
-  })
+  const parsedSummary = parseLedgerSigningSummary(parsedRequest, chainId, item.summary)
   const origin = item.origin
   if (origin !== undefined) {
     if (typeof origin !== 'string') throw new Error('Invalid Ledger origin')
@@ -396,10 +388,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   if (hostDocumentId !== undefined && hostDocumentId.length === 0) {
     throw new Error('Invalid Ledger approval document')
   }
-  const evmRequest =
-    parsedRequest.kind === 'transaction' ||
-    parsedRequest.kind === 'personal-sign' ||
-    parsedRequest.kind === 'typed-data'
+  const evmRequest = SCHEMA_EXPECTATIONS[parsedSummary.schema].family === 'evm'
   if (item.displayTokenMetadata !== undefined && !evmRequest) {
     throw new Error('Invalid Ledger display token metadata')
   }
