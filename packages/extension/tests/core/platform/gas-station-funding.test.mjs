@@ -839,18 +839,27 @@ test('Gas Station deposit binds refund addresses from the signing wallet only', 
   }
 })
 
-test('Request gas creates one Activity record and continues after the popup is gone', async () => {
+async function verifyGasStationFundingContinuation({ failSettlementWrite = false } = {}) {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
   const stored = new Map()
+  let settlementWriteFailures = 0
   const storage = {
     async get(key) {
       return { [key]: stored.get(key) }
     },
     async set(value) {
+      if (
+        failSettlementWrite &&
+        settlementWriteFailures === 0 &&
+        Object.values(value).some(tasks => tasks.some(task => task.gasStatus === 'SETTLED'))
+      ) {
+        settlementWriteFailures += 1
+        throw new Error('Temporary task storage failure')
+      }
       for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
     }
   }
@@ -860,6 +869,8 @@ test('Request gas creates one Activity record and continues after the popup is g
     releaseContinue = resolve
   })
   let createdIds = 0
+  let gasRequestsCreated = 0
+  const polledRequestIds = []
   const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
   const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
   const coordinator = new GasStationFundingCoordinator({
@@ -870,13 +881,14 @@ test('Request gas creates one Activity record and continues after the popup is g
     isUnlocked: async () => true,
     isUnavailable: () => false,
     apiFor: () => ({
-      createGasRequest: async () => ({ id: 'gas-1', status: 'SETTLED' }),
-      gasRequest: async () => ({
-        id: 'gas-1',
-        status: 'SETTLED',
-        error: null,
-        tx_hash: `0x${'a'.repeat(64)}`
-      })
+      createGasRequest: async () => {
+        gasRequestsCreated += 1
+        return { id: 'gas-1', status: failSettlementWrite ? 'SENT' : 'SETTLED' }
+      },
+      gasRequest: async id => {
+        polledRequestIds.push(id)
+        return { id, status: 'SETTLED', error: null, tx_hash: `0x${'a'.repeat(64)}` }
+      }
     }),
     signGasRequest: signedGasRequest,
     continuation: {
@@ -923,10 +935,31 @@ test('Request gas creates one Activity record and continues after the popup is g
   assert.equal(graphs[0].root.status, 'created')
   releaseContinue()
   await coordinator.resume()
+  if (failSettlementWrite) {
+    const pending = await coordinator.get(started.id)
+    assert.equal(settlementWriteFailures, 1)
+    assert.equal(pending.status, 'funding')
+    assert.equal(pending.gasRequestId, 'gas-1')
+    assert.equal(continued, 0)
+    const retried = await coordinator.start(input)
+    assert.equal(retried.id, started.id)
+    await coordinator.resume()
+    assert.deepEqual(polledRequestIds, ['gas-1', 'gas-1'])
+  }
+  await coordinator.resume()
+  assert.equal(gasRequestsCreated, 1)
   assert.equal(continued, 1)
   const completed = await coordinator.get(started.id)
   assert.equal(completed.status, 'completed')
   assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
+}
+
+test('Request gas creates one Activity record and continues after the popup is gone', async () => {
+  await verifyGasStationFundingContinuation()
+})
+
+test('Request gas resumes the same payment after a temporary settlement write failure', async () => {
+  await verifyGasStationFundingContinuation({ failSettlementWrite: true })
 })
 
 test('Request gas signs an unbound recipient instead of checking or binding the address', async () => {
