@@ -1,10 +1,16 @@
-import { isRecord } from '@/lib/record'
 import {
   CoinGeckoPlatformResolver,
-  CoinGeckoCatalogUnavailable,
-  COIN_GECKO_ASSET_PLATFORMS_URL
+  CoinGeckoCatalogUnavailable
 } from '@/core/prices/coingecko-platform-catalog'
-import { FetchHttpError, PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
+import {
+  parseCoinGeckoContractIcon,
+  coinGeckoRetryDelay
+} from '@/core/prices/coingecko-contract-icon'
+import {
+  fetchCoinGeckoAssetPlatforms,
+  fetchCoinGeckoContractData
+} from '@/services/tokens/coingecko-contract-icon'
+import { FetchHttpError } from '@/lib/fetch'
 
 const MAX_REQUESTS_PER_MINUTE = 20
 const MAX_PENDING_REQUESTS = 20
@@ -13,13 +19,6 @@ const REQUEST_SPACING_MS = 1_500
 const SUCCESS_TTL_MS = 24 * 60 * 60 * 1_000
 const FAILURE_TTL_MS = 5 * 60 * 1_000
 let retryAfterAt = 0
-
-function retryDelay(value: string | null): number {
-  const seconds = value === null ? NaN : Number(value)
-  const date = value === null ? NaN : Date.parse(value)
-  const delay = Number.isFinite(seconds) ? seconds * 1_000 : date - Date.now()
-  return Math.min(60 * 60 * 1_000, Math.max(60_000, Number.isFinite(delay) ? delay : 60_000))
-}
 
 const cache = new Map<string, Readonly<{ icon: string | null; expiresAt: number }>>()
 const pending = new Map<
@@ -31,13 +30,12 @@ const pending = new Map<
 >()
 const platformResolver = new CoinGeckoPlatformResolver(async () => {
   try {
-    return await request(COIN_GECKO_ASSET_PLATFORMS_URL, {
-      ...PUBLIC_ASSET_OPTIONS,
-      timeoutMs: 8_000,
-      maxBytes: 1024 * 1024
-    })
+    return await fetchCoinGeckoAssetPlatforms()
   } catch (error) {
-    const delay = retryDelay(error instanceof FetchHttpError ? (error.retryAfter ?? null) : null)
+    const delay = coinGeckoRetryDelay(
+      error instanceof FetchHttpError ? (error.retryAfter ?? null) : null,
+      Date.now()
+    )
     if (error instanceof FetchHttpError && (error.status === 429 || error.status === 503)) {
       retryAfterAt = Date.now() + delay
     }
@@ -59,31 +57,6 @@ function rememberIcon(key: string, icon: string | null): void {
     expiresAt: now + (icon ? SUCCESS_TTL_MS : FAILURE_TTL_MS)
   })
   if (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value!)
-}
-
-function parseContractIcon(
-  value: unknown,
-  platform: string,
-  contractAddress: string
-): string | null {
-  if (
-    !isRecord(value) ||
-    !isRecord(value.platforms) ||
-    typeof value.platforms[platform] !== 'string' ||
-    value.platforms[platform].toLowerCase() !== contractAddress ||
-    !isRecord(value.image) ||
-    typeof value.image.small !== 'string'
-  ) {
-    return null
-  }
-  try {
-    const url = new URL(value.image.small)
-    return url.protocol === 'https:' && url.hostname === 'coin-images.coingecko.com'
-      ? url.href
-      : null
-  } catch {
-    return null
-  }
 }
 
 export function lookupTokenContractIcon(
@@ -122,16 +95,14 @@ export function lookupTokenContractIcon(
       if (![...activeCallbacks].some(active => active())) return null
       const platform = await platformResolver.resolve(chainId)
       if (!platform || ![...activeCallbacks].some(active => active())) return null
-      const data = await request(
-        `https://api.coingecko.com/api/v3/coins/${platform}/contract/${address}`,
-        { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 8_000, maxBytes: 256 * 1_024 }
-      )
-      const icon = parseContractIcon(data, platform, address)
+      const data = await fetchCoinGeckoContractData(platform, address)
+      const icon = parseCoinGeckoContractIcon(data, platform, address)
       rememberIcon(key, icon)
       return icon
     } catch (error) {
       if (error instanceof FetchHttpError && (error.status === 429 || error.status === 503)) {
-        retryAfterAt = Date.now() + retryDelay(error.retryAfter ?? null)
+        const now = Date.now()
+        retryAfterAt = now + coinGeckoRetryDelay(error.retryAfter ?? null, now)
       }
       rememberIcon(key, null)
       return null

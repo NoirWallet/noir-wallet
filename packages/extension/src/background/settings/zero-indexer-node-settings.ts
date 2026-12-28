@@ -1,22 +1,27 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
-  attestZcashLightwalletdEndpoint,
-  probeZeroIndexerEndpoint
-} from '@/infrastructure/chains/zcash/lightwalletd-client'
+  fetchZeroIndexerRegistry,
+  probeZeroIndexerNode,
+  verifyZcashRpcEndpoint
+} from '@/services/chains/zcash/zero-indexer-node-api'
 import {
   readZeroIndexerEnabled,
   ZERO_INDEXER_NODES_STORAGE_KEY,
   ZERO_INDEXER_REGISTRY_CACHE_KEY,
   ZERO_INDEXER_RUNTIME_STORAGE_KEY
 } from '@/infrastructure/chains/zero-indexer-preferences'
-import { DEFAULT_ZERO_INDEXER_REGISTRY, ZERO_INDEXER_REGISTRY_URL } from '@/config/zero-indexer'
+import { DEFAULT_ZERO_INDEXER_REGISTRY } from '@/config/zero-indexer'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { request } from '@/lib/fetch'
+import {
+  applyZeroIndexerProbeResults,
+  buildZeroIndexerNodeStatus,
+  parseFreshZeroIndexerNodeStatus,
+  projectZeroIndexerBroadcastOptions
+} from '@/core/zcash/zero-indexer-status'
 import {
   createCustomZeroIndexerEndpoint,
   normalizeZeroIndexerUrl,
   parseZeroIndexerNodePreferences,
-  parseZeroIndexerNodeStatus,
   parseZeroIndexerRegistryDocument,
   type ZeroIndexerOptions,
   type ZeroIndexerNetwork,
@@ -25,23 +30,12 @@ import {
   type ZeroIndexerRegistryDocument
 } from '@/core/zcash/zero-indexer'
 
-const REGISTRY_TIMEOUT_MS = 3_000
 const REGISTRY_REFRESH_KEY = 'zero_indexer_registry_refresh_v1'
 const REGISTRY_TTL_MS = 5 * 60_000
 const REGISTRY_RETRY_MS = 60_000
-const PROBE_CACHE_MAX_AGE_MS = 5 * 60_000
 const mutationQueue = new SerialTaskQueue()
 const refreshDedup = new DedupPromise<ZeroIndexerNodeStatus>()
 const registryRefresh = new DedupPromise<boolean>()
-
-async function verifyZcashRpcEndpoint(
-  endpoint: { url: string },
-  network: ZeroIndexerNetwork
-): Promise<number> {
-  const started = performance.now()
-  await attestZcashLightwalletdEndpoint({ baseUrl: endpoint.url, network })
-  return Math.max(0, Math.round(performance.now() - started))
-}
 
 function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return mutationQueue.run(operation)
@@ -71,15 +65,6 @@ function preferCurrentRegistry(
   return DEFAULT_ZERO_INDEXER_REGISTRY
 }
 
-async function fetchRegistry(): Promise<ZeroIndexerRegistryDocument> {
-  const document = await request(ZERO_INDEXER_REGISTRY_URL, {
-    timeoutMs: REGISTRY_TIMEOUT_MS
-  })
-  const parsed = parseZeroIndexerRegistryDocument(document)
-  if (!parsed) throw new Error('ZeroIndexer registry returned an invalid document')
-  return parsed
-}
-
 export async function refreshZeroIndexerRegistry(force = false): Promise<boolean> {
   if (!force) {
     const stored = await chrome.storage.local.get(REGISTRY_REFRESH_KEY)
@@ -93,7 +78,7 @@ export async function refreshZeroIndexerRegistry(force = false): Promise<boolean
   }
   return registryRefresh.run(async () => {
     try {
-      const [current, fetched] = await Promise.all([readRegistry(), fetchRegistry()])
+      const [current, fetched] = await Promise.all([readRegistry(), fetchZeroIndexerRegistry()])
       const accepted = Date.parse(fetched.updatedAt) >= Date.parse(current.updatedAt)
       const changed = accepted && JSON.stringify(current) !== JSON.stringify(fetched)
       await chrome.storage.local.set({
@@ -110,50 +95,6 @@ export async function refreshZeroIndexerRegistry(force = false): Promise<boolean
   })
 }
 
-function buildStatus(
-  network: ZeroIndexerNetwork,
-  enabled: boolean,
-  preferences: ZeroIndexerNodePreferences,
-  registry: ZeroIndexerRegistryDocument,
-  previous?: ZeroIndexerNodeStatus
-): ZeroIndexerNodeStatus {
-  const managedEndpoints = registry.networks[network]
-  const customEndpoints = preferences.networks[network].customEndpoints
-  const selectedEndpointId = preferences.networks[network].selectedEndpointId
-  const selectedExists = [...managedEndpoints, ...customEndpoints].some(
-    endpoint => endpoint.id === selectedEndpointId
-  )
-  const mode = preferences.networks[network].mode === 'fixed' && selectedExists ? 'fixed' : 'auto'
-  const previousUrls = new Map(
-    previous?.network === network
-      ? [...previous.managedEndpoints, ...previous.customEndpoints].map(endpoint => [
-          endpoint.id,
-          endpoint.url
-        ])
-      : []
-  )
-  const probes: ZeroIndexerNodeStatus['probes'] = {}
-  for (const endpoint of [...managedEndpoints, ...customEndpoints]) {
-    const probe = previous?.probes[endpoint.id]
-    if (probe && previousUrls.get(endpoint.id) === endpoint.url) probes[endpoint.id] = probe
-  }
-  const orderedEndpointIds =
-    previous?.network === network &&
-    JSON.stringify(previous.managedEndpoints) === JSON.stringify(managedEndpoints)
-      ? previous.orderedEndpointIds
-      : managedEndpoints.map(endpoint => endpoint.id)
-  return parseZeroIndexerNodeStatus({
-    network,
-    enabled,
-    mode,
-    selectedEndpointId: mode === 'fixed' ? selectedEndpointId : null,
-    managedEndpoints,
-    customEndpoints,
-    orderedEndpointIds,
-    probes
-  })
-}
-
 async function statusFromLocal(network: ZeroIndexerNetwork): Promise<ZeroIndexerNodeStatus> {
   const [preferences, registry, enabled, runtime] = await Promise.all([
     readPreferences(),
@@ -163,25 +104,11 @@ async function statusFromLocal(network: ZeroIndexerNetwork): Promise<ZeroIndexer
       .get(ZERO_INDEXER_RUNTIME_STORAGE_KEY)
       .catch((): Record<string, unknown> => ({}))
   ])
-  const previous = parseFreshRuntimeStatus(runtime[ZERO_INDEXER_RUNTIME_STORAGE_KEY])
-  return buildStatus(network, enabled, preferences, registry, previous)
-}
-
-function parseFreshRuntimeStatus(value: unknown): ZeroIndexerNodeStatus | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const checkedAt = (value as { checkedAt?: unknown }).checkedAt
-  if (
-    typeof checkedAt !== 'number' ||
-    !Number.isFinite(checkedAt) ||
-    checkedAt > Date.now() ||
-    Date.now() - checkedAt > PROBE_CACHE_MAX_AGE_MS
+  const previous = parseFreshZeroIndexerNodeStatus(
+    runtime[ZERO_INDEXER_RUNTIME_STORAGE_KEY],
+    Date.now()
   )
-    return undefined
-  try {
-    return parseZeroIndexerNodeStatus(value)
-  } catch {
-    return undefined
-  }
+  return buildZeroIndexerNodeStatus(network, enabled, preferences, registry, previous)
 }
 
 async function saveStatus(
@@ -222,47 +149,16 @@ async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
     ...preferencesAtProbeStart.networks[network].customEndpoints
   ]
   const outcomes = await Promise.all(
-    endpoints.map(async (endpoint, index) => {
-      try {
-        const latencyMs = endpoint.id.startsWith('custom:')
-          ? await verifyZcashRpcEndpoint(endpoint, network)
-          : await probeZeroIndexerEndpoint(endpoint.url)
-        return { endpoint, index, probe: { status: 'ok' as const, latencyMs } }
-      } catch {
-        return { endpoint, index, probe: { status: 'unreachable' as const } }
-      }
-    })
+    endpoints.map(async endpoint => ({
+      endpoint,
+      probe: await probeZeroIndexerNode(endpoint, network)
+    }))
   )
 
   return enqueue(async () => {
     const [preferences, enabled] = await Promise.all([readPreferences(), readZeroIndexerEnabled()])
-    const status = buildStatus(network, enabled, preferences, registry)
-    const currentUrls = new Map(
-      [...status.managedEndpoints, ...status.customEndpoints].map(endpoint => [
-        endpoint.id,
-        endpoint.url
-      ])
-    )
-    for (const outcome of outcomes) {
-      if (currentUrls.get(outcome.endpoint.id) === outcome.endpoint.url) {
-        status.probes[outcome.endpoint.id] = outcome.probe
-      }
-    }
-    status.orderedEndpointIds = outcomes
-      .filter(outcome =>
-        status.managedEndpoints.some(endpoint => endpoint.id === outcome.endpoint.id)
-      )
-      .sort((left, right) => {
-        const leftReachable = left.probe.status === 'ok'
-        const rightReachable = right.probe.status === 'ok'
-        if (leftReachable !== rightReachable) return leftReachable ? -1 : 1
-        return (
-          (left.probe.latencyMs ?? Infinity) - (right.probe.latencyMs ?? Infinity) ||
-          left.index - right.index
-        )
-      })
-      .map(outcome => outcome.endpoint.id)
-    return saveStatus(status, Date.now())
+    const status = buildZeroIndexerNodeStatus(network, enabled, preferences, registry)
+    return saveStatus(applyZeroIndexerProbeResults(status, outcomes), Date.now())
   })
 }
 
@@ -352,22 +248,12 @@ export async function getZeroIndexerBroadcastOptions(
       .get(ZERO_INDEXER_RUNTIME_STORAGE_KEY)
       .catch((): Record<string, unknown> => ({}))
   ])
-  const status = buildStatus(
+  const status = buildZeroIndexerNodeStatus(
     network,
     enabled,
     preferences,
     registry,
-    parseFreshRuntimeStatus(runtime[ZERO_INDEXER_RUNTIME_STORAGE_KEY])
+    parseFreshZeroIndexerNodeStatus(runtime[ZERO_INDEXER_RUNTIME_STORAGE_KEY], Date.now())
   )
-  if (status.mode === 'fixed') {
-    const selected = [...status.managedEndpoints, ...status.customEndpoints].find(
-      endpoint => endpoint.id === status.selectedEndpointId
-    )
-    return selected ? { urls: [selected.url] } : null
-  }
-  const managedById = new Map(status.managedEndpoints.map(endpoint => [endpoint.id, endpoint]))
-  const urls = status.orderedEndpointIds
-    .map(id => managedById.get(id)?.url)
-    .filter((url): url is string => typeof url === 'string')
-  return { urls }
+  return projectZeroIndexerBroadcastOptions(status)
 }

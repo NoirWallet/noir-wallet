@@ -1,8 +1,6 @@
 import { asRecord as record } from '@/lib/record'
-import type { EvmDAppReadRpc } from '@/infrastructure/chains/evm/evm-rpc-client'
 
-export interface EvmConfirmationEstimateRequest {
-  readonly chainId: string
+export interface EvmConfirmationFeeCaps {
   readonly maxFeePerGasWei: string
   readonly maxPriorityFeePerGasWei: string
 }
@@ -25,25 +23,20 @@ function quantity(value: unknown): bigint | null {
   return typeof value === 'string' && quantityPattern.test(value) ? BigInt(value) : null
 }
 
-export async function estimateEvmFirstConfirmation(
-  rpc: Pick<EvmDAppReadRpc, 'requestDAppRead'>,
-  request: EvmConfirmationEstimateRequest,
-  signal: AbortSignal,
-  nowSeconds = Math.floor(Date.now() / 1000)
-): Promise<EvmConfirmationEstimate | null> {
+export function parseEvmConfirmationFeeCaps(request: EvmConfirmationFeeCaps) {
   if (
     !isEvmConfirmationFeeCap(request.maxFeePerGasWei) ||
     !isEvmConfirmationFeeCap(request.maxPriorityFeePerGasWei)
-  )
+  ) {
     return null
-
+  }
   const maxFee = BigInt(request.maxFeePerGasWei)
   const maxPriority = BigInt(request.maxPriorityFeePerGasWei)
-  if (maxPriority > maxFee) return null
+  return maxPriority <= maxFee ? { maxFee, maxPriority } : null
+}
 
-  const history = record(
-    await rpc.requestDAppRead('eth_feeHistory', ['0x14', 'latest', [90]], signal)
-  )
+export function readEvmConfirmationSample(value: unknown) {
+  const history = record(value)
   if (!history) return null
   const oldest = quantity(history.oldestBlock)
   const baseFees = history.baseFeePerGas
@@ -64,19 +57,32 @@ export async function estimateEvmFirstConfirmation(
   )
     return null
 
-  const firstNumber = `0x${oldest.toString(16)}`
-  const lastNumber = `0x${(oldest + BigInt(SAMPLE_BLOCKS - 1)).toString(16)}`
-  const [firstBlock, lastBlock] = await Promise.all([
-    rpc.requestDAppRead('eth_getBlockByNumber', [firstNumber, false], signal),
-    rpc.requestDAppRead('eth_getBlockByNumber', [lastNumber, false], signal)
-  ])
+  return {
+    oldest,
+    firstNumber: `0x${oldest.toString(16)}`,
+    lastNumber: `0x${(oldest + BigInt(SAMPLE_BLOCKS - 1)).toString(16)}`,
+    baseFees,
+    rewards,
+    gasUsedRatios
+  }
+}
+
+export function projectEvmConfirmationEstimate(
+  sample: NonNullable<ReturnType<typeof readEvmConfirmationSample>>,
+  fees: NonNullable<ReturnType<typeof parseEvmConfirmationFeeCaps>>,
+  firstBlock: unknown,
+  lastBlock: unknown,
+  nowSeconds: number
+): EvmConfirmationEstimate | null {
+  const { oldest, baseFees, rewards, gasUsedRatios } = sample
+  const { maxFee, maxPriority } = fees
   const first = record(firstBlock)
   const last = record(lastBlock)
   if (
     !first ||
     !last ||
     quantity(first.number) !== oldest ||
-    quantity(last.number) !== oldest + 19n
+    quantity(last.number) !== oldest + BigInt(SAMPLE_BLOCKS - 1)
   ) {
     return null
   }
