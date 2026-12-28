@@ -2,6 +2,7 @@ import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { getNearNetworkConfig } from '@/config/networks'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import { submitNearAccountCreation } from '@/infrastructure/chains/near/account-creation'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
@@ -233,7 +234,12 @@ function creationChain(rpc: ReturnType<typeof sharedNearRpc>): NearAccountCreati
     },
     async transactionStatus(transactionHash: string, signerId: string, signal?: AbortSignal) {
       try {
-        const status = (await rpc.getTransactionStatus(transactionHash, signerId, signal)).status
+        const { status } = await nearTransactionNetworkAdapter.getTransactionStatus(
+          rpc,
+          transactionHash,
+          signerId,
+          signal
+        )
         // Optimistic execution is not final. Account creation keeps polling.
         return status === 'executed' ? 'confirming' : status
       } catch (error) {

@@ -17,10 +17,8 @@ import {
   settleMonitorWork
 } from '@/services/chains/transaction-monitor'
 import { createEvmTransactionSegmentEvent } from '@/infrastructure/chains/evm/evm-transaction-lifecycle'
-import {
-  observeEvmTransaction,
-  type EvmTransactionObservation
-} from '@/infrastructure/chains/evm/evm-transaction-observer'
+import type { EvmTransactionObservation } from '@/infrastructure/chains/evm/evm-transaction-observer'
+import { evmTransactionNetworkAdapter } from '@/infrastructure/chains/evm/evm-transaction-network-adapter'
 import type { EvmBroadcastRpc } from '@/infrastructure/chains/evm/evm-rpc-client'
 import type {
   EvmActivityHistorySource,
@@ -271,10 +269,11 @@ export class EvmTransactionMonitor {
   ): Promise<'applied' | 'unchanged'> {
     const transactionHash = segment.evidence?.transactionHash
     if (!transactionHash) throw new Error('Monitored EVM transaction has no transaction hash')
-    if (segment.status === 'signed' && !(await this.rpc.hasTransaction(transactionHash))) {
+    const adapter = evmTransactionNetworkAdapter
+    if (segment.status === 'signed' && !(await adapter.hasTransaction(this.rpc, transactionHash))) {
       return this.findAndPersistReplacement(graph, segment, transactionHash)
     }
-    const observation = await observeEvmTransaction(transactionHash, this.rpc)
+    const observation = await adapter.getTransactionStatus(transactionHash, this.rpc)
     if (observation === null) {
       if (!this.replacementSource) return 'unchanged'
       const location = await this.rpc.getTransactionLocation(transactionHash)

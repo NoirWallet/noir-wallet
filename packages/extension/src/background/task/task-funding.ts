@@ -12,6 +12,7 @@ import { createJupiterTokenInfoReader } from '@/services/task/jupiter-tokens'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import { deriveSolanaAssociatedTokenAccount } from '@/infrastructure/chains/solana/solana-transaction-builder'
 import { SOLANA_TOKEN_PROGRAMS } from '@/infrastructure/chains/solana/solana-rpc-types'
+import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
@@ -295,9 +296,11 @@ export function createBackgroundTaskFundingLoopService(
       getTokenAccounts: tokenAccounts,
       getLatestBlockhash: () => rpc.getLatestBlockhash(),
       getBlockHeight: () => rpc.getBlockHeight(),
-      getSignatureStatus: signature => rpc.getSignatureStatus(signature),
+      getSignatureStatus: signature =>
+        solanaTransactionNetworkAdapter.getTransactionStatus(rpc, signature),
       getTransactionSummary: (signature, owner) => rpc.getTransactionSummary(signature, owner),
-      broadcast: transaction => rpc.broadcastSignedTransaction(transaction),
+      broadcast: transaction =>
+        solanaTransactionNetworkAdapter.submitSignedTransaction(rpc, transaction),
       ownTokenAccounts: owner => [
         deriveSolanaAssociatedTokenAccount(
           owner,

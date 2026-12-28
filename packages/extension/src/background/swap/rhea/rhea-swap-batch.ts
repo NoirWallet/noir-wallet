@@ -69,6 +69,7 @@ import {
 } from '@/infrastructure/chains/near'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import type { NearCommitBroadcastRpc } from '@/infrastructure/chains/near/near-rpc-types'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
   IndexedDbStorageV2Repository,
@@ -805,7 +806,8 @@ export function createBatchExecution(options: BatchOptions) {
     validate: () => Promise<void>
   ) {
     const { sourceHash, transaction } = signed
-    const readStatus = async () => (await rpc.getTransactionStatus(sourceHash, sender)).status
+    const lookup = () => nearTransactionNetworkAdapter.getTransactionStatus(rpc, sourceHash, sender)
+    const readStatus = async () => (await lookup()).status
     if (recovering) {
       const status = await readStatus()
       if (status === 'failed')
@@ -814,14 +816,14 @@ export function createBatchExecution(options: BatchOptions) {
     }
     await validate()
     try {
-      const result = await rpc.broadcastSignedTransactionAndWait(transaction)
+      const result = await nearTransactionNetworkAdapter.broadcastAndWait(rpc, transaction)
       assertNearCommitSucceeded(result, sourceHash)
       return true
     } catch (error) {
       if (error instanceof NearSwapCommitError) throw error
       const retryable = isRetryableNearBroadcastError(error)
       const observation = await observeNearBroadcast(
-        () => rpc.getTransactionStatus(sourceHash, sender),
+        lookup,
         options.delay ?? (ms => waitForDelayOrAbort(ms)),
         retryable ? NEAR_BROADCAST_STATUS_ATTEMPTS : 1
       )

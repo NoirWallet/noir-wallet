@@ -3,11 +3,11 @@ import { transactionRecorder } from '../../transactions/transaction-recorder'
 import { WALLET_CONFIG, ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import {
-  lookupTransaction,
   getBlockCount,
   type TxLookup,
   type ZcashConfirmationRpc
 } from '@/infrastructure/chains/zcash/zcash-node-rpc'
+import { zcashTransactionNetworkAdapter } from '@/infrastructure/zcash/transaction-network-adapter'
 import {
   decideMonitorSignal,
   isExpiredAtTip,
@@ -459,7 +459,7 @@ export class ZcashTxMonitor {
           (tx.type == null || record.type === tx.type) &&
           (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
         if (recoverable) {
-          const lookup = await lookupTransaction(rpc, tx.txHash)
+          const lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
           if (lookup.status === 'confirmed') {
             if (lookup.confirmations >= ZCASH_CONFIRMATIONS) {
               await this.finalizeTx(
@@ -496,7 +496,7 @@ export class ZcashTxMonitor {
         await this.finalizeTx(tx, record.status, 'confirmed', record.confirmations, undefined, true)
         return
       }
-      let lookup = await lookupTransaction(rpc, tx.txHash)
+      let lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
       let expired = false
       const origin = record.txHash?.trim().toLowerCase() === tx.txHash.trim().toLowerCase()
       const expiryHeight = origin ? (record.expiryHeight ?? tx.expiryHeight) : undefined
@@ -508,7 +508,9 @@ export class ZcashTxMonitor {
       ) {
         const tip = await getBlockCount(rpc)
         expired = isExpiredAtTip(tip, expiryHeight, EXPIRY_BUFFER_BLOCKS)
-        if (expired) lookup = await lookupTransaction(rpc, tx.txHash)
+        if (expired) {
+          lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
+        }
       }
 
       const elapsedMs = Date.now() - tx.startTime

@@ -16,7 +16,7 @@ import {
 import { WalletDAppConnectionCoordinator } from '../../../src/background/dapp/wallet-dapp-connection.ts'
 import { DAppExecutionModeTransitionCoordinator } from '../../../src/core/dapp/dapp-execution-mode.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition.ts'
-import { signApprovedDAppMessage } from '../../../src/background/dapp/dapp-message-signing.ts'
+import { dappSigningAdapters } from '../../../src/background/dapp/signing-adapters.ts'
 import { readPromptSourceWindowId } from '../../../src/background/surface/extension-prompt-surface.ts'
 import { dappApprovalMetadata } from '../../../src/background/dapp/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
@@ -462,7 +462,7 @@ function balanceHandlerFixture(manager) {
       withSyncPriority,
       withTxSyncPause: (_walletId, operation) => withSyncPriority(operation)
     },
-    './dapp-message-signing': { signApprovedDAppMessage },
+    './signing-adapters': { dappSigningAdapters },
     '../surface/extension-prompt-surface': { readPromptSourceWindowId },
     './dapp-document': { dappApprovalMetadata },
     './dapp-session-accounts': sessionAccounts,
