@@ -247,6 +247,7 @@ import {
   handleGasStationBinding,
   handleGasStationWithdrawal,
   handleGasStationZecAddress,
+  handleGasStationZecQuoteViewer,
   scopedGasStationApiFor
 } from './gas-station'
 import { handleGasStationMerge, handleGasStationSourceBalance } from './gas-station-merge'
@@ -3626,6 +3627,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (runtimeMessage.type === 'GAS_STATION_ZEC_ADDRESS') {
     handleGasStationZecAddress(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_ZEC_QUOTE_VIEWER') {
+    handleGasStationZecQuoteViewer(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
       readActiveScope: readActiveWalletScope,
       isUnavailable: () => networkRestartRequired || walletLockCleanupPending

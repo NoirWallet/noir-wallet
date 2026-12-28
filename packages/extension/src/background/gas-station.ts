@@ -15,7 +15,8 @@ import { bytesToHex } from '@/lib/bytes'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { resolveGasStationPrimaryAccountFromSnapshot } from './gas-station-signer-model'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
-import type { Network } from '@/types'
+import type { FundingSource, Network } from '@/types'
+import { resolveZcashOneClickViewer } from './one-click-status-signing'
 import {
   GasStationApi,
   type ChainFamily,
@@ -944,4 +945,65 @@ export function handleGasStationZecAddress(
   })()
     .then(result => sendResponse({ result }))
     .catch(() => sendResponse({ error: 'ZEC Gas Station address unavailable' }))
+}
+
+export function handleGasStationZecQuoteViewer(
+  message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (
+    response:
+      | {
+          result: {
+            chainFamily: 'zcash'
+            walletAddress: string
+            signingMode: 'transparent' | 'derived'
+          }
+        }
+      | { error: string }
+  ) => void,
+  dependencies: {
+    network: Network
+    readActiveScope: () => Promise<Scope | null>
+    isUnavailable: () => boolean
+  }
+): void {
+  if (
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    dependencies.isUnavailable()
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  const fundingSource = message.fundingSource
+  const refundTo = message.refundTo
+  if (
+    (fundingSource !== 'transparent' && fundingSource !== 'shielded') ||
+    typeof refundTo !== 'string' ||
+    refundTo.length === 0
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  void (async () => {
+    const scope = await dependencies.readActiveScope()
+    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    const viewer = await resolveZcashOneClickViewer(
+      { network: scope.network, walletId: scope.keyDomainId, accountId: scope.accountId },
+      refundTo,
+      fundingSource as FundingSource
+    )
+    if (
+      viewer?.chainFamily !== 'zcash' ||
+      (viewer.signingMode !== 'transparent' && viewer.signingMode !== 'derived')
+    ) {
+      throw new Error('ZEC Gas Station quote viewer unavailable')
+    }
+    return {
+      chainFamily: 'zcash' as const,
+      walletAddress: viewer.walletAddress,
+      signingMode: viewer.signingMode
+    }
+  })()
+    .then(result => sendResponse({ result }))
+    .catch(() => sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' }))
 }

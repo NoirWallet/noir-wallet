@@ -47,6 +47,48 @@ export async function resolveGasStationZecBindingAddress(): Promise<string> {
   return address
 }
 
+/** Resolve the 1Click owner for a Legacy or Shield ZEC deposit quote. */
+export async function resolveGasStationZcashQuoteViewer(input: {
+  readonly fundingSource: 'transparent' | 'shielded'
+  readonly refundTo: string
+}): Promise<{
+  readonly chainFamily: 'zcash'
+  readonly walletAddress: string
+  readonly signingMode: 'transparent' | 'derived'
+}> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'GAS_STATION_ZEC_QUOTE_VIEWER',
+    fundingSource: input.fundingSource,
+    refundTo: input.refundTo
+  })
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('result' in response) ||
+    !response.result ||
+    typeof response.result !== 'object' ||
+    !('chainFamily' in response.result) ||
+    response.result.chainFamily !== 'zcash' ||
+    !('walletAddress' in response.result) ||
+    typeof response.result.walletAddress !== 'string' ||
+    !('signingMode' in response.result) ||
+    (response.result.signingMode !== 'transparent' && response.result.signingMode !== 'derived')
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station quote viewer unavailable')
+  }
+  if (
+    (input.fundingSource === 'transparent' && response.result.signingMode !== 'transparent') ||
+    (input.fundingSource === 'shielded' && response.result.signingMode !== 'derived')
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station quote viewer unavailable')
+  }
+  return {
+    chainFamily: 'zcash',
+    walletAddress: response.result.walletAddress,
+    signingMode: response.result.signingMode
+  }
+}
+
 function isBoundAddress(
   family: GasStationBindFamily,
   address: string,

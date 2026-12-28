@@ -24,6 +24,7 @@ const { prepareGasStationDepositSend } =
 const {
   resolveGasStationDepositPair,
   resolveGasStationDepositCreditAccount,
+  resolveGasStationDepositGasCredit,
   resolveGasStationDepositZcashRefund,
   resolveGasStationZcashDepositSource,
   fetchGasStationDepositQuote
@@ -579,6 +580,17 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
                 preferredForReceive: true
               }
             ]
+          },
+          {
+            chain: { family: 'evm', id: 'eip155:1', network: { kind: 'mainnet' } },
+            addresses: [
+              {
+                value: '0x' + '12'.repeat(20),
+                scheme: 'evm',
+                privacy: 'transparent',
+                preferredForReceive: true
+              }
+            ]
           }
         ]
       }
@@ -605,9 +617,10 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
     resolveGasStationDepositZcashRefund(accountCatalog.accounts[0], 'mainnet', 'shielded'),
     shielded
   )
-  assert.deepEqual(resolveGasStationDepositCreditAccount(accountCatalog, 'zcash', zcashChainId), {
-    chainFamily: 'zcash',
-    address: transparent
+  assert.equal(resolveGasStationDepositCreditAccount(accountCatalog, 'evm', zcashChainId), null)
+  assert.deepEqual(resolveGasStationDepositGasCredit(accountCatalog, 'zcash', zcashChainId), {
+    chainFamily: 'evm',
+    address: '0x' + '12'.repeat(20)
   })
   const originalFetch = globalThis.fetch
   let sentBody
@@ -632,30 +645,45 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
       amount: '100000000',
       availableRaw: '100000000',
       refundTo: transparent,
-      creditAccount: { chainFamily: 'zcash', address: transparent },
+      creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
       viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
     })
     assert.equal(quote.quoteStatus, 'success')
     assert.equal(sentBody.originAsset, 'nep141:zec.omft.near')
     assert.equal(sentBody.refundTo, transparent)
-    assert.equal(sentBody.gasDepositsChainFamily, 'zcash')
+    assert.equal(sentBody.gasDepositsChainFamily, 'evm')
+    assert.equal(sentBody.gasDepositsAddress, '0x' + '12'.repeat(20))
+    assert.equal(sentBody.user, transparent)
+    const derived = 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu'
     const shieldedQuote = await fetchGasStationDepositQuote({
       ...input,
       amount: '200000000',
       availableRaw: '200000000',
       refundTo: shielded,
-      creditAccount: { chainFamily: 'zcash', address: transparent },
-      viewer: { chainFamily: 'zcash', walletAddress: shielded, signingMode: 'derived' }
+      creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+      viewer: { chainFamily: 'zcash', walletAddress: derived, signingMode: 'derived' }
     })
     assert.equal(shieldedQuote.quoteStatus, 'success')
     assert.equal(sentBody.refundTo, shielded)
+    assert.equal(sentBody.user, derived)
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...input,
+        amount: '200000000',
+        availableRaw: '200000000',
+        refundTo: shielded,
+        creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
+        viewer: { chainFamily: 'zcash', walletAddress: shielded, signingMode: 'derived' }
+      }),
+      /unavailable/
+    )
     await assert.rejects(
       fetchGasStationDepositQuote({
         ...input,
         amount: '200000000',
         availableRaw: '100000000',
         refundTo: transparent,
-        creditAccount: { chainFamily: 'zcash', address: transparent },
+        creditAccount: { chainFamily: 'evm', address: '0x' + '12'.repeat(20) },
         viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
       }),
       /unavailable/
@@ -914,6 +942,7 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
     catalog,
     fundingSource: 'transparent',
     refundAddress: transparent,
+    viewerAddress: transparent,
     availableRaw: '100000000'
   })
   assert.equal(source?.refundAddress, transparent)
@@ -926,6 +955,7 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
       catalog,
       fundingSource: 'shielded',
       refundAddress: shielded,
+      viewerAddress: 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu',
       availableRaw: '200000000'
     })?.refundAddress,
     shielded
@@ -938,6 +968,7 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
       catalog,
       fundingSource: 'transparent',
       refundAddress: shielded,
+      viewerAddress: transparent,
       availableRaw: '100000000'
     }),
     null

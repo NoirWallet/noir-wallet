@@ -126,7 +126,8 @@ function validate(input: DepositSendRequest): {
     network: context.network,
     portfolio: context.portfolio,
     catalog: context.catalog,
-    target: context.target
+    target: context.target,
+    requireFresh: false
   })
   const held = context.portfolio.assets.filter(asset => asset.asset.id === input.assetId)
   const quote = input.quote.quoteStatus === 'success' ? input.quote.quoteSuccessResult?.quote : null
@@ -251,7 +252,8 @@ function validatePrepared(send: PreparedMultichainDepositSend): void {
         network: context.network,
         portfolio: context.portfolio,
         catalog: context.catalog,
-        target: context.target
+        target: context.target,
+        requireFresh: false
       })?.origin.assetId ||
     binding.destination.recipient !== recipient ||
     binding.destination.expectedAmountRaw !== quote.amountOut ||
@@ -296,7 +298,7 @@ function createZcashQuoteBinding(
 ): QuoteBinding {
   const viewer = {
     chainFamily: 'zcash' as const,
-    walletAddress: source.refundAddress,
+    walletAddress: source.viewerAddress,
     signingMode:
       source.fundingSource === 'shielded' ? ('derived' as const) : ('transparent' as const)
   }
