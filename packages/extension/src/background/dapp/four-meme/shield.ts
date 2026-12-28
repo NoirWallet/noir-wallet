@@ -36,7 +36,7 @@ import {
   withFourMemeBatchLock,
   writeFourMemeBatch,
   writeFourMemeExecutionDiagnostic,
-  writeFourMemeStatus,
+  writeFourMemeStatus as persistStatus,
   type FourMemeReceivingRecord,
   type FourMemeStatusRecord,
   type FourMemeStatusName
@@ -96,22 +96,6 @@ function publicReceiving(record: FourMemeReceivingRecord, referenceId: string) {
     chain: FOUR_MEME_CHAIN_ID,
     referenceId
   })
-}
-
-export async function persistStatus(
-  scope: FourMemeScope,
-  direction: FourMemeDirection,
-  record: Omit<FourMemeStatusRecord, 'updatedAt'>,
-  observation = false
-): Promise<void> {
-  await writeFourMemeStatus(
-    scope.network,
-    scope.keyDomainId,
-    scope.accountId,
-    direction,
-    record,
-    observation
-  )
 }
 
 async function recoverVisibleAddresses(scope: FourMemeScope, accountIndex: number): Promise<void> {

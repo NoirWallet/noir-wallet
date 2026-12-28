@@ -10,7 +10,8 @@ import {
 } from '@/core/dapp/four-meme/digest'
 import { signFourMemeReceivingPayload } from './keyring'
 import { createFourMemeBscRpc, type FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
-import { finalizeFourMemeOmniTrade } from './finalize'
+import { finalizeFourMemeOmniTrade } from '@/services/dapp/four-meme/finalize'
+import { writeFourMemeExecutionDiagnostic } from './store'
 import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import {
@@ -306,6 +307,7 @@ export async function executeFourMemeBuild(input: {
       throw new Error('Four.meme signing failed')
     }
     const finalized = await finalizeFourMemeOmniTrade({
+      onFailure: writeFourMemeExecutionDiagnostic,
       signature: signed.signature,
       messageToSign: input.build.omniTradeMessage,
       amount: input.build.amount

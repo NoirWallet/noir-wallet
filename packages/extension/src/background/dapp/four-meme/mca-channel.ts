@@ -9,33 +9,23 @@ import { executeFourMemeMcaFunding } from './mca'
 import { signFourMemeReceivingPayload } from './keyring'
 import { resolveFourMemePayerAccount } from './payer'
 import { FOUR_MEME_BSC_ZEC_DECIMALS } from '@/core/dapp/four-meme/origin'
+import { formatFourMemeUnits, fourMemeDecimalToRaw } from '@/core/dapp/four-meme/units'
 import { fourMemeApprovalSessionKey, hasFourMemeApproval, writeFourMemeApproval } from './session'
 import {
   getFourMemeReceivingAddress,
   parseReview,
-  persistStatus,
   readShieldedAddress,
   requireMainnet,
   requireOrigin,
   requireSoftwareAccount
 } from './shield'
-import { readFourMemeBatch, readFourMemeMcaFundingReceipt } from './store'
+import {
+  readFourMemeBatch,
+  readFourMemeMcaFundingReceipt,
+  writeFourMemeStatus as persistStatus
+} from './store'
 import type { FourMemeParams, FourMemeScope } from '@/core/dapp/four-meme/params'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
-
-function formatBnb(raw: bigint): string {
-  const padded = raw.toString().padStart(19, '0')
-  const whole = padded.slice(0, -18)
-  const fraction = padded.slice(-18).replace(/0+$/, '')
-  return fraction ? `${whole}.${fraction}` : whole
-}
-
-function decimalBnbToWei(amount: string): bigint {
-  if (!/^\d+(?:\.\d+)?$/.test(amount)) return 0n
-  const [whole, fraction = ''] = amount.split('.')
-  const fractionRaw = (fraction + '0'.repeat(18)).slice(0, 18)
-  return BigInt(whole || '0') * 10n ** 18n + BigInt(fractionRaw || '0')
-}
 
 async function requireApprovedFourMemeSession(input: {
   readonly origin: string
@@ -133,7 +123,7 @@ export async function approveFourMemeShield(input: {
       throw new ShieldProviderError(-32602, 'MCA setup fee is unavailable.')
     }
     const payerBalance = await readFourMemeNativeBalance(rpc, payer.address)
-    const feeWei = decimalBnbToWei(review.mcaSetupFeeBnb)
+    const feeWei = fourMemeDecimalToRaw(review.mcaSetupFeeBnb, 18)
     if (payerBalance < feeWei) {
       throw new ShieldProviderError(-32602, 'Main account BNB balance is too low for MCA setup.')
     }
@@ -266,7 +256,7 @@ export async function getFourMemePayer(input: {
   const raw = await readFourMemeNativeBalance(rpc, payer.address)
   return Object.freeze({
     address: payer.address,
-    bnbBalance: formatBnb(raw),
+    bnbBalance: formatFourMemeUnits(raw.toString(), 18),
     bnbBalanceRaw: raw.toString()
   })
 }
