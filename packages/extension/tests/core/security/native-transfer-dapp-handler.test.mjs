@@ -29,22 +29,23 @@ function harness(config, overrides = {}) {
   let unlocked = true
   const approvalCalls = []
   const events = []
-  const context = {
+  const makeContext = (accountId, address, accountIndex = 0) => ({
     chainAccount: {
-      id: `chain-account:${config.providerId}:active`,
+      id: `chain-account:${config.providerId}:${accountId}`,
       scope: {
         keyDomainId: 'wallet-1',
-        accountId: 'account-1',
+        accountId,
         chainId: config.chainId
       },
       derivation: { scheme: 'slip10', path: 'm/test' },
-      identity: { kind: 'account-identifier', value: config.address },
+      identity: { kind: 'account-identifier', value: address },
       createdAt: 1
     },
-    accountIndex: 0,
+    accountIndex,
     keyDomainSource: { kind: 'software', mnemonicWordCount: 24 },
     ...(config.publicKey === undefined ? {} : { publicKey: config.publicKey })
-  }
+  })
+  let context = makeContext('account-1', config.address)
   const manager = {
     async getAllConnections() {
       return authorization
@@ -53,6 +54,9 @@ function harness(config, overrides = {}) {
     },
     async getChainAuthorization() {
       return authorization
+    },
+    async getAuthorizationRevision() {
+      return 1
     },
     async setChainAuthorizedAccounts(_origin, _tabInfo, chainId, accounts, binding) {
       authorization = { chainId, accounts, binding }
@@ -94,6 +98,9 @@ function harness(config, overrides = {}) {
     manager,
     setUnlocked(value) {
       unlocked = value
+    },
+    setActiveAccount(accountId, address, accountIndex = 0) {
+      context = makeContext(accountId, address, accountIndex)
     }
   }
 }
@@ -177,6 +184,76 @@ for (const config of configs) {
         eventName: 'accountsChanged',
         data: []
       })
+    })
+
+    test('hides provider accounts when the current account is unauthorized', async () => {
+      const accountA = JSON.stringify(['wallet-1', 'account-1'])
+      const accountB = JSON.stringify(['wallet-1', 'account-2'])
+      const accountC = JSON.stringify(['wallet-1', 'account-3'])
+      const addressB =
+        config.providerId === 'solana'
+          ? '7gyGAp71YXQRoxmFBaHxofQXAipvgHyBKPyfUFJVDZzR'
+          : 'second.testnet'
+      const addressC =
+        config.providerId === 'solana'
+          ? '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin'
+          : 'third.testnet'
+      const state = harness(config, {
+        approvalSelectedIds: [accountA, accountB],
+        listAccounts: async () => [
+          {
+            id: accountA,
+            label: 'Wallet 1 · Account 1',
+            reference: { walletId: 'wallet-1', accountId: 'account-1' },
+            address: config.address
+          },
+          {
+            id: accountB,
+            label: 'Wallet 1 · Account 2',
+            reference: { walletId: 'wallet-1', accountId: 'account-2' },
+            address: addressB
+          },
+          {
+            id: accountC,
+            label: 'Wallet 1 · Account 3',
+            reference: { walletId: 'wallet-1', accountId: 'account-3' },
+            address: addressC
+          }
+        ]
+      })
+
+      await state.handler.request({ method: 'connect' }, 'https://dapp.example', {})
+      await expect(
+        state.handler.request({ method: 'getAccounts' }, 'https://dapp.example', {})
+      ).resolves.toEqual([config.address, addressB])
+
+      state.setActiveAccount('account-3', addressC, 2)
+      state.events.length = 0
+      await expect(
+        state.handler.request({ method: 'getAccounts' }, 'https://dapp.example', {})
+      ).resolves.toEqual([])
+      await expect(state.handler.loadAuthorizedAccount('https://dapp.example')).rejects.toThrow(
+        `This site is not authorized for ${config.familyName}.`
+      )
+      await expect(state.handler.getSessionAccounts('https://dapp.example')).resolves.toEqual([
+        config.address,
+        addressB
+      ])
+      expect(
+        state.events.filter(event => event.eventName === 'accountCapabilitiesChanged')
+      ).toEqual([])
+      await state.handler.notifyAccountsChanged('https://dapp.example')
+      expect(state.events.at(-1)).toEqual({
+        origin: 'https://dapp.example',
+        chainId: config.providerId,
+        eventName: 'accountsChanged',
+        data: []
+      })
+
+      state.setActiveAccount('account-1', config.address)
+      await expect(
+        state.handler.request({ method: 'getAccounts' }, 'https://dapp.example', {})
+      ).resolves.toEqual([config.address, addressB])
     })
 
     test('limits a wallet-side account event to the requested site', async () => {

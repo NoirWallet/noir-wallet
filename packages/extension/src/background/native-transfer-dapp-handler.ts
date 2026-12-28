@@ -62,6 +62,7 @@ export interface BackgroundNativeTransferDAppHandlerOptions<
     | 'getAuthorizationRevision'
     | 'removeChainAuthorization'
     | 'setChainAuthorizedAccounts'
+    | 'addChainAuthorizedAccount'
   >
   readonly approval: NativeTransferDAppApprovalPort
   readonly loadActiveContext: () => Promise<Context | null>
@@ -115,6 +116,7 @@ export interface NativeDAppSigningOptions<
     BackgroundNativeTransferDAppHandler,
     | 'request'
     | 'notifyAccountsChanged'
+    | 'connectCurrentAccountToDApp'
     | 'prepareSessionAccountSelection'
     | 'resolveSessionAccountSelection'
     | 'getSessionAccounts'
@@ -425,6 +427,17 @@ export class BackgroundNativeTransferDAppHandler<
     }
   }
 
+  /** The wallet connection coordinator holds the account-transition lock. */
+  async connectCurrentAccountToDApp(origin: string): Promise<void> {
+    const active = await this.requireUnlockedActiveAccount()
+    await this.options.manager.addChainAuthorizedAccount(
+      origin,
+      this.options.chainId,
+      active.reference
+    )
+    await this.notifyAccountsChanged(origin)
+  }
+
   async notifyAccountsChanged(origin?: string): Promise<void> {
     const connections = await this.options.manager.getAllConnections()
     const matching = connections.filter(
@@ -492,7 +505,7 @@ export class BackgroundNativeTransferDAppHandler<
   }
 
   async getSessionAccounts(origin: string): Promise<readonly string[]> {
-    return this.getAccounts(origin)
+    return this.listAuthorizedAccounts(origin, false)
   }
 
   private async loadActiveAccount(): Promise<ActiveDAppAccount<Context>> {
@@ -564,6 +577,13 @@ export class BackgroundNativeTransferDAppHandler<
   }
 
   private async getAccounts(origin: string): Promise<readonly string[]> {
+    return this.listAuthorizedAccounts(origin, true)
+  }
+
+  private async listAuthorizedAccounts(
+    origin: string,
+    requireCurrentAccount: boolean
+  ): Promise<readonly string[]> {
     try {
       const active = await this.requireUnlockedActiveAccount()
       const authorization = await this.options.manager.getChainAuthorization(
@@ -571,33 +591,28 @@ export class BackgroundNativeTransferDAppHandler<
         this.options.chainId
       )
       if (!authorization) return Object.freeze([])
+      const currentAuthorized = authorization.accounts.some(account =>
+        accountRefsEqual(account, active.reference)
+      )
+      if (requireCurrentAccount && !currentAuthorized) return Object.freeze([])
       const available = await this.listAvailableAccounts(active)
-      if (this.options.providerId === 'solana') {
+      const authorized = available.filter(item =>
+        authorization.accounts.some(account => accountRefsEqual(account, item.reference))
+      )
+      if (requireCurrentAccount && this.options.providerId === 'solana') {
         await this.options.approval
           .broadcastProviderEvent(
             origin,
             'solana',
             'accountCapabilitiesChanged',
-            available
-              .filter(item =>
-                authorization.accounts.some(account => accountRefsEqual(account, item.reference))
-              )
-              .map(item => ({
-                address: item.address,
-                signMessage: item.messageSigningSupported === true
-              }))
+            authorized.map(item => ({
+              address: item.address,
+              signMessage: item.messageSigningSupported === true
+            }))
           )
           .catch(() => {})
       }
-      return Object.freeze([
-        ...new Set(
-          available
-            .filter(item =>
-              authorization.accounts.some(account => accountRefsEqual(account, item.reference))
-            )
-            .map(item => item.address)
-        )
-      ])
+      return Object.freeze([...new Set(authorized.map(item => item.address))])
     } catch {
       return Object.freeze([])
     }

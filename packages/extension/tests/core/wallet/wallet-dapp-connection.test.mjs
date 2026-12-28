@@ -17,6 +17,7 @@ function fixture({
   evm = true,
   sharedEvm = false,
   zcash = false,
+  near = false,
   caip25 = false
 } = {}) {
   const transition = new AccountContextTransitionCoordinator()
@@ -35,8 +36,17 @@ function fixture({
       ? { evmAuthorization: { accounts: [previous], binding: previous } }
       : {}),
     ...(evm && !sharedEvm && !caip25
-      ? { chainAuthorizations: [{ chainId: evmChainId, accounts: [previous], binding: previous }] }
-      : {}),
+      ? {
+          chainAuthorizations: [
+            { chainId: evmChainId, accounts: [previous], binding: previous },
+            ...(near ? [{ chainId: nearChainId, accounts: [previous], binding: previous }] : [])
+          ]
+        }
+      : near
+        ? {
+            chainAuthorizations: [{ chainId: nearChainId, accounts: [previous], binding: previous }]
+          }
+        : {}),
     ...(zcash
       ? {
           authorizedAccounts: [previous],
@@ -75,6 +85,7 @@ function fixture({
     loadActiveAccount: async () => active,
     getEvmChainId: () => currentEvmChainId,
     getZcashChainId: () => zcashChainId,
+    getNearChainId: () => nearChainId,
     connectEvm: async () => {
       calls.push('evm')
       const grant = sharedEvm || caip25 ? dapp.evmAuthorization : dapp.chainAuthorizations[0]
@@ -87,6 +98,12 @@ function fixture({
       dapp.authorizedAccounts = [previous, active.reference]
       dapp.boundWalletId = active.reference.walletId
       dapp.boundAccountId = active.reference.accountId
+    },
+    connectNear: async () => {
+      calls.push('near')
+      const grant = dapp.chainAuthorizations.find(item => item.chainId === nearChainId)
+      grant.accounts = [previous, active.reference]
+      grant.binding = active.reference
     },
     connectSession: async (origin, chainIds, account) => {
       calls.push(['session', chainIds, account])
@@ -165,6 +182,32 @@ test('a Zcash-only account is not routed into a sites existing EVM grant', async
   await state.coordinator.connectCurrentAccount(state.dapp.origin)
   assert.deepEqual(state.calls, ['zcash'])
   assert.deepEqual(state.dapp.chainAuthorizations[0].accounts, [previous])
+  assert.equal((await state.coordinator.getCurrentTabDAppStatus()).currentAccountAuthorized, true)
+})
+
+test('a pure NEAR site can Connect the current account', async () => {
+  const state = fixture({ chains: [nearChainId], evm: false, near: true })
+  const disconnected = await state.coordinator.getCurrentTabDAppStatus()
+  assert.equal(disconnected.currentAccountAuthorized, false)
+  assert.equal(disconnected.canConnectCurrentAccount, true)
+  await state.coordinator.connectCurrentAccount(state.dapp.origin)
+  assert.deepEqual(state.calls, ['near'])
+  assert.deepEqual(state.dapp.chainAuthorizations[0].accounts, [previous, current])
+  assert.deepEqual(state.dapp.chainAuthorizations[0].binding, current)
+  assert.equal((await state.coordinator.getCurrentTabDAppStatus()).currentAccountAuthorized, true)
+})
+
+test('mixed EVM and NEAR Connect updates both grants and requires both for connected status', async () => {
+  const state = fixture({ chains: [evmChainId, nearChainId], near: true })
+  state.dapp.chainAuthorizations[0].accounts.push(current)
+  assert.equal((await state.coordinator.getCurrentTabDAppStatus()).currentAccountAuthorized, false)
+  await state.coordinator.connectCurrentAccount(state.dapp.origin)
+  assert.deepEqual(state.calls, ['evm', 'near'])
+  assert.deepEqual(
+    state.dapp.chainAuthorizations.find(item => item.chainId === nearChainId).binding,
+    current
+  )
+  assert.deepEqual(state.dapp.chainAuthorizations[0].binding, current)
   assert.equal((await state.coordinator.getCurrentTabDAppStatus()).currentAccountAuthorized, true)
 })
 
