@@ -1,4 +1,4 @@
-import { AssetPriceStore } from '@/store/price/background'
+import { AssetPriceStore } from './asset-price-host'
 import { readBatchPrices } from '@/services/market/batch-price-requests'
 import { readDefiLlamaSwapPrice } from '@/services/market/defi-llama-swap-price'
 import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'

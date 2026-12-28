@@ -3,7 +3,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatInsufficientBalance } from '@/lib/format'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { calculateSuggestedPrivateGasFundingRaw } from '@/core/transactions/private-funding'
-import { assetPriceClient } from '@/store/price'
+import { assetPriceClient } from '@/services/market'
 
 export interface EvmGasFundingDetails {
   readonly chainId: string
@@ -125,7 +125,7 @@ export async function loadEvmGasFundingPreview(
   scope: { readonly walletId: string; readonly accountId: string }
 ): Promise<EvmGasFundingPreview> {
   const [portfolio, price] = await Promise.allSettled([
-    import('@/store/balance').then(({ refreshPortfolioForActiveAccount }) =>
+    import('@/services/balance').then(({ refreshPortfolioForActiveAccount }) =>
       refreshPortfolioForActiveAccount(scope, {
         chainIds: [details.chainId],
         refreshConfidential: false

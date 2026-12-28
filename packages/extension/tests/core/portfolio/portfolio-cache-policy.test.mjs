@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { createBalanceTransport } from '../../../src/store/balance/transport.ts'
+import { createBalanceTransport } from '../../../src/services/balance/transport.ts'
 import { portfolioChainRefreshAt } from '../../../src/core/portfolio/refresh-policy.ts'
 import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import {
@@ -255,6 +255,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
   const store = await import('../../../src/store/balance/index.ts')
+  const client = await import('../../../src/services/balance/index.ts')
   const previousWallet = useWalletStore.getState()
   const previousAccountData = useAccountDataStore.getState()
   const walletStorage = useWalletStore.persist.getOptions().storage
@@ -281,12 +282,12 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
     const walletId = oldReplyFails ? 'zcash-wallet-rejected' : 'zcash-wallet-resolved'
     const scope = { network, walletId, accountId }
     const { setCurrentAccount } = useWalletStore.getState()
-    const read = () => store.retryZcashBalanceRead(network, walletId, accountId)
+    const read = () => client.retryZcashBalanceRead(network, walletId, accountId)
     useWalletStore.setState({ wallets: [{ id: walletId, accounts: [{ id: accountId }] }] })
     setCurrentAccount(walletId, accountId)
     const firstReply = replies.length
-    const unwatchSync = store.watchZcashSyncProgress()
-    const unwatch = store.watchZcashBalance(network, walletId, accountId)
+    const unwatchSync = client.watchZcashSyncProgress()
+    const unwatch = client.watchZcashBalance(network, walletId, accountId)
     try {
       const oldRead = read()
       await new Promise(resolve => setImmediate(resolve))
@@ -361,8 +362,9 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
 })
 
 async function registerScope(walletId, accountId) {
-  const [store, { useSettingsStore }, { useWalletStore }] = await Promise.all([
+  const [store, client, { useSettingsStore }, { useWalletStore }] = await Promise.all([
     import('../../../src/store/balance/index.ts'),
+    import('../../../src/services/balance/index.ts'),
     import('../../../src/store/settings-store.ts'),
     import('../../../src/store/wallet-store.ts')
   ])
@@ -376,7 +378,7 @@ async function registerScope(walletId, accountId) {
   }
   const key = store.portfolioSnapshotKey(scope)
   store.getPortfolioSnapshot(key, scope)
-  return { store, key, scope }
+  return { store, client, key, scope }
 }
 
 test('recovers a cold visible Portfolio and reuses only the active account cache', async t => {
@@ -406,7 +408,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
       sendMessage
     }
   }
-  const { store, key, scope } = await registerScope(walletId, accountId)
+  const { store, client, key, scope } = await registerScope(walletId, accountId)
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const walletState = useWalletStore.getState()
   const walletStorage = useWalletStore.persist.getOptions().storage
@@ -425,12 +427,12 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
   globalThis.document = document
   const { setCurrentAccount } = walletState
   setCurrentAccount(walletId, accountId)
-  const unsubscribe = store.subscribePortfolioSnapshot(key, () => {}, {
+  const unsubscribe = client.subscribePortfolioSnapshot(key, () => {}, {
     autoRefresh: false,
     refreshConfidential: false
   })
   try {
-    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    await expect(client.readPortfolioSnapshot(key)).resolves.toBeNull()
     expect(store.getPortfolioSnapshot(key)).toMatchObject({ model: null, status: 'loading' })
     activeReply = cached
     t.mock.timers.tick(1_000)
@@ -442,7 +444,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
 
     const lateReply = Promise.withResolvers()
     activeReply = lateReply.promise
-    const lateRead = store.readPortfolioSnapshot(key)
+    const lateRead = client.readPortfolioSnapshot(key)
     const otherScope = { ...scope, accountId: other.result.model.scope.accountId }
     const otherKey = store.portfolioSnapshotKey(otherScope)
     setCurrentAccount(walletId, otherScope.accountId)
@@ -450,10 +452,10 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     expect(store.getPortfolioSwitchPreview(walletId, accountId)).toBe(warm)
     expect(store.getPortfolioSwitchPreview(walletId, otherScope.accountId).model).toBeNull()
     expect(store.getPortfolioSnapshot(otherKey, otherScope).model).toBeNull()
-    await expect(store.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
+    await expect(client.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
     expect(store.getPortfolioSnapshot(otherKey).model).toBeNull()
 
-    const stop = store.subscribePortfolioSnapshot(otherKey, () => {}, {
+    const stop = client.subscribePortfolioSnapshot(otherKey, () => {}, {
       autoRefresh: true,
       refreshConfidential: false
     })
@@ -474,7 +476,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     setCurrentAccount(walletId, accountId)
     expect(store.getPortfolioSnapshot(key)).toBe(warm)
     activeReply = empty
-    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    await expect(client.readPortfolioSnapshot(key)).resolves.toBeNull()
     lateReply.resolve(cached)
     await expect(lateRead).resolves.toBeNull()
     expect(store.getPortfolioSnapshot(key)).toBe(warm)
@@ -497,7 +499,7 @@ test('deduplicates a cold-cache automatic refresh without broadening its selecte
   }
   try {
     const {
-      store: { refreshPortfolioSnapshot },
+      client: { refreshPortfolioSnapshot },
       key
     } = await registerScope('cold-wallet', 'cold-account')
     await expect(
@@ -547,7 +549,8 @@ test('shares the automatic Confidential balance failure across subscribers witho
   const subscriptions = []
   try {
     const {
-      store: { getPortfolioSnapshot, refreshConfidentialSnapshot, subscribePortfolioSnapshot },
+      store: { getPortfolioSnapshot },
+      client: { refreshConfidentialSnapshot, subscribePortfolioSnapshot },
       key
     } = await registerScope('shield-wallet', 'shield-account')
     const options = { autoRefresh: false, refreshConfidential: false, confidentialAuthorize: false }
@@ -602,7 +605,8 @@ test('keeps a missing Shield login key visible instead of rewriting it as an una
   const subscriptions = []
   try {
     const {
-      store: { getPortfolioSnapshot, subscribePortfolioSnapshot },
+      store: { getPortfolioSnapshot },
+      client: { subscribePortfolioSnapshot },
       key
     } = await registerScope('shield-wallet-key', 'shield-account-key')
     subscriptions.push(
@@ -673,13 +677,13 @@ test('Bitcoin consumers share reads and reject stale or unrelated balance notifi
     if (previousChrome === undefined) delete globalThis.chrome
     else globalThis.chrome = previousChrome
   })
-  const { store, scope } = await registerScope('bitcoin-wallet', 'bitcoin-account')
+  const { store, client, scope } = await registerScope('bitcoin-wallet', 'bitcoin-account')
   const detailUpdates = []
   const sendUpdates = []
-  const unsubscribeDetail = store.subscribeBitcoinBalance(scope, () => {
+  const unsubscribeDetail = client.subscribeBitcoinBalance(scope, () => {
     detailUpdates.push(store.getBitcoinBalance(scope)?.activeAddressType)
   })
-  const unsubscribeSend = store.subscribeBitcoinBalance(scope, () => {
+  const unsubscribeSend = client.subscribeBitcoinBalance(scope, () => {
     sendUpdates.push(store.getBitcoinBalance(scope)?.activeAddressType)
   })
   const serviceWorker = {
@@ -713,7 +717,7 @@ test('Bitcoin consumers share reads and reject stale or unrelated balance notifi
     dispatch(update)
     await expect.poll(() => Boolean(unblockRead)).toBe(true)
     expect(sendMessage.mock.callCount()).toBe(2)
-    await store.setBitcoinBalanceAddressType(scope, 'p2tr')
+    await client.setBitcoinBalanceAddressType(scope, 'p2tr')
     unblockRead()
     await expect.poll(() => sendMessage.mock.callCount()).toBe(4)
     expect(detailUpdates).toEqual(sendUpdates)

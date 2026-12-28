@@ -1,5 +1,4 @@
-import type { TransactionGraph } from '@/core/transactions/domain'
-import { isRheaIntentsRoute } from '@/core/transactions/domain'
+import { isRheaIntentsRoute, type TransactionGraph } from './domain'
 
 export function readSwapDestinationReceipt(graph: TransactionGraph) {
   const binding = graph.root.intent?.protocol

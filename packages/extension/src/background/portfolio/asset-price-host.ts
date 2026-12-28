@@ -31,8 +31,8 @@ import {
   resolveAssetPriceSnapshot,
   type CatalogPriceObservation
 } from '@/core/prices/asset-price-snapshot'
-import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
-import { ChromeUserAssetDexPoolCacheRepository } from './chrome-user-asset-pool-cache'
+import { ChromeAssetPriceCacheScope } from '@/store/price/chrome-asset-price-cache-scope'
+import { ChromeUserAssetDexPoolCacheRepository } from '@/store/price/chrome-user-asset-pool-cache'
 import type { Network } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
@@ -41,7 +41,7 @@ import {
   MAINNET_FAST_PRICE_ASSET_IDS,
   supportsBatchPrice
 } from '@/core/prices/batch-price-identity'
-import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from './batch-price-cache'
+import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from '@/services/market/batch-price-cache'
 
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>

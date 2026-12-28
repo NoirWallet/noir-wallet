@@ -39,7 +39,7 @@ import {
   useZcashBalanceReadStatus,
   useZcashSyncReadStatus
 } from '@/popup/hooks/usePortfolioSnapshot'
-import { retryZcashBalanceRead } from '@/store/balance'
+import { retryZcashBalanceRead } from '@/services/balance'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { getAccountDisplayName } from '@/lib/format'
 import {

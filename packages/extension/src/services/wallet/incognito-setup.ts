@@ -8,7 +8,7 @@ import {
 } from '@/services/hardware/wallet-tab'
 import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
-import { subscribePortfolioUpdates } from '@/store/balance'
+import { subscribePortfolioUpdates } from '@/services/balance'
 import {
   incognitoSetupScopeKey,
   useIncognitoSetupStore,

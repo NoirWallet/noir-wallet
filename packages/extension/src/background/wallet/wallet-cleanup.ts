@@ -94,7 +94,7 @@ import {
   getTokenVisibilityStorageKey
 } from '@/infrastructure/portfolio/chrome-token-visibility'
 import { clearUserAssetPriceCaches } from '@/store/price/chrome-asset-price-cache-scope'
-import { BalanceStore } from '@/store/balance/background'
+import { BalanceStore } from '@/background/portfolio/balance-runtime'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from '../activity/activity-history-cache'
 import { getTokenDiscoveryTimingStorageKey } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'

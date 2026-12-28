@@ -18,7 +18,7 @@ import { createBackgroundTransportRoutingSettings } from '../settings/create-tra
 import { createCombinedEvmSwap } from '../swap/create-combined-evm-swap'
 import { getRheaSwapSessionCoordinator } from '../swap/rhea/rhea-swap'
 import { createRheaSwapTransactionMonitor } from '../swap/rhea/create-rhea-swap-transaction-monitor'
-import { readSwapDestinationReceipt } from '../swap/swap-receipt'
+import { readSwapDestinationReceipt } from '@/core/transactions/swap-receipt'
 import { refreshLegacySwapReceipt, resolvePrivateWithdrawViewer } from '../swap/swap-runtime'
 import { createTaskAuthorizations } from '../task/create-task-authorizations'
 import { transactionMonitor } from '../transactions/transaction-monitor'

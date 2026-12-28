@@ -10,6 +10,12 @@ import {
   type PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type {
+  ActivePortfolioSource,
+  PortfolioSourceReader,
+  PortfolioSourceRefreshOptions,
+  PortfolioSourceRegistration
+} from '@/ports/portfolio-source'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 type UnifiedPortfolioStorageRepository = Pick<
@@ -19,41 +25,13 @@ type UnifiedPortfolioStorageRepository = Pick<
 
 const PORTFOLIO_SOURCE_CONCURRENCY = 8
 
-interface ReaderRefreshOptions {
-  readonly awaitBitcoin?: boolean
-  readonly requireNewBitcoinScan?: boolean
-  readonly trackBlockHeight?: (chainId: string) => boolean
-}
-
-interface PortfolioRefreshOptions extends ReaderRefreshOptions {
+interface PortfolioRefreshOptions extends PortfolioSourceRefreshOptions {
   readonly claimChainRefresh?: (chainId: string) => boolean
   readonly onChainRefreshed?: (
     chainId: string,
     chain?: PortfolioChainView,
     blockHeight?: number
   ) => void
-}
-
-export interface ActivePortfolioSource {
-  readonly generationId: StorageV2GenerationId
-  readonly chainAccount: PortfolioSourceSnapshot['chainAccount']
-  readonly source: PortfolioSourceSnapshot
-  readonly blockHeight?: number
-}
-
-export interface PortfolioSourceReader {
-  readonly readCachedActiveSource: (
-    context: Pick<ActivePortfolioSource, 'generationId' | 'chainAccount'>
-  ) => Promise<ActivePortfolioSource | null>
-  readonly refreshActiveSource?: (
-    options: ReaderRefreshOptions
-  ) => Promise<ActivePortfolioSource | null>
-  readonly reportError?: (error: unknown, chainId: string) => void
-}
-
-export interface PortfolioSourceRegistration {
-  readonly chainId: string
-  readonly reader: PortfolioSourceReader
 }
 
 export interface UnifiedPortfolioCoordinatorOptions {

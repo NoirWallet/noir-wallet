@@ -14,19 +14,21 @@ import {
   getZcashBalanceStatus,
   getZcashSyncStatus,
   portfolioSnapshotKey,
-  readPortfolioSnapshot,
   readZcashBalance,
   readZcashBalances,
+  subscribeZcashBalances,
+  subscribeZcashBalanceStatus,
+  subscribeZcashSyncStatus
+} from '@/store/balance'
+import {
+  readPortfolioSnapshot,
   refreshConfidentialSnapshot,
   refreshPortfolioSnapshot,
   setBitcoinBalanceAddressType,
   subscribeBitcoinBalance,
   subscribePortfolioSnapshot,
-  subscribeZcashBalances,
-  subscribeZcashBalanceStatus,
-  subscribeZcashSyncStatus,
   type PortfolioRefreshOptions
-} from '@/store/balance'
+} from '@/services/balance'
 
 export function useZcashBalances() {
   return useSyncExternalStore(subscribeZcashBalances, readZcashBalances)

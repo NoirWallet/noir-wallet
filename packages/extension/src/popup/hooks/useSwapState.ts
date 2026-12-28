@@ -4,7 +4,7 @@ import { type RheaSwapToken } from '@/services/swap/rhea'
 import { findAssetPrice } from '@/core/prices/asset-price'
 import { isAmountDraft } from '@/lib/number-format'
 import { resolveCatalogPriceAssetId } from '@/services/tokens/catalog-price-identity'
-import { assetPriceClient } from '@/store/price'
+import { assetPriceClient } from '@/services/market'
 import {
   normalizeSavedSwapTokenSelection,
   useSwapPreferences,

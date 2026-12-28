@@ -4,7 +4,7 @@ import {
 } from '@/services/market/sources'
 import type { OneClickAssetPriceServiceOptions } from '@/services/market/one-click-asset-price-service'
 import { ChromeMarketHistoryCacheRepository } from '@/store/price/chrome-market-history-cache'
-import type { AssetPriceStoreOptions } from '@/store/price/background'
+import type { AssetPriceStoreOptions } from './asset-price-host'
 import type { Network } from '@/types'
 
 export function createAssetPriceRuntime(
