@@ -15,6 +15,20 @@ export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>
 ) => Promise<unknown>
 
+export interface TransferReview {
+  readonly graph: TransactionGraph
+  readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
+}
+
+export function sendTransaction<Submission>(
+  client: {
+    readonly approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Submission>
+  },
+  review: TransferReview
+) {
+  return client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex)
+}
+
 const transferFingerprintPattern = /^[0-9a-f]{64}$/
 
 export interface TransferSubmission {

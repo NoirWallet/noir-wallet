@@ -1,3 +1,4 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { externalShieldDepositFailureMessage } from '@/services/shield/funding/external-deposit'
 import { useTranslation, type Translator } from '@/i18n'
@@ -25,10 +26,7 @@ import {
   solanaShieldRefundAddress,
   type SolanaShieldDepositAsset
 } from '@/services/shield/solana-shield-deposit'
-import {
-  solanaWalletClient,
-  type SolanaTransferReview
-} from '@/services/chains/solana/solana-wallet-client'
+import { type SolanaTransferReview } from '@/services/chains/solana/solana-wallet-client'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   handoffWalletConfirm,
@@ -114,7 +112,7 @@ export function SolanaShieldDepositForm({
     () => () => {
       const pending = preparedRef.current
       if (pending)
-        void solanaWalletClient.rejectTransfer(pending.transfer.graph.root.id).catch(() => {})
+        void transferAdapters.solana.reject(pending.transfer.graph.root.id).catch(() => {})
     },
     []
   )
@@ -169,7 +167,7 @@ export function SolanaShieldDepositForm({
     if (pending) {
       setPrepared(null)
       setError(null)
-      await solanaWalletClient.rejectTransfer(pending.transfer.graph.root.id).catch(() => {})
+      await transferAdapters.solana.reject(pending.transfer.graph.root.id).catch(() => {})
       return
     }
     onBack?.()
@@ -213,7 +211,7 @@ export function SolanaShieldDepositForm({
       ) {
         throw new Error('Shield deposit quote does not match this transfer')
       }
-      const transfer = await solanaWalletClient.prepareTransfer({
+      const transfer = await transferAdapters.solana.buildTransaction({
         assetId: item.asset.asset.id,
         recipient: deposit.depositAddress,
         amountRaw: deposit.amountRaw
@@ -239,10 +237,7 @@ export function SolanaShieldDepositForm({
       const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
       if (await handoffWalletConfirm(hostedSigning)) return
       await runWalletConfirm(hostedSigning, () =>
-        solanaWalletClient.approveTransfer(
-          pending.transfer.graph.root.id,
-          pending.transfer.review.payloadFingerprint.digestHex
-        )
+        transferAdapters.solana.sendTransaction(pending.transfer)
       )
       preparedRef.current = null
       setPrepared(null)

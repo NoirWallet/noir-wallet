@@ -1,4 +1,4 @@
-import { KeyringError } from '@/core/keyring/ports'
+import { isUnrecoverableSigningError, signTransaction } from '../transaction-signing'
 import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -39,6 +39,7 @@ import type {
   SolanaBroadcastRpc,
   SolanaReadRpc
 } from '@/infrastructure/chains/solana/solana-rpc-types'
+import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
 import {
   assertSolanaTransferSigningMatchesPrepared,
   prepareSolanaNativeTransfer,
@@ -137,15 +138,6 @@ function normalizeScope(value: TransactionAccountScope): TransactionAccountScope
 
 function scopesMatch(left: TransactionAccountScope, right: TransactionAccountScope): boolean {
   return left.keyDomainId === right.keyDomainId && left.accountId === right.accountId
-}
-
-function isUnrecoverableSigningError(error: unknown): boolean {
-  return (
-    error instanceof KeyringError &&
-    (error.code === 'SIGNING_COMMAND_EXPIRED' ||
-      error.code === 'SIGNING_COMMAND_NOT_FOUND' ||
-      error.code === 'SIGNING_COMMAND_CANCELLED')
-  )
 }
 
 function parseAccountIndex(value: number): number {
@@ -364,38 +356,29 @@ export class SolanaTransferOrchestrator {
     }
 
     let graph = this.transitionReviewGraph(pending, currentGraph, 'approved')
-    try {
-      await this.pendingStore.put(pending, graph)
-    } catch {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Approved Solana signing request could not be persisted')
-    }
-    let signed: SigningResult
-    try {
-      signed = await this.signer.confirm(
-        pending.scope.keyDomainId,
-        pending.signingCommandId,
-        input.signal,
-        undefined,
-        pending.signingExecution,
-        pending.signingExecution?.kind === 'external' && pending.accountIndex !== undefined
-          ? {
-              accountId: pending.scope.accountId,
-              payload: solanaTransferPayload(
-                parseChainId(pending.prepared.chainId).id,
-                pending.accountIndex,
-                pending.prepared.transactionBase64
-              ),
-              prepared: pendingSigning(pending)
-            }
-          : undefined
-      )
-    } catch (error) {
-      if (isUnrecoverableSigningError(error)) {
-        await this.failAwaitingApproval(pending, input.signal)
-      }
-      throw error
-    }
+    const signed = await signTransaction('solana', {
+      persistApproval: () => this.pendingStore.put(pending, graph),
+      failApproval: () => this.failAwaitingApproval(pending, input.signal),
+      confirm: () =>
+        this.signer.confirm(
+          pending.scope.keyDomainId,
+          pending.signingCommandId,
+          input.signal,
+          undefined,
+          pending.signingExecution,
+          pending.signingExecution?.kind === 'external' && pending.accountIndex !== undefined
+            ? {
+                accountId: pending.scope.accountId,
+                payload: solanaTransferPayload(
+                  parseChainId(pending.prepared.chainId).id,
+                  pending.accountIndex,
+                  pending.prepared.transactionBase64
+                ),
+                prepared: pendingSigning(pending)
+              }
+            : undefined
+        )
+    })
     if (
       signed.kind !== 'signed-payload' ||
       signed.payload.encoding !== 'base64' ||
@@ -512,15 +495,16 @@ export class SolanaTransferOrchestrator {
     }
     let accepted = false
     try {
-      accepted =
-        (await this.rpc.broadcastSignedTransaction(pending.transactionBase64, signal)) ===
-        pending.transactionHash
+      await solanaTransactionNetworkAdapter.broadcastTransaction({
+        rpc: this.rpc,
+        transactionBase64: pending.transactionBase64,
+        expectedTransactionHash: pending.transactionHash,
+        signal
+      })
+      accepted = true
     } catch {
-      accepted = false
-    }
-    if (!accepted) {
-      const observed = await this.rpc
-        .getSignatureStatus(pending.transactionHash, signal)
+      const observed = await solanaTransactionNetworkAdapter
+        .getTransactionStatus(this.rpc, pending.transactionHash, signal)
         .catch(() => null)
       accepted = observed !== null && observed.status !== 'unknown'
     }

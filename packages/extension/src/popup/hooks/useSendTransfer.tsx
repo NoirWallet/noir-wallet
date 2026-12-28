@@ -43,10 +43,7 @@ import {
 import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 import { useTranslation } from '@/i18n'
 
-interface TransferReview {
-  readonly graph: TransactionGraph
-  readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
-}
+import type { TransferReview } from '@/services/chains/wallet-runtime-client'
 
 interface TransferSubmission {
   readonly status: string
@@ -75,17 +72,12 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
     },
     options?: Readonly<{ stationPaysGas?: boolean }>
   ) => Promise<R>
-  readonly approve: (id: TransactionId, fingerprint: string) => Promise<S>
+  readonly approve: (review: R) => Promise<S>
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
-  readonly estimateFeeRaw: (
-    review: R,
-    chainId: string
-  ) =>
-    | string
-    | {
-        readonly amountRaw: string
-        readonly details: { readonly registrationDepositRaw: string }
-      }
+  readonly estimateFee: (...args: Parameters<SendTransferConfig<R, S>['prepare']>) => Promise<{
+    fee: string | { amountRaw: string; details: { registrationDepositRaw: string } }
+    debit: NearTransferReview['debit'] | null
+  }>
   readonly registrationDepositRaw?: (review: R) => string | null
   readonly matchesReview: (
     review: R,
@@ -314,21 +306,16 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     if (!amountWithinBalance || !amountRaw || !parsedRecipient) {
       throw new Error(`Incomplete ${config.feeSymbol} transfer`)
     }
-    let value: R | null = null
-    try {
-      value = await config.prepare(
-        {
-          assetId: asset.asset.id,
-          recipient: parsedRecipient,
-          amountRaw
-        },
-        stationPaysGas ? { stationPaysGas: true } : undefined
-      )
-      lastNearDebit.current = nearGasStation ? nearDebit(value) : null
-      return config.estimateFeeRaw(value, chain.chain.id)
-    } finally {
-      if (value) await config.reject(value.graph.root.id).catch(() => {})
-    }
+    const { fee, debit } = await config.estimateFee(
+      {
+        assetId: asset.asset.id,
+        recipient: parsedRecipient,
+        amountRaw
+      },
+      stationPaysGas ? { stationPaysGas: true } : undefined
+    )
+    lastNearDebit.current = nearGasStation ? debit : null
+    return fee
   }, [
     amountRaw,
     amountWithinBalance,
@@ -488,10 +475,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     setApproving(true)
     setError(null)
     try {
-      const submission = await config.approve(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
-      )
+      const submission = await config.approve(review.value)
       pendingReview.current = null
       setReview(null)
       config.onSubmitted(submission)

@@ -1,3 +1,4 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
@@ -29,7 +30,6 @@ import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account
 import { useNavigate } from '@/popup/provider/Router'
 import { readNearSendSpendableRaw } from '@/services/swap/near-quote-asset-execution'
 import {
-  nearWalletClient,
   type NearTransferReview,
   type NearTransferSubmission
 } from '@/services/chains/near/near-wallet-client'
@@ -151,7 +151,7 @@ export function NearPrivateSendForm({
       const pending = reviewRef.current
       reviewRef.current = null
       if (pending) {
-        void nearWalletClient.rejectTransfer(pending.prepared.graph.root.id).catch(() => undefined)
+        void transferAdapters.near.reject(pending.prepared.graph.root.id).catch(() => undefined)
       }
     },
     []
@@ -215,17 +215,12 @@ export function NearPrivateSendForm({
   const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? availableRaw
   const estimateFee = useCallback(async () => {
     if (!parsedRecipient || !amountRaw) throw new Error('Incomplete NEAR transfer')
-    let value: NearTransferReview | null = null
-    try {
-      value = await nearWalletClient.prepareTransfer(
-        { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
-        { stationPaysGas: true }
-      )
-      lastNearDebit.current = value.debit
-      return value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw
-    } finally {
-      if (value) await nearWalletClient.rejectTransfer(value.graph.root.id).catch(() => undefined)
-    }
+    const { fee, debit } = await transferAdapters.near.estimateFee(
+      { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
+      { stationPaysGas: true }
+    )
+    lastNearDebit.current = debit
+    return typeof fee === 'string' ? fee : fee.amountRaw
   }, [amountRaw, asset.asset.id, parsedRecipient])
   const feePreview = useTransferFeePreview({
     enabled:
@@ -348,8 +343,8 @@ export function NearPrivateSendForm({
       })
       if (abort.signal.aborted) {
         if (result.status === 'ready') {
-          await nearWalletClient
-            .rejectTransfer(result.review.prepared.graph.root.id)
+          await transferAdapters.near
+            .reject(result.review.prepared.graph.root.id)
             .catch(() => undefined)
         }
         return
@@ -371,7 +366,7 @@ export function NearPrivateSendForm({
     const current = review
     setReview(null)
     if (current) {
-      await nearWalletClient.rejectTransfer(current.prepared.graph.root.id).catch(() => undefined)
+      await transferAdapters.near.reject(current.prepared.graph.root.id).catch(() => undefined)
     }
   }
 
@@ -380,17 +375,14 @@ export function NearPrivateSendForm({
     setApproving(true)
     setError(null)
     try {
-      const submission = await nearWalletClient.approveTransfer(
-        review.prepared.graph.root.id,
-        review.prepared.review.payloadFingerprint.digestHex
-      )
+      const submission = await transferAdapters.near.sendTransaction(review.prepared)
       setReview(null)
       onSubmitted(submission)
     } catch (caught) {
       const current = review
       setReview(null)
       setError(textFailure(getNearSendApprovalError(caught)))
-      void nearWalletClient.rejectTransfer(current.prepared.graph.root.id).catch(() => undefined)
+      void transferAdapters.near.reject(current.prepared.graph.root.id).catch(() => undefined)
     } finally {
       setApproving(false)
     }

@@ -2,7 +2,7 @@ import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from 
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
-import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
+import type { NetworkFeeTier, TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import {
   parseNearIntentsTransactionBinding,
   parseRheaSwapTransactionBinding,
@@ -71,6 +71,7 @@ import type {
   EvmWalletClient
 } from '@/services/chains/evm/evm-wallet-client'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { sendTransaction, type TransferReview } from '@/services/chains/wallet-runtime-client'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
@@ -842,6 +843,21 @@ export function createQuoteDepositTransferClient(options: {
   >
   readonly near: Pick<NearWalletClient, 'prepareTransfer' | 'approveTransfer' | 'rejectTransfer'>
 }): QuoteDepositTransferClient {
+  function submission<Family extends keyof typeof options, Result>(
+    family: Family,
+    wallet: { approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Result> }
+  ) {
+    return async (review: TransferReview) => {
+      const value = await sendTransaction(wallet, review)
+      return Object.freeze({ family, value })
+    }
+  }
+  const submit = {
+    evm: submission('evm', options.evm),
+    bitcoin: submission('bitcoin', options.bitcoin),
+    solana: submission('solana', options.solana),
+    near: submission('near', options.near)
+  }
   const client: QuoteDepositTransferClient = {
     estimateMaximum: async input => {
       assertQuoteDepositMode(input.source, input.executionMode)
@@ -1092,31 +1108,8 @@ export function createQuoteDepositTransferClient(options: {
       )
       return Object.freeze({ family: 'bitcoin' as const, source: input.source, review })
     },
-    approve: async prepared => {
-      const transactionId = prepared.review.graph.root.id
-      const fingerprint = prepared.review.review.payloadFingerprint.digestHex
-      if (prepared.family === 'evm') {
-        const value = await options.evm.approveTransfer(transactionId, fingerprint)
-        return Object.freeze({ family: 'evm' as const, value })
-      }
-      if (prepared.family === 'solana') {
-        const value = await options.solana.approveTransfer(transactionId, fingerprint)
-        return Object.freeze({ family: 'solana' as const, value })
-      }
-      if (prepared.family === 'near') {
-        const value = await options.near.approveTransfer(transactionId, fingerprint)
-        return Object.freeze({ family: 'near' as const, value })
-      }
-      const value = await options.bitcoin.approveTransfer(transactionId, fingerprint)
-      return Object.freeze({ family: 'bitcoin' as const, value })
-    },
-    reject: prepared => {
-      const transactionId = prepared.review.graph.root.id
-      if (prepared.family === 'evm') return options.evm.rejectTransfer(transactionId)
-      if (prepared.family === 'bitcoin') return options.bitcoin.rejectTransfer(transactionId)
-      if (prepared.family === 'solana') return options.solana.rejectTransfer(transactionId)
-      return options.near.rejectTransfer(transactionId)
-    }
+    approve: prepared => submit[prepared.family](prepared.review),
+    reject: prepared => options[prepared.family].rejectTransfer(prepared.review.graph.root.id)
   }
   return Object.freeze(client)
 }

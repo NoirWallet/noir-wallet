@@ -1,10 +1,11 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { EvmNonceRecoveryState } from '@/services/chains/evm/evm-transfer-orchestrator'
+import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import { shareInFlight } from '@/lib/async-utils'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 import {
   EvmWalletClientError,
-  evmWalletClient,
   type EvmTransferReview
 } from '@/services/chains/evm/evm-wallet-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -47,7 +48,7 @@ export function useEvmRecoveryNetworks(
     const check = async (chainId: string, request: number) => {
       const key = `${scopeKey}:${chainId}`
       const recovery = await shareInFlight(`nonce-recovery:${key}`, () =>
-        evmWalletClient.getNonceRecovery(chainId, executionMode)
+        transferAdapters.evm.getNonceRecovery(chainId, executionMode)
       ).catch(() => null)
       if (request !== generation || !isWalletPageActive()) return
       setIssues(current => {
@@ -95,7 +96,7 @@ type RecoveryReview = NonNullable<ReturnType<typeof readEvmActivityRecoveryRevie
 type QueueAction = 'check' | 'retry' | 'prepare' | 'approve'
 
 function rejectReview(review: EvmTransferReview) {
-  return evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
+  return transferAdapters.evm.reject(review.graph.root.id).catch(() => {})
 }
 
 export function useEvmActivityRecovery(
@@ -152,11 +153,11 @@ export function useEvmActivityRecovery(
     }
   }
 
-  const readQueue = () => evmWalletClient.getNonceRecovery(chainId, executionMode)
+  const readQueue = () => transferAdapters.evm.getNonceRecovery(chainId, executionMode)
   const reportCompletedRetry = async (transactionId: string, isCurrent: () => boolean) => {
-    const model = await evmWalletClient
-      .getActivity('read', executionMode, { chainIds: [chainId] })
-      .catch(() => null)
+    const model = await getWalletActivity('read', executionMode, { chainIds: [chainId] }).catch(
+      () => null
+    )
     if (!isCurrent() || !model || !wasEvmActivityBroadcast(model.items, target, transactionId)) {
       return false
     }
@@ -192,10 +193,12 @@ export function useEvmActivityRecovery(
         }
         return
       }
-      const submission = await evmWalletClient.resumeTransfer(transactionId).catch(async error => {
-        if (isCurrent() && (await reportCompletedRetry(transactionId, isCurrent))) return null
-        throw error
-      })
+      const submission = await transferAdapters.evm
+        .resumeBroadcast(transactionId)
+        .catch(async error => {
+          if (isCurrent() && (await reportCompletedRetry(transactionId, isCurrent))) return null
+          throw error
+        })
       if (!submission || !isCurrent()) return
       setRecovery(null)
       setOutcome(
@@ -215,7 +218,7 @@ export function useEvmActivityRecovery(
         setError('The transaction queue changed. Check it again.')
         return
       }
-      const transfer = await evmWalletClient.prepareNonceRecovery(chainId, executionMode)
+      const transfer = await transferAdapters.evm.prepareNonceRecovery(chainId, executionMode)
       const details = readEvmActivityRecoveryReview(transfer, target, recovery.pendingNonce)
       if (!isCurrent() || !details) {
         await rejectReview(transfer)
@@ -255,10 +258,7 @@ export function useEvmActivityRecovery(
           await rejectReview(transfer)
           return
         }
-        const submission = await evmWalletClient.approveTransfer(
-          transfer.graph.root.id,
-          transfer.review.payloadFingerprint.digestHex
-        )
+        const submission = await transferAdapters.evm.sendTransaction(transfer)
         if (submission.status === 'external-signature-required') {
           if (!isCurrent()) {
             await rejectReview(transfer)

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
-import type { EvmNonceRecoveryState } from '@/services/chains/evm/evm-transfer-orchestrator'
+import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   useEvmActivityRecovery,

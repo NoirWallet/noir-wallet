@@ -1,9 +1,8 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { findAssetPrice } from '@/core/prices'
 import {
-  bitcoinWalletClient,
   type BitcoinTransferReview,
   type BitcoinTransferSubmission
 } from '@/services/chains/bitcoin/bitcoin-wallet-client'
@@ -93,7 +92,7 @@ export function useBitcoinSendTransfer({
   useEffect(
     () => () => {
       const pending = pendingReview.current
-      if (pending) void bitcoinWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+      if (pending) void transferAdapters.bitcoin.reject(pending.graph.root.id).catch(() => {})
     },
     []
   )
@@ -107,11 +106,11 @@ export function useBitcoinSendTransfer({
   }, [manualAmount, asset.metadata.decimals])
   const parsedRecipient = useMemo(() => {
     try {
-      return parseSupportedBitcoinAddress(recipient, chain.chain.id)
+      return transferAdapters.bitcoin.address.validateAddress(recipient, chain.chain)
     } catch {
       return null
     }
-  }, [chain.chain.id, recipient])
+  }, [chain.chain, recipient])
   const {
     maxSelected: sendMaximum,
     selectedAmount,
@@ -180,7 +179,7 @@ export function useBitcoinSendTransfer({
 
   const rejectPrepared = async (value: BitcoinTransferReview) => {
     pendingReview.current = null
-    await bitcoinWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
+    await transferAdapters.bitcoin.reject(value.graph.root.id).catch(() => {})
   }
 
   const estimateFee = useCallback(async () => {
@@ -194,20 +193,10 @@ export function useBitcoinSendTransfer({
       if (amountRaw === null) throw new Error('Incomplete Bitcoin transfer')
       requestedAmount = { mode: 'exact', valueSats: amountRaw }
     }
-    let value: BitcoinTransferReview | null = null
-    try {
-      value = await bitcoinWalletClient.prepareTransfer(
-        { recipient: parsedRecipient, amount: requestedAmount },
-        { feeTier, bitcoinAddressType }
-      )
-      const feeLimit = value.graph.root.intent?.feeLimit
-      if (!feeLimit || !/^(?:0|[1-9][0-9]*)$/.test(feeLimit.amountRaw)) {
-        throw new Error('Invalid Bitcoin fee estimate')
-      }
-      return feeLimit.amountRaw
-    } finally {
-      if (value) await bitcoinWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
-    }
+    return transferAdapters.bitcoin.estimateFee(
+      { recipient: parsedRecipient, amount: requestedAmount },
+      { feeTier, bitcoinAddressType }
+    )
   }, [amountRaw, bitcoinAddressType, feeTier, parsedRecipient, sendMaximum, validAmount])
   const feePreview = useTransferFeePreview({
     enabled:
@@ -253,7 +242,7 @@ export function useBitcoinSendTransfer({
     setPreparing(true)
     setError(null)
     try {
-      const value = await bitcoinWalletClient.prepareTransfer(
+      const value = await transferAdapters.bitcoin.buildTransaction(
         {
           recipient: parsedRecipient,
           amount: requestedAmount
@@ -306,11 +295,11 @@ export function useBitcoinSendTransfer({
     let replacement: BitcoinTransferReview | null = null
     let currentReleased = false
     try {
-      await bitcoinWalletClient.rejectTransfer(current.value.graph.root.id)
+      await transferAdapters.bitcoin.reject(current.value.graph.root.id)
       pendingReview.current = null
       currentReleased = true
 
-      replacement = await bitcoinWalletClient.prepareTransfer(
+      replacement = await transferAdapters.bitcoin.buildTransaction(
         {
           recipient: current.recipient,
           amount: sendMaximum ? { mode: 'max' } : { mode: 'exact', valueSats: current.amountRaw }
@@ -342,7 +331,7 @@ export function useBitcoinSendTransfer({
       replacement = null
     } catch (cause) {
       if (replacement) {
-        await bitcoinWalletClient.rejectTransfer(replacement.graph.root.id).catch(() => {})
+        await transferAdapters.bitcoin.reject(replacement.graph.root.id).catch(() => {})
       }
       if (currentReleased) {
         setReview(null)
@@ -363,13 +352,10 @@ export function useBitcoinSendTransfer({
       if (await handoffWalletConfirm(hostedSigning)) {
         pendingReview.current = null
         setReview(null)
-        await bitcoinWalletClient.rejectTransfer(review.value.graph.root.id).catch(() => {})
+        await transferAdapters.bitcoin.reject(review.value.graph.root.id).catch(() => {})
         return
       }
-      const submission = await bitcoinWalletClient.approveTransfer(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
-      )
+      const submission = await transferAdapters.bitcoin.sendTransaction(review.value)
       pendingReview.current = null
       setReview(null)
       if (submission.status === 'external-signature-required') {
@@ -385,7 +371,7 @@ export function useBitcoinSendTransfer({
             return
           }
         } catch (handoffError) {
-          await bitcoinWalletClient.rejectTransfer(submission.transactionId)
+          await transferAdapters.bitcoin.reject(submission.transactionId)
           throw handoffError
         }
         window.close()
@@ -397,7 +383,7 @@ export function useBitcoinSendTransfer({
       pendingReview.current = null
       setReview(null)
       setError(getBitcoinSendApprovalError(approveError))
-      void bitcoinWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+      void transferAdapters.bitcoin.reject(current.value.graph.root.id).catch(() => {})
     } finally {
       setApproving(false)
     }

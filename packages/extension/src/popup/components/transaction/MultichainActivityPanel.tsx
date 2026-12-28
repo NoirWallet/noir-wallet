@@ -1,10 +1,10 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { ShieldProvider } from '@/services/shield/provider-registry'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import type { Network } from '@/types'
 import { Button } from '../ui/button'
 import {
@@ -330,7 +330,7 @@ export function MultichainActivityPanel({
     setFailedKey(null)
     const readLocal = () =>
       withTimeout(
-        evmWalletClient.getActivity('read', 'all', activityOptions),
+        getWalletActivity('read', 'all', activityOptions),
         ACTIVITY_LOCAL_READ_TIMEOUT_MS
       ).catch(() => undefined)
     const local = await readLocal()
@@ -339,7 +339,7 @@ export function MultichainActivityPanel({
     if (!isWalletPageActive()) return
 
     const refreshed = await withTimeout(
-      evmWalletClient.getActivity('refresh', 'all', {
+      getWalletActivity('refresh', 'all', {
         ...activityOptions,
         ...(!focusTransactionId && filteredChainId ? { chainIds: [filteredChainId] } : {})
       }),
@@ -411,8 +411,7 @@ export function MultichainActivityPanel({
 
       void readHistoryRefreshStatus()
 
-      void evmWalletClient
-        .getActivity('read', 'all', activityOptions)
+      void getWalletActivity('read', 'all', activityOptions)
         .then(next => {
           if (!cancelled && isActivityModelForScope(next, walletId, accountId)) {
             setModel(next)
@@ -538,7 +537,7 @@ export function MultichainActivityPanel({
         const currentTime = Date.now()
         const shouldRefreshSupplemental =
           currentTime - lastSupplementalRefreshAt >= PENDING_ACTIVITY_REFRESH_INTERVAL_MS
-        const refreshed = await evmWalletClient.getActivity(
+        const refreshed = await getWalletActivity(
           shouldRefreshSupplemental ? 'refresh' : 'read',
           'all',
           shouldRefreshSupplemental
@@ -619,7 +618,7 @@ export function MultichainActivityPanel({
     const nextPageCount = historyPageCount.current + 1
     setOlderLoad({ key: activityKey, status: 'loading' })
     try {
-      const next = await evmWalletClient.getActivity('refresh', 'all', {
+      const next = await getWalletActivity('refresh', 'all', {
         ...activityOptions,
         historyPageCount: nextPageCount
       })

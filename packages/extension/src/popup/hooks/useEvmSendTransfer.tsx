@@ -1,10 +1,10 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
 import {
   EvmWalletClientError,
-  evmWalletClient,
   type EvmTransferReview,
   type EvmTransferSubmission
 } from '@/services/chains/evm/evm-wallet-client'
@@ -430,7 +430,7 @@ export function useEvmSendTransfer({
       reviewAttempt.current.invalidate()
       currentIntent.current = null
       const pending = pendingReview.current
-      if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+      if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
     },
     []
   )
@@ -487,7 +487,7 @@ export function useEvmSendTransfer({
     setReview(null)
     const pending = pendingReview.current
     pendingReview.current = null
-    if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+    if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
   }, [active])
   const handleMoveRecipient = async (targetAddress = recipient) => {
     if (
@@ -538,7 +538,7 @@ export function useEvmSendTransfer({
       const pending = pendingReview.current
       pendingReview.current = null
       setReview(null)
-      if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+      if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
     }
   }, [gas.frozen, intentKey, review])
   const transferAvailability = resolvePortfolioTransferAvailability({
@@ -771,7 +771,7 @@ export function useEvmSendTransfer({
   }, [privatePreviewKey, privatePreviewRetry])
   const rejectPrepared = async (value: EvmTransferReview) => {
     if (pendingReview.current?.graph.root.id === value.graph.root.id) pendingReview.current = null
-    await evmWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
+    await transferAdapters.evm.reject(value.graph.root.id).catch(() => {})
   }
 
   const handleSelectRecipient = async () => {
@@ -810,7 +810,7 @@ export function useEvmSendTransfer({
       if (route !== 'onchain' || !amountRaw || !validAmount || !validRecipient) {
         throw new Error('Incomplete EVM transfer')
       }
-      const estimate = await evmWalletClient.estimateTransferFee(
+      const estimate = await transferAdapters.evm.estimateFee(
         { assetId: asset.asset.id, recipient, amountRaw },
         {
           feeSelection: selection,
@@ -1092,7 +1092,7 @@ export function useEvmSendTransfer({
     setError(null)
     const attempt = reviewAttempt.current.begin()
     try {
-      const value = await evmWalletClient.prepareTransfer(
+      const value = await transferAdapters.evm.buildTransaction(
         {
           assetId: asset.asset.id,
           recipient,
@@ -1178,7 +1178,7 @@ export function useEvmSendTransfer({
         const availableAmountRaw = BigInt(availableRaw)
         const probeAmountRaw =
           availableAmountRaw / 2n > 0n ? availableAmountRaw / 2n : availableAmountRaw
-        probe = await evmWalletClient.prepareTransfer(
+        probe = await transferAdapters.evm.buildTransaction(
           {
             assetId: asset.asset.id,
             recipient: current.recipient,
@@ -1196,7 +1196,7 @@ export function useEvmSendTransfer({
         )
       }
 
-      replacement = await evmWalletClient.prepareTransfer(
+      replacement = await transferAdapters.evm.buildTransaction(
         { assetId: asset.asset.id, recipient: current.recipient, amountRaw: nextAmountRaw },
         { feeSelection: nextFeeSelection, executionMode: current.sourceMode }
       )
@@ -1218,7 +1218,7 @@ export function useEvmSendTransfer({
       if (balanceError) throw new InsufficientBalanceError(nativeCurrencySymbol)
 
       if (probe) {
-        await evmWalletClient.rejectTransfer(probe.graph.root.id).catch(() => {})
+        await transferAdapters.evm.reject(probe.graph.root.id).catch(() => {})
         probe = null
       }
       await rejectPrepared(current.value)
@@ -1249,9 +1249,9 @@ export function useEvmSendTransfer({
       })
       replacement = null
     } catch (cause) {
-      if (probe) await evmWalletClient.rejectTransfer(probe.graph.root.id).catch(() => {})
+      if (probe) await transferAdapters.evm.reject(probe.graph.root.id).catch(() => {})
       if (replacement) {
-        await evmWalletClient.rejectTransfer(replacement.graph.root.id).catch(() => {})
+        await transferAdapters.evm.reject(replacement.graph.root.id).catch(() => {})
       }
       if (reviewAttempt.current.isCurrent(attempt) && currentIntent.current === current.intentKey) {
         if (cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds') {
@@ -1286,13 +1286,10 @@ export function useEvmSendTransfer({
       if (await handoffWalletConfirm(hostedSigning)) {
         pendingReview.current = null
         setReview(null)
-        await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+        await transferAdapters.evm.reject(current.value.graph.root.id).catch(() => {})
         return
       }
-      const submission = await evmWalletClient.approveTransfer(
-        current.value.graph.root.id,
-        current.value.review.payloadFingerprint.digestHex
-      )
+      const submission = await transferAdapters.evm.sendTransaction(current.value)
       pendingReview.current = null
       setReview(null)
       if (submission.status === 'external-signature-required') {
@@ -1308,7 +1305,7 @@ export function useEvmSendTransfer({
             return
           }
         } catch (handoffError) {
-          await evmWalletClient.rejectTransfer(submission.transactionId).catch(() => {})
+          await transferAdapters.evm.reject(submission.transactionId).catch(() => {})
           throw handoffError
         }
         window.close()
@@ -1328,7 +1325,7 @@ export function useEvmSendTransfer({
         return
       }
       pendingReview.current = null
-      await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+      await transferAdapters.evm.reject(current.value.graph.root.id).catch(() => {})
       throw approveError
     } finally {
       if (manageApproving) setApproving(false)

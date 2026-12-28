@@ -270,6 +270,35 @@ test('persists a signed transaction before broadcast and resumes without signing
   expect(pendingBroadcastCalls).toBe(1)
 })
 
+test('recovers a mismatched broadcast signature only when the signed hash is known', async () => {
+  const observedHashes = []
+  const { orchestrator, pendingStore } = harness({
+    rpc: rpc({
+      broadcastSignedTransaction: async () => base58(Buffer.alloc(64, 1)),
+      getSignatureStatus: async hash => {
+        observedHashes.push(hash)
+        return observedHashes.length === 1
+          ? { status: 'unknown', contextSlot: 10 }
+          : { status: 'confirmed', contextSlot: 11, slot: 10 }
+      }
+    })
+  })
+  const approval = await prepare(orchestrator)
+  const transactionId = approval.graph.root.id
+  const first = await orchestrator.approve({
+    scope,
+    transactionId,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(first.status).toBe('signed-pending-broadcast')
+  const { transactionHash } = await pendingStore.get(transactionId)
+  const resumed = await orchestrator.resumeBroadcast({ scope, transactionId })
+  expect(observedHashes).toEqual([transactionHash, transactionHash])
+  expect(resumed.status).toBe('broadcast')
+  expect(resumed.graph.segments[0].evidence.transactionHash).toBe(transactionHash)
+  await expect(pendingStore.get(transactionId)).resolves.toBeNull()
+})
+
 test('keeps signed Solana recovery pending while its account network is disabled', async () => {
   let networkEnabled = true
   let broadcastCalls = 0

@@ -1,10 +1,9 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { Icon } from '@iconify/react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { collectNearDirectoryIncognitoAccountIds } from '@/core/accounts/near-address-role'
-import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { bitcoinAccountTypeDescription } from '@/popup/components/bitcoin/BitcoinAccountTypeSelector'
@@ -24,19 +23,16 @@ import type { BitcoinTransferSubmission } from '@/services/chains/bitcoin/bitcoi
 import { projectNearPublicSendAsset } from '@/services/swap/near-quote-asset-execution'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
-  nearWalletClient,
   type NearTransferReview,
   type NearTransferSubmission
 } from '@/services/chains/near/near-wallet-client'
 import { estimateBitcoinSendTime, estimateNearSendTime } from '@/services/send/send-time-estimate'
 import {
-  estimateSolanaFee,
   matchesNearReview,
   matchesSolanaReview,
   nearTokenRegistrationDepositRaw
 } from '@/services/send/send-transfer-model'
 import {
-  solanaWalletClient,
   type SolanaTransferReview,
   type SolanaTransferSubmission
 } from '@/services/chains/solana/solana-wallet-client'
@@ -108,7 +104,8 @@ export function NetworkSendForm(
             initialRecipient,
             initialAmount,
             onSubmitted: value => onSubmitted({ family, value }),
-            parseRecipient: parseSolanaPublicKey,
+            parseRecipient: value =>
+              transferAdapters.solana.address.validateAddress(value, selection.chain.chain),
             recipientPlaceholder: t('onboarding.networkAddress', {
               network: formatPortfolioNetworkName(selection.chain)
             }),
@@ -118,13 +115,14 @@ export function NetworkSendForm(
             feeDecimals: 9,
             feeSymbol: 'SOL',
             totalLabel: t('portfolio.total'),
-            prepare: intent => solanaWalletClient.prepareTransfer(intent),
-            approve: (transactionId, payloadFingerprint) =>
+            prepare: intent => transferAdapters.solana.buildTransaction(intent),
+            approve: review =>
               approveWalletTransfer(hostedSigning, () =>
-                solanaWalletClient.approveTransfer(transactionId, payloadFingerprint)
+                transferAdapters.solana.sendTransaction(review)
               ),
-            reject: solanaWalletClient.rejectTransfer,
-            estimateFeeRaw: estimateSolanaFee,
+            reject: transferAdapters.solana.reject,
+            estimateFee: intent =>
+              transferAdapters.solana.estimateFee(intent, selection.chain.chain.id),
             matchesReview: matchesSolanaReview,
             reviewSender: value => value.review.summary.fields.feePayer,
             prepareError: getSolanaSendPrepareError,
@@ -236,7 +234,8 @@ function NearSendBranch({
         onDraftChange: setDraft,
         onSelectAsset,
         onSubmitted,
-        parseRecipient: parseNearAccountId,
+        parseRecipient: value =>
+          transferAdapters.near.address.validateAddress(value, selection.chain.chain),
         recipientPlaceholder: t('transaction.nearAccountExample', {
           example: selection.chain.chain.network.kind === 'testnet' ? 'alice.testnet' : 'alice.near'
         }),
@@ -246,20 +245,11 @@ function NearSendBranch({
         feeDecimals: 24,
         feeSymbol: 'NEAR',
         totalLabel: t('portfolio.total'),
-        prepare: nearWalletClient.prepareTransfer,
-        approve: (transactionId, payloadFingerprint) =>
-          approveWalletTransfer(hostedSigning, () =>
-            nearWalletClient.approveTransfer(transactionId, payloadFingerprint)
-          ),
-        reject: nearWalletClient.rejectTransfer,
-        estimateFeeRaw: value => {
-          const amountRaw =
-            value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw
-          const registrationDepositRaw = nearTokenRegistrationDepositRaw(value)
-          return registrationDepositRaw === null
-            ? amountRaw
-            : { amountRaw, details: { registrationDepositRaw } }
-        },
+        prepare: transferAdapters.near.buildTransaction,
+        approve: review =>
+          approveWalletTransfer(hostedSigning, () => transferAdapters.near.sendTransaction(review)),
+        reject: transferAdapters.near.reject,
+        estimateFee: transferAdapters.near.estimateFee,
         registrationDepositRaw: nearTokenRegistrationDepositRaw,
         matchesReview: matchesNearReview,
         reviewSender: value => value.review.summary.fields.signerId,

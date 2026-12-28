@@ -1,4 +1,4 @@
-import { KeyringError } from '@/core/keyring/ports'
+import { isUnrecoverableSigningError, signTransaction } from '../transaction-signing'
 import { Buffer } from 'buffer'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -73,10 +73,10 @@ import {
   type PreparedBitcoinPsbt
 } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import {
-  broadcastSignedBitcoinTransaction,
   parseBitcoinFinalityConfirmations,
   type BitcoinMonitorRpc
 } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
+import { bitcoinTransactionNetworkAdapter } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-network-adapter'
 
 export interface BitcoinTransferSigningPort {
   readonly prepare: (
@@ -181,15 +181,6 @@ function normalizeScope(value: TransactionAccountScope): TransactionAccountScope
 
 function scopesMatch(left: TransactionAccountScope, right: TransactionAccountScope): boolean {
   return left.keyDomainId === right.keyDomainId && left.accountId === right.accountId
-}
-
-function isUnrecoverableSigningError(error: unknown): boolean {
-  return (
-    error instanceof KeyringError &&
-    (error.code === 'SIGNING_COMMAND_EXPIRED' ||
-      error.code === 'SIGNING_COMMAND_NOT_FOUND' ||
-      error.code === 'SIGNING_COMMAND_CANCELLED')
-  )
 }
 
 function normalizeChangeReservation(
@@ -566,26 +557,12 @@ export class BitcoinTransferOrchestrator {
       })
     }
 
-    try {
-      await this.pendingStore.put(pending, graph)
-    } catch {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Approved Bitcoin signing request could not be persisted')
-    }
-
-    let signed: SigningResult
-    try {
-      signed = await this.signer.confirm(
-        pending.scope.keyDomainId,
-        pending.signingCommandId,
-        input.signal
-      )
-    } catch (error) {
-      if (isUnrecoverableSigningError(error)) {
-        await this.failAwaitingApproval(pending, input.signal)
-      }
-      throw error
-    }
+    const signed = await signTransaction('bitcoin', {
+      persistApproval: () => this.pendingStore.put(pending, graph),
+      failApproval: () => this.failAwaitingApproval(pending, input.signal),
+      confirm: () =>
+        this.signer.confirm(pending.scope.keyDomainId, pending.signingCommandId, input.signal)
+    })
 
     let finalized: ReturnType<typeof finalizeBitcoinPsbt>
     try {
@@ -779,7 +756,7 @@ export class BitcoinTransferOrchestrator {
     const signedGraph = await this.persistSignedGraph(pending, currentGraph)
     let accepted = false
     try {
-      await broadcastSignedBitcoinTransaction({
+      await bitcoinTransactionNetworkAdapter.broadcastTransaction({
         rawTransactionHex: pending.rawTransactionHex,
         expectedTransactionId: pending.transactionHash,
         rpc: this.rpc,
@@ -787,9 +764,8 @@ export class BitcoinTransferOrchestrator {
       })
       accepted = true
     } catch {
-      accepted = await this.rpc
-        .getTransactionStatus(pending.transactionHash, signal)
-        .then(() => true)
+      accepted = await bitcoinTransactionNetworkAdapter
+        .hasTransaction(this.rpc, pending.transactionHash, signal)
         .catch(() => false)
     }
     if (!accepted) {

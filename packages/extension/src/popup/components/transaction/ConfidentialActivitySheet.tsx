@@ -1,10 +1,10 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../ui/button'
 import { DialogTitle } from '../ui/dialog'
 import { fullHeightTransactionDialogClassName, TransactionResult } from './TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { openModal } from '@/popup/provider/ModalManager'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { formatShieldSymbol } from '@/lib/format'
 import { displayedTransactionNetworkFee } from '@/core/transactions/domain'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
@@ -197,8 +197,7 @@ export function ConfidentialActivityView({
       }
       if (retryTimer !== undefined) clearTimeout(retryTimer)
       retryTimer = undefined
-      inFlight = evmWalletClient
-        .getActivity('read', 'all')
+      inFlight = getWalletActivity('read', 'all')
         .catch(() => null)
         .then(model => {
           if (!active) return

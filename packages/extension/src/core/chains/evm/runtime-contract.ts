@@ -1,4 +1,13 @@
 import type { ChainId } from '@/core/chains/domain'
+import type { TransactionId } from '@/core/transactions/domain'
+
+export interface EvmNonceRecoveryState {
+  readonly chainId: ChainId
+  readonly pendingNonce: string
+  readonly highestLocalNonce: string
+  readonly action: 'retry-broadcast' | 'fill-gap'
+  readonly transactionId?: TransactionId
+}
 
 export interface EvmTransferIntent {
   readonly assetId: string

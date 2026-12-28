@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { transferAdapters } from '../../../../src/services/chains/transfer-adapters.ts'
+import { buildAccountKey } from '../../../../src/core/wallet/account-scope.ts'
 import { waitForZcashTxCompleted } from '../../../../src/services/chains/zcash/zcash-transaction-completion.ts'
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
 import {
@@ -8,6 +10,48 @@ import {
   ZCASH_SYNC_REQUIRED,
   ZcashFeeQuoteExpiredError
 } from '../../../../src/core/zcash/transfer-result.ts'
+
+test('a refreshed selection cannot dispatch a Zcash send for a stale account', async context => {
+  const previousChrome = globalThis.chrome
+  const messages = []
+  globalThis.chrome = { runtime: { sendMessage: async message => messages.push(message.type) } }
+  context.after(() => {
+    globalThis.chrome = previousChrome
+  })
+  const initial = {
+    currentNetwork: 'mainnet',
+    currentWalletId: 'wallet:1',
+    currentAccountId: 'account:1'
+  }
+  const expectedAccountKey = buildAccountKey('mainnet', 'wallet:1', 'account:1')
+  for (const change of [
+    { currentWalletId: null, currentAccountId: null },
+    { currentAccountId: 'account:2' },
+    { currentNetwork: 'testnet' }
+  ]) {
+    let selection = initial
+    const transfer = transferAdapters.zcash.buildTransaction(
+      {
+        to: 't1recipient',
+        from: 't1sender',
+        fromType: 'transparent',
+        amount: '1',
+        fee: '0.0001',
+        expectedAccountKey
+      },
+      {
+        ...initial,
+        readSelection: () => selection,
+        refreshSelection: async () => {
+          selection = { ...initial, ...change }
+        }
+      }
+    )
+    const outcome = await transferAdapters.zcash.sendTransaction(transfer)
+    assert.equal(outcome.step, 'failed')
+    assert.deepEqual(messages, [])
+  }
+})
 
 test('transaction dispatch handles rejection, scope, final completion, and cleanup', async t => {
   const listeners = new Set()

@@ -1,3 +1,4 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useTransaction } from './useTransaction'
@@ -153,7 +154,7 @@ export function useSpeedUp() {
                 marginalFeeZats,
                 feeQuoteId
               })
-            : await zcashWalletRuntimeClient.estimateTransferFee({
+            : await transferAdapters.zcash.estimateFee({
                 to: tx.to,
                 amount,
                 memo: tx.memo,

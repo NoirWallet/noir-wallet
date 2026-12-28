@@ -1,3 +1,4 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
@@ -15,7 +16,6 @@ import {
   waitForHardwareSignSurfaceEnd,
   type PendingHardwareSignSurface
 } from '@/lib/hardware/sign-launcher'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { isRetryableSwapRead } from '@/services/swap/rhea/rhea-swap-client'
 import {
   continueSubmittedSwapApproval,
@@ -171,9 +171,9 @@ export function useSwapApprovalContinuation({
             signerEnded: () => signerEnd !== undefined,
             signal: signerWait.signal,
             readGraph,
-            rejectTransfer: () => evmWalletClient.rejectTransfer(transactionId),
+            rejectTransfer: () => transferAdapters.evm.reject(transactionId),
             hasUnsignedRequest: async () =>
-              (await evmWalletClient.getExternalSigningRequest(transactionId)) !== null
+              (await transferAdapters.evm.getExternalSigningRequest(transactionId)) !== null
           })
           if (!active) return
           if (state.kind === 'submitted') {

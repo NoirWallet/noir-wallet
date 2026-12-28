@@ -1,5 +1,4 @@
 import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
-import { parseActivityReadModel, type ActivityReadModel } from '@/core/activity'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import {
@@ -18,7 +17,7 @@ import {
   parseEvmTransferIntent,
   type EvmFeeEstimate
 } from '@/infrastructure/chains/evm'
-import type { EvmNonceRecoveryState } from './evm-transfer-orchestrator'
+import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
 import {
@@ -131,15 +130,6 @@ export interface EvmWalletClient {
     readonly maxFeePerGasWei: string
     readonly maxPriorityFeePerGasWei: string
   }) => Promise<EvmConfirmationEstimate | null>
-  readonly getActivity: (
-    action: 'read' | 'refresh',
-    executionMode?: 'main' | 'private' | 'all',
-    options?: {
-      readonly chainIds?: readonly string[]
-      readonly historyPageCount?: number
-      readonly protocolProvider?: 'Confidential Intents'
-    }
-  ) => Promise<ActivityReadModel | null>
   readonly prepareTransfer: (
     intent: EvmTransferIntent,
     options?: EvmTransferPrepareOptions
@@ -548,50 +538,6 @@ export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWall
             maximumSeconds: result.maximumSeconds as number
           })
         }
-      )
-    },
-    getActivity: async (
-      action: 'read' | 'refresh',
-      executionMode: 'main' | 'private' | 'all' = 'all',
-      options: {
-        readonly chainIds?: readonly string[]
-        readonly historyPageCount?: number
-        readonly protocolProvider?: 'Confidential Intents'
-      } = {}
-    ) => {
-      const requestedChainIds = options.chainIds
-      const chainIds =
-        requestedChainIds === undefined
-          ? undefined
-          : parseClientInput(() => {
-              if (requestedChainIds.length === 0 || requestedChainIds.length > 64) {
-                throw new Error('Invalid Activity refresh chain IDs')
-              }
-              const normalized = requestedChainIds.map(chainId => parseChainId(chainId).id)
-              if (new Set(normalized).size !== normalized.length) {
-                throw new Error('Duplicate Activity refresh chain IDs')
-              }
-              return Object.freeze(normalized)
-            })
-      const historyPageCount = options.historyPageCount
-      if (
-        historyPageCount !== undefined &&
-        (!Number.isSafeInteger(historyPageCount) || historyPageCount < 1 || historyPageCount > 10)
-      ) {
-        throw new EvmWalletClientError('invalid-response', 'Invalid Activity history page count')
-      }
-      return send(
-        {
-          type: 'GET_ACTIVITY',
-          action,
-          executionMode,
-          ...(chainIds === undefined ? {} : { chainIds }),
-          ...(historyPageCount === undefined ? {} : { historyPageCount }),
-          ...(options.protocolProvider === undefined
-            ? {}
-            : { protocolProvider: options.protocolProvider })
-        },
-        value => (value === null ? null : parseActivityReadModel(value))
       )
     },
     estimateTransferFee: async (
