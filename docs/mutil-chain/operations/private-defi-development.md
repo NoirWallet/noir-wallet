@@ -35,7 +35,7 @@ Global PEA
   -> Main address or an external destination
 ```
 
-The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/popup/lib/evm-send-validation.ts`, `src/services/swap/rhea/rhea-private-transfer.ts`, and `src/background/swap/rhea/rhea-swap.ts`.
+The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/services/send/evm-send-validation.ts`, `src/services/swap/rhea/rhea-private-transfer.ts`, and `src/background/swap/rhea/rhea-swap.ts`.
 
 ### Wallet EVM Same-chain Send
 
@@ -49,7 +49,9 @@ These rules apply only to wallet same-chain Send. Swap, cross-chain Send, accoun
 
 ### dApp Confidential Asset Transfer
 
-In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/dapp/evm/evm-dapp-private-transfer.ts`, `src/background/chains/evm/evm-transfer-router.ts`, and `src/background/dapp/evm/evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/approval/`.
+In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction.
+
+Services owns RHEA token selection in `src/services/swap/rhea/rhea-private-transfer.ts` and the shared on-chain transfer workflow in `src/services/chains/evm/evm-transfer-orchestrator.ts`. Background handles dApp dispatch in `src/background/dapp/evm/evm-dapp-handler.ts` and trusted execution in `src/background/dapp/evm/evm-dapp-private-transfer.ts` and `src/background/chains/evm/evm-transfer-router.ts`. Popup renders approval in `src/popup/pages/dapp/approval/`.
 
 ## 3. Services and Authoritative State
 
@@ -91,7 +93,7 @@ Confidential Funding creates a coordinator only on Mainnet; Testnet returns unav
 
 ## 5. State, Storage, and Recovery
 
-Legacy batch plans in `src/services/confidential/confidential-funding-model.ts` follow these stages. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
+Legacy batch plans in `src/services/shield/funding/model.ts` follow the phases defined in `src/core/transactions/confidential-funding-progress.ts`. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
 
 ```text
 prepared -> authorized -> deposit-signed -> deposit-confirming

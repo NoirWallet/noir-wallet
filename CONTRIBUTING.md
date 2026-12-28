@@ -34,6 +34,8 @@ Share repeated setup without merging unrelated behavior into large catch-all fil
 
 Run checks that match the change and report both results and omissions. Choose checks independently of whether new cases are needed; required CI, browser, security, and compatibility verification still apply. Documentation-only work needs formatting, link, and source consistency checks, not a full build. Root `pnpm test` recursively discovers wallet core behavior tests; SDK tests run separately. Use `pnpm test --list` to audit discovery, and pass Node test options such as `--test-name-pattern` for focused checks. When moving or consolidating suites, reconcile discovered files and behavior cases before and after the change. For extension behavior, run focused regressions, then core tests, extension type checking, and a default build. Verify that a distributable build excludes test harnesses. For browser, storage, service-worker, or WASM behavior, check the actual isolated MV3 extension; do not treat a mocked page as wallet acceptance.
 
+For extension code changes, run the [extension boundary checks](./docs/mutil-chain/architecture/extension-boundaries.md#enforced-boundaries) from the repository root.
+
 The wallet uses one test entry point from either the repository root or extension package:
 
 ```bash
@@ -51,7 +53,7 @@ Keep browser test builds in `packages/extension/e2e-dist/` and screenshots, trac
 
 Target `main` for V2 development. `v1` is a frozen archive; do not target it for new releases. Temporary `release/**` branches hold reviewed production candidates. Use English Conventional Commit titles and describe the behavior and verification relevant to the change.
 
-Pull requests changing extension code, tests, WASM, or related build inputs run **Extension CI**. Its development ZIP is not a release candidate; see [V2 preview downloads](./docs/release-workflow.md#routine-previews) for the current process.
+See [Extension CI](./docs/release-workflow.md#verification-and-build) for which pull requests run checks and which produce previews. [Preview ZIPs](./docs/release-workflow.md#routine-previews) are not release candidates.
 
 For SDK changes, follow the [SDK contribution checks](./packages/sdk/CONTRIBUTING.md). Root `pnpm test` covers the wallet core suite separately.
 

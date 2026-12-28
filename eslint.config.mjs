@@ -1,102 +1,8 @@
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { extensionBoundaries } from './scripts/lib/extension-boundaries.mjs'
 
 const extension = 'packages/extension/src'
-const extensionRoot = fileURLToPath(new URL(`${extension}/`, import.meta.url))
-const restrictedLayers = new Map([
-  ['core', ['services', 'infrastructure', 'store', 'popup', 'background']],
-  ['infrastructure', ['services', 'store', 'popup', 'background']],
-  ['popup', ['background']],
-  ['background', ['popup']],
-  ['services', ['popup', 'background']],
-  ['store', ['services', 'popup', 'background']],
-  ['lib', ['services', 'store', 'popup', 'background']]
-])
-const layersWithoutServices = new Set(['core', 'popup', 'background'])
-const restrictedServiceDomains = new Map([
-  ['swap', ['shield', 'workflows']],
-  ['shield', ['swap', 'workflows']]
-])
-
-function staticString(node) {
-  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
-  if (node?.type === 'TemplateLiteral') {
-    let value = node.quasis[0].value.cooked
-    for (const [index, expression] of node.expressions.entries()) {
-      const part = staticString(expression)
-      if (part === undefined) return undefined
-      value += part + node.quasis[index + 1].value.cooked
-    }
-    return value
-  }
-  if (node?.type === 'BinaryExpression' && node.operator === '+') {
-    const left = staticString(node.left)
-    const right = staticString(node.right)
-    if (left !== undefined && right !== undefined) return left + right
-  }
-}
-
-function extensionModulePath(specifier, filename) {
-  if (specifier.startsWith('#')) return undefined
-  const [path] = specifier.split(/[?#]/, 1)
-  if (path.startsWith('@/')) return resolve(extensionRoot, path.slice(2))
-  if (path.startsWith('src/')) return resolve(extensionRoot, path.slice(4))
-  if (path.startsWith('/src/')) return resolve(extensionRoot, path.slice(5))
-  if (path.startsWith('./') || path.startsWith('../') || path === '.' || path === '..') {
-    return resolve(dirname(filename), path)
-  }
-  if (isAbsolute(path)) return resolve(path)
-}
-
-const directLayerReferences = {
-  meta: {
-    messages: {
-      reference: 'The {{from}} layer must not reference the {{to}} layer directly.',
-      servicesDirectory: 'Use the top-level services layer instead of a services directory inside {{layer}}.'
-    }
-  },
-  create(context) {
-    const filename = context.physicalFilename
-    const [layer, ...directories] = relative(extensionRoot, dirname(filename)).split(sep)
-    const forbidden = restrictedLayers.get(layer)
-    if (!forbidden) return {}
-
-    function checkReference(node) {
-      const specifier = staticString(node)
-      if (specifier === undefined) return
-      const target = extensionModulePath(specifier, filename)
-      if (!target) return
-      const [targetLayer, domain] = relative(extensionRoot, target).split(sep)
-      if (forbidden.includes(targetLayer)) {
-        context.report({ node, messageId: 'reference', data: { from: layer, to: targetLayer } })
-      }
-      if (layer !== 'services' || targetLayer !== 'services') return
-      const from = directories[0]
-      if (from === 'clients' ? domain !== 'clients' : restrictedServiceDomains.get(from)?.includes(domain)) {
-        context.report({
-          node,
-          messageId: 'reference',
-          data: { from: `services/${from}`, to: `services/${domain}` }
-        })
-      }
-    }
-
-    return {
-      Program(node) {
-        if (layersWithoutServices.has(layer) && directories.includes('services')) {
-          context.report({ node, messageId: 'servicesDirectory', data: { layer } })
-        }
-      },
-      'ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType':
-        node => checkReference(node.source),
-      TSExternalModuleReference: node => checkReference(node.expression),
-      "CallExpression[callee.name='require'], CallExpression[callee.object.name='require'][callee.property.name='resolve']":
-        node => checkReference(node.arguments[0])
-    }
-  }
-}
 const networkExceptions = [
   `${extension}/lib/fetch/index.ts`,
   `${extension}/infrastructure/generated/**`
@@ -209,20 +115,23 @@ export default tseslint.config(
       '**/e2e-dist/**',
       '**/node_modules/**',
       '**/*.d.ts',
-      `!${extension}/{core,infrastructure,popup,background,services,store,lib}/**/*.d.ts`,
+      `!${extension}/**/*.d.ts`,
       `${extension}/infrastructure/generated/**/*.d.ts`,
       `${extension}/lib/wasm-pkg/**`,
       'eslint.config.mjs'
     ]
   },
   {
-    files: ['packages/extension/src/**/*.{js,jsx,ts,tsx}'],
+    files: ['packages/extension/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}'],
     ignores: networkExceptions,
     languageOptions: {
       globals: { self: 'readonly', window: 'readonly' }
     },
     rules: {
-      'no-restricted-globals': ['error', { globals: restrictedNetworkGlobals, checkGlobalObject: true }],
+      'no-restricted-globals': [
+        'error',
+        { globals: restrictedNetworkGlobals, checkGlobalObject: true }
+      ],
       'no-restricted-properties': [
         'error',
         {
@@ -241,7 +150,21 @@ export default tseslint.config(
         {
           globals: [
             ...restrictedNetworkGlobals,
-            { name: 'chrome', message: 'Keep browser access in an adapter outside core.' }
+            ...[
+              'chrome',
+              'browser',
+              'window',
+              'document',
+              'localStorage',
+              'sessionStorage',
+              'indexedDB',
+              'caches',
+              'WebSocket',
+              'EventSource'
+            ].map(name => ({
+              name,
+              message: 'Keep browser access in an adapter outside core.'
+            }))
           ],
           checkGlobalObject: true
         }
@@ -249,12 +172,7 @@ export default tseslint.config(
     }
   },
   boundaries(['**/*.{js,jsx,ts,tsx}'], ...business),
-  {
-    files: [`${extension}/{core,infrastructure,popup,background,services,store,lib}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`],
-    languageOptions: { parser: tseslint.parser },
-    plugins: { architecture: { rules: { 'direct-layer-references': directLayerReferences } } },
-    rules: { 'architecture/direct-layer-references': 'error' }
-  },
+  extensionBoundaries(),
   {
     ...boundaries(
       [
@@ -347,21 +265,6 @@ export default tseslint.config(
     }
   },
   {
-    files: ['packages/extension/src/store/{price,balance}/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: ['@/popup/**', '**/popup/**'] }]
-    }
-  },
-  {
-    files: ['packages/extension/src/services/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: ['@/popup/**', '**/popup/**', '@/background/**', '**/background/**'] }
-      ]
-    }
-  },
-  {
     files: ['packages/extension/src/popup/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tseslint.parser,
@@ -376,19 +279,6 @@ export default tseslint.config(
       }
     },
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            '@/services/market/**',
-            '@/services/balance/**',
-            '**/services/market/**',
-            '**/services/balance/**',
-            '@/store/price/**',
-            '@/store/balance/**'
-          ]
-        }
-      ],
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'no-undef': 'off'
     }
