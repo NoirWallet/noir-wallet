@@ -5,7 +5,6 @@ import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import { RPC_REGISTRY_CACHE_KEY } from '@/infrastructure/chains/rpc-endpoints'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
-import { formatLogError, logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
 import { hasWalletDb } from '@/lib/indexed-db'
@@ -16,17 +15,10 @@ import { invalidateVotingDrafts } from '@/infrastructure/persistence/voting-draf
 import { useAccountDataStore, waitForAccountDataHydration } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
-import { resumeNearAccessKeyWork } from '../chains/near/near-access-key-messages'
-import { resumeNearAccountCreation } from '../chains/near/near-account-messages'
-import { BITCOIN_TRANSACTION_MONITOR_ALARM } from '../chains/bitcoin/bitcoin-transaction-monitor'
-import { EVM_TRANSACTION_MONITOR_ALARM } from '../chains/evm/evm-transaction-monitor'
+import { registeredRuntimes } from './chain-runtime'
 import { refreshZcashReceiveConfirmations } from '../chains/zcash/zcash-receive-confirmations'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
-import {
-  NEAR_TRANSACTION_MONITOR_ALARM,
-  SOLANA_TRANSACTION_MONITOR_ALARM
-} from '../chains/native/native-transaction-monitor'
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from '../confidential/confidential-funding'
 import { GAS_STATION_FUNDING_ALARM } from '../gas-station/gas-station-funding-coordinator'
 import { refreshManagedBroadcastNodes } from '../settings/zero-indexer-runtime'
@@ -191,8 +183,7 @@ export function registerLifecycleListeners(): void {
   void backgroundServices.multichainStartupReady
     .then(() => backgroundServices.activityNotifications.initialize())
     .catch(() => {})
-  void resumeNearAccountCreation()
-  void resumeNearAccessKeyWork()
+  for (const runtime of registeredRuntimes) runtime.resume?.()
 
   chrome.runtime.onInstalled.addListener(details => {
     if (details.reason === 'install' || details.reason === 'update') {
@@ -286,33 +277,8 @@ export function registerLifecycleListeners(): void {
             chrome.alarms.clear('transaction-monitor-alarm')
           }
         }
-        if (alarm.name === 'zcash-tx-monitor-alarm') {
-          zcashTxMonitor.handleAlarm().catch(console.warn)
-        }
-        if (alarm.name === EVM_TRANSACTION_MONITOR_ALARM) {
-          backgroundState.evmTransactionMonitor?.handleAlarm().catch(error => {
-            console.warn('[EVM Transaction Monitor] Poll failed:', error)
-          })
-        }
-        if (alarm.name === BITCOIN_TRANSACTION_MONITOR_ALARM) {
-          backgroundState.bitcoinTransactionMonitor?.handleAlarm().catch(error => {
-            const { currentWalletId, currentAccountId } = useWalletStore.getState()
-            logger.warn(
-              `Bitcoin transaction monitor failed: ${formatLogError(error)}`,
-              currentWalletId ?? undefined,
-              currentAccountId ?? undefined
-            )
-          })
-        }
-        if (alarm.name === SOLANA_TRANSACTION_MONITOR_ALARM) {
-          backgroundState.solanaTransactionMonitor?.handleAlarm().catch(error => {
-            console.warn('[Solana Transaction Monitor] Poll failed:', error)
-          })
-        }
-        if (alarm.name === NEAR_TRANSACTION_MONITOR_ALARM) {
-          backgroundState.nearTransactionMonitor?.handleAlarm().catch(error => {
-            console.warn('[NEAR Transaction Monitor] Poll failed:', error)
-          })
+        for (const { monitor } of registeredRuntimes) {
+          if (alarm.name === monitor.alarm) monitor.current()?.handleAlarm().catch(monitor.onError)
         }
         if (alarm.name === NEAR_INTENTS_TRANSACTION_MONITOR_ALARM) {
           backgroundState.nearIntentsTransactionMonitor?.handleAlarm().catch(error => {

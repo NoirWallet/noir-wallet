@@ -9,23 +9,18 @@ import {
   networkSwitchBitcoinDerivation,
   tokenDiscoveryRefreshes
 } from './context'
+import { evmFeatureRuntimePolicy } from './feature-flags'
 import {
-  areNearOperationsEnabled,
-  areSolanaOperationsEnabled,
-  bitcoinFeatureRuntimePolicy,
-  evmFeatureRuntimePolicy
-} from './feature-flags'
+  chainRuntimes,
+  initializeChainMonitors,
+  mountChainRuntimes,
+  registeredRuntimes,
+  reloadChainRuntimes
+} from './chain-runtime'
 import { promptUnlock } from '../dapp/dapp-entry'
-import {
-  dispatchDAppChainRequest,
-  handleEvmDAppNetworkRequest,
-  notifyEvmSiteChainChanged
-} from '../dapp/dapp-network'
+import { dispatchDAppChainRequest, notifyEvmSiteChainChanged } from '../dapp/dapp-network'
 import { taskZcashFundingPort } from '../chains/zcash/background-zcash-tx'
-import {
-  readDirectoryNearPrivateExecutionAddress,
-  requireCurrentPrivateSwapQuote
-} from '../swap/swap-runtime'
+import { readDirectoryNearPrivateExecutionAddress } from '../swap/swap-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { dappHandler } from '../dapp/dapp-handler'
 import { dappManager } from '../dapp/dapp-runtime'
@@ -57,35 +52,13 @@ import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
 import { createBackgroundAdditionalReceiveTargetsCoordinator } from '../account/receive-targets'
 import { createBackgroundAccountNetworksCoordinator } from '../account/account-networks'
 import {
-  createBackgroundEvmTransferRuntime,
-  hasBackgroundEvmTransferCapability
-} from '../chains/evm/evm-transfer'
-import {
   attachShieldFundingRuntime,
   createBackgroundShieldFundingRuntime
 } from '../dapp/shield/shield-runtime'
-import {
-  createBackgroundBitcoinTransferController,
-  hasBackgroundBitcoinTransferCapability,
-  reloadBackgroundBitcoinRuntime
-} from '../chains/bitcoin/bitcoin-transfer'
-import { createBackgroundSolanaTransferController } from '../chains/solana/solana-transfer'
 import { createRheaSwapActions } from '../swap/rhea/rhea-swap-actions'
-import { createBackgroundNativeTransactionMonitor } from '../chains/native/native-transaction-monitor'
-import { createBackgroundNearTransferController } from '../chains/near/near-transfer'
-import { createBackgroundEvmDAppHandler } from '../dapp/evm/evm-dapp'
-import { EvmDAppOriginRuntime } from '../dapp/evm/evm-dapp-origin-runtime'
-import { Eip1193ProviderError } from '@/core/dapp/eip1193'
-import { createBackgroundBitcoinDAppHandler } from '../dapp/bitcoin/bitcoin-dapp'
-import { createBackgroundSolanaDAppHandler } from '../dapp/solana/solana-dapp'
 import { createBackgroundWorkbenchDAppHandler } from '../dapp/workbench/workbench-dapp'
 import { taskFeaturesEnabled } from '@/services/task/task-features'
 import { createBackgroundTaskFundingLoopService } from '../task/task-funding'
-import { createBackgroundNearDAppHandler } from '../dapp/near/near-dapp'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
 import { BackgroundMultichainSessionDAppHandler } from '../dapp/multichain-session-dapp-handler'
 import { openNetworkManager, openTokenManager } from '../surface/wallet-surface'
 import {
@@ -94,9 +67,6 @@ import {
   type PortfolioScope
 } from '@/core/portfolio'
 import { readFirstPartyDAppSessionSnapshot } from '../dapp/first-party-dapp-session'
-import { initializeEvmSiteNetworks } from '../dapp/wallet-dapp-evm-networks'
-import { BackgroundEvmTransactionMonitor } from '../chains/evm/evm-transaction-monitor'
-import { BackgroundBitcoinTransactionMonitor } from '../chains/bitcoin/bitcoin-transaction-monitor'
 import { createBackgroundEvmPortfolioCoordinator } from '../portfolio/evm-portfolio'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
 import { resolveConfiguredBitcoinRpcUrl } from '../settings/chain-endpoint-settings'
@@ -190,27 +160,21 @@ export async function reloadMultichainRuntime(
   force = false,
   cancelAwaitingApprovals = true
 ): Promise<void> {
-  const solanaOperationsEnabled = areSolanaOperationsEnabled()
-  const nearOperationsEnabled = areNearOperationsEnabled()
+  const solanaOperationsEnabled = chainRuntimes.solana.enabled
+  const nearOperationsEnabled = chainRuntimes.near.enabled
   const nextKey = getChainEndpointRuntimeKey(settings)
   if (!force && nextKey === backgroundState.multichainRuntimeKey) return
   const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
   const activeEvm = resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings)
-  const previousEvmChainId = backgroundState.evmDAppHandler?.getCaip2ChainId()
-  await initializeEvmSiteNetworks(
-    dappManager,
-    previousEvmChainId && catalog.some(network => network.chainId === previousEvmChainId)
-      ? previousEvmChainId
-      : activeEvm.chainId
-  )
+  for (const runtime of registeredRuntimes) {
+    if (runtime.prepare) await runtime.prepare({ catalog, activeEvm })
+  }
   const isRuntimeReconfiguration = backgroundState.multichainRuntimeKey !== ''
   const endpointRuntimeChanged =
     isRuntimeReconfiguration && nextKey !== backgroundState.multichainRuntimeKey
   const shouldCancelAwaitingApprovals = isRuntimeReconfiguration && cancelAwaitingApprovals
   if (endpointRuntimeChanged || shouldCancelAwaitingApprovals) {
-    backgroundState.currentDAppEvmRuntimeGeneration = crypto.randomUUID()
-    backgroundState.evmDAppHandler?.deactivate()
-    backgroundState.evmDAppOrigins?.deactivate()
+    for (const runtime of registeredRuntimes) runtime.dispose?.()
   }
   const customEvmNetworks = catalog.filter(network => network.source === 'custom')
   const priceStore = await backgroundServices.assetPriceStore
@@ -235,18 +199,16 @@ export async function reloadMultichainRuntime(
 
   if (shouldCancelAwaitingApprovals) {
     await backgroundState.swapActions?.invalidate()
-    await backgroundState.evmTransferRouter?.cancelAllAwaitingApprovals()
-    await backgroundState.solanaTransferController?.cancelAllAwaitingApprovals()
-    await backgroundState.nearTransferController?.cancelAllAwaitingApprovals()
   }
-  await reloadBackgroundBitcoinRuntime(bitcoinRpcUrl, shouldCancelAwaitingApprovals)
-
-  backgroundState.evmTransactionMonitor = evmFeatureRuntimePolicy.transactionRecoveryEnabled
-    ? new BackgroundEvmTransactionMonitor(catalog)
-    : null
-  backgroundState.bitcoinTransactionMonitor = bitcoinFeatureRuntimePolicy.transactionRecoveryEnabled
-    ? new BackgroundBitcoinTransactionMonitor(bitcoinRpcUrl)
-    : null
+  const runtimeContext = {
+    settings,
+    catalog,
+    activeEvm,
+    bitcoinRpcUrl,
+    userAssets: userAssets.definitions,
+    updateSettings: updateChainEndpointSettings
+  }
+  await reloadChainRuntimes(runtimeContext, shouldCancelAwaitingApprovals)
   backgroundState.evmPortfolioConformanceCoordinator = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
     ? createBackgroundEvmPortfolioCoordinator(activeEvm)
     : null
@@ -348,154 +310,76 @@ export async function reloadMultichainRuntime(
       )
     }
   )
-  const evmTransferRuntime =
-    evmFeatureRuntimePolicy.newOperationsEnabled && hasBackgroundEvmTransferCapability(activeEvm)
-      ? createBackgroundEvmTransferRuntime(
-          catalog,
-          activeEvm,
-          userAssets.definitions,
-          requireCurrentPrivateSwapQuote,
-          async graph => {
-            if (!graph.root.intent?.shield) return
-            const coordinator = backgroundState.confidentialFundingCoordinator
-            if (!coordinator) throw new Error('Shield funding is unavailable')
-            await coordinator.assertSpeedUpAllowed(graph)
-          }
-        )
-      : null
-  backgroundState.evmTransferController = evmTransferRuntime?.activeController ?? null
-  backgroundState.evmTransferRouter = evmTransferRuntime?.router ?? null
-  backgroundState.confidentialFundingCoordinator = evmFeatureRuntimePolicy.newOperationsEnabled
-    ? createBackgroundShieldFundingRuntime({
-        evmNetworks: catalog,
-        customEvmNetworks,
-        userEvmAssets: userAssets.definitions,
-        protocolAssets: backgroundState.intentsProtocolAssets,
-        protocolTokens: backgroundState.intentsFullCatalogTokens,
-        endpointSettings: settings,
-        store: confidentialFundingStore,
-        zcashReceivers: backgroundZcashWalletRuntime,
-        balanceStore: backgroundServices.balanceStore,
-        readActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
-        readCatalog: () =>
-          backgroundState.accountNetworksCoordinator.readCatalog({ deriveMissingAddresses: false })
+  const sessionBindings = mountChainRuntimes(runtimeContext, {
+    shield: () => {
+      backgroundState.confidentialFundingCoordinator = evmFeatureRuntimePolicy.newOperationsEnabled
+        ? createBackgroundShieldFundingRuntime({
+            evmNetworks: catalog,
+            customEvmNetworks,
+            userEvmAssets: userAssets.definitions,
+            protocolAssets: backgroundState.intentsProtocolAssets,
+            protocolTokens: backgroundState.intentsFullCatalogTokens,
+            endpointSettings: settings,
+            store: confidentialFundingStore,
+            zcashReceivers: backgroundZcashWalletRuntime,
+            balanceStore: backgroundServices.balanceStore,
+            readActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
+            readCatalog: () =>
+              backgroundState.accountNetworksCoordinator.readCatalog({
+                deriveMissingAddresses: false
+              })
+          })
+        : null
+      attachShieldFundingRuntime(backgroundState.confidentialFundingCoordinator, {
+        transactionMonitor,
+        resumeRecovery: !isRuntimeReconfiguration
       })
-    : null
-  attachShieldFundingRuntime(backgroundState.confidentialFundingCoordinator, {
-    transactionMonitor,
-    resumeRecovery: !isRuntimeReconfiguration
-  })
-  backgroundState.bitcoinTransferController =
-    bitcoinFeatureRuntimePolicy.newOperationsEnabled && hasBackgroundBitcoinTransferCapability()
-      ? createBackgroundBitcoinTransferController()
-      : null
-  backgroundState.solanaTransferController = solanaOperationsEnabled
-    ? createBackgroundSolanaTransferController(backgroundState.intentsProtocolAssets, settings)
-    : null
-  backgroundState.swapActions = backgroundServices.rheaSwapSessions
-    ? createRheaSwapActions(
-        backgroundServices.rheaSwapSessions,
-        settings,
-        { solana: solanaOperationsEnabled, near: nearOperationsEnabled },
-        async ({ scope: { keyDomainId, accountId }, chainIds }) => {
-          await backgroundServices.balanceStore.invalidate(
-            { network: DEFAULT_NETWORK, keyDomainId, accountId },
-            chainIds
-          )
-        }
-      )
-    : null
-  backgroundState.solanaTransactionMonitor = backgroundState.solanaTransferController
-    ? createBackgroundNativeTransactionMonitor('solana', backgroundState.solanaTransferController)
-    : null
-  backgroundState.nearTransferController = nearOperationsEnabled
-    ? createBackgroundNearTransferController(backgroundState.intentsProtocolAssets, settings)
-    : null
-  backgroundState.nearTransactionMonitor = backgroundState.nearTransferController
-    ? createBackgroundNativeTransactionMonitor('near', backgroundState.nearTransferController)
-    : null
-  const handleNetworkRequest = handleEvmDAppNetworkRequest.bind(null, updateChainEndpointSettings)
-  const nextEvmDAppHandler = createBackgroundEvmDAppHandler(
-    backgroundState.evmTransferController,
-    activeEvm,
-    handleNetworkRequest,
-    backgroundServices.rheaSwapSessions && backgroundState.swapActions
-      ? {
-          service: backgroundServices.rheaSwapSessions,
-          signatureCoordinator: backgroundState.swapActions.order
-        }
-      : undefined
-  )
-  backgroundState.evmDAppHandler = nextEvmDAppHandler
-  backgroundState.evmDAppOrigins = new EvmDAppOriginRuntime({
-    readChainId: async origin =>
-      (await dappManager.getEvmNetworkState(origin))?.activeChainId ?? activeEvm.chainId,
-    readReconnectChainId: async origin => {
-      const preferred = await dappManager.getEvmReconnectChainId(origin)
-      if (!preferred || !catalog.some(network => network.chainId === preferred)) return undefined
-      const active = await backgroundState.accountNetworksCoordinator.readActiveAccount()
-      return active?.chainIds.includes(preferred) ? preferred : undefined
     },
-    createHandler: chainId => {
-      const network = catalog.find(item => item.chainId === chainId)
-      if (!network)
-        throw new Eip1193ProviderError(4902, 'The site network is no longer configured.')
-      return createBackgroundEvmDAppHandler(
-        evmTransferRuntime?.controllers.get(chainId) ?? null,
-        network,
-        handleNetworkRequest,
-        backgroundServices.rheaSwapSessions && backgroundState.swapActions
-          ? {
-              service: backgroundServices.rheaSwapSessions,
-              signatureCoordinator: backgroundState.swapActions.order
+    swap: () => {
+      backgroundState.swapActions = backgroundServices.rheaSwapSessions
+        ? createRheaSwapActions(
+            backgroundServices.rheaSwapSessions,
+            settings,
+            { solana: solanaOperationsEnabled, near: nearOperationsEnabled },
+            async ({ scope: { keyDomainId, accountId }, chainIds }) => {
+              await backgroundServices.balanceStore.invalidate(
+                { network: DEFAULT_NETWORK, keyDomainId, accountId },
+                chainIds
+              )
             }
-          : undefined
-      )
+          )
+        : null
+    },
+    tasks: () => {
+      backgroundState.workbenchDAppHandler = taskFeaturesEnabled
+        ? createBackgroundWorkbenchDAppHandler(
+            settings,
+            () => backgroundState.taskFundingLoopService,
+            () => promptUnlock({ restoreZcashRuntime: false }),
+            solanaOperationsEnabled
+          )
+        : null
+      // Task funding moves Shield funds, which exist only on Mainnet.
+      backgroundState.taskFundingLoopService =
+        taskFeaturesEnabled && DEFAULT_NETWORK === 'mainnet'
+          ? createBackgroundTaskFundingLoopService({
+              endpointSettings: settings,
+              getShield: () => backgroundState.confidentialFundingCoordinator,
+              getProtocolTokens: () => backgroundState.intentsFullCatalogTokens,
+              refreshProtocolAssets: refreshIntentsProtocolAssets,
+              zcash: taskZcashFundingPort
+            })
+          : null
+      if (!isRuntimeReconfiguration) {
+        void backgroundState.taskFundingLoopService?.tick().catch(error => {
+          console.warn(
+            '[Task Funding] Startup recovery failed:',
+            error instanceof Error ? error.name : 'UnknownError'
+          )
+        })
+      }
     }
   })
-  backgroundState.bitcoinDAppHandler = createBackgroundBitcoinDAppHandler(
-    backgroundState.bitcoinTransferController,
-    bitcoinRpcUrl
-  )
-  backgroundState.solanaDAppHandler = solanaOperationsEnabled
-    ? createBackgroundSolanaDAppHandler(settings)
-    : null
-  backgroundState.workbenchDAppHandler = taskFeaturesEnabled
-    ? createBackgroundWorkbenchDAppHandler(
-        settings,
-        () => backgroundState.taskFundingLoopService,
-        () => promptUnlock({ restoreZcashRuntime: false }),
-        solanaOperationsEnabled
-      )
-    : null
-  // Task funding moves Shield funds, which exist only on Mainnet.
-  backgroundState.taskFundingLoopService =
-    taskFeaturesEnabled && DEFAULT_NETWORK === 'mainnet'
-      ? createBackgroundTaskFundingLoopService({
-          endpointSettings: settings,
-          getShield: () => backgroundState.confidentialFundingCoordinator,
-          getProtocolTokens: () => backgroundState.intentsFullCatalogTokens,
-          refreshProtocolAssets: refreshIntentsProtocolAssets,
-          zcash: taskZcashFundingPort
-        })
-      : null
-  if (!isRuntimeReconfiguration) {
-    void backgroundState.taskFundingLoopService?.tick().catch(error => {
-      console.warn(
-        '[Task Funding] Startup recovery failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-    })
-  }
-  backgroundState.nearDAppHandler = nearOperationsEnabled
-    ? createBackgroundNearDAppHandler(settings)
-    : null
-  const solanaScope = solanaOperationsEnabled
-    ? resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
-    : undefined
-  const nearScope = nearOperationsEnabled
-    ? resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
-    : undefined
   backgroundState.multichainSessionDAppHandler = new BackgroundMultichainSessionDAppHandler({
     openNetworkManager,
     openTokenManager,
@@ -526,32 +410,7 @@ export async function reloadMultichainRuntime(
       readFirstPartyDAppSessionSnapshot(backgroundState.accountNetworksCoordinator),
     manager: dappManager,
     approval: dappHandler,
-    zcash: dappHandler,
-    evm: backgroundState.evmDAppHandler,
-    getActiveEvmChainId: async origin =>
-      (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId(),
-    bitcoin: backgroundState.bitcoinDAppHandler,
-    bitcoinEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
-    solana: backgroundState.solanaDAppHandler,
-    near: backgroundState.nearDAppHandler,
-    ...(solanaScope === undefined
-      ? {}
-      : {
-          solanaScope: {
-            chainId: solanaScope.chainId,
-            chainName: solanaScope.displayName,
-            iconChain: 'solana'
-          }
-        }),
-    ...(nearScope === undefined
-      ? {}
-      : {
-          nearScope: {
-            chainId: nearScope.chainId,
-            chainName: nearScope.displayName,
-            iconChain: 'near'
-          }
-        }),
+    ...sessionBindings,
     dispatch: dispatchDAppChainRequest
   })
   priceStore.configure({
@@ -569,8 +428,7 @@ export async function reloadMultichainRuntime(
   backgroundState.multichainRuntimeKey = nextKey
 
   await Promise.all([
-    backgroundState.evmTransactionMonitor?.init(),
-    backgroundState.bitcoinTransactionMonitor?.init(),
+    ...initializeChainMonitors('reload'),
     backgroundServices.balanceStore.readCachedActive()
   ])
 }
@@ -594,22 +452,16 @@ export function scheduleMultichainRuntimeReload(
 
 export function getPortfolioSwapChainIds(): readonly number[] {
   const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
-  return RHEA_SWAP_CHAIN_CATALOG.filter(
-    chain =>
-      (chain.walletFamily === 'evm' &&
-        evmFeatureRuntimePolicy.newOperationsEnabled &&
-        networks.some(network => network.chainId === `eip155:${chain.apiChainId}`)) ||
-      (chain.walletFamily === 'solana' && areSolanaOperationsEnabled()) ||
-      (chain.walletFamily === 'near' && areNearOperationsEnabled())
-  ).map(chain => chain.tokenListChainId)
+  return RHEA_SWAP_CHAIN_CATALOG.filter(chain => {
+    const runtime = chain.walletFamily && chainRuntimes[chain.walletFamily]
+    return runtime?.enabled && runtime.supportsSwap?.(chain.apiChainId, networks)
+  }).map(chain => chain.tokenListChainId)
 }
 
 export function refreshIntentsProtocolAssets(force = false): Promise<void> {
   if (
     DEFAULT_NETWORK !== 'mainnet' ||
-    (!areSolanaOperationsEnabled() &&
-      !areNearOperationsEnabled() &&
-      !evmFeatureRuntimePolicy.newOperationsEnabled)
+    !registeredRuntimes.some(runtime => runtime.enabled && runtime.supportsSwap)
   ) {
     return Promise.resolve()
   }

@@ -15,16 +15,12 @@ import { handleActiveWalletPresenceMessage, handlePreInitRuntimeMessage } from '
 import { contentScriptHandlers } from './handlers/content-script'
 import { hardwareExtensionHandlers } from './handlers/hardware'
 import { sessionHandlers } from './handlers/session'
-import { handleNearAccessKeyRuntimeMessage, nearAccountHandlers } from './handlers/near-account'
+import { registeredRuntimes } from '../bootstrap/chain-runtime'
 import { platformExtensionHandlers, platformHandlers } from './handlers/platform'
 import { settingsHandlers } from './handlers/settings'
 import { portfolioHandlers } from './handlers/portfolio'
 import { activityHandlers } from './handlers/activity'
 import { swapExtensionHandlers, swapHandlers } from './handlers/swap'
-import { evmTransferHandlers } from './handlers/transfers/evm'
-import { solanaTransferHandlers } from './handlers/transfers/solana'
-import { nearTransferHandlers } from './handlers/transfers/near'
-import { bitcoinTransferHandlers } from './handlers/transfers/bitcoin'
 import { dapp_connectionsHandlers } from './handlers/dapp-connections'
 import { tasksHandlers } from './handlers/tasks'
 import { wallet_managementHandlers } from './handlers/wallet-management'
@@ -63,10 +59,7 @@ const trustedHandlers = mergeHandlerMaps(
   portfolioHandlers,
   activityHandlers,
   swapHandlers,
-  evmTransferHandlers,
-  solanaTransferHandlers,
-  nearTransferHandlers,
-  bitcoinTransferHandlers,
+  ...registeredRuntimes.flatMap(runtime => (runtime.handlers ? [runtime.handlers] : [])),
   dapp_connectionsHandlers,
   tasksHandlers,
   wallet_managementHandlers,
@@ -74,7 +67,9 @@ const trustedHandlers = mergeHandlerMaps(
   zcashHandlers,
   transactionsHandlers,
   sessionHandlers,
-  nearAccountHandlers
+  ...registeredRuntimes.flatMap(runtime =>
+    runtime.accountHandlers ? [runtime.accountHandlers] : []
+  )
 )
 
 const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (
@@ -141,7 +136,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   )
   if (trustedHandled !== undefined) return trustedHandled
 
-  if (handleNearAccessKeyRuntimeMessage(trustedMessage, sender, sendResponse)) return true
+  for (const runtime of registeredRuntimes) {
+    if (runtime.routeAccountMessage?.(trustedMessage, sender, sendResponse)) return true
+  }
 
   if (
     handleDiagnosticLogMessage(

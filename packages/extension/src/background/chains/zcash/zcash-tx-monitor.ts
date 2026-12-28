@@ -68,7 +68,7 @@ export async function computeExpiryHeight(
 }
 
 const STORAGE_KEY = 'pending_zcash_transactions'
-const ALARM_NAME = 'zcash-tx-monitor-alarm'
+export const ZCASH_TRANSACTION_MONITOR_ALARM = 'zcash-tx-monitor-alarm'
 const TAG = '[ZcashTxMonitor]'
 
 const { TX_MONITOR_POLL_MS, TIMEOUT_MS, EXPIRY_BUFFER_BLOCKS } = WALLET_CONFIG.ZCASH_TX_MONITOR
@@ -344,7 +344,7 @@ export class ZcashTxMonitor {
   async handleAlarm() {
     await this.loadFromStorage()
     if (!this.hasCurrentNetworkTransactions()) {
-      chrome.alarms.clear(ALARM_NAME)
+      chrome.alarms.clear(ZCASH_TRANSACTION_MONITOR_ALARM)
       return
     }
     await this.runCheck()
@@ -359,10 +359,10 @@ export class ZcashTxMonitor {
 
   private scheduleNextCheck() {
     if (!this.hasCurrentNetworkTransactions()) {
-      chrome.alarms.clear(ALARM_NAME)
+      chrome.alarms.clear(ZCASH_TRANSACTION_MONITOR_ALARM)
       return
     }
-    chrome.alarms.create(ALARM_NAME, { delayInMinutes: POLL_DELAY_MIN })
+    chrome.alarms.create(ZCASH_TRANSACTION_MONITOR_ALARM, { delayInMinutes: POLL_DELAY_MIN })
   }
 
   private async runCheck() {

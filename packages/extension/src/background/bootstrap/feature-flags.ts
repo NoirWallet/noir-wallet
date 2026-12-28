@@ -6,6 +6,9 @@ import {
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
 import {
+  CHAIN_FAMILY_POLICY,
+  privateKeyAdapterFamily,
+  type PrivateKeyFamily,
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG
 } from '@/config/multichain-feature-flags'
@@ -27,20 +30,23 @@ export function areNearOperationsEnabled(): boolean {
   return resolveNearFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
 }
 
-export type EnabledPrivateKeyChainFamily = 'eip155' | 'bip122' | 'solana' | 'near'
+export type EnabledPrivateKeyChainFamily = PrivateKeyFamily
 
 export function resolveEnabledPrivateKeyChainFamily(value: unknown): EnabledPrivateKeyChainFamily {
-  if (
-    (value === 'eip155' || value === 'bip122' || value === 'solana' || value === 'near') &&
-    isNewWalletFamilyEnabled(value, __ENABLED_CHAIN_FEATURE_FLAGS__)
-  )
-    return value
+  const family = privateKeyAdapterFamily(value)
+  if (family && isNewWalletFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__)) {
+    const keyFamily = CHAIN_FAMILY_POLICY[family].privateKey
+    if (keyFamily) return keyFamily
+  }
   throw new Error('Private-key chain is not enabled in this build')
 }
 
 export function resolveEnabledPrivateKeyExportChainId(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Private-key export chain is invalid')
-  if (value.startsWith('solana:')) resolveEnabledPrivateKeyChainFamily('solana')
-  if (value.startsWith('near:')) resolveEnabledPrivateKeyChainFamily('near')
+  const namespace = value.split(':', 1)[0]
+  const family = privateKeyAdapterFamily(namespace)
+  if (family && namespace === family && value.startsWith(`${namespace}:`)) {
+    resolveEnabledPrivateKeyChainFamily(namespace)
+  }
   return value
 }

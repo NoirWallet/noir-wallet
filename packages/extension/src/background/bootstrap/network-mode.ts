@@ -2,14 +2,7 @@ import type { Network } from '@/types'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { backgroundState } from './runtime-state'
 import { prepareSoftwareWalletNetworkMetadata } from '../wallet/software-network-metadata'
-import {
-  NETWORK_MODE_RESTART_ALARM,
-  confidentialFundingStore,
-  networkSwitchBitcoinPending,
-  networkSwitchEvmPending,
-  networkSwitchNearPending,
-  networkSwitchSolanaPending
-} from './context'
+import { NETWORK_MODE_RESTART_ALARM, confidentialFundingStore } from './context'
 import { cancelDeviceInteractions } from './device-interactions'
 import { performWalletLockState } from '../wallet/session-transitions'
 import { credentialSession } from '../wallet/credential-session'
@@ -24,7 +17,7 @@ import { pendingRequestsManager } from '../surface/pending-requests'
 import { dappManager } from '../dapp/dapp-runtime'
 import { ChromeWorkbenchConnectionStore } from '../dapp/workbench/workbench-connections'
 import { clearAllSwapApprovalContinuations } from '../swap/swap-approval-continuation'
-import { cancelNearAccessKeyWork } from '../chains/near/near-access-key-messages'
+import { registeredRuntimes } from './chain-runtime'
 import { accountContextTransition } from '../account/account-context-transition'
 import { syncScheduler } from '../sync/sync-scheduler'
 
@@ -38,6 +31,21 @@ export async function persistNetworkMode(target: Network): Promise<void> {
   })
 }
 
+export async function assertNoSignedTransfersForNetworkSwitch(): Promise<void> {
+  const pending = await Promise.all(
+    registeredRuntimes.flatMap(({ pending }) =>
+      pending ? [pending.store.list().then(items => ({ items, label: pending.label }))] : []
+    )
+  )
+  for (const { items, label } of pending) {
+    if (items.some(item => item.phase === 'signed')) {
+      throw new Error(
+        `Broadcast or recover the signed ${label} transaction before switching networks`
+      )
+    }
+  }
+}
+
 export async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequired: true }> {
   if (backgroundState.networkRestartRequired)
     throw new Error('A wallet restart is already required')
@@ -47,25 +55,8 @@ export async function switchGlobalNetworkMode(target: Network): Promise<{ restar
   }
   await backgroundState.swapActions?.invalidate()
   await cancelDeviceInteractions('Network mode changed. Review this action again.')
-  cancelNearAccessKeyWork()
-  const [evmPending, bitcoinPending, solanaPending, nearPending] = await Promise.all([
-    networkSwitchEvmPending.list(),
-    networkSwitchBitcoinPending.list(),
-    networkSwitchSolanaPending.list(),
-    networkSwitchNearPending.list()
-  ])
-  if (evmPending.some(item => item.phase === 'signed')) {
-    throw new Error('Broadcast or recover the signed EVM transaction before switching networks')
-  }
-  if (bitcoinPending.some(item => item.phase === 'signed')) {
-    throw new Error('Broadcast or recover the signed Bitcoin transaction before switching networks')
-  }
-  if (solanaPending.some(item => item.phase === 'signed')) {
-    throw new Error('Broadcast or recover the signed Solana transaction before switching networks')
-  }
-  if (nearPending.some(item => item.phase === 'signed')) {
-    throw new Error('Broadcast or recover the signed NEAR transaction before switching networks')
-  }
+  for (const runtime of registeredRuntimes) runtime.cancelWork?.()
+  await assertNoSignedTransfersForNetworkSwitch()
 
   return accountContextTransition.runActiveOperation(async () => {
     syncScheduler.pauseForTx()
@@ -80,12 +71,9 @@ export async function switchGlobalNetworkMode(target: Network): Promise<{ restar
       targetProjectionPrepared = true
       restoreSelection = await selectProjectedAccountForNetworkSwitch()
       pendingRequestsManager.cancelAll()
-      await Promise.all([
-        backgroundState.evmTransferRouter?.cancelAllAwaitingApprovals(),
-        backgroundState.bitcoinTransferController?.cancelAllAwaitingApprovals(),
-        backgroundState.solanaTransferController?.cancelAllAwaitingApprovals(),
-        backgroundState.nearTransferController?.cancelAllAwaitingApprovals()
-      ])
+      await Promise.all(
+        registeredRuntimes.map(runtime => runtime.controller?.()?.cancelAllAwaitingApprovals())
+      )
       await dappManager.clearConnections()
       await confidentialFundingStore.clearShieldSiteGrants()
       await new ChromeWorkbenchConnectionStore().clear()
