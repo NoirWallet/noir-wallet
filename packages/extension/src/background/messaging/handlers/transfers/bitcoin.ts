@@ -1,4 +1,4 @@
-import { backgroundState } from '../../../bootstrap/runtime-state'
+import { bitcoinState } from '../../../chains/bitcoin/runtime-state'
 import { getTrustedChainAdapter } from '../../../chains/index'
 import { BITCOIN_TRANSACTION_MONITOR_ALARM } from '../../../chains/bitcoin/bitcoin-transaction-monitor'
 import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
@@ -7,7 +7,7 @@ import type { RuntimeHandlerMap } from '../../types'
 import { transferHandlers } from './operation'
 
 const transfer = transferHandlers(
-  () => backgroundState.bitcoinTransferController,
+  () => bitcoinState.controller,
   createBitcoinWalletRuntimeError,
   mapBitcoinWalletRuntimeError,
   BITCOIN_TRANSACTION_MONITOR_ALARM

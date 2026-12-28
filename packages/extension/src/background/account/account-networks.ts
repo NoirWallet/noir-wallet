@@ -28,7 +28,10 @@ import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
+import {
+  BitcoinMultichainDerivationClient,
+  type BitcoinAddressDerivationPort
+} from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
@@ -452,8 +455,6 @@ export class AccountNetworksCoordinator {
 
 export function createBackgroundAccountNetworksCoordinator(
   customEvmNetworks: readonly EvmNetworkConfig[] = [],
-  bitcoinDerivation?: BitcoinAddressDerivationPort,
-  evmPeaDerivation?: AccountNetworksCoordinatorOptions['evmPeaDerivation'],
   getZcashShieldedReceiveAddress?: AccountNetworksCoordinatorOptions['getZcashShieldedReceiveAddress']
 ): AccountNetworksCoordinator {
   return new AccountNetworksCoordinator({
@@ -462,8 +463,8 @@ export function createBackgroundAccountNetworksCoordinator(
     chains: createBuildAddressGatedChainRegistry(
       createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
     ),
-    bitcoinDerivation,
-    evmPeaDerivation,
+    bitcoinDerivation: new BitcoinMultichainDerivationClient({ credentials: credentialSession }),
+    evmPeaDerivation: new EvmMultichainSigningClient({ credentials: credentialSession }),
     readHardwarePrivateAddress,
     nearPeaDerivation: new NearMultichainSigningClient({ credentials: credentialSession }),
     getZcashShieldedReceiveAddress,

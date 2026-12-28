@@ -1,11 +1,14 @@
+import { solanaState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
-import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
+import {
+  createConfiguredSolanaRpcClient,
+  ChromeSessionSolanaPendingTransferStore
+} from '@/infrastructure/chains/solana'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { SolanaTransactionMonitor } from '@/services/chains/solana/solana-transaction-monitor'
 import { getTrustedChainAdapter } from '../index'
-import { networkSwitchSolanaPending } from '../../bootstrap/context'
 import { areSolanaOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
@@ -25,15 +28,22 @@ import { createBackgroundSolanaTransferController } from './solana-transfer'
 export const solanaRuntime: FamilyRuntime = {
   enabled: areSolanaOperationsEnabled(),
   handlers: solanaTransferHandlers,
-  controller: () => backgroundState.solanaTransferController,
+  controller: () => solanaState.controller,
   invalidationOrder: 2,
-  pending: { store: networkSwitchSolanaPending, label: CHAIN_FAMILY_POLICY.solana.label },
-  supportsSwap: () => true,
+  pending: {
+    store: new ChromeSessionSolanaPendingTransferStore(),
+    label: CHAIN_FAMILY_POLICY.solana.label
+  },
+  swapFilter: () => () => true,
+  accountNotifications: {
+    chainId: () => resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
+    notify: origin => solanaState.dapp?.notifyAccountsChanged(origin)
+  },
   monitor: {
     phase: 'startup',
     fastRecheck: true,
     alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
-    current: () => backgroundState.solanaTransactionMonitor,
+    current: () => solanaState.monitor,
     onError: error => console.warn('[Solana Transaction Monitor] Poll failed:', error)
   },
   mountBefore: 'swap',
@@ -43,10 +53,10 @@ export const solanaRuntime: FamilyRuntime = {
       backgroundState.intentsProtocolAssets,
       settings
     )
-    backgroundState.solanaTransferController = enabled ? controller : null
+    solanaState.controller = enabled ? controller : null
     const scope = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
     const { chainId, rpcUrl } = scope
-    backgroundState.solanaTransactionMonitor = createBackgroundNativeTransactionMonitor({
+    solanaState.monitor = createBackgroundNativeTransactionMonitor({
       family: 'solana',
       chainId,
       alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
@@ -64,7 +74,7 @@ export const solanaRuntime: FamilyRuntime = {
     })
     return () => {
       const handler = enabled ? createBackgroundSolanaDAppHandler(settings) : null
-      backgroundState.solanaDAppHandler = handler
+      solanaState.dapp = handler
       if (!handler) return
       return [
         createDAppSessionScope(

@@ -1,3 +1,7 @@
+import { solanaState } from '../chains/solana/runtime-state'
+import { bitcoinState } from '../chains/bitcoin/runtime-state'
+import { nearState } from '../chains/near/runtime-state'
+import { evmState } from '../chains/evm/runtime-state'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -125,7 +129,7 @@ export const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
     const networkState = await dappManager.getEvmNetworkState(dapp.origin)
     if (!networkState) return null
     const actor = await readEvmDAppNetworkActor()
-    const sourceChainId = (await backgroundState.evmDAppOrigins.get(dapp.origin)).getCaip2ChainId()
+    const sourceChainId = (await evmState.origins.get(dapp.origin)).getCaip2ChainId()
     const catalog = resolveEvmNetworkCatalog(
       DEFAULT_NETWORK,
       await chainEndpointSettingsCoordinator.read()
@@ -139,7 +143,7 @@ export const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
       networkModeMatches: useWalletStore.getState().currentNetwork === DEFAULT_NETWORK,
       authorizationRevision: await dappManager.getAuthorizationRevision(dapp.origin),
       unlockEpoch: await credentialSession.getUnlockEpoch(),
-      runtimeKey: backgroundState.currentDAppEvmRuntimeGeneration,
+      runtimeKey: evmState.generation,
       catalog
     })
   },
@@ -150,7 +154,7 @@ export async function notifyEvmAccountsChanged(): Promise<void> {
   const connections = await dappManager.getAllConnections()
   await Promise.allSettled(
     connections.filter(connectionHasEvmAuthorization).map(async connection => {
-      const handler = await backgroundState.evmDAppOrigins.get(connection.origin)
+      const handler = await evmState.origins.get(connection.origin)
       await handler.notifyAccountsChanged(connection.origin)
     })
   )
@@ -160,7 +164,7 @@ export async function notifyEvmSiteChainChanged(
   origin: string,
   previousChainId: string
 ): Promise<void> {
-  const handler = await backgroundState.evmDAppOrigins.get(origin)
+  const handler = await evmState.origins.get(origin)
   const chainId = handler.getCaip2ChainId()
   if (chainId === previousChainId) return
   await handler.notifyChainChanged(Number(parseChainId(chainId).reference), origin)
@@ -198,7 +202,7 @@ export async function notifyDAppExecutionModeChanged(
         }
         await Promise.allSettled([
           notifyEvmAccountsChanged(),
-          backgroundState.nearDAppHandler?.notifyAccountsChanged(),
+          nearState.dapp?.notifyAccountsChanged(),
           backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged({
             storedAuthorizationOnly: true
           })
@@ -238,7 +242,7 @@ export const dappExecutionModeTransitionCoordinator = new DAppExecutionModeTrans
       )
       const persisted = await evmDAppOperationStore.listForScope(scope.keyDomainId, scope.accountId)
       for (const operation of persisted) {
-        await backgroundState.evmTransferRouter?.rejectForScope(operation.transactionId, {
+        await evmState.router?.rejectForScope(operation.transactionId, {
           keyDomainId: parseKeyDomainId(scope.keyDomainId),
           accountId: parseAccountId(scope.accountId)
         })
@@ -319,28 +323,20 @@ async function dispatchEvmRequest(
 ): Promise<unknown> {
   const isConnect =
     request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
-  const previousChainId = isConnect
-    ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
-    : null
-  const result = await backgroundState.evmDAppOrigins.request(
-    request,
-    origin,
-    tabInfo,
-    async activeChainId => {
-      if (expectedChainId && expectedChainId !== activeChainId) {
-        throw new Eip1193ProviderError(4901, 'The site network changed. Review the request again.')
-      }
-      await assertCaip25MethodPermission(
-        activeChainId,
-        request.method,
-        origin,
-        message => new Eip1193ProviderError(4100, message)
-      )
+  const previousChainId = isConnect ? (await evmState.origins.get(origin)).getCaip2ChainId() : null
+  const result = await evmState.origins.request(request, origin, tabInfo, async activeChainId => {
+    if (expectedChainId && expectedChainId !== activeChainId) {
+      throw new Eip1193ProviderError(4901, 'The site network changed. Review the request again.')
     }
-  )
+    await assertCaip25MethodPermission(
+      activeChainId,
+      request.method,
+      origin,
+      message => new Eip1193ProviderError(4100, message)
+    )
+  })
   if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
-  if (request.method === 'wallet_revokePermissions')
-    backgroundState.evmDAppOrigins.invalidate(origin)
+  if (request.method === 'wallet_revokePermissions') evmState.origins.invalidate(origin)
   return result
 }
 
@@ -396,8 +392,7 @@ const providerBindings = {
         error: message => new BitcoinProviderError(4100, message)
       }
     },
-    (request, origin, tabInfo) =>
-      backgroundState.bitcoinDAppHandler.request(arrayRequest(request), origin, tabInfo)
+    (request, origin, tabInfo) => bitcoinState.dapp.request(arrayRequest(request), origin, tabInfo)
   ),
   solana: bindProvider(
     SOLANA_DAPP_RUNTIME_METHODS,
@@ -410,7 +405,7 @@ const providerBindings = {
       }
     },
     async (request, origin, tabInfo) => {
-      const handler = backgroundState.solanaDAppHandler
+      const handler = solanaState.dapp
       if (!handler) throw new Error('Solana dApp runtime is unavailable')
       return handler.request(arrayRequest(request), origin, tabInfo)
     }
@@ -426,7 +421,7 @@ const providerBindings = {
       }
     },
     async (request, origin, tabInfo) => {
-      const handler = backgroundState.nearDAppHandler
+      const handler = nearState.dapp
       if (!handler) throw new Error('NEAR dApp runtime is unavailable')
       return handler.request(arrayRequest(request), origin, tabInfo)
     }
@@ -454,7 +449,7 @@ const providerBindings = {
       if (!handler) throw new Error('Multichain session runtime is unavailable')
       const previousChainId =
         method === 'wallet_createSession'
-          ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
+          ? (await evmState.origins.get(origin)).getCaip2ChainId()
           : null
       const result = await handler.request({ ...request, method }, origin, tabInfo)
       if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
@@ -559,7 +554,7 @@ export async function handleEvmDAppNetworkRequest(
   action: 'switch' | 'add',
   tabInfo: DAppTabInfo
 ): Promise<void> {
-  const runtime = await backgroundState.evmDAppOrigins.get(origin)
+  const runtime = await evmState.origins.get(origin)
   const networkState = await dappManager.getEvmNetworkState(origin)
   const actor = await readEvmDAppNetworkActor()
   const accountIdentity = [
@@ -569,7 +564,7 @@ export async function handleEvmDAppNetworkRequest(
   ] as const
   const sourceChainId = runtime.getCaip2ChainId()
   let expectedRuntimeKey = backgroundState.multichainRuntimeKey
-  let expectedRuntimeGeneration = backgroundState.currentDAppEvmRuntimeGeneration
+  let expectedRuntimeGeneration = evmState.generation
   const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
   const executionMode = await readEvmDAppNetworkExecutionMode(actor)
   const connection = await dappManager.getConnection(origin)
@@ -599,9 +594,9 @@ export async function handleEvmDAppNetworkRequest(
     const currentConnection = await dappManager.getConnection(origin)
     if (
       expectedRuntimeKey !== backgroundState.multichainRuntimeKey ||
-      expectedRuntimeGeneration !== backgroundState.currentDAppEvmRuntimeGeneration ||
+      expectedRuntimeGeneration !== evmState.generation ||
       ((switchOnAdd || action === 'switch') && !currentActor?.chainIds.includes(sourceChainId)) ||
-      sourceChainId !== (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId() ||
+      sourceChainId !== (await evmState.origins.get(origin)).getCaip2ChainId() ||
       JSON.stringify(accountIdentity) !==
         JSON.stringify([
           currentActor?.walletId ?? null,
@@ -650,7 +645,7 @@ export async function handleEvmDAppNetworkRequest(
           )
         })
         expectedRuntimeKey = getChainEndpointRuntimeKey(saved)
-        expectedRuntimeGeneration = backgroundState.currentDAppEvmRuntimeGeneration
+        expectedRuntimeGeneration = evmState.generation
       },
       commitActiveChain: (chainId, site, approvedByUser) => {
         if (!actor || !authorizationSnapshot || !access || access === 'unavailable') {
@@ -716,9 +711,9 @@ export function commitEvmDAppActiveChain(
       expectedActiveChainId: context.activeChainId,
       expectedRevision: context.authorizationRevision
     })
-    backgroundState.evmDAppOrigins.invalidate(origin)
+    evmState.origins.invalidate(origin)
     dappHandler.cancelPendingApprovals(origin, 'evm')
-    const handler = await backgroundState.evmDAppOrigins.get(origin)
+    const handler = await evmState.origins.get(origin)
     await handler.notifyChainChanged(Number(parseChainId(chainId).reference), origin)
     await handler.notifyAccountsChanged(origin)
     await backgroundState.multichainSessionDAppHandler?.notifySessionChanged(origin, {

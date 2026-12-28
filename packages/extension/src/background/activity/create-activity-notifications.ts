@@ -1,3 +1,4 @@
+import { evmState } from '../chains/evm/runtime-state'
 import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -26,8 +27,8 @@ export function createActivityNotifications(): ActivityNotifications {
         ? Promise.resolve(false)
         : credentialSession.hasUnlockSession(),
     assetMetadata: assetId =>
-      backgroundState.userEvmAssetRecords.find(asset => asset.assetId === assetId)?.metadata ??
-      backgroundState.detectedEvmAssetRecords.find(asset => asset.assetId === assetId)?.metadata,
+      evmState.userAssetRecords.find(asset => asset.assetId === assetId)?.metadata ??
+      evmState.detectedAssetRecords.find(asset => asset.assetId === assetId)?.metadata,
     readActivity: async (refresh, scope) => {
       if (!refresh)
         return backgroundState.activityCoordinator.readActive({

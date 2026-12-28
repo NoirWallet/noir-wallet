@@ -2,6 +2,7 @@ import type { ChainAccount } from '@/core/accounts/domain'
 import { resolveKeyDomain } from '@/core/accounts/application'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
+import { encodeNearContractReference } from '@/core/chains/near/near-portfolio-assets'
 import {
   supportsNearPrivateExecution,
   type NearPortfolioPrivateExecution
@@ -18,6 +19,7 @@ import {
 } from '@/infrastructure/chains/near'
 import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
 import type { NearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
+import { readAdapters } from '@/infrastructure/chains/readers'
 import {
   createConfiguredSolanaRpcClient,
   readSolanaPortfolioSource,
@@ -27,7 +29,11 @@ import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repos
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { Network } from '@/types'
 
-export function createSolanaBalanceSource(network: Network, settings?: ChainEndpointSettings) {
+export function createSolanaBalanceReader(network: Network, settings?: ChainEndpointSettings) {
+  return readAdapters.solana.balance(() => createSolanaBalanceSource(network, settings))
+}
+
+function createSolanaBalanceSource(network: Network, settings?: ChainEndpointSettings) {
   const { chainId, rpcUrl } = resolveSolanaRuntimeNetworkConfig(network, settings)
   const rpc = createConfiguredSolanaRpcClient({ chainId, rpcUrl })
   return {
@@ -78,13 +84,45 @@ async function resolveNearPrivateExecution(
   }
 }
 
-export function createNearBalanceSource(
+export async function readDetectedNearAssets(
   network: Network,
-  settings?: ChainEndpointSettings,
-  nearPortfolioOptions: Readonly<{
-    detectedAssets?: readonly AssetDefinitionInput[]
-    resolvePrivateExecutionAddress?: (chainAccount: ChainAccount) => Promise<string | null>
-  }> = {}
+  knownAssets: readonly AssetDefinitionInput[]
+): Promise<readonly AssetDefinitionInput[]> {
+  const knownIds = new Set(
+    knownAssets.map(
+      asset => `${asset.chainId}/${asset.namespace}:${encodeNearContractReference(asset.reference)}`
+    )
+  )
+  const records = await new ChromeDetectedNearAssetCatalogRepository(network).list().catch(() => [])
+  return records
+    .filter(record => !knownIds.has(record.assetId))
+    .map(record =>
+      Object.freeze({
+        chainId: record.chainId,
+        namespace: 'nep141',
+        reference: record.contractId,
+        kind: 'token',
+        metadata: record.metadata,
+        source: 'discovered',
+        verification: 'unverified'
+      })
+    )
+}
+
+export function createNearBalanceReader(
+  network: Network,
+  settings: ChainEndpointSettings | undefined,
+  readPrivateAddress?: (chainAccount: ChainAccount) => Promise<string | null>
+) {
+  return readAdapters.near.balance(() =>
+    createNearBalanceSource(network, settings, readPrivateAddress)
+  )
+}
+
+function createNearBalanceSource(
+  network: Network,
+  settings: ChainEndpointSettings | undefined,
+  readPrivateAddress: ((chainAccount: ChainAccount) => Promise<string | null>) | undefined
 ) {
   const { chainId, rpcUrl } = resolveNearRuntimeNetworkConfig(network, settings)
   const rpc = createConfiguredNearRpcClient({ chainId, rpcUrl })
@@ -96,7 +134,7 @@ export function createNearBalanceSource(
       const execution = await resolveNearPrivateExecution(
         storageRepository,
         input.chainAccount,
-        nearPortfolioOptions.resolvePrivateExecutionAddress
+        readPrivateAddress
       )
       if (execution.kind === 'unavailable') {
         return Object.freeze({

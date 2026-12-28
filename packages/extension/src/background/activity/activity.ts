@@ -49,7 +49,6 @@ import { recoverRheaWithdrawActivity } from '../swap/rhea/rhea-swap'
 
 export function createBackgroundActivityCoordinator(
   loadLocalReceiptContext: (scope: ActivityScope) => Promise<LocalReceiptContext | undefined>,
-  bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
   onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
   discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>,
@@ -77,7 +76,6 @@ export function createBackgroundActivityCoordinator(
   )
   const { providers, refreshSwapReceipt } = createActivityReaders({
     chains,
-    bitcoinCustomRpcUrl,
     endpointSettings,
     storageRepository,
     onHistoryRead,

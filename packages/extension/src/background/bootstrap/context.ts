@@ -4,10 +4,6 @@ import { ChainEndpointSettingsCoordinator } from '../settings/chain-endpoint-set
 import { EvmDAppNetworkSwitchCoordinator } from '../dapp/evm/evm-dapp-network-switch'
 import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { ChromeSessionEvmPendingTransferStore } from '@/infrastructure/chains/evm'
-import { ChromeSessionBitcoinPendingTransferStore } from '@/infrastructure/chains/bitcoin'
-import { ChromeSessionSolanaPendingTransferStore } from '@/infrastructure/chains/solana'
-import { ChromeSessionNearPendingTransferStore } from '@/infrastructure/chains/near'
 import { credentialSession } from '../wallet/credential-session'
 import { registerZcashMempool } from '../chains/zcash/zcash-mempool'
 import { InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
@@ -20,13 +16,6 @@ export const evmDAppNetworkSwitchCoordinator = new EvmDAppNetworkSwitchCoordinat
 export const networkSwitchBitcoinDerivation = new BitcoinMultichainDerivationClient({
   credentials: credentialSession
 })
-export const accountNetworksPeaDerivation = new EvmMultichainSigningClient({
-  credentials: credentialSession
-})
-export const networkSwitchEvmPending = new ChromeSessionEvmPendingTransferStore()
-export const networkSwitchBitcoinPending = new ChromeSessionBitcoinPendingTransferStore()
-export const networkSwitchSolanaPending = new ChromeSessionSolanaPendingTransferStore()
-export const networkSwitchNearPending = new ChromeSessionNearPendingTransferStore()
 export const NETWORK_MODE_RESTART_ALARM = 'network-mode-restart'
 export const tokenDiscoveryRefreshes = new InFlightRequests<void>()
 export const zeroIndexerUpdateQueue = new SerialTaskQueue()

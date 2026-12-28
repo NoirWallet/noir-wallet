@@ -1,7 +1,7 @@
 import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import type { ChainMonitorPhase, ChainMountBoundary } from '@/core/chains/contracts/lifecycle'
 import { defineChainCapabilities } from '@/core/chains/registry/operations'
-import { bitcoinRuntime } from '../chains/bitcoin/bitcoin-runtime'
+import { bitcoinReceiveTarget, bitcoinRuntime } from '../chains/bitcoin/bitcoin-runtime'
 import { evmRuntime } from '../chains/evm/evm-runtime'
 import { nearRuntime } from '../chains/near/near-runtime'
 import type { FamilyRuntime, RuntimeContext } from '../chains/runtime-bindings'
@@ -22,6 +22,14 @@ export const chainRuntimes = defineChainCapabilities('runtime', {
 export const registeredRuntimes: readonly RegisteredRuntime[] = Object.freeze(
   Object.values(chainRuntimes)
 )
+
+export const accountNotifications = registeredRuntimes.flatMap(runtime =>
+  runtime.accountNotifications ? [runtime.accountNotifications] : []
+)
+
+export function createReceiveTargetSelectors() {
+  return { bitcoin: bitcoinReceiveTarget() }
+}
 
 export function initializeChainMonitors(phase: ChainMonitorPhase) {
   return registeredRuntimes.flatMap(({ monitor }) => {

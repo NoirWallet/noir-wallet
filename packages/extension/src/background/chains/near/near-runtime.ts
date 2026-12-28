@@ -1,11 +1,14 @@
+import { nearState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
-import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import {
+  createConfiguredNearRpcClient,
+  ChromeSessionNearPendingTransferStore
+} from '@/infrastructure/chains/near'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { NearTransactionMonitor } from '@/services/chains/near/near-transaction-monitor'
 import { getTrustedChainAdapter } from '../index'
-import { networkSwitchNearPending } from '../../bootstrap/context'
 import { areNearOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
@@ -35,15 +38,22 @@ export const nearRuntime: FamilyRuntime = {
     void resumeNearAccessKeyWork()
   },
   cancelWork: cancelNearAccessKeyWork,
-  controller: () => backgroundState.nearTransferController,
+  controller: () => nearState.controller,
   invalidationOrder: 1,
-  pending: { store: networkSwitchNearPending, label: CHAIN_FAMILY_POLICY.near.label },
-  supportsSwap: () => true,
+  pending: {
+    store: new ChromeSessionNearPendingTransferStore(),
+    label: CHAIN_FAMILY_POLICY.near.label
+  },
+  swapFilter: () => () => true,
+  accountNotifications: {
+    chainId: () => resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
+    notify: origin => nearState.dapp?.notifyAccountsChanged(origin)
+  },
   monitor: {
     phase: 'startup',
     fastRecheck: true,
     alarm: NEAR_TRANSACTION_MONITOR_ALARM,
-    current: () => backgroundState.nearTransactionMonitor,
+    current: () => nearState.monitor,
     onError: error => console.warn('[NEAR Transaction Monitor] Poll failed:', error)
   },
   mountBefore: 'session',
@@ -54,10 +64,10 @@ export const nearRuntime: FamilyRuntime = {
       backgroundState.intentsProtocolAssets,
       settings
     )
-    backgroundState.nearTransferController = enabled ? controller : null
+    nearState.controller = enabled ? controller : null
     const scope = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
     const { chainId, rpcUrl } = scope
-    backgroundState.nearTransactionMonitor = createBackgroundNativeTransactionMonitor({
+    nearState.monitor = createBackgroundNativeTransactionMonitor({
       family: 'near',
       chainId,
       alarm: NEAR_TRANSACTION_MONITOR_ALARM,
@@ -75,7 +85,7 @@ export const nearRuntime: FamilyRuntime = {
     })
     return () => {
       const handler = enabled ? createBackgroundNearDAppHandler(settings) : null
-      backgroundState.nearDAppHandler = handler
+      nearState.dapp = handler
       if (!handler) return
       return [
         createDAppSessionScope(

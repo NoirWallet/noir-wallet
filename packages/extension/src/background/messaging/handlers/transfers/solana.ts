@@ -1,4 +1,4 @@
-import { backgroundState } from '../../../bootstrap/runtime-state'
+import { solanaState } from '../../../chains/solana/runtime-state'
 import { getTrustedChainAdapter } from '../../../chains/index'
 import { createSolanaWalletRuntimeError } from '@/core/chains/solana'
 import { mapSolanaWalletRuntimeError } from '../../../chains/solana/solana-wallet-runtime-error'
@@ -8,7 +8,7 @@ import type { RuntimeHandlerMap } from '../../types'
 import { transferHandlers } from './operation'
 
 const transfer = transferHandlers(
-  () => backgroundState.solanaTransferController,
+  () => solanaState.controller,
   createSolanaWalletRuntimeError,
   mapSolanaWalletRuntimeError,
   SOLANA_TRANSACTION_MONITOR_ALARM

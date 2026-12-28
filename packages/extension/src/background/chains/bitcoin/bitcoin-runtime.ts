@@ -1,11 +1,15 @@
+import { bitcoinState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { getBitcoinChainId } from '@/core/chains/registry'
 import { formatLogError, logger } from '@/lib/logger'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { networkSwitchBitcoinPending } from '../../bootstrap/context'
+import { ChromeSessionBitcoinPendingTransferStore } from '@/infrastructure/chains/bitcoin'
+import { bitcoinAccountHandlers } from '../../messaging/handlers/bitcoin-address-balances'
+import { getBitcoinAddressBalancesCoordinator } from './bitcoin-address-balances'
+import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
+import { createBitcoinReceiveTargetSelector } from './bitcoin-receive-target'
 import { bitcoinFeatureRuntimePolicy } from '../../bootstrap/feature-flags'
-import { backgroundState } from '../../bootstrap/runtime-state'
 import { createBackgroundBitcoinDAppHandler } from '../../dapp/bitcoin/bitcoin-dapp'
 import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
 import {
@@ -13,6 +17,7 @@ import {
   createDAppSessionScope
 } from '../../dapp/dapp-session-capabilities'
 import { bitcoinTransferHandlers } from '../../messaging/handlers/transfers/bitcoin'
+import { resolveConfiguredBitcoinRpcUrl } from '../../settings/chain-endpoint-settings'
 import type { FamilyRuntime } from '../runtime-bindings'
 import {
   BackgroundBitcoinTransactionMonitor,
@@ -24,17 +29,32 @@ import {
   reloadBackgroundBitcoinRuntime
 } from './bitcoin-transfer'
 
+export function bitcoinReceiveTarget() {
+  return createBitcoinReceiveTargetSelector(DEFAULT_NETWORK, getBitcoinAccountPreferences(), () =>
+    getBitcoinAddressBalancesCoordinator().readActive()
+  )
+}
+
 export const bitcoinRuntime: FamilyRuntime = {
   enabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
   handlers: bitcoinTransferHandlers,
-  controller: () => backgroundState.bitcoinTransferController,
+  accountHandlers: bitcoinAccountHandlers,
+  controller: () => bitcoinState.controller,
   invalidationOrder: 3,
-  pending: { store: networkSwitchBitcoinPending, label: CHAIN_FAMILY_POLICY.bitcoin.label },
-  reload: ({ bitcoinRpcUrl }, cancel) => reloadBackgroundBitcoinRuntime(bitcoinRpcUrl, cancel),
+  pending: {
+    store: new ChromeSessionBitcoinPendingTransferStore(),
+    label: CHAIN_FAMILY_POLICY.bitcoin.label
+  },
+  accountNotifications: {
+    chainId: () => getBitcoinChainId(DEFAULT_NETWORK),
+    notify: origin => bitcoinState.dapp.notifyAccountsChanged(origin)
+  },
+  reload: ({ settings }, cancel) =>
+    reloadBackgroundBitcoinRuntime(resolveConfiguredBitcoinRpcUrl(settings), cancel),
   monitor: {
     phase: 'reload',
     alarm: BITCOIN_TRANSACTION_MONITOR_ALARM,
-    current: () => backgroundState.bitcoinTransactionMonitor,
+    current: () => bitcoinState.monitor,
     onError: error => {
       const { currentWalletId, currentAccountId } = useWalletStore.getState()
       logger.warn(
@@ -43,23 +63,21 @@ export const bitcoinRuntime: FamilyRuntime = {
         currentAccountId ?? undefined
       )
     },
-    configure: ({ bitcoinRpcUrl }) => {
-      backgroundState.bitcoinTransactionMonitor = new BackgroundBitcoinTransactionMonitor(
-        bitcoinRpcUrl
+    configure: ({ settings }) => {
+      bitcoinState.monitor = new BackgroundBitcoinTransactionMonitor(
+        resolveConfiguredBitcoinRpcUrl(settings)
       )
     }
   },
   mountBefore: 'swap',
-  mount: ({ bitcoinRpcUrl }) => {
-    backgroundState.bitcoinTransferController =
+  mount: ({ settings }) => {
+    const bitcoinRpcUrl = resolveConfiguredBitcoinRpcUrl(settings)
+    bitcoinState.controller =
       bitcoinFeatureRuntimePolicy.newOperationsEnabled && hasBackgroundBitcoinTransferCapability()
         ? createBackgroundBitcoinTransferController()
         : null
     return () => {
-      backgroundState.bitcoinDAppHandler = createBackgroundBitcoinDAppHandler(
-        backgroundState.bitcoinTransferController,
-        bitcoinRpcUrl
-      )
+      bitcoinState.dapp = createBackgroundBitcoinDAppHandler(bitcoinState.controller, bitcoinRpcUrl)
       if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) return
       return [
         createDAppSessionScope(
@@ -71,7 +89,7 @@ export const bitcoinRuntime: FamilyRuntime = {
             methods: BITCOIN_SESSION_METHODS,
             invoke: dispatchDAppChainRequest.bind(null, 'bitcoin')
           },
-          backgroundState.bitcoinDAppHandler
+          bitcoinState.dapp
         )
       ]
     }

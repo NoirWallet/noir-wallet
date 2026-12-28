@@ -1,3 +1,4 @@
+import { evmState } from '../../chains/evm/runtime-state'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { refreshIntentsProtocolAssets } from '../../bootstrap/multichain-runtime'
@@ -490,10 +491,10 @@ export const swapExtensionHandlers: RuntimeHandlerMap = {
   },
   SAVE_SWAP_APPROVAL_CONTINUATION: (message, sender, sendResponse) =>
     respondWithSwapContinuation(sender, sendResponse, async () => {
-      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      if (!evmState.router) throw new Error('EVM transfer is unavailable')
       return saveSwapApprovalContinuation(
         message.input,
-        backgroundState.evmTransferRouter,
+        evmState.router,
         readActiveSwapContinuationScope
       )
     }),
@@ -505,10 +506,10 @@ export const swapExtensionHandlers: RuntimeHandlerMap = {
   CONTINUE_SWAP_AFTER_APPROVAL: (message, sender, sendResponse) =>
     respondWithSwapContinuation(sender, sendResponse, async () => {
       if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
-      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      if (!evmState.router) throw new Error('EVM transfer is unavailable')
       return continueSwapAfterApproval(
         message.transactionId,
-        backgroundState.evmTransferRouter,
+        evmState.router,
         readActiveSwapContinuationScope,
         readContinuedSwapQuote
       )

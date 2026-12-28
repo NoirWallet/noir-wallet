@@ -10,7 +10,10 @@ import {
   parseChainId,
   type AssetDefinitionInput
 } from '@/core/chains/registry'
-import { registerBalanceReaders } from '@/infrastructure/chains/readers'
+import {
+  registerBalanceReaders,
+  type BalanceReaderFactories
+} from '@/infrastructure/chains/readers'
 import { createNearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
 import { UnifiedPortfolioCoordinator } from '@/services/portfolio/unified-portfolio-coordinator'
 import {
@@ -22,7 +25,7 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   getChainEndpointRuntimeKey
 } from '@/core/chains/chain-endpoint-settings'
-import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
+import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   IndexedDbPortfolioCacheRepository,
@@ -30,22 +33,18 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { useWalletStore } from '@/store/wallet-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
-import { createPortfolioReaderContext } from './portfolio-readers'
 import {
   isStoredAccountNetworkEnabled,
   withUndeletedWalletAccountMetadata
 } from '@/lib/wallet-metadata-storage'
 
 export function createBackgroundPortfolioCoordinator(
-  evmNetworks: readonly EvmNetworkConfig[],
+  factories: BalanceReaderFactories,
   customEvmNetworks: readonly EvmNetworkConfig[] = [],
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   endpointSettings?: ChainEndpointSettings,
-  nearPortfolioOptions: Readonly<{
-    detectedAssets?: readonly AssetDefinitionInput[]
-    resolvePrivateExecutionAddress?: (chainAccount: ChainAccount) => Promise<string | null>
-  }> = {},
+  detectedAssets: readonly AssetDefinitionInput[] = [],
   enrich: (
     model: PortfolioReadModel,
     refresh: false | 'if-stale' | true
@@ -66,7 +65,7 @@ export function createBackgroundPortfolioCoordinator(
           ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
           ...userEvmAssets,
           ...protocolAssets,
-          ...(nearPortfolioOptions.detectedAssets ?? [])
+          ...detectedAssets
         ],
         chains
       )
@@ -91,19 +90,15 @@ export function createBackgroundPortfolioCoordinator(
       chainId
     )
   const readers = registerBalanceReaders(
-    createPortfolioReaderContext(
-      {
-        storageRepository,
-        cacheRepository,
-        chains,
-        assets,
-        isNetworkEnabled,
-        canCommit: () => runtimeActive
-      },
-      evmNetworks,
-      endpointSettings,
-      nearPortfolioOptions
-    )
+    {
+      storageRepository,
+      cacheRepository,
+      chains,
+      assets,
+      isNetworkEnabled,
+      canCommit: () => runtimeActive
+    },
+    factories
   )
   const coordinator = new UnifiedPortfolioCoordinator({
     storageRepository,

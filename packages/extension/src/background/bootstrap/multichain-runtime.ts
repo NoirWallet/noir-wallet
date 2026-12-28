@@ -1,17 +1,18 @@
+import { evmState } from '../chains/evm/runtime-state'
 import { createBackgroundPortfolioCoordinator } from '../portfolio/portfolio'
+import { createPortfolioReaders } from '../portfolio/portfolio-readers'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
 import {
-  accountNetworksPeaDerivation,
   chainEndpointSettingsCoordinator,
   confidentialFundingStore,
-  networkSwitchBitcoinDerivation,
   tokenDiscoveryRefreshes
 } from './context'
 import { evmFeatureRuntimePolicy } from './feature-flags'
 import {
   chainRuntimes,
+  createReceiveTargetSelectors,
   initializeChainMonitors,
   mountChainRuntimes,
   registeredRuntimes,
@@ -30,10 +31,7 @@ import {
   type ChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
 import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
-import {
-  resolveActiveEvmNetworkConfig,
-  resolveEvmNetworkCatalog
-} from '@/core/chains/evm-runtime-config'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getZcashChainId } from '@/core/chains/registry'
 import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { syncScheduler } from '../sync/sync-scheduler'
@@ -41,7 +39,7 @@ import {
   createBackgroundUserEvmAssetRuntime,
   backgroundTokenTradability
 } from '../portfolio/user-evm-assets'
-import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
+import { readDetectedNearAssets } from '@/services/balance/rpc-sources'
 import { createBackgroundActivityCoordinator } from '../activity/activity'
 import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
 import {
@@ -68,9 +66,7 @@ import {
   type PortfolioScope
 } from '@/core/portfolio'
 import { readFirstPartyDAppSessionSnapshot } from '../dapp/first-party-dapp-session'
-import { createBackgroundEvmPortfolioCoordinator } from '../portfolio/evm-portfolio'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
-import { resolveConfiguredBitcoinRpcUrl } from '../settings/chain-endpoint-settings'
 import {
   BackgroundNearIntentsTransactionMonitor,
   NEAR_INTENTS_TRANSACTION_MONITOR_ALARM
@@ -93,7 +89,6 @@ import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/prod
 import type { AdditionalReceiveTargetsSnapshot } from '../account/receive-targets'
 import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coordinator'
 import { credentialSession } from '../wallet/credential-session'
-import type { ChainAccount } from '@/core/accounts/domain'
 import { transactionMonitor } from '../transactions/transaction-monitor'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
@@ -166,9 +161,8 @@ export async function reloadMultichainRuntime(
   const nextKey = getChainEndpointRuntimeKey(settings)
   if (!force && nextKey === backgroundState.multichainRuntimeKey) return
   const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
-  const activeEvm = resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings)
   for (const runtime of registeredRuntimes) {
-    if (runtime.prepare) await runtime.prepare({ catalog, activeEvm })
+    if (runtime.prepare) await runtime.prepare(settings)
   }
   const isRuntimeReconfiguration = backgroundState.multichainRuntimeKey !== ''
   const endpointRuntimeChanged =
@@ -186,85 +180,47 @@ export async function reloadMultichainRuntime(
     priceStore,
     refreshIntentsProtocolAssets
   )
-  backgroundState.userEvmAssetCoordinator = userAssets.coordinator
-  backgroundState.detectedEvmAssetCoordinator = userAssets.detectedCoordinator
-  backgroundState.tokenVisibility = userAssets.visibility
-  backgroundState.userEvmAssetRecords = userAssets.records
-  backgroundState.detectedEvmAssetRecords = userAssets.detectedRecords
+  evmState.userAssetCoordinator = userAssets.coordinator
+  evmState.detectedAssetCoordinator = userAssets.detectedCoordinator
+  evmState.tokenVisibility = userAssets.visibility
+  evmState.userAssetRecords = userAssets.records
+  evmState.detectedAssetRecords = userAssets.detectedRecords
   if (userAssets.catalogStatus === 'error') {
     console.warn(
       '[User EVM Assets] Stored catalog failed validation; built-in assets remain active'
     )
   }
-  const bitcoinRpcUrl = resolveConfiguredBitcoinRpcUrl(settings)
 
   if (shouldCancelAwaitingApprovals) {
     await backgroundState.swapActions?.invalidate()
   }
   const runtimeContext = {
     settings,
-    catalog,
-    activeEvm,
-    bitcoinRpcUrl,
     userAssets: userAssets.definitions,
     updateSettings: updateChainEndpointSettings
   }
   await reloadChainRuntimes(runtimeContext, shouldCancelAwaitingApprovals)
-  backgroundState.evmPortfolioConformanceCoordinator = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
-    ? createBackgroundEvmPortfolioCoordinator(activeEvm)
-    : null
-  const knownAssetIds = new Set(
-    [
-      ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
-      ...userAssets.definitions,
-      ...backgroundState.intentsProtocolAssets
-    ].map(asset => `${asset.chainId}/${asset.namespace}:${asset.reference.replace(/_/g, '%5F')}`)
-  )
   const detectedNearAssets = nearOperationsEnabled
-    ? await new ChromeDetectedNearAssetCatalogRepository(DEFAULT_NETWORK)
-        .list()
-        .then(records =>
-          records.flatMap(record =>
-            knownAssetIds.has(record.assetId)
-              ? []
-              : [
-                  Object.freeze({
-                    chainId: record.chainId,
-                    namespace: 'nep141' as const,
-                    reference: record.contractId,
-                    kind: 'token' as const,
-                    metadata: record.metadata,
-                    source: 'discovered' as const,
-                    verification: 'unverified' as const
-                  })
-                ]
-          )
-        )
-        .catch(() => [])
+    ? await readDetectedNearAssets(DEFAULT_NETWORK, [
+        ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
+        ...userAssets.definitions,
+        ...backgroundState.intentsProtocolAssets
+      ])
     : []
   backgroundServices.balanceStore.configure((enrich, schedule) =>
     createBackgroundPortfolioCoordinator(
-      catalog,
+      createPortfolioReaders(settings, catalog),
       customEvmNetworks,
       userAssets.definitions,
       backgroundState.intentsProtocolAssets,
       settings,
-      {
-        detectedAssets: detectedNearAssets,
-        resolvePrivateExecutionAddress: (chainAccount: ChainAccount) =>
-          readDirectoryNearPrivateExecutionAddress(
-            chainAccount.scope.keyDomainId,
-            chainAccount.scope.accountId,
-            chainAccount.scope.chainId
-          )
-      },
+      detectedNearAssets,
       enrich,
       schedule
     )
   )
   backgroundState.activityCoordinator = createBackgroundActivityCoordinator(
     scope => zcashTxMonitor.loadLocalReceiptContext(scope),
-    bitcoinRpcUrl,
     settings,
     (scope, chainId, mode) =>
       backgroundServices.activityNotifications.historyRead(
@@ -296,13 +252,12 @@ export async function reloadMultichainRuntime(
     discoverIncomingEvmTokens
   )
   backgroundState.additionalReceiveTargetsCoordinator =
-    createBackgroundAdditionalReceiveTargetsCoordinator(customEvmNetworks, () =>
-      backgroundServices.balanceStore.readBitcoinAddressBalances()
+    createBackgroundAdditionalReceiveTargetsCoordinator(
+      customEvmNetworks,
+      createReceiveTargetSelectors()
     )
   backgroundState.accountNetworksCoordinator = createBackgroundAccountNetworksCoordinator(
     customEvmNetworks,
-    networkSwitchBitcoinDerivation,
-    accountNetworksPeaDerivation,
     scope => {
       if (scope.chainId !== getZcashChainId(DEFAULT_NETWORK)) return null
       return (
@@ -449,17 +404,23 @@ export function scheduleMultichainRuntimeReload(
 }
 
 export function getPortfolioSwapChainIds(): readonly number[] {
-  const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+  const settings = getActiveChainEndpointSettings()
+  const filters = new Map(
+    registeredRuntimes.flatMap(runtime =>
+      runtime.enabled && runtime.swapFilter
+        ? [[runtime.family, runtime.swapFilter(settings)] as const]
+        : []
+    )
+  )
   return RHEA_SWAP_CHAIN_CATALOG.filter(chain => {
-    const runtime = chain.walletFamily && chainRuntimes[chain.walletFamily]
-    return runtime?.enabled && runtime.supportsSwap?.(chain.apiChainId, networks)
+    return chain.walletFamily && filters.get(chain.walletFamily)?.(chain.apiChainId)
   }).map(chain => chain.tokenListChainId)
 }
 
 export function refreshIntentsProtocolAssets(force = false): Promise<void> {
   if (
     DEFAULT_NETWORK !== 'mainnet' ||
-    !registeredRuntimes.some(runtime => runtime.enabled && runtime.supportsSwap)
+    !registeredRuntimes.some(runtime => runtime.enabled && runtime.swapFilter)
   ) {
     return Promise.resolve()
   }
@@ -499,7 +460,7 @@ export function refreshIntentsProtocolAssets(force = false): Promise<void> {
         catalog.preferences.map(preference => preference.assetId)
       )
       backgroundState.intentsProtocolPriceMappings = catalog.priceMappings
-      await backgroundState.tokenVisibility?.synchronizeProtocolDefaults(catalog.preferences)
+      await evmState.tokenVisibility?.synchronizeProtocolDefaults(catalog.preferences)
     } else {
       backgroundState.intentsProtocolAssets = Object.freeze([])
       backgroundState.intentsProtocolAssetIds = Object.freeze([])
@@ -559,9 +520,9 @@ export async function revealSettledSwapDestinationAsset(assetId: string): Promis
   if (
     asset.management === 'evm' &&
     !bundledEvmAsset &&
-    !backgroundState.userEvmAssetRecords.some(record => record.assetId === assetId)
+    !evmState.userAssetRecords.some(record => record.assetId === assetId)
   ) {
-    const coordinator = backgroundState.userEvmAssetCoordinator
+    const coordinator = evmState.userAssetCoordinator
     if (!coordinator) return
     await coordinator.ensure({
       chainId: asset.chainId,
@@ -571,7 +532,7 @@ export async function revealSettledSwapDestinationAsset(assetId: string): Promis
     })
     await refreshMultichainRuntimeForUserAssets(false, [asset.chainId])
   }
-  await backgroundState.tokenVisibility?.revealUserSelectedAsset(asset.assetId)
+  await evmState.tokenVisibility?.revealUserSelectedAsset(asset.assetId)
 }
 
 export async function refreshMultichainRuntimeForUserAssets(
@@ -586,10 +547,10 @@ export async function refreshMultichainRuntimeForUserAssets(
 
 export async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
   const [overrides, allowedAssetIds] = await Promise.all([
-    backgroundState.tokenVisibility?.readUserOverrides().catch(() => undefined),
+    evmState.tokenVisibility?.readUserOverrides().catch(() => undefined),
     backgroundTokenTradability[DEFAULT_NETWORK].readAllowedAssetIds({
       evmNetworks: resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
-      detectedAssets: backgroundState.detectedEvmAssetRecords
+      detectedAssets: evmState.detectedAssetRecords
     })
   ])
   return {
@@ -597,13 +558,13 @@ export async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
     visibleAssetIds: new Set([
       ...(overrides?.visibleAssetIds ?? []),
       ...(DEFAULT_NETWORK === 'mainnet' ? MAINNET_STARTER_PORTFOLIO_ASSET_IDS : []),
-      ...backgroundState.userEvmAssetRecords.flatMap(record =>
+      ...evmState.userAssetRecords.flatMap(record =>
         record.source === 'user-added' ? [record.assetId] : []
       ),
       ...(DEFAULT_NETWORK === 'testnet'
         ? [
-            ...backgroundState.userEvmAssetRecords.map(record => record.assetId),
-            ...backgroundState.detectedEvmAssetRecords.map(record => record.assetId),
+            ...evmState.userAssetRecords.map(record => record.assetId),
+            ...evmState.detectedAssetRecords.map(record => record.assetId),
             ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
               .filter(asset => asset.kind === 'token')
               .map(asset => `${asset.chainId}/${asset.namespace}:${asset.reference}`)
@@ -637,7 +598,7 @@ export async function discoverIncomingEvmTokens(
   main: string,
   receipts: readonly EvmTokenReceipt[]
 ): Promise<void> {
-  const coordinator = backgroundState.detectedEvmAssetCoordinator
+  const coordinator = evmState.detectedAssetCoordinator
   if (
     !coordinator ||
     backgroundState.networkRestartRequired ||
@@ -647,14 +608,14 @@ export async function discoverIncomingEvmTokens(
   )
     return
   const active = await backgroundState.additionalReceiveTargetsCoordinator.readActive(scope)
-  if (!active || coordinator !== backgroundState.detectedEvmAssetCoordinator) return
+  if (!active || coordinator !== evmState.detectedAssetCoordinator) return
   const address = main.toLowerCase()
   const enabled = evmDiscoveryTargets(active).get(address)
   if (!enabled) return
   const incoming = receipts.filter(receipt => enabled.has(receipt.chainId))
   if (!incoming.length) return
   const known = new Set([
-    ...backgroundState.userEvmAssetRecords.map(record => record.assetId),
+    ...evmState.userAssetRecords.map(record => record.assetId),
     ...backgroundState.intentsProtocolAssetIds
   ])
   const chainIds = [...new Set(incoming.map(receipt => receipt.chainId))]
@@ -676,14 +637,14 @@ export async function refreshDetectedEvmAssetsForActiveAccount(
   scope: PortfolioScope,
   force = false
 ): Promise<void> {
-  const coordinator = backgroundState.detectedEvmAssetCoordinator
+  const coordinator = evmState.detectedAssetCoordinator
   if (!coordinator) return
   const active = await backgroundState.additionalReceiveTargetsCoordinator.readActive(scope)
-  if (!active || coordinator !== backgroundState.detectedEvmAssetCoordinator) return
+  if (!active || coordinator !== evmState.detectedAssetCoordinator) return
   const key = JSON.stringify([active.generationId, active.keyDomainId, active.accountId])
   const pending = tokenDiscoveryRefreshes.get(key)
   if (pending && force) await pending
-  if (coordinator !== backgroundState.detectedEvmAssetCoordinator) return
+  if (coordinator !== evmState.detectedAssetCoordinator) return
   return (
     tokenDiscoveryRefreshes.get(key) ??
     tokenDiscoveryRefreshes.start([key], async () => {

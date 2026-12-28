@@ -1,3 +1,4 @@
+import { evmState } from '../../chains/evm/runtime-state'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { chainEndpointSettingsCoordinator } from '../../bootstrap/context'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
@@ -14,8 +15,8 @@ import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 const handleClearEvmActivity: RuntimeHandler = (message, _sender, sendResponse) => {
   void Promise.resolve()
     .then(async () => {
-      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfers are unavailable')
-      const count = await backgroundState.evmTransferRouter.clearActivity(
+      if (!evmState.router) throw new Error('EVM transfers are unavailable')
+      const count = await evmState.router.clearActivity(
         message.chainId as string,
         {
           keyDomainId: parseKeyDomainId(message.walletId),

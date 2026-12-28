@@ -1,3 +1,4 @@
+import { evmState } from '../chains/evm/runtime-state'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
@@ -11,7 +12,7 @@ import { requireCurrentPrivateSwapQuote } from './swap-runtime'
 export function createCombinedEvmSwap(): CombinedEvmSwap {
   const combinedSwapRepository = new IndexedDbTransactionRepository()
   return new CombinedEvmSwap({
-    router: () => backgroundState.evmTransferRouter,
+    router: () => evmState.router,
     quote: backgroundServices.rheaSwapSessions,
     readAccount: async () => {
       const active = await readActiveWalletScope()
@@ -32,7 +33,7 @@ export function createCombinedEvmSwap(): CombinedEvmSwap {
       await requireCurrentPrivateSwapQuote(binding.quoteHandle, executionMode, binding)
     },
     checkApproval: async (scope, chainId) => {
-      await backgroundState.evmTransactionMonitor?.pollApprovalScope(chainId, scope)
+      await evmState.monitor?.pollApprovalScope(chainId, scope)
     },
     schedule: async () => {
       if (!(await chrome.alarms.get(COMBINED_EVM_SWAP_ALARM))) {

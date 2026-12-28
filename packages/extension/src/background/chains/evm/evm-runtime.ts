@@ -1,6 +1,7 @@
+import { evmState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'
-import { networkSwitchEvmPending } from '../../bootstrap/context'
+import { ChromeSessionEvmPendingTransferStore } from '@/infrastructure/chains/evm'
 import { evmFeatureRuntimePolicy } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
@@ -12,7 +13,13 @@ import { EvmDAppOriginRuntime } from '../../dapp/evm/evm-dapp-origin-runtime'
 import { initializeEvmSiteNetworks } from '../../dapp/wallet-dapp-evm-networks'
 import { evmTransferHandlers } from '../../messaging/handlers/transfers/evm'
 import { requireCurrentPrivateSwapQuote } from '../../swap/swap-runtime'
-import type { FamilyRuntime, RuntimeContext } from '../runtime-bindings'
+import type { FamilyRuntime } from '../runtime-bindings'
+import {
+  resolveActiveEvmNetworkConfig,
+  resolveEvmNetworkCatalog
+} from '@/core/chains/evm-runtime-config'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { createBackgroundEvmPortfolioCoordinator } from '../../portfolio/evm-portfolio'
 import {
   BackgroundEvmTransactionMonitor,
   EVM_TRANSACTION_MONITOR_ALARM
@@ -25,13 +32,20 @@ import {
 export const evmRuntime: FamilyRuntime = {
   enabled: evmFeatureRuntimePolicy.newOperationsEnabled,
   handlers: evmTransferHandlers,
-  controller: () => backgroundState.evmTransferRouter,
+  controller: () => evmState.router,
   invalidationOrder: 0,
-  pending: { store: networkSwitchEvmPending, label: CHAIN_FAMILY_POLICY.evm.label },
-  supportsSwap: (apiChainId, catalog) =>
-    catalog.some(network => network.chainId === `eip155:${apiChainId}`),
-  prepare: async ({ catalog, activeEvm }) => {
-    const previous = backgroundState.evmDAppHandler?.getCaip2ChainId()
+  pending: {
+    store: new ChromeSessionEvmPendingTransferStore(),
+    label: CHAIN_FAMILY_POLICY.evm.label
+  },
+  swapFilter: settings => {
+    const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
+    return apiChainId => catalog.some(network => network.chainId === `eip155:${apiChainId}`)
+  },
+  prepare: async settings => {
+    const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
+    const activeEvm = resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings)
+    const previous = evmState.dapp?.getCaip2ChainId()
     await initializeEvmSiteNetworks(
       dappManager,
       previous && catalog.some(network => network.chainId === previous)
@@ -40,21 +54,30 @@ export const evmRuntime: FamilyRuntime = {
     )
   },
   dispose: () => {
-    backgroundState.currentDAppEvmRuntimeGeneration = crypto.randomUUID()
-    backgroundState.evmDAppHandler?.deactivate()
-    backgroundState.evmDAppOrigins?.deactivate()
+    evmState.generation = crypto.randomUUID()
+    evmState.dapp?.deactivate()
+    evmState.origins?.deactivate()
   },
   monitor: {
     phase: 'reload',
     fastRecheck: true,
     alarm: EVM_TRANSACTION_MONITOR_ALARM,
-    current: () => backgroundState.evmTransactionMonitor,
+    current: () => evmState.monitor,
     onError: error => console.warn('[EVM Transaction Monitor] Poll failed:', error),
-    configure: ({ catalog }) => {
-      backgroundState.evmTransactionMonitor = new BackgroundEvmTransactionMonitor(catalog)
+    configure: ({ settings }) => {
+      evmState.monitor = new BackgroundEvmTransactionMonitor(
+        resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
+      )
+      evmState.portfolioConformanceCoordinator = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
+        ? createBackgroundEvmPortfolioCoordinator(
+            resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings)
+          )
+        : null
     }
   },
-  mount: ({ catalog, activeEvm, userAssets, updateSettings }) => {
+  mount: ({ settings, userAssets, updateSettings }) => {
+    const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
+    const activeEvm = resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings)
     const runtime =
       evmFeatureRuntimePolicy.newOperationsEnabled && hasBackgroundEvmTransferCapability(activeEvm)
         ? createBackgroundEvmTransferRuntime(
@@ -70,13 +93,12 @@ export const evmRuntime: FamilyRuntime = {
             }
           )
         : null
-    backgroundState.evmTransferController = runtime?.activeController ?? null
-    backgroundState.evmTransferRouter = runtime?.router ?? null
+    evmState.router = runtime?.router ?? null
     return () => {
       const handleNetworkRequest = handleEvmDAppNetworkRequest.bind(null, updateSettings)
       const createHandler = (
-        network: RuntimeContext['activeEvm'],
-        controller: typeof backgroundState.evmTransferController
+        network: typeof activeEvm,
+        controller: ReturnType<typeof createBackgroundEvmTransferRuntime>['activeController']
       ) =>
         createBackgroundEvmDAppHandler(
           controller,
@@ -89,9 +111,9 @@ export const evmRuntime: FamilyRuntime = {
               }
             : undefined
         )
-      const handler = createHandler(activeEvm, backgroundState.evmTransferController)
-      backgroundState.evmDAppHandler = handler
-      backgroundState.evmDAppOrigins = new EvmDAppOriginRuntime({
+      const handler = createHandler(activeEvm, runtime?.activeController ?? null)
+      evmState.dapp = handler
+      evmState.origins = new EvmDAppOriginRuntime({
         readChainId: async origin =>
           (await dappManager.getEvmNetworkState(origin))?.activeChainId ?? activeEvm.chainId,
         readReconnectChainId: async origin => {
@@ -117,7 +139,7 @@ export const evmRuntime: FamilyRuntime = {
             iconChain: network.iconChain,
             methods: EVM_SESSION_METHODS,
             getActiveChainId: async origin =>
-              (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId(),
+              (await evmState.origins.get(origin)).getCaip2ChainId(),
             invoke: dispatchDAppChainRequest.bind(null, 'evm')
           },
           handler

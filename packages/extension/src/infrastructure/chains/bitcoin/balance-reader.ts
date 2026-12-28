@@ -1,10 +1,13 @@
 import type { BalanceReader } from '@/core/chains/contracts/balance'
+import { getBitcoinChainId } from '@/core/chains/registry'
+import type { Network } from '@/types'
 import {
   BitcoinDiscoveryReadError,
   BitcoinPortfolioCoordinatorError,
   type ActiveBitcoinPortfolioSource,
   type BitcoinPortfolioCoordinator
 } from './index'
+import type { BalanceReaderFactory } from '../readers'
 
 interface BitcoinReaderOptions {
   readonly portfolio: Pick<
@@ -13,6 +16,18 @@ interface BitcoinReaderOptions {
   >
   readonly onError?: (error: unknown) => void
   readonly onSettled?: (source: ActiveBitcoinPortfolioSource | null) => void
+}
+
+export function createBitcoinBalanceReaderFactory(
+  network: Network,
+  createOptions: () => BitcoinReaderOptions
+): BalanceReaderFactory {
+  return chain => {
+    if (chain.id !== getBitcoinChainId(network)) {
+      throw new Error(`Missing matching balance source for ${chain.id}`)
+    }
+    return bitcoinBalanceReader(createOptions())
+  }
 }
 
 export function bitcoinBalanceReader({

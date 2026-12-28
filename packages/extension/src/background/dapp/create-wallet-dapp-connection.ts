@@ -1,8 +1,6 @@
-import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { getZcashChainId } from '@/core/chains/registry'
+import { accountNotifications } from '../bootstrap/chain-runtime'
+import { evmState } from '../chains/evm/runtime-state'
 import { dappManager, getCurrentTabDAppForWallet } from './dapp-runtime'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { rehydrateWalletStore } from '@/store/wallet-store'
@@ -16,33 +14,20 @@ export function createWalletDAppConnection(): WalletDAppConnectionCoordinator {
     getCurrentTabDApp: getCurrentTabDAppForWallet,
     getConnection: origin => dappManager.getConnection(origin),
     loadActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
-    getEvmChainId: async dapp =>
-      (await backgroundState.evmDAppOrigins.get(dapp.origin)).getCaip2ChainId(),
+    getEvmChainId: async dapp => (await evmState.origins.get(dapp.origin)).getCaip2ChainId(),
     getZcashChainId: () => getZcashChainId(DEFAULT_NETWORK),
     connectEvm: async origin =>
-      (await backgroundState.evmDAppOrigins.get(origin)).connectCurrentAccountToDApp(origin),
+      (await evmState.origins.get(origin)).connectCurrentAccountToDApp(origin),
     connectZcash: origin => dappHandler.connectCurrentAccountToDApp(origin),
     connectSession: (origin, chainIds, account) =>
       dappManager.addCaip25AuthorizedAccount(origin, chainIds, account),
     notifyChainAccountsChanged: async (origin, chainIds) => {
-      const evm = await backgroundState.evmDAppOrigins.get(origin)
+      const evm = await evmState.origins.get(origin)
       if (chainIds.includes(evm.getCaip2ChainId())) {
         await evm.notifyAccountsChanged(origin)
       }
-      if (chainIds.includes(getBitcoinChainId(DEFAULT_NETWORK))) {
-        await backgroundState.bitcoinDAppHandler.notifyAccountsChanged(origin)
-      }
-      if (
-        backgroundState.solanaDAppHandler &&
-        chainIds.includes(resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK).chainId)
-      ) {
-        await backgroundState.solanaDAppHandler.notifyAccountsChanged(origin)
-      }
-      if (
-        backgroundState.nearDAppHandler &&
-        chainIds.includes(resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId)
-      ) {
-        await backgroundState.nearDAppHandler.notifyAccountsChanged(origin)
+      for (const accounts of accountNotifications) {
+        if (chainIds.includes(accounts.chainId())) await accounts.notify(origin)
       }
     },
     notifySessionChanged: async origin => {

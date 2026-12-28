@@ -1,4 +1,4 @@
-import { backgroundState } from '../../../bootstrap/runtime-state'
+import { nearState } from '../../../chains/near/runtime-state'
 import { getTrustedChainAdapter } from '../../../chains/index'
 import { NEAR_TRANSACTION_MONITOR_ALARM } from '../../../chains/native/native-transaction-monitor'
 import { createNearWalletRuntimeError } from '@/core/chains/near'
@@ -8,7 +8,7 @@ import type { RuntimeHandlerMap } from '../../types'
 import { transferHandlers } from './operation'
 
 const transfer = transferHandlers(
-  () => backgroundState.nearTransferController,
+  () => nearState.controller,
   createNearWalletRuntimeError,
   error => {
     console.log('handleRuntimeMessage Error: %o', error)

@@ -1,3 +1,4 @@
+import { evmState } from '../../../chains/evm/runtime-state'
 import { backgroundState } from '../../../bootstrap/runtime-state'
 import { getTrustedChainAdapter } from '../../../chains/index'
 import { evmFeatureRuntimePolicy } from '../../../bootstrap/feature-flags'
@@ -20,7 +21,7 @@ import type { RuntimeHandlerMap } from '../../types'
 import { transferHandlers } from './operation'
 
 const transfer = transferHandlers(
-  () => backgroundState.evmTransferRouter,
+  () => evmState.router,
   createEvmWalletRuntimeError,
   (error, message) => {
     if (message.rheaSwapBinding || message.nearIntentsBinding) {

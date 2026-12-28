@@ -10,7 +10,7 @@ globalThis.chrome = {
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash']
 globalThis.__MULTICHAIN_CONFORMANCE_RPC_ENABLED__ = false
 
-const { backgroundState, runtimeNetworkReady } =
+const { runtimeNetworkReady } =
   await import('../../../../src/background/bootstrap/runtime-state.ts')
 const { chainRuntimes, initializeChainMonitors, reloadChainRuntimes } =
   await import('../../../../src/background/bootstrap/chain-runtime.ts')
@@ -26,13 +26,11 @@ const { NearTransferOrchestrator } =
   await import('../../../../src/services/chains/near/near-transfer-orchestrator.ts')
 const { DEFAULT_CHAIN_ENDPOINT_SETTINGS: settings } =
   await import('../../../../src/core/chains/chain-endpoint-settings.ts')
-const { resolveEvmNetworkCatalog, resolveActiveEvmNetworkConfig } =
-  await import('../../../../src/core/chains/evm-runtime-config.ts')
 
 test('reload starts Bitcoin and EVM recovery even when new transfers are disabled', async ({
   mock
 }) => {
-  const network = await runtimeNetworkReady
+  await runtimeNetworkReady
   const initBitcoin = mock.method(
     BackgroundBitcoinTransactionMonitor.prototype,
     'init',
@@ -41,15 +39,13 @@ test('reload starts Bitcoin and EVM recovery even when new transfers are disable
   await reloadChainRuntimes(
     {
       settings,
-      catalog: resolveEvmNetworkCatalog(network, settings),
-      activeEvm: resolveActiveEvmNetworkConfig(network, settings),
-      bitcoinRpcUrl: undefined,
       userAssets: [],
       updateSettings: async () => settings
     },
     false
   )
-  const { evmTransactionMonitor, bitcoinTransactionMonitor } = backgroundState
+  const evmTransactionMonitor = chainRuntimes.evm.monitor.current()
+  const bitcoinTransactionMonitor = chainRuntimes.bitcoin.monitor.current()
   const initEvm = mock.method(evmTransactionMonitor, 'init', async () => {})
   await Promise.all(initializeChainMonitors('reload'))
   assert.equal(initBitcoin.mock.callCount(), 1)
