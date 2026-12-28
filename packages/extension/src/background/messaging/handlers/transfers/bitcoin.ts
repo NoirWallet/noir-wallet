@@ -13,7 +13,7 @@ const transfer = transferHandlers(
   BITCOIN_TRANSACTION_MONITOR_ALARM
 )
 
-export const bitcoinTransferHandlers: RuntimeHandlerMap = {
+export const bitcoinTransferHandlers = {
   PREPARE_BITCOIN_TRANSFER: transfer((controller, message) =>
     controller.prepare(
       message.intent,
@@ -61,4 +61,4 @@ export const bitcoinTransferHandlers: RuntimeHandlerMap = {
       }).transaction.resume(message.transactionId),
     { monitor: true }
   )
-}
+} satisfies RuntimeHandlerMap

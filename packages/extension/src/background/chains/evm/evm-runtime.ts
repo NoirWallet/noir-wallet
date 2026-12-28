@@ -13,7 +13,7 @@ import { EvmDAppOriginRuntime } from '../../dapp/evm/evm-dapp-origin-runtime'
 import { initializeEvmSiteNetworks } from '../../dapp/wallet-dapp-evm-networks'
 import { evmTransferHandlers } from '../../messaging/handlers/transfers/evm'
 import { requireCurrentPrivateSwapQuote } from '../../swap/swap-runtime'
-import type { FamilyRuntime } from '../runtime-bindings'
+import type { RuntimeBindings } from '../runtime-bindings'
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog
@@ -29,7 +29,7 @@ import {
   hasBackgroundEvmTransferCapability
 } from './evm-transfer'
 
-export const evmRuntime: FamilyRuntime = {
+export const evmRuntime = {
   enabled: evmFeatureRuntimePolicy.newOperationsEnabled,
   handlers: evmTransferHandlers,
   controller: () => evmState.router,
@@ -60,7 +60,6 @@ export const evmRuntime: FamilyRuntime = {
   },
   monitor: {
     phase: 'reload',
-    fastRecheck: true,
     alarm: EVM_TRANSACTION_MONITOR_ALARM,
     current: () => evmState.monitor,
     onError: error => console.warn('[EVM Transaction Monitor] Poll failed:', error),
@@ -147,4 +146,4 @@ export const evmRuntime: FamilyRuntime = {
       )
     }
   }
-}
+} satisfies RuntimeBindings['evm']

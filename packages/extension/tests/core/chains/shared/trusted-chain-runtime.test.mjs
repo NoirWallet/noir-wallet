@@ -91,6 +91,40 @@ test('disabled native chains recover signed work once without enabling new trans
   }
 })
 
+test('a failed monitor schedules recovery without blocking other chains or reviving replaced monitors', async context => {
+  const scheduled = []
+  globalThis.chrome.alarms = {
+    create: async alarm => scheduled.push(alarm),
+    clear: async () => true
+  }
+  context.after(() => {
+    delete globalThis.chrome.alarms
+  })
+  const { solana, near } = chainRuntimes
+  const failure = new Error('Unavailable storage')
+  let current = {
+    init: async () => {
+      throw failure
+    }
+  }
+  context.mock.method(solana.monitor, 'current', () => current)
+  const reported = context.mock.method(solana.monitor, 'onError', () => {})
+  const recover = context.mock.fn(async () => {})
+  context.mock.method(near.monitor, 'current', () => ({ init: recover }))
+  await Promise.all(initializeChainMonitors('startup'))
+  assert.equal(reported.mock.calls[0].arguments[0], failure)
+  assert.equal(recover.mock.callCount(), 1)
+  assert.deepEqual(scheduled, [solana.monitor.alarm])
+  current = {
+    init: async () => {
+      current = null
+      throw failure
+    }
+  }
+  await Promise.all(initializeChainMonitors('startup'))
+  assert.deepEqual(scheduled, [solana.monitor.alarm])
+})
+
 test('signed Bitcoin work blocks network switching even when Bitcoin transfers are disabled', async ({
   mock
 }) => {

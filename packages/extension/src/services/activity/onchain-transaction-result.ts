@@ -1,8 +1,10 @@
-import type {
-  TransactionFailureCode,
-  TransactionGraph,
-  TransactionLifecycleStatus,
-  TransactionSegmentEvidence
+import {
+  displayedTransactionNetworkFee,
+  type TransactionFailureCode,
+  type TransactionGraph,
+  type TransactionIntentSnapshot,
+  type TransactionLifecycleStatus,
+  type TransactionSegmentEvidence
 } from '@/core/transactions/domain'
 import { broadcastRetryFamily } from '@/core/chains/registry/transactions'
 import type { SendFamily } from '@/services/send/send-family'
@@ -47,14 +49,16 @@ export function getOnchainResultExitOutcome(
 }
 
 export function getOnchainResultTotal(
-  amountRaw: string,
-  feeRaw: string,
-  decimals: number,
-  showTotal: boolean
+  snapshot: TransactionIntentSnapshot | undefined,
+  asset: { readonly id: string; readonly decimals: number }
 ): string | null {
-  return showTotal
-    ? formatBaseUnitAmount((BigInt(amountRaw) + BigInt(feeRaw)).toString(), decimals)
-    : null
+  const amount = snapshot?.primaryAmount
+  const fee = displayedTransactionNetworkFee(snapshot)
+  if (amount?.assetId !== asset.id || fee?.assetId !== asset.id) return null
+  return formatBaseUnitAmount(
+    (BigInt(amount.amountRaw) + BigInt(fee.amountRaw)).toString(),
+    asset.decimals
+  )
 }
 
 export function resolveVisibleTransactionStatus(

@@ -103,7 +103,7 @@ const {
   parseReviewFingerprint,
   parseSubmission,
   bindMessenger
-} = createWalletRuntimeClient('NEAR', NearWalletClientError, {
+} = createWalletRuntimeClient('near', NearWalletClientError, {
   codes: NEAR_WALLET_RUNTIME_ERROR_CODES,
   create: createNearWalletRuntimeError
 })

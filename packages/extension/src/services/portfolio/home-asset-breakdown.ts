@@ -161,10 +161,7 @@ export function resolveHomeAssetDomainDisplay(input: {
       (model?.confidential === undefined &&
         !input.settled &&
         chains.some(chain =>
-          chainHasIndependentConfidential(
-            chain.chain.family,
-            chain.chain.family === 'evm' ? chain.chain.network.kind : undefined
-          )
+          chainHasIndependentConfidential(chain.chain.family, chain.chain.network?.kind)
         )),
     private: chains.some(
       chain =>

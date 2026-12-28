@@ -17,7 +17,7 @@ const transfer = transferHandlers(
   NEAR_TRANSACTION_MONITOR_ALARM
 )
 
-export const nearTransferHandlers: RuntimeHandlerMap = {
+export const nearTransferHandlers = {
   PREPARE_NEAR_TRANSFER: transfer((nearController, message) =>
     nearController.prepare(message.intent, message.nearIntentsBinding, {
       stationPaysGas: message.stationPaysGas === true
@@ -49,4 +49,4 @@ export const nearTransferHandlers: RuntimeHandlerMap = {
       }).transaction.resume(message.transactionId),
     { monitor: true }
   )
-}
+} satisfies RuntimeHandlerMap

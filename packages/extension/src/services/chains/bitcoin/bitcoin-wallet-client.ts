@@ -133,7 +133,7 @@ const {
   assertProtocolSigningGraph,
   parseApprovalResult,
   bindMessenger
-} = createWalletRuntimeClient('Bitcoin', BitcoinWalletClientError, {
+} = createWalletRuntimeClient('bitcoin', BitcoinWalletClientError, {
   codes: BITCOIN_WALLET_RUNTIME_ERROR_CODES,
   create: createBitcoinWalletRuntimeError
 })

@@ -164,6 +164,7 @@ test('shared workflows dispatch by capability but can still verify account and c
       'popup/hooks/useSwapFormNetworkFee.ts',
       "const next = 'newchain'; if (source?.family === next) submit()"
     ],
+    ['background/account/account-networks.ts', "if (chain.family === 'bitcoin') derive()"],
     ['background/bootstrap/startup.ts', "switch (family) { case 'newchain': start(); break }"],
     ['core/chains/registry/operations.ts', "if (family! === 'evm') select()"],
     ['background/bootstrap/chain-runtime.ts', "switch (chain.family) { case 'near': start() }"],

@@ -22,10 +22,10 @@ import {
   createBackgroundNativeTransactionMonitor,
   SOLANA_TRANSACTION_MONITOR_ALARM
 } from '../native/native-transaction-monitor'
-import type { FamilyRuntime } from '../runtime-bindings'
+import type { RuntimeBindings } from '../runtime-bindings'
 import { createBackgroundSolanaTransferController } from './solana-transfer'
 
-export const solanaRuntime: FamilyRuntime = {
+export const solanaRuntime = {
   enabled: areSolanaOperationsEnabled(),
   handlers: solanaTransferHandlers,
   controller: () => solanaState.controller,
@@ -41,7 +41,6 @@ export const solanaRuntime: FamilyRuntime = {
   },
   monitor: {
     phase: 'startup',
-    fastRecheck: true,
     alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
     current: () => solanaState.monitor,
     onError: error => console.warn('[Solana Transaction Monitor] Poll failed:', error)
@@ -91,4 +90,4 @@ export const solanaRuntime: FamilyRuntime = {
       ]
     }
   }
-}
+} satisfies RuntimeBindings['solana']

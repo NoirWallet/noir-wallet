@@ -55,7 +55,7 @@ async function timedPrepare(
   return result
 }
 
-export const evmTransferHandlers: RuntimeHandlerMap = {
+export const evmTransferHandlers = {
   ESTIMATE_EVM_TRANSFER_FEE: transfer((router, message) =>
     router.estimateTransferFee(
       message.intent,
@@ -210,4 +210,4 @@ export const evmTransferHandlers: RuntimeHandlerMap = {
       .finally(() => clearTimeout(timeout))
     return true
   }
-}
+} satisfies RuntimeHandlerMap

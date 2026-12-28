@@ -9,6 +9,7 @@ import {
   type UserEvmAssetRecord
 } from '@/core/chains/user-assets'
 import {
+  createAssetId,
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
@@ -30,7 +31,7 @@ import {
 } from '@/services/chains/wallet-runtime-client'
 
 const { assertExactKeys, parseClientInput, parseRuntimeResult, readRecord } =
-  createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
+  createWalletRuntimeClient('evm', EvmWalletClientError, parseRuntimeError)
 
 export class ConfidentialBalanceError extends Error {
   constructor(
@@ -71,9 +72,9 @@ function resolveProductRegistries(
   const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
   const custom = catalog.filter(network => network.source === 'custom')
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, custom)
-  const protocolAssetIds = new Set(
-    protocolAssets.map(
-      asset => `${asset.chainId}/${asset.namespace}:${asset.reference.toLowerCase()}`
+  const protocolAssetIds = new Set<string>(
+    protocolAssets.map(asset =>
+      createAssetId(chains.resolve(asset.chainId).id, asset.namespace, asset.reference)
     )
   )
   return Object.freeze({
@@ -82,7 +83,7 @@ function resolveProductRegistries(
       ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, custom),
       ...userAssets.map(userEvmAssetToDefinition),
       ...detectedAssets
-        .filter(asset => !protocolAssetIds.has(asset.assetId.toLowerCase()))
+        .filter(asset => !protocolAssetIds.has(asset.assetId))
         .map(detectedEvmAssetToDefinition),
       ...protocolAssets
     ])
@@ -136,20 +137,8 @@ function parseProtocolAssetDefinitions(
     throw new Error('Invalid Portfolio protocol asset inventory')
   }
   return Object.freeze(
-    registry.list().map(entry => {
-      const chain = chains.resolve(entry.asset.chainId)
-      if (
-        (chain.family !== 'solana' && chain.family !== 'near' && chain.family !== 'evm') ||
-        entry.asset.kind !== 'token' ||
-        (chain.family === 'evm'
-          ? entry.asset.namespace !== 'erc20'
-          : entry.asset.namespace !== 'token' && entry.asset.namespace !== 'nep141') ||
-        entry.source !== 'protocol' ||
-        entry.verification !== 'trusted'
-      ) {
-        throw new Error('Invalid Portfolio protocol asset')
-      }
-      return Object.freeze({
+    registry.list().map(entry =>
+      Object.freeze({
         chainId: entry.asset.chainId,
         namespace: entry.asset.namespace,
         reference: entry.asset.reference,
@@ -158,7 +147,7 @@ function parseProtocolAssetDefinitions(
         source: entry.source,
         verification: entry.verification
       })
-    })
+    )
   )
 }
 

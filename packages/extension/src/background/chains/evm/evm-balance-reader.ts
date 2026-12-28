@@ -2,7 +2,7 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { readAdapters } from '@/infrastructure/chains/readers'
 import type { Network } from '@/types'
-import { accountIdentityReaders } from '../../account/account-networks'
+import { accountIdentityReaders } from '../account-addresses'
 
 export function createBackgroundEvmBalanceReader(
   network: Network,

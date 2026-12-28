@@ -4,9 +4,12 @@ import { isActivityTransactionHash } from '@/services/activity/activity-transact
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
 import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { Translator } from '@/i18n'
-import { buildActivityTransactionView } from '@/services/activity/activity-transaction-model'
+import type { ActivityAssetMetadata } from '@/services/activity/activity-presentation-catalog'
+import {
+  buildActivityTransactionView,
+  isActivityMaximumNetworkFee
+} from '@/services/activity/activity-transaction-model'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import {
   getOnchainResultAction,
@@ -22,10 +25,7 @@ export function buildOnchainResultView(input: {
   readonly retryEnabled: boolean
   readonly graph: TransactionGraph
   readonly activity: OnchainTransferActivity | null
-  readonly feeDecimals: number
-  readonly feeSymbol: string
-  readonly feeLabel?: string
-  readonly showTotal: boolean
+  readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
   readonly network: Network
   readonly t: Translator
 }) {
@@ -57,15 +57,10 @@ export function buildOnchainResultView(input: {
     graphItem.snapshot && input.activity?.replacementFeeLimit
       ? { ...graphItem.snapshot, feeLimit: input.activity.replacementFeeLimit }
       : graphItem.snapshot
-  const amountRaw = snapshot?.primaryAmount?.amountRaw ?? '0'
-  const feeRaw = snapshot?.networkFee?.amountRaw ?? snapshot?.feeLimit?.amountRaw ?? '0'
-  const fee = formatBaseUnitAmount(feeRaw, input.feeDecimals)
-  const total = getOnchainResultTotal(
-    amountRaw,
-    feeRaw,
-    input.asset.metadata.decimals,
-    input.showTotal
-  )
+  const total = getOnchainResultTotal(snapshot, {
+    id: input.asset.asset.id,
+    decimals: input.asset.metadata.decimals
+  })
   const transactionHash = input.activity?.transactionHash ?? segmentEvidence?.transactionHash
   const replacementTransactionHash =
     input.activity?.replacementTransactionHash ?? segmentEvidence?.replacementTransactionHash
@@ -108,9 +103,10 @@ export function buildOnchainResultView(input: {
     {
       item: observedItem,
       network: input.network,
-      assetMetadata: new Map(
-        [...input.chain.assets, input.asset].map(entry => [entry.asset.id, entry] as const)
-      ),
+      assetMetadata: new Map([
+        ...input.assetMetadata,
+        ...[...input.chain.assets, input.asset].map(entry => [entry.asset.id, entry] as const)
+      ]),
       chainMetadata: new Map([
         [
           input.chain.chain.id,
@@ -123,8 +119,7 @@ export function buildOnchainResultView(input: {
             )
           }
         ]
-      ]),
-      fallback: { fee: { value: fee, symbol: input.feeSymbol, label: input.feeLabel } }
+      ])
     },
     input.t
   )
@@ -143,6 +138,9 @@ export function buildOnchainResultView(input: {
     compactDetails,
     resultAction,
     total,
+    totalLabel: input.t(
+      isActivityMaximumNetworkFee(snapshot) ? 'send.maximumTotal' : 'portfolio.total'
+    ),
     failureCode: input.activity?.failureCode ?? input.graph.root.failure?.code
   }
 }

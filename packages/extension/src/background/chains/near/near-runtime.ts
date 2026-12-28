@@ -23,12 +23,12 @@ import {
   createBackgroundNativeTransactionMonitor,
   NEAR_TRANSACTION_MONITOR_ALARM
 } from '../native/native-transaction-monitor'
-import type { FamilyRuntime } from '../runtime-bindings'
+import type { RuntimeBindings } from '../runtime-bindings'
 import { cancelNearAccessKeyWork, resumeNearAccessKeyWork } from './near-access-key-messages'
 import { resumeNearAccountCreation } from './near-account-messages'
 import { createBackgroundNearTransferController } from './near-transfer'
 
-export const nearRuntime: FamilyRuntime = {
+export const nearRuntime = {
   enabled: areNearOperationsEnabled(),
   handlers: nearTransferHandlers,
   accountHandlers: nearAccountHandlers,
@@ -51,7 +51,6 @@ export const nearRuntime: FamilyRuntime = {
   },
   monitor: {
     phase: 'startup',
-    fastRecheck: true,
     alarm: NEAR_TRANSACTION_MONITOR_ALARM,
     current: () => nearState.monitor,
     onError: error => console.warn('[NEAR Transaction Monitor] Poll failed:', error)
@@ -102,4 +101,4 @@ export const nearRuntime: FamilyRuntime = {
       ]
     }
   }
-}
+} satisfies RuntimeBindings['near']

@@ -1,10 +1,10 @@
 import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import type { ChainMonitorPhase, ChainMountBoundary } from '@/core/chains/contracts/lifecycle'
 import { defineChainCapabilities } from '@/core/chains/registry/operations'
-import { bitcoinReceiveTarget, bitcoinRuntime } from '../chains/bitcoin/bitcoin-runtime'
+import { bitcoinRuntime } from '../chains/bitcoin/bitcoin-runtime'
 import { evmRuntime } from '../chains/evm/evm-runtime'
 import { nearRuntime } from '../chains/near/near-runtime'
-import type { FamilyRuntime, RuntimeContext } from '../chains/runtime-bindings'
+import type { FamilyRuntime, RuntimeBindings, RuntimeContext } from '../chains/runtime-bindings'
 import { solanaRuntime } from '../chains/solana/solana-runtime'
 import { zcashRuntime } from '../chains/zcash/zcash-runtime'
 import type { DAppSessionScope } from '../dapp/dapp-session-capabilities'
@@ -17,7 +17,7 @@ export const chainRuntimes = defineChainCapabilities('runtime', {
   bitcoin: bitcoinRuntime,
   solana: solanaRuntime,
   near: nearRuntime
-} satisfies Partial<Record<AdapterFamily, FamilyRuntime>>)
+} satisfies RuntimeBindings)
 
 export const registeredRuntimes: readonly RegisteredRuntime[] = Object.freeze(
   Object.values(chainRuntimes)
@@ -28,14 +28,38 @@ export const accountNotifications = registeredRuntimes.flatMap(runtime =>
 )
 
 export function createReceiveTargetSelectors() {
-  return { bitcoin: bitcoinReceiveTarget() }
+  return Object.fromEntries(
+    Object.values(chainRuntimes).flatMap(runtime =>
+      'createReceiveTargetSelector' in runtime && runtime.createReceiveTargetSelector
+        ? [[runtime.family, runtime.createReceiveTargetSelector()] as const]
+        : []
+    )
+  )
+}
+
+export async function runChainMonitor(
+  monitor: NonNullable<FamilyRuntime['monitor']>,
+  operation: 'init' | 'handleAlarm'
+) {
+  const current = monitor.current()
+  if (!current) return
+  try {
+    await current[operation]()
+  } catch (error) {
+    monitor.onError(error)
+    if (current !== monitor.current()) return
+    try {
+      await chrome.alarms.create(monitor.alarm, { delayInMinutes: 0.5 })
+    } catch (retryError) {
+      monitor.onError(retryError)
+    }
+  }
 }
 
 export function initializeChainMonitors(phase: ChainMonitorPhase) {
-  return registeredRuntimes.flatMap(({ monitor }) => {
-    const current = monitor?.phase === phase ? monitor.current() : null
-    return current ? [current.init()] : []
-  })
+  return registeredRuntimes.flatMap(({ monitor }) =>
+    monitor?.phase === phase ? [runChainMonitor(monitor, 'init')] : []
+  )
 }
 
 function configureChainMonitors(phase: ChainMonitorPhase, context: RuntimeContext) {

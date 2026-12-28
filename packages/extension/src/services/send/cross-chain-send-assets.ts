@@ -69,7 +69,7 @@ const bridgeSources = {
   (asset: SendAsset['asset']['asset'], capabilities: CrossChainSendCapabilities) => boolean
 >
 
-function isBridgeFamily(family: string | undefined): family is keyof CrossChainSendCapabilities {
+export function isBridgeFamily(family: string | undefined): family is keyof typeof bridgeSources {
   return family !== undefined && Object.prototype.hasOwnProperty.call(bridgeSources, family)
 }
 

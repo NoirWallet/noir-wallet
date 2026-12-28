@@ -5,7 +5,7 @@ import { createBitcoinBalanceReaderFactory } from './bitcoin/balance-reader'
 import { createEvmBalanceReaderFactory } from './evm/balance-readers'
 import { createZcashBalanceReaderFactory } from './zcash/balance-reader'
 import type { BalanceReader } from '@/core/chains/contracts/balance'
-import type { HistoryProviders, HistoryRegistration } from '@/core/chains/contracts/history'
+import type { HistoryProvider, HistoryRegistration } from '@/core/chains/contracts/history'
 import {
   createInitialProductChainRegistry,
   parseChainId,
@@ -80,6 +80,14 @@ export const readAdapters = defineChainCapabilities('read', {
     supplementalCache: chain => (chain.network.kind === 'mainnet' ? 'shared' : null)
   }
 } satisfies Record<AdapterFamily, ReadCapability>)
+
+export type HistoryProviders = Partial<Record<AdapterFamily, HistoryProvider>> & {
+  [Family in AdapterFamily as ReturnType<
+    (typeof readAdapters)[Family]['supplementalCache']
+  > extends null
+    ? never
+    : Family]: HistoryProvider
+}
 
 export function registerHistoryReaders(
   chains: AddressGatedChainRegistry,

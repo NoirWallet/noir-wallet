@@ -1,4 +1,4 @@
-import { privateAddressReaders } from '../account/account-networks'
+import { privateAddressReaders } from '../chains/account-addresses'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import { createInitialProductChainRegistry, type ChainFamily } from '@/core/chains/registry'
 import { dappExecutionModeCoordinator } from '../dapp/dapp-execution-mode'

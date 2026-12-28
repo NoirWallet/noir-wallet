@@ -14,7 +14,7 @@ const transfer = transferHandlers(
   SOLANA_TRANSACTION_MONITOR_ALARM
 )
 
-export const solanaTransferHandlers: RuntimeHandlerMap = {
+export const solanaTransferHandlers = {
   PREPARE_SOLANA_TRANSFER: transfer((solanaController, message) =>
     solanaController.prepare(message.intent, message.nearIntentsBinding)
   ),
@@ -44,4 +44,4 @@ export const solanaTransferHandlers: RuntimeHandlerMap = {
       }).transaction.resume(message.transactionId),
     { monitor: true }
   )
-}
+} satisfies RuntimeHandlerMap

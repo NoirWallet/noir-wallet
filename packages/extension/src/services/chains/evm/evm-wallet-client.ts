@@ -41,7 +41,7 @@ const {
   assertProtocolSigningGraph,
   parseApprovalResult,
   bindMessenger
-} = createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
+} = createWalletRuntimeClient('evm', EvmWalletClientError, parseRuntimeError)
 
 const MAXIMUM_SIGNING_BASE64_LENGTH = 512 * 1024
 

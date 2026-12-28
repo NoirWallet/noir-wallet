@@ -1,4 +1,10 @@
-import { privateKeyAdapterFamily } from '@/config/multichain-feature-flags'
+import { transferMessages } from '@/core/chains/transfer-messages'
+import {
+  ADAPTER_FAMILIES,
+  CHAIN_FAMILY_POLICY,
+  fastRecheckMode,
+  privateKeyAdapterFamily
+} from '@/config/multichain-feature-flags'
 import { parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
 import { parseDAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
@@ -370,7 +376,7 @@ const isDAppExecutionModeScope: RuntimeFieldValidator = value => {
     return false
   }
 }
-const isEvmPayloadFingerprint: RuntimeFieldValidator = value =>
+const isPayloadFingerprint: RuntimeFieldValidator = value =>
   typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const isCanonicalBitcoinPsbtBase64: RuntimeFieldValidator = value =>
   typeof value === 'string' &&
@@ -561,12 +567,28 @@ function backgroundZcashTxSchema(message: Record<string, unknown>): RuntimeMessa
   }
 }
 
+const transferSchemas: Record<string, RuntimeMessageSchema> = {}
+for (const family of ADAPTER_FAMILIES) {
+  if (!CHAIN_FAMILY_POLICY[family].multichainSend) continue
+  const messages = transferMessages(family)
+  for (const type of Object.values(messages)) {
+    if (transferSchemas[type]) throw new Error('Duplicate transfer message type')
+    transferSchemas[type] = {
+      required:
+        type === messages.approve
+          ? { transactionId: isShortString, payloadFingerprint: isPayloadFingerprint }
+          : { transactionId: isShortString }
+    }
+  }
+}
+
 const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   Record<
     string,
     RuntimeMessageSchema | ((message: Record<string, unknown>) => RuntimeMessageSchema)
   >
 > = Object.freeze({
+  ...transferSchemas,
   PORTFOLIO_UPDATED: {
     required: {
       walletId: isShortString,
@@ -648,7 +670,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   TASK_FUNDING_GET: { required: { loopId: isShortString } },
   TASK_FUNDING_CREATE_REVIEW: { required: { request: isRecord } },
   TASK_FUNDING_APPROVE: {
-    required: { loopId: isShortString, reviewFingerprint: isEvmPayloadFingerprint }
+    required: { loopId: isShortString, reviewFingerprint: isPayloadFingerprint }
   },
   TASK_FUNDING_DISCARD: { required: { loopId: isShortString } },
   TASK_FUNDING_START_WORK: {
@@ -899,7 +921,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     }
   },
   CONFIRM_RHEA_OMNI_TRADE: {
-    required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
+    required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isPayloadFingerprint }
   },
   GET_RHEA_SWAP_EVM_PLAN: {
     required: { quoteHandle: isRheaSwapQuoteHandle },
@@ -935,7 +957,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
       ...('exchangeId' in value
         ? { exchangeId: isNearWrapExchangeId }
         : { quoteHandle: isRheaSwapQuoteHandle }),
-      payloadFingerprint: isEvmPayloadFingerprint
+      payloadFingerprint: isPayloadFingerprint
     }
   }),
   CANCEL_RHEA_SWAP_EXECUTION: (value): RuntimeMessageSchema => ({
@@ -976,7 +998,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     optional: { force: isBoolean }
   },
   CONFIRM_CONFIDENTIAL_FUNDING: {
-    required: { planId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
+    required: { planId: isShortString, payloadFingerprint: isPayloadFingerprint }
   },
   GET_CONFIDENTIAL_FUNDING: { required: { planId: isShortString } },
   CHECK_CONFIDENTIAL_FUNDING_SUBMISSION: { required: { planId: isShortString } },
@@ -1128,42 +1150,24 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
       feeSelection: isEvmFeeSelection
     }
   },
-  GET_PENDING_EVM_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_EVM_TRANSFER: {
-    required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
-  },
   GET_KEYSTONE_EVM_SIGNING_REQUEST: { required: { transactionId: isShortString } },
   SUBMIT_KEYSTONE_EVM_SIGNATURE: {
     required: {
       transactionId: isShortString,
-      payloadFingerprint: isEvmPayloadFingerprint,
+      payloadFingerprint: isPayloadFingerprint,
       signatureCborBase64: value =>
         isCanonicalKeystoneEvmSignatureBase64(value) ||
         (typeof value === 'string' && /^0x[0-9a-fA-F]{130}$/.test(value))
     }
   },
-  REJECT_EVM_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_EVM_TRANSFER: { required: { transactionId: isShortString } },
   PREPARE_SOLANA_TRANSFER: {
     required: { intent: isRecord },
     optional: { nearIntentsBinding: isRecord }
   },
-  GET_PENDING_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_SOLANA_TRANSFER: {
-    required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
-  },
-  REJECT_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
   PREPARE_NEAR_TRANSFER: {
     required: { intent: isRecord },
     optional: { nearIntentsBinding: isRecord, stationPaysGas: isBoolean }
   },
-  GET_PENDING_NEAR_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_NEAR_TRANSFER: {
-    required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
-  },
-  REJECT_NEAR_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_NEAR_TRANSFER: { required: { transactionId: isShortString } },
   NEAR_NAMED_ACCOUNT_CHECK: {
     required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
   },
@@ -1318,20 +1322,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
       bitcoinAddressType: isBitcoinAddressType
     }
   },
-  GET_PENDING_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_BITCOIN_TRANSFER: {
-    required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
-  },
   GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: { required: { transactionId: isShortString } },
   SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: {
     required: {
       transactionId: isShortString,
-      payloadFingerprint: isEvmPayloadFingerprint,
+      payloadFingerprint: isPayloadFingerprint,
       signedPsbtBase64: isCanonicalBitcoinPsbtBase64
     }
   },
-  REJECT_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
   INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: {
     required: { walletId: isShortString },
     optional: { derivationIndex: isSelectableAccountIndex }
@@ -1452,7 +1450,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   START_ZCASH_TX_MONITOR: { required: { tx: isRecord } },
   RECHECK_PENDING_TRANSACTIONS: { optional: { accountKey: isShortString } },
   RECHECK_FAST_PENDING_TRANSACTIONS: {
-    optional: { family: value => value === 'evm' }
+    optional: { family: value => fastRecheckMode(value) === 'scoped' }
   },
   GET_TRANSACTION_HISTORY: {
     required: { walletId: isShortString, accountId: isShortString }
@@ -1505,6 +1503,9 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
 
 const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSenderContext[]>> =
   Object.freeze({
+    ...Object.fromEntries(
+      Object.keys(transferSchemas).map(type => [type, ['extension-page'] as const])
+    ),
     PORTFOLIO_UPDATED: ['service-worker'],
     WORKER_LOG: ['offscreen-document'],
     FORWARD_WALLET_LOG: ['offscreen-document'],
@@ -1671,22 +1672,10 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     ESTIMATE_EVM_REPLACEMENT_FEE: ['extension-page'],
     GET_EVM_NONCE_RECOVERY: ['extension-page'],
     PREPARE_EVM_NONCE_RECOVERY: ['extension-page'],
-    GET_PENDING_EVM_TRANSFER: ['extension-page'],
-    APPROVE_EVM_TRANSFER: ['extension-page'],
     GET_KEYSTONE_EVM_SIGNING_REQUEST: ['extension-page'],
     SUBMIT_KEYSTONE_EVM_SIGNATURE: ['extension-page'],
-    REJECT_EVM_TRANSFER: ['extension-page'],
-    RESUME_EVM_TRANSFER: ['extension-page'],
     PREPARE_SOLANA_TRANSFER: ['extension-page'],
-    GET_PENDING_SOLANA_TRANSFER: ['extension-page'],
-    APPROVE_SOLANA_TRANSFER: ['extension-page'],
-    REJECT_SOLANA_TRANSFER: ['extension-page'],
-    RESUME_SOLANA_TRANSFER: ['extension-page'],
     PREPARE_NEAR_TRANSFER: ['extension-page'],
-    GET_PENDING_NEAR_TRANSFER: ['extension-page'],
-    APPROVE_NEAR_TRANSFER: ['extension-page'],
-    REJECT_NEAR_TRANSFER: ['extension-page'],
-    RESUME_NEAR_TRANSFER: ['extension-page'],
     NEAR_NAMED_ACCOUNT_CHECK: ['extension-page'],
     NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
     NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
@@ -1717,12 +1706,8 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     NEAR_ACCESS_KEY_REVOKE: ['extension-page'],
     NEAR_ACCESS_KEY_OP_STATUS: ['extension-page'],
     PREPARE_BITCOIN_TRANSFER: ['extension-page'],
-    GET_PENDING_BITCOIN_TRANSFER: ['extension-page'],
-    APPROVE_BITCOIN_TRANSFER: ['extension-page'],
     GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: ['extension-page'],
     SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: ['extension-page'],
-    REJECT_BITCOIN_TRANSFER: ['extension-page'],
-    RESUME_BITCOIN_TRANSFER: ['extension-page'],
     INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: ['extension-page'],
     GET_SOFTWARE_ACCOUNT_DRAFT: ['extension-page'],
     PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES: ['extension-page'],

@@ -91,6 +91,10 @@ export interface ActivityTransactionView {
   readonly actionSide: 'source' | 'destination' | 'none'
 }
 
+export function isActivityMaximumNetworkFee(snapshot: ActivityItem['snapshot']): boolean {
+  return Boolean(snapshot?.evm && !snapshot.networkFee && snapshot.feeLimit)
+}
+
 export function buildActivityTransactionView(
   input: {
     readonly item: ActivityItem
@@ -272,7 +276,7 @@ export function buildActivityTransactionView(
       value: formatBaseUnitAmount(displayedFee.amountRaw, feeMetadata.decimals),
       symbol: feeMetadata.symbol,
       label: t(
-        item.snapshot?.evm && !item.snapshot.networkFee ? 'send.maxNetworkFee' : 'send.networkFee'
+        isActivityMaximumNetworkFee(item.snapshot) ? 'send.maxNetworkFee' : 'send.networkFee'
       )
     }
   } else if (fallback?.fee) {

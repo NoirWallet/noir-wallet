@@ -1,4 +1,4 @@
-import type { HistoryProviders } from '@/core/chains/contracts/history'
+import type { HistoryProviders } from '@/infrastructure/chains/readers'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AddressGatedChainRegistry } from '@/core/chains/registry'
 import {

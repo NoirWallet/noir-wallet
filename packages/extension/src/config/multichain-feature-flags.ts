@@ -24,6 +24,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
     label: 'EVM',
     namespace: 'eip155',
     rpcProtocol: 'evm-json-rpc',
+    fastRecheck: 'scoped',
     portfolio: { model: 'independent', swap: true },
     privateKey: 'eip155',
     defaultEnabled: true,
@@ -51,6 +52,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
     label: 'Solana',
     namespace: 'solana',
     rpcProtocol: 'solana-json-rpc',
+    fastRecheck: 'global',
     portfolio: { model: 'public', swap: false },
     privateKey: 'solana',
     defaultEnabled: false,
@@ -77,6 +79,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
     label: 'NEAR',
     namespace: 'near',
     rpcProtocol: 'near-json-rpc',
+    fastRecheck: 'global',
     portfolio: { model: 'embedded', swap: false },
     privateKey: 'near',
     defaultEnabled: true,
@@ -104,6 +107,13 @@ export function isAdapterFamily(value: unknown): value is AdapterFamily {
 }
 
 export const ADAPTER_FAMILIES = Object.freeze(CHAIN_FAMILIES.filter(isAdapterFamily))
+
+export function fastRecheckMode(family: unknown) {
+  if (!isAdapterFamily(family)) return undefined
+  const policy = CHAIN_FAMILY_POLICY[family]
+  return 'fastRecheck' in policy ? policy.fastRecheck : undefined
+}
+
 export type PrivateKeyFamily = NonNullable<
   (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['privateKey']
 >

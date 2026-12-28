@@ -162,7 +162,7 @@ export function EvmActivityRecovery({
   accountNetworks,
   items,
   selectedChainIds,
-  pendingEvmChainKey,
+  pendingChainKey,
   onItemClick
 }: {
   readonly scope: ActivityScope
@@ -171,7 +171,7 @@ export function EvmActivityRecovery({
   readonly accountNetworks: readonly AccountNetworkView[]
   readonly items: readonly ActivityItem[]
   readonly selectedChainIds: readonly string[]
-  readonly pendingEvmChainKey: string
+  readonly pendingChainKey: string
   readonly onItemClick: (item: ActivityItem) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -186,7 +186,7 @@ export function EvmActivityRecovery({
     eligible.filter(entry => selectedChainIds.includes(entry.chainId)),
     scope,
     executionMode,
-    pendingEvmChainKey,
+    pendingChainKey,
     open
   )
   const selected = networks.find(entry => entry.chainId === chainId) ?? networks[0]

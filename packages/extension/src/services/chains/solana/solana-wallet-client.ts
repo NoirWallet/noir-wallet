@@ -77,7 +77,7 @@ const {
   parseReviewFingerprint,
   parseSubmission,
   bindMessenger
-} = createWalletRuntimeClient('Solana', SolanaWalletClientError, {
+} = createWalletRuntimeClient('solana', SolanaWalletClientError, {
   codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
   create: createSolanaWalletRuntimeError
 })

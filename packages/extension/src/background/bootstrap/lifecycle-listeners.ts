@@ -19,7 +19,7 @@ import { invalidateVotingDrafts } from '@/infrastructure/persistence/voting-draf
 import { useAccountDataStore, waitForAccountDataHydration } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
-import { registeredRuntimes } from './chain-runtime'
+import { registeredRuntimes, runChainMonitor } from './chain-runtime'
 import { refreshZcashReceiveConfirmations } from '../chains/zcash/zcash-receive-confirmations'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
@@ -282,7 +282,7 @@ export function registerLifecycleListeners(): void {
           }
         }
         for (const { monitor } of registeredRuntimes) {
-          if (alarm.name === monitor?.alarm) monitor.current()?.handleAlarm().catch(monitor.onError)
+          if (alarm.name === monitor?.alarm) void runChainMonitor(monitor, 'handleAlarm')
         }
         if (alarm.name === NEAR_INTENTS_TRANSACTION_MONITOR_ALARM) {
           backgroundState.nearIntentsTransactionMonitor?.handleAlarm().catch(error => {

@@ -7,6 +7,10 @@ import type { Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
 import { getAccountAddress } from '@/core/chains/registry/addresses'
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
+import type { ChainFamily } from '@/core/chains/registry'
+import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
+import { resolveNearDirectoryAddressRole } from '@/core/accounts/near-address-role'
 import { receivingAddresses } from '@/services/account/account-network-presentation'
 import type { SwitcherGroup } from '@/services/account/account-list-model'
 import type {
@@ -40,6 +44,32 @@ export interface MyAccountRecipientGroupOptions {
   readonly incognitoReadyAccountKeys?: ReadonlySet<string>
 }
 
+const executionAddressRoles = {
+  evm: resolveEvmAddressRole,
+  near: resolveNearDirectoryAddressRole
+} satisfies Partial<
+  Record<ChainFamily, typeof resolveEvmAddressRole | typeof resolveNearDirectoryAddressRole>
+>
+
+function hasExecutionAddressRoles(
+  family: ChainFamily | undefined
+): family is keyof typeof executionAddressRoles {
+  return family !== undefined && Object.prototype.hasOwnProperty.call(executionAddressRoles, family)
+}
+
+export function resolveSavedRecipientExecutionMode(
+  address: string,
+  chainId: string,
+  accounts: AccountNetworksCatalogView['accounts'] | undefined
+): MyAccountRecipientAddress['executionMode'] {
+  const family = chainFamilyForId(chainId)
+  if (!hasExecutionAddressRoles(family)) return undefined
+  const role = executionAddressRoles[family](address, chainId, accounts)
+  if (role === 'public') return 'main'
+  if (role === 'confidential' || role === 'incognito') return 'private'
+  return undefined
+}
+
 export function getMyAccountRecipientUnavailableReason(
   address: Pick<MyAccountRecipientAddress, 'value' | 'executionMode'>,
   sendingAddress: string | undefined,
@@ -62,10 +92,6 @@ export function getMyAccountRecipientUnavailableReason(
   return null
 }
 
-function normalizedAddress(chainId: string, address: string): string {
-  return chainId.startsWith('eip155:') ? address.toLowerCase() : address
-}
-
 function recipientAccountKey(walletId: string, accountId: string): string {
   return `${walletId}:${accountId}`
 }
@@ -78,7 +104,9 @@ export function buildMyAccountRecipientGroups(
 ): readonly MyAccountRecipientGroup[] {
   if (!catalog) return Object.freeze([])
 
-  const excluded = new Set(excludeAddresses.map(address => normalizedAddress(chainId, address)))
+  const excluded = new Set(
+    excludeAddresses.map(address => normalizeAddressBookAddress(chainId, address))
+  )
   const seen = new Set<string>()
   const groups: MyAccountRecipientGroup[] = []
 
@@ -88,8 +116,7 @@ export function buildMyAccountRecipientGroups(
     if (!network && !options.includeUnavailableAccounts) continue
 
     const isZcash = network?.chain.family === 'zcash'
-    const showsExecutionAccounts =
-      network?.chain.family === 'evm' || network?.chain.family === 'near'
+    const showsExecutionAccounts = hasExecutionAddressRoles(network?.chain.family)
     if (
       account.active &&
       network &&
@@ -122,7 +149,7 @@ export function buildMyAccountRecipientGroups(
           ]
         : receiveAddresses
     const addresses = candidates.filter(address => {
-      const normalized = normalizedAddress(chainId, address.value)
+      const normalized = normalizeAddressBookAddress(chainId, address.value)
       if (excluded.has(normalized) || seen.has(normalized)) return false
       seen.add(normalized)
       return true

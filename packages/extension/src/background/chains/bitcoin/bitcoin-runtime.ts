@@ -18,7 +18,7 @@ import {
 } from '../../dapp/dapp-session-capabilities'
 import { bitcoinTransferHandlers } from '../../messaging/handlers/transfers/bitcoin'
 import { resolveConfiguredBitcoinRpcUrl } from '../../settings/chain-endpoint-settings'
-import type { FamilyRuntime } from '../runtime-bindings'
+import type { RuntimeBindings } from '../runtime-bindings'
 import {
   BackgroundBitcoinTransactionMonitor,
   BITCOIN_TRANSACTION_MONITOR_ALARM
@@ -29,14 +29,12 @@ import {
   reloadBackgroundBitcoinRuntime
 } from './bitcoin-transfer'
 
-export function bitcoinReceiveTarget() {
-  return createBitcoinReceiveTargetSelector(DEFAULT_NETWORK, getBitcoinAccountPreferences(), () =>
-    getBitcoinAddressBalancesCoordinator().readActive()
-  )
-}
-
-export const bitcoinRuntime: FamilyRuntime = {
+export const bitcoinRuntime = {
   enabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
+  createReceiveTargetSelector: () =>
+    createBitcoinReceiveTargetSelector(DEFAULT_NETWORK, getBitcoinAccountPreferences(), () =>
+      getBitcoinAddressBalancesCoordinator().readActive()
+    ),
   handlers: bitcoinTransferHandlers,
   accountHandlers: bitcoinAccountHandlers,
   controller: () => bitcoinState.controller,
@@ -94,4 +92,4 @@ export const bitcoinRuntime: FamilyRuntime = {
       ]
     }
   }
-}
+} satisfies RuntimeBindings['bitcoin']
