@@ -1,22 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation, type MessageKey } from '@/i18n'
-import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import {
-  canRetryPendingApprovalLoad,
-  parsePendingApprovalResponse,
+  loadPendingApproval,
+  updateApprovalReview,
   type DAppApprovalRequest
 } from '@/services/dapp/dapp-approval-request'
 import { presentDAppSite } from '@/services/dapp/dapp-site'
 import { isZcashBoundApprovalAction } from '../utils/actions'
 import { readPreselectedIds, readScopeSelections } from '../utils/accounts'
-
-type ReviewUpdate =
-  | { type: 'DAPP_NETWORK_FEE_TIER_CHANGE'; feeTier: NetworkFeeTier }
-  | { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE'; amountRaw: string }
-  | { type: 'DAPP_EVM_FEE_SELECTION_CHANGE'; feeSelection: EvmFeeSelection }
-  | { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE'; enabled: boolean }
 
 interface LoadedApproval {
   request: DAppApprovalRequest
@@ -61,18 +53,16 @@ export function useRequest(requestId: string | null) {
     setCanRetryLoad(false)
     let cancelled = false
 
-    chrome.runtime.sendMessage({ type: 'GET_PENDING_REQUEST', requestId }, (response: unknown) => {
+    void loadPendingApproval(requestId).then(parsed => {
       if (cancelled) return
-      const runtimeError = chrome.runtime.lastError
-      if (runtimeError) {
+      if (parsed.status === 'transport-error') {
         setCanRetryLoad(true)
         setError({ key: 'dapp.loadApprovalFailed' })
         return
       }
 
-      const parsed = parsePendingApprovalResponse(response, requestId)
       if (parsed.status === 'error') {
-        setCanRetryLoad(canRetryPendingApprovalLoad(parsed.error))
+        setCanRetryLoad(parsed.retryable)
         setError(parsed.error)
         return
       }
@@ -122,19 +112,15 @@ export function useRequest(requestId: string | null) {
     [request]
   )
 
-  const updateReview = async (message: ReviewUpdate, failure: MessageKey, invalid: MessageKey) => {
+  const updateReview = async (
+    message: Parameters<typeof updateApprovalReview>[1],
+    failure: MessageKey,
+    invalid: MessageKey
+  ) => {
     if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
-    const response: unknown = await chrome.runtime.sendMessage({ ...message, requestId })
-    if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-      throw new Error(t(failure))
-    }
-    const responseError = Reflect.get(response, 'error')
-    if (typeof responseError === 'string') throw new Error(responseError)
-    const updatedData = Reflect.get(response, 'data')
-    if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-      throw new Error(t(invalid))
-    }
-    setData(updatedData)
+    setData(
+      await updateApprovalReview(requestId, message, { failed: t(failure), invalid: t(invalid) })
+    )
   }
 
   return {

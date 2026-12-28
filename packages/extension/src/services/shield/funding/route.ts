@@ -14,6 +14,7 @@ import {
   isNearWrappedProtocolAsset
 } from '@/core/chains/near/near-portfolio-assets'
 import { isPositiveRaw } from '@/core/transactions/confidential-funding-binding'
+import { getSlippageLimitBps } from '@/core/swap/slippage'
 import { isAddress } from 'viem'
 import { isValidExternalRecipient } from './recipient'
 import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
@@ -349,7 +350,7 @@ export function parseConfidentialFundingRoute(
     !isBoundedLabel(value.destination.chainName) ||
     !Number.isSafeInteger(value.slippageBps) ||
     value.slippageBps < 0 ||
-    value.slippageBps > 10_000 ||
+    value.slippageBps > getSlippageLimitBps('shield') ||
     (value.feeTier !== undefined && !['low', 'standard', 'fast'].includes(value.feeTier)) ||
     (value.feeSelection !== undefined &&
       (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||

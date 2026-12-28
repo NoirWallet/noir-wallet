@@ -6,10 +6,15 @@ import { Button } from '../ui/button'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { DialogFooter } from '../ui/dialog'
 import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
-import { useSwapPreferences, type SwapQuoteSettings } from '@/store/swap-store'
+import {
+  getSlippageLimitBps,
+  parseSlippageDraftBps,
+  slippageBpsToPercent,
+  SLIPPAGE_PERCENT_DECIMALS
+} from '@/core/swap/slippage'
+import { useSwapPreferences } from '@/store/swap-store'
 import { openModal } from '@/popup/provider/ModalManager'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import { isAmountDraft } from '@/lib/number-format'
 
 export function SwapSettingsButton({
   onChange,
@@ -29,23 +34,20 @@ export function SwapSettingsButton({
       showCloseButton: true,
       body: (_resolve, close) => (
         <SwapSettingsContent
-          currentSlippage={shieldDraft ? shieldDraft.slippageBps / 100 : slippage}
+          currentSlippage={shieldDraft ? slippageBpsToPercent(shieldDraft.slippageBps) : slippage}
           currentQuoteMode={quoteMode}
           slippageOnly={Boolean(shieldDraft)}
-          onSave={settings => {
+          onSave={(slippageBps, quoteMode) => {
             if (shieldDraft) {
-              const next = Math.round(settings.slippage * 100)
-              if (next !== shieldDraft.slippageBps) shieldDraft.onChange(next)
+              if (slippageBps !== shieldDraft.slippageBps) shieldDraft.onChange(slippageBps)
               close()
               return
             }
             const current = useSwapPreferences.getState()
-            if (
-              settings.slippage !== current.slippage ||
-              settings.quoteMode !== current.quoteMode
-            ) {
+            const slippage = slippageBpsToPercent(slippageBps)
+            if (slippage !== current.slippage || quoteMode !== current.quoteMode) {
               onChange?.()
-              setQuoteSettings(settings)
+              setQuoteSettings({ slippage, quoteMode })
             }
             close()
           }}
@@ -76,20 +78,14 @@ function SwapSettingsContent({
   currentSlippage: number
   currentQuoteMode: RheaSwapQuoteMode
   slippageOnly: boolean
-  onSave: (settings: SwapQuoteSettings) => void
+  onSave: (slippageBps: number, quoteMode: RheaSwapQuoteMode) => void
 }) {
   const { t } = useTranslation()
   const [slippage, setSlippage] = useState(currentSlippage.toString())
   const [quoteMode, setQuoteMode] = useState(currentQuoteMode)
-  const parsedSlippage = Number(slippage)
-  const maxSlippage = slippageOnly ? 100 : 50
-  const validSlippage =
-    slippage !== '' &&
-    isAmountDraft(slippage, 2) &&
-    !slippage.endsWith('.') &&
-    Number.isFinite(parsedSlippage) &&
-    parsedSlippage >= 0 &&
-    parsedSlippage <= maxSlippage
+  const limitBps = getSlippageLimitBps(slippageOnly ? 'shield' : 'swap')
+  const slippageBps = parseSlippageDraftBps(slippage, limitBps)
+  const validSlippage = slippageBps !== null
 
   return (
     <div className="py-4">
@@ -144,7 +140,7 @@ function SwapSettingsContent({
             key={preset}
             onClick={() => setSlippage(preset.toString())}
             className={`min-w-0 flex-1 px-1 py-2 rounded-lg text-sm font-medium transition-colors ${
-              validSlippage && parsedSlippage === preset
+              slippageBps !== null && slippageBpsToPercent(slippageBps) === preset
                 ? 'bg-primary text-black'
                 : 'bg-card text-white hover:bg-white/10'
             }`}
@@ -154,7 +150,7 @@ function SwapSettingsContent({
         ))}
         <AmountInput
           as={Input}
-          decimals={2}
+          decimals={SLIPPAGE_PERCENT_DECIMALS}
           aria-label={t('swap.slippageTolerance')}
           aria-invalid={!validSlippage || undefined}
           aria-describedby={!validSlippage ? 'swap-settings-slippage-error' : undefined}
@@ -169,13 +165,15 @@ function SwapSettingsContent({
         <TransactionNotice
           id="swap-settings-slippage-error"
           className="mb-3"
-          message={t('swap.invalidSlippage', { max: maxSlippage })}
+          message={t('swap.invalidSlippage', { max: slippageBpsToPercent(limitBps) })}
         />
       )}
 
       <DialogFooter>
         <Button
-          onClick={() => onSave({ slippage: parsedSlippage, quoteMode })}
+          onClick={() => {
+            if (slippageBps !== null) onSave(slippageBps, quoteMode)
+          }}
           disabled={!validSlippage}
         >
           {t('common.save')}

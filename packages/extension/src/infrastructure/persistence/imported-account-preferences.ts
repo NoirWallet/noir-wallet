@@ -1,3 +1,4 @@
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import {
   importedAccountFlags,
   importedAccountPreferenceKeys,
@@ -15,6 +16,7 @@ export async function readImportedAccountPreferenceFlags(walletId: string, accou
     const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
     const state = decodePersistedWalletSettings(stored[SETTINGS_STORAGE_KEY])
     return importedAccountFlags(
+      DEFAULT_NETWORK,
       walletId,
       accountId,
       parseImportedAccountPreferences(state?.importedAccountPreferences)
@@ -56,7 +58,7 @@ export async function clearImportedAccountPreferences(
     const next = { ...current }
     let changed = false
     for (const accountId of accountIds) {
-      const keys = importedAccountPreferenceKeys(walletId, accountId)
+      const keys = importedAccountPreferenceKeys(DEFAULT_NETWORK, walletId, accountId)
       for (const key of Object.values(keys)) {
         if (key in next) {
           delete next[key]

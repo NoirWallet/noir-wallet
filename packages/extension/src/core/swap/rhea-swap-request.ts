@@ -1,6 +1,7 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteMode } from './rhea-quote-view'
+import { MAX_SWAP_SLIPPAGE_BPS } from './slippage'
 
 export const RHEA_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -281,7 +282,7 @@ export function parseRheaSwapQuoteRequest(value: unknown): RheaSwapQuoteRequest 
   if (
     !Number.isSafeInteger(value.slippageBps) ||
     (value.slippageBps as number) < 0 ||
-    (value.slippageBps as number) > 5_000
+    (value.slippageBps as number) > MAX_SWAP_SLIPPAGE_BPS
   ) {
     throw new Error('RHEA Swap slippage is invalid')
   }

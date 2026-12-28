@@ -11,7 +11,7 @@ import {
   reachabilityCheckRequest,
   type TransportFetchRequest,
   type TransportFetchResponse
-} from './protocol'
+} from '@/core/transport/protocol'
 
 /** One isolated connection to a registered provider. */
 export interface TransportTunnelLink {

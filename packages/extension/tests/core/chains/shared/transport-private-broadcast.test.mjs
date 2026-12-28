@@ -16,7 +16,7 @@ const {
 const { createTransportPrivateBroadcastFetch } =
   await import('../../../../src/infrastructure/transport/worker-private-broadcast-fetch.ts')
 const { serveTransportWorkerPort } =
-  await import('../../../../src/core/transport/worker-port-host.ts')
+  await import('../../../../src/infrastructure/transport/worker-port-host.ts')
 const { ZcashWorkerClient, onZcashWorkerCreated } =
   await import('../../../../src/infrastructure/worker/client.ts')
 const { installWasmWorkerWindowCompatibility } =

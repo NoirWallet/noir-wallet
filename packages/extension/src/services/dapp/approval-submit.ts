@@ -1,4 +1,73 @@
 import { getResponseErrorMessage } from '@/lib/errors'
+import { isRecord } from '@/lib/record'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
+import type { DAppApprovalResultMessage } from '@/lib/runtime-message-security'
+import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
+import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash-transaction-completion'
+import { readShieldDepositFee } from './dapp-approval-request'
+
+type ApprovalFields = Omit<DAppApprovalResultMessage, 'type' | 'requestId' | 'success'>
+
+export async function rejectPendingApproval(requestId: string | null): Promise<void> {
+  await chrome.runtime.sendMessage({ type: 'DAPP_APPROVAL_RESULT', requestId, success: false })
+}
+
+export async function approvePendingRequest(
+  requestId: string,
+  fields: ApprovalFields,
+  acceptShieldFeeReview = false
+): Promise<
+  | { status: 'accepted' }
+  | { status: 'shield-fee-review'; fee: ReturnType<typeof readShieldDepositFee> }
+> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    ...fields,
+    type: 'DAPP_APPROVAL_RESULT',
+    requestId,
+    success: true
+  } satisfies DAppApprovalResultMessage)
+  if (isRecord(response)) {
+    if (acceptShieldFeeReview && response.review !== undefined) {
+      return { status: 'shield-fee-review', fee: readShieldDepositFee(response.review) }
+    }
+    if (response.success === true) return { status: 'accepted' }
+  }
+  throw new Error(getResponseErrorMessage(response) || 'The approval could not be completed')
+}
+
+type ApprovalTransactionResult =
+  | { step: 'submitted'; txHash: string }
+  | { step: 'pending' | 'failed'; error: string }
+
+export function subscribeToApprovalTransactionResult(
+  requestId: string,
+  onResult: (result: ApprovalTransactionResult) => void
+): () => void {
+  const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+    if (
+      getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker' ||
+      !isRecord(message) ||
+      message.type !== 'DAPP_TX_RESULT' ||
+      message.requestId !== requestId
+    )
+      return
+    const { success, txHash, completionPending, error } = message
+    if (success === true && typeof txHash === 'string' && txHash) {
+      unsubscribe()
+      onResult({ step: 'submitted', txHash })
+    } else if (success === false) {
+      unsubscribe()
+      onResult(
+        completionPending === true
+          ? { step: 'pending', error: TRANSACTION_PENDING_MESSAGE }
+          : { step: 'failed', error: getZcashTransactionFailureMessage(error) }
+      )
+    }
+  }
+  const unsubscribe = () => chrome.runtime.onMessage.removeListener(listener)
+  chrome.runtime.onMessage.addListener(listener)
+  return unsubscribe
+}
 
 /** Sends what the user confirmed in an approval window; the answer is the Background's `data`. */
 export async function submitApprovalWindow(requestId: string, payload: unknown): Promise<unknown> {

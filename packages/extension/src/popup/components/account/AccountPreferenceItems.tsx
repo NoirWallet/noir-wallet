@@ -6,7 +6,8 @@ import type { AccountData } from '@/types'
 import {
   importedAccountFlags,
   importedAccountPreferenceKeys
-} from '@/services/account/account-list-model'
+} from '@/core/wallet/imported-account-preferences'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { DropdownMenuItem } from '../ui/dropdown-menu'
 
@@ -22,12 +23,12 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
   const { isPinned, isHidden } =
     target.kind === 'retained'
       ? target.account
-      : importedAccountFlags(walletId, target.accountId, preferences)
+      : importedAccountFlags(DEFAULT_NETWORK, walletId, target.accountId, preferences)
 
   async function update(field: 'isPinned' | 'isHidden', enabled: boolean) {
     try {
       if (target.kind === 'catalog') {
-        const keys = importedAccountPreferenceKeys(walletId, target.accountId)
+        const keys = importedAccountPreferenceKeys(DEFAULT_NETWORK, walletId, target.accountId)
         useSettingsStore.getState().setImportedAccountPreference(keys[field], enabled)
       } else if (field === 'isPinned') {
         await zcashWalletRuntimeClient.setAccountPinned(walletId, target.account.id, enabled)

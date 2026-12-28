@@ -5,7 +5,7 @@ import type {
   TransportRouting,
   TransportWorkerReply,
   TransportWorkerRequest
-} from './protocol'
+} from '@/core/transport/protocol'
 
 interface TransportWorkerPortHandlers {
   readRouting(): Promise<TransportRouting>
