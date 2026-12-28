@@ -23,11 +23,15 @@ const { DEFAULT_CHAIN_ENDPOINT_SETTINGS: settings } =
 const { resolveEvmNetworkCatalog, resolveActiveEvmNetworkConfig } =
   await import('../../../../src/core/chains/evm-runtime-config.ts')
 
-test('reload starts Bitcoin recovery even when Bitcoin transfers are disabled', async ({
+test('reload starts Bitcoin and EVM recovery even when new transfers are disabled', async ({
   mock
 }) => {
   const network = await runtimeNetworkReady
-  const init = mock.method(BackgroundBitcoinTransactionMonitor.prototype, 'init', async () => {})
+  const initBitcoin = mock.method(
+    BackgroundBitcoinTransactionMonitor.prototype,
+    'init',
+    async () => {}
+  )
   await reloadChainRuntimes(
     {
       settings,
@@ -40,10 +44,11 @@ test('reload starts Bitcoin recovery even when Bitcoin transfers are disabled', 
     false
   )
   const { evmTransactionMonitor, bitcoinTransactionMonitor } = backgroundState
-  mock.method(evmTransactionMonitor, 'init', async () => {})
+  const initEvm = mock.method(evmTransactionMonitor, 'init', async () => {})
   await Promise.all(initializeChainMonitors('reload'))
-  assert.equal(init.mock.callCount(), 1)
-  assert.equal(init.mock.calls[0].this, bitcoinTransactionMonitor)
+  assert.equal(initBitcoin.mock.callCount(), 1)
+  assert.equal(initBitcoin.mock.calls[0].this, bitcoinTransactionMonitor)
+  assert.equal(initEvm.mock.callCount(), 1)
   const responses = []
   chainRuntimes.bitcoin.handlers.PREPARE_BITCOIN_TRANSFER({}, {}, response =>
     responses.push(response)

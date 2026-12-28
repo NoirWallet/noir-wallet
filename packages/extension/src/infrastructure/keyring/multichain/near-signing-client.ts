@@ -71,21 +71,6 @@ import {
 
 const MAXIMUM_SIGNED_TRANSACTION_BYTES = 4 * 1024 * 1024
 
-export type NearTransactionSigningPreparePayload = Extract<
-  NearSigningPreparePayload,
-  { readonly kind: 'near-transaction' }
->
-
-export type NearMessageSigningPreparePayload = Extract<
-  NearSigningPreparePayload,
-  { readonly kind: 'near-nep413-message' }
->
-
-export type NearDelegateActionSigningPreparePayload = Extract<
-  NearSigningPreparePayload,
-  { readonly kind: 'near-delegate-action' }
->
-
 function signingMode(payload: NearSigningPreparePayload) {
   return payload.kind === 'pea-near-transaction' || payload.kind === 'pea-near-message'
     ? ('private' as const)

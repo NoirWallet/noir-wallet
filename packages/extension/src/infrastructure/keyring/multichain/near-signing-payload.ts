@@ -16,11 +16,15 @@ import {
 } from '@/core/keyring/domain/signing-summary-validation'
 import { bytesToBase64, base64ToBytes } from '@/lib/bytes'
 import { canonicalContent } from './signing-adapter-common'
-import type {
-  NearDelegateActionSigningPreparePayload,
-  NearMessageSigningPreparePayload,
-  NearTransactionSigningPreparePayload
-} from './near-signing-client'
+import type { ChainId } from '@/core/chains/domain'
+import type { UnknownRecord } from '@/core/keyring/protocol/raw-wallet-engine'
+
+export type NearPayload = Readonly<{ chainId: ChainId; accountIndex: number }> &
+  (
+    | Readonly<{ kind: 'near-transaction'; transaction: UnknownRecord }>
+    | Readonly<{ kind: 'near-nep413-message'; request: UnknownRecord }>
+    | Readonly<{ kind: 'near-delegate-action'; delegateAction: UnknownRecord }>
+  )
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -102,7 +106,7 @@ function hasNep366Prefix(payload: Uint8Array): boolean {
 }
 
 export async function buildNearTransactionPayload(
-  payload: NearTransactionSigningPreparePayload,
+  payload: Extract<NearPayload, { kind: 'near-transaction' }>,
   registeredPublicKey: string,
   registeredAccountId: string
 ): Promise<NearPreparedPayload> {
@@ -143,7 +147,7 @@ const NEP413_SCHEMA = {
 } as const
 
 export async function buildNearMessagePayload(
-  payload: NearMessageSigningPreparePayload,
+  payload: Extract<NearPayload, { kind: 'near-nep413-message' }>,
   registeredPublicKey: string,
   registeredAccountId: string
 ): Promise<NearPreparedPayload> {
@@ -192,7 +196,7 @@ export async function buildNearMessagePayload(
 }
 
 export async function buildNearDeviceCheckPayloads(
-  chainId: NearTransactionSigningPreparePayload['chainId'],
+  chainId: ChainId,
   accountIndex: number,
   publicKey: string,
   accountId: string,
@@ -238,7 +242,7 @@ export async function buildNearDeviceCheckPayloads(
 }
 
 export async function buildNearDelegateActionPayload(
-  payload: NearDelegateActionSigningPreparePayload,
+  payload: Extract<NearPayload, { kind: 'near-delegate-action' }>,
   registeredPublicKey: string,
   registeredAccountId: string
 ): Promise<NearPreparedPayload> {
