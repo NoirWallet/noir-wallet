@@ -19,10 +19,9 @@ import { projectZcashV1Activity } from '@/infrastructure/activity/zcash-v1-activ
 import type { ActivityScope } from '@/core/activity'
 import {
   SingleChainPortfolioCoordinator,
-  type SingleChainPortfolioCoordinatorOptions,
-  type PortfolioSourceReader,
-  type PortfolioSourceRegistration
-} from '@/infrastructure/portfolio'
+  type SingleChainPortfolioCoordinatorOptions
+} from '@/infrastructure/portfolio/single-chain-portfolio-coordinator'
+import type { PortfolioSourceReader, PortfolioSourceRegistration } from '@/ports/portfolio-source'
 import { EvmPortfolioCoordinator, type EvmPortfolioCoordinatorOptions } from './evm'
 import {
   BitcoinDiscoveryReadError,

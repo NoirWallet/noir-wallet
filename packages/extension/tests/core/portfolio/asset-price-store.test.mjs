@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AssetPriceStore } from '../../../src/store/price/background.ts'
+import { AssetPriceStore } from '../../../src/background/portfolio/asset-price-host.ts'
 import {
   ASSET_PRICE_EXPIRES_MS,
   ASSET_PRICE_SOURCE,
@@ -14,7 +14,7 @@ import {
   clearUserAssetPriceCaches,
   getAssetPriceCacheStorageKey
 } from '../../../src/store/price/chrome-asset-price-cache-scope.ts'
-import { AssetPriceClient } from '../../../src/store/price/index.ts'
+import { AssetPriceClient } from '../../../src/services/market/index.ts'
 import { readDefiLlamaSwapPrice } from '../../../src/services/market/defi-llama-swap-price.ts'
 import { resolveAssetPriceSnapshot } from '../../../src/core/prices/asset-price-snapshot.ts'
 import { createAssetPriceRuntime } from '../../../src/background/portfolio/asset-price-runtime.ts'

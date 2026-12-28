@@ -1,20 +1,20 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm'
-import { parseAssetId } from '@/core/chains/registry'
-import {
-  applyTokenDisplayPolicy,
-  type PortfolioReadModel,
-  type TokenDisplayPolicy
-} from '@/core/portfolio'
+import type { PortfolioReadModel } from '@/core/portfolio'
 import {
   deleteIndexedDbPortfolioCache,
   IndexedDbPortfolioCacheRepository
 } from '@/infrastructure/persistence/repositories'
 import { subscribeTransactionPortfolioInvalidations } from '@/infrastructure/persistence/repositories/transaction-portfolio-invalidation'
-import { PortfolioCoordinatorError } from '@/infrastructure/portfolio'
-import type { BackgroundPortfolioService } from '@/infrastructure/portfolio/background-portfolio-service'
-import { withTimeout } from '@/lib/async-utils'
+import { PortfolioCoordinatorError } from '@/services/portfolio/unified-portfolio-coordinator'
+import type {
+  BackgroundPortfolioService,
+  BackgroundPortfolioServiceOptions
+} from '@/services/portfolio/background-portfolio-service'
+import {
+  readPortfolioRequest,
+  type PortfolioRequestDependencies
+} from '@/services/portfolio/portfolio-request'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -25,12 +25,7 @@ import {
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
 } from '@/core/portfolio/refresh-policy'
 import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
-import type { BackgroundPortfolioServiceOptions } from '@/infrastructure/portfolio'
 import type { EvmWalletRuntimeError } from '@/core/chains/evm'
-import type {
-  ConfidentialBalanceSource,
-  RefreshConfidentialBalance
-} from '@/core/portfolio/confidential-balances'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -97,7 +92,7 @@ interface BitcoinBalanceSource {
   }): Promise<BitcoinAddressBalanceCatalog | null>
 }
 
-interface BalanceStoreOptions {
+interface BalanceStoreOptions extends PortfolioRequestDependencies {
   readonly bitcoin: BitcoinBalanceSource
   readonly runWithSigningHost: <Result>(
     sender: chrome.runtime.MessageSender,
@@ -106,19 +101,6 @@ interface BalanceStoreOptions {
   readonly mapRequestError: (error: unknown) => EvmWalletRuntimeError
   readonly bitcoinAddressBalancesEnabled: boolean
   readonly ready: () => Promise<unknown>
-  readonly hasUnlockSession: () => Promise<boolean>
-  readonly readConfidentialSource: () =>
-    | (ConfidentialBalanceSource & { enrichPortfolio: BackgroundPortfolioServiceOptions['enrich'] })
-    | null
-  readonly refreshConfidentialBalance: RefreshConfidentialBalance
-  readonly readTokenDisplayPolicy: () => Promise<TokenDisplayPolicy>
-  readonly readAssetInventory: (model: PortfolioReadModel | null) => {
-    readonly userAssets: readonly unknown[]
-    readonly detectedAssets: readonly unknown[]
-    readonly protocolAssets: readonly unknown[]
-  }
-  readonly discoverTokens: (scope: BalanceScope, force: boolean) => Promise<void>
-  readonly observe: (model: PortfolioReadModel) => void
 }
 
 export class BalanceStore {
@@ -319,7 +301,8 @@ export class BalanceStore {
       sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
       return true
     }
-    const read = () => this.readRequest(coordinator, message)
+    const read = () =>
+      readPortfolioRequest(coordinator, message, this.options, () => this.coordinator)
     void (sender ? this.options.runWithSigningHost(sender, read) : read())
       .then(sendResponse)
       .catch(error => sendResponse(this.mapRequestError(error)))
@@ -457,108 +440,6 @@ export class BalanceStore {
         'balanceErrorCode' in error &&
         error.balanceErrorCode === 'balance_unavailable'
       )
-    }
-  }
-
-  private async readRequest(
-    coordinator: BackgroundPortfolioService,
-    message: Readonly<Record<string, unknown>>
-  ) {
-    let current = coordinator
-    const scope =
-      typeof message.expectedWalletId === 'string' && typeof message.expectedAccountId === 'string'
-        ? { keyDomainId: message.expectedWalletId, accountId: message.expectedAccountId }
-        : null
-    const matches = async () =>
-      current === this.coordinator &&
-      (scope
-        ? current.isActiveAccount(scope)
-        : message.expectedWalletId === undefined && message.expectedAccountId === undefined)
-    if (!(await matches())) throw new Error('Portfolio Account changed')
-
-    const channel = message.channel
-    const refresh = message.action === 'refresh'
-    const chainIds = Array.isArray(message.chainIds)
-      ? (message.chainIds as readonly string[])
-      : undefined
-    const refreshAll = refresh && channel === undefined && !chainIds
-    const waitForDiscovery = refreshAll && message.waitForTokenDiscovery === true && scope !== null
-    let model: PortfolioReadModel | null
-    if (channel === 'confidential') {
-      const source = this.options.readConfidentialSource()
-      if (
-        !refresh ||
-        !scope ||
-        !source ||
-        !(await this.options.hasUnlockSession()) ||
-        !(await matches())
-      ) {
-        throw Object.assign(new Error('Shield balance unavailable'), {
-          balanceErrorCode: 'account_unavailable'
-        })
-      }
-      await this.options.refreshConfidentialBalance(
-        {
-          coordinator: source,
-          isCurrentBalanceScope: async () =>
-            source === this.options.readConfidentialSource() &&
-            (await this.options.hasUnlockSession()) &&
-            (await matches())
-        },
-        {
-          scope: { network: DEFAULT_NETWORK, ...scope },
-          authorize: message.authorize === true,
-          automatic: message.automatic === true
-        }
-      )
-      model = await coordinator.readCachedActive()
-    } else {
-      model = refresh
-        ? await coordinator.refreshActive(chainIds, {
-            automatic: message.automatic === true,
-            refreshConfidential: message.refreshConfidential !== false
-          })
-        : await coordinator.readCachedActive()
-    }
-    if (!(await matches())) throw new Error('Portfolio Account changed')
-
-    if (waitForDiscovery && model?.chains.some(chain => chain.chain.family === 'evm')) {
-      await withTimeout(
-        this.options.discoverTokens(model.scope, message.forceDiscovery === true),
-        DEFAULT_REQUEST_TIMEOUT_MS,
-        'Initial token discovery'
-      ).catch(() => {})
-      const next = this.coordinator
-      if (!next || !(await next.isActiveAccount(model.scope)))
-        throw new Error('Portfolio Account changed')
-      const discovered = await next.readCachedActive().catch(() => null)
-      if (next !== current && !discovered) throw new Error('Portfolio runtime changed')
-      current = next
-      model = discovered ?? model
-    }
-
-    const policy = await this.options.readTokenDisplayPolicy()
-    const detailAssetId =
-      scope && typeof message.detailAssetId === 'string'
-        ? parseAssetId(message.detailAssetId).id
-        : undefined
-    if (
-      !(await matches()) ||
-      (scope &&
-        model &&
-        (model.scope.keyDomainId !== scope.keyDomainId ||
-          model.scope.accountId !== scope.accountId))
-    ) {
-      throw new Error('Portfolio Account changed')
-    }
-    if (refresh && model && channel === undefined) this.options.observe(model)
-    if (refreshAll && model && !waitForDiscovery)
-      void this.options.discoverTokens(model.scope, message.forceDiscovery === true).catch(() => {})
-    return {
-      result: {
-        model: model ? applyTokenDisplayPolicy(model, policy, detailAssetId) : null,
-        ...this.options.readAssetInventory(model)
-      }
     }
   }
 

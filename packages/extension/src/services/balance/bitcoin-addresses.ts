@@ -1,7 +1,7 @@
 import { readRecord } from '@/lib/record'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { parseAccountId, type AccountId } from '@/core/accounts/domain'
+import { parseAccountId } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import {
   BITCOIN_MAXIMUM_ADDRESSES_PER_TARGET,
@@ -10,7 +10,12 @@ import {
 } from '@/core/chains/bitcoin'
 import { parseBitcoinAddressType } from '@/infrastructure/chains/bitcoin'
 import { parseChainId } from '@/core/chains/registry'
-import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
+import { parseKeyDomainId } from '@/core/keyring/domain'
+import {
+  BITCOIN_ADDRESS_SCHEMES as ADDRESS_SCHEMES,
+  type BitcoinAddressBalanceCatalogView,
+  type BitcoinDerivedAddressBalanceView
+} from '@/store/balance/bitcoin-address-view'
 
 const MAXIMUM_UTXOS_PER_ADDRESS = 10_000
 const MAXIMUM_BITCOIN_SUPPLY_SATS = 2_100_000_000_000_000n
@@ -20,54 +25,7 @@ const ADDRESS_TYPES = new Set<BitcoinSupportedAddressType>([
   'p2wpkh',
   'p2tr'
 ])
-const ADDRESS_SCHEMES = {
-  p2pkh: 'bitcoin-p2pkh',
-  'p2sh-p2wpkh': 'bitcoin-p2sh-p2wpkh',
-  p2wpkh: 'bitcoin-p2wpkh',
-  p2tr: 'bitcoin-p2tr'
-} as const
 const PURPOSES = { p2pkh: 44, 'p2sh-p2wpkh': 49, p2wpkh: 84, p2tr: 86 } as const
-export const BITCOIN_ACCOUNT_TYPE_ORDER = Object.freeze([
-  'p2wpkh',
-  'p2sh-p2wpkh',
-  'p2tr',
-  'p2pkh'
-] as const satisfies readonly BitcoinSupportedAddressType[])
-export const BITCOIN_ACCOUNT_TYPE_LABELS: Readonly<Record<BitcoinSupportedAddressType, string>> =
-  Object.freeze({
-    p2wpkh: 'Native SegWit',
-    'p2sh-p2wpkh': 'Nested SegWit',
-    p2tr: 'Taproot',
-    p2pkh: 'Legacy'
-  })
-
-export interface BitcoinDerivedAddressBalanceView {
-  readonly value: string
-  readonly addressType: BitcoinSupportedAddressType
-  readonly addressScheme: (typeof ADDRESS_SCHEMES)[BitcoinSupportedAddressType]
-  readonly change: boolean
-  readonly addressIndex: number
-  readonly derivationPath: string
-  readonly used: boolean
-  readonly confirmedRaw: string
-  readonly availableRaw: string
-  readonly pendingRaw: string
-  readonly utxoCount: number
-}
-
-export interface BitcoinAddressBalanceCatalogView {
-  readonly walletId: KeyDomainId
-  readonly accountId: AccountId
-  readonly accountIndex: number
-  readonly accountDerivationPath: string
-  readonly chainId: string
-  readonly updatedAt: number
-  readonly activeAddressType: BitcoinSupportedAddressType
-  readonly confirmedRaw: string
-  readonly availableRaw: string
-  readonly pendingRaw: string
-  readonly addresses: readonly BitcoinDerivedAddressBalanceView[]
-}
 
 export type BitcoinAddressBalancesRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>

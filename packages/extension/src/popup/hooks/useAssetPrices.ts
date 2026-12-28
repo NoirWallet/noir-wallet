@@ -7,7 +7,7 @@ import {
 } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { Network } from '@/types'
-import { assetPriceClient } from '@/store/price'
+import { assetPriceClient } from '@/services/market'
 import type { AssetPriceDemand } from '@/core/prices/asset-price-channel'
 
 const noSubscription = () => () => {}

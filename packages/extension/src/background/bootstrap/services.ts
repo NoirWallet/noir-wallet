@@ -1,5 +1,5 @@
-import type { BalanceStore } from '@/store/balance/background'
-import type { AssetPriceStore } from '@/store/price/background'
+import type { BalanceStore } from '@/background/portfolio/balance-runtime'
+import type { AssetPriceStore } from '@/background/portfolio/asset-price-host'
 import type { ActivityNotifications } from '../activity/activity-notifications'
 import type { TaskAuthorizationManager } from '../task/task-authorizations'
 import type { CombinedEvmSwap } from '../swap/combined-evm-swap'

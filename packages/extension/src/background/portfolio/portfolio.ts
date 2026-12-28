@@ -12,11 +12,11 @@ import {
 } from '@/core/chains/registry'
 import { createChainAdapters, registerBalanceReaders } from '@/infrastructure/chains/chain-adapters'
 import { createNearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
-import { UnifiedPortfolioCoordinator } from '@/infrastructure/portfolio'
+import { UnifiedPortfolioCoordinator } from '@/services/portfolio/unified-portfolio-coordinator'
 import {
   BackgroundPortfolioService,
   type BackgroundPortfolioServiceOptions
-} from '@/infrastructure/portfolio/background-portfolio-service'
+} from '@/services/portfolio/background-portfolio-service'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,

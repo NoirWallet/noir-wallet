@@ -18,7 +18,7 @@ import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from '../../account/account-context-transition'
 import type { AccountNetworksCatalog } from '../../account/account-networks'
 import { readNativeZecActiveAccountSnapshot } from '../../chains/zcash/native-zec-active-account'
-import type { BalanceStore } from '@/store/balance/background'
+import type { BalanceStore } from '@/background/portfolio/balance-runtime'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundConfidentialFundingCoordinator } from '../../confidential/confidential-funding'
 import type {

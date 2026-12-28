@@ -14,10 +14,10 @@ import {
   getZcashChainId
 } from '../../../src/core/chains/registry/index.ts'
 import {
-  BackgroundPortfolioService,
   PortfolioCoordinatorError,
   UnifiedPortfolioCoordinator
-} from '../../../src/infrastructure/portfolio/index.ts'
+} from '../../../src/services/portfolio/unified-portfolio-coordinator.ts'
+import { BackgroundPortfolioService } from '../../../src/services/portfolio/background-portfolio-service.ts'
 import { isPortfolioModelForScope } from '../../../src/core/portfolio/recovery.ts'
 import { parsePortfolioReadModel } from '../../../src/core/portfolio/index.ts'
 import {
@@ -437,12 +437,10 @@ test.describe('Unified active Portfolio coordinator', () => {
     }
     try {
       const { useSettingsStore } = await import('../../../src/store/settings-store.ts')
-      const {
-        getPortfolioSnapshot,
-        portfolioSnapshotKey,
-        readPortfolioSnapshot,
-        refreshPortfolioSnapshot
-      } = await import('../../../src/store/balance/index.ts')
+      const { getPortfolioSnapshot, portfolioSnapshotKey } =
+        await import('../../../src/store/balance/index.ts')
+      const { readPortfolioSnapshot, refreshPortfolioSnapshot } =
+        await import('../../../src/services/balance/index.ts')
       const scope = {
         network: 'mainnet',
         walletId: keyDomainId,

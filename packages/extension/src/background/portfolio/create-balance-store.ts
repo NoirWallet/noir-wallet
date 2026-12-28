@@ -7,7 +7,7 @@ import {
 } from '@/background/bootstrap/multichain-runtime'
 import { credentialSession } from '@/background/wallet/credential-session'
 import { refreshConfidentialBalanceSource } from '@/services/shield/balance-source'
-import { BalanceStore } from '@/store/balance/background'
+import { BalanceStore } from './balance-runtime'
 import { BitcoinAddressBalancesCoordinator } from '../chains/bitcoin/bitcoin-address-balances'
 import { mapEvmWalletRuntimeError } from '../chains/evm/evm-wallet-runtime-error'
 import { runWithSigningHost } from '../hardware/signing-host'
