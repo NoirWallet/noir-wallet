@@ -139,6 +139,37 @@ interface PendingSigning {
   readonly releaseSession: boolean
 }
 
+type SigningPayloads = {
+  [Kind in PendingSigningKind]: Extract<ParsedSigningPreparePayload, { kind: Kind }>
+}
+
+type ConfirmSigningMethod = Extract<keyof RawWalletEngine, `confirm${string}`>
+
+interface RawSigningPreparation {
+  readonly raw: unknown
+  readonly bitcoinAccount?: RawDerivedBitcoinAccount
+  readonly nearPeaBinding?: NearPeaSigningBinding
+  readonly solanaPeaAccount?: RawDerivedSolanaTaskPeaAccount
+}
+
+interface SigningPrepareContext {
+  readonly runtime: MultichainWorkerRuntime
+  readonly engine: RawWalletEngine
+  readonly command: KeyringCommand
+  readonly session: CredentialSession
+  readonly invoke: <Result>(prepare: () => Result) => Result
+}
+
+type SigningOperations = {
+  readonly [Kind in PendingSigningKind]: {
+    readonly prepare: (
+      payload: SigningPayloads[Kind],
+      context: SigningPrepareContext
+    ) => RawSigningPreparation
+    readonly confirm: ConfirmSigningMethod
+  }
+}
+
 function readPositiveInteger(value: number | undefined, fallback: number, maximum: number): number {
   const resolved = value ?? fallback
   if (!Number.isSafeInteger(resolved) || resolved <= 0 || resolved > maximum) {
@@ -500,6 +531,238 @@ function publicAccount(
 }
 
 export class MultichainWorkerRuntime {
+  private static readonly signingOperations: SigningOperations = {
+    'evm-transaction': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareEvmTransaction(
+            session.rawSessionId,
+            payload.chainId,
+            payload.addressIndex,
+            payload.transaction
+          )
+        )
+      }),
+      confirm: 'confirmEvmTransaction'
+    },
+    'pea-evm-transaction': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.preparePeaEvmTransaction(
+            session.rawSessionId,
+            peaSigningRequestJson(payload),
+            payload.chainId,
+            payload.transaction
+          )
+        )
+      }),
+      confirm: 'confirmEvmTransaction'
+    },
+    'evm-personal-message': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareEvmPersonalMessage(
+            session.rawSessionId,
+            payload.chainId,
+            payload.addressIndex,
+            payload.message
+          )
+        )
+      }),
+      confirm: 'confirmEvmPersonalMessage'
+    },
+    'pea-evm-personal-message': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.preparePeaEvmPersonalMessage(
+            session.rawSessionId,
+            peaSigningRequestJson(payload),
+            payload.message
+          )
+        )
+      }),
+      confirm: 'confirmEvmPersonalMessage'
+    },
+    'evm-typed-data': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareEvmTypedData(
+            session.rawSessionId,
+            payload.chainId,
+            payload.addressIndex,
+            payload.typedDataJson
+          )
+        )
+      }),
+      confirm: 'confirmEvmTypedData'
+    },
+    'pea-evm-typed-data': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.preparePeaEvmTypedData(
+            session.rawSessionId,
+            peaSigningRequestJson(payload),
+            payload.chainId,
+            payload.typedDataJson
+          )
+        )
+      }),
+      confirm: 'confirmEvmTypedData'
+    },
+    'bitcoin-psbt': {
+      prepare: (payload, { engine, command, session, invoke }) =>
+        invoke(() => {
+          const bitcoinAccount = callRaw(
+            command,
+            () =>
+              engine.deriveBitcoinAccount(
+                session.rawSessionId,
+                payload.chainId,
+                payload.addressType,
+                payload.accountIndex,
+                false,
+                0
+              ),
+            value => {
+              const account = parseRawBitcoinAccount(value)
+              assertRawBitcoinAccountMatches(
+                account,
+                payload.chainId,
+                payload.addressType,
+                payload.accountIndex,
+                false,
+                0,
+                session.kind === 'private_key'
+              )
+              return account
+            }
+          )
+          const raw = engine.prepareBitcoinPsbt(
+            session.rawSessionId,
+            payload.chainId,
+            payload.addressType,
+            payload.accountIndex,
+            payload.psbt
+          )
+          return { raw, bitcoinAccount }
+        }),
+      confirm: 'confirmBitcoinPsbt'
+    },
+    'bitcoin-bip322-message': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareBitcoinMessage(session.rawSessionId, {
+            chainId: payload.chainId,
+            addressType: payload.addressType,
+            accountIndex: payload.accountIndex,
+            change: payload.change,
+            addressIndex: payload.addressIndex,
+            message: payload.message
+          })
+        )
+      }),
+      confirm: 'confirmBitcoinMessage'
+    },
+    'solana-transaction': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareSolanaTransaction(
+            session.rawSessionId,
+            payload.chainId,
+            payload.accountIndex,
+            payload.transaction
+          )
+        )
+      }),
+      confirm: 'confirmSolanaTransaction'
+    },
+    'solana-message': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          engine.prepareSolanaMessage(
+            session.rawSessionId,
+            payload.chainId,
+            payload.accountIndex,
+            payload.message
+          )
+        )
+      }),
+      confirm: 'confirmSolanaMessage'
+    },
+    'pea-solana-transaction': {
+      prepare: (payload, { runtime, command, session, invoke }) => {
+        const solanaPea = runtime.prepareSolanaPeaSigning(command, session.rawSessionId, payload)
+        return { raw: invoke(solanaPea.prepare), solanaPeaAccount: solanaPea.account }
+      },
+      confirm: 'confirmSolanaTransaction'
+    },
+    'pea-solana-message': {
+      prepare: (payload, { runtime, command, session, invoke }) => {
+        const solanaPea = runtime.prepareSolanaPeaSigning(command, session.rawSessionId, payload)
+        return { raw: invoke(solanaPea.prepare), solanaPeaAccount: solanaPea.account }
+      },
+      confirm: 'confirmSolanaMessage'
+    },
+    'near-transaction': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          payload.scheme === 'ml-dsa-65'
+            ? engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
+            : engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        )
+      }),
+      confirm: 'confirmNearTransaction'
+    },
+    'near-nep413-message': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          payload.scheme === 'ml-dsa-65'
+            ? engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
+            : engine.prepareNearMessage(session.rawSessionId, payload.request)
+        )
+      }),
+      confirm: 'confirmNearMessage'
+    },
+    'near-delegate-action': {
+      prepare: (payload, { engine, session, invoke }) => ({
+        raw: invoke(() =>
+          payload.scheme === 'ml-dsa-65'
+            ? engine.prepareNearMlDsa65DelegateAction(session.rawSessionId, payload.delegateAction)
+            : engine.prepareNearDelegateAction(session.rawSessionId, payload.delegateAction)
+        )
+      }),
+      confirm: 'confirmNearDelegateAction'
+    },
+    'pea-near-transaction': {
+      prepare: (payload, { runtime, engine, command, session, invoke }) => {
+        const nearPeaBinding = runtime.bindNearPeaSigning(command, session, payload)
+        const raw = invoke(() =>
+          engine.preparePeaNearTransaction(
+            session.rawSessionId,
+            nearPeaRequestJson(payload.accountIndex),
+            payload.transaction
+          )
+        )
+        return { raw, nearPeaBinding }
+      },
+      confirm: 'confirmNearTransaction'
+    },
+    'pea-near-message': {
+      prepare: (payload, { runtime, engine, command, session, invoke }) => {
+        const nearPeaBinding = runtime.bindNearPeaSigning(command, session, payload)
+        const raw = invoke(() =>
+          engine.preparePeaNearMessage(
+            session.rawSessionId,
+            nearPeaRequestJson(payload.accountIndex),
+            payload.request
+          )
+        )
+        return { raw, nearPeaBinding }
+      },
+      confirm: 'confirmNearMessage'
+    }
+  }
+
   private readonly now: () => number
   private readonly createSigningCommandId: () => string
   private readonly maxSessions: number
@@ -1578,189 +1841,11 @@ export class MultichainWorkerRuntime {
     if (this.pending.has(signingCommandId)) throw new KeyringError('SIGNING_COMMAND_CONFLICT')
     const expiresAt = this.now() + this.signingTtlMs
     if (!Number.isSafeInteger(expiresAt)) throw new KeyringError('INTERNAL_ERROR')
-    const solanaPea =
-      payload.kind === 'pea-solana-transaction' || payload.kind === 'pea-solana-message'
-        ? this.prepareSolanaPeaSigning(command, session.rawSessionId, payload)
-        : undefined
-
-    let nearPeaBinding: NearPeaSigningBinding | undefined
-    if (payload.kind === 'pea-near-transaction' || payload.kind === 'pea-near-message') {
-      this.requireNearPeaParent(session, payload.accountIndex)
-      const pea = callRaw(
-        command,
-        () =>
-          this.engine.derivePeaAccount(
-            session.rawSessionId,
-            nearPeaRequestJson(payload.accountIndex)
-          ),
-        value => parseRawNearPeaAccount(value, payload.accountIndex)
-      )
-      const main = callRaw(
-        command,
-        () =>
-          this.engine.deriveNearAccount(
-            session.rawSessionId,
-            payload.chainId,
-            payload.accountIndex
-          ),
-        value => {
-          const account = parseRawEd25519Account(value, 'near')
-          assertRawEd25519AccountMatches(
-            account,
-            'near',
-            payload.chainId,
-            payload.accountIndex,
-            session.kind === 'private_key'
-          )
-          return account
-        }
-      )
-      if (pea.address === main.address || pea.parent.accountIndex !== payload.accountIndex) {
-        throw new KeyringError('SIGNER_MISMATCH')
-      }
-      nearPeaBinding = Object.freeze({
-        expectedAddress: pea.address,
-        expectedPublicKey: pea.publicKey,
-        mainAddress: main.address
-      })
-    }
-
-    let raw: unknown
-    let bitcoinAccount: RawDerivedBitcoinAccount | undefined
-    try {
-      if (payload.kind === 'pea-solana-transaction' || payload.kind === 'pea-solana-message') {
-        raw = solanaPea?.prepare()
-      } else if (payload.kind === 'evm-transaction') {
-        raw = this.engine.prepareEvmTransaction(
-          session.rawSessionId,
-          payload.chainId,
-          payload.addressIndex,
-          payload.transaction
-        )
-      } else if (payload.kind === 'pea-evm-transaction') {
-        raw = this.engine.preparePeaEvmTransaction(
-          session.rawSessionId,
-          peaSigningRequestJson(payload),
-          payload.chainId,
-          payload.transaction
-        )
-      } else if (payload.kind === 'evm-personal-message') {
-        raw = this.engine.prepareEvmPersonalMessage(
-          session.rawSessionId,
-          payload.chainId,
-          payload.addressIndex,
-          payload.message
-        )
-      } else if (payload.kind === 'pea-evm-personal-message') {
-        raw = this.engine.preparePeaEvmPersonalMessage(
-          session.rawSessionId,
-          peaSigningRequestJson(payload),
-          payload.message
-        )
-      } else if (payload.kind === 'evm-typed-data') {
-        raw = this.engine.prepareEvmTypedData(
-          session.rawSessionId,
-          payload.chainId,
-          payload.addressIndex,
-          payload.typedDataJson
-        )
-      } else if (payload.kind === 'pea-evm-typed-data') {
-        raw = this.engine.preparePeaEvmTypedData(
-          session.rawSessionId,
-          peaSigningRequestJson(payload),
-          payload.chainId,
-          payload.typedDataJson
-        )
-      } else if (payload.kind === 'bitcoin-psbt') {
-        bitcoinAccount = callRaw(
-          command,
-          () =>
-            this.engine.deriveBitcoinAccount(
-              session.rawSessionId,
-              payload.chainId,
-              payload.addressType,
-              payload.accountIndex,
-              false,
-              0
-            ),
-          value => {
-            const account = parseRawBitcoinAccount(value)
-            assertRawBitcoinAccountMatches(
-              account,
-              payload.chainId,
-              payload.addressType,
-              payload.accountIndex,
-              false,
-              0,
-              session.kind === 'private_key'
-            )
-            return account
-          }
-        )
-        raw = this.engine.prepareBitcoinPsbt(
-          session.rawSessionId,
-          payload.chainId,
-          payload.addressType,
-          payload.accountIndex,
-          payload.psbt
-        )
-      } else if (payload.kind === 'solana-transaction') {
-        raw = this.engine.prepareSolanaTransaction(
-          session.rawSessionId,
-          payload.chainId,
-          payload.accountIndex,
-          payload.transaction
-        )
-      } else if (payload.kind === 'solana-message') {
-        raw = this.engine.prepareSolanaMessage(
-          session.rawSessionId,
-          payload.chainId,
-          payload.accountIndex,
-          payload.message
-        )
-      } else if (payload.kind === 'pea-near-transaction') {
-        raw = this.engine.preparePeaNearTransaction(
-          session.rawSessionId,
-          nearPeaRequestJson(payload.accountIndex),
-          payload.transaction
-        )
-      } else if (payload.kind === 'pea-near-message') {
-        raw = this.engine.preparePeaNearMessage(
-          session.rawSessionId,
-          nearPeaRequestJson(payload.accountIndex),
-          payload.request
-        )
-      } else if (payload.kind === 'near-transaction') {
-        raw =
-          payload.scheme === 'ml-dsa-65'
-            ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
-            : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
-      } else if (payload.kind === 'near-nep413-message') {
-        raw =
-          payload.scheme === 'ml-dsa-65'
-            ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
-            : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
-      } else if (payload.kind === 'near-delegate-action') {
-        raw =
-          payload.scheme === 'ml-dsa-65'
-            ? this.engine.prepareNearMlDsa65DelegateAction(
-                session.rawSessionId,
-                payload.delegateAction
-              )
-            : this.engine.prepareNearDelegateAction(session.rawSessionId, payload.delegateAction)
-      } else {
-        raw = this.engine.prepareBitcoinMessage(session.rawSessionId, {
-          chainId: payload.chainId,
-          addressType: payload.addressType,
-          accountIndex: payload.accountIndex,
-          change: payload.change,
-          addressIndex: payload.addressIndex,
-          message: payload.message
-        })
-      }
-    } catch (error) {
-      throw mapRawError(error, command.operation)
-    }
+    const { raw, bitcoinAccount, nearPeaBinding, solanaPeaAccount } = this.prepareRegisteredSigning(
+      payload,
+      command,
+      session
+    )
 
     let adapted: AdaptedPreparedSigning
     try {
@@ -1772,7 +1857,7 @@ export class MultichainWorkerRuntime {
         bitcoinAccount,
         session.kind === 'private_key',
         nearPeaBinding,
-        solanaPea?.account
+        solanaPeaAccount
       )
     } catch {
       this.rejectRawRequest(session.rawSessionId, raw)
@@ -1798,6 +1883,71 @@ export class MultichainWorkerRuntime {
       })
     )
     return adapted.prepared
+  }
+
+  private prepareRegisteredSigning<Kind extends PendingSigningKind>(
+    payload: SigningPayloads[Kind] & { readonly kind: Kind },
+    command: KeyringCommand,
+    session: CredentialSession
+  ): RawSigningPreparation {
+    const operations = MultichainWorkerRuntime.signingOperations
+    if (!Object.prototype.hasOwnProperty.call(operations, payload.kind)) {
+      throw new KeyringError('UNSUPPORTED_PAYLOAD')
+    }
+    return operations[payload.kind].prepare(payload, {
+      runtime: this,
+      engine: this.engine,
+      command,
+      session,
+      invoke: prepare => {
+        try {
+          return prepare()
+        } catch (error) {
+          throw mapRawError(error, command.operation)
+        }
+      }
+    })
+  }
+
+  private bindNearPeaSigning(
+    command: KeyringCommand,
+    session: CredentialSession,
+    payload: SigningPayloads['pea-near-transaction' | 'pea-near-message']
+  ): NearPeaSigningBinding {
+    this.requireNearPeaParent(session, payload.accountIndex)
+    const pea = callRaw(
+      command,
+      () =>
+        this.engine.derivePeaAccount(
+          session.rawSessionId,
+          nearPeaRequestJson(payload.accountIndex)
+        ),
+      value => parseRawNearPeaAccount(value, payload.accountIndex)
+    )
+    const main = callRaw(
+      command,
+      () =>
+        this.engine.deriveNearAccount(session.rawSessionId, payload.chainId, payload.accountIndex),
+      value => {
+        const account = parseRawEd25519Account(value, 'near')
+        assertRawEd25519AccountMatches(
+          account,
+          'near',
+          payload.chainId,
+          payload.accountIndex,
+          session.kind === 'private_key'
+        )
+        return account
+      }
+    )
+    if (pea.address === main.address || pea.parent.accountIndex !== payload.accountIndex) {
+      throw new KeyringError('SIGNER_MISMATCH')
+    }
+    return Object.freeze({
+      expectedAddress: pea.address,
+      expectedPublicKey: pea.publicKey,
+      mainAddress: main.address
+    })
   }
 
   private async prepareAttachedKeySigning(
@@ -1831,30 +1981,7 @@ export class MultichainWorkerRuntime {
     let session: CredentialSession | null = null
     try {
       session = await this.openAttachedKeySession(command, binding, material)
-      let raw: unknown
-      try {
-        if (payload.kind === 'near-transaction') {
-          raw =
-            payload.scheme === 'ml-dsa-65'
-              ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
-              : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
-        } else if (payload.kind === 'near-delegate-action') {
-          raw =
-            payload.scheme === 'ml-dsa-65'
-              ? this.engine.prepareNearMlDsa65DelegateAction(
-                  session.rawSessionId,
-                  payload.delegateAction
-                )
-              : this.engine.prepareNearDelegateAction(session.rawSessionId, payload.delegateAction)
-        } else {
-          raw =
-            payload.scheme === 'ml-dsa-65'
-              ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
-              : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
-        }
-      } catch (error) {
-        throw mapRawError(error, command.operation)
-      }
+      const { raw } = this.prepareRegisteredSigning(payload, command, session)
       let adapted: AdaptedPreparedSigning
       try {
         adapted = await adaptPreparedSigning(
@@ -2022,47 +2149,14 @@ export class MultichainWorkerRuntime {
         this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
         throw new KeyringError('SIGNING_COMMAND_EXPIRED')
       }
+      const operations = MultichainWorkerRuntime.signingOperations
+      if (!Object.prototype.hasOwnProperty.call(operations, pending.kind)) {
+        throw new KeyringError('SIGNING_COMMAND_CONFLICT')
+      }
+      const { confirm } = operations[pending.kind]
       let raw: unknown
       try {
-        switch (pending.kind) {
-          case 'evm-transaction':
-          case 'pea-evm-transaction':
-            raw = this.engine.confirmEvmTransaction(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'evm-personal-message':
-          case 'pea-evm-personal-message':
-            raw = this.engine.confirmEvmPersonalMessage(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'evm-typed-data':
-          case 'pea-evm-typed-data':
-            raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'bitcoin-psbt':
-            raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'bitcoin-bip322-message':
-            raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'solana-transaction':
-          case 'pea-solana-transaction':
-            raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'solana-message':
-          case 'pea-solana-message':
-            raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'near-transaction':
-          case 'pea-near-transaction':
-            raw = this.engine.confirmNearTransaction(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'near-nep413-message':
-          case 'pea-near-message':
-            raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
-            break
-          case 'near-delegate-action':
-            raw = this.engine.confirmNearDelegateAction(pending.rawSessionId, pending.rawRequestId)
-            break
-        }
+        raw = this.engine[confirm](pending.rawSessionId, pending.rawRequestId)
       } catch (error) {
         throw mapRawError(error, command.operation)
       }
