@@ -24,7 +24,12 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { needsUnlock } from '@/lib/lock-utils'
 import { credentialSession } from '../../wallet/credential-session'
 import { handleNoirAccountTokenMessage } from '../../wallet/noir-account-token'
-import { handleGasStationBinding, handleGasStationWithdrawal } from '../../gas-station/gas-station'
+import {
+  handleGasStationBinding,
+  handleGasStationWithdrawal,
+  handleGasStationZecAddress,
+  handleGasStationZecQuoteViewer
+} from '../../gas-station/gas-station'
 import {
   handleGasStationMerge,
   handleGasStationSourceBalance
@@ -378,6 +383,24 @@ export const contentScriptHandlers: RuntimeHandlerMap = {
   GAS_STATION_FUNDING_GET: handleGasStationFunding,
   GAS_STATION_BIND_ADDRESS: (runtimeMessage, sender, sendResponse) => {
     handleGasStationBinding(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
+  GAS_STATION_ZEC_ADDRESS: (runtimeMessage, sender, sendResponse) => {
+    handleGasStationZecAddress(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
+  GAS_STATION_ZEC_QUOTE_VIEWER: (runtimeMessage, sender, sendResponse) => {
+    handleGasStationZecQuoteViewer(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
       readActiveScope: readActiveWalletScope,
       isUnavailable: () =>

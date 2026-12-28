@@ -36,7 +36,11 @@ import {
 import type { ConfidentialFundingCoordinator } from '../../confidential/confidential-funding-coordinator'
 import type { SendTransactionParams, TransactionType } from '@/types'
 import type { Nu8PaymentReview } from '@/types/wallet'
-import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
+import {
+  isNativeZecIntentsSwapBinding,
+  readNearIntentsZcashDepositDeadline,
+  type NativeZecIntentsSwapReview
+} from '@/core/transactions/native-zec-intents-swap'
 import {
   getShieldableTransparentBalance,
   hasEnoughTransparentBalanceToShield,
@@ -493,17 +497,28 @@ export async function handleBackgroundZcashTx(params: {
         if (!sendParams || !approvedFeeZats || approvedFeeZats === '0') {
           throw new Error('Approved network fee is unavailable. Review the transaction again.')
         }
-        nativeIntentsQuote =
-          pendingRecord.quoteBinding?.provider === 'near-intents'
-            ? await backgroundState.confidentialFundingCoordinator?.getNativeZecIntentsSwap(
-                pendingRecord.quoteBinding.quoteHandle ?? ''
-              )
-            : null
+        const quoteBinding = pendingRecord.quoteBinding
+        const nativeSwap = isNativeZecIntentsSwapBinding(quoteBinding)
+        nativeIntentsQuote = nativeSwap
+          ? await backgroundState.confidentialFundingCoordinator?.getNativeZecIntentsSwap(
+              quoteBinding.quoteHandle
+            )
+          : null
         if (
-          pendingRecord.quoteBinding?.provider === 'near-intents' &&
+          nativeSwap &&
           (!nativeIntentsQuote ||
             txType !== 'swap' ||
             !backgroundState.confidentialFundingCoordinator)
+        ) {
+          throw new Error('Native ZEC Intents quote is unavailable')
+        }
+        if (
+          !nativeSwap &&
+          quoteBinding?.provider === 'near-intents' &&
+          quoteBinding.depositAddress &&
+          (await backgroundState.confidentialFundingCoordinator?.hasNativeZecIntentsDeposit(
+            quoteBinding.depositAddress
+          ))
         ) {
           throw new Error('Native ZEC Intents quote is unavailable')
         }
@@ -512,19 +527,21 @@ export async function handleBackgroundZcashTx(params: {
               walletId,
               accountId,
               transactionId,
-              binding: pendingRecord.quoteBinding!,
+              binding: quoteBinding!,
               to: sendParams.to,
               amount: sendParams.amount,
               fundingSource: sendParams.fundingSource ?? 'shielded',
               sourceAddress: nu8?.sourceAddress
             })
           : (claim?.submissionDeadline ??
-            (await readRheaZcashTransferDeadline(
-              pendingRecord.quoteBinding,
-              sendParams.to,
-              sendParams.amount,
-              sendParams.fundingSource
-            )))
+            (quoteBinding?.provider === 'near-intents'
+              ? readNearIntentsZcashDepositDeadline(quoteBinding, sendParams.to)
+              : await readRheaZcashTransferDeadline(
+                  quoteBinding,
+                  sendParams.to,
+                  sendParams.amount,
+                  sendParams.fundingSource
+                )))
         if (nativeIntentsQuote) {
           claimedNativeQuoteBinding = nativeIntentsQuote.quoteBinding
           await transactionRecorder.updateTransaction(accountKey, transactionId, {

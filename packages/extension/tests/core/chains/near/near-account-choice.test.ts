@@ -65,7 +65,7 @@ describe('NEAR account choice', () => {
     assert.deepEqual(wallet.accounts[0]?.chainIds, ['zcash:mainnet', 'eip155:1', NEAR_CHAIN])
   })
 
-  it('does not create an account before add-account confirm, then keeps the other default families', async () => {
+  it('does not create an account before add-account confirm, then keeps the selected families', async () => {
     assert.equal(
       decideSoftwareAddAccount(
         softwareMnemonicNearIsOn({
@@ -84,8 +84,11 @@ describe('NEAR account choice', () => {
       kind: 'add-account',
       walletId: 'wallet-1',
       derivationIndex: 1,
-      birthdayHeight: 100
+      birthdayHeight: 100,
+      selectedNetworkFamilies: ['evm', 'near']
     }
+    assert.deepEqual(parseNearAddAccountChoice(entry)?.selectedNetworkFamilies, ['evm', 'near'])
+    assert.equal(parseNearAddAccountChoice({ ...entry, selectedNetworkFamilies: [] }), null)
     const before = wallet.accounts.map(account => account.id)
     assert.equal(leaveAddAccount(entry), null)
     assert.deepEqual(
@@ -113,8 +116,15 @@ describe('NEAR account choice', () => {
     assert.equal(added?.near?.identity, NAMED)
     assert.equal(added?.families.includes('near'), true)
     assert.equal(added?.families.includes('evm'), true)
-    assert.deepEqual(added?.families, accountNetworkFamiliesIncludingNear(undefined))
+    assert.deepEqual(added?.families, ['evm', 'near'])
     assert.equal(added?.chainIds, undefined)
+    assert.deepEqual(
+      planNearAccountChoiceCommit({
+        ...planInput({ kind: 'add-account', walletId: 'wallet-1', derivationIndex: 1 }, 1, null),
+        currentFamilies: undefined
+      })?.families,
+      accountNetworkFamiliesIncludingNear(undefined)
+    )
     assert.equal(wallet.birthdays[0], 100)
     assert.equal(wallet.session, null)
   })

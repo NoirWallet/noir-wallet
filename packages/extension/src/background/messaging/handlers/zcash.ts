@@ -52,6 +52,10 @@ import {
 import { credentialSession } from '../../wallet/credential-session'
 import { handleBirthdayMessage } from '@/services/birthday-registry/registry'
 import { readRheaZcashTransferDeadline } from '../../swap/rhea/rhea-swap'
+import {
+  isNativeZecIntentsSwapBinding,
+  readNearIntentsZcashDepositDeadline
+} from '@/core/transactions/native-zec-intents-swap'
 import { accountContextTransition } from '../../account/account-context-transition'
 import { handleZcashVotingMessage } from '../../chains/zcash/zcash-voting-messages'
 import { runWithSigningHost } from '../../hardware/signing-host'
@@ -256,31 +260,44 @@ function submitHardwarePczt(
         )
         const signed = await resolveSignedPczt(walletCore)
         try {
-          const deadline =
-            request.quoteBinding?.provider === 'near-intents'
-              ? await backgroundState.confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
-                  walletId: request.walletId,
-                  accountId: request.accountId,
-                  transactionId: message.transactionId,
-                  binding: request.quoteBinding,
-                  to: request.to ?? '',
-                  amount: request.amount,
-                  fundingSource: request.fundingSource ?? ''
-                })
+          const quoteBinding = request.quoteBinding
+          const nativeSwap = isNativeZecIntentsSwapBinding(quoteBinding)
+          if (
+            !nativeSwap &&
+            quoteBinding?.provider === 'near-intents' &&
+            quoteBinding.depositAddress &&
+            (await backgroundState.confidentialFundingCoordinator?.hasNativeZecIntentsDeposit(
+              quoteBinding.depositAddress
+            ))
+          ) {
+            throw new Error('Native ZEC Intents quote is unavailable')
+          }
+          const deadline = nativeSwap
+            ? await backgroundState.confidentialFundingCoordinator?.claimNativeZecIntentsSpend({
+                walletId: request.walletId,
+                accountId: request.accountId,
+                transactionId: message.transactionId,
+                binding: quoteBinding,
+                to: request.to ?? '',
+                amount: request.amount,
+                fundingSource: request.fundingSource ?? ''
+              })
+            : quoteBinding?.provider === 'near-intents'
+              ? readNearIntentsZcashDepositDeadline(quoteBinding, request.to)
               : await readRheaZcashTransferDeadline(
-                  request.quoteBinding,
+                  quoteBinding,
                   request.to,
                   request.amount,
                   request.fundingSource
                 )
-          if (request.quoteBinding?.provider === 'near-intents' && !deadline) {
+          if (quoteBinding?.provider === 'near-intents' && !deadline) {
             throw new Error('Native ZEC Intents quote is unavailable')
           }
-          if (request.quoteBinding?.provider === 'near-intents') {
+          if (quoteBinding?.provider === 'near-intents') {
             await transactionRecorder.updateTransaction(
               buildAccountKey(DEFAULT_NETWORK, request.walletId, request.accountId),
               message.transactionId,
-              { depositAddress: request.quoteBinding.depositAddress }
+              { depositAddress: quoteBinding.depositAddress }
             )
           }
           if (request.dappRequestId) await assertHardwareDAppBinding(request)

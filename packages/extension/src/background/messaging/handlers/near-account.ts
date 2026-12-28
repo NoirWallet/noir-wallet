@@ -22,7 +22,10 @@ const handleNearAccountChoice: RuntimeHandler = (message, _sender, sendResponse)
     createAccount: async input => {
       const created = await handleAddWalletAccount(input.walletId, input.accountName, {
         expectedDerivationIndex: input.derivationIndex,
-        ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
+        ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight }),
+        ...(input.selectedNetworkFamilies === undefined
+          ? {}
+          : { selectedNetworkFamilies: input.selectedNetworkFamilies })
       })
       const account = useWalletStore.getState().getAccount(input.walletId, created.accountId)
       if (!account || account.derivationIndex !== input.derivationIndex) {

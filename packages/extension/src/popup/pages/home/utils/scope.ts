@@ -85,8 +85,6 @@ export function resolveShowGasStationEntry(input: {
   readonly currentWallet: WalletItem | null
   readonly currentAccount: AccountData | null
   readonly currentNetwork: Network
-  readonly accountNetworksLoading: boolean
-  readonly accountContextChanging: boolean
 }): boolean {
   const { interactionRequired } = getAccountExecutionCapabilities(
     input.storageV2Account?.walletSource,
@@ -101,13 +99,13 @@ export function resolveShowGasStationEntry(input: {
     input.storageV2Account.networks.length > 0 &&
     input.storageV2Account.networks.every(network => network.chain.family === 'zcash')
   )
-  const hardwareNetworksPending =
-    !input.storageV2Account &&
-    interactionRequired &&
-    (input.accountNetworksLoading || input.accountContextChanging)
+  const currentAccountIsHardware = input.storageV2Account
+    ? input.storageV2Account.walletSource.kind === 'hardware'
+    : interactionRequired
+  if (currentAccountIsHardware) return false
   const currentAccountShowsGasStation = input.storageV2Account
     ? !catalogZcashOnlyAccount
-    : !localZcashOnlyAccount && !hardwareNetworksPending
+    : !localZcashOnlyAccount
   return input.accountCatalog
     ? Boolean(resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)) &&
         currentAccountShowsGasStation

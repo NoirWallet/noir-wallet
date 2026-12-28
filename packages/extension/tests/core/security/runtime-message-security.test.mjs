@@ -1453,6 +1453,38 @@ test.describe('Runtime message security', () => {
         expectedDerivationIndex: 2147483646
       })
     ).toMatchObject({ expectedDerivationIndex: 2147483646 })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        selectedNetworkFamilies: ['zcash', 'evm']
+      })
+    ).toMatchObject({
+      type: 'ADD_ACCOUNT',
+      walletId: 'wallet-1',
+      selectedNetworkFamilies: ['zcash', 'evm']
+    })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        selectedNetworkFamilies: []
+      })
+    ).toThrow(/schema/i)
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        selectedNetworkFamilies: ['evm', 'evm']
+      })
+    ).toThrow(/schema/i)
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        selectedNetworkFamilies: ['dogecoin']
+      })
+    ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'ADD_ACCOUNT',

@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { supportsZcashBirthdayBackup } from '@/core/wallet/account-network-selection'
 import { ZcashBirthdayBackupNotice } from '@/popup/components/zcash/ZcashBirthdayBackupNotice'
 import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
+import { isNymRecommended, subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
 import { HomeBalanceOverview } from '../../components/portfolio/HomeBalanceOverview'
 import { TaskWalletsHomeRow } from '../../components/portfolio/TaskWalletsHomeRow'
 import { InlineError } from '../../components/common/InlineError'
@@ -35,6 +36,7 @@ export function Home({
 }: ReturnType<typeof useAccountSwitch>) {
   useEffect(finishUnlockTiming, [])
   const scope = useScope({ switchingTo, onSwitchSettled })
+  const recommendNym = useSyncExternalStore(subscribeRpcRegistry, isNymRecommended)
   const route = useRouteSync(scope)
   const incognito = useIncognito(scope, switchingTo, route)
   const portfolio = usePortfolio({ scope, switchingTo, activeTab: route.activeTab, incognito })
@@ -53,7 +55,9 @@ export function Home({
       className="page-container min-h-0 overflow-hidden"
       data-home-domain={incognito.assetDomain}
     >
-      {defaultProvider && <TransportIntroSheet eligible={Boolean(scope.currentWallet)} />}
+      {defaultProvider?.id === 'nym' && recommendNym && scope.currentWallet && (
+        <TransportIntroSheet />
+      )}
       <ExtensionUpdateBanner inert={Boolean(switchingTo)} />
       <Header
         switchingTo={switchingTo}

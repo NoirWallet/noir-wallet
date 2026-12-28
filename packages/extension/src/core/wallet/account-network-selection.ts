@@ -95,6 +95,29 @@ export function accountNetworkFamiliesWithoutSelection(): readonly AccountNetwor
   return DEFAULT_FAMILIES
 }
 
+export function defaultAddAccountNetworkFamilies(input: {
+  readonly accounts: readonly Pick<AccountData, 'derivationIndex' | 'networkSelections'>[]
+  readonly network: Network
+  readonly availableFamilies: readonly AccountNetworkFamily[]
+}): readonly AccountNetworkFamily[] {
+  const account =
+    input.accounts.find(item => item.derivationIndex === 0) ??
+    input.accounts.reduce<(typeof input.accounts)[number] | undefined>(
+      (smallest, item) =>
+        smallest === undefined || item.derivationIndex < smallest.derivationIndex ? item : smallest,
+      undefined
+    )
+  if (account === undefined) {
+    const defaults = new Set(accountNetworkFamiliesWithoutSelection())
+    return Object.freeze(input.availableFamilies.filter(family => defaults.has(family)))
+  }
+  return Object.freeze(
+    input.availableFamilies.filter(family =>
+      isAccountNetworkEnabled(account, input.network, family)
+    )
+  )
+}
+
 export function accountNetworkFamiliesIncludingNear(
   current: readonly AccountNetworkFamily[] | undefined
 ): readonly AccountNetworkFamily[] {

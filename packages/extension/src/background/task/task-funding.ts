@@ -99,13 +99,13 @@ function evmCalldataHex(content: Readonly<{ encoding: string; value: string }>):
 
 function createBscTaskPort(
   evmSigner: EvmMultichainSigningClient,
-  getProtocolTokens: () => readonly SwapToken[]
+  readProtocolTokens: () => Promise<readonly SwapToken[]>
 ): TaskFundingEvmPort {
   const chainId = parseChainId(BSC_CHAIN_ID).id
   return {
     chainId: BSC_CHAIN_ID,
-    nativeAsset: () => resolveBnbAsset(getProtocolTokens()),
-    shieldZecAsset: () => resolveShieldZecAsset(getProtocolTokens()),
+    nativeAsset: async () => resolveBnbAsset(await readProtocolTokens()),
+    shieldZecAsset: async () => resolveShieldZecAsset(await readProtocolTokens()),
     ...createEvmJsonRpcReader({
       rpcUrls: __BSC_TASK_RPC_URLS__,
       fetchImpl: (url, init) =>
@@ -212,7 +212,8 @@ export function createBackgroundTaskFundingLoopService(
   deps: Readonly<{
     endpointSettings?: ChainEndpointSettings
     getShield: () => ConfidentialFundingCoordinator | null
-    getProtocolTokens: () => readonly SwapToken[]
+    // Every token the deposit service takes, on every chain; loaded if this background has not yet.
+    readProtocolTokens: () => Promise<readonly SwapToken[]>
     refreshProtocolAssets: (force: boolean) => Promise<void>
     // The active account's Zcash funds, for tasks funded from Zcash.
     zcash?: TaskFundingZcashPort
@@ -232,13 +233,17 @@ export function createBackgroundTaskFundingLoopService(
         solanaSigner.deriveTaskPeas(keyDomainId, accountIndex, appIds)
     }
   })
+  const readProtocolTokens = () =>
+    deps.readProtocolTokens().catch((): readonly SwapToken[] => Object.freeze([]))
   const requireShield = () => {
     const shield = deps.getShield()
     if (!shield) throw new Error('Shield is unavailable in this network')
     return shield
   }
-  // The coordinator is rebuilt when the deposit service's catalog changes; quote with a current one.
+  // The coordinator checks each asset against the deposit service's list, which a restarted
+  // background lacks until it is read, and is rebuilt when that catalog changes.
   const currentShield = async (input: PrepareConfidentialFundingInput) => {
+    await readProtocolTokens()
     if (!requireShield().hasCurrentFundingAssets(input)) await deps.refreshProtocolAssets(true)
     return requireShield()
   }
@@ -250,6 +255,7 @@ export function createBackgroundTaskFundingLoopService(
     getPlan: planId => requireShield().getPlan(planId),
     cancel: planId => requireShield().cancel(planId),
     createExternalDeposit: async input => {
+      await readProtocolTokens()
       if (!requireShield().hasExternalDepositAsset(input.source)) {
         await deps.refreshProtocolAssets(true)
       }
@@ -289,7 +295,8 @@ export function createBackgroundTaskFundingLoopService(
       if (!account) throw new Error('Select a recovery phrase account with BSC or Solana enabled')
       return Object.freeze({ scope: account.scope, solanaChainId, families: account.families })
     },
-    resolveAsset: kind => resolveTaskFundingAsset(deps.getProtocolTokens(), solanaChainId, kind),
+    resolveAsset: async kind =>
+      resolveTaskFundingAsset(await readProtocolTokens(), solanaChainId, kind),
     shield,
     chain: {
       getBalance: address => rpc.getBalance(address),
@@ -350,7 +357,7 @@ export function createBackgroundTaskFundingLoopService(
         }
       }
     },
-    evm: createBscTaskPort(evmSigner, deps.getProtocolTokens),
+    evm: createBscTaskPort(evmSigner, readProtocolTokens),
     ...(deps.zcash ? { zcash: deps.zcash } : {}),
     swap: createJupiterSwapClient(),
     tokenInfo: createJupiterTokenInfoReader(),

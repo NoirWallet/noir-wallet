@@ -4,7 +4,7 @@ import {
   filterSupportedGasStationChains,
   gasStationCatalogNetwork,
   normalizeGasStationBindingAddress,
-  type GasStationBindFamily
+  type GasStationBindingFamily
 } from '@/core/gas-station/supported-chains'
 
 import {
@@ -53,12 +53,12 @@ export function currentGasStationChains(): readonly GasStationChain[] | null {
 interface DepositBindingState {
   /** Verified for this popup session only; account scope includes network, wallet and account. */
   verifiedBindings: Record<string, true>
-  setVerifiedBinding: (scope: string, family: GasStationBindFamily, address: string) => void
-  hasVerifiedBinding: (scope: string, family: GasStationBindFamily, address: string) => boolean
+  setVerifiedBinding: (scope: string, family: GasStationBindingFamily, address: string) => void
+  hasVerifiedBinding: (scope: string, family: GasStationBindingFamily, address: string) => boolean
   clearVerifiedBindings: () => void
 }
 
-const bindingKey = (scope: string, family: GasStationBindFamily, address: string) =>
+const bindingKey = (scope: string, family: GasStationBindingFamily, address: string) =>
   JSON.stringify([scope, family, normalizeGasStationBindingAddress(family, address)])
 
 export const useGasStationBindingStore = create<DepositBindingState>((set, get) => ({

@@ -2,13 +2,84 @@ import { isMainWalletWithdrawalAccount } from '@/core/gas-station/withdrawal-eli
 import { useGasStationBindingStore } from '@/store/gas-station-store'
 import {
   normalizeGasStationBindingAddress,
-  type GasStationBindFamily
+  type GasStationBindingFamily
 } from '@/core/gas-station/supported-chains'
 import type { GasStationApi } from './api/endpoints'
 import { GasStationBindingError } from './binding-error'
 
+function isGasStationZecBindingAddress(address: string): boolean {
+  return /^(?:02|03)[0-9a-f]{64}$/.test(address)
+}
+
+/** Resolve the index-0 compressed ZEC pubkey used as the Gas Station bind identity. */
+export async function resolveGasStationZecBindingAddress(): Promise<string> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'GAS_STATION_ZEC_ADDRESS'
+  })
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('result' in response) ||
+    !response.result ||
+    typeof response.result !== 'object' ||
+    !('family' in response.result) ||
+    response.result.family !== 'zec' ||
+    !('address' in response.result) ||
+    typeof response.result.address !== 'string'
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
+  const address = normalizeGasStationBindingAddress('zec', response.result.address)
+  if (!isGasStationZecBindingAddress(address)) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
+  return address
+}
+
+/** Resolve the 1Click owner for a Legacy or Shield ZEC deposit quote. */
+export async function resolveGasStationZcashQuoteViewer(input: {
+  readonly fundingSource: 'transparent' | 'shielded'
+  readonly refundTo: string
+}): Promise<{
+  readonly chainFamily: 'zcash'
+  readonly walletAddress: string
+  readonly signingMode: 'transparent' | 'derived'
+}> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'GAS_STATION_ZEC_QUOTE_VIEWER',
+    fundingSource: input.fundingSource,
+    refundTo: input.refundTo
+  })
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('result' in response) ||
+    !response.result ||
+    typeof response.result !== 'object' ||
+    !('chainFamily' in response.result) ||
+    response.result.chainFamily !== 'zcash' ||
+    !('walletAddress' in response.result) ||
+    typeof response.result.walletAddress !== 'string' ||
+    !('signingMode' in response.result) ||
+    (response.result.signingMode !== 'transparent' && response.result.signingMode !== 'derived')
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station quote viewer unavailable')
+  }
+  if (
+    (input.fundingSource === 'transparent' && response.result.signingMode !== 'transparent') ||
+    (input.fundingSource === 'shielded' && response.result.signingMode !== 'derived')
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station quote viewer unavailable')
+  }
+  return {
+    chainFamily: 'zcash',
+    walletAddress: response.result.walletAddress,
+    signingMode: response.result.signingMode
+  }
+}
+
 export function isBoundAddress(
-  family: GasStationBindFamily,
+  family: GasStationBindingFamily,
   address: string,
   item: { chain_family: string; address: string; bound: boolean }
 ): boolean {
@@ -20,7 +91,7 @@ export function isBoundAddress(
 }
 
 async function bindGasStationAddress(
-  family: GasStationBindFamily,
+  family: GasStationBindingFamily,
   address: string,
   failureMessage: string
 ): Promise<void> {
@@ -45,20 +116,23 @@ async function bindGasStationAddress(
 /** Reuse a verified popup-session binding, otherwise query and bind the active address. */
 export async function ensureGasStationAddressBound(input: {
   readonly scope: string
-  readonly family: GasStationBindFamily
+  readonly family: GasStationBindingFamily
   readonly address: string
   readonly api: Pick<GasStationApi, 'bindings'>
   readonly signal?: AbortSignal
   readonly isCurrent?: () => boolean
   readonly bindFailureMessage?: string
   readonly bindAddress?: (
-    family: GasStationBindFamily,
+    family: GasStationBindingFamily,
     address: string,
     failureMessage: string
   ) => Promise<void>
 }): Promise<string> {
   const address = normalizeGasStationBindingAddress(input.family, input.address)
   if (!address) throw new GasStationBindingError('Gas Station address is unavailable')
+  if (input.family === 'zec' && !isGasStationZecBindingAddress(address)) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
   const failureMessage =
     input.bindFailureMessage ??
     'Unable to bind this address. Verify the active account and try again.'
@@ -90,14 +164,14 @@ export async function ensureGasStationDepositRefundBound(input: {
   readonly mainKeyDomainId: string | null | undefined
   readonly keyDomainId: string
   readonly scope: string
-  readonly family: GasStationBindFamily
+  readonly family: GasStationBindingFamily
   readonly address: string
   readonly api: Pick<GasStationApi, 'bindings'>
   readonly signal?: AbortSignal
   readonly isCurrent?: () => boolean
   readonly bindFailureMessage?: string
   readonly bindAddress?: (
-    family: GasStationBindFamily,
+    family: GasStationBindingFamily,
     address: string,
     failureMessage: string
   ) => Promise<void>

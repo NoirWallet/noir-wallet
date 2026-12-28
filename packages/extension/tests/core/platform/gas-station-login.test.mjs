@@ -6,6 +6,7 @@ import { sha256 } from '@noble/hashes/sha256'
 import {
   signNoirIdentityMessage,
   gasStationGasRequestMessage,
+  gasStationBindAddressMessage,
   gasStationMergeMessage,
   gasStationWithdrawalMessage,
   noirIdentityMessage
@@ -138,6 +139,35 @@ test('Noir merge intent sorts source wallets and lowercases stored addresses', (
     /merge intent/
   )
   assert.throws(() => noirIdentityMessage({ ...intent, from: [] }), /merge intent/)
+})
+
+test('Noir ZEC bind-address intent constructs the five-line bind message', () => {
+  const time = Date.now()
+  const address = '02' + 'ab'.repeat(32)
+  const intent = {
+    kind: 'bind-address',
+    time,
+    base: address,
+    family: 'zec',
+    address
+  }
+  const message =
+    'Noir Gas Station Bind\nVersion: 1\nBase: ' +
+    address +
+    '\nFamily: zec\nAddress: ' +
+    address +
+    '\nTime: ' +
+    time
+  assert.equal(gasStationBindAddressMessage(intent), message)
+  assert.equal(noirIdentityMessage(intent), message)
+  assert.throws(
+    () => noirIdentityMessage({ ...intent, address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F' }),
+    /bind-address intent/
+  )
+  assert.throws(
+    () => noirIdentityMessage({ ...intent, address: '02' + 'AB'.repeat(32) }),
+    /bind-address intent/
+  )
 })
 
 test('Noir login proof uses index zero, raw SHA256, compact low-S signature', () => {

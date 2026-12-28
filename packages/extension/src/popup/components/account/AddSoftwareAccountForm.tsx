@@ -1,9 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 
-import { useTranslation } from '@/i18n'
-import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
-import { accountNetworkFamiliesWithoutSelection } from '@/core/wallet/account-network-selection'
+import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { getAccountNameValidationError, normalizeAccountName } from '@/core/wallet/account-name'
 import { MAX_SELECTABLE_ACCOUNT_INDEX } from '@/core/wallet/account-index'
@@ -12,14 +10,13 @@ import {
   SOFTWARE_ACCOUNT_INDEX_ERROR,
   softwareAccountPath,
   isSoftwareAccountPathFamily,
-  type SoftwareAccountPathFamily,
   type SoftwareAccountPathNetwork
 } from '@/core/wallet/software-account-path'
 import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { openModal } from '@/popup/provider/ModalManager'
 import { cn } from '@/lib/utils'
 
-import { ChainIcon } from '../common/ChainIcon'
+import { AccountNetworkFamilyChoices } from './AccountNetworkFamilyChoices'
 import { DialogHeader, DialogTitle } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -32,31 +29,7 @@ const ADDED_INDEX_MESSAGE = 'This account is already added.'
 export type SoftwareAccountFormSelection = {
   readonly accountName: string
   readonly derivationIndex: number
-}
-
-function familiesForAddAccount(nearFlow: boolean): readonly SoftwareAccountPathFamily[] {
-  const enabled = new Set<AccountNetworkFamily>(accountNetworkFamiliesWithoutSelection())
-  return availableSoftwareAccountFamilies().filter(
-    (family): family is SoftwareAccountPathFamily =>
-      isSoftwareAccountPathFamily(family) && (family === 'near' ? nearFlow : enabled.has(family))
-  )
-}
-
-function familyLabel(family: SoftwareAccountPathFamily, evmLabel: string): string {
-  return family === 'evm' ? evmLabel : CHAIN_FAMILY_POLICY[family].label
-}
-
-function FamilyIcon({ family }: { readonly family: SoftwareAccountPathFamily }) {
-  if (family === 'evm') {
-    return (
-      <span aria-hidden="true" className="grid size-8 shrink-0 grid-cols-2 gap-[2px]">
-        {(['eth', 'arb', 'avax', 'bsc'] as const).map(chain => (
-          <ChainIcon key={chain} chain={chain} showTooltip={false} className="size-[15px]" />
-        ))}
-      </span>
-    )
-  }
-  return <ChainIcon chain={family} showTooltip={false} className="size-8 shrink-0 rounded-md" />
+  readonly selectedNetworkFamilies: readonly AccountNetworkFamily[]
 }
 
 function defaultAccountName(index: number): string {
@@ -65,9 +38,9 @@ function defaultAccountName(index: number): string {
 
 export function openSoftwareAccountForm(input: {
   readonly network: SoftwareAccountPathNetwork
-  readonly nearFlow: boolean
   readonly derivationIndex: number
   readonly occupiedIndexes: readonly number[]
+  readonly defaultSelectedFamilies: readonly AccountNetworkFamily[]
 }): Promise<SoftwareAccountFormSelection | undefined> {
   return openModal({
     position: 'bottom',
@@ -75,9 +48,9 @@ export function openSoftwareAccountForm(input: {
     body: resolve => (
       <AddSoftwareAccountForm
         network={input.network}
-        nearFlow={input.nearFlow}
         derivationIndex={input.derivationIndex}
         occupiedIndexes={input.occupiedIndexes}
+        defaultSelectedFamilies={input.defaultSelectedFamilies}
         onContinue={resolve}
       />
     )
@@ -86,18 +59,23 @@ export function openSoftwareAccountForm(input: {
 
 function AddSoftwareAccountForm(props: {
   readonly network: SoftwareAccountPathNetwork
-  readonly nearFlow: boolean
   readonly derivationIndex: number
   readonly occupiedIndexes: readonly number[]
+  readonly defaultSelectedFamilies: readonly AccountNetworkFamily[]
   readonly onContinue: (selection: SoftwareAccountFormSelection) => void
 }) {
-  const { t } = useTranslation()
   const nameEdited = useRef(false)
   const [index, setIndex] = useState(props.derivationIndex)
   const [name, setName] = useState(defaultAccountName(props.derivationIndex))
-  const families = familiesForAddAccount(props.nearFlow)
+  const [selectedFamilies, setSelectedFamilies] = useState(props.defaultSelectedFamilies)
+  const availableFamilies = availableSoftwareAccountFamilies()
+  const pathPreviews: Partial<Record<AccountNetworkFamily, string>> = {}
+  for (const family of availableFamilies) {
+    if (!isSoftwareAccountPathFamily(family)) continue
+    pathPreviews[family] = softwareAccountPath(family, props.network, index)
+  }
   const nameError = getAccountNameValidationError(name)
-  const evmLabel = t('onboarding.evmNetworks')
+  const continueDisabled = nameError !== null || selectedFamilies.length === 0
 
   const applyIndex = (next: number) => {
     setIndex(next)
@@ -151,33 +129,26 @@ function AddSoftwareAccountForm(props: {
               Edit path index
             </button>
           </div>
-          {families.map(family => {
-            const label = familyLabel(family, evmLabel)
-            const path = softwareAccountPath(family, props.network, index)
-            return (
-              <div key={family} className="flex min-h-14 items-center gap-3 rounded-md px-1">
-                <FamilyIcon family={family} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{label}</span>
-                  <span className="mt-0.5 block truncate font-mono text-xs text-muted" title={path}>
-                    {path}
-                  </span>
-                </span>
-              </div>
-            )
-          })}
+          <AccountNetworkFamilyChoices
+            availableFamilies={availableFamilies}
+            selectedFamilies={selectedFamilies}
+            onChange={setSelectedFamilies}
+            pathPreviews={pathPreviews}
+            variant="drawer"
+          />
         </div>
       </div>
       <Button
         type="button"
         size="wallet"
         className="w-full text-background"
-        disabled={nameError !== null}
+        disabled={continueDisabled}
         onClick={() => {
-          if (nameError !== null) return
+          if (continueDisabled) return
           props.onContinue({
             accountName: normalizeAccountName(name),
-            derivationIndex: index
+            derivationIndex: index,
+            selectedNetworkFamilies: parseSelectedNetworkFamilies(selectedFamilies)
           })
         }}
       >

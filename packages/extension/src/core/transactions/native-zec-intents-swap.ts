@@ -54,6 +54,39 @@ export interface NativeZecIntentsSwapRecord extends NativeZecIntentsSwapReview {
   readonly terminalAt?: number
 }
 
+/** Native ZEC Intents quotes persist a coordinator handle; 1Click deposits do not. */
+export function isNativeZecIntentsSwapBinding(
+  binding: QuoteBinding | undefined
+): binding is QuoteBinding & { quoteHandle: string } {
+  return (
+    binding?.provider === 'near-intents' &&
+    typeof binding.quoteHandle === 'string' &&
+    binding.quoteHandle.length > 0
+  )
+}
+
+/** Deadline for a reviewed 1Click ZEC deposit that is not a native Intents quote. */
+export function readNearIntentsZcashDepositDeadline(
+  binding: QuoteBinding | undefined,
+  to: string | undefined
+): number {
+  if (
+    !binding ||
+    binding.provider !== 'near-intents' ||
+    isNativeZecIntentsSwapBinding(binding) ||
+    binding.recipientType === 'CONFIDENTIAL_INTENTS' ||
+    !to ||
+    binding.depositAddress !== to ||
+    binding.oneClickOrder?.depositAddress !== to ||
+    !binding.refundTo ||
+    !Number.isSafeInteger(binding.deadline) ||
+    binding.deadline! <= Date.now()
+  ) {
+    throw new Error('Swap quote changed. Review again.')
+  }
+  return binding.deadline!
+}
+
 export function isBonsaiNativeZecIntentsSwap(binding: QuoteBinding): boolean {
   return (
     binding.provider === 'near-intents' &&

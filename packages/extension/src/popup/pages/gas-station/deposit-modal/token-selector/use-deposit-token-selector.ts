@@ -2,16 +2,23 @@ import { useEffect, useMemo, useState } from 'react'
 import Big from '@/lib/big'
 import { findAssetPrice } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { useGasStationAccountScope } from '../../hooks/use-gas-station-account-scope'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
+import {
+  usePortfolioSnapshot,
+  useZcashBalance,
+  useZcashFundingOptions
+} from '@/popup/hooks/usePortfolioSnapshot'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
+import { useWalletStore } from '@/store/wallet-store'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { FundingSource } from '@/types'
 import type { DepositAsset } from '@/services/gas-station/deposit-assets'
 import {
-  listDepositAssets,
+  listDepositPickerAssets,
   resolveDepositAssetAvailable
 } from '@/services/gas-station/deposit-assets'
 import { resolveGasStationDepositOrigin } from '@/services/gas-station/deposit-quote'
@@ -67,6 +74,43 @@ export function useDepositTokenSelector(open: boolean) {
       refreshConfidential: false
     }
   )
+  const zcash = useZcashBalance(
+    network,
+    validScope ? walletId : null,
+    validScope ? accountId : null
+  )
+  const wallets = useWalletStore(state => state.wallets)
+  const scopedWallet = wallets.find(wallet => wallet.id === walletId)
+  const scopedAccount = scopedWallet?.accounts.find(account => account.id === accountId)
+  const catalogZcash = activeAccount?.networks.find(
+    item => item.chain.id === getZcashChainId(network)
+  )
+  const zcashAddresses = useMemo(
+    () => ({
+      transparent:
+        scopedAccount?.addresses.transparent ||
+        catalogZcash?.addresses.find(address => address.scheme === 'zcash-transparent-p2pkh')
+          ?.value ||
+        '',
+      shielded:
+        scopedAccount?.addresses.shielded ||
+        catalogZcash?.addresses.find(address => address.privacy === 'shielded')?.value ||
+        ''
+    }),
+    [catalogZcash, scopedAccount]
+  )
+  const { keySource: zcashKeySource } = getAccountExecutionCapabilities(
+    activeAccount?.walletSource,
+    scopedWallet?.keySource
+  ).zcash
+  const zcashSources = useZcashFundingOptions(zcash, zcashAddresses, zcashKeySource, network, false)
+  const unavailableZcashSources = useMemo(() => {
+    const unavailable = new Set<FundingSource>()
+    for (const source of zcashSources) {
+      if (source.disabledReason) unavailable.add(source.type)
+    }
+    return unavailable
+  }, [zcashSources])
   const prices = useAssetPrices(network, open, { kind: 'assets' })
   const [catalog, setCatalog] = useState<readonly SwapToken[]>(() =>
     swapTokenCatalogClient.getCachedTokens()
@@ -99,10 +143,11 @@ export function useDepositTokenSelector(open: boolean) {
     if (!validScope || !portfolio.model || !walletId || !accountId || catalog.length === 0)
       return []
     const rows: Array<DepositTokenRow & { sortAmount: string; priceUsd?: string }> = []
-    const zcashChainId = getZcashChainId(network)
-    for (const asset of listDepositAssets(portfolio.model, { network })) {
-      // Quote and send still settle through EVM, Solana, or NEAR.
-      if (asset.chainId === zcashChainId) continue
+    for (const asset of listDepositPickerAssets(portfolio.model, {
+      network,
+      zcash,
+      unavailableSources: unavailableZcashSources
+    })) {
       if (
         !resolveGasStationDepositOrigin({
           assetId: asset.assetId,
@@ -116,10 +161,14 @@ export function useDepositTokenSelector(open: boolean) {
       const view = portfolio.model.assets.find(item => item.asset.id === asset.assetId)
       if (!view) continue
       const price = findAssetPrice(prices, asset.assetId)?.priceUsd
-      const amount = resolveDepositAssetAvailable(view)
+      const amount = resolveDepositAssetAvailable(view, {
+        network,
+        zcash,
+        source: asset.fundingSource
+      })
       if (!new Big(amount).gt(0)) continue
       rows.push({
-        id: `${walletId}:${accountId}:${asset.assetId}:public`,
+        id: `${walletId}:${accountId}:${asset.key}`,
         symbol: asset.symbol,
         network: asset.chainName,
         chainIcon: asset.chainIcon,
@@ -144,7 +193,17 @@ export function useDepositTokenSelector(open: boolean) {
       }),
       'funded'
     ).map(({ sortAmount: _, priceUsd: __, ...row }) => row)
-  }, [validScope, portfolio.model, network, prices, walletId, accountId, catalog])
+  }, [
+    validScope,
+    portfolio.model,
+    network,
+    prices,
+    walletId,
+    accountId,
+    catalog,
+    zcash,
+    unavailableZcashSources
+  ])
   return {
     tokens,
     loading:

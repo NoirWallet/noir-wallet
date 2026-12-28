@@ -110,9 +110,7 @@ export function useScope({
     storageV2Account,
     currentWallet,
     currentAccount,
-    currentNetwork,
-    accountNetworksLoading,
-    accountContextChanging
+    currentNetwork
   })
   const homeActions = selectHomeActions(storageV2Account, currentNetwork, nearMessageKey)
   const accountResolving = !storageV2Account && (accountNetworksLoading || accountContextChanging)

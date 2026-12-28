@@ -48,6 +48,7 @@ export async function generateSeedPhrase(): Promise<void> {
     if (!onboardingGenerationAttempts.isCurrent(attempt)) return
     setState({
       seedPhrase: words,
+      acknowledgedWarning: false,
       verificationIndices: [],
       selectedVerificationWords: [],
       verificationPassed: false,

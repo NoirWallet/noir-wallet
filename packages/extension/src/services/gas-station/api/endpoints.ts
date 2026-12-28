@@ -4,9 +4,10 @@ import type {
   GasStationChain
 } from '@/core/gas-station/catalog-types'
 import type { GasStationWithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
+import type { GasStationBindingFamily } from '@/core/gas-station/supported-chains'
 import { GasStationClient, type GasStationClientOptions } from './client'
 
-export type ChainFamily = 'evm' | 'solana' | 'near' | 'zec'
+export type ChainFamily = GasStationBindingFamily
 export interface Binding {
   chain_family: string
   address: string
@@ -392,7 +393,12 @@ export class GasStationApi extends GasStationClient {
     if (
       !Array.isArray(addresses) ||
       addresses.length > 50 ||
-      addresses.some(value => !str(value) || !value.trim())
+      addresses.some(
+        value =>
+          !str(value) ||
+          !value.trim() ||
+          (value.startsWith('zec:') && !/^zec:[0-9a-fA-F]{66}$/.test(value))
+      )
     ) {
       throw new TypeError('Invalid binding addresses')
     }
@@ -417,7 +423,10 @@ export class GasStationApi extends GasStationClient {
           str(value.signature) &&
           !!value.signature &&
           num(value.time) &&
-          (value.chain_family !== 'near' || (str(value.public_key) && str(value.nonce)))
+          (value.chain_family !== 'near' || (str(value.public_key) && str(value.nonce))) &&
+          (value.chain_family !== 'zec' ||
+            (/^[0-9a-fA-F]{66}$/.test(String(value.address)) &&
+              /^[A-Za-z0-9+/]{86}==$/.test(String(value.signature))))
       )
     ) {
       throw new TypeError('Invalid binding request')
