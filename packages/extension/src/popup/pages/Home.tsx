@@ -863,11 +863,13 @@ export function Home({
 
       <div
         ref={homeScrollRegion}
-        inert={Boolean(switchingTo)}
         data-testid="home-scroll-container"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-pt-10 [container-type:size]"
       >
-        <div className="home-balance-header shrink-0 overflow-hidden rounded-b-[20px]">
+        <div
+          inert={accountContextChanging}
+          className="home-balance-header shrink-0 overflow-hidden rounded-b-[20px]"
+        >
           <HomeBalanceOverview
             key={modeScopeKey}
             domain={assetDomain}
@@ -904,7 +906,7 @@ export function Home({
           />
         </div>
 
-        {taskWalletsSummary && (
+        {!accountContextChanging && taskWalletsSummary && (
           <TaskWalletsHomeRow
             summary={taskWalletsSummary}
             hidden={balancesHidden}
@@ -1023,7 +1025,7 @@ export function Home({
               onClick={openSwap}
             />
           </div>
-          {nearKeyUnsupported ? (
+          {!accountContextChanging && nearKeyUnsupported ? (
             <NearKeyUnsupportedHint
               className="mb-4 px-5"
               walletId={effectiveWalletId}
@@ -1079,7 +1081,7 @@ export function Home({
                 />
               )}
             </div>
-            <div className="flex flex-1 flex-col">
+            <div inert={accountContextChanging} className="flex flex-1 flex-col">
               {showProviders ? (
                 <TabsContent value="providers" className="mt-0">
                   {activeTab === 'providers' && (
@@ -1223,7 +1225,7 @@ export function Home({
                   network={network}
                   portfolio={multichainPortfolio}
                   accountNetworks={storageV2Account?.networks}
-                  accountCatalog={accountCatalog}
+                  accountCatalog={switchingTo?.catalog ?? accountCatalog}
                   accountMode={assetDomain === 'private' ? 'private' : 'main'}
                   allExecutionModes={assetDomain === 'shield'}
                   filterAssetId={activityFilterAssetId ?? undefined}

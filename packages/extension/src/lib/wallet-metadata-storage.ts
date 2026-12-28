@@ -476,7 +476,24 @@ export async function isStoredAccountNetworkEnabled(
   family: AccountNetworkFamily,
   chainId?: string
 ): Promise<boolean> {
-  const snapshot = await readWalletMetadata()
+  return isWalletNetworkEnabled(
+    await readWalletMetadata(),
+    walletId,
+    accountId,
+    network,
+    family,
+    chainId
+  )
+}
+
+export function isWalletNetworkEnabled(
+  snapshot: WalletSnapshot | null,
+  walletId: string,
+  accountId: string,
+  network: Network,
+  family: AccountNetworkFamily,
+  chainId?: string
+): boolean {
   const account = snapshot?.state.wallets
     .find(wallet => wallet.id === walletId)
     ?.accounts.find(item => item.id === accountId)
