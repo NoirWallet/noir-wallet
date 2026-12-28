@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import type { DepositAsset } from './deposit-assets'
+import { tokenToUsd, type DepositAsset } from './deposit-assets'
 
 interface GasStationDepositAmountProps {
   amount: string
@@ -10,6 +10,7 @@ interface GasStationDepositAmountProps {
   asset: DepositAsset | null
   tokenAmount: string | null
   usdAmount: string | null
+  price: string | null
   onSelectAsset: () => void
   onToggleAmountUnit: () => void
   onMax: () => void
@@ -22,6 +23,7 @@ export function GasStationDepositAmount({
   asset,
   tokenAmount,
   usdAmount,
+  price,
   onSelectAsset,
   onToggleAmountUnit,
   onMax
@@ -35,6 +37,14 @@ export function GasStationDepositAmount({
     : usdAmount === null
       ? '—'
       : formatFiatAmount(usdAmount, { showSign: true })
+  const availableUsd = asset ? tokenToUsd(asset.available, price) : null
+  const availableLabel = !asset
+    ? '—'
+    : usdMode
+      ? availableUsd === null
+        ? '—'
+        : formatFiatAmount(availableUsd, { showSign: true })
+      : `${formatTokenQuantity(asset.available)} ${asset.symbol}`
 
   return (
     <div className="h-[94px] rounded-[10px] border border-white/10 bg-white/5 p-[9px]">
@@ -126,7 +136,7 @@ export function GasStationDepositAmount({
           </button>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <span>{asset ? `${formatTokenQuantity(asset.available)} ${asset.symbol}` : '—'}</span>
+          <span>{availableLabel}</span>
           <button
             type="button"
             onClick={onMax}

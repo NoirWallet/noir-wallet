@@ -32,6 +32,7 @@ export function GasStationDepositDialog({
     selectedAsset,
     tokenAmount,
     usdAmount,
+    price,
     quoteLoading,
     shownQuote,
     quoteError,
@@ -93,6 +94,7 @@ export function GasStationDepositDialog({
                   asset={asset}
                   tokenAmount={tokenAmount}
                   usdAmount={usdAmount}
+                  price={price}
                   onSelectAsset={() => setPickerOpen(true)}
                   onAmountChange={deposit.changeAmount}
                   onToggleAmountUnit={deposit.toggleAmountUnit}
