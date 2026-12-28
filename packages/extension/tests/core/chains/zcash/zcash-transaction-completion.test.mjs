@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { transferAdapters } from '../../../../src/services/chains/transfer-adapters.ts'
+import { getChainAdapter } from '../../../../src/services/chains/index.ts'
 import { buildAccountKey } from '../../../../src/core/wallet/account-scope.ts'
 import { waitForZcashTxCompleted } from '../../../../src/services/chains/zcash/zcash-transaction-completion.ts'
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
@@ -24,13 +24,14 @@ test('a refreshed selection cannot dispatch a Zcash send for a stale account', a
     currentAccountId: 'account:1'
   }
   const expectedAccountKey = buildAccountKey('mainnet', 'wallet:1', 'account:1')
+  const { transaction } = getChainAdapter('zcash')
   for (const change of [
     { currentWalletId: null, currentAccountId: null },
     { currentAccountId: 'account:2' },
     { currentNetwork: 'testnet' }
   ]) {
     let selection = initial
-    const transfer = transferAdapters.zcash.buildTransaction(
+    const transfer = transaction.buildTransaction(
       {
         to: 't1recipient',
         from: 't1sender',
@@ -47,7 +48,7 @@ test('a refreshed selection cannot dispatch a Zcash send for a stale account', a
         }
       }
     )
-    const outcome = await transferAdapters.zcash.sendTransaction(transfer)
+    const outcome = await transaction.sendTransaction(transfer)
     assert.equal(outcome.step, 'failed')
     assert.deepEqual(messages, [])
   }

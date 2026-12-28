@@ -1,10 +1,11 @@
 import { nearTokenRegistrationDepositRaw } from '@/services/send/send-transfer-model'
+import { scopedTransfer, type TransferScope } from '../account-transfer'
 import { selectNearQuoteAssetExecution } from '@/services/swap/near-quote-asset-execution'
 import {
   balanceMaximum,
   maximumProbeIntent,
   type TransferMaximumInput
-} from '@/services/send/transfer-maximum-model'
+} from '@/services/send/transfer-maximum'
 import {
   nearIntentsDepositIntent,
   reviewedTransfer,
@@ -77,8 +78,12 @@ function createNearTransferCapability(client: ReviewedTransferClient<NearWalletC
   }
 }
 
+const transfer = createNearTransferCapability(nearWalletClient)
+
 export const nearTransferCapability = {
-  ...createNearTransferCapability(nearWalletClient),
+  ...transfer,
+  forAccount: (scope: TransferScope) =>
+    scopedTransfer(scope, transfer, transfer.buildTransaction, transfer.estimateFee),
   withClient: createNearTransferCapability,
   resumeBroadcast: nearWalletClient.resumeTransfer
 }

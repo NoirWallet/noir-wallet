@@ -33,6 +33,11 @@ const transactionSigning =
 const transactionSubmission =
   /^(?:services\/chains\/[\w-]+\/[\w-]+-transfer-orchestrator|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))$/
 const rawBroadcast = 'infrastructure/chains/transaction-broadcast'
+const publicChainEntry = 'services/chains/index'
+const transferAdapters = 'services/chains/transfer-adapters'
+const familyTransferCapability = /^services\/chains\/(?:[\w-]+\/)+[\w-]+-transfer-capability$/
+const coreAddresses = 'core/chains/registry/addresses'
+const publicChainMessage = 'Use the public @/services/chains entry point.'
 const genericChainFlows = new Set([
   'background/account/receive-targets',
   'background/activity/activity',
@@ -43,7 +48,8 @@ const genericChainFlows = new Set([
   'background/bootstrap/network-mode',
   'background/messaging/router',
   'background/dapp/signing-adapters',
-  'core/chains/registry/addresses',
+  'background/chains/index',
+  coreAddresses,
   operationsModule,
   'infrastructure/chains/readers',
   'popup/components/transaction/NetworkSendForm',
@@ -53,7 +59,8 @@ const genericChainFlows = new Set([
   'popup/pages/transactions/onchain-result/page',
   'services/account/receive-targets-client',
   'services/account/rpc-adapters',
-  'services/chains/transfer-adapters',
+  publicChainEntry,
+  transferAdapters,
   'services/send/transfer-maximum',
   'services/portfolio/unified-portfolio-coordinator'
 ])
@@ -141,6 +148,25 @@ function isTypeOnlyReference(node) {
   )
 }
 
+function referencesRuntimeExport(declaration, name) {
+  if (declaration.type !== 'ImportDeclaration' && declaration.type !== 'ExportNamedDeclaration') {
+    return true
+  }
+  return (
+    !declaration.specifiers.length ||
+    declaration.specifiers.some(specifier => {
+      if (specifier.importKind === 'type' || specifier.exportKind === 'type') return false
+      const binding =
+        specifier.type === 'ImportSpecifier'
+          ? specifier.imported
+          : specifier.type === 'ExportSpecifier'
+            ? specifier.local
+            : undefined
+      return !binding || (binding.name ?? binding.value) === name
+    })
+  )
+}
+
 function isContractDeclaration(node) {
   if (['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'EmptyStatement'].includes(node.type)) {
     return true
@@ -163,11 +189,16 @@ function referencePath(specifier, filename) {
     return sourcePath(resolve(dirname(filename), path))
 }
 
+function isTransactionExecution(targetModule) {
+  return transactionSigning.test(targetModule) || transactionSubmission.test(targetModule)
+}
+
 function forbidden(layer, target) {
   if (target === 'react') return nonReactLayers.has(layer)
   const entry = modulePath(target)
+  const targetModule = entry.replace(/\/index$/, '')
   if (obsoleteAdapterEntry.test(entry)) return true
-  if (layer === 'popup' && (transactionSigning.test(entry) || transactionSubmission.test(entry))) {
+  if ((layer === 'popup' || layer === publicChainEntry) && isTransactionExecution(targetModule)) {
     return true
   }
   if (layer === 'core' && /^lib\/fetch(?:\/index)?(?:\.[cm]?[jt]sx?)?$/.test(target)) return true
@@ -180,9 +211,11 @@ function boundaryVisitors(context, collect) {
   const entry = modulePath(file)
   const generic = genericChainFlows.has(entry)
   const contract = /^core\/chains\/contracts\/[^/]+\.ts$/.test(file)
-  const transfer = entry === 'services/chains/transfer-adapters'
+  const publicChains = entry === publicChainEntry
+  const transfer = entry === transferAdapters
   const signing = entry === 'background/dapp/signing-adapters'
   const readers = entry === 'infrastructure/chains/readers'
+  const blocksSubmission = transfer || signing || readers
   const [layer, ...directories] = sourcePath(dirname(filename)).split('/')
   const references = collect && new Set()
   collect?.set(file, references)
@@ -245,19 +278,34 @@ function boundaryVisitors(context, collect) {
     if (!target) return
     references?.add(target)
     const targetEntry = modulePath(target)
+    const targetModule = targetEntry.replace(/\/index$/, '')
     const declaration =
       node.parent.type === 'TSExternalModuleReference' ? node.parent.parent : node.parent
+    const runtimeReference = !isTypeOnlyReference(declaration)
     if (targetEntry === operationsModule) checkRegistration(declaration)
     const [targetLayer, domain] = target.split('/')
     if (forbidden(layer, target)) {
       context.report({ node, message: `The ${layer} layer must not reference ${target}.` })
+    } else if (publicChains && isTransactionExecution(targetModule)) {
+      context.report({ node, message: `Keep signing and broadcast execution out of ${entry}.` })
     } else if (
-      !isTypeOnlyReference(declaration) &&
-      (((transfer || readers) && transactionSigning.test(targetEntry)) ||
-        ((transfer || signing || readers) && transactionSubmission.test(targetEntry)) ||
-        ((layer === 'popup' || transfer || signing || readers) && targetEntry === rawBroadcast))
+      runtimeReference &&
+      (((transfer || readers) && transactionSigning.test(targetModule)) ||
+        (blocksSubmission && transactionSubmission.test(targetModule)) ||
+        ((layer === 'popup' || publicChains || blocksSubmission) && targetModule === rawBroadcast))
     ) {
       context.report({ node, message: `Keep signing and broadcast execution out of ${entry}.` })
+    }
+    if (
+      runtimeReference &&
+      ((targetModule === transferAdapters &&
+        (layer === 'popup' || (layer === 'services' && directories[0] !== 'chains'))) ||
+        (layer === 'popup' &&
+          (familyTransferCapability.test(targetModule) ||
+            (targetModule === coreAddresses &&
+              referencesRuntimeExport(declaration, 'addressAdapters')))))
+    ) {
+      context.report({ node, message: publicChainMessage })
     }
     if (layer === 'popup') {
       if (
@@ -281,7 +329,7 @@ function boundaryVisitors(context, collect) {
         if (!allowed)
           context.report({
             node,
-            message: 'Use @/services/chains/transfer-adapters for wallet transfers in Popup.'
+            message: publicChainMessage
           })
       }
       if (
@@ -393,15 +441,19 @@ export function extensionBoundaries(collect) {
 
 export function indirectViolations(graph) {
   const violations = []
-  for (const layer of restrictedLayers.keys()) {
-    const roots = [...graph.keys()].filter(file => file.startsWith(`${layer}/`))
+  for (const boundary of [...restrictedLayers.keys(), publicChainEntry]) {
+    const roots = [...graph.keys()].filter(file =>
+      boundary === publicChainEntry
+        ? modulePath(file) === publicChainEntry
+        : file.startsWith(`${boundary}/`)
+    )
     const seen = new Set(roots)
     const queue = roots.map(file => [file])
     for (const chain of queue) {
       for (const target of graph.get(chain.at(-1)) ?? []) {
         if (seen.has(target)) continue
         seen.add(target)
-        if (forbidden(layer, target)) {
+        if (forbidden(boundary, target)) {
           if (chain.length > 1) violations.push([...chain, target])
         } else if (graph.has(target)) queue.push([...chain, target])
       }

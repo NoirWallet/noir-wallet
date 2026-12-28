@@ -1,3 +1,4 @@
+import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
@@ -61,7 +62,7 @@ import type {
   AdditionalReceiveTargetView,
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter, type ChainAdapter } from '@/services/chains'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
   getEvmFeeTierPreviews,
@@ -77,7 +78,7 @@ import {
   type TransferMaximum,
   type TransferMaximumEstimator,
   type TransferMaximumInput
-} from '@/services/send/transfer-maximum-model'
+} from '@/services/send/transfer-maximum'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
 
@@ -236,7 +237,7 @@ export type WalletOwnedQuoteAsset = Readonly<
 >
 
 type DepositFamily = WalletOwnedQuoteAsset['family']
-type ReviewedAdapters = Pick<typeof transferAdapters, DepositFamily>
+type ReviewedAdapters = { [Family in DepositFamily]: ChainAdapter<Family>['transaction'] }
 type ReviewedTransferClients = {
   [Family in DepositFamily]: Parameters<ReviewedAdapters[Family]['withClient']>[0]
 }
@@ -277,7 +278,7 @@ export async function loadQuoteDepositEvmFeePreviews(
   }
   const estimate =
     transaction.input === '0x' && source.asset.asset.kind === 'native'
-      ? await transferAdapters.evm.estimateFee(
+      ? await getChainAdapter('evm').transaction.estimateFee(
           {
             assetId: source.asset.asset.id,
             recipient: transaction.to,
@@ -285,7 +286,7 @@ export async function loadQuoteDepositEvmFeePreviews(
           },
           options
         )
-      : await transferAdapters.evm.estimateContractCallFee(
+      : await getChainAdapter('evm').transaction.estimateContractCallFee(
           {
             chainId: source.chain.chain.id,
             contractAddress: transaction.to,
@@ -783,27 +784,26 @@ type DepositCapabilities = {
   }
 }
 
-const depositAdapters: {
+type DepositAdapters = {
   readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
     readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
   }
-} = {
-  bitcoin: transferAdapters.bitcoin,
-  evm: transferAdapters.evm,
-  near: transferAdapters.near,
-  solana: transferAdapters.solana
 }
 
 function isDepositFamily(value: unknown): value is DepositFamily {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(depositAdapters, value)
+  return getDepositAdapter(value) !== undefined
 }
 
 function getDepositAdapter<Family extends DepositFamily>(
   family: Family
-): (typeof depositAdapters)[Family] | undefined
-function getDepositAdapter(family: unknown): (typeof depositAdapters)[DepositFamily] | undefined
+): DepositAdapters[Family] | undefined
+function getDepositAdapter(family: unknown): DepositAdapters[DepositFamily] | undefined
 function getDepositAdapter(family: unknown) {
-  return isDepositFamily(family) ? depositAdapters[family] : undefined
+  if (!isAdapterFamily(family)) return undefined
+  const adapter = getChainAdapter(family)
+  return 'transaction' in adapter && 'quote' in adapter.transaction
+    ? (adapter.transaction satisfies DepositAdapters[DepositFamily])
+    : undefined
 }
 
 function capability<Family extends DepositFamily>(

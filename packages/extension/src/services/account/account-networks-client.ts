@@ -487,7 +487,7 @@ export function createAccountNetworksClient(
 }
 
 let productionClient: ReturnType<typeof createAccountNetworksClient> | undefined
-let productionRegistryKey = ''
+let productionRegistry: { key: string; chains: AddressGatedChainRegistry } | undefined
 let catalogRevision = 0
 let catalogListenerInstalled = false
 interface CachedAccountNetworksCatalog {
@@ -516,13 +516,18 @@ function observeCatalogInvalidation() {
   })
 }
 
-function resolveProductionChains(): AddressGatedChainRegistry {
+export function resolveProductionChains(): AddressGatedChainRegistry {
   const settings = getActiveChainEndpointSettings()
+  const key = JSON.stringify([DEFAULT_NETWORK, __ENABLED_CHAIN_FEATURE_FLAGS__, settings])
+  if (productionRegistry?.key === key) return productionRegistry.chains
   const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
   const custom = catalog.filter(network => network.source === 'custom')
-  return createBuildAddressGatedChainRegistry(
+  const chains = createBuildAddressGatedChainRegistry(
     createInitialProductChainRegistry(DEFAULT_NETWORK, custom)
   )
+  productionRegistry = { key, chains }
+  productionClient = undefined
+  return chains
 }
 
 function parseActiveWalletPresence(response: unknown): ActiveWalletPresence {
@@ -572,12 +577,12 @@ export const accountNetworksClient = Object.freeze({
     observeCatalogInvalidation()
     const revision = catalogRevision
     const registryKey = JSON.stringify(getActiveChainEndpointSettings())
-    if (!productionClient || productionRegistryKey !== registryKey) {
+    const chains = resolveProductionChains()
+    if (!productionClient) {
       productionClient = createAccountNetworksClient(
         message => chrome.runtime.sendMessage(message),
-        resolveProductionChains()
+        chains
       )
-      productionRegistryKey = registryKey
     }
     const result = await productionClient.getCatalog(options)
     const { scope, deriveMissingAddresses } = options

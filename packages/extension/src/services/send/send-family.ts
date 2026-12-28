@@ -1,5 +1,5 @@
 import { CHAIN_FAMILY_POLICY, type ChainFamily } from '@/config/multichain-feature-flags'
-import type { transferAdapters } from '@/services/chains/transfer-adapters'
+import type { ChainAdapter } from '@/services/chains'
 import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
 
 export type SendFamily = {
@@ -12,7 +12,7 @@ export type SendSubmission = {
   [Family in SendFamily]: Readonly<{
     family: Family
     value: Extract<
-      Awaited<ReturnType<(typeof transferAdapters)[Family]['sendTransaction']>>,
+      Awaited<ReturnType<ChainAdapter<Family>['transaction']['sendTransaction']>>,
       TransferSubmission
     >
   }>

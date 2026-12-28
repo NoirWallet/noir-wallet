@@ -1,5 +1,6 @@
 import type { Account, ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
+import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import type { ChainId } from '@/core/chains/domain'
 import type { KeyDomainSource, SigningSummary } from '@/core/keyring/domain'
 import type { PreparedSigningCommand } from '@/core/keyring/ports'
@@ -40,12 +41,6 @@ export interface NativeTransferRecoveryResult {
   readonly errors: number
 }
 
-interface NativeTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
-
 interface ScopedTransfer {
   readonly scope: TransactionAccountScope
   readonly transactionId: TransactionId
@@ -80,7 +75,7 @@ interface NativeTransferAdapter<Context, PrepareInput, Prepared, Review> {
   parseRecipient(value: string): string
   toPrepareInput(
     context: Context,
-    intent: NativeTransferIntent,
+    intent: TransferIntent,
     binding: NearIntentsTransactionBinding | undefined
   ): PrepareInput
   toReview(prepared: Prepared): Review
@@ -230,7 +225,7 @@ export class BackgroundNativeTransferController<
     return context
   }
 
-  private parseIntent(value: unknown): NativeTransferIntent {
+  private parseIntent(value: unknown): TransferIntent {
     const errorMessage = `Invalid ${this.label} transfer intent`
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new Error(errorMessage)

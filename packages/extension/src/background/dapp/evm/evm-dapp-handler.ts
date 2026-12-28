@@ -18,7 +18,7 @@ import {
 } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type { EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
-import { dappSigningAdapters } from '../signing-adapters'
+import { getTrustedChainAdapter, type TrustedSigningScope } from '../../chains/index'
 import {
   Eip1193ProviderError,
   EVM_DAPP_READ_METHODS,
@@ -1279,7 +1279,11 @@ export class BackgroundEvmDAppHandler {
         throw new Eip1193ProviderError(-32000, 'Review the direct transfer again before sending.')
       }
       reportSigningFailure = undefined
-      const submission = await transferController.approveForDApp(
+      const submission = await getTrustedChainAdapter({
+        family: 'evm',
+        capability: 'dappTransaction',
+        scope: transferController
+      }).transaction.approve(
         prepared.graph.root.id,
         prepared.review.payloadFingerprint.digestHex,
         async context => {
@@ -1336,7 +1340,7 @@ export class BackgroundEvmDAppHandler {
   ): Promise<string> {
     const active = await this.requireAuthorizedAccount(origin, request.address)
     this.requireCapability(active, 'message' in request ? 'personalSign' : 'typedData')
-    const context: Parameters<typeof dappSigningAdapters.evm.signMessage>[0] = {
+    const context: TrustedSigningScope<'evm'> = {
       execution: this.options.messageExecution,
       scope: {
         chainId: this.chainId,
@@ -1376,8 +1380,11 @@ export class BackgroundEvmDAppHandler {
         return { decision, displayTokenMetadata }
       }
     }
-    return 'message' in request
-      ? dappSigningAdapters.evm.signMessage(context, request)
-      : dappSigningAdapters.evm.signTypedData(context, request)
+    const signing = getTrustedChainAdapter({
+      family: 'evm',
+      capability: 'signing',
+      scope: context
+    }).signing
+    return 'message' in request ? signing.signMessage(request) : signing.signTypedData(request)
   }
 }

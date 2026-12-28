@@ -1,4 +1,4 @@
-import { addressAdapters } from '@/core/chains/registry/addresses'
+import { getChainAdapter } from '@/services/chains'
 import {
   isGasStationBindFamily,
   normalizeGasStationBindingAddress,
@@ -161,7 +161,11 @@ export function resolveGasStationDepositCreditAccount(
   if (preferred.length !== 1) return null
   const { value, scheme } = preferred[0]
   try {
-    const address = addressAdapters[chainFamily].validateAddress(value, networks[0].chain, scheme)
+    const address = getChainAdapter(chainFamily).address.validateAddress(
+      value,
+      networks[0].chain,
+      scheme
+    )
     return { chainFamily, address: normalizeGasStationBindingAddress(chainFamily, address) }
   } catch {
     return null

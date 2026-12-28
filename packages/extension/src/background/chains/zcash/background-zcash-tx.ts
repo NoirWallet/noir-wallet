@@ -1,4 +1,5 @@
 import { backgroundState } from '../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../index'
 import { backgroundServices } from '../../bootstrap/services'
 import { restoreBackgroundZcashRuntimeFromSession } from '../../dapp/dapp-entry'
 import { dappHandler } from '../../dapp/dapp-handler'
@@ -675,11 +676,11 @@ export async function handleBackgroundZcashTx(params: {
   } catch (error: any) {
     if (isTransactionSubmissionUnknown(error)) {
       broadcastTxHash = error.txId
-      await zcashTxMonitor.recoverUncertainSend(
-        { accountKey, walletId, accountId },
-        transactionId,
-        error
-      )
+      await getTrustedChainAdapter({
+        family: 'zcash',
+        capability: 'recovery',
+        scope: zcashTxMonitor
+      }).recovery.recoverUncertainSend({ accountKey, walletId, accountId }, transactionId, error)
       transactionRecorder.publishPendingCompletion(accountKey, transactionId)
       return
     }

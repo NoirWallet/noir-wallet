@@ -1,7 +1,8 @@
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
+import { scopedTransfer, type TransferScope } from '../account-transfer'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
-import type { TransferMaximumInput } from '@/services/send/transfer-maximum-model'
+import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
 import {
   assertQuoteDepositAmount,
   nearIntentsDepositIntent,
@@ -9,7 +10,12 @@ import {
   type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
-import { evmWalletClient, type EvmTransferReview, type EvmWalletClient } from './evm-wallet-client'
+import {
+  evmWalletClient,
+  type EvmTransferPrepareOptions,
+  type EvmTransferReview,
+  type EvmWalletClient
+} from './evm-wallet-client'
 
 type FeeClient = Pick<
   EvmWalletClient,
@@ -24,9 +30,7 @@ function evmFeeOperations(client: FeeClient) {
   }
 }
 
-export function evmTransferOperations(
-  client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>
-) {
+function evmTransferOperations(client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>) {
   return { buildTransaction: client.prepareTransfer, ...evmFeeOperations(client) }
 }
 
@@ -160,9 +164,22 @@ function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletCli
   }
 }
 
+const transfer = createEvmTransferCapability(evmWalletClient)
+
 export const evmTransferCapability = {
-  ...createEvmTransferCapability(evmWalletClient),
+  ...transfer,
+  forAccount: (scope: TransferScope) =>
+    scopedTransfer(
+      scope,
+      transfer,
+      (
+        intent,
+        options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
+      ) => transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
+      (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
+    ),
   withClient: createEvmTransferCapability,
+  withFeeClient: evmTransferOperations,
   getTokenAllowance: evmWalletClient.getTokenAllowance,
   resumeBroadcast: evmWalletClient.resumeTransfer,
   getConfirmationEstimate: evmWalletClient.getConfirmationEstimate,

@@ -20,6 +20,7 @@ import type {
 import { hardwareOperations } from '@/core/keyring/domain/hardware-capabilities'
 import { bitcoinInputsNeedPreviousTransactions } from '@/infrastructure/chains/bitcoin/bitcoin-psbt-builder'
 import { bytesToBase64, hexToBytes } from '@/lib/bytes'
+import { getTrustedChainAdapter } from '../index'
 import type {
   BackgroundBitcoinTransferController,
   BackgroundBitcoinTransferReview
@@ -123,7 +124,11 @@ export async function approveBitcoinTransfer(
   const id = prepared.graph.root.id
   const digest = prepared.review.payloadFingerprint.digestHex
   try {
-    const submission = await controller.approveForDApp(id, digest, authorize)
+    const submission = await getTrustedChainAdapter({
+      family: 'bitcoin',
+      capability: 'dappTransaction',
+      scope: controller
+    }).transaction.approve(id, digest, authorize)
     if (submission.status !== 'external-signature-required') return submission
     if (!signer.signTransfer)
       throw new BitcoinProviderError(4200, 'Unsupported external Bitcoin signer')

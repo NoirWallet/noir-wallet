@@ -1,4 +1,4 @@
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
@@ -61,6 +61,8 @@ import {
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
 import { useWalletStore } from '@/store/wallet-store'
+
+const nearAdapter = getChainAdapter('near')
 
 const RAW_AMOUNT = /^(?:0|[1-9][0-9]*)$/
 
@@ -151,7 +153,7 @@ export function NearPrivateSendForm({
       const pending = reviewRef.current
       reviewRef.current = null
       if (pending) {
-        void transferAdapters.near.reject(pending.prepared.graph.root.id).catch(() => undefined)
+        void nearAdapter.transaction.reject(pending.prepared.graph.root.id).catch(() => undefined)
       }
     },
     []
@@ -215,7 +217,7 @@ export function NearPrivateSendForm({
   const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? availableRaw
   const estimateFee = useCallback(async () => {
     if (!parsedRecipient || !amountRaw) throw new Error('Incomplete NEAR transfer')
-    const { fee, debit } = await transferAdapters.near.estimateFee(
+    const { fee, debit } = await nearAdapter.transaction.estimateFee(
       { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
       { stationPaysGas: true }
     )
@@ -343,7 +345,7 @@ export function NearPrivateSendForm({
       })
       if (abort.signal.aborted) {
         if (result.status === 'ready') {
-          await transferAdapters.near
+          await nearAdapter.transaction
             .reject(result.review.prepared.graph.root.id)
             .catch(() => undefined)
         }
@@ -366,7 +368,7 @@ export function NearPrivateSendForm({
     const current = review
     setReview(null)
     if (current) {
-      await transferAdapters.near.reject(current.prepared.graph.root.id).catch(() => undefined)
+      await nearAdapter.transaction.reject(current.prepared.graph.root.id).catch(() => undefined)
     }
   }
 
@@ -375,14 +377,14 @@ export function NearPrivateSendForm({
     setApproving(true)
     setError(null)
     try {
-      const submission = await transferAdapters.near.sendTransaction(review.prepared)
+      const submission = await nearAdapter.transaction.sendTransaction(review.prepared)
       setReview(null)
       onSubmitted(submission)
     } catch (caught) {
       const current = review
       setReview(null)
       setError(textFailure(getNearSendApprovalError(caught)))
-      void transferAdapters.near.reject(current.prepared.graph.root.id).catch(() => undefined)
+      void nearAdapter.transaction.reject(current.prepared.graph.root.id).catch(() => undefined)
     } finally {
       setApproving(false)
     }

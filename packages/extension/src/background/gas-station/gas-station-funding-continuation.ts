@@ -2,6 +2,7 @@ import { inflateGasStationGas } from '@/core/chains/evm/fee-selection'
 import { assessCombinedSwapFee } from '@/services/swap/rhea/combined-swap-review'
 import { parseTransactionId } from '@/core/transactions/domain'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
+import { getTrustedChainAdapter } from '../chains/index'
 import type { CombinedEvmSwap } from '../swap/combined-evm-swap'
 import type {
   ConfidentialFundingCoordinator,
@@ -69,7 +70,11 @@ async function approvePrepared(
 ) {
   const router = deps.router()
   if (!router) throw new Error('EVM transfers are unavailable')
-  return router.approve(transactionId, fingerprint)
+  return getTrustedChainAdapter({
+    family: 'evm',
+    capability: 'transaction',
+    scope: router
+  }).transaction.approve(transactionId, fingerprint)
 }
 
 async function continueNearPublicSend(
@@ -102,16 +107,16 @@ async function continueNearPublicSend(
     await near.reject(prepared.graph.root.id).catch(() => {})
     throw new Error('Check the sending account and review the transfer again.')
   }
-  const approved = await near.approve(
-    prepared.graph.root.id,
-    prepared.review.payloadFingerprint.digestHex
-  )
+  const approved = await getTrustedChainAdapter({
+    family: 'near',
+    capability: 'transaction',
+    scope: near
+  }).transaction.approve(prepared.graph.root.id, prepared.review.payloadFingerprint.digestHex)
   return {
     kind: 'public-send',
     transactionId: approved.graph.root.id,
     transactionHash: originHash(approved.graph),
-    status: approved.status,
-    graph: approved.graph
+    status: approved.status
   }
 }
 

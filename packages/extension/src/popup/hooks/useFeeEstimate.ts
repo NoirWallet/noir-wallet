@@ -1,4 +1,4 @@
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -17,6 +17,8 @@ import {
   type ZcashSendEstimateOutcome,
   type ZcashSendSyncRecoveryOptions
 } from './useZcashSendSyncRecovery'
+
+const zcashAdapter = getChainAdapter('zcash')
 
 interface TierEstimate {
   insufficientBalance: boolean
@@ -128,7 +130,7 @@ function useEstimateForTier(
           result =
             type === 'shield'
               ? await zcashWalletRuntimeClient.estimateShieldFee(marginalFeeZats, quote.id)
-              : await transferAdapters.zcash.estimateFee({
+              : await zcashAdapter.transaction.estimateFee({
                   to: to!,
                   amount: amount!,
                   memo,

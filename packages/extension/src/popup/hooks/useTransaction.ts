@@ -1,12 +1,14 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { toast } from '@/store/toast-store'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { getActiveAccountKey } from '@/services/chains/zcash/zcash-transfer'
 import type {
   SendTransactionParams,
   TransactionResult
 } from '@/services/chains/zcash/zcash-transaction-types'
+
+const zcashAdapter = getChainAdapter('zcash')
 
 export type { SendTransactionParams, TransactionResult }
 
@@ -35,14 +37,14 @@ export function useTransaction() {
       clearSyncNotice()
       const attempt: SendAttempt = {}
       activeAttempt.current = attempt
-      const transfer = transferAdapters.zcash.buildTransaction(params, {
+      const transfer = zcashAdapter.transaction.buildTransaction(params, {
         currentNetwork: network,
         currentWalletId,
         currentAccountId,
         readSelection: useWalletStore.getState,
         refreshSelection: rehydrateWalletStore
       })
-      const result = await transferAdapters.zcash.sendTransaction(transfer)
+      const result = await zcashAdapter.transaction.sendTransaction(transfer)
       if (result.step !== 'sync-required') return result
       if (
         activeAttempt.current === attempt &&

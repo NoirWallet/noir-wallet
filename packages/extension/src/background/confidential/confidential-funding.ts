@@ -18,6 +18,7 @@ import {
 } from '@/core/chains/registry'
 import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
 import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
+import { getTrustedChainAdapter } from '../chains/index'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
@@ -203,7 +204,11 @@ export function createNearShieldDeposit(
     broadcastSignedTransaction: rawTransaction =>
       nearTransactionNetworkAdapter.submitSignedTransaction(rpc, rawTransaction),
     getTransactionStatus: (transactionHash, signerId) =>
-      nearTransactionNetworkAdapter.getTransactionStatus(rpc, transactionHash, signerId)
+      getTrustedChainAdapter({ family: 'near', capability: 'monitor' }).monitor.getStatus(
+        rpc,
+        transactionHash,
+        signerId
+      )
   }
 }
 

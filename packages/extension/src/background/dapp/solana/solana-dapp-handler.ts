@@ -22,7 +22,7 @@ import {
   type ActiveNativeTransferContext,
   type NativeTransferDAppTabInfo
 } from '../native-transfer-dapp-handler'
-import { dappSigningAdapters } from '../signing-adapters'
+import { getTrustedChainAdapter } from '../../chains/index'
 import type {
   DAppSessionAccountProposal,
   DAppSessionAccountSelection
@@ -224,10 +224,11 @@ export class BackgroundSolanaDAppHandler {
         'Solana transaction signing is not available for this account.'
       )
     }
-    const signedTransaction = await dappSigningAdapters.solana.signTransaction(
-      { active, options: this.options, origin, tabInfo },
-      transaction
-    )
+    const signedTransaction = await getTrustedChainAdapter({
+      family: 'solana',
+      capability: 'signing',
+      scope: { active, options: this.options, origin, tabInfo }
+    }).signing.signTransaction(transaction)
     if (!broadcast) return signedTransaction
     const { commitment, ...broadcastOptions } = transactionOptions ?? {}
     const signature = await this.options.runActiveOperation(async () => {
@@ -256,9 +257,10 @@ export class BackgroundSolanaDAppHandler {
         'Solana message signing is not available for this account.'
       )
     }
-    return dappSigningAdapters.solana.signMessage(
-      { active, options: this.options, origin, tabInfo },
-      message
-    )
+    return getTrustedChainAdapter({
+      family: 'solana',
+      capability: 'signing',
+      scope: { active, options: this.options, origin, tabInfo }
+    }).signing.signMessage(message)
   }
 }

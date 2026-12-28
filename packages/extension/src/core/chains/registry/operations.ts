@@ -10,7 +10,7 @@ const requiredMethods = {
   address: ['getAddress', 'validateAddress'],
   read: ['balance'],
   rpc: ['attest'],
-  transfer: ['buildTransaction', 'estimateFee', 'sendTransaction'],
+  transfer: ['forAccount', 'buildTransaction', 'estimateFee', 'sendTransaction'],
   signing: [],
   runtime: []
 } as const

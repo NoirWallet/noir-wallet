@@ -53,7 +53,8 @@ test('runtime and contract boundaries cover aliases, type references and static 
 test('public projections, pure helpers and trusted runtime wiring remain available', async () => {
   for (const [file, source] of [
     ['popup/test.tsx', "import 'react'; import '@/services/market'; import '../store/balance'"],
-    ['popup/test.ts', "import { transferAdapters } from '@/services/chains/transfer-adapters'"],
+    ['popup/test.ts', "import '@/services/chains'"],
+    ['background/test.ts', "import '@/background/chains'"],
     [
       'popup/test.ts',
       "import { type EvmTransferReview, EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'"
@@ -70,6 +71,62 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
   }
 })
 
+test('chain implementation tables stay behind the public entry', async () => {
+  for (const [file, source] of [
+    ['popup/test.ts', "import { transferAdapters } from '@/services/chains/transfer-adapters'"],
+    [
+      'popup/test.ts',
+      "import { addressAdapters as adapters } from '../core/chains/registry/addresses'"
+    ],
+    [
+      'popup/test.ts',
+      "export { addressAdapters as adapters } from '@/core/chains/registry/addresses'"
+    ],
+    ['popup/test.ts', "export * from '@/core/chains/registry/addresses'"],
+    ['popup/test.ts', "import * as addresses from '@/core/chains/registry/addresses'"],
+    ['popup/test.ts', "require('@/services/chains/newchain/newchain-transfer-capability')"],
+    ['services/send/test.ts', "export * from '../chains/transfer-adapters.js'"],
+    [
+      'services/send/test.ts',
+      "import { type Transfer, transferAdapters } from '../chains/transfer-adapters'"
+    ],
+    ['services/swap/test.ts', "const entry = '../chains/transfer-adapters'; import(entry)"]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], `${file}: ${source}`)
+  }
+  for (const [file, source] of [
+    ['services/chains/index.ts', "import { transferAdapters } from './transfer-adapters'"],
+    ['services/chains/example/test.ts', "import { transferAdapters } from '../transfer-adapters'"],
+    ['services/chains/transfer-adapters.ts', "import './newchain/newchain-transfer-capability'"],
+    [
+      'services/send/test.ts',
+      "import type { transferAdapters } from '../chains/transfer-adapters'"
+    ],
+    [
+      'services/send/test.ts',
+      "export type { transferAdapters } from '../chains/transfer-adapters'"
+    ],
+    [
+      'services/send/test.ts',
+      "import { type transferAdapters } from '../chains/transfer-adapters'"
+    ],
+    [
+      'services/account/test.ts',
+      "import { addressAdapters } from '@/core/chains/registry/addresses'"
+    ],
+    [
+      'popup/test.ts',
+      "import type { transferAdapters } from '@/services/chains/transfer-adapters'"
+    ],
+    [
+      'popup/test.ts',
+      "import { type addressAdapters, getAccountAddress } from '@/core/chains/registry/addresses'"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [], `${file}: ${source}`)
+  }
+})
+
 test('shared workflows dispatch by capability but can still verify account and chain identity', async () => {
   for (const [file, source] of [
     [
@@ -79,6 +136,8 @@ test('shared workflows dispatch by capability but can still verify account and c
     ['background/bootstrap/startup.ts', "switch (family) { case 'newchain': start(); break }"],
     ['core/chains/registry/operations.ts', "if (family! === 'evm') select()"],
     ['background/bootstrap/chain-runtime.ts', "switch (chain.family) { case 'near': start() }"],
+    ['background/chains/index.ts', "switch (chain.family) { case 'newchain': start() }"],
+    ['services/chains/index.ts', "if (scope.family === 'newchain') prepare()"],
     ['services/chains/transfer-adapters.ts', "if ('bitcoin' === scope.family) prepare()"],
     ['background/dapp/signing-adapters.ts', "if (active['chainFamily'] !== 'solana') sign()"],
     [
@@ -86,12 +145,15 @@ test('shared workflows dispatch by capability but can still verify account and c
       "if ('newchain' !== scope['chainFamily']) read()"
     ]
   ]) {
-    assert.ok((await rules(file, source)).includes(boundary))
-    assert.deepEqual(
-      await rules(file, 'if (scope.family === account.family) adapters[scope.family].read()'),
-      []
-    )
+    assert.ok((await rules(file, source)).includes(boundary), file)
   }
+  assert.deepEqual(
+    await rules(
+      'services/chains/index.ts',
+      'if (scope.family === account.family) adapters[scope.family].read()'
+    ),
+    []
+  )
   assert.deepEqual(
     await rules('core/chains/newchain/validate.ts', "if (scope.family !== 'newchain') reject()"),
     []
@@ -197,6 +259,12 @@ test('capability registration follows ownership of the declared kind', async () 
 
 test('adapter entry points preserve the trusted signing and broadcast boundary', async () => {
   for (const [file, target] of [
+    ['popup/example.ts', 'background/chains'],
+    ['services/chains/index.ts', 'background/chains'],
+    ['services/chains/index.ts', 'services/chains/transaction-signing'],
+    ['services/chains/index.ts', 'services/chains/evm/evm-transfer-orchestrator'],
+    ['services/chains/index.ts', 'infrastructure/chains/transaction-broadcast'],
+    ['services/chains/index.ts', 'infrastructure/chains/near/near-transaction-network-adapter'],
     ['services/chains/transfer-adapters.ts', 'services/chains/transaction-signing'],
     ['services/chains/transfer-adapters.ts', 'services/chains/evm/evm-transfer-orchestrator'],
     [
@@ -209,6 +277,8 @@ test('adapter entry points preserve the trusted signing and broadcast boundary',
     assert.deepEqual(await rules(file, `import '@/${target}'`), [boundary], `${file}: ${target}`)
   }
   for (const [file, target] of [
+    ['background/chains/index.ts', 'services/chains/evm/evm-transfer-orchestrator'],
+    ['background/chains/index.ts', 'infrastructure/chains/transaction-broadcast'],
     ['services/chains/transfer-adapters.ts', 'services/chains/evm/evm-wallet-client'],
     ['services/chains/evm/evm-transfer-orchestrator.ts', 'services/chains/transaction-signing'],
     ['background/dapp/signing-adapters.ts', 'infrastructure/keyring/evm-transaction-signing'],
@@ -238,6 +308,24 @@ test('adapter entry points preserve the trusted signing and broadcast boundary',
         'popup/example.ts',
         'infrastructure/bridge.ts',
         'infrastructure/keyring/evm-transaction-signing.ts'
+      ]
+    ]
+  )
+  assert.deepEqual(
+    indirectViolations(
+      new Map([
+        ['services/chains/index.ts', new Set(['services/chains/bridge.ts'])],
+        [
+          'services/chains/bridge.ts',
+          new Set(['services/chains/near/near-transfer-orchestrator.ts'])
+        ]
+      ])
+    ),
+    [
+      [
+        'services/chains/index.ts',
+        'services/chains/bridge.ts',
+        'services/chains/near/near-transfer-orchestrator.ts'
       ]
     ]
   )

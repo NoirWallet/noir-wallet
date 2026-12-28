@@ -1,10 +1,17 @@
-import type { TransferMaximumInput } from '@/services/send/transfer-maximum-model'
+import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
+import type { TransferIntent } from '@/core/chains/contracts/transaction'
+import { scopedTransfer, type TransferScope } from '../account-transfer'
 import {
   reviewedTransfer,
   type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
-import { bitcoinWalletClient, type BitcoinWalletClient } from './bitcoin-wallet-client'
+import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
+import {
+  bitcoinWalletClient,
+  type BitcoinWalletClient,
+  type BitcoinTransferPrepareOptions
+} from './bitcoin-wallet-client'
 
 function bitcoinOptions(input: Pick<TransferMaximumInput, 'source' | 'feeTier'>) {
   return {
@@ -75,8 +82,29 @@ function createBitcoinTransferCapability(client: ReviewedTransferClient<BitcoinW
   }
 }
 
+const transfer = createBitcoinTransferCapability(bitcoinWalletClient)
+
 export const bitcoinTransferCapability = {
-  ...createBitcoinTransferCapability(bitcoinWalletClient),
+  ...transfer,
+  forAccount(scope: TransferScope) {
+    const payment = (intent: TransferIntent | (BitcoinTransferIntent & { assetId: string })) => {
+      if (intent.assetId !== `${scope.chainId}/slip44:0`) throw new Error('Invalid Bitcoin asset')
+      if ('amount' in intent) return { recipient: intent.recipient, amount: intent.amount }
+      return {
+        recipient: intent.recipient,
+        amount: { mode: 'exact' as const, valueSats: intent.amountRaw }
+      }
+    }
+    return scopedTransfer(
+      scope,
+      transfer,
+      (
+        intent: Parameters<typeof payment>[0],
+        options?: Pick<BitcoinTransferPrepareOptions, 'feeTier' | 'bitcoinAddressType'>
+      ) => transfer.buildTransaction(payment(intent), options),
+      (intent, options) => transfer.estimateFee(payment(intent), options)
+    )
+  },
   withClient: createBitcoinTransferCapability,
   resumeBroadcast: bitcoinWalletClient.resumeTransfer
 }

@@ -6,8 +6,6 @@ import { nearTransferCapability } from './near/near-transfer-capability'
 import { solanaTransferCapability } from './solana/solana-transfer-capability'
 import { zcashTransferCapability } from './zcash/zcash-transfer-capability'
 
-export { evmTransferOperations } from './evm/evm-transfer-capability'
-
 const providers = {
   evm: evmTransferCapability,
   bitcoin: bitcoinTransferCapability,

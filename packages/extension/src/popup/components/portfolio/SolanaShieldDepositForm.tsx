@@ -1,4 +1,4 @@
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { externalShieldDepositFailureMessage } from '@/services/shield/funding/external-deposit'
 import { useTranslation, type Translator } from '@/i18n'
@@ -36,6 +36,8 @@ import {
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { currentWalletRoute, needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
+
+const solanaAdapter = getChainAdapter('solana')
 
 const SOL_DECIMALS = 9
 
@@ -112,7 +114,7 @@ export function SolanaShieldDepositForm({
     () => () => {
       const pending = preparedRef.current
       if (pending)
-        void transferAdapters.solana.reject(pending.transfer.graph.root.id).catch(() => {})
+        void solanaAdapter.transaction.reject(pending.transfer.graph.root.id).catch(() => {})
     },
     []
   )
@@ -167,10 +169,14 @@ export function SolanaShieldDepositForm({
     if (pending) {
       setPrepared(null)
       setError(null)
-      await transferAdapters.solana.reject(pending.transfer.graph.root.id).catch(() => {})
+      await solanaAdapter.transaction.reject(pending.transfer.graph.root.id).catch(() => {})
       return
     }
     onBack?.()
+  }
+
+  function transaction(chainId: string) {
+    return requireAccountTransfer('solana', chainId, activeAccount)
   }
 
   async function review() {
@@ -211,7 +217,7 @@ export function SolanaShieldDepositForm({
       ) {
         throw new Error('Shield deposit quote does not match this transfer')
       }
-      const transfer = await transferAdapters.solana.buildTransaction({
+      const transfer = await transaction(item.chain.id).buildTransaction({
         assetId: item.asset.asset.id,
         recipient: deposit.depositAddress,
         amountRaw: deposit.amountRaw
@@ -237,7 +243,7 @@ export function SolanaShieldDepositForm({
       const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
       if (await handoffWalletConfirm(hostedSigning)) return
       await runWalletConfirm(hostedSigning, () =>
-        transferAdapters.solana.sendTransaction(pending.transfer)
+        transaction(pending.deposit.source.chainId).sendTransaction(pending.transfer)
       )
       preparedRef.current = null
       setPrepared(null)

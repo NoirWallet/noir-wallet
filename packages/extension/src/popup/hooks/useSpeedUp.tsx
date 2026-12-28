@@ -1,4 +1,4 @@
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { useTransaction } from './useTransaction'
@@ -20,6 +20,8 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import type { FeeTier } from '@/config/fee'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
+
+const zcashAdapter = getChainAdapter('zcash')
 
 interface SpeedUpSelection {
   tx: Transaction
@@ -154,7 +156,7 @@ export function useSpeedUp() {
                 marginalFeeZats,
                 feeQuoteId
               })
-            : await transferAdapters.zcash.estimateFee({
+            : await zcashAdapter.transaction.estimateFee({
                 to: tx.to,
                 amount,
                 memo: tx.memo,

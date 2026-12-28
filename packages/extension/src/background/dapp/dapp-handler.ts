@@ -44,7 +44,7 @@ import {
   pendingRequestsManager
 } from '../surface/pending-requests'
 import { getApprovalContext, ZCASH_APPROVAL_ACTIONS } from '../surface/approval-context'
-import { dappSigningAdapters } from './signing-adapters'
+import { getTrustedChainAdapter } from '../chains/index'
 import { sleep } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 import { transactionRecorder } from '../transactions/transaction-recorder'
@@ -1494,7 +1494,11 @@ export class DAppHandler {
           const uncertain = isTransactionSubmissionUnknown(error)
           const pending = uncertain || error instanceof TimeoutError
           if (transactionId && uncertain) {
-            await zcashTxMonitor.recoverUncertainSend(
+            await getTrustedChainAdapter({
+              family: 'zcash',
+              capability: 'recovery',
+              scope: zcashTxMonitor
+            }).recovery.recoverUncertainSend(
               { accountKey, walletId, accountId },
               transactionId,
               error
@@ -1818,14 +1822,15 @@ export class DAppHandler {
         const account = useWalletStore.getState().getAccount(walletId, accountId)
         if (!account) throw new Error('Wallet account no longer available')
         tabInfo.sourceDocument?.signal.throwIfAborted()
-        return dappSigningAdapters.zcash.signMessage(
-          {
+        return getTrustedChainAdapter({
+          family: 'zcash',
+          capability: 'signing',
+          scope: {
             core: walletCore,
             approvedAccountIndex: account.derivationIndex,
             derivedAccountIndex: SIGNING_ACCOUNT_INDEX
-          },
-          { message, mode: options?.signingMode }
-        )
+          }
+        }).signing.signMessage({ message, mode: options?.signingMode })
       }
     )
   }

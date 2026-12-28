@@ -1,5 +1,5 @@
 import { DedupPromise } from '@/lib/async-utils'
-import type { TransferMaximum } from './transfer-maximum-model'
+import type { TransferMaximum } from './transfer-maximum'
 
 const MAXIMUM_ESTIMATE_TTL_MS = 30_000
 

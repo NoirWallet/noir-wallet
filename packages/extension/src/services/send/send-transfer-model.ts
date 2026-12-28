@@ -4,8 +4,6 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import type { SolanaTransferReview } from '@/services/chains/solana/solana-wallet-client'
 import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 
-export { assertRoutableAssetId } from '@/services/send/asset-route'
-
 export function formatSendReviewAmounts(
   amountRaw: string,
   feeRaw: string,

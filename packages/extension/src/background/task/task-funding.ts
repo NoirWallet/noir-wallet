@@ -13,6 +13,7 @@ import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import { deriveSolanaAssociatedTokenAccount } from '@/infrastructure/chains/solana/solana-transaction-builder'
 import { SOLANA_TOKEN_PROGRAMS } from '@/infrastructure/chains/solana/solana-rpc-types'
 import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
+import { getTrustedChainAdapter } from '../chains/index'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
@@ -304,7 +305,10 @@ export function createBackgroundTaskFundingLoopService(
       getLatestBlockhash: () => rpc.getLatestBlockhash(),
       getBlockHeight: () => rpc.getBlockHeight(),
       getSignatureStatus: signature =>
-        solanaTransactionNetworkAdapter.getTransactionStatus(rpc, signature),
+        getTrustedChainAdapter({ family: 'solana', capability: 'monitor' }).monitor.getStatus(
+          rpc,
+          signature
+        ),
       getTransactionSummary: (signature, owner) => rpc.getTransactionSummary(signature, owner),
       broadcast: transaction =>
         solanaTransactionNetworkAdapter.submitSignedTransaction(rpc, transaction),

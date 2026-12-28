@@ -10,6 +10,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getTrustedChainAdapter } from '../index'
 import type { NativeTransferRecoveryResult } from './native-transfer-controller'
 
 export const NEAR_TRANSACTION_MONITOR_ALARM = 'near-transaction-monitor-alarm'
@@ -55,7 +56,11 @@ export function createBackgroundNativeTransactionMonitor(
   const { chainId, alarm, label, monitor } = createMonitorAdapter(family)
 
   async function poll() {
-    const recovery = await controller.recoverSignedTransfers()
+    const recovery = await getTrustedChainAdapter({
+      family,
+      capability: 'recovery',
+      scope: controller
+    }).recovery.recoverSignedTransfers()
     const snapshot = await readActiveStorageV2Snapshot(storageRepository)
     const scopes = snapshot
       ? listKeySourceAllowedAccountScopes({

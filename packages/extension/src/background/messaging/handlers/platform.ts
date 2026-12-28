@@ -1,4 +1,5 @@
 import { backgroundState, runtimeNetworkReady } from '../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../chains/index'
 import { backgroundServices } from '../../bootstrap/services'
 import { switchGlobalNetworkMode } from '../../bootstrap/network-mode'
 import { getZcashAccountScopes, silentInitializeWasm } from '../../bootstrap/startup'
@@ -228,7 +229,11 @@ const handleZcashTransactionOutcome: RuntimeHandler = (message, sender, sendResp
         void chrome.runtime
           .sendMessage({ type: 'TRANSACTION_UPDATED', accountKey: scope.accountKey })
           .catch(() => {})
-        await zcashTxMonitor.restoreStuckWithdrawals([scope])
+        await getTrustedChainAdapter({
+          family: 'zcash',
+          capability: 'recovery',
+          scope: zcashTxMonitor
+        }).recovery.restoreStuckWithdrawals([scope])
         if (transaction.type === 'swap') {
           await backgroundServices.rheaSwapTransactionMonitor?.restorePendingZcashSwaps([scope])
         }

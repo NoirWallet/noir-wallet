@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { TransactionGraph } from '@/core/transactions/domain'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import type { TransferReview } from '@/services/chains/wallet-runtime-client'
 import { useSendTransfer, type SendTransferConfig } from '@/popup/hooks/useSendTransfer'
@@ -7,10 +6,7 @@ import type { ChainSelectorOption } from '../common/ChainSelector'
 import type { NetworkSendDraft } from './network-send-form-shared'
 import { SendTransferView } from './SendTransferView'
 
-export function ConfiguredSendTransfer<
-  R extends TransferReview,
-  S extends { readonly status: string; readonly graph: TransactionGraph }
->({
+export function ConfiguredSendTransfer<R extends TransferReview>({
   config,
   shareForm = false,
   destinationNetworks = [],
@@ -19,7 +15,7 @@ export function ConfiguredSendTransfer<
 }: {
   readonly destinationNetworks?: readonly ChainSelectorOption[]
   readonly onSelectDestinationNetwork?: (chainId: string, draft: NetworkSendDraft) => void
-  readonly config: SendTransferConfig<R, S>
+  readonly config: SendTransferConfig<R>
   readonly shareForm?: boolean
   readonly routeInfo?: { readonly time: string }
 }) {

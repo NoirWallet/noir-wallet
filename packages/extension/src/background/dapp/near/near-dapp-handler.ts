@@ -30,7 +30,7 @@ import {
   type AuthorizedNativeAccount,
   type NativeTransferDAppTabInfo
 } from '../native-transfer-dapp-handler'
-import { dappSigningAdapters } from '../signing-adapters'
+import { getTrustedChainAdapter, type TrustedSigningScope } from '../../chains/index'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
 import {
   nearDAppTransactionSigningKind,
@@ -229,18 +229,20 @@ export class BackgroundNearDAppHandler {
         )
       }
       const signed: string[] = []
+      const signing = getTrustedChainAdapter({
+        family: 'near',
+        capability: 'signing',
+        scope: this.signingContext(active, origin, tabInfo)
+      }).signing
       for (const [index, request] of requests.entries()) {
         if (request.signerId !== undefined && request.signerId !== active.address) {
           throw new NativeTransferProviderError(4100, 'The requested NEAR signer is not active.')
         }
-        const signature = await dappSigningAdapters.near.signTransaction(
-          this.signingContext(active, origin, tabInfo),
-          {
-            request,
-            nonce: (baseNonce + BigInt(index) + 1n).toString(),
-            blockHash: accessKey.blockHash
-          }
-        )
+        const signature = await signing.signTransaction({
+          request,
+          nonce: (baseNonce + BigInt(index) + 1n).toString(),
+          blockHash: accessKey.blockHash
+        })
         signed.push(signature)
       }
       return Object.freeze({ signed: Object.freeze(signed), account: active })
@@ -453,7 +455,7 @@ export class BackgroundNearDAppHandler {
     active: Awaited<ReturnType<BackgroundNearDAppHandler['loadExecutionAccount']>>,
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
-  ): Parameters<typeof dappSigningAdapters.near.signMessage>[0] {
+  ): TrustedSigningScope<'near'> {
     return {
       active,
       options: {
@@ -485,9 +487,10 @@ export class BackgroundNearDAppHandler {
     if (accessKey.permission.kind !== 'full-access') {
       throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
     }
-    return dappSigningAdapters.near.signMessage(
-      this.signingContext(active, origin, tabInfo),
-      request
-    )
+    return getTrustedChainAdapter({
+      family: 'near',
+      capability: 'signing',
+      scope: this.signingContext(active, origin, tabInfo)
+    }).signing.signMessage(request)
   }
 }

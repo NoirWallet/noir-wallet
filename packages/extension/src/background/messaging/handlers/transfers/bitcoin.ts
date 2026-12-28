@@ -1,4 +1,5 @@
 import { backgroundState } from '../../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../../chains/index'
 import { BITCOIN_TRANSACTION_MONITOR_ALARM } from '../../../chains/bitcoin/bitcoin-transaction-monitor'
 import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
 import { mapBitcoinWalletRuntimeError } from '../../../chains/bitcoin/bitcoin-wallet-runtime-error'
@@ -27,7 +28,12 @@ export const bitcoinTransferHandlers: RuntimeHandlerMap = {
     controller.getPendingApproval(message.transactionId)
   ),
   APPROVE_BITCOIN_TRANSFER: transfer(
-    (controller, message) => controller.approve(message.transactionId, message.payloadFingerprint),
+    (controller, message) =>
+      getTrustedChainAdapter({
+        family: 'bitcoin',
+        capability: 'transaction',
+        scope: controller
+      }).transaction.approve(message.transactionId, message.payloadFingerprint),
     { monitor: true }
   ),
   GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: transfer(
@@ -47,7 +53,12 @@ export const bitcoinTransferHandlers: RuntimeHandlerMap = {
     controller.reject(message.transactionId)
   ),
   RESUME_BITCOIN_TRANSFER: transfer(
-    (controller, message) => controller.resumeBroadcast(message.transactionId),
+    (controller, message) =>
+      getTrustedChainAdapter({
+        family: 'bitcoin',
+        capability: 'transaction',
+        scope: controller
+      }).transaction.resume(message.transactionId),
     { monitor: true }
   )
 }
