@@ -22,6 +22,8 @@ import {
   isRecord,
   parseNearAccountSnapshot,
   parseNearAccessKeyFeeConfig,
+  MAXIMUM_NEAR_ACCESS_KEYS,
+  NEAR_ACCESS_KEY_LIST_PAGE_LIMIT,
   parseNearAccessKeyList,
   parseNearAccessKeySnapshot,
   parseNearFinalBlock,
@@ -36,6 +38,7 @@ import {
 } from './near-rpc-codecs'
 import {
   NearRpcError,
+  type NearAccessKeyListSnapshot,
   type NearBroadcastRpc,
   type NearCommitBroadcastRpc,
   type NearReadRpc,
@@ -434,18 +437,56 @@ export function createNearRpcClient(
 
   const listAccessKeys: NearReadRpc['listAccessKeys'] = async (accountIdValue, signal) => {
     const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
-    return parseNearAccessKeyList(
-      await request(
-        'query',
-        Object.freeze({
-          request_type: 'view_access_key_list',
-          finality: 'final',
-          account_id: accountId
-        }),
-        signal
-      ),
-      accountId
-    )
+    const keys: NearAccessKeyListSnapshot['keys'][number][] = []
+    const seenCursors = new Set<string>()
+    let afterKey: string | undefined
+    let blockHash: string | undefined
+    let blockHeight: number | undefined
+    for (;;) {
+      const page = parseNearAccessKeyList(
+        await request(
+          'query',
+          Object.freeze(
+            afterKey === undefined
+              ? {
+                  request_type: 'view_access_key_list',
+                  finality: 'final',
+                  account_id: accountId,
+                  limit: NEAR_ACCESS_KEY_LIST_PAGE_LIMIT
+                }
+              : {
+                  request_type: 'view_access_key_list',
+                  block_id: blockHash,
+                  account_id: accountId,
+                  after_key: afterKey,
+                  limit: NEAR_ACCESS_KEY_LIST_PAGE_LIMIT
+                }
+          ),
+          signal
+        ),
+        accountId
+      )
+      if (blockHash === undefined) {
+        blockHash = page.blockHash
+        blockHeight = page.blockHeight
+      }
+      keys.push(...page.keys)
+      if (keys.length > MAXIMUM_NEAR_ACCESS_KEYS) {
+        throw new NearRpcError('invalid-response', 'Invalid NEAR access key list response')
+      }
+      if (page.lastKey === undefined) break
+      if (seenCursors.has(page.lastKey)) {
+        throw new NearRpcError('invalid-response', 'Invalid NEAR access key list cursor')
+      }
+      seenCursors.add(page.lastKey)
+      afterKey = page.lastKey
+    }
+    return Object.freeze({
+      accountId,
+      keys: Object.freeze(keys),
+      blockHash: blockHash ?? '',
+      blockHeight: blockHeight ?? 0
+    })
   }
 
   const readListedAccessKey = async (

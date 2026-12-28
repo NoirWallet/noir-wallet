@@ -463,7 +463,22 @@ export class BalanceStore {
       (scope
         ? current.isActiveAccount(scope)
         : message.expectedWalletId === undefined && message.expectedAccountId === undefined)
-    if (!(await matches())) throw new Error('Portfolio Account changed')
+    const adoptReplacementIfSameAccount = async () => {
+      if (await matches()) return true
+      const next = this.coordinator
+      if (!next) return false
+      if (scope) {
+        if (!(await next.isActiveAccount(scope))) return false
+      } else if (
+        message.expectedWalletId !== undefined ||
+        message.expectedAccountId !== undefined
+      ) {
+        return false
+      }
+      current = next
+      return matches()
+    }
+    if (!(await adoptReplacementIfSameAccount())) throw new Error('Portfolio Account changed')
 
     const channel = message.channel
     const refresh = message.action === 'refresh'
@@ -472,44 +487,49 @@ export class BalanceStore {
       : undefined
     const refreshAll = refresh && channel === undefined && !chainIds
     const waitForDiscovery = refreshAll && message.waitForTokenDiscovery === true && scope !== null
-    let model: PortfolioReadModel | null
-    if (channel === 'confidential') {
-      const source = this.options.readConfidentialSource()
-      if (
-        !refresh ||
-        !scope ||
-        !source ||
-        !(await this.options.hasUnlockSession()) ||
-        !(await matches())
-      ) {
-        throw Object.assign(new Error('Shield balance unavailable'), {
-          balanceErrorCode: 'account_unavailable'
-        })
-      }
-      await refreshConfidentialBalanceSource(
-        {
-          coordinator: source,
-          isCurrentBalanceScope: async () =>
-            source === this.options.readConfidentialSource() &&
-            (await this.options.hasUnlockSession()) &&
-            (await matches())
-        },
-        {
-          scope: { network: DEFAULT_NETWORK, ...scope },
-          authorize: message.authorize === true,
-          automatic: message.automatic === true
+    const readActive = async () => {
+      if (channel === 'confidential') {
+        const source = this.options.readConfidentialSource()
+        if (
+          !refresh ||
+          !scope ||
+          !source ||
+          !(await this.options.hasUnlockSession()) ||
+          !(await matches())
+        ) {
+          throw Object.assign(new Error('Shield balance unavailable'), {
+            balanceErrorCode: 'account_unavailable'
+          })
         }
-      )
-      model = await coordinator.readCachedActive()
-    } else {
-      model = refresh
-        ? await coordinator.refreshActive(chainIds, {
+        await refreshConfidentialBalanceSource(
+          {
+            coordinator: source,
+            isCurrentBalanceScope: async () =>
+              source === this.options.readConfidentialSource() &&
+              (await this.options.hasUnlockSession()) &&
+              (await matches())
+          },
+          {
+            scope: { network: DEFAULT_NETWORK, ...scope },
+            authorize: message.authorize === true,
+            automatic: message.automatic === true
+          }
+        )
+        return current.readCachedActive()
+      }
+      return refresh
+        ? await current.refreshActive(chainIds, {
             automatic: message.automatic === true,
             refreshConfidential: message.refreshConfidential !== false
           })
-        : await coordinator.readCachedActive()
+        : await current.readCachedActive()
     }
-    if (!(await matches())) throw new Error('Portfolio Account changed')
+    let model: PortfolioReadModel | null = await readActive()
+    if (!(await matches())) {
+      if (!(await adoptReplacementIfSameAccount())) throw new Error('Portfolio Account changed')
+      model = await readActive()
+      if (!(await matches())) throw new Error('Portfolio Account changed')
+    }
 
     if (waitForDiscovery && model?.chains.some(chain => chain.chain.family === 'evm')) {
       await withTimeout(
@@ -531,6 +551,7 @@ export class BalanceStore {
       scope && typeof message.detailAssetId === 'string'
         ? parseAssetId(message.detailAssetId).id
         : undefined
+    if (!(await matches())) await adoptReplacementIfSameAccount()
     if (
       !(await matches()) ||
       (scope &&

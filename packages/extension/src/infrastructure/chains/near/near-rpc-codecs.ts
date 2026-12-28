@@ -213,7 +213,8 @@ export function parseNearAccessKeySnapshot(
   })
 }
 
-const MAXIMUM_ACCESS_KEYS = 1024
+export const MAXIMUM_NEAR_ACCESS_KEYS = 1024
+export const NEAR_ACCESS_KEY_LIST_PAGE_LIMIT = 100
 
 export function parseNearAccessKeyList(
   value: unknown,
@@ -221,9 +222,9 @@ export function parseNearAccessKeyList(
 ): NearAccessKeyListSnapshot {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['block_hash', 'block_height', 'keys']) ||
+    !hasExactKeys(value, ['block_hash', 'block_height', 'keys'], ['last_key']) ||
     !Array.isArray(value.keys) ||
-    value.keys.length > MAXIMUM_ACCESS_KEYS
+    value.keys.length > MAXIMUM_NEAR_ACCESS_KEYS
   ) {
     throw invalid('NEAR access key list response')
   }
@@ -248,11 +249,21 @@ export function parseNearAccessKeyList(
       permission: parseNearAccessKeyPermission(accessKey.permission)
     })
   })
+  let lastKey: string | undefined
+  if (value.last_key !== undefined) {
+    if (typeof value.last_key !== 'string') throw invalid('NEAR access key list cursor')
+    try {
+      lastKey = parseNearAccessKeyListPublicKey(value.last_key)
+    } catch {
+      throw invalid('NEAR access key list cursor')
+    }
+  }
   return Object.freeze({
     accountId,
     keys: Object.freeze(keys),
     blockHash: readNearHash(value.block_hash, 'NEAR access key list block hash'),
-    blockHeight: readSafeUnsignedInteger(value.block_height, 'NEAR access key list block height')
+    blockHeight: readSafeUnsignedInteger(value.block_height, 'NEAR access key list block height'),
+    ...(lastKey === undefined ? {} : { lastKey })
   })
 }
 
@@ -412,12 +423,24 @@ export function parseNearFunctionCallResult(
   blockHash: string
   blockHeight: number
 } {
-  if (!isRecord(value) || !hasExactKeys(value, ['block_hash', 'block_height', 'logs', 'result'])) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['block_hash', 'block_height', 'logs'], ['result', 'error'])
+  ) {
     throw invalid('NEAR contract view response')
   }
   readLogs(value.logs, 'NEAR contract view logs')
   const blockHash = readNearHash(value.block_hash, 'NEAR contract view block hash')
   const blockHeight = readSafeUnsignedInteger(value.block_height, 'NEAR contract view block height')
+  if (value.error !== undefined) {
+    if (typeof value.error !== 'string' || value.error.length === 0 || value.error.length > 4_096) {
+      throw invalid('NEAR contract view error')
+    }
+    throw new NearRpcError('rpc-error', 'NEAR contract view failed')
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, 'result')) {
+    throw invalid('NEAR contract view response')
+  }
   const decoded = decodeViewResult(value.result, maximumResultBytes)
   try {
     return { value: JSON.parse(decoded), blockHash, blockHeight }

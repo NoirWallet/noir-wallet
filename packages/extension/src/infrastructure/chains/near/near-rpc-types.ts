@@ -70,6 +70,7 @@ export interface NearAccessKeyListSnapshot {
   readonly keys: readonly NearAccessKeyListEntry[]
   readonly blockHash: string
   readonly blockHeight: number
+  readonly lastKey?: string
 }
 
 export interface NearFinalBlockSnapshot {

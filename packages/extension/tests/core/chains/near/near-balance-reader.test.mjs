@@ -94,7 +94,7 @@ test.describe('NEAR balance reader', () => {
     })
   })
 
-  test('does not query tokens for a missing account or return partial token reads', async () => {
+  test('does not query tokens for a missing account and keeps native plus successful token reads', async () => {
     let tokenRead = false
     await expect(
       readNearBalances({
@@ -112,22 +112,33 @@ test.describe('NEAR balance reader', () => {
     ).rejects.toThrow(/account was not found/)
     expect(tokenRead).toBe(false)
 
-    await expect(
-      readNearBalances({
-        chainId: NEAR_NETWORKS.testnet.chainId,
-        accountId: 'alice.testnet',
-        trustedTokens: [
-          { contractId: 'a.testnet', symbol: 'A', decimals: 1 },
-          { contractId: 'b.testnet', symbol: 'B', decimals: 2 }
-        ],
-        rpc: rpc({
-          getFungibleTokenBalance: async contractId => {
-            if (contractId === 'b.testnet') throw new Error('unavailable')
-            return rpc().getFungibleTokenBalance(contractId, 'alice.testnet')
-          }
-        })
+    const partial = await readNearBalances({
+      chainId: NEAR_NETWORKS.testnet.chainId,
+      accountId: 'alice.testnet',
+      trustedTokens: [
+        { contractId: 'a.testnet', symbol: 'A', decimals: 1 },
+        { contractId: 'b.testnet', symbol: 'B', decimals: 2 }
+      ],
+      now: () => 12_345,
+      rpc: rpc({
+        getFungibleTokenBalance: async contractId => {
+          if (contractId === 'b.testnet') throw new Error('unavailable')
+          return rpc().getFungibleTokenBalance(contractId, 'alice.testnet')
+        }
       })
-    ).rejects.toThrow(/unavailable/)
+    })
+    expect(partial.native.amountRaw).toBe('100')
+    expect(partial.tokens).toEqual([
+      {
+        assetId: 'near:testnet/nep141:a.testnet',
+        contractId: 'a.testnet',
+        symbol: 'A',
+        decimals: 1,
+        amountRaw: '1',
+        blockHash,
+        blockHeight: 41
+      }
+    ])
   })
 
   test('reads NEP-141 balances for an allowed missing account from the index or ft_balance_of', async () => {
