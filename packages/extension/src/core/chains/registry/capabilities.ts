@@ -1,8 +1,14 @@
 import type { ChainFamily } from '@/config/multichain-feature-flags'
+import type { Network } from '@/types'
 
 export type { ChainFamily }
 export type CapabilityStatus = 'available' | 'waiting' | 'unsupported'
 export type ChainNetworkKind = 'mainnet' | 'testnet' | 'devnet' | 'custom'
+
+export function matchesWalletNetwork(kind: ChainNetworkKind, network: Network): boolean {
+  return kind === network || (network === 'testnet' && kind === 'devnet')
+}
+
 export type TransactionModel = 'account' | 'utxo' | 'hybrid-utxo'
 export type TransactionAction =
   | 'native-transfer'

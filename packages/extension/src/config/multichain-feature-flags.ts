@@ -9,6 +9,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   zcash: {
     flag: ZCASH_CHAIN_FEATURE_FLAG,
     label: 'Zcash',
+    namespace: 'bip122',
+    rpcProtocol: 'zcash-lightwalletd',
+    portfolio: { model: 'shielded', swap: true },
     privateKey: null,
     defaultEnabled: true,
     deferred: false,
@@ -19,6 +22,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   evm: {
     flag: EVM_CHAIN_FEATURE_FLAG,
     label: 'EVM',
+    namespace: 'eip155',
+    rpcProtocol: 'evm-json-rpc',
+    portfolio: { model: 'independent', swap: true },
     privateKey: 'eip155',
     defaultEnabled: true,
     deferred: false,
@@ -29,6 +35,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   bitcoin: {
     flag: BITCOIN_CHAIN_FEATURE_FLAG,
     label: 'Bitcoin',
+    namespace: 'bip122',
+    rpcProtocol: 'bitcoin-esplora',
+    portfolio: { model: 'public', swap: true },
     privateKey: 'bip122',
     defaultEnabled: false,
     deferred: true,
@@ -39,6 +48,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   solana: {
     flag: SOLANA_CHAIN_FEATURE_FLAG,
     label: 'Solana',
+    namespace: 'solana',
+    rpcProtocol: 'solana-json-rpc',
+    portfolio: { model: 'public', swap: false },
     privateKey: 'solana',
     defaultEnabled: false,
     deferred: true,
@@ -49,6 +61,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   tron: {
     flag: null,
     label: 'TRON',
+    namespace: 'tron',
+    rpcProtocol: 'tron-http-api',
+    portfolio: { model: 'public', swap: false },
     privateKey: null,
     defaultEnabled: false,
     deferred: false,
@@ -59,6 +74,9 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   near: {
     flag: NEAR_CHAIN_FEATURE_FLAG,
     label: 'NEAR',
+    namespace: 'near',
+    rpcProtocol: 'near-json-rpc',
+    portfolio: { model: 'embedded', swap: false },
     privateKey: 'near',
     defaultEnabled: true,
     deferred: true,

@@ -1,7 +1,7 @@
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
 import type { ChainOperationAccount } from '../contracts/account'
 import type { AddressGatedChainRegistry } from './feature-gated-registry'
-import type { ChainFamily } from './capabilities'
+import { matchesWalletNetwork, type ChainFamily } from './capabilities'
 import { parseChainId } from './caip2'
 
 export function resolveChainAccount(
@@ -14,8 +14,7 @@ export function resolveChainAccount(
   if (
     !chain ||
     chain.family !== family ||
-    (chain.network.kind !== account.network &&
-      !(account.network === 'testnet' && chain.network.kind === 'devnet')) ||
+    !matchesWalletNetwork(chain.network.kind, account.network) ||
     !keySourceSupportsChainFamily(account.source, family)
   )
     return undefined

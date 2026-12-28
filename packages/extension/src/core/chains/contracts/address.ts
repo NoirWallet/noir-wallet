@@ -1,13 +1,4 @@
-import type { AdapterFamily } from '@/config/multichain-feature-flags'
-import type { BitcoinSupportedAddressType } from '../bitcoin'
 import type { ChainDefinition } from '../registry'
-
-export type AdditionalReceiveTarget<Scope> = Readonly<
-  Scope & { address: string } & (
-      | { kind: 'bitcoin'; addressType: BitcoinSupportedAddressType }
-      | { kind: Exclude<AdapterFamily, 'bitcoin' | 'zcash'> }
-    )
->
 
 export interface AccountAddress {
   readonly value: string

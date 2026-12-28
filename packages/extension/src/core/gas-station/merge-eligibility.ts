@@ -1,10 +1,11 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { supportsGasStationSigning } from '@/core/gas-station/signing'
 
 export type GasStationMergeWalletSource =
   | Readonly<{ kind: 'software' }>
   | Readonly<{
       kind: 'private-key'
-      chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+      chainFamily: PrivateKeyFamily
     }>
   | Readonly<{ kind: 'hardware' }>
   | null

@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../wallet/software-network-metadata'
@@ -369,7 +370,7 @@ export async function synchronizeNativeActiveAccount(
 
 export async function handleImportPrivateKeyWallet(input: {
   readonly privateKey: string
-  readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+  readonly chainFamily: PrivateKeyFamily
   readonly displayName: string
 }) {
   return withSyncPriority(async () => {

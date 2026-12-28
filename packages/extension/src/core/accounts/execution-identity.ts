@@ -1,4 +1,6 @@
 import type { ChainDefinition, ChainFamily } from '@/core/chains/registry'
+import { matchesWalletNetwork } from '@/core/chains/registry/capabilities'
+import { privateKeyAdapterFamily } from '@/config/multichain-feature-flags'
 import {
   canSetupEvmPrivateAccount,
   getEvmExecutionCapabilities,
@@ -69,7 +71,7 @@ export function executionCapabilities(
 ) {
   const { signing, transaction } = chain.capabilities
   if (
-    chain.network.kind !== network ||
+    !matchesWalletNetwork(chain.network.kind, network) ||
     signing.status !== 'available' ||
     transaction.status !== 'available'
   )
@@ -79,7 +81,8 @@ export function executionCapabilities(
     return unavailable
   if (
     source.kind === 'private-key' &&
-    (source.chainFamily !== chain.namespace ||
+    (privateKeyAdapterFamily(source.chainFamily) !== chain.family ||
+      source.chainFamily !== chain.namespace ||
       (chain.family === 'near' && account.accountIndex !== 0))
   )
     return unavailable

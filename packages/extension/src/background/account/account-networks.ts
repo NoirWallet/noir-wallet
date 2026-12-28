@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { readHardwarePrincipal } from '@/core/keyring/domain/hardware-credential'
 import {
   globalPeaReader,
@@ -69,7 +70,7 @@ export interface AccountNetworksSummary {
     | Readonly<{ readonly kind: 'software' }>
     | Readonly<{
         readonly kind: 'private-key'
-        readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+        readonly chainFamily: PrivateKeyFamily
         readonly bitcoinNetwork?: 'mainnet' | 'testnet'
       }>
     | Readonly<{

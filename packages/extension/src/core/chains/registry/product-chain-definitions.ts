@@ -16,7 +16,8 @@ import {
   type ChainDefinitionInput,
   type ChainRegistry
 } from './chain-registry'
-import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from './chain-ids'
+import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS, chainFamilyForId } from './chain-ids'
+import { matchesWalletNetwork } from './capabilities'
 import { defineChainCapabilities } from './operations'
 
 export { getBundledEvmAssetDefinitions, getEvmAssetDefinitions } from '../evm/product-definitions'
@@ -49,7 +50,11 @@ export function getInitialProductChainDefinitions(
       const chains = productFamilies[family].chains(network, additionalEvmNetworks)
       if (
         chains.some(
-          chain => chain.family !== family || chain.featureFlag !== CHAIN_FAMILY_POLICY[family].flag
+          chain =>
+            chain.family !== family ||
+            chainFamilyForId(chain.id) !== family ||
+            chain.featureFlag !== CHAIN_FAMILY_POLICY[family].flag ||
+            !matchesWalletNetwork(chain.network.kind, network)
         )
       )
         throw new Error('Inconsistent product chain registration')

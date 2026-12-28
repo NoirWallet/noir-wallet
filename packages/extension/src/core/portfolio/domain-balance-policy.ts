@@ -1,30 +1,22 @@
 import type { ChainFamily } from '@/core/chains/registry/capabilities'
-import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import type {
   PortfolioAssetView,
   PortfolioBalanceView,
   PortfolioReadModel
 } from './portfolio-types'
 
-const ZCASH_CHAIN_ID_SET = new Set<string>(Object.values(ZCASH_CHAIN_IDS))
-
 export const PORTFOLIO_DOMAINS = Object.freeze(['all', 'public', 'shield', 'private'] as const)
 export type PortfolioDomain = (typeof PORTFOLIO_DOMAINS)[number]
 export type HomeAssetDomain = Exclude<PortfolioDomain, 'all'>
 export type DomainBalanceFamily = ChainFamily | 'other'
 
-const portfolioPolicy = {
-  evm: { model: 'independent', swap: true },
-  zcash: { model: 'shielded', swap: true },
-  near: { model: 'embedded', swap: false },
-  bitcoin: { model: 'public', swap: true },
-  solana: { model: 'public', swap: false },
-  tron: { model: 'public', swap: false },
-  other: { model: 'public', swap: false }
-} as const satisfies Record<
-  DomainBalanceFamily,
-  { model: 'independent' | 'shielded' | 'embedded' | 'public'; swap: boolean }
->
+const publicOnly = { model: 'public', swap: false } as const
+
+function portfolioPolicy(family: DomainBalanceFamily) {
+  return family === 'other' ? publicOnly : CHAIN_FAMILY_POLICY[family].portfolio
+}
 
 function completeRawParts(totalRaw: string, parts: readonly (string | undefined)[]): boolean {
   return (
@@ -34,14 +26,7 @@ function completeRawParts(totalRaw: string, parts: readonly (string | undefined)
 }
 
 export function domainBalanceFamily(asset: Pick<PortfolioAssetView, 'asset'>): DomainBalanceFamily {
-  const chainId = asset.asset.chainId
-  if (chainId.startsWith('eip155:')) return 'evm'
-  if (ZCASH_CHAIN_ID_SET.has(chainId)) return 'zcash'
-  if (chainId.startsWith('bip122:')) return 'bitcoin'
-  if (chainId.startsWith('solana:')) return 'solana'
-  if (chainId.startsWith('tron:')) return 'tron'
-  if (chainId.startsWith('near:')) return 'near'
-  return 'other'
+  return chainFamilyForId(asset.asset.chainId) ?? 'other'
 }
 
 function selectEvmDomainBalanceRaw(
@@ -100,7 +85,7 @@ export function selectDomainBalanceRaw(
 ): string | null {
   if (domain === 'all') return asset.balance.totalRaw
   const family = domainBalanceFamily(asset)
-  switch (portfolioPolicy[family].model) {
+  switch (portfolioPolicy(family).model) {
     case 'independent':
       return selectEvmDomainBalanceRaw(asset.balance, domain)
     case 'shielded':
@@ -118,7 +103,7 @@ export function selectAssetDetailDomainRaw(
   const all = asset.balance.totalRaw
   const publicRaw = selectDomainBalanceRaw(asset, 'public')
   const family = domainBalanceFamily(asset)
-  switch (portfolioPolicy[family].model) {
+  switch (portfolioPolicy(family).model) {
     case 'independent':
       return {
         all,
@@ -155,7 +140,7 @@ export function selectAssetDetailDomains(
   privateEligible: boolean
 ): readonly PortfolioDomain[] {
   const domains: PortfolioDomain[] = ['all', 'public']
-  switch (portfolioPolicy[family].model) {
+  switch (portfolioPolicy(family).model) {
     case 'shielded':
       domains.push('shield')
       return domains
@@ -180,7 +165,7 @@ export function chainHasIndependentConfidential(
   family: ChainFamily,
   networkKind: string | undefined
 ): boolean {
-  return portfolioPolicy[family].model === 'independent' && networkKind === 'mainnet'
+  return portfolioPolicy(family).model === 'independent' && networkKind === 'mainnet'
 }
 
 export function portfolioUsesIndependentConfidentialValuation(
@@ -198,7 +183,7 @@ export function embeddedConfidentialRaw(
   asset: Pick<PortfolioAssetView, 'asset' | 'balance'>,
   independentConfidential: boolean
 ): bigint {
-  const model = portfolioPolicy[domainBalanceFamily(asset)].model
+  const model = portfolioPolicy(domainBalanceFamily(asset)).model
   return independentConfidential && (model === 'independent' || model === 'embedded')
     ? BigInt(asset.balance.confidentialRaw ?? '0')
     : 0n
@@ -208,7 +193,7 @@ export function chainIncludedInDomainProjection(
   family: ChainFamily,
   domain: Exclude<PortfolioDomain, 'all'>
 ): boolean {
-  const model = portfolioPolicy[family].model
+  const model = portfolioPolicy(family).model
   if (domain === 'public') return true
   return domain === 'shield' ? model !== 'public' : model === 'independent' || model === 'embedded'
 }
@@ -218,7 +203,7 @@ export function readyChainCountsAsDomainBalance(
   domain: 'shield' | 'private'
 ): boolean {
   return domain === 'shield'
-    ? portfolioPolicy[family].model === 'shielded'
+    ? portfolioPolicy(family).model === 'shielded'
     : chainIncludedInDomainProjection(family, 'private')
 }
 
@@ -226,12 +211,14 @@ export function chainSupportsPortfolioDomain(
   family: ChainFamily,
   domain: 'public' | 'private'
 ): boolean {
-  return domain === 'public' || portfolioPolicy[family].model === 'independent'
+  return domain === 'public' || portfolioPolicy(family).model === 'independent'
 }
 
 export function chainSupportsPortfolioAction(
   family: ChainFamily,
   action: 'send' | 'swap'
 ): boolean {
-  return action === 'send' || portfolioPolicy[family].swap
+  return action === 'send'
+    ? CHAIN_FAMILY_POLICY[family].multichainSend || portfolioPolicy(family).model === 'shielded'
+    : portfolioPolicy(family).swap
 }

@@ -1,17 +1,13 @@
-import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
-import type { PrivateKeyImportChainFamily } from '@/core/keyring/application/private-key-import-detection'
-import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
-
-const IMPORT_FAMILY_CHAINS = Object.freeze({
-  eip155: 'evm',
-  bip122: 'bitcoin',
-  solana: 'solana',
-  near: 'near'
-} as const)
+import {
+  ADAPTER_FAMILIES,
+  CHAIN_FAMILY_POLICY,
+  isChainFamilyEnabled,
+  type ChainFeatureFlagValue
+} from '@/config/multichain-feature-flags'
 
 export function privateKeyImportFamilyOptions(enabledFlags: readonly ChainFeatureFlagValue[]) {
-  return (Object.keys(IMPORT_FAMILY_CHAINS) as PrivateKeyImportChainFamily[]).map(family => ({
-    family,
-    enabled: isSelectableChainFamily(IMPORT_FAMILY_CHAINS[family], enabledFlags)
-  }))
+  return ADAPTER_FAMILIES.flatMap(adapter => {
+    const family = CHAIN_FAMILY_POLICY[adapter].privateKey
+    return family ? [{ family, enabled: isChainFamilyEnabled(adapter, enabledFlags) }] : []
+  })
 }

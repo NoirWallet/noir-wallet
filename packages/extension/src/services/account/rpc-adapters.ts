@@ -1,4 +1,4 @@
-import type { AdapterFamily } from '@/config/multichain-feature-flags'
+import { CHAIN_FAMILY_POLICY, type AdapterFamily } from '@/config/multichain-feature-flags'
 import { defineChainCapabilities } from '@/core/chains/registry/operations'
 import type { RpcAdapter } from '@/core/chains/contracts/network'
 import type { ChainRpcProtocol } from '@/core/chains/chain-endpoint-settings'
@@ -11,11 +11,10 @@ import { attestSolanaRpcEndpoint } from '@/infrastructure/chains/solana/solana-n
 import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/lightwalletd-client'
 
 const endpoints = defineChainCapabilities('rpc', {
-  evm: { protocol: 'evm-json-rpc', attest: attestEvmRpcEndpoint },
-  near: { protocol: 'near-json-rpc', attest: attestNearRpcEndpoint },
-  solana: { protocol: 'solana-json-rpc', attest: attestSolanaRpcEndpoint },
+  evm: { attest: attestEvmRpcEndpoint },
+  near: { attest: attestNearRpcEndpoint },
+  solana: { attest: attestSolanaRpcEndpoint },
   bitcoin: {
-    protocol: 'bitcoin-esplora',
     attest: ({ chainId, rpcUrl, signal }) => {
       if (chainId !== getBitcoinChainId(DEFAULT_NETWORK))
         throw new Error('Invalid Bitcoin RPC network')
@@ -23,7 +22,6 @@ const endpoints = defineChainCapabilities('rpc', {
     }
   },
   zcash: {
-    protocol: 'zcash-lightwalletd',
     attest: ({ chainId, rpcUrl, signal }) => {
       if (chainId !== getZcashChainId(DEFAULT_NETWORK)) throw new Error('Invalid Zcash RPC network')
       return attestZcashLightwalletdEndpoint({
@@ -33,12 +31,13 @@ const endpoints = defineChainCapabilities('rpc', {
       })
     }
   }
-} satisfies Record<AdapterFamily, RpcAdapter>)
+} satisfies Partial<Record<AdapterFamily, RpcAdapter>>)
 
 const rpcAdapters = new Map<ChainRpcProtocol, RpcAdapter & { family: AdapterFamily }>()
 for (const endpoint of Object.values(endpoints)) {
-  if (rpcAdapters.has(endpoint.protocol)) throw new Error('Duplicate RPC protocol')
-  rpcAdapters.set(endpoint.protocol, endpoint)
+  const protocol = CHAIN_FAMILY_POLICY[endpoint.family].rpcProtocol
+  if (rpcAdapters.has(protocol)) throw new Error('Duplicate RPC protocol')
+  rpcAdapters.set(protocol, endpoint)
 }
 
 export async function attestChainRpc(

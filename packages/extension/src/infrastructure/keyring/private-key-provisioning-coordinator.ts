@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import {
   parseCredentialGenerationId as parseSessionCredentialGenerationId,
@@ -93,7 +94,7 @@ import { BackgroundMultichainTransport } from './multichain/background-transport
 
 export interface PrivateKeyProvisioningInput {
   readonly privateKey: string
-  readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+  readonly chainFamily: PrivateKeyFamily
   readonly displayName: string
   readonly password: string
   readonly network: Network
@@ -127,7 +128,7 @@ export interface PrivateKeyNearDiscovery {
 }
 
 export interface PrivateKeyPreviewResult {
-  readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+  readonly chainFamily: PrivateKeyFamily
   readonly addresses: readonly Readonly<{
     chainId: string
     address: string

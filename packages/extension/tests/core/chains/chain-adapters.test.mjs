@@ -41,6 +41,16 @@ test('optional families cannot cross release flags, private key namespaces or th
           }
           const capabilities = resolveChainAccount(registry, account, chain.family)
           assert.equal(Boolean(capabilities), enabled.includes(owner) && owner === chain.family)
+          const execution = { walletSource: account.source, accountIndex: account.accountIndex }
+          assert.equal(
+            executionCapabilities(execution, chain, 'main', mode, false).transaction,
+            owner === chain.family
+          )
+          const otherNetwork = mode === 'mainnet' ? 'testnet' : 'mainnet'
+          assert.equal(
+            executionCapabilities(execution, chain, 'main', otherNetwork, false).transaction,
+            false
+          )
           assert.equal(
             resolveChainAccount(registry, { ...account, enabled: false }, chain.family),
             undefined

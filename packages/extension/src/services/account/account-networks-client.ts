@@ -1,4 +1,10 @@
-import { isAdapterFamily } from '@/config/multichain-feature-flags'
+import {
+  isAdapterFamily,
+  privateKeyAdapterFamily,
+  CHAIN_FAMILY_POLICY,
+  type PrivateKeyFamily
+} from '@/config/multichain-feature-flags'
+import { matchesWalletNetwork } from '@/core/chains/registry/capabilities'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { readRecord } from '@/lib/record'
 import {
@@ -49,7 +55,7 @@ export interface AccountNetworksView {
     | Readonly<{ readonly kind: 'software' }>
     | Readonly<{
         readonly kind: 'private-key'
-        readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+        readonly chainFamily: PrivateKeyFamily
         readonly bitcoinNetwork?: 'mainnet' | 'testnet'
       }>
     | Readonly<{
@@ -109,7 +115,7 @@ function projectIncognito(account: AccountNetworksView | null | undefined, netwo
   let missingBinding = false
   if (account) {
     for (const entry of account.networks) {
-      if (entry.chain.network.kind !== network) continue
+      if (!matchesWalletNetwork(entry.chain.network.kind, network)) continue
       const policy = privateIdentityPolicy(entry.chain)
       if (!policy) continue
       hasNetwork = true
@@ -137,7 +143,7 @@ function projectIncognito(account: AccountNetworksView | null | undefined, netwo
   const addFamily =
     !hasNetwork &&
     account?.walletSource.kind === 'software' &&
-    account.networks.every(entry => entry.chain.network.kind === network)
+    account.networks.every(entry => matchesWalletNetwork(entry.chain.network.kind, network))
       ? createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(network))
           .list()
           .find(chain => privateIdentityPolicy(chain)?.canSetup(account, network))?.family
@@ -373,14 +379,14 @@ function parseCatalog(
         assertExactKeys(source, ['kind'], 'Account network Wallet source')
         walletSource = Object.freeze({ kind: 'software' })
       } else if (source.kind === 'private-key') {
-        if (source.chainFamily === 'eip155') {
-          assertExactKeys(source, ['kind', 'chainFamily'], 'Account network Wallet source')
-          walletSource = Object.freeze({ kind: 'private-key', chainFamily: 'eip155' })
-        } else if (source.chainFamily === 'solana' || source.chainFamily === 'near') {
+        const adapter = privateKeyAdapterFamily(source.chainFamily)
+        const chainFamily = adapter && CHAIN_FAMILY_POLICY[adapter].privateKey
+        if (!chainFamily) throw new Error('Invalid private-key Wallet source')
+        if (chainFamily !== 'bip122') {
           assertExactKeys(source, ['kind', 'chainFamily'], 'Account network Wallet source')
           walletSource = Object.freeze({
             kind: 'private-key',
-            chainFamily: source.chainFamily
+            chainFamily
           })
         } else {
           assertExactKeys(
@@ -388,10 +394,7 @@ function parseCatalog(
             ['kind', 'chainFamily', 'bitcoinNetwork'],
             'Account network Wallet source'
           )
-          if (
-            source.chainFamily !== 'bip122' ||
-            (source.bitcoinNetwork !== 'mainnet' && source.bitcoinNetwork !== 'testnet')
-          ) {
+          if (source.bitcoinNetwork !== 'mainnet' && source.bitcoinNetwork !== 'testnet') {
             throw new Error('Invalid private-key Wallet source')
           }
           walletSource = Object.freeze({

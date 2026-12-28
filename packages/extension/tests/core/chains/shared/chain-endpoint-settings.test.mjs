@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { ZCASH_CHAIN_IDS } from '../../../../src/core/chains/registry/chain-ids.ts'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   getChainEndpointRuntimeKey,
@@ -122,18 +123,20 @@ test.describe('chain endpoint settings', () => {
   })
 
   test('rejects protocol and chain identity mismatches', () => {
-    expect(() =>
-      parseChainEndpointSettings({
-        schemaVersion: 1,
-        customEvmNetworks: [],
-        overrides: [
-          {
-            chainId: 'eip155:1',
-            rpc: { protocol: 'bitcoin-esplora', label: 'Wrong', url: 'https://rpc.example' }
-          }
-        ]
-      })
-    ).toThrow(/protocol/)
+    for (const chainId of ['eip155:1', ZCASH_CHAIN_IDS.mainnet]) {
+      expect(() =>
+        parseChainEndpointSettings({
+          schemaVersion: 1,
+          customEvmNetworks: [],
+          overrides: [
+            {
+              chainId,
+              rpc: { protocol: 'bitcoin-esplora', label: 'Wrong', url: 'https://rpc.example' }
+            }
+          ]
+        })
+      ).toThrow(/protocol/)
+    }
     expect(() =>
       parseChainEndpointSettings({
         schemaVersion: 1,

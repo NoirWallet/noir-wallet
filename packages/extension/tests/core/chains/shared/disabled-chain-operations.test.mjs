@@ -66,37 +66,20 @@ describe('disabled chain operation policy', () => {
 
   it('removes Bitcoin from retained CAIP-25 sessions and rejects new Bitcoin scopes', async () => {
     const bitcoinId = 'bip122:000000000019d6689c085ae165831e93'
-    let bitcoinAccountReads = 0
     const handler = new BackgroundMultichainSessionDAppHandler({
-      network: 'mainnet',
-      evmNetworks: [],
-      bitcoinEnabled: false,
+      scopes: [],
       manager: {
         getAuthorizationRevision: async () => 0,
         getCaip25Session: async () => ({
           scopes: [{ chainId: bitcoinId, methods: ['getAccounts'], notifications: [] }]
         })
       },
-      approval: {},
-      zcash: {},
-      evm: {},
-      bitcoin: {
-        getSessionAccounts: async () => {
-          bitcoinAccountReads += 1
-          return ['bc1qexample']
-        }
-      },
-      solana: null,
-      near: null,
-      dispatch: async () => {
-        throw new Error('Disabled chain dispatched')
-      }
+      approval: {}
     })
     const origin = 'https://dapp.example'
     const tab = { title: 'Test', pageUrl: origin }
     const retained = await handler.request({ method: 'wallet_getSession' }, origin, tab)
     assert.deepEqual(Object.keys(retained.scopes), [])
-    assert.equal(bitcoinAccountReads, 0)
     await assert.rejects(
       handler.request(
         {
@@ -108,6 +91,16 @@ describe('disabled chain operation policy', () => {
       ),
       /not supported/
     )
-    assert.equal(bitcoinAccountReads, 0)
+    await assert.rejects(
+      handler.request(
+        {
+          method: 'wallet_invokeMethod',
+          params: { scope: bitcoinId, request: { method: 'getAccounts' } }
+        },
+        origin,
+        tab
+      ),
+      { code: 5100 }
+    )
   })
 })
