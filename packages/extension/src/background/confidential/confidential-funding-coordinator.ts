@@ -36,7 +36,6 @@ import {
   confidentialIntentStandard,
   confidentialSignerFamily,
   confidentialSigningChainId,
-  directConfidentialRecipientType,
   directSpendFeesMatch,
   isBoundedLabel,
   keepsFrozenConfidentialQuote,
@@ -596,7 +595,7 @@ export class ConfidentialFundingCoordinator {
   private readonly externalOrders: ConfidentialExternalOrders
   private readonly quotes: ConfidentialFundingQuotes
   private readonly nativeZecIntents: NativeZecIntentsSwapCoordinator
-  private readonly shieldDapp: ShieldDappCoordinator
+  readonly shieldDapp: ShieldDappCoordinator
   private readonly now: () => number
   private readonly createId: () => string
 
@@ -2482,39 +2481,7 @@ export class ConfidentialFundingCoordinator {
     }
     if (keepsFrozenConfidentialQuote(plan) && plan.phase === 'prepared') {
       diagnostic.stage = 'quote-validation'
-      if (!plan.swapQuote) throw new Error('Shield quote is unavailable')
-      if (Date.parse(String(plan.swapQuote.quoteRequest.deadline ?? '')) <= this.now()) {
-        throw new Error('Shield quote has expired')
-      }
-      this.quotes.assertQuoteBinding(
-        plan.swapQuote,
-        {
-          originAsset: plan.source.protocolAssetId,
-          destinationAsset: plan.destination.protocolAssetId,
-          amountRaw:
-            plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT'
-              ? String(plan.swapQuote.quoteRequest.amount)
-              : plan.source.amountRaw,
-          signerId: plan.signerId,
-          recipient: plan.destination.address,
-          depositType: 'CONFIDENTIAL_INTENTS',
-          refundType: 'CONFIDENTIAL_INTENTS',
-          recipientType: directConfidentialRecipientType(
-            plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
-          ),
-          slippageBps: plan.slippageBps,
-          ...(plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT'
-            ? { swapType: 'EXACT_OUTPUT' as const }
-            : {})
-        },
-        this.now()
-      )
-      if (
-        plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT' &&
-        plan.source.amountRaw !== plan.swapQuote.quote.amountIn
-      ) {
-        throw new Error('Shield quote input does not match the prepared transfer')
-      }
+      this.quotes.assertFrozenDirectSpendQuote(plan)
     }
     const approvalExpiresAt =
       plan.phase === 'prepared' || resumingUnsigned ? plan.approvalExpiresAt : undefined
@@ -3279,46 +3246,6 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
-  listShieldDappCatalog(): ReturnType<ShieldDappCoordinator['listShieldDappCatalog']> {
-    return this.shieldDapp.listShieldDappCatalog()
-  }
-
-  quoteShieldDapp(
-    ...args: Parameters<ShieldDappCoordinator['quoteShieldDapp']>
-  ): ReturnType<ShieldDappCoordinator['quoteShieldDapp']> {
-    return this.shieldDapp.quoteShieldDapp(...args)
-  }
-
-  prepareShieldDappReceive(
-    ...args: Parameters<ShieldDappCoordinator['prepareShieldDappReceive']>
-  ): ReturnType<ShieldDappCoordinator['prepareShieldDappReceive']> {
-    return this.shieldDapp.prepareShieldDappReceive(...args)
-  }
-
-  prepareShieldDappTransfer(
-    ...args: Parameters<ShieldDappCoordinator['prepareShieldDappTransfer']>
-  ): ReturnType<ShieldDappCoordinator['prepareShieldDappTransfer']> {
-    return this.shieldDapp.prepareShieldDappTransfer(...args)
-  }
-
-  refreshShieldDappBalances(
-    ...args: Parameters<ShieldDappCoordinator['refreshShieldDappBalances']>
-  ): ReturnType<ShieldDappCoordinator['refreshShieldDappBalances']> {
-    return this.shieldDapp.refreshShieldDappBalances(...args)
-  }
-
-  reportStoredShieldDappPlan(
-    plan: ConfidentialFundingPlan
-  ): ReturnType<ShieldDappCoordinator['reportStoredShieldDappPlan']> {
-    return this.shieldDapp.reportStoredShieldDappPlan(plan)
-  }
-
-  readShieldDappStatus(
-    ...args: Parameters<ShieldDappCoordinator['readShieldDappStatus']>
-  ): ReturnType<ShieldDappCoordinator['readShieldDappStatus']> {
-    return this.shieldDapp.readShieldDappStatus(...args)
-  }
-
   async quoteShieldDappZcashReceive(
     input: {
       readonly origin: string
@@ -3385,7 +3312,7 @@ export class ConfidentialFundingCoordinator {
     assertReviewedShieldZcashDeposit(record, payment)
     const statusInput = { origin: input.origin, scope: payment, operationId: payment.depositId }
     if (!isExternalShieldDepositAwaitingSubmission(record)) {
-      return this.readShieldDappStatus(statusInput)
+      return this.shieldDapp.readShieldDappStatus(statusInput)
     }
     assertExternalShieldDepositQuoteFresh(record, this.now())
     assertShieldZcashDepositDeadline(payment.submissionDeadline, this.now())
@@ -3419,7 +3346,7 @@ export class ConfidentialFundingCoordinator {
     }
     await this.scheduleMonitoring()
     if (unknownSubmission) throw unknownSubmission
-    return this.readShieldDappStatus(statusInput)
+    return this.shieldDapp.readShieldDappStatus(statusInput)
   }
 
   private async shieldDepositSourceIsFinal(plan: ConfidentialFundingPlan): Promise<boolean> {
@@ -4389,29 +4316,14 @@ export class ConfidentialFundingCoordinator {
       readonly signedPayload: NonNullable<ConfidentialWithdrawRow['signedPayload']>
     }> = []
     for (const row of targets) {
-      const quote = await this.quotes.quoteBound(this.quotes.directSpendQuoteInput(plan, viewer))
+      const quoteInput = this.quotes.directSpendQuoteInput(plan, viewer)
+      const quote = await this.quotes.quoteBound(quoteInput)
       const order = quote.oneClickOrder
       if (!order || !confidentialOwnerOrderMatches(quote, viewer)) {
         await this.scheduleMonitoring()
         return { action: 'wait' }
       }
-      this.quotes.assertQuoteBinding(
-        quote,
-        {
-          originAsset: plan.source.protocolAssetId,
-          destinationAsset: plan.destination.protocolAssetId,
-          amountRaw: plan.source.amountRaw,
-          signerId: plan.signerId,
-          recipient: plan.destination.address,
-          depositType: 'CONFIDENTIAL_INTENTS',
-          refundType: 'CONFIDENTIAL_INTENTS',
-          recipientType: directConfidentialRecipientType(
-            plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
-          ),
-          slippageBps: plan.slippageBps
-        },
-        this.now()
-      )
+      this.quotes.assertQuoteBinding(quote, quoteInput, this.now())
       if (!(await directSpendFeesMatch(plan, quote))) {
         await this.applyGraphStatus(plan, `withdraw:${row.sequence}`, 'failed')
         await this.applyGraphStatus(plan, 'relay', 'failed')

@@ -1,9 +1,4 @@
-import {
-  getConfidentialFundingNetworkConfig,
-  getRheaAccessTokens,
-  type ConfidentialFundingNetworkConfig,
-  type RheaAccessTokens
-} from '@/config/intents'
+import { getConfidentialFundingNetworkConfig, getRheaAccessTokens } from '@/config/intents'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
@@ -69,14 +64,6 @@ import {
   authorizeOneClickOrderOwner,
   queryOneClickOrderStatus
 } from '../swap/one-click/one-click-status'
-
-export function createBackgroundConfidentialFundingApi(
-  config: ConfidentialFundingNetworkConfig,
-  nearRpcUrl: string,
-  accessTokens: RheaAccessTokens
-): ConfidentialFundingApi {
-  return new ConfidentialFundingApi(config, nearRpcUrl, accessTokens)
-}
 
 type NearShieldDepositSigner = Pick<
   NearMultichainSigningClient,
@@ -395,7 +382,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   const nearRpc = createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl })
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
     authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,

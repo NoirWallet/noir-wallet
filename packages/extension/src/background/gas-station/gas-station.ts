@@ -14,7 +14,11 @@ import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multicha
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { resolveGasStationPrimaryAccountFromSnapshot } from './gas-station-signer-model'
+import {
+  gasStationSignerFields,
+  resolveGasStationPrimaryAccountFromSnapshot,
+  supportsGasStationSigning
+} from '@/core/gas-station/signer-selection'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import {
@@ -29,11 +33,9 @@ import { credentialSession } from '../wallet/credential-session'
 import {
   deriveEvmGasStationPrivateAddress,
   deriveNearGasStationPrivateAddress,
-  gasStationSignerFields,
   signEvmGasStationMessage,
   signGasStationIdentity,
-  signNearGasStationMessage,
-  supportsGasStationSigning
+  signNearGasStationMessage
 } from './gas-station-signer'
 
 const scopedApis = new Map<string, GasStationApi>()

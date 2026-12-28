@@ -20,16 +20,7 @@ import {
   resolveGasStationSignerFromSnapshot,
   type GasStationIdentityProof,
   type GasStationSigner
-} from './gas-station-signer-model'
-
-export {
-  gasStationSignerFields,
-  resolveGasStationPrimaryAccountFromSnapshot,
-  resolveGasStationSignerFromSnapshot,
-  supportsGasStationSigning,
-  type GasStationIdentityProof,
-  type GasStationSigner
-} from './gas-station-signer-model'
+} from '@/core/gas-station/signer-selection'
 
 const repository = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })

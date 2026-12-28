@@ -1,5 +1,5 @@
 import type { Network } from '@/types'
-import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
+import { quoteShieldDappRoute, type ShieldDappQuoteRequest } from '@/services/shield/dapp/quote'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { getZcashChainId, parseChainId } from '@/core/chains/registry'
@@ -8,7 +8,6 @@ import {
   buildShieldDepositFunding,
   buildShieldReceiveRoute,
   buildShieldTransferRoute,
-  parseShieldAmount,
   type ShieldReceiveRequest,
   type ShieldTransferRequest
 } from '@/services/shield/dapp/routes'
@@ -20,11 +19,9 @@ import {
   type ShieldTransferReview
 } from '@/services/shield/dapp/review'
 import {
-  assertConfidentialQuoteBinding,
   fingerprintConfidentialValue,
   type ConfidentialFundingPlan,
   type ConfidentialFundingReview,
-  type ConfidentialQuote,
   type CreateExternalShieldDepositInput,
   type ExternalShieldDeposit
 } from '@/services/shield'
@@ -37,7 +34,6 @@ import {
   projectShieldDappDepositStatus,
   projectShieldDappOperationDetails,
   projectShieldDappPlanStatus,
-  projectShieldDappQuote,
   shieldDappOperationReport,
   shieldDappPlanAction,
   unknownShieldDappOperation,
@@ -107,12 +103,6 @@ export function shieldDappSiteFingerprint(origin: string): Promise<string> {
   return fingerprintConfidentialValue(origin)
 }
 
-function quoteDeadline(quote: ConfidentialQuote): number {
-  const value = Date.parse(quote.quote.deadline)
-  if (!Number.isSafeInteger(value)) throw new Error('Confidential quote deadline is invalid')
-  return value
-}
-
 /**
  * A Zcash origin-chain deposit refunds to a transparent address.
  * The confidential signer is an EVM account, which the quote service rejects as refundTo.
@@ -155,22 +145,12 @@ export class ShieldDappCoordinator {
     return this.catalog.list()
   }
 
-  async quoteShieldDapp(input: {
-    readonly scope: ShieldAccountScope
-    readonly action: 'receive' | 'transfer'
-    readonly amount: string
-    readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
-    readonly source: Readonly<{ chainId: string; assetId: string }>
-    readonly destination?:
-      | Readonly<{ kind: 'public'; chainId: string; address: string }>
-      | Readonly<{ kind: 'confidential'; accountId: string; chainId?: string }>
-  }) {
+  async quoteShieldDapp(input: ShieldDappQuoteRequest & { readonly scope: ShieldAccountScope }) {
     if (input.scope.network !== this.options.network)
       throw new Error('Confidential network changed')
     if (input.action === 'transfer' && !input.destination) {
       throw new Error('Shield destination chain is invalid.')
     }
-    const swapType = input.swapType ?? 'EXACT_INPUT'
     const source = this.catalog.resolveToken(input.source.chainId, input.source.assetId)
     const signingChain = source.chainId.startsWith('eip155:')
       ? source.chainId
@@ -183,119 +163,29 @@ export class ShieldDappCoordinator {
     ) {
       throw new Error('Active Wallet Account changed')
     }
-    const confidentialDestination =
-      input.destination?.kind === 'confidential' ? input.destination : undefined
-    const publicDestination = input.destination?.kind === 'public' ? input.destination : undefined
-    const destination = this.catalog.resolveTransferDestinationToken(
+    return quoteShieldDappRoute(input, {
       source,
-      input.destination?.chainId
-    )
-    const amountRaw = parseShieldAmount(
-      input.amount,
-      swapType === 'EXACT_OUTPUT' ? destination.decimals : source.decimals
-    )
-    // A different destination chain may credit the connected account. The same chain cannot.
-    if (
-      confidentialDestination &&
-      confidentialDestination.accountId.toLowerCase() === identity.address.toLowerCase() &&
-      destination.chainId === source.chainId
-    ) {
-      throw new Error('Shield recipient account is invalid.')
-    }
-    const recipient = confidentialDestination
-      ? confidentialDestination.accountId
-      : publicDestination
-        ? this.catalog.publicRecipient(publicDestination.chainId, publicDestination.address)
-        : identity.address
-    const zcashReceiveRefundTo =
-      input.action === 'receive' && source.chainId === getZcashChainId(this.options.network)
-        ? selectOwnedTransparentZcashRefundAddress({
-            network: this.options.network,
-            scope: input.scope,
-            account: await this.options.getNativeZecActiveAccount?.()
-          })
-        : undefined
-    const evmReceiveRefundTo =
-      input.action === 'receive' && source.chainId.startsWith('eip155:')
-        ? (await this.options.signer.resolveIdentity(parseChainId(source.chainId).id)).address
-        : undefined
-    const receiveRefundTo = zcashReceiveRefundTo ?? evmReceiveRefundTo
-    const binding = Object.freeze({
-      originAsset: source.protocolAssetId,
-      destinationAsset: destination.protocolAssetId,
-      amountRaw,
+      catalog: this.catalog,
       signerId: identity.address,
-      swapType,
-      slippageBps: 50
-    })
-    const quote =
-      input.action === 'receive'
-        ? await this.options.api.quote({
-            ...binding,
-            ...(receiveRefundTo ? { refundTo: receiveRefundTo } : {}),
-            recipient: identity.address,
-            depositType: 'ORIGIN_CHAIN',
-            refundType: 'ORIGIN_CHAIN',
-            recipientType: 'CONFIDENTIAL_INTENTS',
-            referral: NOIR_RECEIVE_REFERRAL,
-            dry: false,
-            viewer: await this.options.resolveShieldDepositViewer(input.scope, identity)
-          })
-        : await this.options.api.quote({
-            ...binding,
-            recipient,
-            depositType: 'CONFIDENTIAL_INTENTS',
-            refundType: 'CONFIDENTIAL_INTENTS',
-            recipientType: confidentialDestination ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN',
-            referral: NOIR_SEND_REFERRAL,
-            dry: false
-          })
-    assertConfidentialQuoteBinding(
-      quote,
-      input.action === 'receive'
-        ? {
-            ...binding,
-            ...(receiveRefundTo ? { refundTo: receiveRefundTo } : {}),
-            recipient: identity.address,
-            depositType: 'ORIGIN_CHAIN',
-            refundType: 'ORIGIN_CHAIN',
-            recipientType: 'CONFIDENTIAL_INTENTS'
-          }
-        : {
-            ...binding,
-            recipient,
-            depositType: 'CONFIDENTIAL_INTENTS',
-            refundType: 'CONFIDENTIAL_INTENTS',
-            recipientType: confidentialDestination ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN'
-          },
-      this.options.now()
-    )
-    let projected
-    try {
-      projected = projectShieldDappQuote({
-        action: input.action,
-        swapType,
-        amountRaw,
-        amountInRaw: quote.quote.amountIn,
-        amountOutRaw: quote.quote.amountOut,
-        ...(quote.quote.minAmountIn ? { minAmountInRaw: quote.quote.minAmountIn } : {}),
-        minAmountOutRaw: quote.quote.minAmountOut,
-        depositAddress: quote.quote.depositAddress,
-        sourceDecimals: source.decimals,
-        destinationDecimals: destination.decimals,
-        sameAsset: source.protocolAssetId === destination.protocolAssetId,
-        expiresAt: quoteDeadline(quote),
-        source: { chainId: source.chainId, assetId: source.assetId, symbol: source.symbol },
-        destination: {
-          chainId: destination.chainId,
-          assetId: destination.assetId,
-          symbol: destination.symbol
+      api: this.options.api,
+      now: this.options.now,
+      authorizeReceiveQuote: async () => {
+        const refundTo =
+          source.chainId === getZcashChainId(this.options.network)
+            ? selectOwnedTransparentZcashRefundAddress({
+                network: this.options.network,
+                scope: input.scope,
+                account: await this.options.getNativeZecActiveAccount?.()
+              })
+            : source.chainId.startsWith('eip155:')
+              ? (await this.options.signer.resolveIdentity(parseChainId(source.chainId).id)).address
+              : undefined
+        return {
+          ...(refundTo ? { refundTo } : {}),
+          viewer: await this.options.resolveShieldDepositViewer(input.scope, identity)
         }
-      })
-    } catch {
-      throw new Error('Shield quote is invalid.')
-    }
-    return projected
+      }
+    })
   }
 
   async prepareShieldDappReceive(

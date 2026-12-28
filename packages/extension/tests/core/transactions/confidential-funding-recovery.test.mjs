@@ -2315,10 +2315,10 @@ test.describe('confidential funding persisted recovery', () => {
         address: '0x3333333333333333333333333333333333333333'
       }
     }
-    const first = await harness.coordinator.prepareShieldDappTransfer(request)
+    const first = await harness.coordinator.shieldDapp.prepareShieldDappTransfer(request)
     const restarted = harness.restart()
-    const repeated = await restarted.prepareShieldDappTransfer(request)
-    const second = await restarted.prepareShieldDappTransfer({
+    const repeated = await restarted.shieldDapp.prepareShieldDappTransfer(request)
+    const second = await restarted.shieldDapp.prepareShieldDappTransfer({
       ...request,
       origin: dappSiteKey(shieldSite, 'https://other.example')
     })
@@ -2326,7 +2326,7 @@ test.describe('confidential funding persisted recovery', () => {
     expect(second.planId).not.toBe(first.planId)
     expect(second.payloadFingerprint).not.toBe(first.payloadFingerprint)
     const status = { scope: shieldScope, operationId: first.planId, origin: request.origin }
-    await expect(restarted.readShieldDappStatus(status)).resolves.toMatchObject({
+    await expect(restarted.shieldDapp.readShieldDappStatus(status)).resolves.toMatchObject({
       status: 'awaiting-approval'
     })
     await expect(restarted.confirm(second.planId, first.payloadFingerprint)).rejects.toThrow(
@@ -3254,7 +3254,7 @@ test.describe('confidential funding persisted recovery', () => {
     })
 
     expect(
-      await coordinator.readShieldDappStatus({
+      await coordinator.shieldDapp.readShieldDappStatus({
         origin: shieldSite,
         scope: shieldScope,
         operationId: planId
@@ -3413,7 +3413,7 @@ test.describe('confidential funding persisted recovery', () => {
     })
     expect(
       (
-        await coordinatorFor(false, 'SUCCESS').readShieldDappStatus({
+        await coordinatorFor(false, 'SUCCESS').shieldDapp.readShieldDappStatus({
           origin: shieldSite,
           scope: shieldScope,
           operationId: planId

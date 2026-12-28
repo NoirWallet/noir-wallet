@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { isAmountDraft } from '@/lib/number-format'
+import {
+  canWithdrawGasStationAmount,
+  isGasStationWithdrawalAmountDraft,
+  requiresGasStationWithdrawalReview
+} from '@/core/gas-station/withdrawal-amount'
 import { localizeGasStationMessage } from '@/services/gas-station/localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { gasStationBalanceScope, gasStationNetworkScope } from '@/store/gas-station-store'
@@ -19,17 +23,8 @@ import { useWithdrawQuote } from '../hooks/use-withdraw-quote'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import { GasStationWithdrawAmount } from './amount'
 import { GasStationWithdrawDestination } from './destination'
-import { WITHDRAW_USD_DECIMALS } from '@/services/gas-station/withdraw-quote'
 import { GasStationWithdrawReview } from './review'
 
-const units = (value: string): bigint => {
-  const [whole, fraction = ''] = value.split('.')
-  const negative = whole.startsWith('-')
-  const magnitude =
-    BigInt(negative ? whole.slice(1) : whole) * 1_000_000n +
-    BigInt((fraction + '000000').slice(0, 6))
-  return negative ? -magnitude : magnitude
-}
 export function GasStationWithdrawDialog({
   open,
   onOpenChange,
@@ -173,18 +168,14 @@ export function GasStationWithdrawDialog({
     amount,
     recipient: destination
   })
-  const amountError = !isAmountDraft(amount, WITHDRAW_USD_DECIMALS)
+  const amountError = !isGasStationWithdrawalAmountDraft(amount)
     ? t('swap.invalidAmount')
     : quote.quoteError && localizeGasStationMessage(quote.quoteError, t)
-  const amountUnits = quote.amountRaw === null ? null : BigInt(quote.amountRaw)
   const canContinue =
     !!scope &&
     !!chain &&
     !!destination &&
-    !!balance &&
-    amountUnits !== null &&
-    units(balance.debt) === 0n &&
-    amountUnits <= units(balance.available) &&
+    canWithdrawGasStationAmount(quote.amountRaw, balance) &&
     !!selectedToken &&
     quote.quoteReady &&
     !quote.quoteLoading
@@ -270,7 +261,7 @@ export function GasStationWithdrawDialog({
                 )}
               </span>
             </div>
-            {chain && amountUnits !== null && amountUnits > units(chain.withdraw_max_usd) && (
+            {requiresGasStationWithdrawalReview(quote.amountRaw, chain?.withdraw_max_usd) && (
               <p role="status">{t('gasStation.manualReview')}</p>
             )}
             {amountError && (

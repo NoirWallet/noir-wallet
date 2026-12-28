@@ -1,7 +1,9 @@
 import { useTranslation } from '@/i18n'
-import { isAmountDraft } from '@/lib/number-format'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import { WITHDRAW_USD_DECIMALS } from '@/services/gas-station/withdraw-quote'
+import {
+  isGasStationWithdrawalAmountDraft,
+  WITHDRAW_USD_DECIMALS
+} from '@/core/gas-station/withdrawal-amount'
 
 interface GasStationWithdrawAmountProps {
   amount: string
@@ -67,7 +69,7 @@ export function GasStationWithdrawAmount({
         <span>{available === null ? '—' : `$${available}`}</span>
         <button
           type="button"
-          disabled={!available || !isAmountDraft(available, WITHDRAW_USD_DECIMALS)}
+          disabled={!available || !isGasStationWithdrawalAmountDraft(available)}
           onClick={() => available !== null && onAmountChange(available)}
           className="rounded-md bg-white/5 px-2 py-0.5 disabled:cursor-not-allowed"
         >

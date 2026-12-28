@@ -93,9 +93,11 @@ test('refresh status checks and queries the exact site pair without exposing it'
       method: 'shield_getTransactionStatus',
       params: { layer: 'near-confidential', operationId },
       coordinator: {
-        readShieldDappStatus: async input => {
-          assert.deepEqual(input, { origin: embeddedSite, scope, operationId })
-          return { ...report }
+        shieldDapp: {
+          readShieldDappStatus: async input => {
+            assert.deepEqual(input, { origin: embeddedSite, scope, operationId })
+            return { ...report }
+          }
         }
       }
     })
@@ -110,25 +112,46 @@ test('public Shield transfer prepares, asks for approval, and confirms', async (
       method: 'shield_transfer',
       params: publicTransferParams,
       coordinator: {
-        prepareShieldDappTransfer: async input => {
-          calls.push(['prepare', input])
-          return {
-            planId: operationId,
-            phase: 'prepared',
-            payloadFingerprint: 'a'.repeat(64),
-            amount: '0.10',
-            symbol: 'BNB',
-            chainName: 'BNB Smart Chain',
-            assetId: 'eip155:56/slip44:714',
-            sourceAddress: '0x2222222222222222222222222222222222222222',
-            expectedReceive: '0.05',
-            expectedSymbol: 'ETH',
-            quoteDifference: '0.001',
-            destinationAddress: '0x1111111111111111111111111111111111111111',
-            destinationChainName: 'Ethereum',
-            destinationSymbol: 'ETH',
-            destinationAssetId: 'eip155:1/slip44:60'
-          }
+        shieldDapp: {
+          prepareShieldDappTransfer: async input => {
+            calls.push(['prepare', input])
+            return {
+              planId: operationId,
+              phase: 'prepared',
+              payloadFingerprint: 'a'.repeat(64),
+              amount: '0.10',
+              symbol: 'BNB',
+              chainName: 'BNB Smart Chain',
+              assetId: 'eip155:56/slip44:714',
+              sourceAddress: '0x2222222222222222222222222222222222222222',
+              expectedReceive: '0.05',
+              expectedSymbol: 'ETH',
+              quoteDifference: '0.001',
+              destinationAddress: '0x1111111111111111111111111111111111111111',
+              destinationChainName: 'Ethereum',
+              destinationSymbol: 'ETH',
+              destinationAssetId: 'eip155:1/slip44:60'
+            }
+          },
+          reportStoredShieldDappPlan: plan => ({
+            id: plan.planId,
+            layer: 'near-confidential',
+            action: 'transfer',
+            status: 'authorized',
+            source: {
+              chainId: 'eip155:56',
+              assetId: 'eip155:56/slip44:714',
+              symbol: 'BNB',
+              amount: '0.10'
+            },
+            destination: {
+              chainId: 'eip155:1',
+              assetId: 'eip155:1/slip44:60',
+              symbol: 'ETH',
+              amount: '0.05'
+            },
+            references: { transactionHashes: ['0xabc'], orderId: 'order-1' }
+          })
         },
         confirm: async (planId, fingerprint) => {
           calls.push(['confirm', planId, fingerprint])
@@ -138,25 +161,6 @@ test('public Shield transfer prepares, asks for approval, and confirms', async (
             operation: 'withdraw'
           }
         },
-        reportStoredShieldDappPlan: plan => ({
-          id: plan.planId,
-          layer: 'near-confidential',
-          action: 'transfer',
-          status: 'authorized',
-          source: {
-            chainId: 'eip155:56',
-            assetId: 'eip155:56/slip44:714',
-            symbol: 'BNB',
-            amount: '0.10'
-          },
-          destination: {
-            chainId: 'eip155:1',
-            assetId: 'eip155:1/slip44:60',
-            symbol: 'ETH',
-            amount: '0.05'
-          },
-          references: { transactionHashes: ['0xabc'], orderId: 'order-1' }
-        }),
         cancel: async planId => {
           calls.push(['cancel', planId])
         }
@@ -213,28 +217,30 @@ test('Shield receive approval shows the source account, quote, and network fee',
         amount: '0.10'
       },
       coordinator: {
-        prepareShieldDappReceive: async () => ({
-          planId: operationId,
-          phase: 'prepared',
-          payloadFingerprint: 'b'.repeat(64),
-          amount: '0.10',
-          symbol: 'BNB',
-          chainName: 'BNB Smart Chain',
-          assetId: 'eip155:56/slip44:714',
-          sourceAddress: '0x2222222222222222222222222222222222222222',
-          expectedReceive: '0.099',
-          expectedSymbol: 'BNB',
-          quoteDifference: '0.001',
-          networkFee: '0.0001',
-          networkFeeSymbol: 'BNB'
-        }),
+        shieldDapp: {
+          prepareShieldDappReceive: async () => ({
+            planId: operationId,
+            phase: 'prepared',
+            payloadFingerprint: 'b'.repeat(64),
+            amount: '0.10',
+            symbol: 'BNB',
+            chainName: 'BNB Smart Chain',
+            assetId: 'eip155:56/slip44:714',
+            sourceAddress: '0x2222222222222222222222222222222222222222',
+            expectedReceive: '0.099',
+            expectedSymbol: 'BNB',
+            quoteDifference: '0.001',
+            networkFee: '0.0001',
+            networkFeeSymbol: 'BNB'
+          }),
+          reportStoredShieldDappPlan: plan => ({
+            id: plan.planId,
+            layer: 'near-confidential',
+            action: 'receive',
+            status: 'authorized'
+          })
+        },
         confirm: async () => ({ planId: operationId, operation: 'deposit', phase: 'authorized' }),
-        reportStoredShieldDappPlan: plan => ({
-          id: plan.planId,
-          layer: 'near-confidential',
-          action: 'receive',
-          status: 'authorized'
-        }),
         cancel: async () => {
           throw new Error('not called')
         }
@@ -298,18 +304,20 @@ test('Shield Deposit renews its fee within the original approval', async testCon
       amount: '0.10'
     },
     coordinator: {
-      prepareShieldDappReceive: async () => ({
-        planId: operationId,
-        phase: 'awaiting-payment',
-        payloadFingerprint,
-        amount: '0.10',
-        symbol: 'ZEC',
-        chainName: 'Zcash',
-        assetId,
-        sourceAddress: depositAddress,
-        expectedReceive: '0.099',
-        expectedSymbol: 'ZEC'
-      }),
+      shieldDapp: {
+        prepareShieldDappReceive: async () => ({
+          planId: operationId,
+          phase: 'awaiting-payment',
+          payloadFingerprint,
+          amount: '0.10',
+          symbol: 'ZEC',
+          chainName: 'Zcash',
+          assetId,
+          sourceAddress: depositAddress,
+          expectedReceive: '0.099',
+          expectedSymbol: 'ZEC'
+        })
+      },
       quoteShieldDappZcashReceive: async (input, reviewed) => {
         assert.deepEqual(input, { origin: site, scope, operationId, payloadFingerprint })
         if (reviewed) assert.equal(reviewed, payment)
@@ -505,7 +513,7 @@ test('the native Shield deposit enforces expiry and coalesces duplicate confirma
       return { txHash }
     }
   })
-  testContext.mock.method(coordinator, 'readShieldDappStatus', async () => ({
+  testContext.mock.method(coordinator.shieldDapp, 'readShieldDappStatus', async () => ({
     status: record.phase
   }))
   const quoteInput = {
@@ -777,19 +785,24 @@ test('rejected Shield receive cancels the prepared plan and returns 4001', async
           amount: '0.10'
         },
         coordinator: {
-          prepareShieldDappReceive: async () => {
-            calls.push('prepare')
-            return {
-              planId: operationId,
-              phase: 'prepared',
-              payloadFingerprint: 'c'.repeat(64),
-              amount: '0.10',
-              symbol: 'BNB',
-              chainName: 'BNB Smart Chain',
-              assetId: 'eip155:56/slip44:714',
-              sourceAddress: '0x2222222222222222222222222222222222222222',
-              expectedReceive: '0.099',
-              expectedSymbol: 'BNB'
+          shieldDapp: {
+            prepareShieldDappReceive: async () => {
+              calls.push('prepare')
+              return {
+                planId: operationId,
+                phase: 'prepared',
+                payloadFingerprint: 'c'.repeat(64),
+                amount: '0.10',
+                symbol: 'BNB',
+                chainName: 'BNB Smart Chain',
+                assetId: 'eip155:56/slip44:714',
+                sourceAddress: '0x2222222222222222222222222222222222222222',
+                expectedReceive: '0.099',
+                expectedSymbol: 'BNB'
+              }
+            },
+            reportStoredShieldDappPlan: () => {
+              throw new Error('not called')
             }
           },
           cancel: async planId => {
@@ -798,9 +811,6 @@ test('rejected Shield receive cancels the prepared plan and returns 4001', async
           confirm: async () => {
             throw new Error('not called')
           },
-          reportStoredShieldDappPlan: () => {
-            throw new Error('not called')
-          }
         },
         requestApproval: async () => false
       })
@@ -824,17 +834,19 @@ test('confidential Shield transfer accepts another EVM account', async () => {
         destination: { kind: 'confidential', accountId }
       },
       coordinator: {
-        quoteShieldDapp: async input => {
-          calls.push(input.destination)
-          return {
-            layer: 'near-confidential',
-            action: 'transfer',
-            amount: '0.10',
-            fee: '0',
-            expectedReceive: '0.10',
-            expiresAt: 1,
-            source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
-            destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+        shieldDapp: {
+          quoteShieldDapp: async input => {
+            calls.push(input.destination)
+            return {
+              layer: 'near-confidential',
+              action: 'transfer',
+              amount: '0.10',
+              fee: '0',
+              expectedReceive: '0.10',
+              expiresAt: 1,
+              source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
+              destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+            }
           }
         }
       }
@@ -854,32 +866,34 @@ test('confidential Shield transfer accepts another EVM account', async () => {
         }
       },
       coordinator: {
-        prepareShieldDappTransfer: async input => {
-          calls.push(input.destination)
-          return {
-            planId: operationId,
-            phase: 'prepared',
-            payloadFingerprint: 'c'.repeat(64),
-            amount: '0.10',
-            symbol: 'BNB',
-            chainName: 'BNB Smart Chain',
-            assetId: 'eip155:56/slip44:714',
-            destinationAddress: accountId,
-            destinationChainName: 'NEAR Confidential',
-            destinationSymbol: 'BNB',
-            destinationAssetId: 'eip155:56/slip44:714',
-            sourceAddress: '0x2222222222222222222222222222222222222222',
-            expectedReceive: '0.099',
-            expectedSymbol: 'BNB'
-          }
+        shieldDapp: {
+          prepareShieldDappTransfer: async input => {
+            calls.push(input.destination)
+            return {
+              planId: operationId,
+              phase: 'prepared',
+              payloadFingerprint: 'c'.repeat(64),
+              amount: '0.10',
+              symbol: 'BNB',
+              chainName: 'BNB Smart Chain',
+              assetId: 'eip155:56/slip44:714',
+              destinationAddress: accountId,
+              destinationChainName: 'NEAR Confidential',
+              destinationSymbol: 'BNB',
+              destinationAssetId: 'eip155:56/slip44:714',
+              sourceAddress: '0x2222222222222222222222222222222222222222',
+              expectedReceive: '0.099',
+              expectedSymbol: 'BNB'
+            }
+          },
+          reportStoredShieldDappPlan: () => ({
+            id: operationId,
+            layer: 'near-confidential',
+            action: 'transfer',
+            status: 'authorized'
+          })
         },
         confirm: async () => ({ planId: operationId, operation: 'confidential-transfer' }),
-        reportStoredShieldDappPlan: () => ({
-          id: operationId,
-          layer: 'near-confidential',
-          action: 'transfer',
-          status: 'authorized'
-        }),
         cancel: async () => {
           throw new Error('not called')
         }
@@ -917,32 +931,34 @@ test('confidential Shield transfer returns a started plan without confirming aga
         }
       },
       coordinator: {
-        prepareShieldDappTransfer: async () => ({
-          planId: operationId,
-          phase: 'submitting',
-          payloadFingerprint: 'c'.repeat(64),
-          amount: '0.10',
-          symbol: 'BNB',
-          chainName: 'BNB Smart Chain',
-          assetId: 'eip155:56/slip44:714',
-          destinationAddress: '0x3333333333333333333333333333333333333333',
-          destinationChainName: 'NEAR Confidential',
-          destinationSymbol: 'BNB',
-          destinationAssetId: 'eip155:56/slip44:714',
-          sourceAddress: '0x2222222222222222222222222222222222222222',
-          expectedReceive: '0.099',
-          expectedSymbol: 'BNB'
-        }),
+        shieldDapp: {
+          prepareShieldDappTransfer: async () => ({
+            planId: operationId,
+            phase: 'submitting',
+            payloadFingerprint: 'c'.repeat(64),
+            amount: '0.10',
+            symbol: 'BNB',
+            chainName: 'BNB Smart Chain',
+            assetId: 'eip155:56/slip44:714',
+            destinationAddress: '0x3333333333333333333333333333333333333333',
+            destinationChainName: 'NEAR Confidential',
+            destinationSymbol: 'BNB',
+            destinationAssetId: 'eip155:56/slip44:714',
+            sourceAddress: '0x2222222222222222222222222222222222222222',
+            expectedReceive: '0.099',
+            expectedSymbol: 'BNB'
+          }),
+          reportStoredShieldDappPlan: plan => ({
+            id: plan.planId,
+            layer: 'near-confidential',
+            action: 'transfer',
+            status: 'submitting'
+          })
+        },
         getPlan: async planId => {
           calls.push(['get', planId])
           return { planId, phase: 'submitting' }
         },
-        reportStoredShieldDappPlan: plan => ({
-          id: plan.planId,
-          layer: 'near-confidential',
-          action: 'transfer',
-          status: 'submitting'
-        }),
         confirm: async () => {
           throw new Error('not called')
         }
@@ -973,8 +989,10 @@ test('Shield transfer rejects a selected destination token', async () => {
           }
         },
         coordinator: {
-          prepareShieldDappTransfer: async () => {
-            throw new Error('not called')
+          shieldDapp: {
+            prepareShieldDappTransfer: async () => {
+              throw new Error('not called')
+            }
           }
         },
         requestApproval: async () => true
@@ -1000,8 +1018,10 @@ test('confidential Shield transfer rejects a non-EVM or zero account', async () 
             destination: { kind: 'confidential', accountId }
           },
           coordinator: {
-            prepareShieldDappTransfer: async () => {
-              throw new Error('not called')
+            shieldDapp: {
+              prepareShieldDappTransfer: async () => {
+                throw new Error('not called')
+              }
             }
           },
           requestApproval: async () => true
@@ -1014,8 +1034,10 @@ test('confidential Shield transfer rejects a non-EVM or zero account', async () 
 
 test('status refresh rejects a missing or malformed operation id', async () => {
   const coordinator = {
-    readShieldDappStatus: async () => {
-      throw new Error('not called')
+    shieldDapp: {
+      readShieldDappStatus: async () => {
+        throw new Error('not called')
+      }
     }
   }
   for (const params of [
@@ -1086,9 +1108,11 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
           source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
         },
         coordinator: {
-          quoteShieldDapp: async input => {
-            calls.push(input.swapType)
-            return { ...quote, swapType }
+          shieldDapp: {
+            quoteShieldDapp: async input => {
+              calls.push(input.swapType)
+              return { ...quote, swapType }
+            }
           }
         }
       })
@@ -1108,9 +1132,11 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
         }
       },
       coordinator: {
-        quoteShieldDapp: async input => {
-          calls.push(input.swapType ?? 'omitted')
-          return { ...quote, action: 'transfer' }
+        shieldDapp: {
+          quoteShieldDapp: async input => {
+            calls.push(input.swapType ?? 'omitted')
+            return { ...quote, action: 'transfer' }
+          }
         }
       }
     })
@@ -1130,8 +1156,10 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
           source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
         },
         coordinator: {
-          quoteShieldDapp: async () => {
-            throw new Error('not called')
+          shieldDapp: {
+            quoteShieldDapp: async () => {
+              throw new Error('not called')
+            }
           }
         }
       })
@@ -1143,11 +1171,13 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
 test('a disconnected site cannot read or use Shield account data', async () => {
   const touched = []
   const coordinator = {
-    refreshShieldDappBalances: async () => touched.push('balances'),
-    quoteShieldDapp: async () => touched.push('quote'),
-    readShieldDappStatus: async () => touched.push('status'),
-    prepareShieldDappReceive: async () => touched.push('receive'),
-    prepareShieldDappTransfer: async () => touched.push('transfer')
+    shieldDapp: {
+      refreshShieldDappBalances: async () => touched.push('balances'),
+      quoteShieldDapp: async () => touched.push('quote'),
+      readShieldDappStatus: async () => touched.push('status'),
+      prepareShieldDappReceive: async () => touched.push('receive'),
+      prepareShieldDappTransfer: async () => touched.push('transfer')
+    }
   }
   const requests = [
     ['shield_refreshBalances', { layer: 'near-confidential' }],
@@ -1197,20 +1227,22 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
         method: 'shield_transfer',
         params: publicTransferParams,
         coordinator: {
-          prepareShieldDappTransfer: async () => ({
-            planId: operationId,
-            phase: 'prepared',
-            payloadFingerprint: 'd'.repeat(64),
-            amount: '0.10',
-            symbol: 'BNB',
-            chainName: 'BNB Smart Chain',
-            assetId: 'eip155:56/slip44:714',
-            sourceAddress: '0x2222222222222222222222222222222222222222',
-            expectedReceive: '0.05',
-            expectedSymbol: 'ETH',
-            destinationAddress: '0x1111111111111111111111111111111111111111',
-            destinationChainName: 'Ethereum'
-          }),
+          shieldDapp: {
+            prepareShieldDappTransfer: async () => ({
+              planId: operationId,
+              phase: 'prepared',
+              payloadFingerprint: 'd'.repeat(64),
+              amount: '0.10',
+              symbol: 'BNB',
+              chainName: 'BNB Smart Chain',
+              assetId: 'eip155:56/slip44:714',
+              sourceAddress: '0x2222222222222222222222222222222222222222',
+              expectedReceive: '0.05',
+              expectedSymbol: 'ETH',
+              destinationAddress: '0x1111111111111111111111111111111111111111',
+              destinationChainName: 'Ethereum'
+            })
+          },
           cancel: async planId => {
             calls.push(['cancel', planId])
           },
@@ -1237,9 +1269,11 @@ test('Shield balance refresh returns the connected account balances', async () =
       method: 'shield_refreshBalances',
       params: { layer: 'near-confidential' },
       coordinator: {
-        refreshShieldDappBalances: async accountScope => {
-          assert.deepEqual(accountScope, scope)
-          return balances
+        shieldDapp: {
+          refreshShieldDappBalances: async accountScope => {
+            assert.deepEqual(accountScope, scope)
+            return balances
+          }
         }
       }
     })

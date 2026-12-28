@@ -57,7 +57,15 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-key
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
+import {
+  acceptConfidentialFundingReview,
+  buildConfidentialGasStationDraft,
+  buildConfidentialGasStationSubmission,
+  classifyConfidentialFundingPlan,
+  confirmConfidentialFundingReview,
+  continueGasFundedConfidentialReview
+} from '@/services/workflows/confidential-funding-review'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -111,6 +119,7 @@ import {
   confidentialFundingClient,
   previewClusterFeeTier,
   previewReviewedConfidentialDepositFeeTiers,
+  type ClusterNetworkFee,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
 import {
@@ -124,7 +133,6 @@ import {
   useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport,
-  nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
 import type { ConfidentialFundingPlan, ConfidentialFundingReview } from '@/services/shield'
@@ -139,12 +147,9 @@ import {
   buildShieldTransferRequest,
   formatShieldQuoteTime,
   getZcashTokenPickerChain,
-  canOpenShieldActivity,
   getShieldTransferChainIds,
-  hasShieldTransferStarted,
   isClusterTransferRoute,
   isNearIncognitoCatalogAsset,
-  isUnsignedShieldTerminal,
   isShieldTransferRoute,
   listNearShieldPickerAssets,
   listShieldFundingAssets,
@@ -478,19 +483,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     sourceAmountRaw: string
     expectedOutputRaw: string
     minimumOutputRaw: string
-    sourceNetworkFee: {
-      raw: string
-      symbol: string
-      decimals: number
-      gasLimit?: string
-      maxFeePerGasWei?: string | null
-      maxPriorityFeePerGasWei?: string | null
-      gasPriceWei?: string | null
-      transactionType?: 'legacy' | 'eip1559'
-      l1FeeWei?: string
-      storageReserveRaw?: string
-      attachedDepositsRaw?: string
-    }
+    sourceNetworkFee: ClusterNetworkFee
     expiresAt: number
     quoteTimeEstimateSeconds?: number
     quoteAppFeeBps?: number
@@ -2461,12 +2454,27 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
             method: clusterSelected ? 'cluster' : 'directly',
             ...(from === 'shield' && destination ? { destination } : {})
           })
-      const result = await confidentialFundingClient.prepare(request)
-      if (!scopeStillCurrent() || latestShieldReviewKey.current !== expectedKey) {
-        if (result.phase === 'prepared')
-          void confidentialFundingClient.cancel(result.planId).catch(() => {})
-        return false
-      }
+      const result = acceptConfidentialFundingReview(
+        await confidentialFundingClient.prepare(request),
+        scopeStillCurrent() && latestShieldReviewKey.current === expectedKey,
+        review => {
+          if (review.expiresAt <= Date.now()) {
+            reviewAttempt.current = null
+            return 'Shield review expired. Try again.'
+          }
+          if (
+            !matchesShieldReview(review, request) ||
+            (fixedDirection &&
+              !matchesFixedShieldFundsRecipient(
+                review,
+                request,
+                fixedDirection === 'unshield' ? targetAddress : addressFor(from)
+              ))
+          )
+            return 'Shield review changed. Try again.'
+        }
+      )
+      if (!result) return false
       if (result.phase !== 'prepared') {
         const status = await checkShieldPlan(result.planId, expectedKey)
         if (
@@ -2479,23 +2487,6 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         }
         if (status === 'started') reviewAttempt.current = null
         return false
-      }
-      if (result.expiresAt <= Date.now()) {
-        void confidentialFundingClient.cancel(result.planId).catch(() => {})
-        reviewAttempt.current = null
-        throw new Error('Shield review expired. Try again.')
-      }
-      if (
-        !matchesShieldReview(result, request) ||
-        (fixedDirection &&
-          !matchesFixedShieldFundsRecipient(
-            result,
-            request,
-            fixedDirection === 'unshield' ? targetAddress : addressFor(from)
-          ))
-      ) {
-        void confidentialFundingClient.cancel(result.planId).catch(() => {})
-        throw new Error('Shield review changed. Try again.')
       }
       confirmAttemptedPlanId.current = null
       setConfirmUncertain(false)
@@ -2569,23 +2560,24 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     try {
       const plan = await confidentialFundingClient.get(planId)
       if (!stillCurrent()) return null
-      if (canOpenShieldActivity(plan)) {
+      const status = classifyConfidentialFundingPlan(plan)
+      if (status === 'started') {
         openShieldActivity(plan)
         return 'started'
       }
-      if (isUnsignedShieldTerminal(plan)) {
+      if (status === 'failed') {
         if (maximumShield) confirmAttemptedPlanId.current = null
         setPreparedShield(null)
         setConfirmUncertain(false)
         setShieldError(t('swap.transferNotStarted'))
         return 'failed'
       }
-      if (plan.phase !== 'prepared') {
+      if (status === 'pending') {
         setConfirmUncertain(true)
         setShieldError(t('swap.approvalIncomplete'))
         return 'pending'
       }
-      if (maximumShield && plan.phase === 'prepared') confirmAttemptedPlanId.current = null
+      if (maximumShield) confirmAttemptedPlanId.current = null
       setConfirmUncertain(false)
       return 'prepared'
     } catch {
@@ -2672,44 +2664,18 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       }
       if (!scopeStillCurrent() || latestShieldReviewKey.current !== key) return
       const opened = gas.openReview(
-        selected.chain.chain.id.startsWith('near:')
-          ? nearGasStationReviewDraft({
-              intentKey: key,
-              sourceAddress: gasStationFundingAddress,
-              nativeBalance: nativeFeeRaw,
-              nativePrincipal:
-                selected.asset.asset.kind === 'native' ? shieldAmountState.amountRaw : '0',
-              maximumNetworkFee: fee.raw,
-              storageReserve: fee.storageReserveRaw,
-              attachedDeposits: fee.attachedDepositsRaw,
-              scope: JSON.stringify([
-                currentNetwork,
-                effective.walletId,
-                effective.accountId,
-                selected.chain.chain.id,
-                gasStationFundingAddress
-              ]),
-              chainId: selected.chain.chain.id,
-              feeKey: `${key}:${fee.raw}`
-            })
-          : {
-              intentKey: key,
-              sourceAddress: gasStationFundingAddress,
-              nativeBalance: nativeFeeRaw,
-              nativePrincipal:
-                selected.asset.asset.kind === 'native' ? shieldAmountState.amountRaw : '0',
-              maximumNetworkFee: fee.raw,
-              l1FeeWei: fee.l1FeeWei,
-              scope: JSON.stringify([
-                currentNetwork,
-                effective.walletId,
-                effective.accountId,
-                selected.chain.chain.id,
-                gasStationFundingAddress
-              ]),
-              chainId: selected.chain.chain.id,
-              feeKey: `${key}:${fee.raw}`
-            }
+        buildConfidentialGasStationDraft({
+          intentKey: key,
+          network: currentNetwork,
+          walletId: effective.walletId,
+          accountId: effective.accountId,
+          chainId: selected.chain.chain.id,
+          sourceAddress: gasStationFundingAddress,
+          nativeBalance: nativeFeeRaw,
+          nativePrincipal:
+            selected.asset.asset.kind === 'native' ? shieldAmountState.amountRaw : '0',
+          fee
+        })
       )
       if (!opened.ok) {
         setShieldError(opened.error)
@@ -2805,82 +2771,38 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       confirmingShieldRef.current = true
       setConfirmingShield(true)
       setShieldError(null)
-      const feeKey = `${activeStationShieldDraft.key}:${activeStationShieldDraft.sourceNetworkFee.raw}`
       try {
+        const draft = buildConfidentialGasStationDraft({
+          intentKey: activeStationShieldDraft.key,
+          network: currentNetwork,
+          walletId: effective?.walletId,
+          accountId: effective?.accountId,
+          chainId: selected?.chain.chain.id,
+          sourceAddress: gasStationFundingAddress,
+          nativeBalance: nativeFeeRaw,
+          nativePrincipal:
+            selected?.asset.asset.kind === 'native'
+              ? activeStationShieldDraft.sourceAmountRaw
+              : '0',
+          fee: activeStationShieldDraft.sourceNetworkFee
+        })
         const funded = await gas.confirm({
-          feeKey,
-          draft: (selected?.chain.chain.id ?? '').startsWith('near:')
-            ? nearGasStationReviewDraft({
-                intentKey: activeStationShieldDraft.key,
-                sourceAddress: gasStationFundingAddress,
-                nativeBalance: nativeFeeRaw,
-                nativePrincipal:
-                  selected?.asset.asset.kind === 'native'
-                    ? activeStationShieldDraft.sourceAmountRaw
-                    : '0',
-                maximumNetworkFee: activeStationShieldDraft.sourceNetworkFee.raw,
-                storageReserve: activeStationShieldDraft.sourceNetworkFee.storageReserveRaw ?? '0',
-                attachedDeposits:
-                  activeStationShieldDraft.sourceNetworkFee.attachedDepositsRaw ?? '0',
-                scope: JSON.stringify([
-                  currentNetwork,
-                  effective?.walletId,
-                  effective?.accountId,
-                  selected?.chain.chain.id,
-                  gasStationFundingAddress
-                ]),
-                chainId: selected?.chain.chain.id ?? '',
-                feeKey
-              })
-            : {
-                intentKey: activeStationShieldDraft.key,
-                sourceAddress: gasStationFundingAddress,
-                nativeBalance: nativeFeeRaw,
-                nativePrincipal:
-                  selected?.asset.asset.kind === 'native'
-                    ? activeStationShieldDraft.sourceAmountRaw
-                    : '0',
-                maximumNetworkFee: activeStationShieldDraft.sourceNetworkFee.raw,
-                l1FeeWei: activeStationShieldDraft.sourceNetworkFee.l1FeeWei,
-                scope: JSON.stringify([
-                  currentNetwork,
-                  effective?.walletId,
-                  effective?.accountId,
-                  selected?.chain.chain.id,
-                  gasStationFundingAddress
-                ]),
-                chainId: selected?.chain.chain.id ?? '',
-                feeKey
-              },
-          describeError: cause => getSwapQuoteFailureMessage(cause),
-          expiresAt: activeStationShieldDraft.expiresAt,
-          continuation: {
-            kind: 'confidential',
+          ...buildConfidentialGasStationSubmission({
+            draft,
             request: activeStationShieldDraft.request,
-            planId: crypto.randomUUID()
-          },
-          activity: {
-            kind:
-              activeStationShieldDraft.request.operation === 'deposit'
-                ? 'shield'
-                : activeStationShieldDraft.request.operation === 'swap'
-                  ? 'swap'
-                  : 'withdraw',
-            senderAddress: gasStationFundingAddress,
-            recipientAddress: targetAddress || gasStationFundingAddress,
-            recipientChainId: destination?.chain.chain.id ?? selected?.chain.chain.id ?? '',
-            assetId: selected?.asset.asset.id ?? '',
-            amountRaw: activeStationShieldDraft.sourceAmountRaw,
-            feeAssetId: nativeFeeAsset.asset.id,
-            feeLimitRaw: activeStationShieldDraft.sourceNetworkFee.raw
-          },
-          continue: async task => {
-            setStationShieldDraft(null)
-            if (task?.result?.kind === 'confidential') {
-              const plan = await confidentialFundingClient.get(task.result.planId)
-              if (canOpenShieldActivity(plan)) openShieldActivity(plan)
-              else await checkShieldPlan(plan.planId)
+            expiresAt: activeStationShieldDraft.expiresAt,
+            activity: {
+              recipientAddress: targetAddress || gasStationFundingAddress,
+              recipientChainId: destination?.chain.chain.id ?? selected?.chain.chain.id ?? '',
+              assetId: selected?.asset.asset.id ?? '',
+              amountRaw: activeStationShieldDraft.sourceAmountRaw,
+              feeAssetId: nativeFeeAsset.asset.id
             }
+          }),
+          describeError: cause => getSwapQuoteFailureMessage(cause),
+          continue: task => {
+            setStationShieldDraft(null)
+            return continueGasFundedConfidentialReview(task, openShieldActivity, checkShieldPlan)
           }
         })
         if (funded.error) setShieldError(funded.error)
@@ -2908,26 +2830,30 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     setConfirmingShield(true)
     setShieldError(null)
     try {
-      if (confirmUncertain) {
-        const status = await checkShieldPlan(pending.planId)
-        if (status === 'prepared' && scopeStillCurrent()) setShieldError(t('swap.reviewAgain'))
-        return
-      }
-      confirmAttemptedPlanId.current = pending.planId
-      const plan = await runWalletConfirm(
-        hardwareShield && usesWalletSigning(activeAccount?.walletSource),
-        () => confidentialFundingClient.confirm(pending.planId, pending.payloadFingerprint)
+      if (!confirmUncertain) confirmAttemptedPlanId.current = pending.planId
+      const result = await confirmConfidentialFundingReview({
+        review: pending,
+        checkOnly: confirmUncertain,
+        hosted:
+          !confirmUncertain && hardwareShield && usesWalletSigning(activeAccount?.walletSource),
+        openOnNeedsAuth: false,
+        openActivity: openShieldActivity,
+        inspect: checkShieldPlan
+      })
+      if (
+        !result ||
+        result.kind === 'check-failed' ||
+        result.status !== 'prepared' ||
+        !scopeStillCurrent()
       )
-      if (hasShieldTransferStarted(plan)) openShieldActivity(plan)
-      else await checkShieldPlan(plan.planId)
-    } catch (error) {
-      const status = await checkShieldPlan(pending.planId)
-      if (status === 'prepared' && scopeStillCurrent())
-        setShieldError(
-          pending.expiresAt <= Date.now()
+        return
+      setShieldError(
+        result.kind === 'checked'
+          ? t('swap.reviewAgain')
+          : pending.expiresAt <= Date.now()
             ? t('swap.shieldReviewExpired')
-            : (signingFailureMessage(error) ?? getSwapQuoteFailureMessage(error))
-        )
+            : (signingFailureMessage(result.cause) ?? getSwapQuoteFailureMessage(result.cause))
+      )
     } finally {
       confirmingShieldRef.current = false
       if (scopeStillCurrent()) setConfirmingShield(false)

@@ -14,9 +14,10 @@ import {
   type MergeRecord
 } from '@/services/gas-station/api/endpoints'
 import { NoirApiError } from '@/services/api/noir-api-client'
+import { waitForGasStationMerge } from '@/services/gas-station/merge-status'
+import { resolveGasStationPrimaryAccountFromSnapshot } from '@/core/gas-station/signer-selection'
 import { credentialSession } from '../wallet/credential-session'
 import {
-  resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationWalletAddress,
   signGasStationIdentity,
   signGasStationWalletIdentity
@@ -35,9 +36,6 @@ interface Dependencies {
   readActiveScope: () => Promise<Scope | null>
   isUnavailable: () => boolean
 }
-
-const MERGE_POLL_MS = 1_000
-const MERGE_POLL_LIMIT = 20
 
 function mainApi(network: Network): GasStationApi {
   return new GasStationApi({
@@ -193,16 +191,6 @@ async function inspectSourceBalance(
   return { mergeable: true, balance }
 }
 
-async function waitForMerge(api: GasStationApi, id: string): Promise<MergeRecord> {
-  let latest = await api.merge(id)
-  for (let attempt = 0; attempt < MERGE_POLL_LIMIT; attempt++) {
-    if (latest.status === 'DONE' || latest.status === 'REJECTED') return latest
-    await new Promise(resolve => setTimeout(resolve, MERGE_POLL_MS))
-    latest = await api.merge(id)
-  }
-  return latest
-}
-
 async function submitMerge(
   message: Record<string, unknown>,
   dependencies: Dependencies
@@ -260,7 +248,7 @@ async function submitMerge(
     target: proofFields(targetProof),
     sources: [proofFields(sourceProof)]
   })
-  return waitForMerge(api, created.id)
+  return waitForGasStationMerge(api, created.id)
 }
 
 function respondError(

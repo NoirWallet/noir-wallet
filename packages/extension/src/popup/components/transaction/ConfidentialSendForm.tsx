@@ -59,7 +59,16 @@ import {
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
+import {
+  acceptConfidentialFundingReview,
+  buildConfidentialGasStationDraft,
+  buildConfidentialGasStationSubmission,
+  classifyConfidentialFundingPlan,
+  confirmConfidentialFundingReview,
+  continueGasFundedConfidentialReview,
+  matchesConfidentialSendReview
+} from '@/services/workflows/confidential-funding-review'
 import { buildShieldActionPath } from '@/services/shield/action-selection'
 import {
   getSwapQuoteNotice,
@@ -77,15 +86,13 @@ import {
   confidentialFundingClient,
   previewClusterFeeTier,
   previewClusterNetworkFeeTiers,
+  type ClusterNetworkFee,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
   buildExternalShieldWithdrawRequest,
-  canOpenShieldActivity,
-  isUnsignedShieldTerminal,
-  matchesExternalShieldWithdrawReview,
   listShieldFundingAssets,
   createShieldSendRoutes,
   estimateShieldSendRouteFee,
@@ -113,7 +120,6 @@ import {
   useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport,
-  nearGasStationReviewDraft,
   nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
 import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
@@ -247,19 +253,7 @@ export function ConfidentialSendForm({
       appFeeBps?: number
       timeEstimateSeconds?: number
     }
-    sourceNetworkFee: {
-      raw: string
-      symbol: string
-      decimals: number
-      gasLimit?: string
-      maxFeePerGasWei?: string | null
-      maxPriorityFeePerGasWei?: string | null
-      gasPriceWei?: string | null
-      transactionType?: 'legacy' | 'eip1559'
-      l1FeeWei?: string
-      storageReserveRaw?: string
-      attachedDepositsRaw?: string
-    }
+    sourceNetworkFee: ClusterNetworkFee
   }> | null>(null)
   const quoteReview = useQuoteReview()
   const preparedRef = useRef(prepared)
@@ -713,7 +707,7 @@ export function ConfidentialSendForm({
       wallet.currentNetwork === network
     )
   }
-  const openActivity = (transactionId: string) => {
+  const openActivity = ({ transactionId }: { readonly transactionId: string }) => {
     if (!scopeStillCurrent() || !account) return
     preparedRef.current = null
     setPrepared(null)
@@ -893,44 +887,17 @@ export function ConfidentialSendForm({
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
       const intentKey = JSON.stringify(request)
       const opened = gas.openReview(
-        source.chain.chain.id.startsWith('near:')
-          ? nearGasStationReviewDraft({
-              intentKey,
-              sourceAddress,
-              nativeBalance: nativeFeeRaw,
-              nativePrincipal:
-                source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
-              maximumNetworkFee: fee.raw,
-              storageReserve: fee.storageReserveRaw,
-              attachedDeposits: fee.attachedDepositsRaw,
-              scope: JSON.stringify([
-                network,
-                account.walletId,
-                account.accountId,
-                source.chain.chain.id,
-                sourceAddress
-              ]),
-              chainId: source.chain.chain.id,
-              feeKey: `${intentKey}:${fee.raw}`
-            })
-          : {
-              intentKey,
-              sourceAddress,
-              nativeBalance: nativeFeeRaw,
-              nativePrincipal:
-                source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
-              maximumNetworkFee: fee.raw,
-              l1FeeWei: fee.l1FeeWei,
-              scope: JSON.stringify([
-                network,
-                account.walletId,
-                account.accountId,
-                source.chain.chain.id,
-                sourceAddress
-              ]),
-              chainId: source.chain.chain.id,
-              feeKey: `${intentKey}:${fee.raw}`
-            }
+        buildConfidentialGasStationDraft({
+          intentKey,
+          network,
+          walletId: account.walletId,
+          accountId: account.accountId,
+          chainId: source.chain.chain.id,
+          sourceAddress,
+          nativeBalance: nativeFeeRaw,
+          nativePrincipal: source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
+          fee
+        })
       )
       if (!opened.ok) {
         setError(opened.error)
@@ -988,25 +955,21 @@ export function ConfidentialSendForm({
     quoteReview.begin(submittedDraftKey, confidentialQuoteTerms(preview))
     try {
       const request = fundingRequest ?? previewRequest
-      const review = await confidentialFundingClient.prepare(request)
-      if (!scopeStillCurrent() || latestDraftKey.current !== submittedDraftKey) {
-        if (review.phase === 'prepared')
-          void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        return
-      }
+      const review = acceptConfidentialFundingReview(
+        await confidentialFundingClient.prepare(request),
+        scopeStillCurrent() && latestDraftKey.current === submittedDraftKey,
+        review =>
+          matchesConfidentialSendReview(review, request, {
+            source: source.asset.metadata.decimals,
+            destination: destination.asset.metadata.decimals
+          })
+            ? undefined
+            : t('send.reviewChanged')
+      )
+      if (!review) return
       if (review.phase !== 'prepared') {
-        openActivity(review.transactionId)
+        openActivity(review)
         return
-      }
-      if (
-        !matchesExternalShieldWithdrawReview(review, request, {
-          source: source.asset.metadata.decimals,
-          destination: destination.asset.metadata.decimals
-        }) ||
-        review.purpose !== request.purpose
-      ) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        throw new Error(t('send.reviewChanged'))
       }
       confirmationAttempt.current = null
       setUncertain(false)
@@ -1049,11 +1012,12 @@ export function ConfidentialSendForm({
   const inspectPlan = async (planId: string) => {
     const plan = await confidentialFundingClient.get(planId)
     if (!scopeStillCurrent()) return 'changed'
-    if (canOpenShieldActivity(plan)) {
-      openActivity(plan.transactionId)
+    const status = classifyConfidentialFundingPlan(plan)
+    if (status === 'started') {
+      openActivity(plan)
       return 'started'
     }
-    if (isUnsignedShieldTerminal(plan)) {
+    if (status === 'failed') {
       preparedRef.current = null
       setPrepared(null)
       quoteReview.reset()
@@ -1061,7 +1025,7 @@ export function ConfidentialSendForm({
       setError(t('send.notStarted'))
       return 'failed'
     }
-    return plan.phase === 'prepared' ? 'prepared' : 'pending'
+    return status
   }
   const refreshReview = async () => {
     if (!prepared || busy || uncertain || !canManageNear || !scopeStillCurrent()) return
@@ -1099,10 +1063,18 @@ export function ConfidentialSendForm({
         }
         return
       }
-      const review = await confidentialFundingClient.prepare(current.request)
-      if (!scopeStillCurrent() || latestDraftKey.current !== submittedDraftKey) {
-        if (review.phase === 'prepared')
-          void confidentialFundingClient.cancel(review.planId).catch(() => {})
+      const review = acceptConfidentialFundingReview(
+        await confidentialFundingClient.prepare(current.request),
+        scopeStillCurrent() && latestDraftKey.current === submittedDraftKey,
+        review =>
+          matchesConfidentialSendReview(review, current.request, {
+            source: current.source.asset.metadata.decimals,
+            destination: current.destination.asset.metadata.decimals
+          })
+            ? undefined
+            : t('send.reviewChanged')
+      )
+      if (!review) {
         if (reviewRequestId.current === requestId) {
           preparedRef.current = null
           setPrepared(previous =>
@@ -1113,18 +1085,8 @@ export function ConfidentialSendForm({
         return
       }
       if (review.phase !== 'prepared') {
-        openActivity(review.transactionId)
+        openActivity(review)
         return
-      }
-      if (
-        !matchesExternalShieldWithdrawReview(review, current.request, {
-          source: current.source.asset.metadata.decimals,
-          destination: current.destination.asset.metadata.decimals
-        }) ||
-        review.purpose !== current.request.purpose
-      ) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        throw new Error(t('send.reviewChanged'))
       }
       if (
         !quoteReview.stage(submittedDraftKey, {
@@ -1228,81 +1190,38 @@ export function ConfidentialSendForm({
       setBusy(true)
       setError(null)
       const intentKey = JSON.stringify(stationDraft.request)
-      const feeKey = `${intentKey}:${stationDraft.sourceNetworkFee.raw}`
       try {
+        const draft = buildConfidentialGasStationDraft({
+          intentKey,
+          network,
+          walletId: account.walletId,
+          accountId: account.accountId,
+          chainId: stationDraft.source.chain.chain.id,
+          sourceAddress,
+          nativeBalance: nativeFeeRaw,
+          nativePrincipal:
+            stationDraft.source.asset.asset.kind === 'native'
+              ? stationDraft.request.source.amountRaw
+              : '0',
+          fee: stationDraft.sourceNetworkFee
+        })
         const funded = await gas.confirm({
-          feeKey,
-          draft: stationDraft.source.chain.chain.id.startsWith('near:')
-            ? nearGasStationReviewDraft({
-                intentKey,
-                sourceAddress,
-                nativeBalance: nativeFeeRaw,
-                nativePrincipal:
-                  stationDraft.source.asset.asset.kind === 'native'
-                    ? stationDraft.request.source.amountRaw
-                    : '0',
-                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
-                storageReserve: stationDraft.sourceNetworkFee.storageReserveRaw ?? '0',
-                attachedDeposits: stationDraft.sourceNetworkFee.attachedDepositsRaw ?? '0',
-                scope: JSON.stringify([
-                  network,
-                  account.walletId,
-                  account.accountId,
-                  stationDraft.source.chain.chain.id,
-                  sourceAddress
-                ]),
-                chainId: stationDraft.source.chain.chain.id,
-                feeKey
-              })
-            : {
-                intentKey,
-                sourceAddress,
-                nativeBalance: nativeFeeRaw,
-                nativePrincipal:
-                  stationDraft.source.asset.asset.kind === 'native'
-                    ? stationDraft.request.source.amountRaw
-                    : '0',
-                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
-                l1FeeWei: stationDraft.sourceNetworkFee.l1FeeWei,
-                scope: JSON.stringify([
-                  network,
-                  account.walletId,
-                  account.accountId,
-                  stationDraft.source.chain.chain.id,
-                  sourceAddress
-                ]),
-                chainId: stationDraft.source.chain.chain.id,
-                feeKey
-              },
-          describeError: cause => getSwapQuoteFailureMessage(cause),
-          expiresAt: stationDraft.preview.expiresAt,
-          continuation: {
-            kind: 'confidential',
+          ...buildConfidentialGasStationSubmission({
+            draft,
             request: stationDraft.request,
-            planId: crypto.randomUUID()
-          },
-          activity: {
-            kind:
-              stationDraft.request.operation === 'deposit'
-                ? 'shield'
-                : stationDraft.request.operation === 'swap'
-                  ? 'swap'
-                  : 'withdraw',
-            senderAddress: sourceAddress,
-            recipientAddress: stationDraft.request.externalRecipient ?? sourceAddress,
-            recipientChainId: stationDraft.destination.chain.chain.id,
-            assetId: stationDraft.source.asset.asset.id,
-            amountRaw: stationDraft.request.source.amountRaw,
-            feeAssetId: nativeFeeAsset.asset.id,
-            feeLimitRaw: stationDraft.sourceNetworkFee.raw
-          },
-          continue: async task => {
-            setStationDraft(null)
-            if (task?.result?.kind === 'confidential') {
-              const plan = await confidentialFundingClient.get(task.result.planId)
-              if (canOpenShieldActivity(plan)) openActivity(plan.transactionId)
-              else await inspectPlan(plan.planId)
+            expiresAt: stationDraft.preview.expiresAt,
+            activity: {
+              recipientAddress: stationDraft.request.externalRecipient ?? sourceAddress,
+              recipientChainId: stationDraft.destination.chain.chain.id,
+              assetId: stationDraft.source.asset.asset.id,
+              amountRaw: stationDraft.request.source.amountRaw,
+              feeAssetId: nativeFeeAsset.asset.id
             }
+          }),
+          describeError: cause => getSwapQuoteFailureMessage(cause),
+          continue: task => {
+            setStationDraft(null)
+            return continueGasFundedConfidentialReview(task, openActivity, inspectPlan)
           }
         })
         if (funded.error) setError(funded.error)
@@ -1327,41 +1246,30 @@ export function ConfidentialSendForm({
     setBusy(true)
     setError(null)
     try {
-      if (uncertain) {
-        const state = await inspectPlan(prepared.review.planId)
-        if (!scopeStillCurrent()) return
-        if (state === 'prepared') {
-          setUncertain(false)
-          setError(t('send.reviewAgain'))
-        }
-        return
-      }
-      confirmationAttempt.current = prepared.review.planId
-      const plan = await runWalletConfirm(usesWalletSigning(activeAccount?.walletSource), () =>
-        confidentialFundingClient.confirm(
-          prepared.review.planId,
-          prepared.review.payloadFingerprint
+      if (!uncertain) confirmationAttempt.current = prepared.review.planId
+      const result = await confirmConfidentialFundingReview({
+        review: prepared.review,
+        checkOnly: uncertain,
+        hosted: !uncertain && usesWalletSigning(activeAccount?.walletSource),
+        openOnNeedsAuth: true,
+        openActivity,
+        inspect: inspectPlan,
+        canRecover: scopeStillCurrent
+      })
+      if (!result || !scopeStillCurrent()) return
+      if (result.kind === 'check-failed') {
+        setUncertain(true)
+        setError(t('send.checkBeforeRetry'))
+      } else if (result.status === 'prepared') {
+        setUncertain(false)
+        setError(
+          result.kind === 'checked'
+            ? t('send.reviewAgain')
+            : classifyError(result.cause).userMessage
         )
-      )
-      if (canOpenShieldActivity(plan)) openActivity(plan.transactionId)
-      else await inspectPlan(plan.planId)
-    } catch (cause) {
-      if (!scopeStillCurrent()) return
-      try {
-        const state = await inspectPlan(prepared.review.planId)
-        if (!scopeStillCurrent()) return
-        if (state === 'prepared') {
-          setUncertain(false)
-          setError(classifyError(cause).userMessage)
-        } else if (state === 'pending') {
-          setUncertain(true)
-          setError(t('send.statusPending'))
-        }
-      } catch {
-        if (scopeStillCurrent()) {
-          setUncertain(true)
-          setError(t('send.checkBeforeRetry'))
-        }
+      } else if (result.kind === 'recovered' && result.status === 'pending') {
+        setUncertain(true)
+        setError(t('send.statusPending'))
       }
     } finally {
       if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey)
@@ -1414,14 +1322,13 @@ export function ConfidentialSendForm({
         cancelledPlanId.current = prepared.review.planId
       }
       const request = { ...previewRequest, feeSelection: next }
-      const review = await confidentialFundingClient.prepare(request)
-      if (!scopeStillCurrent()) {
-        if (review.phase === 'prepared')
-          void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        return
-      }
+      const review = acceptConfidentialFundingReview(
+        await confidentialFundingClient.prepare(request),
+        scopeStillCurrent()
+      )
+      if (!review) return
       if (review.phase !== 'prepared') {
-        openActivity(review.transactionId)
+        openActivity(review)
         return
       }
       setEvmMoveFee(next)
