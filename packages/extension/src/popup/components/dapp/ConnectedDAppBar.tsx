@@ -189,6 +189,7 @@ function DAppNetworkSelector({
       id: option.chainId,
       name: option.displayName,
       icon: option.iconChain,
+      note: option.requiresApproval ? t('dapp.connectAndSwitch') : undefined,
       disabled: loading || switching !== null
     })) ?? []
   if (!loading && !state && !error) return null
