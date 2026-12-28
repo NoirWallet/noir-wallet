@@ -11,7 +11,10 @@ import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import type { Network } from '@/types'
 import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 import type { ChainToken, GasStationChain } from '@/core/gas-station/catalog-types'
-import { gasStationWalletChainId } from '@/core/gas-station/supported-chains'
+import {
+  gasStationWalletChainId,
+  isGasStationBindFamily
+} from '@/core/gas-station/supported-chains'
 import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'
 
 function contractsMatch(family: string, left: string, right: string): boolean {
@@ -79,10 +82,7 @@ export function resolveGasStationWithdrawPair(input: {
     !input.recipient
   )
     return null
-  if (
-    !input.chain.withdraw_enabled ||
-    !['evm', 'solana', 'near'].includes(input.chain.chain_family)
-  )
+  if (!input.chain.withdraw_enabled || !isGasStationBindFamily(input.chain.chain_family))
     return null
   const gasToken = input.chain.tokens.find(
     item => item.symbol === input.token && item.withdraw_enabled

@@ -1,16 +1,9 @@
-const NEAR_IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
+import { isNearImplicitAccountId } from '@/core/chains/near/identifiers'
+import { normalizeGasStationBindingAddress } from './supported-chains'
 
 export interface GasStationWithdrawAddress {
   readonly value: string
   readonly privacy: string
-}
-
-function normalizeWithdrawAddress(family: string, address: string): string {
-  return family === 'evm' || family === 'near' ? address.toLowerCase() : address
-}
-
-function isNearImplicitAccountId(address: string): boolean {
-  return NEAR_IMPLICIT_ACCOUNT_ID.test(address)
 }
 
 /**
@@ -26,7 +19,7 @@ export function selectGasStationWithdrawAddresses(
     ...new Set(
       addresses
         .filter(address => address.privacy === 'transparent')
-        .map(address => normalizeWithdrawAddress(family, address.value))
+        .map(address => normalizeGasStationBindingAddress(family, address.value))
     )
   ]
   if (family !== 'near') return unique

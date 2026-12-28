@@ -1,18 +1,13 @@
 import { isMainWalletWithdrawalAccount } from '@/core/gas-station/withdrawal-eligibility'
 import { useGasStationBindingStore } from '@/store/gas-station-store'
-import type { ChainFamily, GasStationApi } from './api/endpoints'
+import {
+  normalizeGasStationBindingAddress,
+  type GasStationBindFamily
+} from '@/core/gas-station/supported-chains'
+import type { GasStationApi } from './api/endpoints'
 import { GasStationBindingError } from './binding-error'
 
-export type GasStationBindFamily = Exclude<ChainFamily, 'zec'>
-
-export function normalizeGasStationBindingAddress(
-  family: GasStationBindFamily,
-  address: string
-): string {
-  return family === 'solana' ? address : address.toLowerCase()
-}
-
-function isBoundAddress(
+export function isBoundAddress(
   family: GasStationBindFamily,
   address: string,
   item: { chain_family: string; address: string; bound: boolean }

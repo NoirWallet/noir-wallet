@@ -7,6 +7,21 @@ import { getZcashChainId } from '@/core/chains/registry'
 import type { Network } from '@/types/wallet'
 import type { GasStationChain } from './catalog-types'
 
+const bindingFamilies = ['evm', 'near', 'solana'] as const
+export type GasStationBindFamily = (typeof bindingFamilies)[number]
+
+export function isGasStationBindFamily(family: string): family is GasStationBindFamily {
+  return bindingFamilies.some(candidate => candidate === family)
+}
+
+export function normalizeGasStationBindingAddress(family: string, address: string): string {
+  return family === 'evm' || family === 'near' ? address.toLowerCase() : address
+}
+
+export function supportsGasStationFunding(family: string): family is 'evm' | 'near' {
+  return family === 'evm' || family === 'near'
+}
+
 const BUILTIN_EVM_CHAIN_IDS: ReadonlySet<string> = new Set(
   [...getEvmNetworkConfigs('mainnet'), ...getEvmNetworkConfigs('testnet')].map(
     config => config.chainId
