@@ -2,6 +2,7 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import type { AccountData, Network, WalletItem } from '@/types'
 import { isZcashHardwareKeySource } from './hardware-wallet-data'
+import { hasSoftwareNetworkAccountPolicy } from './software-network-accounts'
 
 export function isAccountProjected(wallet: WalletItem, account: AccountData): boolean {
   return (
@@ -87,7 +88,13 @@ export function resolveNetworkChanges(
   const current = accountNetworkFamilies(account, network)
   const added = new Set(selected.filter(family => !current.includes(family)))
   const removed = new Set(current.filter(family => !selected.includes(family)))
-  return { added, removed, needsSoftwareMetadataSync: added.has('near') }
+  return {
+    added,
+    removed,
+    needsSoftwareMetadataSync: [...added].some(
+      family => family === 'near' || hasSoftwareNetworkAccountPolicy(family)
+    )
+  }
 }
 
 /** Families that stay on when an account has no stored selection. NEAR is off until chosen. */

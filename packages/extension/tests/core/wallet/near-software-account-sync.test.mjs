@@ -113,10 +113,18 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
   ).outputText
   let nearFinished = false
   let destroyedWhileNearPending = false
+  let clientCount = 0
+  let bindingCount = 0
   class FakeClient {
+    constructor() {
+      clientCount += 1
+    }
     async execute(request) {
-      if (request.payload.family === 'solana') throw new Error('solana failed')
-      await new Promise(resolve => setTimeout(resolve, 30))
+      if (request.payload.family === 'solana') {
+        assert.equal(nearFinished, false)
+        throw new Error('solana failed')
+      }
+      await new Promise(resolve => setImmediate(resolve))
       nearFinished = true
       return derivedAccount()
     }
@@ -127,8 +135,10 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
   const dependencies = {
     '@/infrastructure/keyring/multichain/command-client': { MultichainCommandClient: FakeClient },
     '@/config/networks': {
-      getNearNetworkConfig: () => ({ chainId }),
-      getSolanaNetworkConfig: () => ({ chainId: 'solana:mainnet' })
+      getNearNetworkConfig: () => ({ chainId })
+    },
+    '@/core/wallet/software-network-accounts': {
+      softwareNetworkAccounts: { solana: { chainId: () => 'solana:mainnet' } }
     },
     '@/core/chains/near': {},
     '@/core/chains/solana': {},
@@ -141,7 +151,10 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
     '@/core/keyring/protocol/raw-wallet-engine': {},
     './credential-session': {
       credentialSession: {
-        getCredentialBinding: async () => ({ kind: 'credential', keyDomainId: 'wallet-1' })
+        getCredentialBinding: async () => {
+          bindingCount += 1
+          return { kind: 'credential', keyDomainId: 'wallet-1' }
+        }
       }
     }
   }
@@ -157,11 +170,13 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
       keyDomainId: 'wallet-1',
       accountIndex: 0,
       network: 'mainnet',
-      solanaEnabled: true,
+      publicFamilies: ['solana'],
       nearEnabled: true
     }),
     /solana failed/
   )
   assert.equal(nearFinished, true)
   assert.equal(destroyedWhileNearPending, false)
+  assert.equal(clientCount, 1)
+  assert.equal(bindingCount, 1)
 })
