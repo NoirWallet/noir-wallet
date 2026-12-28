@@ -1,8 +1,5 @@
 import {
-  BITCOIN_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG,
-  NEAR_CHAIN_FEATURE_FLAG,
-  SOLANA_CHAIN_FEATURE_FLAG,
+  privateKeyAdapterFamily,
   isChainFamilyEnabled,
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
@@ -16,7 +13,7 @@ export function resolveEvmFeatureRuntimePolicy(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): EvmFeatureRuntimePolicy {
   return Object.freeze({
-    newOperationsEnabled: enabledFlags.includes(EVM_CHAIN_FEATURE_FLAG),
+    newOperationsEnabled: isChainFamilyEnabled('evm', enabledFlags),
     transactionRecoveryEnabled: true
   })
 }
@@ -30,7 +27,7 @@ export function resolveBitcoinFeatureRuntimePolicy(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): BitcoinFeatureRuntimePolicy {
   return Object.freeze({
-    newOperationsEnabled: enabledFlags.includes(BITCOIN_CHAIN_FEATURE_FLAG),
+    newOperationsEnabled: isChainFamilyEnabled('bitcoin', enabledFlags),
     transactionRecoveryEnabled: true
   })
 }
@@ -43,7 +40,7 @@ export function resolveSolanaFeatureRuntimePolicy(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): SolanaFeatureRuntimePolicy {
   return Object.freeze({
-    newOperationsEnabled: enabledFlags.includes(SOLANA_CHAIN_FEATURE_FLAG)
+    newOperationsEnabled: isChainFamilyEnabled('solana', enabledFlags)
   })
 }
 
@@ -55,7 +52,7 @@ export function resolveNearFeatureRuntimePolicy(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): NearFeatureRuntimePolicy {
   return Object.freeze({
-    newOperationsEnabled: enabledFlags.includes(NEAR_CHAIN_FEATURE_FLAG)
+    newOperationsEnabled: isChainFamilyEnabled('near', enabledFlags)
   })
 }
 
@@ -63,8 +60,7 @@ export function isNewWalletFamilyEnabled(
   family: string,
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): boolean {
-  const canonical = family === 'eip155' ? 'evm' : family === 'bip122' ? 'bitcoin' : family
-  return isChainFamilyEnabled(canonical, enabledFlags)
+  return isChainFamilyEnabled(privateKeyAdapterFamily(family) ?? family, enabledFlags)
 }
 
 export function areNewHardwareWalletFamiliesEnabled(

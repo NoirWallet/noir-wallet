@@ -4,7 +4,7 @@ import {
 } from '@/core/accounts/application/key-source-chain-policy'
 import { executionCapabilities, type ExecutionMode } from '@/core/accounts/execution-identity'
 import type { KeyDomainSource } from '@/core/keyring/domain'
-import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { ADAPTER_FAMILIES, type AdapterFamily } from '@/config/multichain-feature-flags'
 import { addressAdapters, type AddressAdapter } from './address-adapter'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import type { PortfolioSourceReader } from '@/ports/portfolio-source'
@@ -29,11 +29,7 @@ export interface ChainAdapterAccount extends ChainAdapterScope {
   readonly enabled: boolean
 }
 
-export type AdapterFamily = {
-  [Family in ChainFamily]: (typeof CHAIN_FAMILY_POLICY)[Family]['flag'] extends null
-    ? never
-    : Family
-}[ChainFamily]
+export type { AdapterFamily }
 
 export type ChainFamilyAdapter<Operations, Family extends AdapterFamily = AdapterFamily> = Readonly<
   Operations & { family: Family; address: AddressAdapter }
@@ -42,12 +38,9 @@ export type ChainFamilyAdapter<Operations, Family extends AdapterFamily = Adapte
 export function defineChainCapabilities<const Table extends Record<AdapterFamily, object>>(
   table: Table & Record<Exclude<keyof Table, AdapterFamily>, never>
 ) {
-  const families = CHAIN_FAMILIES.filter(
-    (family): family is AdapterFamily => CHAIN_FAMILY_POLICY[family].flag !== null
-  )
   return Object.freeze(
     Object.fromEntries(
-      families.map(family => {
+      ADAPTER_FAMILIES.map(family => {
         if (!table[family]) throw new Error(`Missing ${family} chain adapter`)
         return [
           family,

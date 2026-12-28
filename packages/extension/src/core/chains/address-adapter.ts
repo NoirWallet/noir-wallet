@@ -1,7 +1,7 @@
 import { parseEvmAddress } from '@/core/dapp/eip1193'
 import { parseZcashAddress } from '@/core/zcash/address'
 import { BITCOIN_ADDRESS_POLICY, parseSupportedBitcoinAddress } from './bitcoin'
-import type { AdapterFamily } from './chain-adapter'
+import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
 import { parseNearAccountId } from './near/identifiers'
 import { parseSolanaPublicKey } from './solana/identifiers'
 import type { ChainDefinition } from './registry'
@@ -93,7 +93,6 @@ export function getAccountAddress(
   mode: AddressMode = 'public'
 ) {
   const family = account?.chain.family
-  if (!account || !family || family === 'tron') return undefined
-  if (!Object.prototype.hasOwnProperty.call(addressAdapters, family)) return undefined
+  if (!account || !isAdapterFamily(family)) return undefined
   return addressAdapters[family].getAddress(account, mode)
 }

@@ -221,7 +221,7 @@ function parseAddress(value: unknown, chain: ChainDefinition): AccountNetworkAdd
     throw new Error('Invalid Account network Address')
   }
 
-  if (chain.family === 'tron') throw new Error('Unsupported Account network family')
+  if (!isAdapterFamily(chain.family)) throw new Error('Unsupported Account network family')
   addressAdapters[chain.family].validateAddress(address.value, chain, address.scheme)
 
   return Object.freeze({
@@ -594,3 +594,4 @@ export const accountNetworksClient = Object.freeze({
     return result
   }
 })
+import { isAdapterFamily } from '@/config/multichain-feature-flags'

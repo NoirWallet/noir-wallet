@@ -1,12 +1,5 @@
 import { KeyringError, type SigningResult } from '@/core/keyring/ports'
-import type { AdapterFamily } from '@/core/chains/chain-adapter'
-
-const names = {
-  evm: 'EVM',
-  bitcoin: 'Bitcoin',
-  near: 'NEAR',
-  solana: 'Solana'
-} satisfies Record<Exclude<AdapterFamily, 'zcash'>, string>
+import { CHAIN_FAMILY_POLICY, type AdapterFamily } from '@/config/multichain-feature-flags'
 
 export function isUnrecoverableSigningError(error: unknown): boolean {
   return (
@@ -18,7 +11,7 @@ export function isUnrecoverableSigningError(error: unknown): boolean {
 }
 
 export async function signTransaction(
-  family: keyof typeof names,
+  family: Exclude<AdapterFamily, 'zcash'>,
   operation: {
     persistApproval: () => Promise<void>
     confirm: () => Promise<SigningResult>
@@ -30,7 +23,7 @@ export async function signTransaction(
   } catch (cause) {
     await operation.failApproval()
     throw new Error(
-      `Approved ${names[family]} signing request could not be persisted`,
+      `Approved ${CHAIN_FAMILY_POLICY[family].label} signing request could not be persisted`,
       family === 'evm' ? { cause } : undefined
     )
   }

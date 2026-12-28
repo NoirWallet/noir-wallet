@@ -1,3 +1,4 @@
+import { privateKeyAdapterFamily } from '@/config/multichain-feature-flags'
 import { parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
 import { parseDAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
@@ -430,7 +431,7 @@ const isNearAccessKeyIndexes: RuntimeFieldValidator = value =>
   value.every(index => Number.isInteger(index) && index >= 0 && index <= 23) &&
   value[0] !== value[1]
 const isPrivateKeyChainFamily: RuntimeFieldValidator = value =>
-  value === 'eip155' || value === 'bip122' || value === 'solana' || value === 'near'
+  privateKeyAdapterFamily(value) !== undefined
 const isBitcoinAddressType: RuntimeFieldValidator = value =>
   value === 'p2pkh' || value === 'p2sh-p2wpkh' || value === 'p2wpkh' || value === 'p2tr'
 const isNonNegativeSafeInteger: RuntimeFieldValidator = value =>

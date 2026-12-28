@@ -37,14 +37,10 @@ import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
-  getBitcoinChainId,
   getZcashChainId
 } from '@/core/chains/registry'
-import {
-  getEvmNetworkConfig,
-  getNearNetworkConfig,
-  getSolanaNetworkConfig
-} from '@/config/networks'
+import { getNearNetworkConfig } from '@/config/networks'
+import { softwareDerivation, readDerivedAddress } from './software-account-address-preview'
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
 import { shouldSyncImportedSoftwareWallet } from '@/core/chains/near/mnemonic-import'
 import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
@@ -55,13 +51,12 @@ import {
   parseCredentialGenerationId,
   parseGlobalUnlockEpoch,
   parseSessionKeyDomainId,
-  type KeyringCommandBinding,
-  type KeyringCommandPayload
+  type KeyringCommandBinding
 } from '@/core/keyring/ports'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { ownedNearAccountId } from '../chains/near/near-import-account-page'
 import { prepareMnemonicNearAccount } from '../chains/near/near-mnemonic-create'
-import { parseRawEncryptedVault, readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
+import { parseRawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 
 export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddressPreviewResult): {
   readonly addresses: readonly SoftwareWalletAddressPreview[]
@@ -80,35 +75,6 @@ export interface SoftwareWalletPreviewDependencies {
     readonly wordCount: 12 | 24
     readonly chainId: string
   }) => Promise<{ readonly ed25519PublicKey: string }>
-}
-
-function parsePreviewAddress(
-  value: unknown,
-  chainId: string
-): { readonly address: string; readonly publicKey: string | null } {
-  const account = readRecord(value, 'Preview account')
-  if (
-    account.chainId !== chainId ||
-    !Array.isArray(account.addresses) ||
-    account.addresses.length !== 1
-  ) {
-    throw new Error('Invalid preview account')
-  }
-  const address = readRecord(account.addresses[0], 'Preview address')
-  if (
-    typeof address.value !== 'string' ||
-    address.value.length === 0 ||
-    address.value.length > 256
-  ) {
-    throw new Error('Invalid preview address')
-  }
-  if (account.publicKey !== undefined && typeof account.publicKey !== 'string') {
-    throw new Error('Invalid preview account')
-  }
-  return {
-    address: address.value,
-    publicKey: typeof account.publicKey === 'string' ? account.publicKey : null
-  }
 }
 
 export async function previewSoftwareWalletAddresses(
@@ -189,33 +155,10 @@ export async function previewSoftwareWalletAddresses(
       value => value
     )
     for (const family of sessionFamilies) {
-      const chainId =
-        family === 'evm'
-          ? getEvmNetworkConfig(network).chainId
-          : family === 'bitcoin'
-            ? getBitcoinChainId(network)
-            : family === 'solana'
-              ? getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-              : family === 'near'
-                ? getNearNetworkConfig(network).chainId
-                : null
-      if (!chainId) throw new Error('Selected network is unavailable')
-      const payload: KeyringCommandPayload =
-        family === 'evm'
-          ? { family: 'evm', chainId, addressIndex: 0 }
-          : family === 'bitcoin'
-            ? {
-                family: 'bitcoin',
-                chainId,
-                addressType: 'p2wpkh',
-                accountIndex: 0,
-                change: false,
-                addressIndex: 0
-              }
-            : { family, chainId, accountIndex: 0 }
+      const { chainId, payload } = softwareDerivation(family, network)
       const derived = await client.execute(
-        { operation: 'account.derive-public', binding, payload },
-        value => parsePreviewAddress(value, chainId)
+        { operation: 'account.derive-public', binding, payload: payload(0) },
+        value => readDerivedAddress(value, chainId)
       )
       if (family === 'near') {
         if (derived.publicKey === null) throw new Error('Invalid preview account')
