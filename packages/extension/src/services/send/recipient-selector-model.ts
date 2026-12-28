@@ -1,5 +1,8 @@
 import type { AddressBookContact } from '@/core/address-book/address-book'
-import { selectAddressBookContactsForChain } from '@/core/address-book/address-book'
+import {
+  normalizeAddressBookAddress,
+  selectAddressBookContactsForChain
+} from '@/core/address-book/address-book'
 import type { Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
@@ -179,10 +182,12 @@ export function buildSavedRecipientList(
   network: Network,
   excludeAddresses: readonly string[] = []
 ): readonly AddressBookContact[] {
-  const excluded = new Set(excludeAddresses.map(address => normalizedAddress(chainId, address)))
+  const excluded = new Set(
+    excludeAddresses.map(address => normalizeAddressBookAddress(chainId, address))
+  )
   return Object.freeze(
     selectAddressBookContactsForChain(contacts, chainId, network)
-      .filter(contact => !excluded.has(normalizedAddress(chainId, contact.address)))
+      .filter(contact => !excluded.has(normalizeAddressBookAddress(chainId, contact.address)))
       .sort((left, right) => left.name.localeCompare(right.name))
   )
 }

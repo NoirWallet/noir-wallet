@@ -113,19 +113,14 @@ export const useAddressBookStore = create<AddressBookStore>()(
       },
 
       getContact: (chainId, address) => {
-        const normalized = normalizeAddressBookAddress(
-          chainId.startsWith('eip155:') ? 'evm' : 'zcash',
-          address.trim()
-        )
+        const normalized = normalizeAddressBookAddress(chainId, address.trim())
         return selectAddressBookContactsForChain(get().contacts, chainId, DEFAULT_NETWORK).find(
           contact => contact.normalizedAddress === normalized
         )
       },
 
       getExactContact: (chainId, address) => {
-        const parsed = get().contacts.find(contact => contact.chainId === chainId)
-        if (!parsed) return undefined
-        const normalized = normalizeAddressBookAddress(parsed.chainFamily, address.trim())
+        const normalized = normalizeAddressBookAddress(chainId, address.trim())
         return get().contacts.find(
           contact => contact.chainId === chainId && contact.normalizedAddress === normalized
         )
