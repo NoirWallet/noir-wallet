@@ -166,9 +166,16 @@ test('recovery finds a lost Omni Trade response or reports the original quote', 
   globalThis.__RHEA_SEND_ACCESS_TOKEN__ = ''
   globalThis.__RHEA_SWAP_ACCESS_TOKEN__ = 'test-token'
   const reports = []
+  let stalled = false
   context.mock.method(globalThis, 'fetch', async (url, init) => {
     const path = new URL(url).pathname
     if (path === '/api/swap/history') {
+      if (stalled || new URL(url).searchParams.get('page_number') === '1') {
+        const records = Array.from({ length: 20 }, (_, index) => ({
+          from_hash: `other${index}`, id: index + 1
+        }))
+        return Response.json({ data: { record_list: records } })
+      }
       return Response.json({ data: { record_list: [{ from_hash: '0xABC', id: '123' }] } })
     }
     if (path === '/crosschain/swap/report') {
@@ -191,6 +198,11 @@ test('recovery finds a lost Omni Trade response or reports the original quote', 
       })
       assert.equal(id, expected)
     }
+    stalled = true
+    await assert.rejects(reportFourMemeOmniTrade({
+      direction: 'shield', receiving: `0x${'1'.repeat(40)}`, shielded: 'test-recipient',
+      sourceHash: 'fed', quoteId: 'quote-fed', recovering: true
+    }), /status is unavailable/)
     assert.deepEqual(reports.map(body => [body.from_hash, body.swapId]), [['def', 'quote-def']])
   })
 })
