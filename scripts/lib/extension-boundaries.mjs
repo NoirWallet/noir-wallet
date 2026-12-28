@@ -16,21 +16,52 @@ const restrictedLayers = new Map([
   ['ports', runtimes]
 ])
 const nonReactLayers = new Set(['core', 'services', 'infrastructure'])
+const operationsModule = 'core/chains/registry/operations'
+const registrationLayers = new Map([
+  ['address', 'core'],
+  ['product', 'core'],
+  ['read', 'infrastructure'],
+  ['rpc', 'services'],
+  ['transfer', 'services'],
+  ['runtime', 'background'],
+  ['signing', 'background']
+])
+const obsoleteAdapterEntry =
+  /^(?:core\/chains\/chain-adapter|infrastructure\/chains\/chain-adapters)(?:\/|$)/
+const transactionSigning =
+  /^(?:services\/chains\/transaction-signing|infrastructure\/keyring\/(?:evm-transaction-signing|multichain\/signing-adapter(?:-near|-solana)?))$/
+const transactionSubmission =
+  /^(?:services\/chains\/[\w-]+\/[\w-]+-transfer-orchestrator|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))$/
+const rawBroadcast = 'infrastructure/chains/transaction-broadcast'
 const genericChainFlows = new Set([
+  'background/bootstrap/chain-runtime',
   'background/bootstrap/startup',
   'background/bootstrap/lifecycle-listeners',
   'background/bootstrap/network-mode',
   'background/messaging/router',
-  'core/chains/chain-adapter',
+  'background/dapp/signing-adapters',
+  'core/chains/registry/addresses',
+  operationsModule,
+  'infrastructure/chains/readers',
   'popup/components/transaction/NetworkSendForm',
   'popup/hooks/useSwapFormNetworkFee',
   'popup/pages/send/send-asset-form',
+  'services/account/rpc-adapters',
+  'services/chains/transfer-adapters',
   'services/portfolio/unified-portfolio-coordinator'
 ])
 
 function isFamilySelector(node, sourceCode) {
   if (!node) return false
-  if (node.type === 'ChainExpression' || node.type === 'TSAsExpression') {
+  if (
+    [
+      'ChainExpression',
+      'TSAsExpression',
+      'TSTypeAssertion',
+      'TSNonNullExpression',
+      'TSSatisfiesExpression'
+    ].includes(node.type)
+  ) {
     return isFamilySelector(node.expression, sourceCode)
   }
   const name =
@@ -87,6 +118,35 @@ function sourcePath(filename) {
   return relative(sourceRoot, filename).split(sep).join('/')
 }
 
+function modulePath(path) {
+  return path.replace(/\/$/, '').replace(/(?:\.d)?\.[cm]?[jt]sx?$/, '')
+}
+
+function isTypeOnlyReference(node) {
+  return (
+    node.type === 'TSImportType' ||
+    node.importKind === 'type' ||
+    node.exportKind === 'type' ||
+    (node.specifiers?.length > 0 &&
+      node.specifiers.every(
+        specifier => specifier.importKind === 'type' || specifier.exportKind === 'type'
+      ))
+  )
+}
+
+function isContractDeclaration(node) {
+  if (['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'EmptyStatement'].includes(node.type)) {
+    return true
+  }
+  if (node.type === 'ImportDeclaration' || node.type === 'TSImportEqualsDeclaration') {
+    return isTypeOnlyReference(node)
+  }
+  if (node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration') {
+    return node.declaration ? isContractDeclaration(node.declaration) : isTypeOnlyReference(node)
+  }
+  return node.type === 'ExportAllDeclaration' && node.exportKind === 'type'
+}
+
 function referencePath(specifier, filename) {
   const [path] = specifier.split(/[?#]/, 1)
   if (/^(react|react-dom)(\/|$)/.test(path)) return 'react'
@@ -98,13 +158,11 @@ function referencePath(specifier, filename) {
 
 function forbidden(layer, target) {
   if (target === 'react') return nonReactLayers.has(layer)
-  if (
-    layer === 'popup' &&
-    /^(?:services\/chains\/(?:transaction-signing|[\w-]+\/[\w-]+-transfer-orchestrator)|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))(?:\.[cm]?[jt]s)?$/.test(
-      target
-    )
-  )
+  const entry = modulePath(target)
+  if (obsoleteAdapterEntry.test(entry)) return true
+  if (layer === 'popup' && (transactionSigning.test(entry) || transactionSubmission.test(entry))) {
     return true
+  }
   if (layer === 'core' && /^lib\/fetch(?:\/index)?(?:\.[cm]?[jt]sx?)?$/.test(target)) return true
   return restrictedLayers.get(layer)?.includes(target.split('/')[0])
 }
@@ -112,10 +170,60 @@ function forbidden(layer, target) {
 function boundaryVisitors(context, collect) {
   const filename = context.physicalFilename
   const file = sourcePath(filename)
-  const generic = genericChainFlows.has(file.replace(/\.[cm]?[jt]sx?$/, ''))
+  const entry = modulePath(file)
+  const generic = genericChainFlows.has(entry)
+  const contract = /^core\/chains\/contracts\/[^/]+\.ts$/.test(file)
+  const transfer = entry === 'services/chains/transfer-adapters'
+  const signing = entry === 'background/dapp/signing-adapters'
+  const readers = entry === 'infrastructure/chains/readers'
   const [layer, ...directories] = sourcePath(dirname(filename)).split('/')
   const references = collect && new Set()
   collect?.set(file, references)
+
+  function checkRegistration(declaration) {
+    if (isTypeOnlyReference(declaration)) return
+    if (declaration.type === 'ImportDeclaration') {
+      const bindings = context.sourceCode.getDeclaredVariables(declaration)
+      for (const specifier of declaration.specifiers) {
+        if (specifier.importKind === 'type') continue
+        if (specifier.type !== 'ImportSpecifier') {
+          context.report({ node: specifier, message: 'Use a named import from chain operations.' })
+          continue
+        }
+        if ((specifier.imported.name ?? specifier.imported.value) !== 'defineChainCapabilities')
+          continue
+        const binding = bindings.find(variable => variable.name === specifier.local.name)
+        for (const { identifier } of binding.references) {
+          const call = identifier.parent
+          const kind =
+            call.type === 'CallExpression' && call.callee === identifier
+              ? staticString(call.arguments[0], context.sourceCode)
+              : undefined
+          if (registrationLayers.get(kind) !== layer) {
+            context.report({
+              node: identifier,
+              message:
+                'Register chain capabilities directly in the layer that owns the capability kind.'
+            })
+          }
+        }
+      }
+      return
+    }
+    if (
+      declaration.type === 'ExportNamedDeclaration' &&
+      declaration.specifiers.every(
+        specifier =>
+          specifier.exportKind === 'type' ||
+          (specifier.local.name ?? specifier.local.value) !== 'defineChainCapabilities'
+      )
+    )
+      return
+    context.report({
+      node: declaration,
+      message: 'Import defineChainCapabilities by name and register it in its owning layer.'
+    })
+  }
 
   function check(node, glob = false) {
     const specifier = staticString(node, context.sourceCode)
@@ -129,9 +237,20 @@ function boundaryVisitors(context, collect) {
     const target = referencePath(specifier, filename)
     if (!target) return
     references?.add(target)
+    const targetEntry = modulePath(target)
+    const declaration =
+      node.parent.type === 'TSExternalModuleReference' ? node.parent.parent : node.parent
+    if (targetEntry === operationsModule) checkRegistration(declaration)
     const [targetLayer, domain] = target.split('/')
     if (forbidden(layer, target)) {
       context.report({ node, message: `The ${layer} layer must not reference ${target}.` })
+    } else if (
+      !isTypeOnlyReference(declaration) &&
+      (((transfer || readers) && transactionSigning.test(targetEntry)) ||
+        ((transfer || signing || readers) && transactionSubmission.test(targetEntry)) ||
+        ((layer === 'popup' || transfer || signing || readers) && targetEntry === rawBroadcast))
+    ) {
+      context.report({ node, message: `Keep signing and broadcast execution out of ${entry}.` })
     }
     if (layer === 'popup') {
       if (
@@ -210,6 +329,20 @@ function boundaryVisitors(context, collect) {
       }
     },
     Program(node) {
+      if (obsoleteAdapterEntry.test(entry)) {
+        context.report({ node, message: 'Use the capability-specific chain adapter entry points.' })
+      }
+      if (contract) {
+        for (const declaration of node.body) {
+          if (!isContractDeclaration(declaration)) {
+            context.report({
+              node: declaration,
+              message:
+                'Chain contracts must contain only type declarations and type-only imports or exports.'
+            })
+          }
+        }
+      }
       if (['core', ...runtimes].includes(layer) && directories.includes('services')) {
         context.report({
           node,

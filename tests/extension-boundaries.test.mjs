@@ -77,6 +77,10 @@ test('shared workflows dispatch by capability but can still verify account and c
       "const next = 'newchain'; if (source?.family === next) submit()"
     ],
     ['background/bootstrap/startup.ts', "switch (family) { case 'newchain': start(); break }"],
+    ['core/chains/registry/operations.ts', "if (family! === 'evm') select()"],
+    ['background/bootstrap/chain-runtime.ts', "switch (chain.family) { case 'near': start() }"],
+    ['services/chains/transfer-adapters.ts', "if ('bitcoin' === scope.family) prepare()"],
+    ['background/dapp/signing-adapters.ts', "if (active['chainFamily'] !== 'solana') sign()"],
     [
       'services/portfolio/unified-portfolio-coordinator.ts',
       "if ('newchain' !== scope['chainFamily']) read()"
@@ -91,6 +95,151 @@ test('shared workflows dispatch by capability but can still verify account and c
   assert.deepEqual(
     await rules('core/chains/newchain/validate.ts', "if (scope.family !== 'newchain') reject()"),
     []
+  )
+})
+
+test('retired adapter entry points cannot be recreated or referenced', async () => {
+  for (const [file, source] of [
+    ['core/chains/chain-adapter.ts', 'export type Adapter = object'],
+    ['infrastructure/chains/chain-adapters/index.ts', 'export {}'],
+    ['core/chains/example.ts', "export type { Adapter } from './chain-adapter.js'"],
+    ['services/chains/example.ts', "import('@/infrastructure/chains/chain-adapters/index')"]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], `${file}: ${source}`)
+  }
+  assert.deepEqual(await rules('core/chains/bitcoin/chain-adapter.ts', 'export {}'), [])
+})
+
+test('chain contract modules contain only type declarations and type-only references', async () => {
+  const file = 'core/chains/contracts/transfer.ts'
+  assert.deepEqual(
+    await rules(
+      file,
+      `
+      import type { Scope } from '../scope'
+      import { type Amount } from '../amount'
+      interface Request { scope: Scope; amount: Amount }
+      export type Transfer = (request: Request) => Promise<void>
+      export type { Result } from '../result'
+      export { type Outcome } from '../outcome'
+      export type * from '../types'
+    `
+    ),
+    []
+  )
+  for (const source of [
+    "import '../scope'",
+    "import { Scope } from '../scope'; export type Request = Scope",
+    "export * from '../scope'",
+    'export const adapter = {}',
+    'export function register() {}',
+    'export enum Mode { Read }',
+    'export declare const adapter: object'
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+})
+
+test('capability registration follows ownership of the declared kind', async () => {
+  const registration = `import { defineChainCapabilities as register } from '@/core/chains/registry/operations'`
+  for (const [file, kind] of [
+    ['core/chains/registry/addresses.ts', 'address'],
+    ['core/chains/registry/product-chain-definitions.ts', 'product'],
+    ['infrastructure/chains/readers.ts', 'read'],
+    ['services/account/rpc-adapters.ts', 'rpc'],
+    ['services/chains/transfer-adapters.ts', 'transfer'],
+    ['background/bootstrap/chain-runtime.ts', 'runtime'],
+    ['background/dapp/signing-adapters.ts', 'signing']
+  ]) {
+    assert.deepEqual(await rules(file, `${registration}; register('${kind}', {})`), [], file)
+    assert.deepEqual(
+      await rules('popup/example.ts', `${registration}; register('${kind}', {})`),
+      [boundary],
+      kind
+    )
+  }
+  const productRegistration = "defineChainCapabilities('product', {})"
+  assert.deepEqual(
+    await rules(
+      'core/chains/registry/product-chain-definitions.ts',
+      `import { defineChainCapabilities } from './operations'; ${productRegistration}`
+    ),
+    []
+  )
+  assert.deepEqual(
+    await rules(
+      'services/chains/example.ts',
+      `import { defineChainCapabilities } from '../../core/chains/registry/operations.js'; ${productRegistration}`
+    ),
+    [boundary]
+  )
+  for (const source of [
+    `${registration}; register('signing', {})`,
+    `${registration}; register(kind, {})`,
+    `${registration}; export { register }`,
+    "export { defineChainCapabilities as register } from '@/core/chains/registry/operations'",
+    "import * as operations from '@/core/chains/registry/operations'; operations.defineChainCapabilities('transfer', {})",
+    "import('@/core/chains/registry/operations')"
+  ]) {
+    assert.deepEqual(await rules('services/chains/example.ts', source), [boundary], source)
+  }
+  assert.deepEqual(
+    await rules(
+      'popup/example.ts',
+      `
+    import { readCapabilities } from '@/core/chains/registry/operations'
+    readCapabilities()
+  `
+    ),
+    []
+  )
+})
+
+test('adapter entry points preserve the trusted signing and broadcast boundary', async () => {
+  for (const [file, target] of [
+    ['services/chains/transfer-adapters.ts', 'services/chains/transaction-signing'],
+    ['services/chains/transfer-adapters.ts', 'services/chains/evm/evm-transfer-orchestrator'],
+    [
+      'background/dapp/signing-adapters.ts',
+      'infrastructure/chains/near/near-transaction-network-adapter'
+    ],
+    ['infrastructure/chains/readers.ts', 'infrastructure/keyring/evm-transaction-signing'],
+    ['popup/example.ts', 'infrastructure/chains/transaction-broadcast']
+  ]) {
+    assert.deepEqual(await rules(file, `import '@/${target}'`), [boundary], `${file}: ${target}`)
+  }
+  for (const [file, target] of [
+    ['services/chains/transfer-adapters.ts', 'services/chains/evm/evm-wallet-client'],
+    ['services/chains/evm/evm-transfer-orchestrator.ts', 'services/chains/transaction-signing'],
+    ['background/dapp/signing-adapters.ts', 'infrastructure/keyring/evm-transaction-signing'],
+    [
+      'background/dapp/near/near-dapp-handler.ts',
+      'infrastructure/chains/near/near-transaction-network-adapter'
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, `import '@/${target}'`), [], `${file}: ${target}`)
+  }
+  assert.deepEqual(
+    await rules(
+      'background/dapp/signing-adapters.ts',
+      "import type { NetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'"
+    ),
+    []
+  )
+  assert.deepEqual(
+    indirectViolations(
+      new Map([
+        ['popup/example.ts', new Set(['infrastructure/bridge.ts'])],
+        ['infrastructure/bridge.ts', new Set(['infrastructure/keyring/evm-transaction-signing.ts'])]
+      ])
+    ),
+    [
+      [
+        'popup/example.ts',
+        'infrastructure/bridge.ts',
+        'infrastructure/keyring/evm-transaction-signing.ts'
+      ]
+    ]
   )
 })
 
