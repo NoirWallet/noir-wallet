@@ -1,7 +1,7 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId } from '@/core/transactions/domain'
-import { DedupPromise } from '@/lib/async-utils'
+import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
 import type { TransactionRepository } from '@/ports/repositories'
@@ -65,8 +65,6 @@ export interface GasStationFundingCoordinatorOptions {
   readonly scheduleAlarm?: () => Promise<void>
 }
 
-const running = new DedupPromise<void>()
-
 /** Distinguish submission errors without exposing request data. */
 class GasStationFundingStageError extends Error {
   constructor(cause: unknown) {
@@ -84,6 +82,8 @@ class GasStationFundingStageError extends Error {
 export class GasStationFundingCoordinator {
   private readonly now: () => number
   private readonly createId: () => string
+  private readonly running = new DedupPromise<void>()
+  private readonly taskWrites = new SerialTaskQueue()
   private readonly pendingGasReceipts = new Map<string, Submission>()
   private pollTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -100,6 +100,13 @@ export class GasStationFundingCoordinator {
       throw new Error('Active account unavailable')
     }
     if (!(await this.options.isUnlocked())) throw new Error('Wallet is locked')
+    return this.taskWrites.run(() => this.startExclusive(input, scope))
+  }
+
+  private async startExclusive(
+    input: GasStationFundingStartInput,
+    scope: Scope
+  ): Promise<GasStationFundingTask> {
     const tasks = await this.readTasks()
     const existing = tasks.find(
       task =>
@@ -174,7 +181,7 @@ export class GasStationFundingCoordinator {
   }
 
   resume(): Promise<void> {
-    return running.run(() => this.resumeExclusive())
+    return this.running.run(() => this.resumeExclusive())
   }
 
   private async resumeExclusive(): Promise<void> {
@@ -368,16 +375,19 @@ export class GasStationFundingCoordinator {
     await writeGasStationFundingTasks(tasks, this.options.storage)
   }
 
-  private async updateTask(
+  private updateTask(
     id: string,
     patch: Partial<GasStationFundingTask>
   ): Promise<GasStationFundingTask> {
-    const tasks = await this.readTasks()
-    const next = tasks.map(task => (task.id === id ? { ...task, ...patch } : task))
-    await this.writeTasks(next)
-    const updated = next.find(task => task.id === id)
-    if (!updated) throw new Error('Gas Station funding task is unavailable')
-    return updated
+    return this.taskWrites.run(async () => {
+      const tasks = await this.readTasks()
+      const index = tasks.findIndex(task => task.id === id)
+      if (index < 0) throw new Error('Gas Station funding task is unavailable')
+      const updated = { ...tasks[index], ...patch }
+      tasks[index] = updated
+      await this.writeTasks(tasks)
+      return updated
+    })
   }
 }
 
