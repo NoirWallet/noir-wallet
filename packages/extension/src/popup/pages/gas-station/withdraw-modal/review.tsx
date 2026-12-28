@@ -57,6 +57,11 @@ export function GasStationWithdrawReview({
         />
         <GasStationReviewRow label={t('send.to')} value={intent.recipient} />
       </dl>
+      {'asset_id' in intent && (
+        <p className="mt-3 text-sm leading-5 text-[#A7A9AF]">
+          {t('gasStation.withdrawalMemoWarning')}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
           {localizeGasStationMessage(error, t)}

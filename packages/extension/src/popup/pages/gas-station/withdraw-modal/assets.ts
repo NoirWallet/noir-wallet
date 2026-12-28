@@ -1,10 +1,19 @@
-import { getEvmNetworkConfigs } from '@/config/networks'
+import {
+  getEvmNetworkConfigs,
+  getNearNetworkConfig,
+  getSolanaNetworkConfig
+} from '@/config/networks'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmChainId
 } from '@/core/services/intents-evm-assets'
 import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/services/intents-api'
+import {
+  selectGasStationWithdrawAddresses,
+  type GasStationWithdrawAddress
+} from '@/lib/gas-station-withdrawal-addresses'
+import { normalizeGasStationWithdrawRecipient } from '@/lib/gas-station-withdrawal-recipient'
 import type { Network } from '@/types'
 import type { ChainToken, GasStationChain } from '../api/endpoints'
 
@@ -103,6 +112,65 @@ export function resolveGasStationWithdrawFamily(
   if (normalized === 'sol' || normalized === 'solana') return 'solana'
   if (normalized === 'near') return 'near'
   return resolveIntentsEvmChainId(blockchain, getEvmNetworkConfigs(network)) ? 'evm' : null
+}
+
+/** Wallet chain ID for a withdraw asset, or null when this build cannot operate that chain. */
+export function gasStationWithdrawAssetChainId(
+  asset: Pick<GasStationWithdrawAsset, 'family' | 'blockchain'>,
+  network: Network
+): string | null {
+  if (asset.family === 'near') return getNearNetworkConfig(network).chainId
+  if (asset.family === 'solana') {
+    return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
+  }
+  return resolveIntentsEvmChainId(asset.blockchain, getEvmNetworkConfigs(network))
+}
+
+/** Current-account addresses on the asset chain. Empty when the wallet does not support that chain. */
+export function currentAccountGasStationWithdrawAddresses(
+  account: {
+    readonly networks: readonly {
+      readonly chain: { readonly id: string }
+      readonly addresses: readonly GasStationWithdrawAddress[]
+    }[]
+  } | null,
+  asset: GasStationWithdrawAsset,
+  network: Network
+): string[] {
+  const chainId = gasStationWithdrawAssetChainId(asset, network)
+  if (!account || !chainId) return []
+  const match = account.networks.find(item => item.chain.id === chainId)
+  return match ? selectGasStationWithdrawAddresses(asset.family, match.addresses) : []
+}
+
+/** Default Send-to address: current-chain wallet address when supported, otherwise empty. */
+export function defaultGasStationWithdrawRecipient(input: {
+  readonly account: {
+    readonly networks: readonly {
+      readonly chain: { readonly id: string }
+      readonly addresses: readonly GasStationWithdrawAddress[]
+    }[]
+  } | null
+  readonly asset: GasStationWithdrawAsset
+  readonly network: Network
+  readonly boundAddresses: readonly string[]
+}): string {
+  const addresses = currentAccountGasStationWithdrawAddresses(
+    input.account,
+    input.asset,
+    input.network
+  )
+  if (input.asset.kind !== 'stablecoin') return addresses[0] ?? ''
+  const bound = new Set(
+    input.boundAddresses.map(address =>
+      normalizeGasStationWithdrawRecipient(input.asset.family, address)
+    )
+  )
+  return (
+    addresses.find(address =>
+      bound.has(normalizeGasStationWithdrawRecipient(input.asset.family, address))
+    ) ?? ''
+  )
 }
 
 function catalogTokenMatchesStablecoin(
@@ -259,10 +327,40 @@ export function boundGasStationWithdrawFamilies(
   return [...families]
 }
 
+export function boundGasStationWithdrawAddresses(
+  items: readonly {
+    readonly chain_family: string
+    readonly address: string
+    readonly bound: boolean
+  }[],
+  family: GasStationWithdrawFamily
+): string[] {
+  const addresses: string[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (!item.bound || item.chain_family !== family || seen.has(item.address)) continue
+    seen.add(item.address)
+    addresses.push(item.address)
+  }
+  return addresses
+}
+
+/** USDC/USDT stay on bound families; other tokens do not require a bound recipient. */
 export function filterGasStationWithdrawAssetsByBoundFamilies(
   assets: readonly GasStationWithdrawAsset[],
   boundFamilies: readonly GasStationWithdrawFamily[]
 ): GasStationWithdrawAsset[] {
   const allowed = new Set(boundFamilies)
-  return assets.filter(asset => allowed.has(asset.family))
+  return assets.filter(asset => asset.kind !== 'stablecoin' || allowed.has(asset.family))
+}
+
+/** Non-main accounts can withdraw catalog tokens, but not USDC or USDT. */
+export function filterGasStationWithdrawAssetsForAccount(
+  assets: readonly GasStationWithdrawAsset[],
+  mainAccount: boolean
+): GasStationWithdrawAsset[] {
+  if (mainAccount) return [...assets]
+  return assets.filter(
+    asset => asset.kind !== 'stablecoin' && asset.symbol !== 'USDC' && asset.symbol !== 'USDT'
+  )
 }

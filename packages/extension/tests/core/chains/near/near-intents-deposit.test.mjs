@@ -946,7 +946,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     expectedFeeYocto: prepared.expectedFeeYocto,
     maximumFeeYocto: prepared.maximumFeeYocto,
     storageReserveYocto: prepared.storageReserveYocto,
-    attachedDepositsYocto: amountRaw
+    attachedDepositsYocto: NEAR_FT_TRANSFER_DEPOSIT_YOCTO.toString()
   })
   expect(state.calls.some(call => call.startsWith('key:'))).toBe(false)
   expect(state.calls).toContain(`account:${signerId}`)
@@ -1090,7 +1090,9 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     wrapShortfall: false,
     rpc: rpc(heldState())
   })
-  expect(wrappedShield.transaction.actions.map(action => action.methodName)).toEqual(['ft_transfer'])
+  expect(wrappedShield.transaction.actions.map(action => action.methodName)).toEqual([
+    'ft_transfer'
+  ])
   const wrappedFee = await estimateNearConfidentialDepositNetworkFee({
     chainId,
     assetId: `${chainId}/nep141:wrap.near`,
@@ -1113,7 +1115,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     })
   ).rejects.toThrow('wNEAR balance is insufficient')
   const scarceNative = heldState()
-  scarceNative.balance = (15n * oneNear / 10n).toString()
+  scarceNative.balance = ((15n * oneNear) / 10n).toString()
   await expect(
     prepareNearIntentsDeposit({
       chainId,
@@ -1127,7 +1129,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     })
   ).rejects.toMatchObject({ code: 'insufficient-funds' })
   const scarceDefault = heldState()
-  scarceDefault.balance = (15n * oneNear / 10n).toString()
+  scarceDefault.balance = ((15n * oneNear) / 10n).toString()
   const toppedUp = await prepareNearIntentsDeposit({
     chainId,
     accountIndex: 4,

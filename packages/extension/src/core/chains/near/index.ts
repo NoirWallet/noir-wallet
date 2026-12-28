@@ -57,6 +57,7 @@ export {
   buildNearConfidentialFungibleDepositActions,
   buildNearIntentsDepositActions,
   nearConfidentialDepositContractId,
+  nearConfidentialDepositFeeAttachedYocto,
   nearIntentsDepositMaximumYocto,
   nearIntentsDepositStorageFeeYocto,
   NEAR_FT_TRANSFER_DEPOSIT_YOCTO,

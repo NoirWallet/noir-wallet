@@ -16,6 +16,7 @@ import {
   buildNearConfidentialFungibleDepositActions,
   buildNearIntentsDepositActions,
   nearConfidentialDepositContractId,
+  nearConfidentialDepositFeeAttachedYocto,
   nearIntentsDepositMaximumYocto,
   NEAR_FT_TRANSFER_DEPOSIT_YOCTO,
   NEAR_FT_TRANSFER_GAS,
@@ -735,10 +736,7 @@ async function quoteNearConfidentialDepositFee(
     ) + extraExecutionGas,
     'NEAR action gas'
   )
-  const attachedDepositsYocto =
-    'wrapAmountYocto' in plan
-      ? plan.wrapAmountYocto + plan.storageFeeYocto
-      : plan.storageFeeYocto + NEAR_FT_TRANSFER_DEPOSIT_YOCTO
+  const attachedDepositsYocto = nearConfidentialDepositFeeAttachedYocto(plan.storageFeeYocto)
   return {
     expectedFeeYocto: expectedDepositFeeYocto({
       gasPriceYocto,

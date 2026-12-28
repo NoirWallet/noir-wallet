@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatDecimalAmount, isAmountDraft } from '@/lib/number-format'
+import {
+  isGasStationWithdrawRecipient,
+  normalizeGasStationWithdrawRecipient
+} from '@/lib/gas-station-withdrawal-recipient'
 import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { gasStationBalanceScope, gasStationNetworkScope } from '@/store/gas-station-store'
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
-import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
-import type { Binding, GasStationChain } from '../api/endpoints'
+import type { GasStationChain } from '../api/endpoints'
 import { gasStationApi } from '../api/popup-client'
-import { ensureGasStationAddressBound } from '../ensure-binding'
 import { useAccountBindings } from '../hooks/use-account-bindings'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
@@ -18,9 +20,12 @@ import { useWithdraw } from '../hooks/use-withdraw'
 import { useWithdrawCatalog, useWithdrawQuote } from '../hooks/use-withdraw-quote'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import {
+  boundGasStationWithdrawAddresses,
   boundGasStationWithdrawFamilies,
   defaultGasStationWithdrawAsset,
+  defaultGasStationWithdrawRecipient,
   filterGasStationWithdrawAssetsByBoundFamilies,
+  filterGasStationWithdrawAssetsForAccount,
   listGasStationWithdrawAssets,
   type GasStationWithdrawAsset
 } from './assets'
@@ -76,19 +81,21 @@ export function GasStationWithdrawDialog({
   const { t } = useTranslation()
   const { activeAccount, catalog, contextChanging, walletId, accountId, network } =
     useGasStationAccountScope()
-  const canWithdraw =
+  const isMainAccount =
     !!activeAccount &&
     isMainWalletWithdrawalAccount({
       mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId,
       keyDomainId: activeAccount.walletId
     })
-  const scope =
+  const canWithdraw =
     !contextChanging &&
-    canWithdraw &&
-    activeAccount?.walletId === walletId &&
+    !!activeAccount &&
+    activeAccount.walletId === walletId &&
     activeAccount.accountId === accountId &&
-    walletId &&
-    accountId
+    !!walletId &&
+    !!accountId
+  const scope =
+    canWithdraw && walletId && accountId
       ? gasStationBalanceScope(network, walletId, accountId)
       : null
   const balanceScope = walletId ? gasStationNetworkScope(network) : null
@@ -106,100 +113,87 @@ export function GasStationWithdrawDialog({
   })
   const [amount, setAmount] = useState('')
   const [assetKey, setAssetKey] = useState('')
+  const [recipient, setRecipient] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [bindings, setBindings] = useState<Binding[] | null>(null)
-  const [error, setError] = useState('')
+  const recipientAssetKey = useRef('')
+  const recipientEdited = useRef(false)
   const assets = useMemo(() => {
-    if (!accountBindings.result) return []
-    return filterGasStationWithdrawAssetsByBoundFamilies(
-      listGasStationWithdrawAssets({
-        chains: chains ?? [],
-        catalog: tokenCatalog,
-        network
-      }),
-      boundGasStationWithdrawFamilies(accountBindings.result.items)
-    )
-  }, [accountBindings.result, chains, tokenCatalog, network])
+    const listed = listGasStationWithdrawAssets({
+      chains: chains ?? [],
+      catalog: tokenCatalog,
+      network
+    })
+    const visible = !isMainAccount
+      ? listed
+      : !accountBindings.result
+        ? listed.filter(asset => asset.kind === 'asset')
+        : filterGasStationWithdrawAssetsByBoundFamilies(
+            listed,
+            boundGasStationWithdrawFamilies(accountBindings.result.items)
+          )
+    return filterGasStationWithdrawAssetsForAccount(visible, isMainAccount)
+  }, [accountBindings.result, chains, isMainAccount, tokenCatalog, network])
   const selectedAsset =
     assets.find(item => item.key === assetKey) ?? defaultGasStationWithdrawAsset(assets)
   const chain: GasStationChain | undefined =
     selectedAsset?.kind === 'stablecoin'
       ? (chains ?? []).find(item => item.chain === selectedAsset.chain)
       : undefined
-  const addresses = useMemo(
+  const boundAddresses = useMemo(
     () =>
-      !activeAccount || !selectedAsset
-        ? []
-        : [
-            ...new Set(
-              activeAccount.networks
-                .filter(item => item.chain.family === selectedAsset.family)
-                .flatMap(item =>
-                  selectGasStationWithdrawAddresses(selectedAsset.family, item.addresses)
-                )
-            )
-          ],
-    [activeAccount, selectedAsset]
+      selectedAsset && accountBindings.result
+        ? boundGasStationWithdrawAddresses(accountBindings.result.items, selectedAsset.family)
+        : [],
+    [accountBindings.result, selectedAsset]
   )
+  const defaultRecipient =
+    selectedAsset && (selectedAsset.kind !== 'stablecoin' || accountBindings.result)
+      ? defaultGasStationWithdrawRecipient({
+          account: activeAccount,
+          asset: selectedAsset,
+          network,
+          boundAddresses
+        })
+      : ''
+  const editableRecipient = selectedAsset?.kind === 'asset'
+  const normalizedRecipient =
+    selectedAsset && recipient
+      ? normalizeGasStationWithdrawRecipient(selectedAsset.family, recipient)
+      : ''
+  const recipientValid = Boolean(
+    selectedAsset &&
+    recipient &&
+    (selectedAsset.kind === 'stablecoin'
+      ? boundAddresses.includes(normalizedRecipient)
+      : isGasStationWithdrawRecipient(selectedAsset.family, recipient))
+  )
+  const destination = recipientValid ? normalizedRecipient : ''
+  const recipientInvalid = Boolean(recipient && selectedAsset && !recipientValid)
   useEffect(() => {
-    if (!open || !scope || !selectedAsset || addresses.length === 0) {
-      setBindings(null)
+    if (!open) {
+      setRecipient('')
+      recipientAssetKey.current = ''
+      recipientEdited.current = false
       return
     }
-    const controller = new AbortController()
-    setBindings(null)
-    setError('')
-    void gasStationApi
-      .bindings(
-        addresses.map(value => `${selectedAsset.family}:${value}`),
-        controller.signal
-      )
-      .then(async result => {
-        if (controller.signal.aborted) return
-        const unbound = addresses.filter(
-          address =>
-            !result.items.some(
-              item =>
-                item.bound && item.chain_family === selectedAsset.family && item.address === address
-            )
+    if (withdrawal.review || !selectedAsset) return
+    if (recipientAssetKey.current === selectedAsset.key) {
+      if (recipientEdited.current) return
+      if (!recipient && defaultRecipient) setRecipient(defaultRecipient)
+      else if (
+        selectedAsset.kind === 'stablecoin' &&
+        recipient &&
+        !boundAddresses.includes(
+          normalizeGasStationWithdrawRecipient(selectedAsset.family, recipient)
         )
-        if (unbound.length === 0 || !scope) {
-          setBindings(result.items)
-          return
-        }
-        try {
-          for (const address of unbound) {
-            await ensureGasStationAddressBound({
-              scope,
-              family: selectedAsset.family,
-              address,
-              api: gasStationApi,
-              signal: controller.signal
-            })
-          }
-          const verified = await gasStationApi.bindings(
-            addresses.map(value => `${selectedAsset.family}:${value}`),
-            controller.signal
-          )
-          if (!controller.signal.aborted) setBindings(verified.items)
-        } catch {
-          if (!controller.signal.aborted) {
-            setBindings(result.items)
-            setError('Unable to bind this address')
-          }
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Unable to verify bound addresses')
-      })
-    return () => controller.abort()
-  }, [open, scope, selectedAsset, addresses])
-  const bound = addresses.filter(address =>
-    bindings?.some(
-      item => item.bound && item.chain_family === selectedAsset?.family && item.address === address
-    )
-  )
-  const destination = bound[0] ?? ''
+      )
+        setRecipient(defaultRecipient)
+      return
+    }
+    recipientAssetKey.current = selectedAsset.key
+    recipientEdited.current = false
+    setRecipient(defaultRecipient)
+  }, [boundAddresses, defaultRecipient, open, recipient, selectedAsset, withdrawal.review])
   useEffect(() => {
     const intent = withdrawal.review?.intent
     if (!intent) return
@@ -212,7 +206,11 @@ export function GasStationWithdrawDialog({
               item.chain === intent.chain &&
               item.token === intent.token
           )
-    if (recovered) setAssetKey(recovered.key)
+    if (recovered) {
+      setAssetKey(recovered.key)
+      recipientAssetKey.current = recovered.key
+    }
+    setRecipient(intent.recipient)
     setAmount(intent.amount)
   }, [assets, withdrawal.review])
   const quote = useWithdrawQuote({
@@ -300,7 +298,17 @@ export function GasStationWithdrawDialog({
                   onSelectAsset={() => setPickerOpen(true)}
                 />
               </div>
-              <GasStationWithdrawDestination asset={selectedAsset} destination={destination} />
+              <GasStationWithdrawDestination
+                asset={selectedAsset}
+                destination={recipient}
+                boundAddresses={boundAddresses}
+                editable={editableRecipient}
+                invalid={recipientInvalid}
+                onDestinationChange={value => {
+                  recipientEdited.current = true
+                  setRecipient(value)
+                }}
+              />
               <div className="mt-[13px] flex items-center justify-between text-sm leading-[18px]">
                 <span className="text-[#A7A9AF]">{t('gasStation.estReceive')}</span>
                 <span className="font-medium">
@@ -338,7 +346,6 @@ export function GasStationWithdrawDialog({
                   {localizeGasStationMessage('Unable to verify bound addresses', t)}
                 </p>
               )}
-              {error && <p role="alert">{localizeGasStationMessage(error, t)}</p>}
               {withdrawal.error && (
                 <p role="alert">{localizeGasStationMessage(withdrawal.error, t)}</p>
               )}
