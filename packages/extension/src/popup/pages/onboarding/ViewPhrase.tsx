@@ -65,7 +65,7 @@ export function ViewPhrase() {
     )
   }
 
-  // Generation failed before any phrase existed. A later confirm-page error must not replace words already stored.
+  // A failed word check shares this error field. Back should reopen the existing phrase.
   if (error && seedPhrase.length === 0) {
     return (
       <div className="page-container">
