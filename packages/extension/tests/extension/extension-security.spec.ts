@@ -117,6 +117,9 @@ async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Import wallet' }).click()
   await popup.getByRole('radio', { name: '12 words' }).click()
   await popup.getByRole('checkbox', { name: 'Zcash' }).check()
+  for (const network of await popup.getByRole('checkbox').all()) {
+    if ((await network.getAttribute('aria-label')) !== 'Zcash') await network.uncheck()
+  }
   await popup.getByRole('button', { name: 'Continue' }).click()
   await popup.locator('input[type="text"]').first().fill(TEST_MNEMONIC_12)
   const mnemonicContinue = popup.getByRole('button', { name: 'Continue' })
