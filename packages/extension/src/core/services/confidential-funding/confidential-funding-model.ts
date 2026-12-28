@@ -346,6 +346,7 @@ export interface ConfidentialFundingReview {
     decimals: number
     storageReserveRaw?: string
     attachedDepositsRaw?: string
+    storageFeeRaw?: string
   }>
   readonly sourceEvmFee?: Readonly<{
     transactionType: 'eip1559' | 'legacy'

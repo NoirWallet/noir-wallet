@@ -16,6 +16,7 @@ import {
   buildNearConfidentialFungibleDepositActions,
   buildNearIntentsDepositActions,
   nearAccountStorageReserveYocto,
+  nearClusterNativeMaximumRaw,
   nearIntentsDepositMaximumYocto,
   nearSpendableNativeYocto
 } from '../../../../src/core/chains/near/index.ts'
@@ -188,6 +189,51 @@ test('keeps the intents maximum inside spendable native NEAR plus existing wNEAR
       storageDepositFeeYocto: NEAR_STORAGE_DEPOSIT_YOCTO + 1n
     })
   ).toBe(0n)
+})
+
+test('Cluster native NEAR Max stays inside the Incognito balance after fee, reserve, and wrap deposits', () => {
+  const availableRaw = (10n * oneNear).toString()
+  const maximumFeeRaw = (8n * 10n ** 22n).toString()
+  const storageReserveRaw = (5n * 10n ** 22n).toString()
+  const amountRaw = nearClusterNativeMaximumRaw({
+    availableRaw,
+    maximumFeeRaw,
+    storageReserveRaw,
+    storageDepositRaw: (2n * NEAR_STORAGE_DEPOSIT_YOCTO).toString()
+  })
+  const expected =
+    BigInt(availableRaw) -
+    BigInt(maximumFeeRaw) -
+    BigInt(storageReserveRaw) -
+    2n * NEAR_STORAGE_DEPOSIT_YOCTO -
+    NEAR_FT_TRANSFER_DEPOSIT_YOCTO
+  expect(amountRaw).toBe(expected.toString())
+  expect(BigInt(amountRaw) < BigInt(availableRaw)).toBe(true)
+
+  const incognitoRaw = '210100000000000000000000'
+  const registered = nearClusterNativeMaximumRaw({
+    availableRaw: incognitoRaw,
+    maximumFeeRaw: '80000000000000000000000',
+    storageReserveRaw: '50000000000000000000000',
+    storageDepositRaw: '0'
+  })
+  expect(registered).toBe(
+    (
+      BigInt(incognitoRaw) -
+      80000000000000000000000n -
+      50000000000000000000000n -
+      NEAR_FT_TRANSFER_DEPOSIT_YOCTO
+    ).toString()
+  )
+  expect(BigInt(registered) < BigInt(incognitoRaw)).toBe(true)
+  expect(
+    nearClusterNativeMaximumRaw({
+      availableRaw: NEAR_STORAGE_DEPOSIT_YOCTO.toString(),
+      maximumFeeRaw: '0',
+      storageReserveRaw: '0',
+      storageDepositRaw: NEAR_STORAGE_DEPOSIT_YOCTO.toString()
+    })
+  ).toBe('0')
 })
 
 test('shows wNEAR on chain rows and NEAR for Shield balances', () => {
@@ -946,7 +992,8 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     expectedFeeYocto: prepared.expectedFeeYocto,
     maximumFeeYocto: prepared.maximumFeeYocto,
     storageReserveYocto: prepared.storageReserveYocto,
-    attachedDepositsYocto: NEAR_FT_TRANSFER_DEPOSIT_YOCTO.toString()
+    attachedDepositsYocto: NEAR_FT_TRANSFER_DEPOSIT_YOCTO.toString(),
+    storageFeeYocto: '0'
   })
   expect(state.calls.some(call => call.startsWith('key:'))).toBe(false)
   expect(state.calls).toContain(`account:${signerId}`)

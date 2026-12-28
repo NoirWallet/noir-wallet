@@ -1,4 +1,5 @@
 import { parseNearAccountId } from './identifiers'
+import { nearSpendableNativeYocto } from './near-native-reserve'
 import {
   nearOperationProtocolAssetId,
   parseNearChainBridgeProtocolAssetId
@@ -119,6 +120,35 @@ export function nearIntentsDepositMaximumYocto(input: {
   const nativeForWrap = spendable - storageFee - NEAR_FT_TRANSFER_DEPOSIT_YOCTO
   if (nativeForWrap < 0n) return 0n
   return assertU128(nativeForWrap + wrapped, 'NEAR Intents deposit maximum')
+}
+
+const RAW_AMOUNT = /^(0|[1-9][0-9]*)$/
+
+function readRawAmount(value: string, label: string): bigint {
+  if (!RAW_AMOUNT.test(value)) throw new Error(`Invalid ${label}`)
+  return BigInt(value)
+}
+
+/**
+ * Cluster native NEAR Max after the prepaid fee, account storage reserve, and wrap registration.
+ * The registration fee is taken from storageFeeRaw, not from attached deposits.
+ */
+export function nearClusterNativeMaximumRaw(input: {
+  readonly availableRaw: string
+  readonly maximumFeeRaw: string
+  readonly storageReserveRaw: string
+  readonly storageDepositRaw: string
+}): string {
+  const spendable = nearSpendableNativeYocto({
+    balanceYocto: readRawAmount(input.availableRaw, 'NEAR available balance'),
+    maximumFeeYocto: readRawAmount(input.maximumFeeRaw, 'NEAR maximum fee'),
+    storageReserveYocto: readRawAmount(input.storageReserveRaw, 'NEAR storage reserve')
+  })
+  return nearIntentsDepositMaximumYocto({
+    spendableNativeYocto: spendable,
+    wrappedBalanceYocto: 0n,
+    storageDepositFeeYocto: readRawAmount(input.storageDepositRaw, 'NEAR storage deposit')
+  }).toString()
 }
 
 export function buildNearIntentsDepositActions(

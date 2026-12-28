@@ -531,6 +531,7 @@ export interface ConfidentialFundingCoordinatorOptions {
         readonly maximumFeeYocto: string
         readonly storageReserveYocto: string
         readonly attachedDepositsYocto: string
+        readonly storageFeeYocto?: string
       }>
     }
     broadcastSignedTransaction(rawTransaction: string): Promise<string>
@@ -2718,7 +2719,11 @@ export class ConfidentialFundingCoordinator {
         symbol: feeAsset.metadata.symbol,
         decimals: feeAsset.metadata.decimals,
         storageReserveRaw: debit.storageReserveYocto,
-        attachedDepositsRaw: debit.attachedDepositsYocto
+        attachedDepositsRaw: debit.attachedDepositsYocto,
+        ...(typeof debit.storageFeeYocto === 'string' &&
+        /^(?:0|[1-9][0-9]*)$/.test(debit.storageFeeYocto)
+          ? { storageFeeRaw: debit.storageFeeYocto }
+          : {})
       })
     } catch {
       return null

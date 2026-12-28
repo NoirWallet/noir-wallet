@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
+  estimateNearMoveMaximum,
   estimateNearNativeSwapMaximum,
   estimateRheaRouteMaximum
 } from '../../../src/popup/services/transfer-maximum.ts'
@@ -241,6 +242,20 @@ test('fee-estimate fallback uses the same USD reserve and requires a quote for n
       expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
     }
   }
+})
+
+test('NEAR move fallback stays inside the selected domain balance', () => {
+  const combinedRaw = '1000000000000000000000000'
+  const incognitoRaw = '210100000000000000000000'
+  const source = {
+    family: 'near',
+    asset: { balance: { availableRaw: combinedRaw }, metadata: { decimals: 24 } },
+    networkFeeAsset: { metadata: { symbol: 'NEAR', decimals: 24 } }
+  }
+  const combined = fallbackTransferMaximum(source, '2.10')
+  expect(BigInt(combined.amountRaw) > BigInt(incognitoRaw)).toBe(true)
+  const domain = fallbackTransferMaximum(source, '2.10', incognitoRaw)
+  expect(BigInt(domain.amountRaw) <= BigInt(incognitoRaw)).toBe(true)
 })
 
 test('a 0.09991 NEAR fallback of zero is not a send amount', () => {
@@ -494,3 +509,76 @@ test('native NEAR swap Max is empty when the hold covers the whole balance', asy
     )
   ).resolves.toEqual({ amountRaw: '0', holdRaw: '100' })
 })
+
+test('NEAR Direct Max uses the domain balance and a NEAR quote token', async () => {
+  const availableRaw = '210100000000000000000000'
+  const holdRaw = '50000000000000000000000'
+  const listed = []
+  const quoted = []
+  const result = await estimateNearMoveMaximum(
+    {
+      asset: {
+        asset: {
+          id: 'near:mainnet/slip44:397',
+          chainId: 'near:mainnet',
+          kind: 'native'
+        },
+        metadata: { symbol: 'NEAR', decimals: 24 },
+        balance: { availableRaw: '1000000000000000000000000' }
+      },
+      availableRaw,
+      sender: 'ab'.repeat(32),
+      recipient: 'ab'.repeat(32),
+      purpose: 'private-transfer',
+      executionMode: 'private',
+      confidential: true
+    },
+    {
+      listTokens: async request => {
+        listed.push(request)
+        return {
+          tokens: [
+            {
+              assetId: 'nep141:wrap.near',
+              blockchain: 'near',
+              contractAddress: 'wrap.near',
+              decimals: 24,
+              price: 0,
+              priceUpdatedAt: '1970-01-01T00:00:00.000Z',
+              symbol: 'NEAR',
+              rheaChainId: 'near',
+              tokenListChainId: 900001,
+              rheaAddress: 'wrap.near',
+              isNative: true,
+              sources: []
+            }
+          ],
+          failedChainIds: []
+        }
+      },
+      nearMaximum: (input, rhea) =>
+        estimateNearNativeSwapMaximum(input, {
+          quote: async (request, purpose) => {
+            quoted.push([request.tokenIn.chain, request.amountIn, purpose, input.availableRaw])
+            return { quoteHandle: 'probe' }
+          },
+          prepare: async () => ({ amountIn: requestAmount(availableRaw) }),
+          readNearDirectNativeHold: async () => holdRaw,
+          discard: async () => {}
+        })
+    }
+  )
+  expect(listed).toEqual([{ direction: 'from', tokenListChainIds: [900001] }])
+  expect(quoted).toEqual([['near', '105050000000000000000000', 'private-transfer', availableRaw]])
+  expect(result).toEqual({
+    amountRaw: '160100000000000000000000',
+    networkFeeRaw: holdRaw,
+    networkFeeSymbol: 'NEAR',
+    networkFeeDecimals: 24
+  })
+  expect(BigInt(result.amountRaw) <= BigInt(availableRaw)).toBe(true)
+})
+
+function requestAmount(availableRaw) {
+  return (BigInt(availableRaw) / 2n).toString()
+}

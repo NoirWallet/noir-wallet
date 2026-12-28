@@ -141,6 +141,7 @@ import type { SwapToken } from '@/core/services/intents-api'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import {
   createNativeTransferSource,
+  estimateNearMoveMaximum,
   estimateRheaRouteMaximum
 } from '@/popup/services/transfer-maximum'
 import {
@@ -283,6 +284,7 @@ import {
   nearWrappedClusterAsset,
   resolveNearIncognitoMove
 } from '@/core/chains/near/near-incognito-move'
+import { nearClusterNativeMaximumRaw } from '@/core/chains/near/near-intents-deposit-actions'
 
 type TransferAsset = { asset: PortfolioAssetView; chain: PortfolioChainView }
 
@@ -2092,7 +2094,8 @@ function DepositWithdrawForm({
                   asset: selected.asset,
                   networkFeeAsset: nativeFeeAsset ?? selected.asset
                 },
-                currentPriceUsd
+                currentPriceUsd,
+                maximumBalanceRaw
               ),
             estimate: async () => {
               if (clusterSelected || fundingRoute) {
@@ -2110,12 +2113,49 @@ function DepositWithdrawForm({
                       ...(selected.chain.chain.family === 'evm' ? { feeSelection: evmMoveFee } : {})
                     })
                 if (!fee) throw new Error('Cluster network fee is unavailable')
+                if (selected.chain.chain.family === 'near') {
+                  if (fee.storageReserveRaw === undefined || fee.storageFeeRaw === undefined) {
+                    throw new Error('Cluster network fee is unavailable')
+                  }
+                  return {
+                    amountRaw: nearClusterNativeMaximumRaw({
+                      availableRaw: maximumBalanceRaw,
+                      maximumFeeRaw: fee.raw,
+                      storageReserveRaw: fee.storageReserveRaw,
+                      storageDepositRaw: fee.storageFeeRaw
+                    }),
+                    networkFeeRaw: fee.raw,
+                    networkFeeSymbol: fee.symbol,
+                    networkFeeDecimals: fee.decimals
+                  }
+                }
                 return {
                   amountRaw: spendableNativeMaximumRaw(maximumBalanceRaw, fee.raw),
                   networkFeeRaw: fee.raw,
                   networkFeeSymbol: fee.symbol,
                   networkFeeDecimals: fee.decimals
                 }
+              }
+              if (selected.chain.chain.family === 'near') {
+                if (!source || !directRecipient) {
+                  throw new Error('Transfer maximum is unavailable')
+                }
+                return estimateNearMoveMaximum({
+                  asset: selected.asset,
+                  ...(privateTransferDestination
+                    ? { destinationAsset: privateTransferDestination.asset }
+                    : {}),
+                  availableRaw: maximumBalanceRaw,
+                  sender: source.sender,
+                  recipient: directRecipient,
+                  confidential: true,
+                  purpose: crossChainPrivateTransfer
+                    ? 'private-cross-chain-withdraw'
+                    : 'private-transfer',
+                  executionMode: source.executionMode,
+                  slippageBps,
+                  quoteMode
+                })
               }
               const tokenIn = toWalletEvmQuoteToken(selected.asset)
               const tokenOut = privateTransferDestination

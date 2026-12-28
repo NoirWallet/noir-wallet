@@ -189,6 +189,7 @@ export type ClusterNetworkFee = Readonly<{
   l1FeeWei?: string
   storageReserveRaw?: string
   attachedDepositsRaw?: string
+  storageFeeRaw?: string
 }>
 
 export function previewClusterFeeTier(
@@ -271,6 +272,9 @@ function parseClusterNetworkFee(value: unknown): ClusterNetworkFee | null {
       : {}),
     ...(typeof value.attachedDepositsRaw === 'string' && /^\d+$/.test(value.attachedDepositsRaw)
       ? { attachedDepositsRaw: value.attachedDepositsRaw }
+      : {}),
+    ...(typeof value.storageFeeRaw === 'string' && /^\d+$/.test(value.storageFeeRaw)
+      ? { storageFeeRaw: value.storageFeeRaw }
       : {})
   })
 }
