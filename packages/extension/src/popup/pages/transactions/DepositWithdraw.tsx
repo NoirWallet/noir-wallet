@@ -2655,6 +2655,8 @@ function DepositWithdrawForm({
       ? getSwapQuoteFailureMessage(depositEstimate.errorMessage)
       : null) ??
     (transferUnavailable ? getSwapQuoteFailureMessage(selectedEstimate.errorMessage) : null)
+  const shieldDepositQuoteLoading =
+    depositSelected && !transferError && (maximumPending || depositEstimate.loading)
   useEffect(() => {
     if (clusterUnavailable || userPickedMethod.current || method === 'cluster') return
     setMethod('cluster')
@@ -4609,7 +4611,8 @@ function DepositWithdrawForm({
                   clusterPair &&
                   (clusterSelected || method === 'directly') &&
                   selectedEstimate.loading) ||
-                (crossChainPrivateTransfer && directEstimate.loading)
+                (crossChainPrivateTransfer && directEstimate.loading) ||
+                shieldDepositQuoteLoading
               }
               onClick={
                 connectShieldRequired ? connectShield : fundingRoute ? openShieldReview : review
