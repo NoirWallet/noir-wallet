@@ -34,6 +34,7 @@ export interface FourMemeStatusRecord {
   readonly requestId?: string
   readonly transactionHash?: string
   readonly receivingBalanceRaw?: string
+  readonly quoteId?: string
   readonly reportRecordId?: string
   readonly depositAddress?: string
   readonly amount?: string
@@ -217,6 +218,11 @@ function parseStatusRecord(value: unknown): FourMemeStatusRecord | null {
       : {}),
     ...(typeof record.receivingBalanceRaw === 'string'
       ? { receivingBalanceRaw: record.receivingBalanceRaw }
+      : {}),
+    ...(typeof record.quoteId === 'string' &&
+    record.quoteId.length > 0 &&
+    record.quoteId.length <= 128
+      ? { quoteId: record.quoteId }
       : {}),
     ...(readRheaSwapReportRecordId(record.reportRecordId)
       ? { reportRecordId: readRheaSwapReportRecordId(record.reportRecordId) }
