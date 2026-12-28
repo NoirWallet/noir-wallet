@@ -533,6 +533,7 @@ import {
 } from '@/config/multichain-feature-flags'
 import { getNearNetworkConfig } from '@/config/networks'
 import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
+import { publishNearIdentityChange } from './near/near-identity-change'
 import {
   deriveSoftwareEd25519NetworkMetadata,
   softwareNearAccountPresence
@@ -631,6 +632,8 @@ import {
   RPC_REGISTRY_CACHE_KEY,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
+
+credentialLifecycle.bindNearIdentityChangePublisher(publishNearIdentityChange)
 
 // Background txid lookups reach the offscreen tunnel directly instead of messaging themselves.
 if (PRIVATE_TRANSPORT.available)

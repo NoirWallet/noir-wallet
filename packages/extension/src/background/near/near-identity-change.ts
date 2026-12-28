@@ -3,6 +3,7 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 import { ActivityHistoryCache } from '../activity-history-cache'
+import { createBackgroundNearDAppHandler } from '../near-dapp'
 
 export async function publishNearIdentityChange(change: {
   readonly keyDomainId: string
@@ -13,7 +14,6 @@ export async function publishNearIdentityChange(change: {
     accountId: parseAccountId(change.accountId)
   }
   await new ActivityHistoryCache(DEFAULT_NETWORK).clearNearItems(scope).catch(() => undefined)
-  const { createBackgroundNearDAppHandler } = await import('../near-dapp')
   await createBackgroundNearDAppHandler()
     .notifyAccountsChanged()
     .catch(() => undefined)

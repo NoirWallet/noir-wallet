@@ -267,6 +267,7 @@ export class CredentialLifecycleCoordinator {
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
   private readonly nearIdentityPins = createExtensionNearIdentityPinStore()
+  private nearIdentityChangePublisher: ((change: NearIdentityChange) => Promise<void>) | null = null
   private readonly nearAccessKeys = createNearAccessKeyStore({
     async get(keys) {
       const stored = await chrome.storage.local.get([...keys])
@@ -564,10 +565,16 @@ export class CredentialLifecycleCoordinator {
     return operation
   }
 
+  bindNearIdentityChangePublisher(publisher: (change: NearIdentityChange) => Promise<void>): void {
+    this.nearIdentityChangePublisher = publisher
+  }
+
   private publishNearIdentityChange(change: NearIdentityChange): Promise<void> {
-    return import('./near/near-identity-change').then(({ publishNearIdentityChange }) =>
-      publishNearIdentityChange(change)
-    )
+    const publisher = this.nearIdentityChangePublisher
+    if (publisher === null) {
+      return Promise.reject(new Error('NEAR identity change publisher is unavailable'))
+    }
+    return publisher(change)
   }
 
   reconcileImportedNearAccounts(network: Network) {
