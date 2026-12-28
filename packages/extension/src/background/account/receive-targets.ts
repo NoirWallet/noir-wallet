@@ -96,7 +96,7 @@ export class AdditionalReceiveTargetsCoordinator {
         .kind === 'software'
     for (const available of orderedChainAccounts) {
       const { chain } = available
-      if (!supportsAdditionalReceiveTargets(chain.family)) continue
+      if (!supportsAdditionalReceiveTargets(chain)) continue
       if (
         isSoftwareWallet &&
         this.options.isNetworkEnabled &&
