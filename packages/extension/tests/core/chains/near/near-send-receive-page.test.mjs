@@ -19,7 +19,7 @@ import {
   isNearPrivateSendAsset,
   readNearSendAccount,
   selectNearSendCatalogAccount
-} from '../../../../src/popup/components/transaction/near-send-receive-page.ts'
+} from '../../../../src/services/send/near-send-policy.ts'
 
 const now = Date.parse('2026-11-23T06:00:00.000Z')
 const main = 'alice.near'

@@ -1,4 +1,4 @@
-import { KeyringError } from '@/core/keyring/ports'
+import { isUnrecoverableSigningError, signTransaction } from '../transaction-signing'
 import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -39,6 +39,7 @@ import {
   type SignedPendingNearTransfer
 } from '@/infrastructure/chains/near/near-pending-transfer-store'
 import type { NearBroadcastRpc, NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import { prepareNearIntentsDeposit } from '@/infrastructure/chains/near/near-intents-deposit-preparer'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import {
@@ -175,15 +176,6 @@ function normalizeScope(value: TransactionAccountScope): TransactionAccountScope
 
 function scopesMatch(left: TransactionAccountScope, right: TransactionAccountScope): boolean {
   return left.keyDomainId === right.keyDomainId && left.accountId === right.accountId
-}
-
-function isUnrecoverableSigningError(error: unknown): boolean {
-  return (
-    error instanceof KeyringError &&
-    (error.code === 'SIGNING_COMMAND_EXPIRED' ||
-      error.code === 'SIGNING_COMMAND_NOT_FOUND' ||
-      error.code === 'SIGNING_COMMAND_CANCELLED')
-  )
 }
 
 function transferDebit(
@@ -506,38 +498,29 @@ export class NearTransferOrchestrator {
     }
 
     let graph = this.transitionReviewGraph(pending, currentGraph, 'approved')
-    try {
-      await this.pendingStore.put(pending, graph)
-    } catch {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Approved NEAR signing request could not be persisted')
-    }
-    let signed: SigningResult
-    try {
-      signed = await this.signer.confirm(
-        pending.scope.keyDomainId,
-        pending.signingCommandId,
-        input.signal,
-        undefined,
-        pending.signingExecution,
-        pending.signingExecution?.kind === 'external'
-          ? {
-              accountId: pending.scope.accountId,
-              payload: nearTransferPayload(
-                pending.mode === 'private' ? 'pea-near-transaction' : 'near-transaction',
-                parseChainId(pending.prepared.chainId).id,
-                pending.prepared
-              ),
-              prepared: pendingSigning(pending)
-            }
-          : undefined
-      )
-    } catch (error) {
-      if (isUnrecoverableSigningError(error)) {
-        await this.failAwaitingApproval(pending, input.signal)
-      }
-      throw error
-    }
+    const signed = await signTransaction('near', {
+      persistApproval: () => this.pendingStore.put(pending, graph),
+      failApproval: () => this.failAwaitingApproval(pending, input.signal),
+      confirm: () =>
+        this.signer.confirm(
+          pending.scope.keyDomainId,
+          pending.signingCommandId,
+          input.signal,
+          undefined,
+          pending.signingExecution,
+          pending.signingExecution?.kind === 'external'
+            ? {
+                accountId: pending.scope.accountId,
+                payload: nearTransferPayload(
+                  pending.mode === 'private' ? 'pea-near-transaction' : 'near-transaction',
+                  parseChainId(pending.prepared.chainId).id,
+                  pending.prepared
+                ),
+                prepared: pendingSigning(pending)
+              }
+            : undefined
+        )
+    })
     if (
       signed.kind !== 'signed-payload' ||
       signed.payload.encoding !== 'base64' ||
@@ -645,9 +628,13 @@ export class NearTransferOrchestrator {
     }
     let accepted = false
     try {
-      accepted =
-        (await this.rpc.broadcastSignedTransaction(pending.transactionBase64, signal)) ===
-        pending.transactionHash
+      await nearTransactionNetworkAdapter.broadcastTransaction({
+        rpc: this.rpc,
+        transactionBase64: pending.transactionBase64,
+        expectedTransactionHash: pending.transactionHash,
+        signal
+      })
+      accepted = true
     } catch {
       accepted = false
     }

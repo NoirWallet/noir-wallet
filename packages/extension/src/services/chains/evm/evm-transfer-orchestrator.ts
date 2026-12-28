@@ -1,15 +1,11 @@
-import { KeyringError } from '@/core/keyring/ports'
+import { isUnrecoverableSigningError, signTransaction } from '../transaction-signing'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { Network } from '@/types'
 import type { AssetRegistry } from '@/core/chains/registry'
 import type { ChainId } from '@/core/chains/domain'
 import { parseKeyDomainId, type SigningSummary } from '@/core/keyring/domain'
-import {
-  type PreparedSigningCommand,
-  type SigningCommandId,
-  type SigningResult
-} from '@/core/keyring/ports'
+import { type PreparedSigningCommand, type SigningCommandId } from '@/core/keyring/ports'
 import {
   hasDestinationSettlementEvidence,
   isKnownNonMinedEvmFailure,
@@ -69,7 +65,7 @@ import {
   classifyEvmContractCall,
   createEvmTransferGraph
 } from '@/infrastructure/chains/evm/evm-transaction-graph'
-import { broadcastSignedEvmTransaction } from '@/infrastructure/chains/evm/evm-transaction-observer'
+import { evmTransactionNetworkAdapter } from '@/infrastructure/chains/evm/evm-transaction-network-adapter'
 import {
   EvmRpcError,
   type EvmBroadcastRpc,
@@ -93,7 +89,11 @@ import {
   type EvmTransferSigningPort
 } from '@/infrastructure/keyring/evm-transaction-signing'
 import { keccak256, type Hex } from 'viem'
-import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
+import type {
+  EvmContractCallIntent,
+  EvmNonceRecoveryState,
+  EvmTransferIntent
+} from '@/core/chains/evm/runtime-contract'
 
 type EvmTransferRpc = EvmTransactionRpc &
   EvmBroadcastRpc &
@@ -148,14 +148,6 @@ export interface PrepareEvmTransferInput {
   /** Reuse the Activity record created when Gas Station funding started. */
   readonly existingTransactionId?: TransactionId
   readonly existingSegmentId?: TransactionSegmentId
-}
-
-export interface EvmNonceRecoveryState {
-  readonly chainId: ChainId
-  readonly pendingNonce: string
-  readonly highestLocalNonce: string
-  readonly action: 'retry-broadcast' | 'fill-gap'
-  readonly transactionId?: TransactionId
 }
 
 interface LocalNonceQueue {
@@ -245,15 +237,6 @@ function normalizeScope(value: TransactionAccountScope): TransactionAccountScope
 
 function scopesMatch(left: TransactionAccountScope, right: TransactionAccountScope): boolean {
   return left.keyDomainId === right.keyDomainId && left.accountId === right.accountId
-}
-
-function isUnrecoverableSigningError(error: unknown): boolean {
-  return (
-    error instanceof KeyringError &&
-    (error.code === 'SIGNING_COMMAND_EXPIRED' ||
-      error.code === 'SIGNING_COMMAND_NOT_FOUND' ||
-      error.code === 'SIGNING_COMMAND_CANCELLED')
-  )
 }
 
 export class EvmTransferOrchestrator {
@@ -1379,26 +1362,12 @@ export class EvmTransferOrchestrator {
       })
     }
 
-    try {
-      await this.pendingStore.put(pending, graph)
-    } catch (error) {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Approved EVM signing request could not be persisted', { cause: error })
-    }
-
-    let signed: SigningResult
-    try {
-      signed = await this.signer.confirm(
-        pending.scope.keyDomainId,
-        pending.signingCommandId,
-        input.signal
-      )
-    } catch (error) {
-      if (isUnrecoverableSigningError(error)) {
-        await this.failAwaitingApproval(pending, input.signal)
-      }
-      throw error
-    }
+    const signed = await signTransaction('evm', {
+      persistApproval: () => this.pendingStore.put(pending, graph),
+      failApproval: () => this.failAwaitingApproval(pending, input.signal),
+      confirm: () =>
+        this.signer.confirm(pending.scope.keyDomainId, pending.signingCommandId, input.signal)
+    })
     if (
       signed.kind !== 'signed-payload' ||
       signed.payload.encoding !== 'hex' ||
@@ -1807,7 +1776,7 @@ export class EvmTransferOrchestrator {
     let accepted = false
     let broadcastError: unknown
     try {
-      await broadcastSignedEvmTransaction({
+      await evmTransactionNetworkAdapter.broadcastTransaction({
         rawTransaction: pending.rawTransaction,
         expectedTransactionHash: pending.transactionHash,
         rpc: this.rpc,
@@ -1816,7 +1785,9 @@ export class EvmTransferOrchestrator {
       accepted = true
     } catch (error) {
       broadcastError = error
-      accepted = await this.rpc.hasTransaction(pending.transactionHash, signal).catch(() => false)
+      accepted = await evmTransactionNetworkAdapter
+        .hasTransaction(this.rpc, pending.transactionHash, signal)
+        .catch(() => false)
     }
     if (!accepted) {
       // Scheduling recovery must not keep a signed transaction from returning to the caller.

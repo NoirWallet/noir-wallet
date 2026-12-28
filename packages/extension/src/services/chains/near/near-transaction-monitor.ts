@@ -11,6 +11,7 @@ import type {
   NearReadRpc,
   NearTransactionStatus
 } from '@/infrastructure/chains/near/near-rpc-types'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 
 export interface NearTransactionMonitorOptions {
   readonly repository: TransactionRepository
@@ -71,7 +72,7 @@ export class NearTransactionMonitor extends OnchainTransactionMonitor<NearTransa
           graph.root.intent?.sender?.address,
           'Monitored NEAR transaction signer account ID'
         )
-        return rpc.getTransactionStatus(hash, signerId)
+        return nearTransactionNetworkAdapter.getTransactionStatus(rpc, hash, signerId)
       },
       eventForStatus
     })

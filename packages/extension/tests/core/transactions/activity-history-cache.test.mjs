@@ -2,6 +2,15 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ActivityHistoryCache } from '../../../src/background/activity/activity-history-cache.ts'
+import { readHistorySources } from '../../../src/services/activity/supplemental-history.ts'
+import {
+  createChainAdapters,
+  registerHistoryReaders
+} from '../../../src/infrastructure/chains/chain-adapters.ts'
+import {
+  createAddressGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '../../../src/core/chains/registry/index.ts'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const testnetChainId = 'bip122:000000000933ea01ad0ee984209779ba'
@@ -210,6 +219,60 @@ test('persists Solana and NEAR RPC Activity in the shared cache', async () => {
     },
     items: [items[1], items[0]]
   })
+})
+
+test('registered readers preserve cache ownership and pagination across a gated chain set', async () => {
+  const product = createInitialProductChainRegistry('mainnet')
+  const chains = createAddressGatedChainRegistry(product, ['chain.bitcoin', 'chain.evm'])
+  const registry = createChainAdapters('mainnet', chains)
+  const evmId = 'eip155:1'
+  const btc = bitcoinActivityItem()
+  const foreign = nativeActivityItem('near:mainnet', '397', 'rpc:near:foreign')
+  const evm = nativeActivityItem(evmId, '60', 'rpc:evm:cached')
+  const key = `${evmId}:address`
+  const requests = []
+  const external = {
+    readCache: async () => ({
+      items: [evm],
+      retryAfterByChainId: { [evmId]: 2000 },
+      hasMoreByChainId: new Set([evmId]),
+      hasMoreKeys: new Set([key])
+    }),
+    refresh: async request => {
+      requests.push(request)
+      return [evm]
+    }
+  }
+  const registrations = registerHistoryReaders(registry, {
+    bitcoin: () => ({ refresh: async () => [btc] }),
+    evm: () => external,
+    near: () => {
+      throw new Error('Disabled history source was constructed')
+    }
+  })
+  const sources = await readHistorySources(registrations, scope, 'private', {
+    items: [btc, foreign],
+    refreshedAtByChainId: { [chainId]: 1000 }
+  })
+  const bitcoin = sources.find(source => source.chainIds.has(chainId))
+  const indexed = sources.find(source => source.chainIds.has(evmId))
+  expect(bitcoin.items).toEqual([btc])
+  expect(indexed.items).toEqual([evm])
+  expect(bitcoin.stale(chainId, 500_000, 2)).toBe(false)
+  expect(indexed.stale(evmId, 1500, 1)).toBe(false)
+  expect(indexed.stale(evmId, 1500, 2)).toBe(true)
+  await indexed.refresh(new Set([evmId]), 2, 'active-address-p2wpkh-v2')
+  expect(requests).toEqual([
+    {
+      scope,
+      mode: 'private',
+      chainIds: new Set([evmId]),
+      fallback: [evm],
+      pageCount: 2,
+      hasMoreKeys: new Set([key]),
+      partition: 'active-address-p2wpkh-v2'
+    }
+  ])
 })
 
 test('bounds durable Activity history to the newest 50 items', async () => {

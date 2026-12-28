@@ -27,11 +27,11 @@ import {
 } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import { BitcoinTransactionRecovery } from './bitcoin-transaction-recovery'
 import {
-  observeBitcoinTransaction,
   parseBitcoinFinalityConfirmations,
   type BitcoinMonitorRpc,
   type BitcoinTransactionObservation
 } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
+import { bitcoinTransactionNetworkAdapter } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-network-adapter'
 
 export interface BitcoinTransactionMonitorOptions {
   readonly repository: TransactionRepository
@@ -194,7 +194,7 @@ export class BitcoinTransactionMonitor {
 
     let observation: BitcoinTransactionObservation
     try {
-      observation = await observeBitcoinTransaction(
+      observation = await bitcoinTransactionNetworkAdapter.getTransactionStatus(
         transactionId,
         this.requiredConfirmations,
         this.rpc

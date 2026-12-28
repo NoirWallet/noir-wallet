@@ -30,6 +30,16 @@ test('runtime and contract boundaries cover aliases, type references and static 
     ['services/clients/test.ts', "import '@/services/workflows'"],
     ['core/test.ts', "import { request } from '../lib/fetch/index.ts'"],
     ['popup/test.ts', "import '@/services/api/noir-api-client'"],
+    [
+      'popup/test.ts',
+      "import { evmWalletClient as wallet } from '@/services/chains/evm/evm-wallet-client'"
+    ],
+    ['popup/test.ts', "export * from '../services/chains/wallet-runtime-client'"],
+    ['popup/test.ts', "import('../services/chains/near/near-wallet-client')"],
+    ['popup/test.ts', "import '@/services/chains/transaction-signing'"],
+    ['popup/test.ts', "import '../services/chains/near/near-transfer-orchestrator'"],
+    ['popup/test.ts', "import '@/infrastructure/chains/base64-transaction-adapter'"],
+    ['popup/test.ts', "require('@/infrastructure/chains/evm/evm-transaction-network-adapter')"],
     ['core/test.ts', "import 'react/jsx-runtime'"],
     ['services/test.ts', "import { useState } from 'react'"],
     ['infrastructure/test.tsx', 'const view = <div />'],
@@ -43,6 +53,11 @@ test('runtime and contract boundaries cover aliases, type references and static 
 test('public projections, pure helpers and trusted runtime wiring remain available', async () => {
   for (const [file, source] of [
     ['popup/test.tsx', "import 'react'; import '@/services/market'; import '../store/balance'"],
+    ['popup/test.ts', "import { transferAdapters } from '@/services/chains/transfer-adapters'"],
+    [
+      'popup/test.ts',
+      "import { type EvmTransferReview, EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'"
+    ],
     [
       'core/test.ts',
       "import '@/lib/fetch/errors'; const document = { version: 1 }; document.version"
@@ -53,6 +68,30 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
   ]) {
     assert.deepEqual(await rules(file, source), [], `${file}: ${source}`)
   }
+})
+
+test('shared workflows dispatch by capability but can still verify account and chain identity', async () => {
+  for (const [file, source] of [
+    [
+      'popup/hooks/useSwapFormNetworkFee.ts',
+      "const next = 'newchain'; if (source?.family === next) submit()"
+    ],
+    ['background/bootstrap/startup.ts', "switch (family) { case 'newchain': start(); break }"],
+    [
+      'services/portfolio/unified-portfolio-coordinator.ts',
+      "if ('newchain' !== scope['chainFamily']) read()"
+    ]
+  ]) {
+    assert.ok((await rules(file, source)).includes(boundary))
+    assert.deepEqual(
+      await rules(file, 'if (scope.family === account.family) adapters[scope.family].read()'),
+      []
+    )
+  }
+  assert.deepEqual(
+    await rules('core/chains/newchain/validate.ts', "if (scope.family !== 'newchain') reject()"),
+    []
+  )
 })
 
 test('network, browser storage and hardware signing restrictions compose with architecture rules', async () => {

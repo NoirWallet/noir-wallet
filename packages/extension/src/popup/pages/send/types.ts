@@ -1,12 +1,8 @@
-import type { EvmTransferSubmission } from '@/services/chains/evm/evm-wallet-client'
-import type { SendTransferSubmission } from '@/popup/components/transaction/NetworkSendForm'
 import type { ShieldWithdrawEntry } from '@/popup/components/transaction/ConfidentialSendForm'
 import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { FundingSource } from '@/types'
 
-export type SendSubmission =
-  | Readonly<{ family: 'evm'; value: EvmTransferSubmission }>
-  | SendTransferSubmission
+export type { SendSubmission } from '@/services/send/send-family'
 
 export interface SendSourcePicker {
   initial?: boolean

@@ -96,7 +96,7 @@ export async function readPortfolioRequest(
   }
   if (!(await matches())) throw new Error('Portfolio Account changed')
 
-  if (waitForDiscovery && model?.chains.some(chain => chain.chain.family === 'evm')) {
+  if (waitForDiscovery && model && coordinator.supportsTokenDiscovery(model)) {
     await withTimeout(
       dependencies.discoverTokens(model.scope, message.forceDiscovery === true),
       DEFAULT_REQUEST_TIMEOUT_MS,
@@ -125,7 +125,7 @@ export async function readPortfolioRequest(
     throw new Error('Portfolio Account changed')
   }
   if (refresh && model && channel === undefined) dependencies.observe(model)
-  if (refreshAll && model && !waitForDiscovery)
+  if (refreshAll && model && !waitForDiscovery && current.supportsTokenDiscovery(model))
     void dependencies.discoverTokens(model.scope, message.forceDiscovery === true).catch(() => {})
   return {
     result: {

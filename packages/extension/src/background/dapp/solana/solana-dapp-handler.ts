@@ -6,6 +6,8 @@ import {
   type SolanaDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
 import { parseCanonicalBase64 } from '@/infrastructure/chains/solana/solana-rpc-codecs'
+import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
+import { waitForSolanaCommitment } from '@/services/chains/solana/solana-transaction-monitor'
 import type {
   SolanaBroadcastOptions,
   SolanaBroadcastRpc,
@@ -15,20 +17,18 @@ import type {
 import type { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import {
   assertNativeAuthorization,
-  confirmNativeDAppSigning,
   type AuthorizedNativeAccount,
   type NativeDAppSigningOptions,
   type ActiveNativeTransferContext,
   type NativeTransferDAppTabInfo
 } from '../native-transfer-dapp-handler'
+import { dappSigningAdapters } from '../signing-adapters'
 import type {
   DAppSessionAccountProposal,
   DAppSessionAccountSelection
 } from '../dapp-session-accounts'
 
 const MAXIMUM_TRANSACTION_BYTES = 1_232
-const CONFIRMATION_TIMEOUT_MS = 60_000
-const CONFIRMATION_POLL_MS = 500
 
 interface SolanaDAppTransactionOptions extends SolanaBroadcastOptions {
   readonly commitment?: SolanaRpcCommitment
@@ -224,60 +224,24 @@ export class BackgroundSolanaDAppHandler {
         'Solana transaction signing is not available for this account.'
       )
     }
-    const prepared = await this.options.signer.prepare(active.reference.walletId, {
-      kind: 'solana-transaction',
-      chainId: active.context.chainAccount.scope.chainId,
-      accountIndex: active.context.accountIndex,
+    const signedTransaction = await dappSigningAdapters.solana.signTransaction(
+      { active, options: this.options, origin, tabInfo },
       transaction
-    })
-    const signed = await confirmNativeDAppSigning(this.options, active, prepared, {
-      origin,
-      tabInfo,
-      action: 'solanaTransaction',
-      matchesSigner:
-        prepared.summary.schema === 'solana.transaction.v1' &&
-        prepared.summary.fields.requiredSigners.includes(active.address)
-    })
-    if (signed.kind !== 'signed-payload' || signed.payload.encoding !== 'base64') {
-      throw new Error('Solana signer returned an invalid transaction result')
-    }
-    const signedTransaction = signed.payload.value
+    )
     if (!broadcast) return signedTransaction
     const { commitment, ...broadcastOptions } = transactionOptions ?? {}
     const signature = await this.options.runActiveOperation(async () => {
       assertNativeAuthorization(active, await this.options.loadAuthorizedAccount(origin))
       await tabInfo.sourceDocument?.check()
-      return this.options.rpc.broadcastSignedTransaction(
+      return solanaTransactionNetworkAdapter.submitSignedTransaction(
+        this.options.rpc,
         signedTransaction,
         undefined,
         broadcastOptions
       )
     })
-    if (commitment) await this.waitForCommitment(signature, commitment)
+    if (commitment) await waitForSolanaCommitment(this.options.rpc, signature, commitment)
     return signature
-  }
-
-  private async waitForCommitment(
-    signature: string,
-    commitment: SolanaRpcCommitment
-  ): Promise<void> {
-    const requiredRank = commitment === 'processed' ? 0 : commitment === 'confirmed' ? 1 : 2
-    const deadline = Date.now() + CONFIRMATION_TIMEOUT_MS
-    while (Date.now() < deadline) {
-      const status = await this.options.rpc.getSignatureStatus(signature)
-      if (status.status === 'failed') {
-        throw new NativeTransferProviderError(-32603, 'The Solana transaction failed on-chain.')
-      }
-      if (status.status !== 'unknown') {
-        const rank = status.status === 'processed' ? 0 : status.status === 'confirmed' ? 1 : 2
-        if (rank >= requiredRank) return
-      }
-      await new Promise<void>(resolve => setTimeout(resolve, CONFIRMATION_POLL_MS))
-    }
-    throw new NativeTransferProviderError(
-      -32603,
-      `Solana transaction did not reach ${commitment} before the confirmation timeout.`
-    )
   }
 
   private async signMessage(
@@ -292,31 +256,9 @@ export class BackgroundSolanaDAppHandler {
         'Solana message signing is not available for this account.'
       )
     }
-    const prepared = await this.options.signer.prepare(active.reference.walletId, {
-      kind: 'solana-message',
-      chainId: active.context.chainAccount.scope.chainId,
-      accountIndex: active.context.accountIndex,
+    return dappSigningAdapters.solana.signMessage(
+      { active, options: this.options, origin, tabInfo },
       message
-    })
-    const signed = await confirmNativeDAppSigning(this.options, active, prepared, {
-      origin,
-      tabInfo,
-      action: 'solanaMessage',
-      matchesSigner:
-        prepared.summary.schema === 'solana.message.v1' &&
-        prepared.summary.fields.signer === active.address
-    })
-    if (
-      signed.kind !== 'signature' ||
-      signed.signature.encoding !== 'utf8' ||
-      signed.address !== active.address
-    ) {
-      throw new Error('Solana signer returned an invalid message result')
-    }
-    return Object.freeze({
-      signature: signed.signature.value,
-      publicKey: signed.publicKey,
-      address: active.address
-    })
+    )
   }
 }

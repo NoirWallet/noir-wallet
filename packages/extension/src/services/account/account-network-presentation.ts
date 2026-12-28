@@ -3,6 +3,7 @@ import { detectZcashAddressType } from '@/lib/zcash-memo'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
+import { getAccountAddress } from '@/core/chains/address-adapter'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type {
   AccountNetworkAddressView,
@@ -105,9 +106,7 @@ export function receivingAddresses(
 ) {
   const storedAddresses = [...(network?.addresses ?? [])]
   const selectedNearAddress =
-    network?.chain.family === 'near'
-      ? (storedAddresses.find(address => address.preferredForReceive) ?? storedAddresses[0])
-      : undefined
+    network?.chain.family === 'near' ? getAccountAddress(network) : undefined
   const addresses = selectedNearAddress ? [selectedNearAddress] : storedAddresses
   const quantumSafe = network?.chain.family === 'zcash' && bonsai
   if (network?.chain.family === 'zcash')

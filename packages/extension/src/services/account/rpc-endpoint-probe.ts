@@ -1,11 +1,6 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { RpcEndpointGroup } from '@/config/rpc-endpoints'
-import { attestBitcoinEsploraEndpoint } from '@/infrastructure/chains/bitcoin'
-import { attestEvmRpcEndpoint } from '@/infrastructure/chains/evm'
-import { attestNearRpcEndpoint } from '@/infrastructure/chains/near/near-network-attestation'
-import { attestSolanaRpcEndpoint } from '@/infrastructure/chains/solana/solana-network-attestation'
-import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/lightwalletd-client'
+import { attestChainRpc } from './rpc-adapters'
 import type { RpcChainOption } from '@/services/account/chain-settings-options'
 import { getSavedRpcEndpoints } from '@/services/account/rpc-endpoint-model'
 
@@ -65,41 +60,7 @@ export async function probeChainRpcEndpoint(
   const timeout = setTimeout(() => controller.abort(), RPC_PROBE_TIMEOUT_MS)
   const startedAt = performance.now()
   try {
-    switch (option.protocol) {
-      case 'evm-json-rpc':
-        await attestEvmRpcEndpoint({
-          chainId: option.chainId,
-          rpcUrl: url,
-          signal: controller.signal
-        })
-        break
-      case 'bitcoin-esplora':
-        await attestBitcoinEsploraEndpoint(option.chainId, url, controller.signal)
-        break
-      case 'solana-json-rpc':
-        await attestSolanaRpcEndpoint({
-          chainId: option.chainId,
-          rpcUrl: url,
-          signal: controller.signal
-        })
-        break
-      case 'near-json-rpc':
-        await attestNearRpcEndpoint({
-          chainId: option.chainId,
-          rpcUrl: url,
-          signal: controller.signal
-        })
-        break
-      case 'zcash-lightwalletd':
-        await attestZcashLightwalletdEndpoint({
-          network: DEFAULT_NETWORK,
-          baseUrl: url,
-          signal: controller.signal
-        })
-        break
-      default:
-        throw new Error('Unsupported RPC protocol')
-    }
+    await attestChainRpc(option.chainId, option.protocol, url, controller.signal)
     return Math.round(performance.now() - startedAt)
   } finally {
     clearTimeout(timeout)

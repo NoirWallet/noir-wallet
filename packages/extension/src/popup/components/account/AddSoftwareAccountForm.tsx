@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 
 import { useTranslation } from '@/i18n'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { accountNetworkFamiliesWithoutSelection } from '@/core/wallet/account-network-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { getAccountNameValidationError, normalizeAccountName } from '@/core/wallet/account-name'
@@ -42,11 +43,7 @@ function familiesForAddAccount(nearFlow: boolean): readonly SoftwareAccountPathF
 }
 
 function familyLabel(family: SoftwareAccountPathFamily, evmLabel: string): string {
-  if (family === 'evm') return evmLabel
-  if (family === 'bitcoin') return 'Bitcoin'
-  if (family === 'solana') return 'Solana'
-  if (family === 'near') return 'NEAR'
-  return 'Zcash'
+  return family === 'evm' ? evmLabel : CHAIN_FAMILY_POLICY[family].label
 }
 
 function FamilyIcon({ family }: { readonly family: SoftwareAccountPathFamily }) {

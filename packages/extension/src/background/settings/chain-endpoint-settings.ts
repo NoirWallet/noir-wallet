@@ -18,18 +18,11 @@ import {
   resolveEvmNetworkCatalog,
   resolveReleasedChainEndpointSettings
 } from '@/core/chains/evm-runtime-config'
-import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { getBitcoinChainId, getInitialProductChainDefinitions } from '@/core/chains/registry'
 import { assertDisabledChainEndpointsUnchanged } from '@/core/chains/disabled-chain-endpoint-policy'
-import {
-  findBuiltinEvmNetworkConfig,
-  getNearNetworkConfig,
-  getSolanaNetworkConfig
-} from '@/config/networks'
-import { attestBitcoinEsploraEndpoint } from '@/infrastructure/chains/bitcoin'
-import { attestEvmRpcEndpoint } from '@/infrastructure/chains/evm'
-import { attestNearRpcEndpoint } from '@/infrastructure/chains/near'
-import { attestSolanaRpcEndpoint } from '@/infrastructure/chains/solana'
-import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/lightwalletd-client'
+import { findBuiltinEvmNetworkConfig } from '@/config/networks'
+import { isChainFamilyEnabled } from '@/config/multichain-feature-flags'
+import { attestChainRpc, requireRpcAdapter } from '@/services/account/rpc-adapters'
 import {
   SETTINGS_STORAGE_KEY,
   decodePersistedWalletSettings,
@@ -45,12 +38,6 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
 import { dappManager } from '../dapp/dapp-runtime'
-import {
-  resolveBitcoinFeatureRuntimePolicy,
-  resolveEvmFeatureRuntimePolicy,
-  resolveNearFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
 
 const MAXIMUM_ATTESTATION_CONCURRENCY = 3
 
@@ -133,7 +120,7 @@ export class ChainEndpointSettingsCoordinator {
     }
     const currentSettings = await this.readPersisted()
     if (
-      !resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled &&
+      !isChainFamilyEnabled('evm', __ENABLED_CHAIN_FEATURE_FLAGS__) &&
       (JSON.stringify(settings.customEvmNetworks) !==
         JSON.stringify(currentSettings.customEvmNetworks) ||
         settings.activeEvmChainId !== currentSettings.activeEvmChainId)
@@ -141,35 +128,23 @@ export class ChainEndpointSettingsCoordinator {
       throw new Error('EVM networks are not available in this build')
     }
     const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings)
-    const solanaNetwork = getSolanaNetworkConfig(
-      DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet'
+    const supported = new Map(
+      getInitialProductChainDefinitions(DEFAULT_NETWORK)
+        .filter(chain => chain.family !== 'evm')
+        .map(chain => [chain.id, chain.family] as const)
     )
-    const nearNetwork = getNearNetworkConfig(DEFAULT_NETWORK)
-    const solanaEnabled = resolveSolanaFeatureRuntimePolicy(
-      __ENABLED_CHAIN_FEATURE_FLAGS__
-    ).newOperationsEnabled
-    const nearEnabled = resolveNearFeatureRuntimePolicy(
-      __ENABLED_CHAIN_FEATURE_FLAGS__
-    ).newOperationsEnabled
-    const bitcoinEnabled = resolveBitcoinFeatureRuntimePolicy(
-      __ENABLED_CHAIN_FEATURE_FLAGS__
-    ).newOperationsEnabled
-    assertDisabledChainEndpointsUnchanged(currentSettings, settings, [
-      ...(!bitcoinEnabled ? [getBitcoinChainId(DEFAULT_NETWORK)] : []),
-      ...(!solanaEnabled ? [solanaNetwork.chainId] : []),
-      ...(!nearEnabled ? [nearNetwork.chainId] : [])
-    ])
-    const supportedChainIds = new Set([
-      getZcashChainId(DEFAULT_NETWORK),
-      getBitcoinChainId(DEFAULT_NETWORK),
-      solanaNetwork.chainId,
-      nearNetwork.chainId,
-      ...catalog.map(network => network.chainId)
-    ])
+    for (const network of catalog) supported.set(network.chainId, 'evm')
+    assertDisabledChainEndpointsUnchanged(
+      currentSettings,
+      settings,
+      [...supported]
+        .filter(([, family]) => !isChainFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__))
+        .map(([chainId]) => chainId)
+    )
     const unsupportedChainIds = new Set(
       [...settings.overrides, ...(settings.savedRpcEndpoints ?? [])]
         .map(endpoint => endpoint.chainId)
-        .filter(chainId => !supportedChainIds.has(chainId))
+        .filter(chainId => !supported.has(chainId))
     )
     assertDisabledChainEndpointsUnchanged(currentSettings, settings, [...unsupportedChainIds])
     if (
@@ -192,7 +167,7 @@ export class ChainEndpointSettingsCoordinator {
       )
       if (current?.rpc.url === network.rpc.url) continue
       attestations.set(`evm:${network.chainId}:${network.rpc.url}`, () =>
-        attestEvmRpcEndpoint({ chainId: network.chainId, rpcUrl: network.rpc.url })
+        attestChainRpc(network.chainId, 'evm-json-rpc', network.rpc.url)
       )
     }
     for (const network of catalog) {
@@ -206,7 +181,7 @@ export class ChainEndpointSettingsCoordinator {
         continue
       }
       attestations.set(`evm:${network.chainId}:${network.rpcUrl}`, () =>
-        attestEvmRpcEndpoint({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+        attestChainRpc(network.chainId, 'evm-json-rpc', network.rpcUrl)
       )
     }
     const newSavedEndpoints = (settings.savedRpcEndpoints ?? []).filter(
@@ -219,59 +194,18 @@ export class ChainEndpointSettingsCoordinator {
         )
     )
     for (const override of [...settings.overrides, ...newSavedEndpoints]) {
-      if (!supportedChainIds.has(override.chainId)) continue
+      const family = supported.get(override.chainId)
+      if (!family) continue
       const rpc = override.rpc
       if (!rpc) continue
       const currentOverride = findChainEndpointOverride(currentSettings, override.chainId)
       if (currentOverride?.rpc?.protocol === rpc.protocol && currentOverride.rpc.url === rpc.url) {
         continue
       }
-      const chain = parseChainId(override.chainId)
-      if (chain.namespace === 'eip155') {
-        attestations.set(`evm:${override.chainId}:${rpc.url}`, () =>
-          attestEvmRpcEndpoint({ chainId: override.chainId, rpcUrl: rpc.url })
-        )
-        continue
-      }
-      if (
-        override.chainId === getZcashChainId(DEFAULT_NETWORK) &&
-        rpc.protocol === 'zcash-lightwalletd'
-      ) {
-        attestations.set(`zcash:${rpc.url}`, () =>
-          attestZcashLightwalletdEndpoint({ network: DEFAULT_NETWORK, baseUrl: rpc.url })
-        )
-        continue
-      }
-      if (
-        override.chainId === getBitcoinChainId(DEFAULT_NETWORK) &&
-        rpc.protocol === 'bitcoin-esplora'
-      ) {
-        attestations.set(`bitcoin:${rpc.url}`, () =>
-          attestBitcoinEsploraEndpoint(override.chainId, rpc.url)
-        )
-        continue
-      }
-      if (
-        solanaEnabled &&
-        override.chainId === solanaNetwork.chainId &&
-        rpc.protocol === 'solana-json-rpc'
-      ) {
-        attestations.set(`solana:${rpc.url}`, () =>
-          attestSolanaRpcEndpoint({ chainId: override.chainId, rpcUrl: rpc.url })
-        )
-        continue
-      }
-      if (
-        nearEnabled &&
-        override.chainId === nearNetwork.chainId &&
-        rpc.protocol === 'near-json-rpc'
-      ) {
-        attestations.set(`near:${rpc.url}`, () =>
-          attestNearRpcEndpoint({ chainId: override.chainId, rpcUrl: rpc.url })
-        )
-        continue
-      }
-      throw new Error('This chain does not have an active custom RPC adapter in this build')
+      requireRpcAdapter(family, rpc.protocol)
+      attestations.set(`${family}:${override.chainId}:${rpc.url}`, () =>
+        attestChainRpc(override.chainId, rpc.protocol, rpc.url)
+      )
     }
     await mapWithConcurrency(
       [...attestations.values()],

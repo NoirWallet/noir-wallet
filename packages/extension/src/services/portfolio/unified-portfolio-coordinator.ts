@@ -17,6 +17,7 @@ import type {
   PortfolioSourceRegistration
 } from '@/ports/portfolio-source'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type { BalanceReader } from '@/infrastructure/chains/chain-adapters'
 
 type UnifiedPortfolioStorageRepository = Pick<
   StorageV2ReadRepository,
@@ -25,7 +26,8 @@ type UnifiedPortfolioStorageRepository = Pick<
 
 const PORTFOLIO_SOURCE_CONCURRENCY = 8
 
-interface PortfolioRefreshOptions extends PortfolioSourceRefreshOptions {
+interface PortfolioRefreshOptions extends Pick<PortfolioSourceRefreshOptions, 'trackBlockHeight'> {
+  readonly invalidatedChainIds?: ReadonlySet<string>
   readonly claimChainRefresh?: (chainId: string) => boolean
   readonly onChainRefreshed?: (
     chainId: string,
@@ -107,13 +109,17 @@ function failedSource(
 
 export class UnifiedPortfolioCoordinator {
   private readonly options: UnifiedPortfolioCoordinatorOptions
-  private readonly readers = new Map<string, PortfolioSourceReader | null>()
+  private readonly readers = new Map<string, BalanceReader | null>()
 
   constructor(options: UnifiedPortfolioCoordinatorOptions) {
     this.options = options
     for (const { chainId, reader } of options.readers) {
       this.readers.set(chainId, this.readers.has(chainId) ? null : reader)
     }
+  }
+
+  readerFor(chainId: string): BalanceReader | undefined {
+    return this.readers.get(chainId) ?? undefined
   }
 
   readCachedActive(): Promise<PortfolioReadModel | null> {
@@ -175,21 +181,20 @@ export class UnifiedPortfolioCoordinator {
       else remote.push(item)
     }
     const readSource = async ({ chain, chainAccount }: (typeof availableChainAccounts)[number]) => {
-      const reader = this.readers.get(chain.id) ?? undefined
+      const reader = this.readerFor(chain.id)
+      const refreshSource = options.invalidatedChainIds?.has(chain.id)
+        ? (reader?.refreshInvalidatedSource ?? reader?.refreshActiveSource)
+        : reader?.refreshActiveSource
       const refresh =
         shouldRefreshChain(chain.id) &&
-        (!reader || reader.refreshActiveSource !== undefined) &&
+        (!reader || refreshSource !== undefined) &&
         (options.claimChainRefresh?.(chain.id) ?? true)
       let source
       try {
         if (!reader) throw new Error(`Enabled ${chain.family} Portfolio source is unavailable`)
         source =
-          refresh && reader.refreshActiveSource
-            ? await reader.refreshActiveSource({
-                awaitBitcoin: options.awaitBitcoin,
-                requireNewBitcoinScan: options.requireNewBitcoinScan,
-                trackBlockHeight: options.trackBlockHeight
-              })
+          refresh && refreshSource
+            ? await refreshSource.call(reader, { trackBlockHeight: options.trackBlockHeight })
             : await reader.readCachedActiveSource({
                 generationId: active.generationId,
                 chainAccount

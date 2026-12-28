@@ -1,42 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
-import type {
-  PrivateQuotePurpose,
-  RheaSwapQuoteView,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/services/swap/rhea'
-import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { PortfolioReadModel } from '@/core/portfolio'
+import type { RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
-import {
-  createRheaSwapBinding,
-  quoteDepositTransferClient,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
-} from '@/services/swap/quote-deposit-transfer-client'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { prepareSwapFormReview } from '@/services/swap/swap-network-fee'
 import {
-  estimateSwapFormEvmFee,
-  estimateSwapFormNearFee,
-  prepareSwapFormBitcoinFee,
-  prepareSwapFormReview,
-  swapFormFeeRequired,
-  type SwapFormBitcoinFeePreview,
-  type SwapFormEvmFeePreview,
-  type SwapFormNearFeePreview
-} from '@/services/swap/swap-network-fee'
+  discardSwapFee,
+  prepareSwapFee,
+  swapFeeKey,
+  waitingForSwapGasCatalog,
+  type SwapFeeInput,
+  type SwapFeeResult
+} from '@/services/swap/swap-fee-workflow'
 
-export interface SwapFormNetworkFeeState {
+export interface SwapFormNetworkFeeState extends SwapFeeResult {
   readonly review: RheaSwapReviewView | null
-  readonly evm: SwapFormEvmFeePreview | null
-  readonly bitcoin: SwapFormBitcoinFeePreview | null
-  readonly near: SwapFormNearFeePreview | null
   readonly loading: boolean
-  readonly required: boolean
-  readonly ready: boolean
-  readonly error: string | null
 }
 
 const idleState: SwapFormNetworkFeeState = {
@@ -50,85 +28,25 @@ const idleState: SwapFormNetworkFeeState = {
   error: null
 }
 
-export function useSwapFormNetworkFee(input: {
-  readonly purpose: PrivateQuotePurpose | null
-  readonly quote: RheaSwapQuoteView | null
-  readonly quoteKey: string | null
-  readonly liveQuoteKey: string | null
-  readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT' | undefined
-  readonly requestedAmount: string | undefined
-  readonly tokenIn: RheaSwapToken | null
-  readonly tokenOut: RheaSwapToken | null
-  readonly portfolio: PortfolioReadModel | null
-  readonly walletOwnedSource: WalletOwnedQuoteAsset | null
-  readonly isZecSource: boolean
-  readonly executionMode: QuoteDepositExecutionMode
-  readonly feeTier: NetworkFeeTier
-  readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
-  readonly stationPaysGas: boolean
-  readonly gasStationCatalogLoading?: boolean
-  readonly capabilities: EvmExecutionCapabilities
-  readonly confidentiality?: 'basic'
-  readonly setDepositAddress: (address: string) => void
-}): SwapFormNetworkFeeState {
+export function useSwapFormNetworkFee(
+  input: SwapFeeInput & { readonly setDepositAddress: (address: string) => void }
+): SwapFormNetworkFeeState {
   const purpose = input.purpose
   const [state, setState] = useState<SwapFormNetworkFeeState>(idleState)
   const sequence = useRef(0)
-  const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
+  const prepared = useRef<SwapFeeResult | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
-  const setDepositAddress = useRef(input.setDepositAddress)
-  setDepositAddress.current = input.setDepositAddress
-  const capabilities = useRef(input.capabilities)
-  capabilities.current = input.capabilities
-  const feeTier = useRef(input.feeTier)
-  feeTier.current = input.feeTier
   // Portfolio refreshes rebuild source objects; gas should follow the quoted intent, not identity.
   const latest = useRef(input)
   latest.current = input
-  const feeKey = JSON.stringify([
-    purpose,
-    input.quote?.quoteHandle ?? null,
-    input.quoteKey,
-    input.liveQuoteKey,
-    input.swapType ?? null,
-    input.requestedAmount ?? null,
-    input.tokenIn?.assetId ?? null,
-    input.tokenOut?.assetId ?? null,
-    // Estimates include tier quotes for display; the selected tier still needs its own fee preview.
-    input.walletOwnedSource?.family === 'bitcoin' || input.walletOwnedSource?.family === 'evm'
-      ? input.feeTier
-      : null,
-    input.customFee,
-    input.stationPaysGas,
-    input.gasStationCatalogLoading === true,
-    input.executionMode,
-    input.walletOwnedSource
-      ? [
-          input.walletOwnedSource.family,
-          input.walletOwnedSource.chain.chain.id,
-          input.walletOwnedSource.refundAddress,
-          input.walletOwnedSource.sourceAssetId
-        ]
-      : input.isZecSource
-        ? 'zcash'
-        : null,
-    input.confidentiality ?? null,
-    // Callers rebuild this object every render; compare the capability flags instead.
-    input.capabilities.transaction,
-    input.capabilities.dapp,
-    input.capabilities.personalSign,
-    input.capabilities.typedData,
-    input.capabilities.approval,
-    input.capabilities.combinedApproval
-  ])
+  const feeKey = swapFeeKey(input)
 
   useEffect(() => {
     const input = latest.current
     const purpose = input.purpose
-    const discardBitcoin = () => {
-      const prepared = bitcoinPrepared.current
-      bitcoinPrepared.current = null
-      if (prepared) void quoteDepositTransferClient.reject(prepared).catch(() => {})
+    const discard = () => {
+      discardSwapFee(prepared.current)
+      prepared.current = null
     }
 
     if (
@@ -144,15 +62,13 @@ export function useSwapFormNetworkFee(input: {
     ) {
       sequence.current += 1
       reviewCache.current = null
-      discardBitcoin()
+      discard()
       setState(idleState)
       return
     }
 
     const requestSequence = ++sequence.current
     const quote = input.quote
-    const tokenIn = input.tokenIn
-    const tokenOut = input.tokenOut
     const swapType = input.swapType
     const requestedAmount = input.requestedAmount
     const isCurrent = () => requestSequence === sequence.current
@@ -163,10 +79,7 @@ export function useSwapFormNetworkFee(input: {
       ready: false
     }))
 
-    if (
-      (input.walletOwnedSource?.family === 'evm' || input.walletOwnedSource?.family === 'near') &&
-      input.gasStationCatalogLoading === true
-    ) {
+    if (waitingForSwapGasCatalog(input)) {
       return () => {
         sequence.current += 1
       }
@@ -187,164 +100,18 @@ export function useSwapFormNetworkFee(input: {
         if (!review || !isCurrent()) return
         reviewCache.current = { quoteHandle: quote.quoteHandle, review }
 
-        if (review.execution.kind === 'zcash-transfer') {
-          if (!review.execution.target || review.execution.amountRaw !== review.amountIn) {
-            throw new Error('Zcash transaction amount differs from the quote. Get a new quote.')
-          }
-          setDepositAddress.current(review.execution.target)
-          discardBitcoin()
-          setState({
-            review,
-            evm: null,
-            bitcoin: null,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
+        discard()
+        const result = await prepareSwapFee(latest.current, review, isCurrent)
+        if (!result || !isCurrent()) {
+          discardSwapFee(result)
           return
         }
-
-        if (!input.walletOwnedSource) {
-          throw new Error('The selected source asset is unavailable')
-        }
-
-        const source = input.walletOwnedSource
-        const createBinding = () =>
-          createRheaSwapBinding({
-            source,
-            purpose,
-            tokenIn,
-            tokenOut,
-            quote,
-            review,
-            portfolio: input.portfolio,
-            confidentiality: input.confidentiality
-          })
-        if (
-          source.family === 'evm' &&
-          (review.execution.kind === 'evm-transaction' || review.execution.kind === 'evm-signature')
-        ) {
-          const estimated = await estimateSwapFormEvmFee({
-            source,
-            review,
-            binding: createBinding(),
-            executionMode: input.executionMode,
-            capabilities: capabilities.current,
-            feeTier: feeTier.current,
-            customFee: input.customFee,
-            stationPaysGas: input.stationPaysGas,
-            allowCombinedApproval: true,
-            isCurrent
-          })
-          if (!isCurrent() || estimated.kind === 'cancelled') return
-          discardBitcoin()
-          if (estimated.kind === 'signature-required') {
-            setState({
-              review,
-              evm: null,
-              bitcoin: null,
-              near: null,
-              loading: false,
-              required: false,
-              ready: true,
-              error: null
-            })
-            return
-          }
-          if (estimated.kind === 'blocked') {
-            setState({
-              review,
-              evm: null,
-              bitcoin: null,
-              near: null,
-              loading: false,
-              required: swapFormFeeRequired(review.execution.kind),
-              ready: false,
-              error: estimated.notice
-            })
-            return
-          }
-          setState({
-            review,
-            evm: estimated.preview,
-            bitcoin: null,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
-          return
-        }
-
-        if (source.family === 'bitcoin' && review.execution.kind === 'bitcoin-transfer') {
-          discardBitcoin()
-          const bitcoin = await prepareSwapFormBitcoinFee({
-            source,
-            review,
-            binding: createBinding(),
-            feeTier: feeTier.current,
-            executionMode: input.executionMode,
-            isCurrent
-          })
-          if (!bitcoin || !isCurrent()) {
-            if (bitcoin) void quoteDepositTransferClient.reject(bitcoin.prepared).catch(() => {})
-            return
-          }
-          bitcoinPrepared.current = bitcoin.prepared
-          setState({
-            review,
-            evm: null,
-            bitcoin,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
-          return
-        }
-
-        if (source.family === 'near' && review.execution.kind === 'near-transaction-batch') {
-          discardBitcoin()
-          const near = await estimateSwapFormNearFee({
-            source,
-            review,
-            binding: createBinding(),
-            executionMode: input.executionMode,
-            stationPaysGas: input.stationPaysGas,
-            isCurrent
-          })
-          if (!near || !isCurrent()) return
-          setState({
-            review,
-            evm: null,
-            bitcoin: null,
-            near,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
-          return
-        }
-
-        discardBitcoin()
-        setState({
-          review,
-          evm: null,
-          bitcoin: null,
-          near: null,
-          loading: false,
-          required: false,
-          ready: true,
-          error: null
-        })
+        prepared.current = result
+        if (result.depositAddress) latest.current.setDepositAddress(result.depositAddress)
+        setState({ ...result, review, loading: false })
       } catch (error) {
         if (!isCurrent()) return
-        discardBitcoin()
+        discard()
         setState({
           review: reviewCache.current?.review ?? null,
           evm: null,
@@ -365,9 +132,8 @@ export function useSwapFormNetworkFee(input: {
 
   useEffect(
     () => () => {
-      const prepared = bitcoinPrepared.current
-      bitcoinPrepared.current = null
-      if (prepared) void quoteDepositTransferClient.reject(prepared).catch(() => {})
+      discardSwapFee(prepared.current)
+      prepared.current = null
     },
     []
   )

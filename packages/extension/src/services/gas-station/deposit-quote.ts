@@ -1,5 +1,11 @@
-import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { addressAdapters } from '@/core/chains/address-adapter'
+import {
+  isGasStationBindFamily,
+  normalizeGasStationBindingAddress,
+  type GasStationBindFamily
+} from '@/core/gas-station/supported-chains'
+import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
+import type { DepositAsset } from './deposit-assets'
 import Big from '@/lib/big'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
@@ -50,15 +56,13 @@ function walletAssetMatchesIntentsToken(
     )
   }
   if (walletAsset.asset.kind !== 'native' || walletAsset.asset.namespace !== 'slip44') return false
-  // Bundled native assets (ZEC, BTC and EVM gas) have no contract address.
+  // Bundled native assets (ZEC and EVM gas) have no contract address.
   const mappedId = resolveProtocolAssetIdForWalletAsset(walletAsset.asset.id)
   if (token.assetId !== mappedId || token.contractAddress) return false
   const chainId = walletAsset.asset.chainId
   return chainId === getZcashChainId('mainnet')
     ? ['zec', 'zcash'].includes(token.blockchain.toLowerCase())
-    : chainId === getBitcoinChainId('mainnet')
-      ? token.blockchain.toLowerCase() === 'btc'
-      : resolveIntentsEvmChainId(token.blockchain, getEvmNetworkConfigs('mainnet')) === chainId
+    : resolveIntentsEvmChainId(token.blockchain, getEvmNetworkConfigs('mainnet')) === chainId
 }
 
 /** Match routes by wallet asset identity, never by symbol or a token's display label. */
@@ -70,14 +74,37 @@ export function resolveGasStationDepositOrigin(input: {
   readonly requireFresh?: boolean
 }): SwapToken | null {
   if (input.network !== 'mainnet') return null
-  if (input.assetId.startsWith(`${getBitcoinChainId('mainnet')}/`)) return null
   const walletAssets = input.portfolio.assets.filter(view => view.asset.id === input.assetId)
   if (walletAssets.length !== 1) return null
+  if (walletAssets[0].asset.chainId === getBitcoinChainId('mainnet')) return null
   if (input.requireFresh !== false && walletAssets[0].freshness !== 'fresh') return null
   const origins = input.catalog.filter(token =>
     walletAssetMatchesIntentsToken(walletAssets[0], token, input.catalog)
   )
   return origins.length === 1 ? origins[0] : null
+}
+
+export function selectDefaultGasStationDepositAsset(
+  assets: readonly DepositAsset[],
+  network: Network,
+  portfolio: PortfolioReadModel | null,
+  catalog: readonly SwapToken[]
+): DepositAsset | null {
+  if (!portfolio || !catalog.length) return null
+  return (
+    assets.find(
+      asset =>
+        asset.available !== '0' &&
+        asset.chainId !== getZcashChainId(network) &&
+        resolveGasStationDepositOrigin({
+          assetId: asset.assetId,
+          network,
+          portfolio,
+          catalog,
+          requireFresh: false
+        })
+    ) ?? null
+  )
 }
 
 /** Match routes by wallet asset identity, never by symbol or a token's display label. */
@@ -109,9 +136,10 @@ export function resolveGasStationDepositPair(input: {
 /** Gas credit belongs to the Gas Station signing wallet's index-zero account. */
 export function resolveGasStationDepositCreditAccount(
   catalog: AccountNetworksCatalogView | null,
-  chainFamily: 'evm' | 'solana' | 'near',
+  chainFamily: GasStationBindFamily,
   sourceChainId: string
-): { chainFamily: 'evm' | 'solana' | 'near'; address: string } | null {
+): { chainFamily: GasStationBindFamily; address: string } | null {
+  if (!isGasStationBindFamily(chainFamily)) return null
   const primary = resolveGasStationPrimaryAccountFromCatalog(catalog)
   const mainAccounts =
     catalog?.accounts.filter(
@@ -132,17 +160,32 @@ export function resolveGasStationDepositCreditAccount(
   const { value, scheme } = preferred[0]
   if (scheme !== chainFamily) return null
   try {
-    const address =
-      chainFamily === 'evm'
-        ? /^0x[0-9a-fA-F]{40}$/.test(value)
-          ? value.toLowerCase()
-          : null
-        : chainFamily === 'solana'
-          ? parseSolanaPublicKey(value)
-          : parseNearAccountId(value)
-    return address ? { chainFamily, address } : null
+    const address = addressAdapters[chainFamily].validateAddress(value, networks[0].chain, scheme)
+    return { chainFamily, address: normalizeGasStationBindingAddress(chainFamily, address) }
   } catch {
     return null
+  }
+}
+
+export function resolveGasStationDepositAccounts(
+  chainId: string | undefined,
+  targets: AdditionalReceiveTargetsView | null,
+  catalog: AccountNetworksCatalogView | null
+) {
+  const target = targets?.targets.find(item => item.chain.id === chainId)
+  if (
+    !target?.address ||
+    target.kind !== target.chain.family ||
+    !isGasStationBindFamily(target.kind)
+  )
+    return null
+  const creditAccount = resolveGasStationDepositCreditAccount(catalog, target.kind, target.chain.id)
+  if (!creditAccount) return null
+  const refundTo = normalizeGasStationBindingAddress(target.kind, target.address)
+  return {
+    refundTo,
+    creditAccount,
+    viewer: { chainFamily: target.kind, walletAddress: refundTo, signingMode: 'public' as const }
   }
 }
 
@@ -157,7 +200,7 @@ export async function fetchGasStationDepositQuote(input: {
   readonly refundTo: string
   readonly viewer: QuoteParams['viewer']
   readonly creditAccount: {
-    readonly chainFamily: 'evm' | 'solana' | 'near'
+    readonly chainFamily: GasStationBindFamily
     readonly address: string
   }
   readonly accountCatalog: AccountNetworksCatalogView | null
@@ -166,11 +209,7 @@ export async function fetchGasStationDepositQuote(input: {
   const pair = resolveGasStationDepositPair(input)
   const asset = input.portfolio.assets.find(view => view.asset.id === input.assetId)
   const creditAccount =
-    asset &&
-    input.viewer &&
-    (input.viewer.chainFamily === 'evm' ||
-      input.viewer.chainFamily === 'solana' ||
-      input.viewer.chainFamily === 'near')
+    asset && input.viewer && isGasStationBindFamily(input.viewer.chainFamily)
       ? resolveGasStationDepositCreditAccount(
           input.accountCatalog,
           input.viewer.chainFamily,
@@ -189,12 +228,10 @@ export async function fetchGasStationDepositQuote(input: {
     !creditAccount ||
     creditAccount.chainFamily !== input.creditAccount.chainFamily ||
     creditAccount.address !==
-      (input.creditAccount.chainFamily === 'evm'
-        ? input.creditAccount.address.toLowerCase()
-        : input.creditAccount.address) ||
+      normalizeGasStationBindingAddress(creditAccount.chainFamily, input.creditAccount.address) ||
     input.creditAccount.chainFamily !== input.viewer.chainFamily ||
-    input.viewer.walletAddress.toLowerCase() !== input.refundTo.toLowerCase() ||
-    !['evm', 'near', 'solana'].includes(input.viewer.chainFamily) ||
+    normalizeGasStationBindingAddress(creditAccount.chainFamily, input.viewer.walletAddress) !==
+      normalizeGasStationBindingAddress(creditAccount.chainFamily, input.refundTo) ||
     input.signal?.aborted
   ) {
     throw new Error('Gas Station deposit quote is unavailable for this asset or amount')

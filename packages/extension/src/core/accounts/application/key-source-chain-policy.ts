@@ -1,3 +1,4 @@
+import { privateKeyAdapterFamily } from '@/config/multichain-feature-flags'
 import type { AccountId, ChainAccount } from '@/core/accounts/domain'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { KeyDomain, KeyDomainId, KeyDomainSource } from '@/core/keyring/domain'
@@ -12,11 +13,7 @@ export function keySourceSupportsChainFamily(
 ): boolean {
   if (source.kind === 'software') return true
   if (source.kind === 'private-key') {
-    return (
-      (source.chainFamily === 'eip155' && family === 'evm') ||
-      (source.chainFamily === 'bip122' && family === 'bitcoin') ||
-      source.chainFamily === family
-    )
+    return privateKeyAdapterFamily(source.chainFamily) === family
   }
   return hardwareSupportsChainFamily(source, family)
 }

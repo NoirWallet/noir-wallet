@@ -13,6 +13,7 @@ import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './Send
 import { SendFormSlot } from './SendFormLayout'
 import { TransactionReviewParty } from './TransactionReviewParty'
 import { GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
+import type { SendFamily } from '@/services/send/send-family'
 
 type DestinationPicker = Pick<
   ComponentProps<typeof ChainSelector>,
@@ -64,7 +65,7 @@ interface SendTransferReviewState {
 }
 
 export interface SendTransferViewState {
-  readonly family: 'solana' | 'near' | 'bitcoin'
+  readonly family: SendFamily
   readonly asset: Pick<
     SendFormAdapter['asset'],
     'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain' | 'onSelectAsset'

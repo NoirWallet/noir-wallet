@@ -30,13 +30,13 @@ import {
 } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type {
-  EvmNonceRecoveryState,
   EvmExternalSigningRequest,
   EvmTransferOrchestrator,
   EvmTransferApprovalResult,
   EvmTransferSubmission,
   PreparedEvmTransferApproval
 } from '@/services/chains/evm/evm-transfer-orchestrator'
+import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import { accountContextTransition } from '../../account/account-context-transition'
 import {
   bindTransfer,

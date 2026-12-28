@@ -1,6 +1,9 @@
 import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import { getNearNetworkConfig } from '@/config/networks'
-import { isBuiltinGasStationEvmChainId } from '@/core/gas-station/supported-chains'
+import {
+  isBuiltinGasStationEvmChainId,
+  supportsGasStationFunding
+} from '@/core/gas-station/supported-chains'
 import {
   calculateGasFunding,
   calculateNearGasFunding,
@@ -50,7 +53,9 @@ export function findGasEnabledStationChain(
   chainId: string
 ): GasStationChain | null {
   const listed = findGasStationCatalogChain(chains, chainId)
-  return listed?.enabled && listed.gas_enabled ? listed : null
+  return listed?.enabled && listed.gas_enabled && supportsGasStationFunding(listed.chain_family)
+    ? listed
+    : null
 }
 
 function gasStationCatalogMatches(chain: GasStationChain, chainId: string): boolean {
@@ -73,13 +78,12 @@ export function createGasStationQuote(input: {
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationQuoteTarget {
   const listed = findGasEnabledStationChain(input.chains, input.chainId)
-  const supported = listed?.chain_family === 'evm' || listed?.chain_family === 'near'
   return {
     chainId: input.chainId,
-    chain: supported ? listed.chain : '',
+    chain: listed?.chain ?? '',
     amount: input.amount,
     feeLoading: input.feeLoading,
-    supported
+    supported: !!listed
   }
 }
 
@@ -88,8 +92,7 @@ export function createGasStationOperation(
   chains?: readonly GasStationChain[] | null
 ): GasStationOperation {
   const listed = findGasEnabledStationChain(chains, input.chainId)
-  const supported = listed?.chain_family === 'evm' || listed?.chain_family === 'near'
-  return { ...input, chain: supported ? listed.chain : '', supported }
+  return { ...input, chain: listed?.chain ?? '', supported: !!listed }
 }
 
 export function resolveGasStationFunding(

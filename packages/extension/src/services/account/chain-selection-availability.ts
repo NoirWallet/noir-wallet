@@ -1,4 +1,7 @@
 import {
+  ADAPTER_FAMILIES,
+  CHAIN_FAMILY_POLICY,
+  type AdapterFamily,
   isChainFamilyEnabled as isSelectableChainFamily,
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
@@ -8,11 +11,23 @@ import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 
 export { isSelectableChainFamily }
 
-export const DEFERRED_CHAIN_CHOICES = Object.freeze([
-  { family: 'bitcoin', label: 'Bitcoin', iconAlias: 'bitcoin' },
-  { family: 'solana', label: 'Solana', iconAlias: 'solana' },
-  { family: 'near', label: 'NEAR', iconAlias: 'near' }
-] as const)
+export const DEFERRED_CHAIN_CHOICES = Object.freeze(
+  ADAPTER_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].deferred).map(family => ({
+    family,
+    label: CHAIN_FAMILY_POLICY[family].label,
+    iconAlias: family
+  }))
+)
+
+const swapAliases: ReadonlyMap<string, AdapterFamily> = new Map([
+  ['zec', 'zcash'],
+  ['zcash', 'zcash'],
+  ['btc', 'bitcoin'],
+  ['bitcoin', 'bitcoin'],
+  ['sol', 'solana'],
+  ['solana', 'solana'],
+  ['near', 'near']
+])
 
 export function selectableChainOptions<T extends { readonly family: string }>(
   options: readonly T[],
@@ -32,16 +47,8 @@ export function isSelectableSwapBlockchain(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): boolean {
   const normalized = blockchain.trim().toLowerCase()
-  if (normalized === 'zec' || normalized === 'zcash') {
-    return isSelectableChainFamily('zcash', enabledFlags)
-  }
-  if (normalized === 'btc' || normalized === 'bitcoin') {
-    return isSelectableChainFamily('bitcoin', enabledFlags)
-  }
-  if (normalized === 'sol' || normalized === 'solana') {
-    return isSelectableChainFamily('solana', enabledFlags)
-  }
-  if (normalized === 'near') return isSelectableChainFamily('near', enabledFlags)
+  const family = swapAliases.get(normalized)
+  if (family) return isSelectableChainFamily(family, enabledFlags)
   return (
     isSelectableChainFamily('evm', enabledFlags) &&
     (RHEA_SWAP_CHAIN_CATALOG.some(

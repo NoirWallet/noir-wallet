@@ -16,6 +16,25 @@ const chains = createAddressGatedChainRegistry(product, ['chain.zcash', 'chain.e
 const activeAccount = { keyDomainId: 'wallet:1', accountId: 'account:1' }
 const pointer = { generationId: 'generation:1', sourceFingerprint: 'a'.repeat(64) }
 
+test('optional families cannot cross release flags, private key namespaces or the Zcash BIP-122 boundary', () => {
+  for (const mode of ['mainnet', 'testnet']) {
+    const catalog = createInitialProductChainRegistry(mode)
+    for (const extra of [[], ['bitcoin'], ['solana'], ['bitcoin', 'solana']]) {
+      const enabled = ['evm', 'near', 'zcash', ...extra]
+      const registry = createChainAdapters(mode, createAddressGatedChainRegistry(catalog, enabled.map(family => `chain.${family}`)))
+      assert.deepEqual(new Set(registry.registrations().map(({chain}) => chain.family)), new Set(enabled))
+      for (const chain of catalog.list()) {
+        for (const [chainFamily, owner] of [['bip122', 'bitcoin'], ['solana', 'solana']]) {
+          const account = {...activeAccount, network:mode, chainId:chain.id, enabled:true, accountIndex:0, source:{kind:'private-key', chainFamily}}
+          const capabilities = registry.capabilities(account, chain.family)
+          assert.equal(Boolean(capabilities), enabled.includes(owner) && owner === chain.family)
+          assert.equal(registry.capabilities({...account, enabled:false}, chain.family), undefined)
+        }
+      }
+    }
+  }
+})
+
 function commands({ source = { kind: 'software' }, enabled = true, registry = chains } = {}) {
   const snapshot = {
     manifest: { ...pointer, status: 'verified', activeAccount },

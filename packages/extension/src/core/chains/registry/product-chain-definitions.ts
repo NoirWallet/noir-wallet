@@ -1,5 +1,8 @@
 import type { Network } from '@/types'
 import {
+  ADAPTER_FAMILIES,
+  type AdapterFamily,
+  CHAIN_FAMILY_POLICY,
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
   NEAR_CHAIN_FEATURE_FLAG,
@@ -215,16 +218,18 @@ export function getInitialProductChainDefinitions(
   network: Network,
   additionalEvmNetworks: readonly EvmNetworkConfig[] = []
 ): readonly ChainDefinitionInput[] {
-  return Object.freeze([
-    zcashDefinition(network),
-    ...getEvmNetworkConfigs(network).map(getEvmChainDefinition),
-    ...additionalEvmNetworks.map(getEvmChainDefinition),
-    bitcoinDefinition(network),
-    getSolanaBetaChainDefinition(
-      getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
-    ),
-    getNearBetaChainDefinition(getNearNetworkConfig(network))
-  ])
+  return Object.freeze(
+    ADAPTER_FAMILIES.flatMap(family => {
+      const chains = productFamilies[family].chains(network, additionalEvmNetworks)
+      if (
+        chains.some(
+          chain => chain.family !== family || chain.featureFlag !== CHAIN_FAMILY_POLICY[family].flag
+        )
+      )
+        throw new Error('Inconsistent product chain registration')
+      return chains
+    })
+  )
 }
 
 export function createEvmBitcoinChainRegistry(network: Network): ChainRegistry {
@@ -349,72 +354,114 @@ export function getBundledBitcoinAssetDefinitions(
   ])
 }
 
+interface ProductFamily {
+  chains(
+    network: Network,
+    additionalEvmNetworks: readonly EvmNetworkConfig[]
+  ): readonly ChainDefinitionInput[]
+  assets(
+    network: Network,
+    additionalEvmNetworks: readonly EvmNetworkConfig[]
+  ): readonly AssetDefinitionInput[]
+}
+
+function solanaNetwork(network: Network) {
+  return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
+}
+
+const productFamilies: Record<AdapterFamily, ProductFamily> = {
+  zcash: {
+    chains: network => [zcashDefinition(network)],
+    assets: network => [
+      {
+        chainId: ZCASH_CHAIN_IDS[network],
+        namespace: 'slip44',
+        reference: '133',
+        kind: 'native',
+        metadata: {
+          name: 'Zcash',
+          symbol: 'ZEC',
+          decimals: 8
+        },
+        source: 'bundled',
+        verification: 'trusted'
+      }
+    ]
+  },
+  evm: {
+    chains: (network, extra) =>
+      [...getEvmNetworkConfigs(network), ...extra].map(getEvmChainDefinition),
+    assets: (network, extra) => [
+      ...getBundledEvmAssetDefinitions(network),
+      ...extra.flatMap(getEvmAssetDefinitions)
+    ]
+  },
+  bitcoin: {
+    chains: network => [bitcoinDefinition(network)],
+    assets: getBundledBitcoinAssetDefinitions
+  },
+  solana: {
+    chains: network => [getSolanaBetaChainDefinition(solanaNetwork(network))],
+    assets: network => [
+      {
+        chainId: solanaNetwork(network).chainId,
+        namespace: 'slip44',
+        reference: '501',
+        kind: 'native',
+        metadata: {
+          name: 'Solana',
+          symbol: 'SOL',
+          decimals: 9
+        },
+        source: 'bundled',
+        verification: 'trusted'
+      }
+    ]
+  },
+  near: {
+    chains: network => [getNearBetaChainDefinition(getNearNetworkConfig(network))],
+    assets: network => [
+      {
+        chainId: getNearNetworkConfig(network).chainId,
+        namespace: 'slip44',
+        reference: '397',
+        kind: 'native',
+        metadata: {
+          name: 'NEAR',
+          symbol: 'NEAR',
+          decimals: 24
+        },
+        source: 'bundled',
+        verification: 'trusted'
+      },
+      ...(network === 'mainnet'
+        ? [
+            {
+              chainId: 'near:mainnet',
+              namespace: 'nep141',
+              reference: 'wrap.near',
+              kind: 'token' as const,
+              metadata: {
+                name: 'Wrapped NEAR',
+                symbol: 'wNEAR',
+                decimals: 24
+              },
+              source: 'bundled' as const,
+              verification: 'trusted' as const
+            }
+          ]
+        : [])
+    ]
+  }
+}
+
 export function getBundledInitialProductAssetDefinitions(
   network: Network,
   additionalEvmNetworks: readonly EvmNetworkConfig[] = []
 ): readonly AssetDefinitionInput[] {
-  return Object.freeze([
-    {
-      chainId: ZCASH_CHAIN_IDS[network],
-      namespace: 'slip44',
-      reference: '133',
-      kind: 'native',
-      metadata: {
-        name: 'Zcash',
-        symbol: 'ZEC',
-        decimals: 8
-      },
-      source: 'bundled',
-      verification: 'trusted'
-    },
-    ...getBundledEvmAssetDefinitions(network),
-    ...additionalEvmNetworks.flatMap(getEvmAssetDefinitions),
-    ...getBundledBitcoinAssetDefinitions(network),
-    {
-      chainId:
-        network === 'mainnet'
-          ? 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
-          : 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
-      namespace: 'slip44',
-      reference: '501',
-      kind: 'native',
-      metadata: {
-        name: 'Solana',
-        symbol: 'SOL',
-        decimals: 9
-      },
-      source: 'bundled',
-      verification: 'trusted'
-    },
-    {
-      chainId: network === 'mainnet' ? 'near:mainnet' : 'near:testnet',
-      namespace: 'slip44',
-      reference: '397',
-      kind: 'native',
-      metadata: {
-        name: 'NEAR',
-        symbol: 'NEAR',
-        decimals: 24
-      },
-      source: 'bundled',
-      verification: 'trusted'
-    },
-    ...(network === 'mainnet'
-      ? [
-          {
-            chainId: 'near:mainnet',
-            namespace: 'nep141',
-            reference: 'wrap.near',
-            kind: 'token' as const,
-            metadata: {
-              name: 'Wrapped NEAR',
-              symbol: 'wNEAR',
-              decimals: 24
-            },
-            source: 'bundled' as const,
-            verification: 'trusted' as const
-          }
-        ]
-      : [])
-  ])
+  return Object.freeze(
+    ADAPTER_FAMILIES.flatMap(family =>
+      productFamilies[family].assets(network, additionalEvmNetworks)
+    )
+  )
 }

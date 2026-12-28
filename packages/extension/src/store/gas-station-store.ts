@@ -2,7 +2,9 @@ import { create } from 'zustand'
 import type { GasStationBalance, GasStationChain } from '@/core/gas-station/catalog-types'
 import {
   filterSupportedGasStationChains,
-  gasStationCatalogNetwork
+  gasStationCatalogNetwork,
+  normalizeGasStationBindingAddress,
+  type GasStationBindFamily
 } from '@/core/gas-station/supported-chains'
 
 import {
@@ -51,13 +53,13 @@ export function currentGasStationChains(): readonly GasStationChain[] | null {
 interface DepositBindingState {
   /** Verified for this popup session only; account scope includes network, wallet and account. */
   verifiedBindings: Record<string, true>
-  setVerifiedBinding: (scope: string, family: string, address: string) => void
-  hasVerifiedBinding: (scope: string, family: string, address: string) => boolean
+  setVerifiedBinding: (scope: string, family: GasStationBindFamily, address: string) => void
+  hasVerifiedBinding: (scope: string, family: GasStationBindFamily, address: string) => boolean
   clearVerifiedBindings: () => void
 }
 
-const bindingKey = (scope: string, family: string, address: string) =>
-  JSON.stringify([scope, family, family === 'solana' ? address : address.toLowerCase()])
+const bindingKey = (scope: string, family: GasStationBindFamily, address: string) =>
+  JSON.stringify([scope, family, normalizeGasStationBindingAddress(family, address)])
 
 export const useGasStationBindingStore = create<DepositBindingState>((set, get) => ({
   verifiedBindings: {},

@@ -1,3 +1,4 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -127,7 +128,7 @@ function useEstimateForTier(
           result =
             type === 'shield'
               ? await zcashWalletRuntimeClient.estimateShieldFee(marginalFeeZats, quote.id)
-              : await zcashWalletRuntimeClient.estimateTransferFee({
+              : await transferAdapters.zcash.estimateFee({
                   to: to!,
                   amount: amount!,
                   memo,

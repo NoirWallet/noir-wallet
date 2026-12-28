@@ -6,36 +6,110 @@ export const BITCOIN_CHAIN_FEATURE_FLAG = 'chain.bitcoin' as const
 export const SOLANA_CHAIN_FEATURE_FLAG = 'chain.solana' as const
 export const NEAR_CHAIN_FEATURE_FLAG = 'chain.near' as const
 export const CHAIN_FAMILY_POLICY = Object.freeze({
-  zcash: { flag: ZCASH_CHAIN_FEATURE_FLAG, legacy: true, managed: true, multichainSend: false },
-  evm: { flag: EVM_CHAIN_FEATURE_FLAG, legacy: true, managed: true, multichainSend: true },
-  bitcoin: { flag: BITCOIN_CHAIN_FEATURE_FLAG, legacy: true, managed: false, multichainSend: true },
-  solana: { flag: SOLANA_CHAIN_FEATURE_FLAG, legacy: true, managed: false, multichainSend: true },
-  tron: { flag: null, legacy: true, managed: false, multichainSend: false },
-  near: { flag: NEAR_CHAIN_FEATURE_FLAG, legacy: false, managed: true, multichainSend: true }
+  zcash: {
+    flag: ZCASH_CHAIN_FEATURE_FLAG,
+    label: 'Zcash',
+    privateKey: null,
+    defaultEnabled: true,
+    deferred: false,
+    legacy: true,
+    managed: true,
+    multichainSend: false
+  },
+  evm: {
+    flag: EVM_CHAIN_FEATURE_FLAG,
+    label: 'EVM',
+    privateKey: 'eip155',
+    defaultEnabled: true,
+    deferred: false,
+    legacy: true,
+    managed: true,
+    multichainSend: true
+  },
+  bitcoin: {
+    flag: BITCOIN_CHAIN_FEATURE_FLAG,
+    label: 'Bitcoin',
+    privateKey: 'bip122',
+    defaultEnabled: false,
+    deferred: true,
+    legacy: true,
+    managed: false,
+    multichainSend: true
+  },
+  solana: {
+    flag: SOLANA_CHAIN_FEATURE_FLAG,
+    label: 'Solana',
+    privateKey: 'solana',
+    defaultEnabled: false,
+    deferred: true,
+    legacy: true,
+    managed: false,
+    multichainSend: true
+  },
+  tron: {
+    flag: null,
+    label: 'TRON',
+    privateKey: null,
+    defaultEnabled: false,
+    deferred: false,
+    legacy: true,
+    managed: false,
+    multichainSend: false
+  },
+  near: {
+    flag: NEAR_CHAIN_FEATURE_FLAG,
+    label: 'NEAR',
+    privateKey: 'near',
+    defaultEnabled: true,
+    deferred: true,
+    legacy: false,
+    managed: true,
+    multichainSend: true
+  }
 } as const)
 
 export type ChainFamily = keyof typeof CHAIN_FAMILY_POLICY
 export const CHAIN_FAMILIES = Object.freeze(Object.keys(CHAIN_FAMILY_POLICY) as ChainFamily[])
+export type AdapterFamily = {
+  [Family in ChainFamily]: (typeof CHAIN_FAMILY_POLICY)[Family]['flag'] extends null
+    ? never
+    : Family
+}[ChainFamily]
+
+export function isAdapterFamily(value: unknown): value is AdapterFamily {
+  return (
+    typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(CHAIN_FAMILY_POLICY, value) &&
+    CHAIN_FAMILY_POLICY[value as ChainFamily].flag !== null
+  )
+}
+
+export const ADAPTER_FAMILIES = Object.freeze(CHAIN_FAMILIES.filter(isAdapterFamily))
+export type PrivateKeyFamily = NonNullable<
+  (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['privateKey']
+>
+
+export function privateKeyAdapterFamily(value: unknown): AdapterFamily | undefined {
+  if (typeof value !== 'string') return undefined
+  return ADAPTER_FAMILIES.find(family => CHAIN_FAMILY_POLICY[family].privateKey === value)
+}
+
 export const ALL_CHAIN_FEATURE_FLAGS = Object.freeze(
-  Object.values(CHAIN_FAMILY_POLICY)
-    .map(policy => policy.flag)
-    .filter(flag => flag !== null)
+  ADAPTER_FAMILIES.map(family => CHAIN_FAMILY_POLICY[family].flag)
 )
 
 export function isChainFamilyEnabled(
   family: string,
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): boolean {
-  if (!Object.prototype.hasOwnProperty.call(CHAIN_FAMILY_POLICY, family)) return false
-  const flag = CHAIN_FAMILY_POLICY[family as ChainFamily].flag
-  return flag !== null && enabledFlags.includes(flag)
+  return isAdapterFamily(family) && enabledFlags.includes(CHAIN_FAMILY_POLICY[family].flag)
 }
 
-export const DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object.freeze([
-  ZCASH_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG,
-  NEAR_CHAIN_FEATURE_FLAG
-] as const)
+export const DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object.freeze(
+  ADAPTER_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].defaultEnabled).map(
+    family => CHAIN_FAMILY_POLICY[family].flag
+  )
+)
 
 const CHAIN_FEATURE_FLAG_PATTERN = /^chain\.[a-z0-9][a-z0-9.-]*$/
 

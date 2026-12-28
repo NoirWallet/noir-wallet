@@ -24,6 +24,7 @@ import { createTaskAuthorizations } from '../task/create-task-authorizations'
 import { transactionMonitor } from '../transactions/transaction-monitor'
 import { createAutoLockCoordinator } from '../wallet/create-auto-lock'
 import { createWalletCleanupCoordinator } from '../wallet/create-wallet-cleanup'
+import { registeredRuntimes } from './chain-runtime'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
 
@@ -117,19 +118,19 @@ export function registerAccountContextInvalidators(): void {
       await backgroundState.swapActions?.invalidate(request)
     }
   })
-  for (const key of [
-    'evmTransferRouter',
-    'nearTransferController',
-    'solanaTransferController',
-    'bitcoinTransferController'
-  ] as const) {
+  const invalidators = registeredRuntimes
+    .filter(runtime => runtime.controller)
+    .sort(
+      (left, right) => (left.invalidationOrder ?? Infinity) - (right.invalidationOrder ?? Infinity)
+    )
+  for (const runtime of invalidators) {
     accountContextTransition.registerInvalidator({
       invalidate: async request => {
         const scope = {
           keyDomainId: parseKeyDomainId(request.scope.walletId),
           accountId: parseAccountId(request.scope.accountId)
         }
-        const controller = backgroundState[key]
+        const controller = runtime.controller?.()
         if (!controller) return
         await (request.mode === 'scope'
           ? controller.cancelAwaitingApprovalsForScope(scope)

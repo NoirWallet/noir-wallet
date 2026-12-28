@@ -44,7 +44,7 @@ import {
   pendingRequestsManager
 } from '../surface/pending-requests'
 import { getApprovalContext, ZCASH_APPROVAL_ACTIONS } from '../surface/approval-context'
-import { signApprovedDAppMessage } from './dapp-message-signing'
+import { dappSigningAdapters } from './signing-adapters'
 import { sleep } from '@/lib/utils'
 import { logger } from '@/lib/logger'
 import { transactionRecorder } from '../transactions/transaction-recorder'
@@ -1818,12 +1818,13 @@ export class DAppHandler {
         const account = useWalletStore.getState().getAccount(walletId, accountId)
         if (!account) throw new Error('Wallet account no longer available')
         tabInfo.sourceDocument?.signal.throwIfAborted()
-        return signApprovedDAppMessage(
-          walletCore,
-          message,
-          account.derivationIndex,
-          options?.signingMode,
-          SIGNING_ACCOUNT_INDEX
+        return dappSigningAdapters.zcash.signMessage(
+          {
+            core: walletCore,
+            approvedAccountIndex: account.derivationIndex,
+            derivedAccountIndex: SIGNING_ACCOUNT_INDEX
+          },
+          { message, mode: options?.signingMode }
         )
       }
     )

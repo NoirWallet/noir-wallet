@@ -1,10 +1,11 @@
+import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
 import {
   isSoftwareAccountIndex,
   MAX_SELECTABLE_ACCOUNT_INDEX,
   type SoftwareAccountIndex
 } from './account-index'
 
-export type SoftwareAccountPathFamily = 'zcash' | 'evm' | 'near' | 'bitcoin' | 'solana'
+export type SoftwareAccountPathFamily = AdapterFamily
 export type SoftwareAccountPathNetwork = 'mainnet' | 'testnet'
 
 export const SOFTWARE_ACCOUNT_INDEX_ERROR = `Enter an index from 0 to ${MAX_SELECTABLE_ACCOUNT_INDEX}.`
@@ -26,38 +27,26 @@ type PathSegment =
 const literal = (text: string): PathSegment => ({ kind: 'literal', text })
 const primary = (hardened: boolean): PathSegment => ({ kind: 'primary', hardened })
 
-const TEMPLATES = {
-  'zcash-mainnet': [literal("32'"), literal("133'"), primary(true)],
-  'zcash-testnet': [literal("32'"), literal("1'"), primary(true)],
-  evm: [literal("44'"), literal("60'"), literal("0'"), literal('0'), primary(false)],
-  near: [literal("44'"), literal("397'"), primary(true)],
-  'bitcoin-mainnet': [literal("84'"), literal("0'"), primary(true), literal('0'), literal('0')],
-  'bitcoin-testnet': [literal("84'"), literal("1'"), primary(true), literal('0'), literal('0')],
-  solana: [literal("44'"), literal("501'"), primary(true), literal("0'")]
-} as const satisfies Record<string, readonly PathSegment[]>
-
-type TemplateId = keyof typeof TEMPLATES
+const TEMPLATES: Record<
+  SoftwareAccountPathFamily,
+  (network: SoftwareAccountPathNetwork) => readonly PathSegment[]
+> = {
+  zcash: network => [literal("32'"), literal(network === 'mainnet' ? "133'" : "1'"), primary(true)],
+  evm: () => [literal("44'"), literal("60'"), literal("0'"), literal('0'), primary(false)],
+  near: () => [literal("44'"), literal("397'"), primary(true)],
+  bitcoin: network => [
+    literal("84'"),
+    literal(network === 'mainnet' ? "0'" : "1'"),
+    primary(true),
+    literal('0'),
+    literal('0')
+  ],
+  solana: () => [literal("44'"), literal("501'"), primary(true), literal("0'")]
+}
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
 
-export function isSoftwareAccountPathFamily(value: unknown): value is SoftwareAccountPathFamily {
-  return (
-    value === 'zcash' ||
-    value === 'evm' ||
-    value === 'near' ||
-    value === 'bitcoin' ||
-    value === 'solana'
-  )
-}
-
-function templateId(
-  family: SoftwareAccountPathFamily,
-  network: SoftwareAccountPathNetwork
-): TemplateId {
-  if (family === 'zcash') return network === 'mainnet' ? 'zcash-mainnet' : 'zcash-testnet'
-  if (family === 'bitcoin') return network === 'mainnet' ? 'bitcoin-mainnet' : 'bitcoin-testnet'
-  return family
-}
+export { isAdapterFamily as isSoftwareAccountPathFamily }
 
 function requireIndex(index: number): SoftwareAccountIndex {
   if (!isSoftwareAccountIndex(index)) throw new Error('Invalid Zcash account derivation index')
@@ -86,7 +75,7 @@ export function softwareAccountPathEditor(
   index: number
 ): SoftwareAccountPathEditor {
   const accountIndex = requireIndex(index)
-  const segments = TEMPLATES[templateId(family, network)]
+  const segments = TEMPLATES[family](network)
   const primaryAt = segments.findIndex(segment => segment.kind === 'primary')
   if (primaryAt < 0) throw new Error('Software account path is missing its index')
   const prefix = segments
@@ -107,6 +96,6 @@ export function softwareAccountPath(
   index: number
 ): string {
   const accountIndex = requireIndex(index)
-  const segments = TEMPLATES[templateId(family, network)]
+  const segments = TEMPLATES[family](network)
   return `m/${segments.map(segment => renderSegment(segment, accountIndex)).join('/')}`
 }

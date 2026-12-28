@@ -28,6 +28,7 @@ import {
   swapFormEvmTierMaximumFeeWei
 } from '@/services/swap/swap-network-fee'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
+import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { usePublicSendRecipient } from './use-public-send-recipient'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
@@ -318,6 +319,9 @@ export function useCrossChainSend(options: {
           attachedDeposits: formFee.near.attachedDeposits
         })
       : null
+  const reviewedFeeRaw = state.preparedTransfer
+    ? (getQuoteDepositReviewFee(state.preparedTransfer)?.amountRaw ?? null)
+    : null
   const reviewStationFeeRaw =
     flow.walletOwnedSource?.family === 'near'
       ? state.signingReview?.kind === 'batch'
@@ -331,16 +335,9 @@ export function useCrossChainSend(options: {
             storageReserve: state.signingReview.review.storageReserveYocto,
             attachedDeposits: state.signingReview.review.attachedDepositsYocto
           })
-        : state.preparedTransfer?.family === 'near'
-          ? (state.preparedTransfer.review.graph.root.intent?.networkFee?.amountRaw ??
-            state.preparedTransfer.review.graph.root.intent?.feeLimit?.amountRaw ??
-            null)
-          : null
+        : reviewedFeeRaw
       : flow.walletOwnedSource?.family === 'evm'
-        ? state.preparedTransfer?.family === 'evm' &&
-          state.preparedTransfer.review.review.summary.schema === 'evm.transaction.v1'
-          ? state.preparedTransfer.review.review.summary.fields.maximumFeeWei
-          : (previewFormEvmFee?.amountRaw ?? null)
+        ? (reviewedFeeRaw ?? previewFormEvmFee?.amountRaw ?? null)
         : null
   const stationFeeAmountRaw =
     flow.walletOwnedSource?.family === 'near'

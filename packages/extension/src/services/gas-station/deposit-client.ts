@@ -11,9 +11,19 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/services/swap/quote-deposit-transfer-client'
 import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
+import {
+  isGasStationBindFamily,
+  type GasStationBindFamily
+} from '@/core/gas-station/supported-chains'
 import { resolveGasStationDepositPair } from './deposit-quote'
 
-type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>
+type DepositTransfer = PreparedQuoteDepositTransfer<GasStationBindFamily>
+
+function isGasStationDepositTransfer(
+  prepared: PreparedQuoteDepositTransfer
+): prepared is DepositTransfer {
+  return isGasStationBindFamily(prepared.family)
+}
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
 
 export interface DepositSendContext {
@@ -61,7 +71,7 @@ function validate(input: DepositSendRequest): {
     !context.isActive() ||
     !context.boundRefundAddress ||
     source.refundAddress !== context.boundRefundAddress ||
-    !['evm', 'near', 'solana'].includes(source.family) ||
+    !isGasStationBindFamily(source.family) ||
     source.asset.asset.id !== input.assetId ||
     source.chain.chain.id !== source.asset.asset.chainId ||
     !/^[1-9]\d{0,77}$/.test(input.amountRaw)
@@ -88,8 +98,6 @@ function validate(input: DepositSendRequest): {
     BigInt(input.amountRaw) > BigInt(held[0].balance.availableRaw) ||
     !/^\d+$/.test(source.asset.balance.availableRaw) ||
     BigInt(input.amountRaw) > BigInt(source.asset.balance.availableRaw) ||
-    !/^\d+$/.test(held[0].balance.availableRaw) ||
-    BigInt(input.amountRaw) > BigInt(held[0].balance.availableRaw) ||
     !quote ||
     quote.amountIn !== input.amountRaw ||
     !/^[1-9]\d{0,77}$/.test(quote.amountOut) ||
@@ -102,6 +110,37 @@ function validate(input: DepositSendRequest): {
   )
     throw new Error('Gas Station deposit quote is invalid or expired')
   return { pair, quote }
+}
+
+export function matchesGasStationDepositReview({
+  prepared,
+  quote,
+  recipient
+}: Pick<PreparedDepositSend, 'prepared' | 'quote' | 'recipient'>): boolean {
+  const intent = prepared.review.graph.root.intent
+  const binding = intent?.protocol
+  const { source } = prepared
+  return (
+    !!intent?.primaryAmount?.amountRaw &&
+    intent.primaryAmount.amountRaw === quote.amountIn &&
+    intent.primaryAmount.assetId === source.asset.asset.id &&
+    intent.recipient?.chainId === source.chain.chain.id &&
+    !!intent.recipient.address &&
+    intent.recipient.address === quote.depositAddress &&
+    intent.feeLimit?.assetId === source.networkFeeAsset.asset.id &&
+    binding?.provider === 'near-intents' &&
+    binding.kind === 'swap' &&
+    binding.depositAddress === quote.depositAddress &&
+    binding.refundAddress === source.refundAddress &&
+    binding.origin.assetId === source.asset.asset.id &&
+    !!recipient &&
+    binding.destination.recipient === recipient &&
+    binding.destination.expectedAmountRaw === quote.amountOut &&
+    binding.destination.minimumAmountRaw === quote.minAmountOut &&
+    /^\d+$/.test(quote.amountOut) &&
+    /^\d+$/.test(quote.minAmountOut) &&
+    BigInt(quote.minAmountOut) <= BigInt(quote.amountOut)
+  )
 }
 
 function validatePrepared(send: PreparedDepositSend): void {
@@ -123,27 +162,10 @@ function validatePrepared(send: PreparedDepositSend): void {
     context.portfolio.scope.accountId !== context.accountId ||
     prepared.source.asset.asset.id !== send.assetId ||
     prepared.source.refundAddress !== context.boundRefundAddress ||
-    intent?.primaryAmount?.assetId !== send.assetId ||
-    intent.primaryAmount.amountRaw !== send.amountRaw ||
-    intent.recipient?.chainId !== prepared.source.chain.chain.id ||
-    intent.recipient.address !== quote.depositAddress ||
-    intent.feeLimit?.assetId !== prepared.source.networkFeeAsset.asset.id ||
+    !matchesGasStationDepositReview(send) ||
+    intent?.primaryAmount?.amountRaw !== send.amountRaw ||
     binding?.provider !== 'near-intents' ||
-    binding.kind !== 'swap' ||
-    binding.depositAddress !== quote.depositAddress ||
-    binding.refundAddress !== context.boundRefundAddress ||
-    binding.origin.assetId !== send.assetId ||
-    binding.origin.protocolAssetId !==
-      resolveGasStationDepositPair({
-        assetId: send.assetId,
-        network: context.network,
-        portfolio: context.portfolio,
-        catalog: context.catalog,
-        target: context.target
-      })?.origin.assetId ||
-    binding.destination.recipient !== recipient ||
-    binding.destination.expectedAmountRaw !== quote.amountOut ||
-    binding.destination.minimumAmountRaw !== quote.minAmountOut ||
+    binding.origin.protocolAssetId !== current.pair.origin.assetId ||
     binding.expiresAt !== expiresAt ||
     !Number.isSafeInteger(expiresAt) ||
     Math.min(expiresAt, prepared.review.review.expiresAt) <= Date.now() ||
@@ -179,7 +201,8 @@ export async function prepareGasStationDepositSend(
       nearIntentsBinding: binding,
       executionMode: 'main'
     })
-    if (prepared.family === 'bitcoin') throw new Error('Gas Station deposit route is unsupported')
+    if (!isGasStationDepositTransfer(prepared))
+      throw new Error('Gas Station deposit route is unsupported')
     const send: PreparedDepositSend = {
       prepared,
       quote,

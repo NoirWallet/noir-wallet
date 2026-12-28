@@ -1,4 +1,5 @@
 import { asRecord } from '@/lib/record'
+import { evmTransactionNetworkAdapter } from '@/infrastructure/chains/evm/evm-transaction-network-adapter'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { fourMemeKeyringTransaction } from '@/infrastructure/keyring/multichain/four-meme-key'
@@ -220,7 +221,7 @@ async function signAndBroadcastReceivingTx(input: {
   })
   let hash: string
   try {
-    hash = await input.rpc.broadcastRawTransaction(signed)
+    hash = await evmTransactionNetworkAdapter.submitSignedTransaction(input.rpc, signed)
   } catch (error) {
     if (isFourMemeInsufficientNativeFunds(error)) {
       throw new Error(FOUR_MEME_ADD_BNB_HINT)

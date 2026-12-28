@@ -43,18 +43,27 @@ import {
 import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 import { useTranslation } from '@/i18n'
 
-interface TransferReview {
-  readonly graph: TransactionGraph
-  readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
-}
+import type { TransferReview } from '@/services/chains/wallet-runtime-client'
 
 interface TransferSubmission {
   readonly status: string
   readonly graph: TransactionGraph
 }
 
+interface AccountSendIntent {
+  readonly assetId: string
+  readonly recipient: string
+  readonly amountRaw: string
+}
+
 export interface SendTransferConfig<R extends TransferReview, S extends TransferSubmission> {
-  readonly family: 'solana' | 'near'
+  readonly family: SendTransferViewState['family']
+  readonly nativeChain?: SendTransferViewState['asset']['nativeChain']
+  readonly gasStation?: {
+    readonly prepare: (intent: AccountSendIntent) => Promise<R>
+    readonly debit: (review: R) => NearTransferReview['debit']
+  }
+  readonly allowMaximumFallback?: boolean
   readonly selection: { readonly asset: PortfolioAssetView; readonly chain: PortfolioChainView }
   readonly initialRecipient?: string
   readonly initialAmount?: string
@@ -67,25 +76,16 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
   readonly feeDecimals: number
   readonly feeSymbol: string
   readonly totalLabel: string
-  readonly prepare: (
-    intent: {
-      assetId: string
-      recipient: string
-      amountRaw: string
-    },
-    options?: Readonly<{ stationPaysGas?: boolean }>
-  ) => Promise<R>
-  readonly approve: (id: TransactionId, fingerprint: string) => Promise<S>
+  readonly prepare: (intent: AccountSendIntent) => Promise<R>
+  readonly approve: (review: R) => Promise<S>
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
-  readonly estimateFeeRaw: (
-    review: R,
-    chainId: string
-  ) =>
-    | string
-    | {
-        readonly amountRaw: string
-        readonly details: { readonly registrationDepositRaw: string }
-      }
+  readonly estimateFee: (
+    intent: AccountSendIntent,
+    options?: Readonly<{ stationPaysGas?: boolean }>
+  ) => Promise<{
+    fee: string | { amountRaw: string; details: { registrationDepositRaw: string } }
+    debit: NearTransferReview['debit'] | null
+  }>
   readonly registrationDepositRaw?: (review: R) => string | null
   readonly matchesReview: (
     review: R,
@@ -94,6 +94,7 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
     amountRaw: string
   ) => boolean
   readonly reviewSender: (review: R) => string
+  readonly reviewFee: (review: R) => { readonly amountRaw: string } | undefined
   readonly prepareError: (
     error: unknown,
     networkName: string,
@@ -139,7 +140,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
   const { t } = useTranslation()
-  const nearGasStation = config.family === 'near'
+  const nearGasStation = Boolean(config.gasStation)
   const gasStationSupported = useGasStationSupport({
     chainId: chain.chain.id,
     family: chain.chain.family,
@@ -205,19 +206,18 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
             review === null &&
             !preparing,
           requestKey: `${asset.asset.id}:${asset.balance.availableRaw}:${parsedRecipient}`,
-          fallback:
-            config.family === 'near'
-              ? undefined
-              : () =>
-                  fallbackTransferMaximum(
-                    createNativeTransferSource({
-                      asset,
-                      chain,
-                      availableRaw: asset.balance.availableRaw,
-                      sender: ''
-                    }),
-                    priceUsd
-                  ),
+          fallback: !config.allowMaximumFallback
+            ? undefined
+            : () =>
+                fallbackTransferMaximum(
+                  createNativeTransferSource({
+                    asset,
+                    chain,
+                    availableRaw: asset.balance.availableRaw,
+                    sender: ''
+                  }),
+                  priceUsd
+                ),
           estimate: () =>
             estimateNativeTransferMaximum({
               source: createNativeTransferSource({
@@ -314,21 +314,16 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     if (!amountWithinBalance || !amountRaw || !parsedRecipient) {
       throw new Error(`Incomplete ${config.feeSymbol} transfer`)
     }
-    let value: R | null = null
-    try {
-      value = await config.prepare(
-        {
-          assetId: asset.asset.id,
-          recipient: parsedRecipient,
-          amountRaw
-        },
-        stationPaysGas ? { stationPaysGas: true } : undefined
-      )
-      lastNearDebit.current = nearGasStation ? nearDebit(value) : null
-      return config.estimateFeeRaw(value, chain.chain.id)
-    } finally {
-      if (value) await config.reject(value.graph.root.id).catch(() => {})
-    }
+    const { fee, debit } = await config.estimateFee(
+      {
+        assetId: asset.asset.id,
+        recipient: parsedRecipient,
+        amountRaw
+      },
+      stationPaysGas ? { stationPaysGas: true } : undefined
+    )
+    lastNearDebit.current = nearGasStation ? debit : null
+    return fee
   }, [
     amountRaw,
     amountWithinBalance,
@@ -355,26 +350,25 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     pendingReview.current = null
     await config.reject(value.graph.root.id).catch(() => {})
   }
-  const nearDebit = (value: R) =>
-    'debit' in value ? (value as unknown as NearTransferReview).debit : null
   const continueTransfer = async () => {
     if (publicBlock) return
     if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
-    if (stationPaysGas && gas.payer === 'station') {
+    if (stationPaysGas && gas.payer === 'station' && config.gasStation) {
       setPreparing(true)
       setError(null)
       let value: R | null = null
       try {
-        value = await config.prepare(
-          {
-            assetId: asset.asset.id,
-            recipient: parsedRecipient,
-            amountRaw
-          },
-          { stationPaysGas: true }
-        )
-        const debit = nearDebit(value)
-        if (!debit) throw new Error(config.reviewMismatchMessage)
+        value = await config.gasStation.prepare({
+          assetId: asset.asset.id,
+          recipient: parsedRecipient,
+          amountRaw
+        })
+        const debit = config.gasStation.debit(value)
+        if (!config.matchesReview(value, asset, parsedRecipient, amountRaw)) {
+          await rejectPrepared(value)
+          setError({ message: config.reviewMismatchMessage })
+          return
+        }
         const opened = gas.openReview(
           nearGasStationReviewDraft({
             intentKey,
@@ -488,10 +482,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     setApproving(true)
     setError(null)
     try {
-      const submission = await config.approve(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
-      )
+      const submission = await config.approve(review.value)
       pendingReview.current = null
       setReview(null)
       config.onSubmitted(submission)
@@ -545,9 +536,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const reviewAmounts = review
     ? formatSendReviewAmounts(
         review.amountRaw,
-        review.value.graph.root.intent?.networkFee?.amountRaw ??
-          review.value.graph.root.intent?.feeLimit?.amountRaw ??
-          '0',
+        config.reviewFee(review.value)?.amountRaw ?? '0',
         asset.metadata.decimals,
         config.feeDecimals,
         asset.asset.kind === 'native'
@@ -560,7 +549,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       assetId: asset.asset.id,
       symbol: asset.metadata.symbol,
       icon: asset.metadata.iconUrl,
-      nativeChain: asset.asset.kind === 'native' ? config.family : undefined,
+      nativeChain: asset.asset.kind === 'native' ? config.nativeChain : undefined,
       blockchain: asset.asset.kind === 'token' ? config.family : undefined,
       onSelectAsset: config.onSelectAsset
         ? () => config.onSelectAsset?.({ recipient, amount: maxSelected ? '' : amount })

@@ -3,6 +3,7 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { credentialSession } from '../../wallet/credential-session'
 import type { FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
+import { evmTransactionNetworkAdapter } from '@/infrastructure/chains/evm/evm-transaction-network-adapter'
 import { readFourMemeNativeBalance } from '@/services/dapp/four-meme/bsc'
 import { readFourMemeMcaFundingReceipt, writeFourMemeMcaFundingReceipt } from './store'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
@@ -175,7 +176,10 @@ export async function executeFourMemeMcaFunding(input: {
     to: input.nativeTransfer.to,
     value: input.nativeTransfer.value
   })
-  const transactionHash = await input.rpc.broadcastRawTransaction(signedTransaction)
+  const transactionHash = await evmTransactionNetworkAdapter.submitSignedTransaction(
+    input.rpc,
+    signedTransaction
+  )
   await writeFourMemeMcaFundingReceipt(
     input.network,
     input.keyDomainId,

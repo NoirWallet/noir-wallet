@@ -14,6 +14,7 @@ import type {
   SolanaBroadcastRpc,
   SolanaReadRpc
 } from '@/infrastructure/chains/solana/solana-rpc-types'
+import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
 import type { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import type { TransactionRepository } from '@/ports/repositories'
 import type { ActiveSolanaTransferContext } from '../../chains/solana/solana-transfer'
@@ -256,7 +257,7 @@ export function createTransactionExecution(options: TransactionOptions) {
 
       return submitRheaTransactions(options, pending, recovering, validate, {
         sourceHash,
-        status: () => options.rpc.getSignatureStatus(sourceHash),
+        status: () => solanaTransactionNetworkAdapter.getTransactionStatus(options.rpc, sourceHash),
         beforeBroadcast: async () => {
           if (
             pending.recentBlockhash &&
@@ -264,7 +265,8 @@ export function createTransactionExecution(options: TransactionOptions) {
           )
             throw new Error('RHEA Swap Solana blockhash expired')
         },
-        broadcast: () => options.rpc.broadcastSignedTransaction(signedTransaction)
+        broadcast: () =>
+          solanaTransactionNetworkAdapter.submitSignedTransaction(options.rpc, signedTransaction)
       })
     }
   })

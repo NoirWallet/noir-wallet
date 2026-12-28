@@ -1,4 +1,4 @@
-import { CHAIN_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { ADAPTER_FAMILIES, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry
@@ -13,7 +13,7 @@ export function availableSoftwareAccountFamilies(): readonly AccountNetworkFamil
       .list()
       .map(chain => chain.family)
   )
-  return CHAIN_FAMILIES.filter(family => CHAIN_FAMILY_POLICY[family].flag && available.has(family))
+  return ADAPTER_FAMILIES.filter(family => available.has(family))
 }
 
 export function manageableSoftwareAccountFamilies() {

@@ -11,20 +11,12 @@ import { ConfidentialSendForm } from '@/popup/components/transaction/Confidentia
 import { NetworkSendForm } from '@/popup/components/transaction/NetworkSendForm'
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import { useSettingsStore } from '@/store/settings-store'
-import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'
-import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import type { useSendAssetFlow } from './hooks/use-send-asset-flow'
 import { AssetSelection } from '@/popup/pages/send/components/asset-selection'
 import { ZcashSendForm } from '@/popup/pages/send/components/zcash-send-form'
-import { availableUsdPrice } from '@/popup/pages/send/utils/available-usd-price'
-
-const crossChainCapabilities = Object.freeze(
-  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
-)
 
 export function SendAssetForm({ flow }: { readonly flow: ReturnType<typeof useSendAssetFlow> }) {
   const { formSelection } = flow
-  const walletMode = 'public'
   return (
     <>
       {!(flow.nearActive && flow.shieldReviewing) && !(flow.zcashActive && flow.zcashReviewing) && (
@@ -184,139 +176,7 @@ export function SendAssetForm({ flow }: { readonly flow: ReturnType<typeof useSe
         )}
       {flow.currentSession.publicVisited && formSelection && !flow.currentSession.publicZcash && (
         <div className={flow.shieldActive || flow.assetPickerOpen ? 'hidden' : 'contents'}>
-          {formSelection.chain.chain.family === 'evm' && flow.visibleModel ? (
-            flow.requestedSourceMode === 'private' ? null : flow.formCatalogAccount ? (
-              <NetworkSendForm
-                family="evm"
-                key={flow.onchainFormKey}
-                active={!flow.shieldActive && !flow.assetPickerOpen}
-                walletMode={walletMode}
-                catalogAccount={flow.formCatalogAccount}
-                catalog={flow.accountCatalog}
-                onSelectAsset={draft =>
-                  flow.setAssetPickerState({
-                    key: flow.sendEntryKey,
-                    open: true,
-                    draft: {
-                      ...draft,
-                      destinationAssetId: formSelection.asset.asset.id,
-                      destinationChainId: formSelection.chain.chain.id
-                    }
-                  })
-                }
-                onSelectShield={(recipient, amount) =>
-                  flow.switchSource(
-                    'shield',
-                    formSelection.asset.asset.id,
-                    recipient,
-                    formSelection.chain.chain.id,
-                    amount
-                  )
-                }
-                shieldModeRequest={flow.shieldModeRequest}
-                onOpenDestinationNetworks={() =>
-                  flow.requestDestinationCache(attempt => attempt + 1)
-                }
-                destinationNetworks={flow.destinationNetworks}
-                onSelectDestinationNetwork={flow.selectDestinationNetwork}
-                selection={formSelection}
-                portfolio={flow.visibleModel}
-                priceUsd={availableUsdPrice(formSelection.asset, flow.assetPrices)}
-                sourceMode="main"
-                onFundPrivate={
-                  flow.canFundPrivate
-                    ? () =>
-                        flow.navigate(
-                          `/transfer?${new URLSearchParams({
-                            assetId: formSelection.asset.asset.id,
-                            from: 'public',
-                            to: 'private',
-                            intent: 'deposit',
-                            mode: walletMode
-                          })}`
-                        )
-                    : undefined
-                }
-                initialRecipient={
-                  flow.returnDraft?.recipient ??
-                  (/^0x[0-9a-fA-F]{40}$/.test(flow.currentSession.publicRecipient)
-                    ? flow.currentSession.publicRecipient
-                    : undefined)
-                }
-                initialAmount={flow.returnDraft?.amount ?? flow.currentSession.publicAmount}
-                initialDraft={flow.publicPrivateDraft ?? undefined}
-                onSubmitted={value => flow.setSubmission({ family: 'evm', value })}
-              />
-            ) : (
-              <div className="px-4 py-6">
-                {flow.accountCatalogLoading ? (
-                  <ListSkeleton rows={1} label={flow.t('portfolio.loadingAccount')} />
-                ) : (
-                  <TransactionNotice
-                    message={flow.t('portfolio.accountLoadFailed')}
-                    onRetry={() => void flow.refreshAccountCatalog()}
-                  />
-                )}
-              </div>
-            )
-          ) : formSelection?.chain.chain.family === 'bitcoin' ||
-            formSelection?.chain.chain.family === 'solana' ||
-            formSelection?.chain.chain.family === 'near' ? (
-            <NetworkSendForm
-              key={flow.onchainFormKey}
-              family={formSelection.chain.chain.family}
-              accountContext={{
-                scope: flow.assetSelectionProps.accountScope,
-                catalog: flow.accountCatalog,
-                loading: flow.accountLoading
-              }}
-              active={!flow.shieldActive && !flow.assetPickerOpen}
-              selection={formSelection}
-              initialRecipient={flow.returnDraft?.recipient ?? flow.publicPrivateDraft?.recipient}
-              initialAmount={flow.returnDraft?.amount ?? flow.publicPrivateDraft?.amount}
-              initialSendPrivately={
-                flow.publicPrivateDraft?.sendPrivately ??
-                (flow.entryScopeValid &&
-                  !flow.currentReturnedDraft &&
-                  flow.requestedAssetId === formSelection.asset.asset.id &&
-                  flow.searchParamsMode === 'private')
-              }
-              destinationNetworks={flow.destinationNetworks.map(
-                ({ chainId, switchesAsset, ...option }) => {
-                  if (switchesAsset) return { ...option, id: chainId }
-                  const support = readEvmSendDestinationSupport({
-                    sourceAssetId: formSelection.asset.asset.id,
-                    destinationChainId: chainId,
-                    capabilities: crossChainCapabilities
-                  })
-                  return {
-                    ...option,
-                    id: chainId,
-                    disabled:
-                      chainId !== formSelection.chain.chain.id && support.status === 'unavailable',
-                    note:
-                      chainId === formSelection.chain.chain.id ? undefined : support.disabledReason
-                  }
-                }
-              )}
-              onSelectDestinationNetwork={flow.selectDestinationNetwork}
-              onSelectAsset={
-                formSelection.chain.chain.family === 'near'
-                  ? draft =>
-                      flow.setAssetPickerState({
-                        key: flow.sendEntryKey,
-                        open: true,
-                        draft: {
-                          ...draft,
-                          destinationAssetId: formSelection.asset.asset.id,
-                          destinationChainId: formSelection.chain.chain.id
-                        }
-                      })
-                  : undefined
-              }
-              onSubmitted={flow.setSubmission}
-            />
-          ) : null}
+          <NetworkSendForm key={flow.onchainFormKey} flow={flow} selection={formSelection} />
         </div>
       )}
       {flow.showPublicAssetPicker && (

@@ -34,7 +34,7 @@ export function releasedSoftwareAccountFamilies(): ReadonlySet<SoftwareAccountPa
   return new Set(families)
 }
 
-function readDerivedAddress(
+export function readDerivedAddress(
   value: unknown,
   chainId: string
 ): {
@@ -66,29 +66,44 @@ function readDerivedAddress(
   }
 }
 
-function payloadFor(family: PreviewFamily, chainId: string, index: number): KeyringCommandPayload {
-  if (family === 'evm') return { family: 'evm', chainId, addressIndex: index }
-  if (family === 'bitcoin') {
-    return {
+interface SoftwareDerivation {
+  chainId: (network: typeof DEFAULT_NETWORK) => string
+  payload: (chainId: string, index: number) => KeyringCommandPayload
+}
+
+const softwareDerivations: Record<PreviewFamily, SoftwareDerivation> = {
+  evm: {
+    chainId: network => getEvmNetworkConfig(network).chainId,
+    payload: (chainId, addressIndex) => ({ family: 'evm', chainId, addressIndex })
+  },
+  bitcoin: {
+    chainId: getBitcoinChainId,
+    payload: (chainId, accountIndex) => ({
       family: 'bitcoin',
       chainId,
       addressType: 'p2wpkh',
-      accountIndex: index,
+      accountIndex,
       change: false,
       addressIndex: 0
-    }
+    })
+  },
+  solana: {
+    chainId: network =>
+      getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId,
+    payload: (chainId, accountIndex) => ({ family: 'solana', chainId, accountIndex })
+  },
+  near: {
+    chainId: network => getNearNetworkConfig(network).chainId,
+    payload: (chainId, accountIndex) => ({ family: 'near', chainId, accountIndex })
   }
-  return { family, chainId, accountIndex: index }
 }
 
-function chainIdFor(family: PreviewFamily): string {
-  const network = DEFAULT_NETWORK
-  if (family === 'evm') return getEvmNetworkConfig(network).chainId
-  if (family === 'bitcoin') return getBitcoinChainId(network)
-  if (family === 'solana') {
-    return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-  }
-  return getNearNetworkConfig(network).chainId
+export function softwareDerivation(family: string, network: typeof DEFAULT_NETWORK) {
+  if (!isSoftwareAccountPathFamily(family) || family === 'zcash')
+    throw new Error('Selected network is unavailable')
+  const adapter = softwareDerivations[family]
+  const chainId = adapter.chainId(network)
+  return { chainId, payload: (index: number) => adapter.payload(chainId, index) }
 }
 
 function receiveAddress(
@@ -117,7 +132,7 @@ export async function previewSoftwareAccountFamilyAddresses(input: {
   readonly indexes: readonly number[]
 }): Promise<readonly { readonly index: number; readonly address: string }[]> {
   const indexes = softwareAccountPreviewIndexes(input.indexes)
-  const chainId = chainIdFor(input.family)
+  const { chainId, payload } = softwareDerivation(input.family, DEFAULT_NETWORK)
   const binding = await credentialSession.getCredentialBinding(input.walletId)
   const client = new MultichainCommandClient(new BackgroundMultichainTransport(), {
     defaultTimeoutMs: 60_000,
@@ -130,7 +145,7 @@ export async function previewSoftwareAccountFamilyAddresses(input: {
         {
           operation: 'account.derive-public',
           binding,
-          payload: payloadFor(input.family, chainId, index)
+          payload: payload(index)
         },
         value => readDerivedAddress(value, chainId)
       )

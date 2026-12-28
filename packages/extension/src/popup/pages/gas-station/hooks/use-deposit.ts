@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { isAmountDraft, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
-import { getZcashChainId } from '@/core/chains/registry'
 import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import { receiveTargetsClient } from '@/services/account/receive-targets-client'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
@@ -42,9 +41,9 @@ import {
 } from '@/core/gas-station/deposit-intent'
 import {
   fetchGasStationDepositQuote,
-  resolveGasStationDepositCreditAccount,
-  resolveGasStationDepositOrigin,
-  resolveGasStationDepositPair
+  resolveGasStationDepositAccounts,
+  resolveGasStationDepositPair,
+  selectDefaultGasStationDepositAsset
 } from '@/services/gas-station/deposit-quote'
 
 interface UseDepositOptions {
@@ -129,20 +128,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     ? validScope && selectedInContext
       ? (assets.find(item => item.assetId === selectedAsset.asset.assetId) ?? null)
       : null
-    : (assets.find(
-        item =>
-          item.available !== '0' &&
-          item.chainId !== getZcashChainId(network) &&
-          portfolio.model &&
-          catalog.length > 0 &&
-          resolveGasStationDepositOrigin({
-            assetId: item.assetId,
-            network,
-            portfolio: portfolio.model,
-            catalog,
-            requireFresh: false
-          })
-      ) ?? null)
+    : selectDefaultGasStationDepositAsset(assets, network, portfolio.model, catalog)
   const price = asset ? (findAssetPrice(prices, asset.assetId)?.priceUsd ?? null) : null
   const amountDecimals = amountUnit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
   const amountDraft = isAmountDraft(amount, amountDecimals) ? amount : null
@@ -186,17 +172,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     : null
   const assetFresh =
     portfolio.model?.assets.find(item => item.asset.id === asset?.assetId)?.freshness === 'fresh'
-  const target =
-    receiveTargets?.scope === scope
-      ? receiveTargets.targets?.targets.find(item => item.chain.id === asset?.chainId)
-      : null
-  const family = target?.chain.family
-  const refundTo = target && target.kind === family ? target.address : ''
-  const normalizedRefund = family === 'evm' || family === 'near' ? refundTo.toLowerCase() : refundTo
-  const creditAccount =
-    family === 'evm' || family === 'solana' || family === 'near'
-      ? resolveGasStationDepositCreditAccount(accountCatalog, family, asset?.chainId ?? '')
-      : null
+  const targets = receiveTargets?.scope === scope ? receiveTargets.targets : null
+  const accounts = resolveGasStationDepositAccounts(asset?.chainId, targets, accountCatalog)
   const quoteAmount =
     tokenAmount && asset ? parsePositiveDisplayUnitAmount(tokenAmount, asset.decimals) : null
   const quoteKey = JSON.stringify([
@@ -206,9 +183,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     asset?.assetId,
     amount,
     quoteAmount,
-    normalizedRefund,
-    creditAccount?.chainFamily,
-    creditAccount?.address,
+    accounts?.refundTo,
+    accounts?.creditAccount.chainFamily,
+    accounts?.creditAccount.address,
     accountCatalog?.generationId,
     pair?.recipient,
     pair?.origin.assetId,
@@ -229,13 +206,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     chains &&
     depositTarget &&
     routePair &&
-    family &&
-    normalizedRefund &&
-    creditAccount &&
+    accounts &&
     quoteAmount &&
-    quoteAmount !== '0' &&
-    target &&
-    (family === 'evm' || family === 'solana' || family === 'near')
+    quoteAmount !== '0'
   )
   // Stale balances are not quoted; wait for a fresh snapshot instead of skipping the request.
   const waitingForFreshQuote = quoteInputsReady && !assetFresh
@@ -247,13 +220,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey)))
   )
   const boundSource =
-    pair && portfolio.model && receiveTargets?.scope === scope
-      ? resolveGasStationDepositSource(
-          pair.origin,
-          portfolio.model,
-          receiveTargets.targets,
-          normalizedRefund
-        )
+    pair && portfolio.model && accounts
+      ? resolveGasStationDepositSource(pair.origin, portfolio.model, targets, accounts.refundTo)
       : null
   const depositIntent: GasStationDepositIntent = {
     network,
@@ -322,7 +290,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   // Quote requests are keyed by the reviewed inputs, not by changing portfolio/catalog object identity.
   // A failed request is not automatically retried on every render; changing inputs permits a fresh quote.
   useEffect(() => {
-    if (!quoteEligible) return
+    if (!quoteEligible || !accounts) return
     const controller = new AbortController()
     setQuoteLoadingKey(quoteKey)
     // A previous failure for this quoteKey must not keep showing while a new quote is in flight.
@@ -335,14 +303,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         catalog,
         target: depositTarget,
         amount: quoteAmount!,
-        refundTo: normalizedRefund,
-        creditAccount: creditAccount!,
+        ...accounts,
         accountCatalog,
-        viewer: {
-          chainFamily: family as 'evm' | 'solana' | 'near',
-          walletAddress: normalizedRefund,
-          signingMode: 'public'
-        },
         signal: controller.signal
       })
         .then(quote => {
@@ -422,12 +384,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       !pair ||
       !depositTarget ||
       !quoteAmount ||
-      !family ||
-      (family !== 'evm' && family !== 'solana' && family !== 'near') ||
-      !normalizedRefund ||
+      !accounts ||
       !selectedWalletId ||
-      !selectedAccountId ||
-      network !== 'mainnet'
+      !selectedAccountId
     )
       return
     busyRef.current = true
@@ -452,8 +411,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         quote: quoteState.quote,
         source: boundSource,
         accountCatalog,
-        refundFamily: family,
-        refundAddress: normalizedRefund,
         isCurrent: depositStillCurrent
       })
       if (!send) return

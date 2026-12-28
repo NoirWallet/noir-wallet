@@ -16,10 +16,10 @@ import {
   type PendingEvmTransfer
 } from '@/infrastructure/chains/evm'
 import type {
-  EvmNonceRecoveryState,
   EvmTransferApprovalResult,
   EvmTransferSubmission
 } from '@/services/chains/evm/evm-transfer-orchestrator'
+import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import type {
   BackgroundEvmExternalSigningRequest,
   BackgroundEvmTransferReview,

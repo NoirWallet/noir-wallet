@@ -18,6 +18,7 @@ import type {
   NearCommitBroadcastRpc,
   NearReadRpc
 } from '@/infrastructure/chains/near/near-rpc-types'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -611,7 +612,7 @@ export class ConfidentialFundingSigner {
       if (signed.kind !== 'signed-payload' || signed.payload.encoding !== 'base64') {
         throw new Error('NEAR add_public_key signature is invalid')
       }
-      await near.rpc.broadcastSignedTransactionAndWait(signed.payload.value)
+      await nearTransactionNetworkAdapter.broadcastAndWait(near.rpc, signed.payload.value)
     } finally {
       if (!consumed) {
         await near.client

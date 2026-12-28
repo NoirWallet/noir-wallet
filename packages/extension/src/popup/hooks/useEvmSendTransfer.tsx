@@ -1,10 +1,10 @@
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
 import {
   EvmWalletClientError,
-  evmWalletClient,
   type EvmTransferReview,
   type EvmTransferSubmission
 } from '@/services/chains/evm/evm-wallet-client'
@@ -35,15 +35,16 @@ import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
 } from '@/services/send/transfer-maximum'
-import {
-  fallbackTransferMaximum,
-  isTransferAmountSpendable
-} from '@/core/transactions/transfer-maximum'
+import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
+import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import { getEvmSendPrepareError } from '@/popup/lib/evm-send-feedback'
 import {
   getEvmTransferBalanceError,
+  getEvmSendReviewError,
+  getEvmSendAmountState,
+  getEvmPreviewFeeRaw,
+  estimateRepricedEvmMaximum,
   getEvmTokenFeeBalanceError,
-  resolveEvmNativeMaximumAmount,
   type EvmSendSourceMode
 } from '@/services/send/evm-send-validation'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
@@ -430,7 +431,7 @@ export function useEvmSendTransfer({
       reviewAttempt.current.invalidate()
       currentIntent.current = null
       const pending = pendingReview.current
-      if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+      if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
     },
     []
   )
@@ -487,7 +488,7 @@ export function useEvmSendTransfer({
     setReview(null)
     const pending = pendingReview.current
     pendingReview.current = null
-    if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+    if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
   }, [active])
   const handleMoveRecipient = async (targetAddress = recipient) => {
     if (
@@ -538,7 +539,7 @@ export function useEvmSendTransfer({
       const pending = pendingReview.current
       pendingReview.current = null
       setReview(null)
-      if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
+      if (pending) void transferAdapters.evm.reject(pending.graph.root.id).catch(() => {})
     }
   }, [gas.frozen, intentKey, review])
   const transferAvailability = resolvePortfolioTransferAvailability({
@@ -548,18 +549,14 @@ export function useEvmSendTransfer({
     maximumRaw: maximum.value?.amountRaw ?? null
   })
   const spendableRaw = transferAvailability.amountRaw
-  const maxHighlighted =
-    maxSelected ||
-    (amountRaw !== null &&
-      BigInt(amountRaw) > 0n &&
-      amountRaw === spendableRaw &&
-      (asset.asset.kind === 'token' || maximum.value !== null))
-  const validAmount =
-    domainAvailableRaw !== null &&
-    domainNativeAvailableRaw !== null &&
-    (sendPrivately && feeCoverage === 'cover'
-      ? amountRaw !== null && BigInt(amountRaw) > 0n
-      : isTransferAmountSpendable(amountRaw, spendableRaw))
+  const { maxHighlighted, validAmount } = getEvmSendAmountState({
+    amountRaw,
+    spendableRaw,
+    balanceKnown: domainAvailableRaw !== null && domainNativeAvailableRaw !== null,
+    coversFee: sendPrivately && feeCoverage === 'cover',
+    maxSelected,
+    maximumKnown: asset.asset.kind === 'token' || maximum.value !== null
+  })
   const privatePreviewInputs = {
     network: networkMode,
     walletId: walletId ?? '',
@@ -771,7 +768,7 @@ export function useEvmSendTransfer({
   }, [privatePreviewKey, privatePreviewRetry])
   const rejectPrepared = async (value: EvmTransferReview) => {
     if (pendingReview.current?.graph.root.id === value.graph.root.id) pendingReview.current = null
-    await evmWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
+    await transferAdapters.evm.reject(value.graph.root.id).catch(() => {})
   }
 
   const handleSelectRecipient = async () => {
@@ -810,7 +807,7 @@ export function useEvmSendTransfer({
       if (route !== 'onchain' || !amountRaw || !validAmount || !validRecipient) {
         throw new Error('Incomplete EVM transfer')
       }
-      const estimate = await evmWalletClient.estimateTransferFee(
+      const estimate = await transferAdapters.evm.estimateFee(
         { assetId: asset.asset.id, recipient, amountRaw },
         {
           feeSelection: selection,
@@ -921,12 +918,7 @@ export function useEvmSendTransfer({
         loading: !privatePreviewReady || privatePreviewLoading || privateFormFee.loading
       }
     : onchainFeePreview
-  const previewFeeRaw =
-    feePreview.loading || feePreview.amountRaw === null
-      ? null
-      : feePreview.details?.l1FeeWei
-        ? (BigInt(feePreview.amountRaw) + BigInt(feePreview.details.l1FeeWei)).toString()
-        : feePreview.amountRaw
+  const previewFeeRaw = getEvmPreviewFeeRaw(feePreview)
   const previewFee = previewFeeRaw ? formatBaseUnitAmount(previewFeeRaw, nativeDecimals) : '—'
   const previewBalanceError =
     previewFeeRaw &&
@@ -1092,7 +1084,7 @@ export function useEvmSendTransfer({
     setError(null)
     const attempt = reviewAttempt.current.begin()
     try {
-      const value = await evmWalletClient.prepareTransfer(
+      const value = await transferAdapters.evm.buildTransaction(
         {
           assetId: asset.asset.id,
           recipient,
@@ -1104,27 +1096,16 @@ export function useEvmSendTransfer({
         await rejectPrepared(value)
         return
       }
-      const summary = value.review.summary
-      if (
-        summary.schema !== 'evm.transaction.v1' ||
-        summary.fields.from.toLowerCase() !== sourceAddress.toLowerCase()
-      ) {
-        await rejectPrepared(value)
-        setError('Check the sending account and review the transfer again.')
-        return
-      }
-      const feeRaw = summary.fields.maximumFeeWei
-      const balanceError = getEvmTransferBalanceError({
+      const balanceError = getEvmSendReviewError(value, sourceAddress, {
         assetKind: asset.asset.kind,
         transferAmountRaw: amountRaw,
-        maximumFeeRaw: feeRaw,
         assetAvailableRaw: availableRaw,
         nativeAvailableRaw,
         nativeSymbol: nativeCurrencySymbol
       })
       if (balanceError) {
         await rejectPrepared(value)
-        setError(balanceError)
+        setError(balanceError.message)
         return
       }
       pendingReview.current = value
@@ -1170,56 +1151,39 @@ export function useEvmSendTransfer({
     setUpdatingFee(true)
     setError(null)
     const attempt = reviewAttempt.current.begin()
-    let probe: EvmTransferReview | null = null
     let replacement: EvmTransferReview | null = null
     try {
       let nextAmountRaw = current.amountRaw
       if (asset.asset.kind === 'native' && maxSelected) {
-        const availableAmountRaw = BigInt(availableRaw)
-        const probeAmountRaw =
-          availableAmountRaw / 2n > 0n ? availableAmountRaw / 2n : availableAmountRaw
-        probe = await evmWalletClient.prepareTransfer(
-          {
-            assetId: asset.asset.id,
-            recipient: current.recipient,
-            amountRaw: probeAmountRaw.toString()
-          },
-          { feeSelection: nextFeeSelection, executionMode: current.sourceMode }
-        )
-        if (probe.review.summary.schema !== 'evm.transaction.v1') {
-          throw new Error('The wallet returned an invalid EVM review.')
-        }
-        nextAmountRaw = resolveEvmNativeMaximumAmount(
+        nextAmountRaw = await estimateRepricedEvmMaximum({
+          assetId: asset.asset.id,
+          recipient: current.recipient,
           availableRaw,
-          probe.review.summary.fields.maximumFeeWei,
-          nativeCurrencySymbol
+          nativeSymbol: nativeCurrencySymbol,
+          options: { feeSelection: nextFeeSelection, executionMode: current.sourceMode }
+        })
+        if (
+          !reviewAttempt.current.isCurrent(attempt) ||
+          currentIntent.current !== current.intentKey
         )
+          return
       }
 
-      replacement = await evmWalletClient.prepareTransfer(
+      replacement = await transferAdapters.evm.buildTransaction(
         { assetId: asset.asset.id, recipient: current.recipient, amountRaw: nextAmountRaw },
         { feeSelection: nextFeeSelection, executionMode: current.sourceMode }
       )
-      const nextSummary = replacement.review.summary
-      if (
-        nextSummary.schema !== 'evm.transaction.v1' ||
-        nextSummary.fields.from.toLowerCase() !== current.sourceAddress.toLowerCase()
-      ) {
-        throw new Error('The wallet returned an invalid EVM review.')
-      }
-      const balanceError = getEvmTransferBalanceError({
+      const balanceError = getEvmSendReviewError(replacement, current.sourceAddress, {
         assetKind: asset.asset.kind,
         transferAmountRaw: nextAmountRaw,
-        maximumFeeRaw: nextSummary.fields.maximumFeeWei,
         assetAvailableRaw: availableRaw,
         nativeAvailableRaw,
         nativeSymbol: nativeCurrencySymbol
       })
-      if (balanceError) throw new InsufficientBalanceError(nativeCurrencySymbol)
-
-      if (probe) {
-        await evmWalletClient.rejectTransfer(probe.graph.root.id).catch(() => {})
-        probe = null
+      if (balanceError) {
+        if (balanceError.kind === 'balance')
+          throw new InsufficientBalanceError(nativeCurrencySymbol)
+        throw new Error(balanceError.message)
       }
       await rejectPrepared(current.value)
       if (
@@ -1249,9 +1213,8 @@ export function useEvmSendTransfer({
       })
       replacement = null
     } catch (cause) {
-      if (probe) await evmWalletClient.rejectTransfer(probe.graph.root.id).catch(() => {})
       if (replacement) {
-        await evmWalletClient.rejectTransfer(replacement.graph.root.id).catch(() => {})
+        await transferAdapters.evm.reject(replacement.graph.root.id).catch(() => {})
       }
       if (reviewAttempt.current.isCurrent(attempt) && currentIntent.current === current.intentKey) {
         if (cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds') {
@@ -1286,13 +1249,10 @@ export function useEvmSendTransfer({
       if (await handoffWalletConfirm(hostedSigning)) {
         pendingReview.current = null
         setReview(null)
-        await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+        await transferAdapters.evm.reject(current.value.graph.root.id).catch(() => {})
         return
       }
-      const submission = await evmWalletClient.approveTransfer(
-        current.value.graph.root.id,
-        current.value.review.payloadFingerprint.digestHex
-      )
+      const submission = await transferAdapters.evm.sendTransaction(current.value)
       pendingReview.current = null
       setReview(null)
       if (submission.status === 'external-signature-required') {
@@ -1308,7 +1268,7 @@ export function useEvmSendTransfer({
             return
           }
         } catch (handoffError) {
-          await evmWalletClient.rejectTransfer(submission.transactionId).catch(() => {})
+          await transferAdapters.evm.reject(submission.transactionId).catch(() => {})
           throw handoffError
         }
         window.close()
@@ -1328,7 +1288,7 @@ export function useEvmSendTransfer({
         return
       }
       pendingReview.current = null
-      await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+      await transferAdapters.evm.reject(current.value.graph.root.id).catch(() => {})
       throw approveError
     } finally {
       if (manageApproving) setApproving(false)
@@ -1397,12 +1357,14 @@ export function useEvmSendTransfer({
   }
 
   const summary = review?.value.review.summary
-  const feeRaw = summary?.schema === 'evm.transaction.v1' ? summary.fields.maximumFeeWei : '0'
-  const fee = formatBaseUnitAmount(feeRaw, nativeDecimals)
-  const maximumTotal =
-    review && asset.asset.kind === 'native'
-      ? formatBaseUnitAmount((BigInt(review.amountRaw) + BigInt(feeRaw)).toString(), nativeDecimals)
-      : null
+  const feeRaw = (review && transferAdapters.evm.reviewFee(review.value)?.amountRaw) ?? '0'
+  const { fee, total: maximumTotal } = formatSendReviewAmounts(
+    review?.amountRaw ?? '0',
+    feeRaw,
+    nativeDecimals,
+    nativeDecimals,
+    Boolean(review && isNative)
+  )
   const reviewFiat = review ? formatSendFiatValue(review.amount, priceUsd) : null
   const privateRouteCostFiat =
     privatePreviewReady && privatePreview && privatePreview.routeCost !== null

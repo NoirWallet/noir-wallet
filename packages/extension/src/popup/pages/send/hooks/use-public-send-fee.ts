@@ -140,10 +140,7 @@ export function usePublicSendGasBalance(
     chainId: source?.chain.chain.id ?? '',
     feeAmountRaw,
     standardFeeAmountRaw,
-    nativeDecimals:
-      source?.family === 'evm' || source?.family === 'near'
-        ? source.networkFeeAsset.metadata.decimals
-        : undefined,
+    nativeDecimals: asset?.metadata.decimals,
     feeLoading,
     payer: flow.gas.payer
   })

@@ -19,10 +19,8 @@ import type {
   BitcoinInputReservation,
   BitcoinInputReservationRepository
 } from '@/infrastructure/chains/bitcoin/bitcoin-input-reservation-model'
-import {
-  observeBitcoinTransaction,
-  type BitcoinMonitorRpc
-} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
+import type { BitcoinMonitorRpc } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
+import { bitcoinTransactionNetworkAdapter } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-network-adapter'
 
 export interface BitcoinTransactionRecoveryOptions {
   readonly repository: TransactionRepository
@@ -169,7 +167,7 @@ export class BitcoinTransactionRecovery {
     if (!isFinalOrigin && !isFinalConflict) return 'unchanged'
 
     if (isFinalOrigin) {
-      const observation = await observeBitcoinTransaction(
+      const observation = await bitcoinTransactionNetworkAdapter.getTransactionStatus(
         evidence.transactionHash,
         this.options.requiredConfirmations,
         this.options.rpc

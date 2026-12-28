@@ -369,6 +369,9 @@ test('cross-chain Send accepts canonical USDC and rejects same-symbol tokens', (
   expect(isCrossChainSendRecipientValid(usdc, `0x${'12'.repeat(20)}`)).toBe(true)
   expect(isCrossChainSendRecipientValid(usdc, '0x1234')).toBe(false)
   expect(
+    isCrossChainSendRecipientValid({ ...usdc, rheaChainId: 'tron' }, `0x${'12'.repeat(20)}`)
+  ).toBe(false)
+  expect(
     getCrossChainSendDestinationAssetId(
       'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
       MARKET_ASSETS.usdc

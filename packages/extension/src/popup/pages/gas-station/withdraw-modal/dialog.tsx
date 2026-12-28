@@ -12,10 +12,10 @@ import { isMainWalletWithdrawalAccount } from '@/core/gas-station/withdrawal-eli
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import { selectGasStationWithdrawAddresses } from '@/core/gas-station/withdrawal-addresses'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
-import type { GasStationChain } from '@/core/gas-station/catalog-types'
+import { isGasStationBindFamily } from '@/core/gas-station/supported-chains'
 import type { Binding } from '@/services/gas-station/api/endpoints'
 import { gasStationApi } from '@/services/gas-station/api/popup-client'
-import { ensureGasStationAddressBound } from '@/services/gas-station/ensure-binding'
+import { ensureGasStationAddressBound, isBoundAddress } from '@/services/gas-station/ensure-binding'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
 import { useWithdraw } from '../hooks/use-withdraw'
@@ -69,14 +69,14 @@ export function GasStationWithdrawDialog({
       (chains ?? []).filter(
         chain =>
           chain.withdraw_enabled &&
-          ['evm', 'solana', 'near'].includes(chain.chain_family) &&
+          isGasStationBindFamily(chain.chain_family) &&
           chain.tokens.some(
             token => token.withdraw_enabled && (token.symbol === 'USDC' || token.symbol === 'USDT')
           )
       ),
     [chains]
   )
-  const chain: GasStationChain | undefined =
+  const chain =
     eligible.find(item => item.chain === chainName) ?? (!chainName ? eligible[0] : undefined)
   const assets =
     chain?.tokens.filter(
@@ -102,7 +102,8 @@ export function GasStationWithdrawDialog({
     [activeAccount, chain]
   )
   useEffect(() => {
-    if (!open || !scope || !chain || addresses.length === 0) {
+    const family = chain?.chain_family
+    if (!open || !scope || !family || !isGasStationBindFamily(family) || addresses.length === 0) {
       setBindings(null)
       return
     }
@@ -111,17 +112,13 @@ export function GasStationWithdrawDialog({
     setError('')
     void gasStationApi
       .bindings(
-        addresses.map(value => `${chain.chain_family}:${value}`),
+        addresses.map(value => `${family}:${value}`),
         controller.signal
       )
       .then(async result => {
         if (controller.signal.aborted) return
         const unbound = addresses.filter(
-          address =>
-            !result.items.some(
-              item =>
-                item.bound && item.chain_family === chain.chain_family && item.address === address
-            )
+          address => !result.items.some(item => isBoundAddress(family, address, item))
         )
         if (unbound.length === 0 || !scope) {
           setBindings(result.items)
@@ -131,14 +128,14 @@ export function GasStationWithdrawDialog({
           for (const address of unbound) {
             await ensureGasStationAddressBound({
               scope,
-              family: chain.chain_family as 'evm' | 'solana' | 'near',
+              family,
               address,
               api: gasStationApi,
               signal: controller.signal
             })
           }
           const verified = await gasStationApi.bindings(
-            addresses.map(value => `${chain.chain_family}:${value}`),
+            addresses.map(value => `${family}:${value}`),
             controller.signal
           )
           if (!controller.signal.aborted) setBindings(verified.items)
@@ -154,11 +151,11 @@ export function GasStationWithdrawDialog({
       })
     return () => controller.abort()
   }, [open, scope, chain, addresses])
-  const bound = addresses.filter(address =>
-    bindings?.some(
-      item => item.bound && item.chain_family === chain?.chain_family && item.address === address
-    )
-  )
+  const family = chain?.chain_family
+  const bound =
+    family && isGasStationBindFamily(family)
+      ? addresses.filter(address => bindings?.some(item => isBoundAddress(family, address, item)))
+      : []
   const destination = bound[0] ?? ''
   const quote = useWithdrawQuote({
     open,

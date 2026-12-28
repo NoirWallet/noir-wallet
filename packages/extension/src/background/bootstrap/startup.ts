@@ -2,6 +2,7 @@ import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/run
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
 import { backgroundServices } from './services'
 import { mountNetworkBackgroundServices } from './compose'
+import { initializeChainMonitors } from './chain-runtime'
 import { BALANCE_SYNC_ALARM, BALANCE_SYNC_SCHEDULE_STATE_KEY, mempool } from './context'
 import { scheduleMultichainRuntimeReload } from './multichain-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
@@ -257,9 +258,7 @@ export function startBackgroundRuntime(): void {
         DEFAULT_NETWORK === 'mainnet'
           ? transactionMonitor.init()
           : chrome.alarms.clear('transaction-monitor-alarm').then(() => undefined),
-        zcashTxMonitor.init(),
-        backgroundState.solanaTransactionMonitor?.init(),
-        backgroundState.nearTransactionMonitor?.init(),
+        ...initializeChainMonitors('startup'),
         backgroundServices.rheaSwapTransactionMonitor?.init().catch(console.error) ??
           Promise.resolve()
       ])

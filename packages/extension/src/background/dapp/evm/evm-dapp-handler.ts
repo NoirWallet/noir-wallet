@@ -17,10 +17,8 @@ import {
   type EvmDAppReadRpc
 } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
-import type {
-  EvmMessageExecution,
-  EvmMessageRequest
-} from '@/infrastructure/keyring/evm-message-signing'
+import type { EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
+import { dappSigningAdapters } from '../signing-adapters'
 import {
   Eip1193ProviderError,
   EVM_DAPP_READ_METHODS,
@@ -1338,73 +1336,48 @@ export class BackgroundEvmDAppHandler {
   ): Promise<string> {
     const active = await this.requireAuthorizedAccount(origin, request.address)
     this.requireCapability(active, 'message' in request ? 'personalSign' : 'typedData')
-    const payload: EvmMessageRequest = {
-      chainId: this.chainId,
-      mode: active.executionMode,
-      address: active.address,
-      origin,
-      signal: this.lifetime.signal,
-      ...('message' in request
-        ? { message: request.message }
-        : { typedDataJson: request.typedDataJson })
-    }
-    const execution = this.options.messageExecution
-    const prepared = await execution.prepare(payload)
-    let confirmed = false
-    let finishInlinePrompt: (() => void) | undefined
-    try {
-      const { summary, payloadFingerprint, expiresAt } = prepared
-      const validate = async () => {
+    const context: Parameters<typeof dappSigningAdapters.evm.signMessage>[0] = {
+      execution: this.options.messageExecution,
+      scope: {
+        chainId: this.chainId,
+        mode: active.executionMode,
+        address: active.address,
+        origin,
+        signal: this.lifetime.signal
+      },
+      validate: async () => {
         await this.requireUnchangedExecutionIdentity(origin, active)
         await tabInfo.sourceDocument?.check()
-        if (Date.now() >= expiresAt) {
-          throw new Eip1193ProviderError(-32000, 'The signing review has expired.')
-        }
-      }
-      const typedDataJson =
-        'typedDataJson' in payload
-          ? evmTypedDataJsonForDigest(summary, payload.typedDataJson)
-          : null
-      const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
-        this.options.rpc,
-        this.options.network,
-        summary
-      )
-      await validate()
-      const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
-        chainName: this.options.network.displayName,
-        iconChain: this.options.network.iconChain,
-        executionMode: active.executionMode,
-        review: {
-          summary,
-          payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-          expiresAt
-        },
-        displayTokenMetadata,
-        ...(typedDataJson ? { typedDataJson } : {}),
-        ...dappApprovalMetadata(tabInfo)
-      })
-      if (!decision.approved) {
-        throw new Eip1193ProviderError(4001, 'User rejected the signature request.')
-      }
-      finishInlinePrompt = decision.finishInlinePrompt
-      try {
+      },
+      approve: async ({ summary, payloadFingerprint, expiresAt }, payload, validate) => {
+        const typedDataJson =
+          'typedDataJson' in payload
+            ? evmTypedDataJsonForDigest(summary, payload.typedDataJson)
+            : null
+        const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+          this.options.rpc,
+          this.options.network,
+          summary
+        )
         await validate()
-      } catch (error) {
-        await decision.reportSigningFailure?.(error)
-        throw error
+        const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
+          chainName: this.options.network.displayName,
+          iconChain: this.options.network.iconChain,
+          executionMode: active.executionMode,
+          review: {
+            summary,
+            payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
+            expiresAt
+          },
+          displayTokenMetadata,
+          ...(typedDataJson ? { typedDataJson } : {}),
+          ...dappApprovalMetadata(tabInfo)
+        })
+        return { decision, displayTokenMetadata }
       }
-      const signature = await execution.confirm(
-        { ...payload, displayTokenMetadata, ...decision.signingHost },
-        prepared,
-        validate
-      )
-      await validate()
-      confirmed = true
-      return signature
-    } finally {
-      if (!confirmed) await execution.cancel(prepared).catch(() => {})
-      finishInlinePrompt?.()
     }
+    return 'message' in request
+      ? dappSigningAdapters.evm.signMessage(context, request)
+      : dappSigningAdapters.evm.signTypedData(context, request)
   }
 }

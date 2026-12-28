@@ -14,6 +14,14 @@ import {
   projectShieldDepositSettlement
 } from '@/services/shield'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import { registerHistoryReaders } from '@/infrastructure/chains/chain-adapters'
+import type { HistoryReader, HistorySnapshot } from '@/infrastructure/activity/history-reader'
+import {
+  activityItemIncludesChain,
+  itemsForChains,
+  readHistorySources
+} from '@/services/activity/supplemental-history'
+import { isStoredAccountNetworkEnabledForSource } from '@/lib/wallet-metadata-storage'
 import { accountIdentityReaders } from '../account/account-networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
@@ -69,9 +77,6 @@ import {
   loadMempoolActivity,
   type LocalReceiptContext
 } from '../chains/zcash/zcash-mempool-activity'
-
-const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
-const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000
 
 function bitcoinActivityCachePartition(addressType: BitcoinSupportedAddressType): string {
   return `active-address-${addressType}-v2`
@@ -164,32 +169,6 @@ async function resolveChainAddress(
       candidate.identity.kind === 'account-identifier'
   )
   return chainAccount?.identity.value ?? null
-}
-
-function filterItemsForChainFamily(
-  items: readonly ActivityItem[],
-  namespace: string
-): readonly ActivityItem[] {
-  return Object.freeze(
-    items.filter(item =>
-      item.segments.some(
-        segment =>
-          segment.target.kind === 'onchain' && segment.target.chainId.startsWith(`${namespace}:`)
-      )
-    )
-  )
-}
-
-function activityItemIncludesChain(item: ActivityItem, chainId: string): boolean {
-  return item.segments.some(
-    segment => segment.target.kind === 'onchain' && segment.target.chainId === chainId
-  )
-}
-
-function isEvmActivityItem(item: ActivityItem): boolean {
-  return item.segments.some(
-    segment => segment.target.kind === 'onchain' && segment.target.chainId.startsWith('eip155:')
-  )
 }
 
 function scopeEvmActivityMode(item: ActivityItem, accountMode: 'main' | 'private'): ActivityItem {
@@ -288,6 +267,7 @@ export function createBackgroundActivityCoordinator(
   const historyCache = new ActivityHistoryCache(DEFAULT_NETWORK)
   const accountPreferences = getBitcoinAccountPreferences()
   const {
+    registry,
     bitcoinNetwork,
     bitcoinHistory,
     evmHistory,
@@ -333,10 +313,12 @@ export function createBackgroundActivityCoordinator(
     const refresh = (async () => {
       for (const delay of [0, 5_000, 15_000, 30_000]) {
         if (delay) await waitForDelayOrAbort(delay)
+        const enabled = await activeHistory(scope)
+        if (!enabled.some(entry => entry.chain.id === chainId)) return
         const owned = await resolveEvmExecutionAddresses(
           storageRepository,
           scope,
-          evmHistory.chainIds,
+          new Set([chainId]),
           main => address !== main
         )
         if (!owned || (address !== owned.main && address !== owned.privateAddress)) return
@@ -418,11 +400,10 @@ export function createBackgroundActivityCoordinator(
     historyPageCount = 1,
     hasMoreKeys: ReadonlySet<string> = new Set()
   ): Promise<readonly ActivityItem[]> => {
-    if (![...evmHistory.chainIds].some(chainId => chainIds.has(chainId))) return Object.freeze([])
     const addresses = await resolveEvmExecutionAddresses(
       storageRepository,
       scope,
-      evmHistory.chainIds,
+      chainIds,
       () => accountMode !== 'main'
     )
     if (!addresses) {
@@ -592,24 +573,19 @@ export function createBackgroundActivityCoordinator(
 
   const loadCachedEvmItems = async (
     scope: ActivityScope,
-    accountMode: 'main' | 'private' | 'all'
-  ): Promise<{
-    readonly items: readonly ActivityItem[]
-    readonly retryAfterByChainId: Readonly<Record<string, number>>
-    readonly hasMoreByChainId: ReadonlySet<string>
-    readonly hasMoreKeys: ReadonlySet<string>
-  }> => {
+    accountMode: 'main' | 'private' | 'all',
+    chainIds: ReadonlySet<string>
+  ): Promise<HistorySnapshot> => {
     const empty = {
       items: Object.freeze([]),
       retryAfterByChainId: Object.freeze({}),
       hasMoreByChainId: new Set<string>(),
       hasMoreKeys: new Set<string>()
     }
-    if (evmHistory.chainIds.size === 0) return empty
     const account = await resolveEvmExecutionAddresses(
       storageRepository,
       scope,
-      evmHistory.chainIds,
+      chainIds,
       () => accountMode !== 'main',
       true
     )
@@ -620,7 +596,7 @@ export function createBackgroundActivityCoordinator(
     const hasMoreByChainId = new Set<string>()
     const hasMoreKeys = new Set<string>()
     for (const record of records) {
-      if (!evmHistory.chainIds.has(record.chainId)) continue
+      if (!chainIds.has(record.chainId)) continue
       const mode = record.address === account.main ? 'main' : 'private'
       if (
         mode === 'private' &&
@@ -739,8 +715,100 @@ export function createBackgroundActivityCoordinator(
     }
   }
 
+  const addressTypeFor = (scope: ActivityScope) =>
+    accountPreferences.get({ network: DEFAULT_NETWORK, ...scope })
+  const evmReader: HistoryReader = {
+    readCache: loadCachedEvmItems,
+    refresh: ({ scope, mode, chainIds, fallback, pageCount, hasMoreKeys }) =>
+      loadEvmItems(scope, mode, chainIds, fallback, pageCount, hasMoreKeys)
+  }
+  const registrations = registerHistoryReaders(registry, {
+    evm: chain => (evmHistory.chainIds.has(chain.id) ? evmReader : undefined),
+    bitcoin: chain =>
+      bitcoinHistory && chain.id === bitcoinNetwork.chainId
+        ? {
+            refresh: async ({ scope, fallback, partition }) => {
+              const addressType = await addressTypeFor(scope)
+              if (bitcoinActivityCachePartition(addressType) !== partition) return fallback
+              return loadBitcoinItems(scope, fallback, addressType)
+            }
+          }
+        : undefined,
+    solana: chain =>
+      solanaHistory && chain.id === solanaNetwork.chainId
+        ? {
+            refresh: ({ scope, fallback }) => loadSolanaItems(scope, fallback)
+          }
+        : undefined,
+    near: chain =>
+      nearHistory && chain.id === nearNetwork.chainId
+        ? {
+            refresh: ({ scope, fallback }) => loadNearItems(scope, fallback)
+          }
+        : undefined
+  })
+
+  async function activeHistory(scope: ActivityScope) {
+    const snapshot = await readActiveStorageV2Snapshot(storageRepository)
+    const active = snapshot?.manifest.activeAccount
+    if (
+      !snapshot ||
+      active?.keyDomainId !== scope.keyDomainId ||
+      active.accountId !== scope.accountId
+    )
+      return []
+    const account = snapshot.accounts.find(
+      item => item.keyDomainId === scope.keyDomainId && item.id === scope.accountId
+    )
+    if (!account) return []
+    const { source } = resolveKeyDomain(snapshot.keyDomains, scope.keyDomainId)
+    const available = new Set(
+      snapshot.chainAccounts
+        .filter(
+          item =>
+            item.scope.keyDomainId === scope.keyDomainId && item.scope.accountId === scope.accountId
+        )
+        .map(item => item.scope.chainId)
+    )
+    const checked = await Promise.all(
+      registrations.map(async registration => {
+        const { chain } = registration
+        if (!available.has(chain.id) || !keySourceSupportsChainFamily(source, chain.family))
+          return null
+        const enabled = await isStoredAccountNetworkEnabledForSource(
+          source,
+          scope.keyDomainId,
+          scope.accountId,
+          DEFAULT_NETWORK,
+          chain.family,
+          chain.id
+        )
+        const capabilities = registry.capabilities(
+          {
+            ...scope,
+            network: DEFAULT_NETWORK,
+            chainId: chain.id,
+            source,
+            accountIndex: account.accountIndex,
+            enabled
+          },
+          chain.family
+        )
+        return capabilities ? registration : null
+      })
+    )
+    return checked.filter(item => item !== null)
+  }
+
   const supplementalRefreshes = new Map<string, Promise<readonly ActivityItem[]>>()
-  const supplementalCacheWrites = new Map<string, Promise<void>>()
+
+  const readSources = async (scope: ActivityScope, mode: 'main' | 'private' | 'all') => {
+    const [active, addressType] = await Promise.all([activeHistory(scope), addressTypeFor(scope)])
+    const partition = bitcoinActivityCachePartition(addressType)
+    const shared = await historyCache.read(scope, partition).catch(() => null)
+    const sources = await readHistorySources(active, scope, mode, shared)
+    return { partition, shared, sources }
+  }
 
   const loadSupplementalItems = async (
     scope: ActivityScope,
@@ -748,174 +816,121 @@ export function createBackgroundActivityCoordinator(
     chainIds?: readonly string[],
     historyPageCount = 1
   ): Promise<readonly ActivityItem[]> => {
-    const addressType = await accountPreferences.get({
-      network: DEFAULT_NETWORK,
-      keyDomainId: scope.keyDomainId,
-      accountId: scope.accountId
-    })
-    const cachePartition = bitcoinActivityCachePartition(addressType)
-    const activeCache = await historyCache.read(scope, cachePartition).catch(() => null)
-    const cachedEvm = await loadCachedEvmItems(scope, accountMode).catch(
-      (): {
-        readonly items: readonly ActivityItem[]
-        readonly retryAfterByChainId: Readonly<Record<string, number>>
-        readonly hasMoreByChainId: ReadonlySet<string>
-        readonly hasMoreKeys: ReadonlySet<string>
-      } => ({
-        items: [],
-        retryAfterByChainId: {},
-        hasMoreByChainId: new Set<string>(),
-        hasMoreKeys: new Set<string>()
-      })
+    const { partition, shared, sources } = await readSources(scope, accountMode)
+    const cachedItems = mergeActivityHistoryItems(
+      [],
+      sources.flatMap(source => source.items),
+      10_000
     )
-    const activeItems = activeCache?.items ?? []
-    const cachedItems = mergeActivityHistoryItems(activeItems, cachedEvm.items, 10_000)
-    const currentTime = Date.now()
-    const supportedChainIds = Object.freeze([
-      ...(bitcoinHistory ? [bitcoinNetwork.chainId] : []),
-      ...evmHistory.chainIds,
-      ...(solanaHistory ? [solanaNetwork.chainId] : []),
-      ...(nearHistory ? [nearNetwork.chainId] : [])
-    ])
-    const requestedChainIdSet = chainIds ? new Set(chainIds) : null
-    const staleChainIds = supportedChainIds.filter(chainId => {
-      if (requestedChainIdSet && !requestedChainIdSet.has(chainId)) return false
-      if (historyPageCount > 1) {
-        return chainId.startsWith('eip155:') && cachedEvm.hasMoreByChainId.has(chainId)
-      }
-      const refreshedAt = activeCache?.refreshedAtByChainId[chainId]
-      if (chainId.startsWith('eip155:')) {
-        const retryAfter = cachedEvm.retryAfterByChainId[chainId]
-        return retryAfter === undefined || retryAfter <= currentTime
-      }
-      const refreshTtl = activeItems.some(
-        item =>
-          item.status !== 'final' &&
-          item.status !== 'failed' &&
-          activityItemIncludesChain(item, chainId)
+    const now = Date.now()
+    const selected = sources.flatMap(source => {
+      const ids = [...source.chainIds].filter(
+        id => (!chainIds || chainIds.includes(id)) && source.stale(id, now, historyPageCount)
       )
-        ? PENDING_ACTIVITY_REFRESH_TTL_MS
-        : ACTIVITY_REFRESH_TTL_MS
-      return (
-        refreshedAt === undefined ||
-        refreshedAt > currentTime ||
-        currentTime - refreshedAt >= refreshTtl
-      )
+      return ids.length ? [{ source, ids }] : []
     })
-    if (staleChainIds.length === 0) return cachedItems
-    const staleChainIdSet = new Set<string>(staleChainIds)
-    const refreshScopeKey = `${scope.keyDomainId}:${scope.accountId}:${cachePartition}:`
-    const refreshKey = `${refreshScopeKey}${accountMode}:${[...staleChainIds].sort().join(',')}:${historyPageCount}`
+    if (!selected.length) return cachedItems
+    const staleChainIds = selected.flatMap(entry => entry.ids)
+    const refreshScopeKey = JSON.stringify([scope.keyDomainId, scope.accountId, partition])
+    const refreshKey =
+      refreshScopeKey + JSON.stringify([accountMode, staleChainIds.sort(), historyPageCount])
     const existingRefresh = supplementalRefreshes.get(refreshKey)
     if (existingRefresh) return existingRefresh
     const priorRefreshes = [...supplementalRefreshes]
       .filter(([key]) => key.startsWith(refreshScopeKey))
       .map(([, work]) => work)
-    if (priorRefreshes.length > 0) {
+    if (priorRefreshes.length) {
       await Promise.allSettled(priorRefreshes)
       return loadSupplementalItems(scope, accountMode, chainIds, historyPageCount)
     }
 
     const refresh = (async () => {
-      const cachedBitcoinItems = filterItemsForChain(activeItems, bitcoinNetwork.chainId)
-      const cachedSolanaItems = filterItemsForChainFamily(activeItems, 'solana')
-      const cachedNearItems = filterItemsForChainFamily(activeItems, 'near')
-      const [bitcoinItems, evmItems, solanaItems, nearItems] = await Promise.all([
-        staleChainIdSet.has(bitcoinNetwork.chainId)
-          ? loadBitcoinItems(scope, cachedBitcoinItems, addressType)
-          : Object.freeze([]),
-        loadEvmItems(
-          scope,
-          accountMode,
-          staleChainIdSet,
-          cachedEvm.items,
-          historyPageCount,
-          cachedEvm.hasMoreKeys
-        ),
-        staleChainIdSet.has(solanaNetwork.chainId)
-          ? loadSolanaItems(scope, cachedSolanaItems)
-          : Object.freeze([]),
-        staleChainIdSet.has(nearNetwork.chainId)
-          ? loadNearItems(scope, cachedNearItems)
-          : Object.freeze([])
-      ])
-      const refreshedItems = Object.freeze([
-        ...bitcoinItems,
-        ...evmItems,
-        ...solanaItems,
-        ...nearItems
-      ])
-      const refreshedAt = Date.now()
-      const cacheWriteKey = `${scope.keyDomainId}:${scope.accountId}:${cachePartition}`
-      let committedItems: readonly ActivityItem[] = refreshedItems
-      const previousWrite = supplementalCacheWrites.get(cacheWriteKey) ?? Promise.resolve()
-      const cacheWrite = previousWrite
-        .catch(() => {})
-        .then(async () => {
-          const latest = await historyCache.read(scope, cachePartition).catch(() => activeCache)
-          const retainedItems = mergeActivityHistoryItems(
-            cachedItems,
-            latest?.items ?? [],
-            10_000
-          ).filter(item => !staleChainIds.some(chainId => activityItemIncludesChain(item, chainId)))
-          committedItems = mergeActivityHistoryItems(retainedItems, refreshedItems, 10_000)
-          const retainedNonEvmItems = (latest?.items ?? activeItems).filter(
-            item => !staleChainIds.some(chainId => activityItemIncludesChain(item, chainId))
-          )
-          const nonEvmItems = mergeActivityHistoryItems(
-            retainedNonEvmItems,
-            refreshedItems.filter(item => !isEvmActivityItem(item)),
-            ACTIVITY_HISTORY_CACHE_ITEM_LIMIT
-          )
-          const refreshedAtByChainId = Object.freeze({
-            ...(latest?.refreshedAtByChainId ?? activeCache?.refreshedAtByChainId ?? {}),
-            ...Object.fromEntries(staleChainIds.map(chainId => [chainId, refreshedAt]))
-          })
-          await historyCache
-            .write(scope, refreshedAtByChainId, nonEvmItems, cachePartition)
-            .catch(error => {
-              console.warn(
-                `[Activity] History cache write failed: ${error instanceof Error ? error.name : 'UnknownError'}`
-              )
-            })
+      const results = await Promise.all(
+        selected.map(async ({ source, ids }) => {
+          const items = await source.refresh(new Set(ids), historyPageCount, partition)
+          return { source, ids, items }
         })
-      supplementalCacheWrites.set(cacheWriteKey, cacheWrite)
-      await cacheWrite
-      if (supplementalCacheWrites.get(cacheWriteKey) === cacheWrite) {
-        supplementalCacheWrites.delete(cacheWriteKey)
+      )
+      const latest = await historyCache.read(scope, partition).catch(() => shared)
+      const sharedChainIds = new Set(
+        sources.filter(source => !source.reader.readCache).flatMap(source => [...source.chainIds])
+      )
+      const retained = mergeActivityHistoryItems(
+        cachedItems,
+        itemsForChains(latest?.items ?? [], sharedChainIds),
+        10_000
+      ).filter(item => !staleChainIds.some(id => activityItemIncludesChain(item, id)))
+      const committed = mergeActivityHistoryItems(
+        retained,
+        results.flatMap(result => result.items),
+        10_000
+      )
+      const sharedResults = results.filter(result => !result.source.reader.readCache)
+      if (
+        sharedResults.length &&
+        bitcoinActivityCachePartition(await addressTypeFor(scope)) === partition
+      ) {
+        const refreshedIds = sharedResults.flatMap(result => result.ids)
+        const retainedShared = (latest?.items ?? []).filter(
+          item => !refreshedIds.some(id => activityItemIncludesChain(item, id))
+        )
+        const refreshedAt = Date.now()
+        await historyCache
+          .write(
+            scope,
+            {
+              ...latest?.refreshedAtByChainId,
+              ...Object.fromEntries(refreshedIds.map(id => [id, refreshedAt]))
+            },
+            mergeActivityHistoryItems(
+              retainedShared,
+              sharedResults.flatMap(result => result.items),
+              ACTIVITY_HISTORY_CACHE_ITEM_LIMIT
+            ),
+            partition
+          )
+          .catch(error =>
+            console.warn(
+              '[Activity] History cache write failed:',
+              error instanceof Error ? error.name : 'UnknownError'
+            )
+          )
       }
-      return committedItems
-    })().finally(() => {
-      if (supplementalRefreshes.get(refreshKey) === refresh) {
-        supplementalRefreshes.delete(refreshKey)
-      }
-    })
+      return committed
+    })().finally(() => supplementalRefreshes.delete(refreshKey))
     supplementalRefreshes.set(refreshKey, refresh)
     return refresh
   }
 
   const loadCachedSupplementalItems = async (
     scope: ActivityScope,
-    accountMode: 'main' | 'private' | 'all'
-  ): Promise<readonly ActivityItem[]> => {
-    const addressType = await accountPreferences.get({
-      network: DEFAULT_NETWORK,
-      keyDomainId: scope.keyDomainId,
-      accountId: scope.accountId
-    })
-    const partition = bitcoinActivityCachePartition(addressType)
-    const snapshot = await historyCache.read(scope, partition).catch(() => null)
-    const evm = await loadCachedEvmItems(scope, accountMode).catch(() => ({ items: [] }))
-    return mergeActivityHistoryItems(snapshot?.items ?? [], evm.items, 10_000)
+    mode: 'main' | 'private' | 'all'
+  ) => {
+    const { sources } = await readSources(scope, mode)
+    return mergeActivityHistoryItems(
+      [],
+      sources.flatMap(source => source.items),
+      10_000
+    )
   }
 
   const loadSupplementalHasMore = async (
     scope: ActivityScope,
-    accountMode: 'main' | 'private' | 'all',
+    mode: 'main' | 'private' | 'all',
     chainIds?: readonly string[]
-  ): Promise<boolean> => {
-    const cached = await loadCachedEvmItems(scope, accountMode)
-    return [...cached.hasMoreByChainId].some(chainId => !chainIds || chainIds.includes(chainId))
+  ) => {
+    const active = await activeHistory(scope)
+    const sources = await readHistorySources(
+      active.filter(entry => entry.reader.readCache),
+      scope,
+      mode,
+      null
+    )
+    return sources.some(source =>
+      [...source.chainIds].some(
+        id => (!chainIds || chainIds.includes(id)) && source.hasMore?.has(id)
+      )
+    )
   }
 
   const filterLocalGraphs = async (

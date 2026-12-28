@@ -1,3 +1,4 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
 import type { ConfidentialFundingPlan } from '@/services/shield'
@@ -14,7 +15,6 @@ import {
   confidentialFundingClient,
   getConfidentialFundingResult
 } from '@/services/shield/funding/client'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -104,8 +104,7 @@ export function useSwapSync(scope: ReturnType<typeof useScope>) {
     if (!activityTransactionId || !effectiveWalletId || !effectiveAccountId) return
     let active = true
     const refresh = () => {
-      void evmWalletClient
-        .getActivity('read', sourceExecutionMode)
+      void getWalletActivity('read', sourceExecutionMode)
         .then(model => {
           if (!active) return
           const walletState = useWalletStore.getState()

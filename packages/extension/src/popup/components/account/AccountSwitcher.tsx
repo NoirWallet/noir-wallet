@@ -13,6 +13,7 @@ import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { completeIncognitoSetup } from '@/services/wallet/incognito-setup'
 import { useWalletStore } from '@/store/wallet-store'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
+import { getAccountAddress } from '@/core/chains/address-adapter'
 import { useSettingsStore } from '@/store/settings-store'
 import { useTranslation } from '@/i18n'
 import { getAccountDisplayName, formatSortAddress } from '@/lib/format'
@@ -186,11 +187,7 @@ function AccountAddressPopover({
   const evm = visibleNetworks.find(entry => entry.chain.family === 'evm')
   const otherAddresses = visibleNetworks.flatMap(network => {
     if (network.chain.family === 'zcash' || network.chain.family === 'evm') return []
-    const value =
-      addressMode === 'private'
-        ? network.privateExecutionAddress
-        : (network.addresses.find(address => address.preferredForReceive) ?? network.addresses[0])
-            ?.value
+    const value = getAccountAddress(network, addressMode)?.value
     return value ? [{ network, value, confidential: addressMode === 'private' }] : []
   })
   const bonsai = useBonsaiAddress(account.walletId, account.accountId)
@@ -204,11 +201,7 @@ function AccountAddressPopover({
   const zcashAddresses = [...listedZcashAddresses].sort(
     (left, right) => Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
   )
-  const evmAddress =
-    addressMode === 'public'
-      ? (evm?.addresses.find(address => address.preferredForReceive)?.value ??
-        evm?.addresses[0]?.value)
-      : evm?.privateExecutionAddress
+  const evmAddress = getAccountAddress(evm, addressMode)?.value
   const showOtherChainsHeader = Boolean(evm) || incognito.canSetup || showModeTabs
 
   return (

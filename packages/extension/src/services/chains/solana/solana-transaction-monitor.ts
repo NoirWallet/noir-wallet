@@ -1,4 +1,5 @@
 import { parseChainId } from '@/core/chains/registry'
+import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provider'
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 
@@ -8,8 +9,10 @@ import {
 } from '@/services/chains/transaction-monitor'
 import type {
   SolanaReadRpc,
+  SolanaRpcCommitment,
   SolanaSignatureStatus
 } from '@/infrastructure/chains/solana/solana-rpc-types'
+import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
 
 export interface SolanaTransactionMonitorOptions {
   readonly repository: TransactionRepository
@@ -20,6 +23,33 @@ export interface SolanaTransactionMonitorOptions {
 }
 
 export type SolanaTransactionMonitorResult = TransactionMonitorResult
+
+const commitmentRank = { processed: 0, confirmed: 1, finalized: 2 } satisfies Record<
+  SolanaRpcCommitment,
+  number
+>
+const CONFIRMATION_TIMEOUT_MS = 60_000
+const CONFIRMATION_POLL_MS = 500
+
+export async function waitForSolanaCommitment(
+  rpc: Pick<SolanaReadRpc, 'getSignatureStatus'>,
+  signature: string,
+  commitment: SolanaRpcCommitment
+): Promise<void> {
+  const deadline = Date.now() + CONFIRMATION_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const { status } = await solanaTransactionNetworkAdapter.getTransactionStatus(rpc, signature)
+    if (status === 'failed') {
+      throw new NativeTransferProviderError(-32603, 'The Solana transaction failed on-chain.')
+    }
+    if (status !== 'unknown' && commitmentRank[status] >= commitmentRank[commitment]) return
+    await new Promise<void>(resolve => setTimeout(resolve, CONFIRMATION_POLL_MS))
+  }
+  throw new NativeTransferProviderError(
+    -32603,
+    `Solana transaction did not reach ${commitment} before the confirmation timeout.`
+  )
+}
 
 function eventForStatus(
   status: SolanaSignatureStatus,
@@ -72,7 +102,7 @@ export class SolanaTransactionMonitor extends OnchainTransactionMonitor<SolanaSi
       missingHashError: 'Monitored Solana transaction has no signature',
       now,
       createEventId,
-      observe: hash => rpc.getSignatureStatus(hash),
+      observe: hash => solanaTransactionNetworkAdapter.getTransactionStatus(rpc, hash),
       eventForStatus
     })
   }

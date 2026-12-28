@@ -1,12 +1,15 @@
 import { parseNearAccountId } from '@/core/chains/near'
+import { getAccountAddress } from '@/core/chains/address-adapter'
 import {
   nearDirectQuoteAsset,
   nearQuoteCatalogProtocolAssetId
 } from '@/core/chains/near/near-incognito-move'
 import { decodeNearContractId } from '@/core/chains/near/near-portfolio-assets'
 import { resolveNearAddressRole } from '@/core/accounts/near-address-role'
-import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import {
+  resolveEffectiveAccountNetworks,
+  type AccountNetworksView
+} from '@/services/account/account-networks-client'
 import {
   buildNearPrivateSendRouteInput,
   describeNearPrivateSendRoute,
@@ -94,9 +97,7 @@ export function selectNearSendCatalogAccount(input: {
   return readNearSendAccount({
     accountIndex: entry.accountIndex,
     walletKind: entry.walletSource.kind,
-    mainAccountId:
-      network.addresses.find(address => address.preferredForReceive)?.value ??
-      network.addresses[0]?.value,
+    mainAccountId: getAccountAddress(network)?.value,
     persistedPeaAccountId: network.privateExecutionAddress
   })
 }

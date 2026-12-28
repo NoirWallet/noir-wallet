@@ -1,5 +1,9 @@
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import {
+  isGasStationBindFamily,
+  normalizeGasStationBindingAddress
+} from '@/core/gas-station/supported-chains'
+import {
   resolveWalletOwnedQuoteAsset,
   selectWalletOwnedQuoteAssetExecution
 } from '@/services/swap/quote-deposit-transfer-client'
@@ -33,11 +37,8 @@ export function resolveGasStationDepositSource(
 ): DepositSendRequest['source'] | null {
   const owned = resolveWalletOwnedQuoteAsset(origin, portfolio, targets)
   const source = owned ? selectWalletOwnedQuoteAssetExecution(owned, 'main', undefined, true) : null
-  if (!source || source.family === 'bitcoin') return null
-  const address =
-    source.family === 'evm' || source.family === 'near'
-      ? source.refundAddress.toLowerCase()
-      : source.refundAddress
+  if (!source || !isGasStationBindFamily(source.family)) return null
+  const address = normalizeGasStationBindingAddress(source.family, source.refundAddress)
   return address === refundAddress ? source : null
 }
 
@@ -45,18 +46,18 @@ export async function prepareGasStationDeposit(
   input: Omit<DepositSendRequest, 'context'> & {
     readonly context: Omit<DepositSendRequest['context'], 'boundRefundAddress' | 'isActive'>
     readonly accountCatalog: Parameters<typeof resolveGasStationPrimaryAccountFromCatalog>[0]
-    readonly refundFamily: Parameters<typeof ensureGasStationDepositRefundBound>[0]['family']
-    readonly refundAddress: string
     readonly isCurrent: () => boolean
   }
 ): Promise<PreparedDepositSend | null> {
   const { context, source, isCurrent } = input
+  if (!isGasStationBindFamily(source.family))
+    throw new Error('Gas Station deposit route is unsupported')
   await ensureGasStationDepositRefundBound({
     mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)?.walletId,
     keyDomainId: context.walletId,
     scope: gasStationBalanceScope(context.network, context.walletId, context.accountId),
-    family: input.refundFamily,
-    address: input.refundAddress,
+    family: source.family,
+    address: source.refundAddress,
     api: gasStationApi,
     isCurrent
   })

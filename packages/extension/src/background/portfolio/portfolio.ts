@@ -7,7 +7,6 @@ import {
   createInitialProductChainRegistry,
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions,
-  getZcashChainId,
   type AssetDefinitionInput
 } from '@/core/chains/registry'
 import { createChainAdapters, registerBalanceReaders } from '@/infrastructure/chains/chain-adapters'
@@ -109,6 +108,10 @@ export function createBackgroundPortfolioCoordinator(
     evmNetworks,
     evmRpc: (config, chainId) => createEvmBalanceRpc(DEFAULT_NETWORK, config, chainId),
     identityReaders: accountIdentityReaders,
+    invalidateLocal: async scope => {
+      await markWalletNeedsCatchUp(scope.keyDomainId, scope.accountId)
+      backgroundZcashWalletRuntime.requestSync()
+    },
     bitcoin: () => ({
       portfolio: createBackgroundBitcoinPortfolioCoordinator(),
       onError: error => {
@@ -199,10 +202,6 @@ export function createBackgroundPortfolioCoordinator(
     },
     markStale: async (scope, chainIds, domain = 'chain') => {
       if (!runtimeActive || scope.network !== DEFAULT_NETWORK) return
-      const zcashChainId = getZcashChainId(scope.network)
-      const needsZcashCatchUp = domain === 'chain' && chainIds.includes(zcashChainId)
-      const persistedChainIds =
-        domain === 'chain' ? chainIds.filter(id => id !== zcashChainId) : chainIds
       await withUndeletedWalletAccountMetadata(
         scope.keyDomainId,
         scope.accountId,
@@ -225,9 +224,11 @@ export function createBackgroundPortfolioCoordinator(
             keyDomainId: parseKeyDomainId(scope.keyDomainId),
             accountId: parseAccountId(scope.accountId)
           }
-          if (needsZcashCatchUp) {
-            await markWalletNeedsCatchUp(scope.keyDomainId, scope.accountId)
-            backgroundZcashWalletRuntime.requestSync()
+          const persistedChainIds = []
+          for (const id of chainIds) {
+            const invalidate = domain === 'chain' && coordinator.readerFor(id)?.invalidateLocal
+            if (invalidate) await invalidate(persistedScope)
+            else persistedChainIds.push(id)
           }
           await cacheRepository.markInvalidated(persistedScope, persistedChainIds, domain)
           if (domain === 'chain') {

@@ -20,6 +20,7 @@ import {
   type BitcoinSigningOptions
 } from '../../chains/bitcoin/bitcoin-signing'
 import type { DAppHandler } from '../dapp-handler'
+import { dappSigningAdapters } from '../signing-adapters'
 import type {
   ActiveBitcoinDiscoveryContext,
   ActiveBitcoinPortfolioSource
@@ -33,6 +34,7 @@ import type {
 import { mapBitcoinWalletRuntimeError } from '../../chains/bitcoin/bitcoin-wallet-runtime-error'
 import { dappApprovalMetadata, type DAppTabInfo as BitcoinDAppTabInfo } from '../dapp-document'
 import type { BitcoinTransactionRpc } from '@/infrastructure/chains/bitcoin'
+import { bitcoinTransactionNetworkAdapter } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-network-adapter'
 import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import type { DAppChainAccountDescriptor } from '../dapp-chain-account-catalog'
 import {
@@ -623,6 +625,19 @@ export class BackgroundBitcoinDAppHandler {
     }
   }
 
+  private signingContext(
+    active: ActiveBitcoinDAppAccount,
+    operation: 'message' | 'transaction',
+    origin: string,
+    tabInfo: BitcoinDAppTabInfo
+  ): Parameters<typeof dappSigningAdapters.bitcoin.signMessage>[0] {
+    return {
+      active,
+      signer: bitcoinAccountSigner(active, this.options, operation),
+      confirm: (prepared, action) => this.confirmSigning(origin, active, prepared, action, tabInfo)
+    }
+  }
+
   private async signMessage(
     params: readonly unknown[] | undefined,
     origin: string,
@@ -630,17 +645,10 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinMessageRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    const prepared = await bitcoinAccountSigner(active, this.options, 'message').prepare(parsed)
-    const result = await this.confirmSigning(origin, active, prepared, 'bitcoinMessage', tabInfo)
-    if (
-      result.kind !== 'signature' ||
-      result.signature.encoding !== 'utf8' ||
-      result.address !== active.address ||
-      result.publicKey !== active.publicKey
-    ) {
-      throw new Error('Bitcoin message signature does not match the approved account')
-    }
-    return result.signature.value
+    return dappSigningAdapters.bitcoin.signMessage(
+      this.signingContext(active, 'message', origin, tabInfo),
+      parsed
+    )
   }
 
   private async signPsbt(
@@ -650,18 +658,11 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinPsbtRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    const prepared = await bitcoinAccountSigner(active, this.options, 'transaction').prepare(parsed)
-    const result = await this.confirmSigning(
-      origin,
-      active,
-      prepared,
-      'bitcoinTransaction',
-      tabInfo
+    const signedPsbt = await dappSigningAdapters.bitcoin.signPsbt(
+      this.signingContext(active, 'transaction', origin, tabInfo),
+      parsed
     )
-    if (result.kind !== 'signed-payload' || result.payload.encoding !== 'base64') {
-      throw new Error('Bitcoin PSBT signature result is invalid')
-    }
-    const signedPsbtHex = bytesToHex(base64ToBytes(result.payload.value))
+    const signedPsbtHex = bytesToHex(base64ToBytes(signedPsbt))
     if (!parsed.autoFinalized) return signedPsbtHex
     try {
       const network =
@@ -728,11 +729,12 @@ export class BackgroundBitcoinDAppHandler {
   }
 
   private async broadcastTransaction(transaction: Transaction): Promise<string> {
-    const transactionId = await this.options.rpc.broadcastRawTransaction(transaction.toHex())
-    if (transactionId !== transaction.getId()) {
-      throw new Error('Bitcoin RPC returned a mismatched transaction ID')
-    }
-    return transactionId
+    return bitcoinTransactionNetworkAdapter.broadcastTransaction({
+      rpc: this.options.rpc,
+      rawTransactionHex: transaction.toHex(),
+      expectedTransactionId: transaction.getId(),
+      mismatchError: () => new Error('Bitcoin RPC returned a mismatched transaction ID')
+    })
   }
 
   private async confirmSigning(

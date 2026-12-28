@@ -15,6 +15,7 @@ import {
   nearSignedBatchNativeRequiredYocto
 } from '@/infrastructure/chains/near/near-network-fee'
 import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
+import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import {
   NearRpcError,
   type NearCommitBroadcastRpc,
@@ -24,15 +25,15 @@ import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multi
 import type { PreparedSigningCommand } from '@/core/keyring/ports'
 import {
   assertNativeAuthorization,
-  confirmNativeDAppSigning,
   confirmNativeDAppSigningBatch,
   type NativeDAppSigningOptions,
   type AuthorizedNativeAccount,
   type NativeTransferDAppTabInfo
 } from '../native-transfer-dapp-handler'
+import { encodeNearSigningActions } from '@/core/chains/signing-adapter'
+import { dappSigningAdapters } from '../signing-adapters'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
 import {
-  nearDAppMessageSigningKind,
   nearDAppTransactionSigningKind,
   type NearDAppExecutionIdentity
 } from '@/core/accounts/execution-identity'
@@ -41,7 +42,6 @@ import type {
   DAppSessionAccountSelection
 } from '../dapp-session-accounts'
 import {
-  encodeNearDAppFunctionArgs,
   parseNearDAppDelegateActions,
   parseNearDAppMessage,
   parseNearDAppTransaction,
@@ -233,55 +233,15 @@ export class BackgroundNearDAppHandler {
         if (request.signerId !== undefined && request.signerId !== active.address) {
           throw new NativeTransferProviderError(4100, 'The requested NEAR signer is not active.')
         }
-        const transaction = Object.freeze({
-          chainId: active.context.chainAccount.scope.chainId,
-          accountIndex: active.context.accountIndex,
-          signerId: active.address,
-          receiverId: request.receiverId,
-          nonce: (baseNonce + BigInt(index) + 1n).toString(),
-          blockHash: accessKey.blockHash,
-          actions: Object.freeze(
-            request.actions.map(action =>
-              action.type === 'transfer'
-                ? Object.freeze({ type: 'transfer' as const, depositYocto: action.deposit })
-                : Object.freeze({
-                    type: 'functionCall' as const,
-                    methodName: action.methodName,
-                    args: encodeNearDAppFunctionArgs(action.args),
-                    gas: action.gas,
-                    depositYocto: action.deposit
-                  })
-            )
-          )
-        })
-        const prepared = await this.options.signer.prepare(active.reference.walletId, {
-          kind: nearDAppTransactionSigningKind(active.executionIdentity.mode),
-          chainId: active.context.chainAccount.scope.chainId,
-          accountIndex: active.context.accountIndex,
-          transaction
-        })
-        const result = await confirmNativeDAppSigning(
+        const signature = await dappSigningAdapters.near.signTransaction(
+          this.signingContext(active, origin, tabInfo),
           {
-            ...this.options,
-            loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
-          },
-          active,
-          prepared,
-          {
-            origin,
-            tabInfo,
-            action: 'nearTransaction',
-            inActiveOperation: true,
-            executionMode: active.executionIdentity.mode,
-            matchesSigner:
-              prepared.summary.schema === 'near.transaction.v1' &&
-              prepared.summary.fields.signerId === active.address
+            request,
+            nonce: (baseNonce + BigInt(index) + 1n).toString(),
+            blockHash: accessKey.blockHash
           }
         )
-        if (result.kind !== 'signed-payload' || result.payload.encoding !== 'base64') {
-          throw new Error('NEAR signer returned an invalid transaction result')
-        }
-        signed.push(result.payload.value)
+        signed.push(signature)
       }
       return Object.freeze({ signed: Object.freeze(signed), account: active })
     })
@@ -333,7 +293,7 @@ export class BackgroundNearDAppHandler {
         assertNativeAuthorization(account, current)
         await tabInfo.sourceDocument?.check()
         try {
-          return await this.options.rpc.broadcastSignedTransactionAndWait(transaction)
+          return await nearTransactionNetworkAdapter.broadcastAndWait(this.options.rpc, transaction)
         } catch (error) {
           if (error instanceof NearRpcError) {
             throw new NativeTransferProviderError(-32603, error.message)
@@ -364,24 +324,6 @@ export class BackgroundNearDAppHandler {
     } catch {
       return false
     }
-  }
-
-  private encodeDelegateActions(
-    actions: NearTransactionRequest['actions']
-  ): readonly Readonly<Record<string, unknown>>[] {
-    return Object.freeze(
-      actions.map(action =>
-        action.type === 'transfer'
-          ? Object.freeze({ type: 'transfer' as const, depositYocto: action.deposit })
-          : Object.freeze({
-              type: 'functionCall' as const,
-              methodName: action.methodName,
-              args: encodeNearDAppFunctionArgs(action.args),
-              gas: action.gas,
-              depositYocto: action.deposit
-            })
-      )
-    )
   }
 
   private async signDelegateActions(
@@ -456,7 +398,7 @@ export class BackgroundNearDAppHandler {
             accountIndex: active.context.accountIndex,
             signerId: active.address,
             receiverId: item.receiverId,
-            actions: this.encodeDelegateActions(item.actions),
+            actions: encodeNearSigningActions(item.actions),
             nonce: item.nonce,
             maxBlockHeight: item.maxBlockHeight
           })
@@ -507,6 +449,22 @@ export class BackgroundNearDAppHandler {
     })
   }
 
+  private signingContext(
+    active: Awaited<ReturnType<BackgroundNearDAppHandler['loadExecutionAccount']>>,
+    origin: string,
+    tabInfo: NativeTransferDAppTabInfo
+  ): Parameters<typeof dappSigningAdapters.near.signMessage>[0] {
+    return {
+      active,
+      options: {
+        ...this.options,
+        loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
+      },
+      origin,
+      tabInfo
+    }
+  }
+
   private async signMessage(
     request: NearMessageRequest,
     origin: string,
@@ -527,46 +485,9 @@ export class BackgroundNearDAppHandler {
     if (accessKey.permission.kind !== 'full-access') {
       throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
     }
-    const prepared = await this.options.signer.prepare(active.reference.walletId, {
-      kind: nearDAppMessageSigningKind(active.executionIdentity.mode),
-      chainId: active.context.chainAccount.scope.chainId,
-      accountIndex: active.context.accountIndex,
-      request: Object.freeze({
-        chainId: active.context.chainAccount.scope.chainId,
-        accountIndex: active.context.accountIndex,
-        accountId: active.address,
-        ...request
-      })
-    })
-    const result = await confirmNativeDAppSigning(
-      {
-        ...this.options,
-        loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
-      },
-      active,
-      prepared,
-      {
-        origin,
-        tabInfo,
-        action: 'nearMessage',
-        executionMode: active.executionIdentity.mode,
-        matchesSigner:
-          prepared.summary.schema === 'near.nep413-message.v1' &&
-          prepared.summary.fields.signerId === active.address
-      }
+    return dappSigningAdapters.near.signMessage(
+      this.signingContext(active, origin, tabInfo),
+      request
     )
-    if (
-      result.kind !== 'signature' ||
-      result.signature.encoding !== 'base64' ||
-      result.address !== active.address
-    ) {
-      throw new Error('NEAR signer returned an invalid message result')
-    }
-    return Object.freeze({
-      accountId: active.address,
-      publicKey: result.publicKey,
-      signature: result.signature.value,
-      ...(request.state === null ? {} : { state: request.state })
-    })
   }
 }

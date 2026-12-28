@@ -9,6 +9,7 @@ import type { AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import {
   DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS,
+  type ChainFamily,
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
 import {
@@ -21,6 +22,13 @@ import type { FundingSource } from '@/types'
 export interface SendAsset {
   readonly asset: PortfolioReadModel['assets'][number]
   readonly chain: PortfolioReadModel['chains'][number]
+}
+
+const publicSendBalances: Partial<
+  Record<ChainFamily, (balance: SendAsset['asset']['balance']) => string | null>
+> = {
+  evm: balance => resolveEvmSendAvailableRaw(balance, 'main'),
+  near: balance => readNearSwapBalanceRaw(balance, 'main') ?? null
 }
 
 export function resolveSendAssetSelection(
@@ -138,12 +146,8 @@ export function buildSendAssetSelectionModel(input: {
       ? input.zcashSources.filter(source => !source.disabledReason)
       : []
   const portfolioRows = selectableAssets.flatMap(entry => {
-    const raw =
-      entry.chain.chain.family === 'evm'
-        ? resolveEvmSendAvailableRaw(entry.asset.balance, 'main')
-        : entry.chain.chain.family === 'near'
-          ? (readNearSwapBalanceRaw(entry.asset.balance, 'main') ?? null)
-          : entry.asset.balance.availableRaw
+    const readBalance = publicSendBalances[entry.chain.chain.family]
+    const raw = readBalance ? readBalance(entry.asset.balance) : entry.asset.balance.availableRaw
     if (!raw) return []
     return [
       {

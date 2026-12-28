@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import type { SendAsset } from '@/services/send/send-asset-order'
 import {
   createCrossChainSendCapabilities,
-  getCrossChainSendAssetGroup,
+  supportsCrossChainSendSource,
   getCrossChainSendDestinationCandidates,
   listPublicSendRouteChains
 } from '@/services/send/cross-chain-send-assets'
@@ -38,12 +37,7 @@ export function usePublicSendDestinations(input: {
   const [destinationCacheAttempt, requestDestinationCache] = useState(0)
   const [, refreshDestinationSupport] = useState(0)
   const supportsCrossChainDestination = Boolean(
-    input.selection &&
-    (input.selection.chain.chain.family === 'evm' ||
-      (input.selection.chain.chain.family === 'near' && crossChainCapabilities.near) ||
-      (input.selection.chain.chain.family === 'solana' &&
-        crossChainCapabilities.solana &&
-        getCrossChainSendAssetGroup(input.selection.asset.asset) === MARKET_ASSETS.usdc))
+    input.selection && supportsCrossChainSendSource(input.selection, crossChainCapabilities)
   )
   const publicSendRouteChains = useMemo(
     () => listPublicSendRouteChains(input.storageV2Account?.networks ?? []),

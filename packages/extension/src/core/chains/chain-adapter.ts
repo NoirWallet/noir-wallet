@@ -4,7 +4,11 @@ import {
 } from '@/core/accounts/application/key-source-chain-policy'
 import { executionCapabilities, type ExecutionMode } from '@/core/accounts/execution-identity'
 import type { KeyDomainSource } from '@/core/keyring/domain'
-import type { Network } from '@/types'
+import { ADAPTER_FAMILIES, type AdapterFamily } from '@/config/multichain-feature-flags'
+import { addressAdapters, type AddressAdapter } from './address-adapter'
+import type { ActivityItem, ActivityScope } from '@/core/activity'
+import type { PortfolioSourceReader } from '@/ports/portfolio-source'
+import type { Network, Transaction } from '@/types'
 import {
   parseChainId,
   type AddressGatedChainRegistry,
@@ -25,15 +29,92 @@ export interface ChainAdapterAccount extends ChainAdapterScope {
   readonly enabled: boolean
 }
 
-export interface ChainFamilyAdapter {
-  readonly family: ChainFamily
-  readonly balance: unknown
-  readonly history?: unknown
-  readonly rotate?: unknown
-  readonly resync?: unknown
+export type { AdapterFamily }
+
+export type ChainFamilyAdapter<Operations, Family extends AdapterFamily = AdapterFamily> = Readonly<
+  Operations & { family: Family; address: AddressAdapter }
+>
+
+export function defineChainCapabilities<const Table extends Record<AdapterFamily, object>>(
+  table: Table & Record<Exclude<keyof Table, AdapterFamily>, never>
+) {
+  return Object.freeze(
+    Object.fromEntries(
+      ADAPTER_FAMILIES.map(family => {
+        if (!table[family]) throw new Error(`Missing ${family} chain adapter`)
+        return [
+          family,
+          Object.freeze({ ...table[family], family, address: addressAdapters[family] })
+        ]
+      })
+    )
+  ) as { readonly [Family in AdapterFamily]: ChainFamilyAdapter<Table[Family], Family> }
 }
 
-export class ChainAdapterRegistry<Adapter extends ChainFamilyAdapter> {
+export interface TransactionAdapter<
+  Build extends readonly unknown[],
+  Review,
+  Estimate extends readonly unknown[],
+  Fee,
+  Submission
+> {
+  readonly buildTransaction: (...input: Build) => Review | Promise<Review>
+  readonly estimateFee: (...input: Estimate) => Promise<Fee>
+  readonly sendTransaction: (review: Review) => Promise<Submission>
+}
+
+export interface ActivityReadOptions {
+  readonly forDisplay?: boolean
+  readonly includeSupplemental?: boolean
+  readonly accountMode?: 'main' | 'private' | 'all'
+  readonly chainIds?: readonly string[]
+  readonly historyPageCount?: number
+  readonly protocolProvider?: 'Confidential Intents'
+}
+
+export interface Rotation<Result> {
+  readonly prepare: (walletId: string, accountId: string) => Promise<unknown>
+  readonly rotate: (walletId: string, accountId: string) => Promise<Result>
+}
+
+export interface Recovery {
+  readonly walletId: string
+  readonly accountId: string
+  readonly network: Network
+  readonly assertCurrent: () => Promise<void>
+}
+
+export interface Resync<Scope extends Recovery> {
+  readonly recovery: Scope
+  readonly birthdayHeight: number
+  readonly schedule: (walletId: string, run: () => Promise<void>) => Promise<void>
+  readonly resync: (scope: Scope, birthdayHeight: number) => Promise<void>
+}
+
+export interface AccountOperations<BalanceContext> {
+  readonly balance: (
+    chain: ChainDefinition,
+    context: BalanceContext
+  ) => readonly PortfolioSourceReader[]
+  readonly history?: (
+    scope: ActivityScope,
+    options: ActivityReadOptions,
+    load: (scope: ActivityScope, options: ActivityReadOptions) => Promise<readonly Transaction[]>
+  ) => Promise<{
+    transactions: readonly Transaction[]
+    activity: { items: ActivityItem[]; skippedRecordCount: number }
+  }>
+  readonly rotate?: <Result>(
+    scope: ChainAdapterScope,
+    operation: Rotation<Result>
+  ) => Promise<Result>
+  readonly resync?: <Scope extends Recovery>(
+    scope: ChainAdapterScope,
+    operation: Resync<Scope>
+  ) => Promise<void>
+}
+
+export class ChainAdapterRegistry<Adapter extends ChainFamilyAdapter<AccountOperations<never>>> {
   private readonly families = new Map<ChainFamily, Adapter>()
 
   constructor(

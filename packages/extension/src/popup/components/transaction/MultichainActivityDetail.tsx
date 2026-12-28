@@ -1,3 +1,5 @@
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
@@ -12,8 +14,6 @@ import { getTransactionStatusToneClassName } from '@/lib/transaction-status-pres
 import type { Network, Transaction } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
-import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -239,8 +239,7 @@ export function MultichainActivityDetail({
         return
       }
 
-      void evmWalletClient
-        .getActivity('read')
+      void getWalletActivity('read')
         .then(model => {
           const next = model?.items.find(
             candidate => candidate.id === item.id && candidate.source === item.source
@@ -332,10 +331,10 @@ export function MultichainActivityDetail({
     const refreshActivity = async () => {
       try {
         const model = pendingZcashReceive
-          ? await evmWalletClient.getActivity('refresh', 'all', {
+          ? await getWalletActivity('refresh', 'all', {
               chainIds: [getZcashChainId(network)]
             })
-          : await evmWalletClient.getActivity('read')
+          : await getWalletActivity('read')
         const next = model?.items.find(
           candidate => candidate.id === item.id && candidate.source === item.source
         )
@@ -527,10 +526,8 @@ export function MultichainActivityDetail({
     setRetryFailed(false)
     try {
       const transactionId = parseTransactionId(visibleItem.id)
-      const submission =
-        recoveryAction === 'retry-bitcoin-broadcast'
-          ? await bitcoinWalletClient.resumeTransfer(transactionId)
-          : await evmWalletClient.resumeTransfer(transactionId)
+      const family = recoveryAction === 'retry-bitcoin-broadcast' ? 'bitcoin' : 'evm'
+      const submission = await transferAdapters[family].resumeBroadcast(transactionId)
       const nextItem = mapTransactionGraphToActivityItem(submission.graph)
       if (
         !isActivityRecoveryTransition(

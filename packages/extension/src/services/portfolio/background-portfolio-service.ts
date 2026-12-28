@@ -35,7 +35,10 @@ export type PortfolioInvalidationScope = Pick<
 >
 
 export interface BackgroundPortfolioServiceOptions {
-  readonly coordinator: Pick<UnifiedPortfolioCoordinator, 'readCachedActive' | 'refreshActive'>
+  readonly coordinator: Pick<
+    UnifiedPortfolioCoordinator,
+    'readCachedActive' | 'refreshActive' | 'readerFor'
+  >
   readonly readScope: () => Promise<BackgroundPortfolioScope | null>
   readonly enrich: (
     model: PortfolioReadModel,
@@ -97,7 +100,8 @@ function modelFingerprint(model: PortfolioReadModel): string {
 
 function authorityUpdatedAfter(
   model: PortfolioReadModel,
-  marker: PortfolioInvalidationMarker
+  marker: PortfolioInvalidationMarker,
+  coordinator: BackgroundPortfolioServiceOptions['coordinator']
 ): boolean {
   if (marker.domain === 'confidential') {
     return Boolean(
@@ -107,7 +111,8 @@ function authorityUpdatedAfter(
     )
   }
   const chain = model.chains.find(item => item.chain.id === marker.chainId)
-  if (!chain || chain.chain.family === 'bitcoin' || chain.chain.family === 'zcash') return false
+  const reader = coordinator.readerFor(marker.chainId)
+  if (!chain || !reader?.refreshActiveSource || reader.refreshInvalidatedSource) return false
   return Boolean(
     chain?.status === 'ready' && chain.assets.some(asset => asset.updatedAt > marker.invalidatedAt)
   )
@@ -115,15 +120,18 @@ function authorityUpdatedAfter(
 
 function applyInvalidationFreshness(
   model: PortfolioReadModel,
-  markers: readonly PortfolioInvalidationMarker[]
+  markers: readonly PortfolioInvalidationMarker[],
+  coordinator: BackgroundPortfolioServiceOptions['coordinator']
 ): PortfolioReadModel {
   const staleChains = new Set(
     markers.flatMap(marker =>
-      marker.domain === 'chain' && !authorityUpdatedAfter(model, marker) ? [marker.chainId] : []
+      marker.domain === 'chain' && !authorityUpdatedAfter(model, marker, coordinator)
+        ? [marker.chainId]
+        : []
     )
   )
   const staleConfidential = markers.some(
-    marker => marker.domain === 'confidential' && !authorityUpdatedAfter(model, marker)
+    marker => marker.domain === 'confidential' && !authorityUpdatedAfter(model, marker, coordinator)
   )
   if (staleChains.size === 0 && !staleConfidential) return model
   return Object.freeze({
@@ -168,6 +176,12 @@ export class BackgroundPortfolioService {
 
   constructor(private readonly options: BackgroundPortfolioServiceOptions) {}
 
+  supportsTokenDiscovery(model: PortfolioReadModel): boolean {
+    return model.chains.some(
+      ({ chain }) => this.options.coordinator.readerFor(chain.id)?.supportsTokenDiscovery
+    )
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -201,11 +215,13 @@ export class BackgroundPortfolioService {
     if (!matchesModel(enriched, scope) || !(await this.isCurrent(scope))) return null
     const markers = await this.options.readInvalidations(scope)
     if (!(await this.isCurrent(scope))) return null
-    const satisfied = markers.filter(marker => authorityUpdatedAfter(enriched, marker))
+    const satisfied = markers.filter(marker =>
+      authorityUpdatedAfter(enriched, marker, this.options.coordinator)
+    )
     if (satisfied.length > 0) {
       await this.options.acknowledgeInvalidations(scope, satisfied)
     }
-    return applyInvalidationFreshness(enriched, markers)
+    return applyInvalidationFreshness(enriched, markers, this.options.coordinator)
   }
 
   async refreshActive(
@@ -232,7 +248,11 @@ export class BackgroundPortfolioService {
     const now = this.now()
     const selected = before.chains.flatMap(chain => {
       const id = chain.chain.id
-      if (chain.chain.family === 'zcash' || (chainIds && !chainIds.includes(id))) return []
+      if (
+        !this.options.coordinator.readerFor(id)?.refreshActiveSource ||
+        (chainIds && !chainIds.includes(id))
+      )
+        return []
       const key = `${scopeKey(scope)}:${id}`
       if (options.confirmed?.chainId === id) {
         const pendingHeight = this.confirmations.get(key)?.blockHeight
@@ -289,14 +309,10 @@ export class BackgroundPortfolioService {
       return entry
     })
     if (scheduled.size > 0) {
-      const awaitBitcoin = [...scheduled.keys()].some(
-        chainId =>
-          invalidated.some(marker => marker.domain === 'chain' && marker.chainId === chainId) &&
-          before.chains.some(
-            chain => chain.chain.id === chainId && chain.chain.family === 'bitcoin'
-          )
+      const invalidatedChainIds = new Set(
+        invalidated.filter(marker => marker.domain === 'chain').map(marker => marker.chainId)
       )
-      void this.refreshBatch(scope, batchId, scheduled, awaitBitcoin)
+      void this.refreshBatch(scope, batchId, scheduled, invalidatedChainIds)
     }
     const results = await Promise.all(tracked.map(entry => entry.promise))
     if (!(await this.isCurrent(scope))) return null
@@ -348,17 +364,17 @@ export class BackgroundPortfolioService {
     const successfulChains = new Set(selected.filter((_, index) => results[index] === true))
     const acknowledged = invalidated.filter(marker => {
       if (marker.domain === 'confidential') {
-        return confidentialMarkers.includes(marker) && authorityUpdatedAfter(refreshed, marker)
-      }
-      const chain = refreshed.chains.find(item => item.chain.id === marker.chainId)
-      if (chain?.chain.family === 'zcash') return false
-      if (chain?.chain.family === 'bitcoin') {
         return (
-          successfulChains.has(marker.chainId) &&
-          chain.status === 'ready' &&
-          (tracked[selected.indexOf(marker.chainId)]?.markerRevision ?? 0) >= marker.revision
+          confidentialMarkers.includes(marker) &&
+          authorityUpdatedAfter(refreshed, marker, this.options.coordinator)
         )
       }
+      const reader = this.options.coordinator.readerFor(marker.chainId)
+      if (
+        reader?.refreshInvalidatedSource &&
+        !refreshed.chains.some(item => item.chain.id === marker.chainId && item.status === 'ready')
+      )
+        return false
       const index = selected.indexOf(marker.chainId)
       return (
         successfulChains.has(marker.chainId) &&
@@ -371,13 +387,16 @@ export class BackgroundPortfolioService {
     }
     const remaining = await this.options.readInvalidations(scope)
     if (!(await this.isCurrent(scope))) return null
-    const visible = applyInvalidationFreshness(refreshed, remaining)
+    const visible = applyInvalidationFreshness(refreshed, remaining, this.options.coordinator)
     const fingerprint = modelFingerprint(visible)
     const confidentialChanged =
       JSON.stringify(previous.confidential) !== JSON.stringify(refreshed.confidential)
     if (
       (selected.length > 0 || confidentialChanged) &&
-      fingerprint !== modelFingerprint(applyInvalidationFreshness(previous, invalidated)) &&
+      fingerprint !==
+        modelFingerprint(
+          applyInvalidationFreshness(previous, invalidated, this.options.coordinator)
+        ) &&
       fingerprint !== this.published.get(scopeKey(scope))
     ) {
       this.published.set(scopeKey(scope), fingerprint)
@@ -431,7 +450,7 @@ export class BackgroundPortfolioService {
     scope: BackgroundPortfolioScope,
     batchId: symbol,
     scheduled: ReadonlyMap<string, ScheduledChainRefresh>,
-    awaitBitcoin = false
+    invalidatedChainIds: ReadonlySet<string>
   ): Promise<void> {
     const complete = (chainId: string, chain?: PortfolioChainView, current = true) => {
       const entry = scheduled.get(chainId)
@@ -474,10 +493,9 @@ export class BackgroundPortfolioService {
     }
     try {
       const model = await this.options.coordinator.refreshActive([...scheduled.keys()], {
-        awaitBitcoin,
+        invalidatedChainIds,
         trackBlockHeight: chainId =>
           this.confirmations.get(`${scopeKey(scope)}:${chainId}`)?.blockHeight !== undefined,
-        requireNewBitcoinScan: awaitBitcoin,
         claimChainRefresh: chainId => {
           const entry = scheduled.get(chainId)
           if (!entry || (entry.owner && entry.owner !== batchId)) return false

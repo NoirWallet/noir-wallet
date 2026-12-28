@@ -13,9 +13,18 @@ export type PortfolioDomain = (typeof PORTFOLIO_DOMAINS)[number]
 export type HomeAssetDomain = Exclude<PortfolioDomain, 'all'>
 export type DomainBalanceFamily = ChainFamily | 'other'
 
-function assertNever(value: never): never {
-  throw new Error(`Unsupported domain balance family: ${JSON.stringify(value)}`)
-}
+const portfolioPolicy = {
+  evm: { model: 'independent', swap: true },
+  zcash: { model: 'shielded', swap: true },
+  near: { model: 'embedded', swap: false },
+  bitcoin: { model: 'public', swap: true },
+  solana: { model: 'public', swap: false },
+  tron: { model: 'public', swap: false },
+  other: { model: 'public', swap: false }
+} as const satisfies Record<
+  DomainBalanceFamily,
+  { model: 'independent' | 'shielded' | 'embedded' | 'public'; swap: boolean }
+>
 
 function completeRawParts(totalRaw: string, parts: readonly (string | undefined)[]): boolean {
   return (
@@ -91,20 +100,15 @@ export function selectDomainBalanceRaw(
 ): string | null {
   if (domain === 'all') return asset.balance.totalRaw
   const family = domainBalanceFamily(asset)
-  switch (family) {
-    case 'evm':
+  switch (portfolioPolicy[family].model) {
+    case 'independent':
       return selectEvmDomainBalanceRaw(asset.balance, domain)
-    case 'zcash':
+    case 'shielded':
       return selectZcashDomainBalanceRaw(asset.balance, domain)
-    case 'near':
+    case 'embedded':
       return selectNearDomainBalanceRaw(asset.balance, domain)
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'other':
+    case 'public':
       return selectUnsplitDomainBalanceRaw(asset.balance, domain)
-    default:
-      return assertNever(family)
   }
 }
 
@@ -114,22 +118,22 @@ export function selectAssetDetailDomainRaw(
   const all = asset.balance.totalRaw
   const publicRaw = selectDomainBalanceRaw(asset, 'public')
   const family = domainBalanceFamily(asset)
-  switch (family) {
-    case 'evm':
+  switch (portfolioPolicy[family].model) {
+    case 'independent':
       return {
         all,
         public: publicRaw,
         shield: null,
         private: selectDomainBalanceRaw(asset, 'private')
       }
-    case 'zcash':
+    case 'shielded':
       return {
         all,
         public: publicRaw,
         shield: selectDomainBalanceRaw(asset, 'shield'),
         private: null
       }
-    case 'near':
+    case 'embedded':
       return {
         all,
         public: publicRaw,
@@ -140,13 +144,8 @@ export function selectAssetDetailDomainRaw(
           ? selectDomainBalanceRaw(asset, 'private')
           : null
       }
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'other':
+    case 'public':
       return { all, public: publicRaw, shield: null, private: null }
-    default:
-      return assertNever(family)
   }
 }
 
@@ -156,11 +155,11 @@ export function selectAssetDetailDomains(
   privateEligible: boolean
 ): readonly PortfolioDomain[] {
   const domains: PortfolioDomain[] = ['all', 'public']
-  switch (family) {
-    case 'zcash':
+  switch (portfolioPolicy[family].model) {
+    case 'shielded':
       domains.push('shield')
       return domains
-    case 'evm':
+    case 'independent':
       if (privateEligible || (raw.shield !== null && BigInt(raw.shield) > 0n)) {
         domains.push('shield')
       }
@@ -168,17 +167,12 @@ export function selectAssetDetailDomains(
         domains.push('private')
       }
       return domains
-    case 'near':
+    case 'embedded':
       if (raw.shield !== null) domains.push('shield')
       if (raw.private !== null) domains.push('private')
       return domains
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'other':
+    case 'public':
       return domains
-    default:
-      return assertNever(family)
   }
 }
 
@@ -186,18 +180,7 @@ export function chainHasIndependentConfidential(
   family: ChainFamily,
   networkKind: string | undefined
 ): boolean {
-  switch (family) {
-    case 'evm':
-      return networkKind === 'mainnet'
-    case 'zcash':
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'near':
-      return false
-    default:
-      return assertNever(family)
-  }
+  return portfolioPolicy[family].model === 'independent' && networkKind === 'mainnet'
 }
 
 export function portfolioUsesIndependentConfidentialValuation(
@@ -215,142 +198,40 @@ export function embeddedConfidentialRaw(
   asset: Pick<PortfolioAssetView, 'asset' | 'balance'>,
   independentConfidential: boolean
 ): bigint {
-  const family = domainBalanceFamily(asset)
-  switch (family) {
-    case 'evm':
-    case 'near':
-      return independentConfidential ? BigInt(asset.balance.confidentialRaw ?? '0') : 0n
-    case 'zcash':
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'other':
-      return 0n
-    default:
-      return assertNever(family)
-  }
+  const model = portfolioPolicy[domainBalanceFamily(asset)].model
+  return independentConfidential && (model === 'independent' || model === 'embedded')
+    ? BigInt(asset.balance.confidentialRaw ?? '0')
+    : 0n
 }
 
 export function chainIncludedInDomainProjection(
   family: ChainFamily,
   domain: Exclude<PortfolioDomain, 'all'>
 ): boolean {
-  switch (domain) {
-    case 'public':
-      return true
-    case 'shield':
-      switch (family) {
-        case 'evm':
-        case 'zcash':
-        case 'near':
-          return true
-        case 'bitcoin':
-        case 'solana':
-        case 'tron':
-          return false
-        default:
-          return assertNever(family)
-      }
-    case 'private':
-      switch (family) {
-        case 'evm':
-        case 'near':
-          return true
-        case 'zcash':
-        case 'bitcoin':
-        case 'solana':
-        case 'tron':
-          return false
-        default:
-          return assertNever(family)
-      }
-    default:
-      return assertNever(domain)
-  }
+  const model = portfolioPolicy[family].model
+  if (domain === 'public') return true
+  return domain === 'shield' ? model !== 'public' : model === 'independent' || model === 'embedded'
 }
 
 export function readyChainCountsAsDomainBalance(
   family: ChainFamily,
   domain: 'shield' | 'private'
 ): boolean {
-  switch (domain) {
-    case 'shield':
-      switch (family) {
-        case 'zcash':
-          return true
-        case 'evm':
-        case 'bitcoin':
-        case 'solana':
-        case 'tron':
-        case 'near':
-          return false
-        default:
-          return assertNever(family)
-      }
-    case 'private':
-      switch (family) {
-        case 'evm':
-        case 'near':
-          return true
-        case 'zcash':
-        case 'bitcoin':
-        case 'solana':
-        case 'tron':
-          return false
-        default:
-          return assertNever(family)
-      }
-    default:
-      return assertNever(domain)
-  }
+  return domain === 'shield'
+    ? portfolioPolicy[family].model === 'shielded'
+    : chainIncludedInDomainProjection(family, 'private')
 }
 
 export function chainSupportsPortfolioDomain(
   family: ChainFamily,
   domain: 'public' | 'private'
 ): boolean {
-  switch (domain) {
-    case 'public':
-      return true
-    case 'private':
-      switch (family) {
-        case 'evm':
-          return true
-        case 'zcash':
-        case 'bitcoin':
-        case 'solana':
-        case 'tron':
-        case 'near':
-          return false
-        default:
-          return assertNever(family)
-      }
-    default:
-      return assertNever(domain)
-  }
+  return domain === 'public' || portfolioPolicy[family].model === 'independent'
 }
 
 export function chainSupportsPortfolioAction(
   family: ChainFamily,
   action: 'send' | 'swap'
 ): boolean {
-  switch (action) {
-    case 'send':
-      return true
-    case 'swap':
-      switch (family) {
-        case 'evm':
-        case 'zcash':
-        case 'bitcoin':
-          return true
-        case 'solana':
-        case 'tron':
-        case 'near':
-          return false
-        default:
-          return assertNever(family)
-      }
-    default:
-      return assertNever(action)
-  }
+  return action === 'send' || portfolioPolicy[family].swap
 }

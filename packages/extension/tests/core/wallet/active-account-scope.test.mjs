@@ -1,8 +1,8 @@
+import {resolveEffectiveAccountNetworks} from '../../../src/services/account/account-networks-client.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   resolveEffectiveActiveAccountIdentity,
-  resolveEffectiveAccountNetworks,
   shouldSkipAccountListSwitch
 } from '../../../src/popup/lib/effective-active-account'
 
