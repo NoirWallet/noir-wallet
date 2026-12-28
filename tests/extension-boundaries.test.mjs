@@ -85,6 +85,16 @@ test('chain implementation tables stay behind the public entry', async () => {
     ['popup/test.ts', "export * from '@/core/chains/registry/addresses'"],
     ['popup/test.ts', "import * as addresses from '@/core/chains/registry/addresses'"],
     ['popup/test.ts', "require('@/services/chains/newchain/newchain-transfer-capability')"],
+    ['services/send/test.ts', "import('../chains/near/near-transfer-capability')"],
+    [
+      'services/swap/test.ts',
+      "import { nearWalletClient } from '../chains/near/near-wallet-client'"
+    ],
+    [
+      'popup/test.ts',
+      "export { sendZcashTransaction as send } from '@/services/chains/zcash/zcash-transfer'"
+    ],
+    ['background/dapp/test.ts', "import { dappSigningAdapters } from './signing-adapters'"],
     ['services/send/test.ts', "export * from '../chains/transfer-adapters.js'"],
     [
       'services/send/test.ts',
@@ -96,6 +106,14 @@ test('chain implementation tables stay behind the public entry', async () => {
   }
   for (const [file, source] of [
     ['services/chains/index.ts', "import { transferAdapters } from './transfer-adapters'"],
+    [
+      'background/chains/index.ts',
+      "import { dappSigningAdapters } from '../dapp/signing-adapters'"
+    ],
+    [
+      'services/send/test.ts',
+      "import { NearWalletClientError } from '../chains/near/near-wallet-client'"
+    ],
     ['services/chains/example/test.ts', "import { transferAdapters } from '../transfer-adapters'"],
     ['services/chains/transfer-adapters.ts', "import './newchain/newchain-transfer-capability'"],
     [

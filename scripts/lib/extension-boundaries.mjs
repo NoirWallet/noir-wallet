@@ -34,6 +34,13 @@ const transactionSubmission =
   /^(?:services\/chains\/[\w-]+\/[\w-]+-transfer-orchestrator|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))$/
 const rawBroadcast = 'infrastructure/chains/transaction-broadcast'
 const publicChainEntry = 'services/chains/index'
+const trustedChainEntry = 'background/chains/index'
+const signingAdapters = 'background/dapp/signing-adapters'
+const deviceHandoffs = new Set([
+  'services/hardware/keystone-transfer-adapters',
+  'services/hardware/ledger-signing-client',
+  'services/hardware/ledger-signing-view'
+])
 const transferAdapters = 'services/chains/transfer-adapters'
 const familyTransferCapability = /^services\/chains\/(?:[\w-]+\/)+[\w-]+-transfer-capability$/
 const coreAddresses = 'core/chains/registry/addresses'
@@ -47,8 +54,8 @@ const genericChainFlows = new Set([
   'background/bootstrap/lifecycle-listeners',
   'background/bootstrap/network-mode',
   'background/messaging/router',
-  'background/dapp/signing-adapters',
-  'background/chains/index',
+  signingAdapters,
+  trustedChainEntry,
   coreAddresses,
   operationsModule,
   'infrastructure/chains/readers',
@@ -62,6 +69,12 @@ const genericChainFlows = new Set([
   publicChainEntry,
   transferAdapters,
   'services/send/transfer-maximum',
+  'services/send/send-family',
+  'services/chains/account-transfer',
+  'services/chains/chain-reads',
+  'services/activity/onchain-result-adapters',
+  'background/chains/native/native-transaction-monitor',
+  'background/chains/native/native-transfer-controller',
   'services/portfolio/unified-portfolio-coordinator'
 ])
 
@@ -213,10 +226,11 @@ function boundaryVisitors(context, collect) {
   const contract = /^core\/chains\/contracts\/[^/]+\.ts$/.test(file)
   const publicChains = entry === publicChainEntry
   const transfer = entry === transferAdapters
-  const signing = entry === 'background/dapp/signing-adapters'
+  const signing = entry === signingAdapters
   const readers = entry === 'infrastructure/chains/readers'
   const blocksSubmission = transfer || signing || readers
   const [layer, ...directories] = sourcePath(dirname(filename)).split('/')
+  const publicConsumer = layer === 'popup' || (layer === 'services' && directories[0] !== 'chains')
   const references = collect && new Set()
   collect?.set(file, references)
 
@@ -298,20 +312,31 @@ function boundaryVisitors(context, collect) {
     }
     if (
       runtimeReference &&
-      ((targetModule === transferAdapters &&
-        (layer === 'popup' || (layer === 'services' && directories[0] !== 'chains'))) ||
+      ((publicConsumer &&
+        (targetModule === transferAdapters || familyTransferCapability.test(targetModule))) ||
         (layer === 'popup' &&
-          (familyTransferCapability.test(targetModule) ||
-            (targetModule === coreAddresses &&
-              referencesRuntimeExport(declaration, 'addressAdapters')))))
+          targetModule === coreAddresses &&
+          referencesRuntimeExport(declaration, 'addressAdapters')) ||
+        (publicConsumer &&
+          targetModule === 'services/chains/zcash/zcash-transfer' &&
+          ['buildZcashTransaction', 'sendZcashTransaction'].some(method =>
+            referencesRuntimeExport(declaration, method)
+          )))
     ) {
       context.report({ node, message: publicChainMessage })
     }
-    if (layer === 'popup') {
+    if (
+      runtimeReference &&
+      layer === 'background' &&
+      targetModule === signingAdapters &&
+      entry !== trustedChainEntry
+    ) {
+      context.report({ node, message: 'Use getTrustedChainAdapter for signing.' })
+    }
+    if (publicConsumer && !deviceHandoffs.has(entry)) {
       if (
-        /^services\/chains\/(?:[\w-]+\/[\w-]+-wallet-client|wallet-runtime-client)(?:\.[cm]?[jt]s)?$/.test(
-          target
-        )
+        /^services\/chains\/[\w-]+\/[\w-]+-wallet-client$/.test(targetModule) ||
+        (layer === 'popup' && targetModule === 'services/chains/wallet-runtime-client')
       ) {
         const declaration = node.parent
         const allowed =
@@ -332,6 +357,8 @@ function boundaryVisitors(context, collect) {
             message: publicChainMessage
           })
       }
+    }
+    if (layer === 'popup') {
       if (
         /^(lib\/fetch(?:\/index)?|services\/api\/noir-api-client)(?:\.[cm]?[jt]sx?)?$/.test(target)
       ) {
