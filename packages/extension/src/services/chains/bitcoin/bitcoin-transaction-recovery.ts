@@ -10,16 +10,19 @@ import { DedupPromise } from '@/lib/async-utils'
 import type {
   BitcoinDiscoveryRefresher,
   BitcoinDiscoveryRefreshResult
-} from './bitcoin-discovery-refresh'
+} from '@/infrastructure/chains/bitcoin/bitcoin-discovery-refresh'
 import type {
   BitcoinDiscoveryRepository,
   BitcoinDiscoveryState
-} from './bitcoin-discovery-repository'
+} from '@/infrastructure/chains/bitcoin/bitcoin-discovery-repository'
 import type {
   BitcoinInputReservation,
   BitcoinInputReservationRepository
-} from './bitcoin-input-reservation-model'
-import { observeBitcoinTransaction, type BitcoinMonitorRpc } from './bitcoin-transaction-observer'
+} from '@/infrastructure/chains/bitcoin/bitcoin-input-reservation-model'
+import {
+  observeBitcoinTransaction,
+  type BitcoinMonitorRpc
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
 
 export interface BitcoinTransactionRecoveryOptions {
   readonly repository: TransactionRepository

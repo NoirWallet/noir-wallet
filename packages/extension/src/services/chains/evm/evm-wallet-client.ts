@@ -16,9 +16,9 @@ import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fe
 import {
   parseEvmContractCallIntent,
   parseEvmTransferIntent,
-  type EvmFeeEstimate,
-  type EvmNonceRecoveryState
+  type EvmFeeEstimate
 } from '@/infrastructure/chains/evm'
+import type { EvmNonceRecoveryState } from './evm-transfer-orchestrator'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
 import {

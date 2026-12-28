@@ -30,7 +30,6 @@ import {
 import { formatShieldSymbol, formatSymbol } from '../../../../src/lib/format.ts'
 import {
   ChromeSessionNearPendingTransferStore,
-  NearTransferOrchestrator,
   computeNearTransactionFingerprint,
   estimateNearConfidentialDepositDebit,
   estimateNearConfidentialDepositNetworkFee,
@@ -39,6 +38,7 @@ import {
   prepareNearConfidentialFungibleDeposit,
   prepareNearIntentsDeposit
 } from '../../../../src/infrastructure/chains/near/index.ts'
+import { NearTransferOrchestrator } from '../../../../src/services/chains/near/near-transfer-orchestrator.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 
 const signerId = '00'.repeat(32)

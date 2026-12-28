@@ -9,16 +9,16 @@ import {
 } from '@/config/networks'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   gasStationSignerFields,
-  resolveGasStationPrimaryAccountFromSnapshot,
-  supportsGasStationSigning
+  resolveGasStationPrimaryAccountFromSnapshot
 } from '@/core/gas-station/signer-selection'
+import { supportsGasStationSigning } from '@/core/gas-station/signing'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import {

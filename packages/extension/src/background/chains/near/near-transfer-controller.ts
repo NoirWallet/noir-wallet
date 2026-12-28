@@ -9,7 +9,7 @@ import { parseNearIntentsTransactionBinding } from '@/core/transactions/domain'
 import type {
   NearTransferOrchestrator,
   PreparedNearTransferApproval
-} from '@/infrastructure/chains/near'
+} from '@/services/chains/near/near-transfer-orchestrator'
 import {
   BackgroundNativeTransferController,
   projectNativeTransferReview,

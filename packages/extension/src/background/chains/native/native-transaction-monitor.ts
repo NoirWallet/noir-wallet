@@ -1,11 +1,10 @@
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { createConfiguredNearRpcClient, NearTransactionMonitor } from '@/infrastructure/chains/near'
-import {
-  createConfiguredSolanaRpcClient,
-  SolanaTransactionMonitor
-} from '@/infrastructure/chains/solana'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import { NearTransactionMonitor } from '@/services/chains/near/near-transaction-monitor'
+import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
+import { SolanaTransactionMonitor } from '@/services/chains/solana/solana-transaction-monitor'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository

@@ -26,7 +26,7 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
-import type { PrepareConfidentialFundingRequest } from '@/services/shield/funding/client'
+import type { ConfidentialSwapPayment } from '@/services/workflows/confidential-funding-review'
 import { buildZcashSwapRows, type NativeZecSwapRow } from '@/services/shield/swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
@@ -114,22 +114,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   swapFeeError: { readonly quoteHandle: string; readonly message: string } | null
   stationEvmEstimate: RheaEvmFeeEstimate | null
   confidentialIntentKey: string
-  confidentialStationPayment: {
-    readonly request: PrepareConfidentialFundingRequest
-    readonly feeRaw: string
-    readonly storageReserveRaw: string
-    readonly attachedDepositsRaw: string
-    readonly l1FeeWei: string | null
-    readonly sourceAddress: string
-    readonly nativeBalanceRaw: string
-    readonly nativeFeeAssetId: string
-    readonly nativePrincipal: string
-    readonly expiresAt: number
-    readonly chainId: string
-    readonly family: 'evm' | 'near'
-    readonly assetId: string
-    readonly recipientChainId: string
-  } | null
+  confidentialStationPayment: ConfidentialSwapPayment | null
   gasStationSupported: boolean
   gasChainId: string
   gasFamily: 'evm' | 'near' | null

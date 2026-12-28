@@ -6,10 +6,8 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
-import {
-  createNearTransferGraph,
-  NearTransactionMonitor
-} from '../../../../src/infrastructure/chains/near/index.ts'
+import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index.ts'
+import { NearTransactionMonitor } from '../../../../src/services/chains/near/near-transaction-monitor.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 
 const chainId = 'near:testnet'

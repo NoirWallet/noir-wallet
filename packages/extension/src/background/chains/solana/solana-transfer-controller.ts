@@ -1,8 +1,8 @@
-import {
-  parseSolanaPublicKey,
-  type PreparedSolanaTransferApproval,
-  type SolanaTransferOrchestrator
-} from '@/infrastructure/chains/solana'
+import { parseSolanaPublicKey } from '@/infrastructure/chains/solana'
+import type {
+  PreparedSolanaTransferApproval,
+  SolanaTransferOrchestrator
+} from '@/services/chains/solana/solana-transfer-orchestrator'
 import {
   BackgroundNativeTransferController,
   projectNativeTransferReview,

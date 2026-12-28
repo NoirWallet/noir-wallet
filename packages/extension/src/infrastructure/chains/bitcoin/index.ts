@@ -166,11 +166,6 @@ export {
   type CreateBitcoinTransactionSegmentEventInput
 } from './bitcoin-transaction-lifecycle'
 export {
-  BitcoinTransactionMonitor,
-  type BitcoinTransactionMonitorOptions,
-  type BitcoinTransactionMonitorResult
-} from './bitcoin-transaction-monitor'
-export {
   createBitcoinTransferGraph,
   type CreateBitcoinTransferGraphInput
 } from './bitcoin-transaction-graph'
@@ -184,27 +179,6 @@ export {
   type PendingBitcoinSigningTransfer,
   type SignedPendingBitcoinTransfer
 } from './bitcoin-pending-transfer-store'
-export {
-  BitcoinTransferOrchestrator,
-  type ApproveBitcoinTransferInput,
-  type BitcoinTransferOrchestratorOptions,
-  type BitcoinExternalSignatureRequired,
-  type BitcoinExternalSigningRequest,
-  type BitcoinTransferApprovalResult,
-  type BitcoinTransferSigningPort,
-  type BitcoinTransferSubmission,
-  type ContinueBitcoinTransferInput,
-  type PrepareBitcoinTransferInput,
-  type PreparedBitcoinTransferApproval,
-  type SubmitBitcoinExternalSignatureInput
-} from './bitcoin-transfer-orchestrator'
-export {
-  BitcoinTransferPreparationCoordinator,
-  type BitcoinTransferPreparationCoordinatorOptions,
-  type BitcoinTransferPreparationRpc,
-  type PrepareBitcoinTransferFromDiscoveryInput,
-  type PreparedBitcoinTransferPlan
-} from './bitcoin-transfer-preparation-coordinator'
 export {
   collectBitcoinSpendableUtxos,
   isActiveBitcoinAddressObservation
@@ -255,11 +229,6 @@ export {
   type BitcoinDiscoveryState,
   type IndexedDbBitcoinDiscoveryRepositoryOptions
 } from './bitcoin-discovery-repository'
-export {
-  BitcoinChangeReservationCoordinator,
-  type BitcoinChangeReservationCoordinatorOptions,
-  type ReserveBitcoinChangeInput
-} from './bitcoin-change-reservation-coordinator'
 export {
   BITCOIN_CHANGE_RESERVATION_DATABASE,
   IndexedDbBitcoinChangeReservationRepository,

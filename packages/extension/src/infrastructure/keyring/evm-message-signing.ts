@@ -26,7 +26,7 @@ import {
 } from '@/infrastructure/keyring/evm-device-adapter'
 import type { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import { createEvmTypedDataSummary } from '@/infrastructure/keyring/multichain/evm-typed-data-summary'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import {
   resolveIdentity,
   type EvmIdentityContext

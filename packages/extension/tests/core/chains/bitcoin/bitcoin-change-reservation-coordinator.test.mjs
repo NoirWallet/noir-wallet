@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
-import { BitcoinChangeReservationCoordinator } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BitcoinChangeReservationCoordinator } from '../../../../src/services/chains/bitcoin/bitcoin-change-reservation-coordinator.ts'
 
 const chainId = parseChainId('bip122:000000000019d6689c085ae165831e93').id
 const chainAccount = {

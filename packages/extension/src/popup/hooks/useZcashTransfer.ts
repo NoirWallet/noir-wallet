@@ -1,6 +1,6 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding, zecToZats } from '@/core/transactions/native-zec-intents-swap'
+import { matchesNativeZecSwapReview, zecToZats } from '@/core/transactions/native-zec-intents-swap'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
@@ -1045,17 +1045,18 @@ export function useZcashTransfer({
             !feeQuote ||
             feeQuote.expiresAt <= Date.now() ||
             current.depositAddress !== paymentRecipient ||
-            current.quoteId !== review.quoteId ||
-            current.network !== currentNetwork ||
-            current.walletId !== currentWalletId ||
-            current.accountId !== currentAccountId ||
+            !currentWalletId ||
+            !currentAccountId ||
+            !matchesNativeZecSwapReview(current, review, {
+              network: currentNetwork,
+              walletId: currentWalletId,
+              accountId: currentAccountId
+            }) ||
             (current.fundingSource ?? 'transparent') !== fundingSource ||
             current.refundAddress !== addresses?.transparent ||
             fromAddress !== addresses?.[fundingSource] ||
             current.amountZats !== zecToZats(amount) ||
-            current.depositAddress !== review.depositAddress ||
-            current.expiresAt <= Date.now() + 5_000 ||
-            !sameNativeZecQuoteBinding(current.quoteBinding, review.quoteBinding)
+            current.expiresAt <= Date.now() + 5_000
           ) {
             invalidateMoveQuote()
             throw new Error('Quote changed. Review again.')

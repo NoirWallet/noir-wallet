@@ -24,25 +24,28 @@ import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
-} from '../pending-transaction-graph'
+} from '@/services/chains/pending-transaction-persistence'
 import {
   resumeSignedTransfers,
   type PendingBroadcastRecoveryResult
-} from '../pending-transfer-recovery'
+} from '@/services/chains/pending-transfer-recovery'
 import {
   type AwaitingApprovalSolanaTransfer,
   type PendingSolanaTransfer,
   type SignedPendingSolanaTransfer,
   type SolanaPendingTransferStore
-} from './solana-pending-transfer-store'
-import type { SolanaBroadcastRpc, SolanaReadRpc } from './solana-rpc-types'
+} from '@/infrastructure/chains/solana/solana-pending-transfer-store'
+import type {
+  SolanaBroadcastRpc,
+  SolanaReadRpc
+} from '@/infrastructure/chains/solana/solana-rpc-types'
 import {
   assertSolanaTransferSigningMatchesPrepared,
   prepareSolanaNativeTransfer,
   prepareSolanaTokenTransfer
-} from './solana-transfer-preparer'
-import { createSolanaTransferGraph } from './solana-transaction-graph'
-import { parseSignedSolanaTransaction } from './solana-signed-transaction'
+} from '@/infrastructure/chains/solana/solana-transfer-preparer'
+import { createSolanaTransferGraph } from '@/infrastructure/chains/solana/solana-transaction-graph'
+import { parseSignedSolanaTransaction } from '@/infrastructure/chains/solana/solana-signed-transaction'
 
 function solanaTransferPayload(
   chainId: ChainAccount['scope']['chainId'],

@@ -1,7 +1,7 @@
 import type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
 export type { EvmTransferExecutionMode } from '@/core/chains/evm/transfer-execution-mode'
 import type { ActiveEvmPortfolioContext, PeaEvmExecutionAccount } from '@/infrastructure/chains/evm'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { resolveIdentity } from '@/infrastructure/chains/evm/evm-account-identity'
 import {
   assertEvmDeviceUnchanged,

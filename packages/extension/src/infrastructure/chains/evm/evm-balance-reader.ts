@@ -6,7 +6,7 @@ import type {
   PortfolioReadErrorCode,
   PortfolioSourceSnapshot
 } from '@/core/portfolio'
-import { parseEvmAccountBinding } from './evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { readPreferredEvmPortfolioBalances } from './evm-portfolio-batch'
 import {
   EvmRpcError,

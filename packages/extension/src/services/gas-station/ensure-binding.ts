@@ -1,4 +1,4 @@
-import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
+import { isMainWalletWithdrawalAccount } from '@/core/gas-station/withdrawal-eligibility'
 import { useGasStationBindingStore } from '@/store/gas-station-store'
 import type { ChainFamily, GasStationApi } from './api/endpoints'
 import { GasStationBindingError } from './binding-error'

@@ -4,7 +4,7 @@ import type {
   TransactionId
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
-import { hasReachedTransactionStatus } from './pending-transaction-graph'
+import { hasReachedTransactionStatus } from './pending-transaction-persistence'
 
 export interface PendingBroadcastRecoveryResult {
   readonly attempted: number

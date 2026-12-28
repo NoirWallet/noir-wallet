@@ -1,4 +1,4 @@
-import { supportsGasStationSigning } from '@/lib/gas-station-signing'
+import { supportsGasStationSigning } from '@/core/gas-station/signing'
 
 export type GasStationMergeWalletSource =
   | Readonly<{ kind: 'software' }>

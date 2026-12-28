@@ -1,4 +1,4 @@
-import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import {
   resolveWalletOwnedQuoteAsset,
   selectWalletOwnedQuoteAssetExecution

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { EvmNonceRecoveryState } from '@/infrastructure/chains/evm'
+import type { EvmNonceRecoveryState } from '@/services/chains/evm/evm-transfer-orchestrator'
 import { shareInFlight } from '@/lib/async-utils'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 import {

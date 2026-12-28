@@ -26,29 +26,29 @@ import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
-} from '../pending-transaction-graph'
+} from '@/services/chains/pending-transaction-persistence'
 import {
   resumeSignedTransfers,
   type PendingBroadcastRecoveryResult
-} from '../pending-transfer-recovery'
+} from '@/services/chains/pending-transfer-recovery'
 
 import {
   type AwaitingApprovalNearTransfer,
   type NearPendingTransferStore,
   type PendingNearTransfer,
   type SignedPendingNearTransfer
-} from './near-pending-transfer-store'
-import type { NearBroadcastRpc, NearReadRpc } from './near-rpc-types'
-import { prepareNearIntentsDeposit } from './near-intents-deposit-preparer'
-import { assertNearNamedAccountSigningKey } from './near-named-account-signing-key'
+} from '@/infrastructure/chains/near/near-pending-transfer-store'
+import type { NearBroadcastRpc, NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
+import { prepareNearIntentsDeposit } from '@/infrastructure/chains/near/near-intents-deposit-preparer'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import {
   assertNearTransferSigningMatchesPrepared,
   prepareNearNativeTransfer,
   prepareNearTokenTransfer,
   type PreparedNearTransfer
-} from './near-transfer-preparer'
-import type { PreparedNearConfidentialFungibleDeposit } from './near-intents-deposit-preparer'
-import { createNearTransferGraph } from './near-transaction-graph'
+} from '@/infrastructure/chains/near/near-transfer-preparer'
+import type { PreparedNearConfidentialFungibleDeposit } from '@/infrastructure/chains/near/near-intents-deposit-preparer'
+import { createNearTransferGraph } from '@/infrastructure/chains/near/near-transaction-graph'
 
 function nearTransferPayload<Kind extends 'near-transaction' | 'pea-near-transaction'>(
   kind: Kind,

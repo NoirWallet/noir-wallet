@@ -4,7 +4,7 @@ import { shareInFlight } from '@/lib/async-utils'
 import {
   hasMergeableGasStationBalance,
   isGasStationMergeSourceWallet
-} from '@/lib/gas-station-merge-eligibility'
+} from '@/core/gas-station/merge-eligibility'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import type { GasStationBalance } from '@/core/gas-station/catalog-types'

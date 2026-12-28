@@ -2,7 +2,7 @@ import {
   compareGasStationWalletOrder,
   supportsGasStationSigning,
   type GasStationSigningSource
-} from '@/lib/gas-station-signing'
+} from '@/core/gas-station/signing'
 
 export type GasStationCatalogAccount = {
   readonly walletId: string

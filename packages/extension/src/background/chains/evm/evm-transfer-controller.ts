@@ -24,17 +24,19 @@ import {
   parseEvmTransferIntent,
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
-  type EvmNonceRecoveryState,
   type ActiveEvmPortfolioContext,
   type AwaitingExternalSignatureEvmTransfer,
-  type EvmExternalSigningRequest,
-  type PeaEvmExecutionAccount,
-  type EvmTransferOrchestrator,
-  type EvmTransferApprovalResult,
-  type EvmTransferSubmission,
-  type PreparedEvmTransferApproval,
-  parseEvmAccountBinding
+  type PeaEvmExecutionAccount
 } from '@/infrastructure/chains/evm'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
+import type {
+  EvmNonceRecoveryState,
+  EvmExternalSigningRequest,
+  EvmTransferOrchestrator,
+  EvmTransferApprovalResult,
+  EvmTransferSubmission,
+  PreparedEvmTransferApproval
+} from '@/services/chains/evm/evm-transfer-orchestrator'
 import { accountContextTransition } from '../../account/account-context-transition'
 import {
   bindTransfer,

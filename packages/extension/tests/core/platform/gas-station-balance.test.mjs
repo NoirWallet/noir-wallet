@@ -10,7 +10,7 @@ import {
 import {
   hasMergeableGasStationBalance,
   isGasStationMergeSourceWallet
-} from '../../../src/lib/gas-station-merge-eligibility.ts'
+} from '../../../src/core/gas-station/merge-eligibility.ts'
 
 test('Gas Station verified refund bindings are scoped to network, wallet, account and family', () => {
   const first = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')

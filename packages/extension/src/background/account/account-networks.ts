@@ -28,7 +28,7 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import {

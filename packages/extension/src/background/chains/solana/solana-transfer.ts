@@ -9,9 +9,9 @@ import {
 } from '@/core/chains/registry'
 import {
   ChromeSessionSolanaPendingTransferStore,
-  createConfiguredSolanaRpcClient,
-  SolanaTransferOrchestrator
+  createConfiguredSolanaRpcClient
 } from '@/infrastructure/chains/solana'
+import { SolanaTransferOrchestrator } from '@/services/chains/solana/solana-transfer-orchestrator'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository

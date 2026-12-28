@@ -1,3 +1,7 @@
+import type { SigningSummary } from '@/core/keyring/domain'
+import type { PreparedSigningCommand, SigningCommandId } from '@/core/keyring/ports'
+import type { TransactionAccountScope, TransactionId } from '@/core/transactions/domain'
+
 export type BitcoinTransferAmount =
   | Readonly<{ mode: 'exact'; valueSats: string }>
   | Readonly<{ mode: 'max' }>
@@ -5,6 +9,20 @@ export type BitcoinTransferAmount =
 export interface BitcoinTransferIntent {
   readonly recipient: string
   readonly amount: BitcoinTransferAmount
+}
+
+export interface BitcoinExternalSigningRequest {
+  readonly commandId: SigningCommandId
+  readonly transactionId: TransactionId
+  readonly scope: TransactionAccountScope
+  readonly chainId: string
+  readonly summary: SigningSummary
+  readonly request: Extract<
+    PreparedSigningCommand['execution'],
+    { readonly kind: 'external' }
+  >['request']
+  readonly payloadFingerprint: string
+  readonly expiresAt: number
 }
 
 export const BITCOIN_WALLET_RUNTIME_ERROR_CODES = Object.freeze([

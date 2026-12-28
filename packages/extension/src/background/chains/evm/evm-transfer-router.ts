@@ -12,12 +12,14 @@ import {
   type EvmPendingTransferStore,
   type EvmFeeEstimate,
   type EvmReviewedFeeBudget,
-  type EvmNonceRecoveryState,
   type PeaEvmExecutionAccount,
-  type EvmTransferApprovalResult,
-  type EvmTransferSubmission,
   type PendingEvmTransfer
 } from '@/infrastructure/chains/evm'
+import type {
+  EvmNonceRecoveryState,
+  EvmTransferApprovalResult,
+  EvmTransferSubmission
+} from '@/services/chains/evm/evm-transfer-orchestrator'
 import type {
   BackgroundEvmExternalSigningRequest,
   BackgroundEvmTransferReview,

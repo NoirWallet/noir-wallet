@@ -5,11 +5,9 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
-import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/lib/gas-station-signing'
+import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/core/gas-station/signing'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 import type { Network } from '@/types'
-
-export { supportsGasStationSigning }
 
 export type GasStationSigner =
   | Readonly<{ kind: 'zec' }>

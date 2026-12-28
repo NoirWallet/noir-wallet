@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isGasStationMergeSourceWallet } from '@/lib/gas-station-merge-eligibility'
-import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
+import { isGasStationMergeSourceWallet } from '@/core/gas-station/merge-eligibility'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   GasStationMergeCommandError,

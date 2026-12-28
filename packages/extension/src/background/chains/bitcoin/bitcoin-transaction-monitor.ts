@@ -5,12 +5,14 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import type { TransactionAccountScope } from '@/core/transactions/domain'
 import {
   BitcoinTransactionMonitor,
+  type BitcoinTransactionMonitorResult
+} from '@/services/chains/bitcoin/bitcoin-transaction-monitor'
+import {
   BitcoinDiscoveryRefresher,
   BitcoinOwnedTransactionBalanceUpdater,
   IndexedDbBitcoinDiscoveryRepository,
   IndexedDbBitcoinInputReservationRepository,
-  createConfiguredBitcoinEsploraClient,
-  type BitcoinTransactionMonitorResult
+  createConfiguredBitcoinEsploraClient
 } from '@/infrastructure/chains/bitcoin'
 import {
   IndexedDbStorageV2Repository,

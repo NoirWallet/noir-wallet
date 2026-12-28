@@ -10,9 +10,9 @@ import {
 } from '../../../../src/core/chains/registry/index.ts'
 import {
   ChromeSessionNearPendingTransferStore,
-  computeNearTransactionFingerprint,
-  NearTransferOrchestrator
+  computeNearTransactionFingerprint
 } from '../../../../src/infrastructure/chains/near/index.ts'
+import { NearTransferOrchestrator } from '../../../../src/services/chains/near/near-transfer-orchestrator.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 
 const chainId = parseChainId('near:testnet').id

@@ -23,10 +23,10 @@ import { parseTransactionId } from '../../../../src/core/transactions/domain/ind
 import {
   ChromeSessionEvmPendingTransferStore,
   computeEvmSigningPayloadFingerprint,
-  EvmTransferOrchestrator,
   assertEvmTransferFresh,
   parsePendingEvmTransfer
 } from '../../../../src/infrastructure/chains/evm/index.ts'
+import { EvmTransferOrchestrator } from '../../../../src/services/chains/evm/evm-transfer-orchestrator.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 import { RheaSwapTransactionMonitor } from '../../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 

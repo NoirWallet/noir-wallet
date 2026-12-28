@@ -18,7 +18,8 @@ import {
   getCombinedSwapReviewIssue,
   getReviewedCombinedSwapFeeLimit
 } from '@/services/swap/rhea/combined-swap-review'
-import { EvmTransactionError, type EvmTransferApprovalResult } from '@/infrastructure/chains/evm'
+import { EvmTransactionError } from '@/infrastructure/chains/evm'
+import type { EvmTransferApprovalResult } from '@/services/chains/evm/evm-transfer-orchestrator'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
 import type { EvmTransferExecutionMode } from '../chains/evm/evm-transfer-controller'
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
