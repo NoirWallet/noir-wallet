@@ -1,6 +1,7 @@
 import {
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
+  NearAccountCreateUnavailableError,
   NearAccountCreationRequestError,
   assertNearAccountCreationTarget,
   type NearAccountCreateReceipt,
@@ -34,7 +35,8 @@ export type NearChainOpenKeys = {
 
 export type NearChainOpenOutcome =
   | { readonly status: 'created'; readonly accountId: string }
-  | { readonly status: 'taken' | 'rejected' | 'timeout' | 'unavailable' | 'invalid' | 'abandoned' }
+  | { readonly status: 'taken' | 'timeout' | 'invalid' | 'abandoned' }
+  | { readonly status: 'rejected' | 'unavailable'; readonly message?: string }
 
 export interface NearChainOpenReceipt {
   readonly accountId: string
@@ -163,9 +165,13 @@ async function post(
       error instanceof NearAccountCreateResponseError ||
       error instanceof NearAccountCreateInvalidResponseError
     ) {
-      return { status: 'rejected' }
+      return error instanceof NearAccountCreateResponseError && error.serverMessage
+        ? { status: 'rejected', message: error.serverMessage }
+        : { status: 'rejected' }
     }
-    return { status: 'unavailable' }
+    return error instanceof NearAccountCreateUnavailableError && error.serverMessage
+      ? { status: 'unavailable', message: error.serverMessage }
+      : { status: 'unavailable' }
   }
   const receipt: NearChainOpenReceipt = {
     accountId: target.accountId,

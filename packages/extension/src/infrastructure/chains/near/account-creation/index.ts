@@ -5,6 +5,7 @@ export {
   NearAccountCreationRequestError,
   assertNearAccountCreationTarget,
   parseNearAccountCreateResponse,
+  parseNearAccountCreateServerMessage,
   submitNearAccountCreation,
   type NearAccountCreateReceipt,
   type NearAccountCreationKind,
