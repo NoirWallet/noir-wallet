@@ -1,6 +1,6 @@
 import { fourMemeGasIdempotencyKey } from './gas-key'
 import { NoirApiError } from '@/services/api/noir-api-client'
-import { GAS_REQUEST_TERMINAL, gasRequestPollDelay } from '@/services/gas-station/request-gas'
+import { GasRequestStopped, requestGas } from '@/services/gas-station/request-gas'
 import type { GasStationApi } from '@/services/gas-station/api/endpoints'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 
@@ -36,28 +36,18 @@ export async function requestFourMemeGas(input: {
     input.amount
   )
   const recipient = input.address.toLowerCase()
-  const signed = await input.sign({
+  const request = {
     idempotency_key: idempotencyKey,
-    chain: 'bnb',
+    chain: 'bnb' as const,
     amount: input.amount,
     recipient
-  })
-  const created = await api.createGasRequest({
-    idempotency_key: idempotencyKey,
-    chain: 'bnb',
-    recipient,
-    amount: input.amount,
-    ...signed
-  })
-  let status = created.status
-  const startedAt = Date.now()
-  while (!GAS_REQUEST_TERMINAL.has(status)) {
-    await new Promise(resolve => setTimeout(resolve, gasRequestPollDelay(startedAt)))
-    const detail = await api.gasRequest(created.id)
-    status = detail.status
   }
-  if (status !== 'SETTLED') {
-    throw new Error('The gas request was not completed.')
+  const signed = await input.sign(request)
+  try {
+    await requestGas({ api, request: { ...request, ...signed } })
+  } catch (error) {
+    if (error instanceof GasRequestStopped) throw new Error('The gas request was not completed.')
+    throw error
   }
 }
 

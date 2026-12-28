@@ -17,7 +17,8 @@ import {
 } from '../../../src/services/gas-station/dispatch.ts'
 import { previewGasFunding } from '../../../src/services/gas-station/funding.ts'
 import {
-  requestGasThenContinue,
+  requestGas,
+  waitForGasSettlement,
   gasRequestPollDelay
 } from '../../../src/services/gas-station/request-gas.ts'
 import {
@@ -568,22 +569,21 @@ test('Gas request polling continues only after SETTLED and reuses the supplied k
   const input = {
     api,
     request: {
+      idempotency_key: 'same-key',
       chain: 'eth',
       recipient: '0xabc',
       amount: '20',
       time: 1,
       signature: 'sig'
     },
-    idempotencyKey: 'same-key',
     signal: new AbortController().signal,
-    onStatus: () => {},
-    wait: async () => {},
-    continue: async () => {
-      continued += 1
-    }
+    wait: async () => {}
   }
-  await requestGasThenContinue(input)
-  await requestGasThenContinue(input)
+  const onFunded = () => {
+    continued += 1
+  }
+  await requestGas(input).then(onFunded)
+  await requestGas(input).then(onFunded)
   assert.equal(continued, 2)
   assert.deepEqual(keys, ['same-key', 'same-key'])
   assert.equal(reads, 6)
@@ -593,7 +593,7 @@ test('Gas request terminal failures do not continue the transaction', async () =
   for (const status of ['RELEASED', 'REJECTED', 'FAILED']) {
     let continued = 0
     await assert.rejects(
-      requestGasThenContinue({
+      requestGas({
         api: {
           createGasRequest: async () => ({ id: '9', status: 'PENDING' }),
           gasRequest: async () => ({
@@ -602,19 +602,17 @@ test('Gas request terminal failures do not continue the transaction', async () =
           })
         },
         request: {
+          idempotency_key: 'once',
           chain: 'eth',
           recipient: '0xabc',
           amount: '20',
           time: 1,
           signature: 'sig'
         },
-        idempotencyKey: 'once',
         signal: new AbortController().signal,
-        onStatus: () => {},
-        wait: async () => {},
-        continue: async () => {
-          continued += 1
-        }
+        wait: async () => {}
+      }).then(() => {
+        continued += 1
       }),
       status === 'RELEASED' ? /released/ : /not bound/
     )
@@ -626,30 +624,48 @@ test('An aborted gas request does not continue the transaction', async () => {
   let continued = 0
   const controller = new AbortController()
   await assert.rejects(
-    requestGasThenContinue({
+    requestGas({
       api: {
         createGasRequest: async () => ({ id: '9', status: 'PENDING' }),
         gasRequest: async () => ({ status: 'SETTLED', error: null })
       },
       request: {
+        idempotency_key: 'once',
         chain: 'eth',
         recipient: '0xabc',
         amount: '20',
         time: 1,
         signature: 'sig'
       },
-      idempotencyKey: 'once',
       signal: controller.signal,
-      onStatus: () => {},
       wait: async () => {
         controller.abort()
-      },
-      continue: async () => {
-        continued += 1
       }
+    }).then(() => {
+      continued += 1
     })
   )
   assert.equal(continued, 0)
+})
+
+test('a locked wallet pauses gas settlement before querying the pending request', async () => {
+  let unlocked = true
+  let reads = 0
+  const result = await waitForGasSettlement({
+    api: {
+      gasRequest: async () => {
+        reads += 1
+        return { status: 'SETTLED' }
+      }
+    },
+    request: { id: '9', status: 'PENDING' },
+    wait: async () => {
+      unlocked = false
+    },
+    canPoll: async () => unlocked
+  })
+  assert.equal(result, 'paused')
+  assert.equal(reads, 0)
 })
 
 test('Gas Station reuses a cached address binding and binds only when the account is unbound', async () => {
