@@ -6,6 +6,7 @@ import {
   createRheaSwapBinding,
   getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
+  resolveSelectedWalletOwnedQuoteAsset,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
@@ -1412,6 +1413,59 @@ test.describe('quote deposit transfer client', () => {
         mappings
       }).map(candidate => candidate.blockchain)
     ).toEqual(['eth', 'btc', 'eth'])
+  })
+
+  test('resolves a selected NEAR catalog token at zero when the portfolio omitted it', () => {
+    const eth = {
+      ...token('nep141:eth.bridge.near', 'near', 18),
+      rheaChainId: 'near',
+      contractAddress: 'eth.bridge.near',
+      symbol: 'ETH'
+    }
+    const model = portfolio()
+    expect(resolveWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)).toBeNull()
+    expect(
+      listWalletSwapSourceTokens([eth], model, receiveTargets, {
+        includeZcash: false,
+        mappings
+      })
+    ).toEqual([])
+    expect(resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)).toMatchObject({
+      family: 'near',
+      sourceAssetId: 'nep141:eth.bridge.near',
+      refundAddress: 'alice.near',
+      asset: {
+        asset: { id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near` },
+        metadata: { decimals: 18 },
+        balance: {
+          availableRaw: '0',
+          mainRaw: '0',
+          privateOnchainRaw: '0'
+        }
+      },
+      networkFeeAsset: { asset: { id: NEAR_ASSET_ID } }
+    })
+
+    const held = {
+      asset: {
+        id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near`,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'eth.bridge.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'ETH', decimals: 18 },
+      balance: {
+        availableRaw: '2963',
+        mainRaw: '2963',
+        privateOnchainRaw: '0'
+      }
+    }
+    model.assets.push(held)
+    expect(
+      resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)?.asset.balance
+        .availableRaw
+    ).toBe('2963')
   })
 
   test('resolves a managed destination address even when the destination Token is not enabled', () => {

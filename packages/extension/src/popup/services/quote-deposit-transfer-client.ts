@@ -628,6 +628,90 @@ export function resolveWalletOwnedQuoteAsset(
   return null
 }
 
+const ZERO_SELECTED_PORTFOLIO_BALANCE = Object.freeze({
+  totalRaw: '0',
+  spendableRaw: '0',
+  availableRaw: '0',
+  pendingRaw: '0',
+  mainRaw: '0',
+  privateRaw: '0',
+  privateOnchainRaw: '0',
+  confidentialRaw: '0'
+})
+
+function selectedNearCatalogAssetId(
+  token: SwapToken,
+  mappings: readonly AssetProtocolSourceMapping[]
+): string | null {
+  const mapping = mappings.find(candidate => candidate.protocolAssetId === token.assetId)
+  if (mapping) return mapping.assetId
+  return resolveIntentsWalletAsset(token, DEFAULT_NETWORK)?.assetId ?? null
+}
+
+/** Selected catalog source. A NEAR token omitted from the home portfolio still
+ * resolves at zero so Incognito can keep its refund address. */
+export function resolveSelectedWalletOwnedQuoteAsset(
+  token: SwapToken,
+  portfolio: PortfolioReadModel,
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+): WalletOwnedQuoteAsset | null {
+  const owned = resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets, mappings)
+  if (owned) return owned
+  if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) return null
+  const assetId = selectedNearCatalogAssetId(token, mappings)
+  if (!assetId || portfolio.assets.some(candidate => candidate.asset.id === assetId)) return null
+  let parsed: ReturnType<typeof parseAssetId>
+  try {
+    parsed = parseAssetId(assetId)
+  } catch {
+    return null
+  }
+  const chain = portfolio.chains.find(candidate => candidate.chain.id === parsed.chainId)
+  if (
+    !chain ||
+    chain.chain.family !== 'near' ||
+    chain.chain.capabilities.transaction.status !== 'available' ||
+    !Number.isInteger(token.decimals) ||
+    token.decimals < 0
+  ) {
+    return null
+  }
+  const networkFeeAsset = portfolio.assets.find(
+    candidate => candidate.asset.chainId === chain.chain.id && candidate.asset.kind === 'native'
+  )
+  if (!networkFeeAsset) return null
+  const receiveTarget = resolveReceiveTarget(chain, receiveTargets)
+  if (!receiveTarget || receiveTarget.kind !== 'near') return null
+  const asset = Object.freeze({
+    asset: Object.freeze({
+      id: parsed.id,
+      chainId: parsed.chainId,
+      namespace: parsed.namespace,
+      reference: parsed.reference,
+      kind: parsed.namespace === 'slip44' ? ('native' as const) : ('token' as const)
+    }),
+    metadata: Object.freeze({
+      name: token.name || token.symbol,
+      symbol: token.symbol,
+      decimals: token.decimals
+    }),
+    source: 'protocol' as const,
+    balance: ZERO_SELECTED_PORTFOLIO_BALANCE,
+    chainAccountIds: Object.freeze(networkFeeAsset.chainAccountIds ?? []),
+    freshness: 'fresh' as const,
+    updatedAt: networkFeeAsset.updatedAt ?? 0
+  })
+  return Object.freeze({
+    family: 'near',
+    asset,
+    networkFeeAsset,
+    chain,
+    sourceAssetId: token.assetId,
+    refundAddress: receiveTarget.address
+  })
+}
+
 export function resolvePrivateQuoteAddress(
   target: AdditionalReceiveTargetView | null,
   addresses: ReadonlyMap<string, string>

@@ -146,16 +146,79 @@ test('selects the PEA balance and refund address for Incognito NEAR execution', 
   expect(incognito?.refundAddress).toBe(PEA)
   expect(selectNearQuoteAssetExecution(source, 'private', MAIN)).toBeNull()
   expect(selectNearQuoteAssetExecution(source, 'private', PEA.toUpperCase())).toBeNull()
-  expect(
-    selectNearQuoteAssetExecution(
-      {
-        ...source,
-        asset: balance({ availableRaw: '100', mainRaw: '40', privateRaw: '60' })
+  const missingBucket = selectNearQuoteAssetExecution(
+    {
+      ...source,
+      asset: balance({ availableRaw: '100', mainRaw: '40', privateRaw: '60' })
+    },
+    'private',
+    PEA
+  )
+  expect(missingBucket?.asset.balance.availableRaw).toBe('0')
+  expect(missingBucket?.refundAddress).toBe(PEA)
+  const unsplit = selectNearQuoteAssetExecution(
+    {
+      ...source,
+      asset: balance({ availableRaw: '100' }),
+      networkFeeAsset: balance({ availableRaw: '100' })
+    },
+    'private',
+    PEA
+  )
+  expect(unsplit?.asset.balance.availableRaw).toBe('0')
+  expect(unsplit?.networkFeeAsset.balance.availableRaw).toBe('0')
+  expect(unsplit?.refundAddress).toBe(PEA)
+})
+
+test('keeps NEAR ETH Incognito identity when the PEA bucket is missing or zero', () => {
+  const eth = {
+    family: 'near',
+    refundAddress: MAIN,
+    asset: {
+      asset: {
+        id: 'near:mainnet/nep141:eth.bridge.near',
+        chainId: 'near:mainnet',
+        kind: 'token'
       },
-      'private',
-      PEA
-    )
-  ).toBeNull()
+      metadata: { decimals: 18, symbol: 'ETH' },
+      balance: {
+        availableRaw: '2963',
+        mainRaw: '2963',
+        privateRaw: '0'
+      }
+    },
+    networkFeeAsset: balance({
+      availableRaw: '100',
+      mainRaw: '100',
+      privateRaw: '0',
+      privateOnchainRaw: '0',
+      confidentialRaw: '0'
+    })
+  }
+  expect(selectNearQuoteAssetExecution(eth, 'main')?.asset.balance.availableRaw).toBe('2963')
+  const missing = selectNearQuoteAssetExecution(eth, 'private', PEA)
+  expect(missing?.asset.balance.availableRaw).toBe('0')
+  expect(missing?.refundAddress).toBe(PEA)
+  const zero = selectNearQuoteAssetExecution(
+    {
+      ...eth,
+      asset: {
+        ...eth.asset,
+        balance: {
+          availableRaw: '2963',
+          mainRaw: '2963',
+          privateRaw: '0',
+          privateOnchainRaw: '0',
+          confidentialRaw: '0'
+        }
+      }
+    },
+    'private',
+    PEA
+  )
+  expect(zero?.asset.balance.availableRaw).toBe('0')
+  expect(zero?.refundAddress).toBe(PEA)
+  expect(selectNearQuoteAssetExecution(eth, 'private', MAIN)).toBeNull()
 })
 
 test('keeps native NEAR and wNEAR on separate wallet assets', () => {

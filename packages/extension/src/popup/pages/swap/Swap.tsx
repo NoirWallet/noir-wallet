@@ -250,6 +250,7 @@ import {
   quoteDepositTransferClient,
   resolvePrivateQuoteAddress,
   resolveRheaSwapDestinationIdentity,
+  resolveSelectedWalletOwnedQuoteAsset,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
@@ -1605,7 +1606,7 @@ function SwapWorkflow({
   const walletOwnedSourceBase = useMemo(
     () =>
       !swap.isZecSource && swap.tokenIn && portfolio
-        ? resolveWalletOwnedQuoteAsset(swap.tokenIn, portfolio, receiveTargets)
+        ? resolveSelectedWalletOwnedQuoteAsset(swap.tokenIn, portfolio, receiveTargets)
         : null,
     [swap.isZecSource, swap.tokenIn, portfolio, receiveTargets]
   )
@@ -2319,20 +2320,18 @@ function SwapWorkflow({
           ? !swap.isZecSource || !zcashSourceAddress
             ? t('swap.confidentialSourceRequired')
             : null
-          : requiresRecipientAddress || !resolvedRefundAddress
-            ? t('swap.walletSourceRequired')
-            : !isZecDestination && !walletDestinationTarget
-              ? t('swap.noReceiveAccount')
-              : swap.isZecSource && !hasManagedZcashDestination
-                ? t('swap.noZcashAccount')
-                : executionSourceMode === 'private' &&
-                    !swap.isZecSource &&
-                    !sourcePrivateExecutionAddress
-                  ? t('swap.noIncognitoSource')
-                  : destinationMode === 'private' &&
-                      !isZecDestination &&
-                      !destinationPrivateExecutionAddress
-                    ? t('swap.noIncognitoRecipient')
+          : executionSourceMode === 'private' && !swap.isZecSource && !sourcePrivateExecutionAddress
+            ? t('swap.noIncognitoSource')
+            : destinationMode === 'private' &&
+                !isZecDestination &&
+                !destinationPrivateExecutionAddress
+              ? t('swap.noIncognitoRecipient')
+              : requiresRecipientAddress || !resolvedRefundAddress
+                ? t('swap.walletSourceRequired')
+                : !isZecDestination && !walletDestinationTarget
+                  ? t('swap.noReceiveAccount')
+                  : swap.isZecSource && !hasManagedZcashDestination
+                    ? t('swap.noZcashAccount')
                     : isZecDestination &&
                         getFundingSourceUnavailableReason(zcashKeySource, zecDestinationType)
                       ? t('swap.noZcashSource')

@@ -75,13 +75,12 @@ function selectNearBalance(
   asset: PortfolioAssetView,
   mode: 'main' | 'private'
 ): PortfolioAssetView | null {
-  // Incognito execution needs the PEA bucket. availableRaw can include the Main account.
-  if (mode === 'private' && asset.balance.privateOnchainRaw === undefined) return null
-  const selectedRaw = readNearSwapBalanceRaw(
-    asset.balance,
-    mode === 'private' ? 'incognito' : 'main'
-  )
-  if (selectedRaw === undefined) return null
+  // Incognito spends only the PEA bucket. A missing bucket is zero, not Main or Shield.
+  const selectedRaw =
+    mode === 'private'
+      ? (asset.balance.privateOnchainRaw ?? '0')
+      : readNearSwapBalanceRaw(asset.balance, 'main')
+  if (selectedRaw === undefined || !RAW_AMOUNT.test(selectedRaw)) return null
   return Object.freeze({
     ...asset,
     balance: Object.freeze({
