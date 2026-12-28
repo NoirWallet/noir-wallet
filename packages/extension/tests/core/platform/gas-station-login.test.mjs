@@ -15,7 +15,7 @@ import {
   resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
   supportsGasStationSigning
-} from '../../../src/background/gas-station/gas-station-signer-model.ts'
+} from '../../../src/core/gas-station/signer-selection.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
 import { AccountTokenClient } from '../../../src/services/gas-station/api/account-token.ts'
 

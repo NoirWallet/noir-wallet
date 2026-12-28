@@ -5,16 +5,13 @@ import { getZcashChainId } from '@/core/chains/registry'
 import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import { receiveTargetsClient } from '@/services/account/receive-targets-client'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
-import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { gasStationApi } from '@/services/gas-station/api/popup-client'
-import { ensureGasStationDepositRefundBound } from '@/services/gas-station/ensure-binding'
 import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { toast } from '@/store/toast-store'
-import { useWalletStore } from '@/store/wallet-store'
-import { readGasStationAccountIdentitySync } from '@/services/gas-station/account-scope'
+import { readGasStationAccountContext } from '@/services/gas-station/account-scope'
 import { useGasStationAccountScope } from './use-gas-station-account-scope'
 import {
   gasStationBalanceScope,
@@ -22,15 +19,14 @@ import {
   useGasStationChainStore
 } from '@/store/gas-station-store'
 import {
-  resolveWalletOwnedQuoteAsset,
-  selectWalletOwnedQuoteAssetExecution
-} from '@/services/swap/quote-deposit-transfer-client'
-import {
-  approveGasStationDepositSend,
-  prepareGasStationDepositSend,
   rejectGasStationDepositSend,
   type PreparedDepositSend
 } from '@/services/gas-station/deposit-client'
+import {
+  prepareGasStationDeposit,
+  resolveGasStationDepositSource,
+  submitGasStationDeposit
+} from '@/services/gas-station/deposit-submission'
 import {
   DEPOSIT_USD_DECIMALS,
   listDepositAssets,
@@ -43,7 +39,7 @@ import {
   gasStationDepositIntentKey,
   isCurrentGasStationDepositIntent,
   type GasStationDepositIntent
-} from '../deposit-modal/intent'
+} from '@/core/gas-station/deposit-intent'
 import {
   fetchGasStationDepositQuote,
   resolveGasStationDepositCreditAccount,
@@ -113,10 +109,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [sendError, setSendError] = useState<string | null>(null)
   // Post-submit warnings must survive a later quote refresh of the same amount.
   const sendErrorAmountRef = useRef<string | null>(null)
-  const [pendingReport, setPendingReport] = useState<{
-    address: string
-    scope: string
-  } | null>(null)
+  const [pendingReport, setPendingReport] = useState(false)
   const [catalog, setCatalog] = useState<
     readonly import('@/core/chains/swap-token-catalog').SwapToken[]
   >([])
@@ -253,20 +246,14 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     (waitingForFreshQuote ||
       (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey)))
   )
-  const source =
-    pair && portfolio.model && receiveTargets?.scope === scope
-      ? resolveWalletOwnedQuoteAsset(pair.origin, portfolio.model, receiveTargets.targets)
-      : null
-  const sendSource = source
-    ? selectWalletOwnedQuoteAssetExecution(source, 'main', undefined, true)
-    : null
   const boundSource =
-    sendSource &&
-    sendSource.family !== 'bitcoin' &&
-    (sendSource.family === 'evm' || sendSource.family === 'near'
-      ? sendSource.refundAddress.toLowerCase() === normalizedRefund
-      : sendSource.refundAddress === normalizedRefund)
-      ? sendSource
+    pair && portfolio.model && receiveTargets?.scope === scope
+      ? resolveGasStationDepositSource(
+          pair.origin,
+          portfolio.model,
+          receiveTargets.targets,
+          normalizedRefund
+        )
       : null
   const depositIntent: GasStationDepositIntent = {
     network,
@@ -409,28 +396,10 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     setPrepared(null)
   }
 
-  async function report(address: string, expectedScope: string) {
-    const state = useWalletStore.getState()
-    const identity = readGasStationAccountIdentitySync()
-    if (
-      !validScope ||
-      expectedScope !== scope ||
-      state.currentNetwork !== network ||
-      identity?.walletId !== walletId ||
-      identity?.accountId !== accountId
-    )
-      throw new Error('Wallet changed; return to this account before reporting')
-    return gasStationApi.reportDeposit({ deposit_address: address })
-  }
-
   function readDepositIntent(): GasStationDepositIntent {
-    const state = useWalletStore.getState()
-    const identity = readGasStationAccountIdentitySync()
     const selected = selectedAssetRef.current
     return {
-      network: state.currentNetwork,
-      walletId: identity?.walletId ?? null,
-      accountId: identity?.accountId ?? null,
+      ...readGasStationAccountContext(),
       amount: amountRef.current,
       selectedAssetId: selected?.asset.assetId ?? null,
       selectedFundingSource: selected?.asset.fundingSource ?? null,
@@ -457,6 +426,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       (family !== 'evm' && family !== 'solana' && family !== 'near') ||
       !normalizedRefund ||
       !selectedWalletId ||
+      !selectedAccountId ||
       network !== 'mainnet'
     )
       return
@@ -468,40 +438,25 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     const depositStillCurrent = () =>
       openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
-      await ensureGasStationDepositRefundBound({
-        mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(accountCatalog)?.walletId,
-        keyDomainId: selectedWalletId,
-        scope,
-        family,
-        address: normalizedRefund,
-        api: gasStationApi,
-        isCurrent: depositStillCurrent
-      })
-      if (!depositStillCurrent()) return
-      const send = await prepareGasStationDepositSend({
+      const send = await prepareGasStationDeposit({
         context: {
           network,
-          walletId: selectedWalletId!,
-          accountId: selectedAccountId!,
+          walletId: selectedWalletId,
+          accountId: selectedAccountId,
           portfolio: portfolio.model,
           catalog,
-          target: depositTarget,
-          boundRefundAddress: boundSource.refundAddress,
-          isActive: () => {
-            const state = useWalletStore.getState()
-            const identity = readGasStationAccountIdentitySync()
-            return (
-              state.currentNetwork === network &&
-              identity?.walletId === selectedWalletId &&
-              identity?.accountId === selectedAccountId
-            )
-          }
+          target: depositTarget
         },
         assetId: asset.assetId,
         amountRaw: quoteAmount,
         quote: quoteState.quote,
-        source: boundSource
+        source: boundSource,
+        accountCatalog,
+        refundFamily: family,
+        refundAddress: normalizedRefund,
+        isCurrent: depositStillCurrent
       })
+      if (!send) return
       if (!depositStillCurrent() || !send.context.isActive()) {
         await rejectGasStationDepositSend(send)
         return
@@ -524,40 +479,24 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     sendErrorAmountRef.current = null
     setSendError(null)
     try {
-      const submission = await approveGasStationDepositSend(send)
-      if (submission.value.status !== 'broadcast') {
+      const warning = await submitGasStationDeposit(send, scope, () => {
+        setPendingReport(true)
+        sendErrorAmountRef.current = null
+        setSendError(null)
+        toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
+        onOpenChange(false)
+        clearPrepared()
+        try {
+          onUpdate?.()
+        } catch {}
+      })
+      if (warning) {
         clearPrepared()
         sendErrorAmountRef.current = amount
-        setSendError(
-          'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
-        )
-        return
+        setSendError(warning)
+      } else {
+        setPendingReport(false)
       }
-      const pending = {
-        address: send.quote.depositAddress,
-        scope: JSON.stringify([network, send.context.walletId, send.context.accountId])
-      }
-      setPendingReport(pending)
-      sendErrorAmountRef.current = null
-      setSendError(null)
-      toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
-      onOpenChange(false)
-      clearPrepared()
-      try {
-        onUpdate?.()
-      } catch {}
-      try {
-        await report(pending.address, pending.scope)
-      } catch (error) {
-        console.error(error)
-      }
-      setPendingReport(null)
-    } catch (error) {
-      clearPrepared()
-      sendErrorAmountRef.current = amount
-      setSendError(
-        `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
-      )
     } finally {
       busyRef.current = false
       setBusy(false)

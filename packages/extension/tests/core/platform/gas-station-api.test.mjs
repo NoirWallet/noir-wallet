@@ -24,11 +24,12 @@ const {
   resolveGasStationDepositCreditAccount,
   fetchGasStationDepositQuote
 } = await import('../../../src/services/gas-station/deposit-quote.ts')
-const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
+const { fetchGasStationWithdrawQuote, resolveGasStationWithdrawPair } =
   await import('../../../src/services/gas-station/withdraw-quote.ts')
+import { gasStationWithdrawAmountRaw } from '../../../src/core/gas-station/withdrawal-amount.ts'
 const { selectGasStationWithdrawAddresses } =
   await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
-import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
+import { isCurrentGasStationDepositIntent } from '../../../src/core/gas-station/deposit-intent.ts'
 import {
   resolveDepositTokenAmount,
   tokenToUsd,

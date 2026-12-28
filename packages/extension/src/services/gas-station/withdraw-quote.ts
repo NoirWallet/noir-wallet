@@ -1,6 +1,6 @@
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-import { parsePositiveDisplayUnitAmount } from '@/lib/number-format'
+import { gasStationWithdrawAmountRaw } from '@/core/gas-station/withdrawal-amount'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import type {
   QuoteParams,
@@ -13,13 +13,6 @@ import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote
 import type { ChainToken, GasStationChain } from '@/core/gas-station/catalog-types'
 import { gasStationWalletChainId } from '@/core/gas-station/supported-chains'
 import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'
-
-export const WITHDRAW_USD_DECIMALS = 6
-
-/** Convert a Gas Station USD amount into NEAR USDC base units. */
-export function gasStationWithdrawAmountRaw(amount: string): string | null {
-  return amount.endsWith('.') ? null : parsePositiveDisplayUnitAmount(amount, WITHDRAW_USD_DECIMALS)
-}
 
 function contractsMatch(family: string, left: string, right: string): boolean {
   if (family === 'evm') return left.toLowerCase() === right.toLowerCase()

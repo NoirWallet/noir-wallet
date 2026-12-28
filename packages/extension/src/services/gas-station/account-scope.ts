@@ -58,6 +58,16 @@ export function readGasStationAccountIdentitySync(): ActiveAccountIdentity | nul
   })
 }
 
+export function readGasStationAccountContext() {
+  const { currentNetwork: network } = useWalletStore.getState()
+  const identity = readGasStationAccountIdentitySync()
+  return {
+    network,
+    walletId: identity?.walletId ?? null,
+    accountId: identity?.accountId ?? null
+  }
+}
+
 export async function resolvePopupGasStationAccountIdentity(): Promise<ActiveAccountIdentity | null> {
   const remembered = readGasStationAccountIdentitySync()
   if (remembered) return remembered

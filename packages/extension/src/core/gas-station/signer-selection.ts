@@ -4,7 +4,7 @@ import {
   getNearNetworkConfig,
   getSolanaNetworkConfig
 } from '@/config/networks'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/lib/gas-station-signing'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 import type { Network } from '@/types'
