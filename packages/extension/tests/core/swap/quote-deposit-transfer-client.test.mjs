@@ -13,6 +13,14 @@ import {
   selectWalletOwnedQuoteAssetExecution,
   submitZcashQuoteDeposit
 } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+import {
+  cancelLedgerWalletSession,
+  completeRemoteLedgerWalletWork,
+  listLedgerWalletWork,
+  markLedgerWalletHostMounted,
+  subscribeLedgerWalletSession,
+  unmarkLedgerWalletHostMounted
+} from '../../../src/popup/services/ledger-wallet-session.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import {
@@ -140,6 +148,131 @@ test('ZEC deposits bind the reviewed account and never fall back from PCZT to lo
   expect(sent).toEqual([
     { ...payment, txType: 'swap', expectedAccountKey: 'mainnet_wallet_account' }
   ])
+})
+
+test('Ledger ZEC swap submission returns the local transaction id created for the broadcast', async () => {
+  const accountKey = 'mainnet_wallet_account'
+  const transactionId = 'tx-ledger-swap'
+  const txHash = 'ledger-swap-hash'
+  const sessionStore = new Map()
+  const originalChrome = globalThis.chrome
+  const originalIndexedDb = globalThis.indexedDB
+  globalThis.chrome = {
+    storage: {
+      session: {
+        async set(values) {
+          for (const [key, value] of Object.entries(values)) sessionStore.set(key, value)
+        },
+        async get(key) {
+          if (typeof key === 'string') {
+            return sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {}
+          }
+          return {}
+        }
+      }
+    }
+  }
+  globalThis.indexedDB = {
+    open() {
+      const request = {}
+      queueMicrotask(() => {
+        request.result = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            return {
+              objectStore() {
+                return {
+                  get() {
+                    const read = {}
+                    queueMicrotask(() => {
+                      read.result = [
+                        {
+                          id: transactionId,
+                          txHash,
+                          status: 'pending',
+                          type: 'swap',
+                          amount: '1',
+                          to: 'deposit',
+                          from: 'source',
+                          fromType: 'shielded',
+                          fee: '0.0001',
+                          timestamp: 1,
+                          network: 'mainnet',
+                          quoteBinding: {
+                            provider: 'rhea-cross-chain-dex',
+                            depositAddress: 'deposit',
+                            quoteHandle: 'rhea-quote:ledger'
+                          }
+                        }
+                      ]
+                      read.onsuccess()
+                    })
+                    return read
+                  }
+                }
+              }
+            }
+          },
+          close() {}
+        }
+        request.onsuccess()
+      })
+      return request
+    }
+  }
+
+  markLedgerWalletHostMounted()
+  const completed = new Set()
+  const stop = subscribeLedgerWalletSession(() => {
+    queueMicrotask(() => {
+      for (const work of listLedgerWalletWork()) {
+        if (completed.has(work.id)) continue
+        completed.add(work.id)
+        completeRemoteLedgerWalletWork(work.id, txHash)
+      }
+    })
+  })
+
+  try {
+    const ledger = depositAccount({
+      kind: 'hardware',
+      hardware: { vendor: 'ledger', capabilities: ['zcash'] }
+    })
+    await expect(
+      submitZcashQuoteDeposit(
+        { network: 'mainnet', walletId: 'wallet', accountId: 'account', account: ledger },
+        {
+          to: 'deposit',
+          amount: '1',
+          from: 'source',
+          fromType: 'shielded',
+          fee: '0.0001',
+          marginalFeeZats: 5000,
+          feeQuoteId: 'fee-1',
+          quoteBinding: {
+            provider: 'rhea-cross-chain-dex',
+            depositAddress: 'deposit',
+            quoteHandle: 'rhea-quote:ledger'
+          }
+        },
+        async () => {
+          throw new Error('software send must not run')
+        }
+      )
+    ).resolves.toEqual({
+      step: 'success',
+      txHash,
+      transactionId,
+      accountKey,
+      monitored: true
+    })
+  } finally {
+    stop()
+    cancelLedgerWalletSession()
+    unmarkLedgerWalletHostMounted()
+    globalThis.chrome = originalChrome
+    globalThis.indexedDB = originalIndexedDb
+  }
 })
 
 function portfolio() {

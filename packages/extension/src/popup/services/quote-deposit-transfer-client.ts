@@ -49,6 +49,7 @@ import {
   type AccountNetworksView
 } from './account-networks-client'
 import { InsufficientBalanceError } from '@/lib/errors'
+import { loadTransactions } from '@/lib/indexed-db'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
   createAssetId,
@@ -200,7 +201,22 @@ export async function submitZcashQuoteDeposit(
       title: 'Swap',
       network: network === 'testnet' ? 'Zcash Testnet' : 'Zcash'
     })
-    return { step: 'success', txHash, accountKey: expectedAccountKey, monitored: true }
+    const records = await loadTransactions(expectedAccountKey)
+    const recorded =
+      records.find(transaction => transaction.txHash === txHash) ??
+      records.find(
+        transaction =>
+          quoteBinding.quoteHandle !== undefined &&
+          transaction.quoteBinding?.quoteHandle === quoteBinding.quoteHandle &&
+          (transaction.txHash === '' || transaction.txHash === txHash)
+      )
+    return {
+      step: 'success',
+      txHash,
+      transactionId: recorded?.id,
+      accountKey: expectedAccountKey,
+      monitored: true
+    }
   }
   if (!isSidePanelSurface(window.location.search)) {
     await openHardwareSignTab(request)
