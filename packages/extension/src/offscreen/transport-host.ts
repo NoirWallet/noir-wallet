@@ -30,7 +30,7 @@ import {
   TransportTunnelSupervisor,
   type TransportTunnelLink,
   type TransportTunnelWait
-} from '@/core/transport/tunnel-supervisor'
+} from '@/infrastructure/transport/tunnel-supervisor'
 import {
   readTransportPrewarmOriginsFromBackground,
   readTransportRoutingFromBackground

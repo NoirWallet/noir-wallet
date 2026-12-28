@@ -16,7 +16,7 @@ import {
   handleTransportRelayMessage,
   type TransportRelayReply
 } from '@/infrastructure/transport/private-fetch-relay'
-import { serveTransportWorkerPort } from '@/core/transport/worker-port-host'
+import { serveTransportWorkerPort } from '@/infrastructure/transport/worker-port-host'
 import { readTransportRoutingFromBackground } from '@/infrastructure/transport/preferences'
 import {
   closeTransportTunnel,
