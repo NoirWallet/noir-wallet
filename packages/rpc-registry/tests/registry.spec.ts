@@ -206,8 +206,14 @@ test('keeps ordinary RPC ordering and availability during sustained Bonsai and m
   let snapshot = createEmptySnapshot()
   for (const round of [1, 2, 3]) {
     const next = advanceMonitorState(snapshot, failures, round * 300_000)
-    expect(next.notifications).toEqual([])
-    snapshot = next.snapshot
+    expect(next.notifications).toMatchObject([
+      {
+        kind: round === 1 ? 'opened' : 'reminder',
+        failed: 1,
+        counts: { rpc: 0, bonsai: 1, mempool: 1 }
+      }
+    ])
+    snapshot = markNotificationSent(next.snapshot, next.notifications[0], round * 300_000)
   }
   const { quarantine } = updateEndpointQuarantine(RPC_REGISTRY, {}, snapshot, failures)
   expect(quarantine).toEqual({})
