@@ -3,7 +3,6 @@ import { getChainAdapter } from '@/services/chains'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
-import { getBitcoinNetworkConfig } from '@/config/networks'
 import { getZcashChainId } from '@/core/chains/registry'
 import { displayedTransactionNetworkFee, parseTransactionId } from '@/core/transactions/domain'
 import { loadTransactions } from '@/lib/indexed-db'
@@ -454,11 +453,7 @@ export function MultichainActivityDetail({
       )
   const fee = displayedTransactionNetworkFee(visibleItem.snapshot)
   const feeAsset = fee ? assetMetadata.get(fee.assetId) : undefined
-  const recoveryAction = getActivityRecoveryAction(
-    visibleItem,
-    evmChainIds,
-    getBitcoinNetworkConfig(network).chainId
-  )
+  const recoveryFamily = getActivityRecoveryAction(visibleItem, chainMetadata)
   const needsSubmissionCheck =
     activeConfidentialPlan !== null && needsConfidentialSubmissionCheck(activeConfidentialPlan)
   const canCheckSubmission =
@@ -522,21 +517,15 @@ export function MultichainActivityDetail({
   ])
 
   const handleRetryBroadcast = async () => {
+    if (!recoveryFamily || retrying) return
     setRetrying(true)
     setRetryFailed(false)
     try {
       const transactionId = parseTransactionId(visibleItem.id)
-      const family = recoveryAction === 'retry-bitcoin-broadcast' ? 'bitcoin' : 'evm'
-      const submission = await getChainAdapter(family).transaction.resumeBroadcast(transactionId)
+      const submission =
+        await getChainAdapter(recoveryFamily).transaction.resumeBroadcast(transactionId)
       const nextItem = mapTransactionGraphToActivityItem(submission.graph)
-      if (
-        !isActivityRecoveryTransition(
-          visibleItem,
-          nextItem,
-          evmChainIds,
-          getBitcoinNetworkConfig(network).chainId
-        )
-      ) {
+      if (!isActivityRecoveryTransition(visibleItem, nextItem, chainMetadata)) {
         throw new Error('Invalid Activity recovery transition')
       }
       setVisibleItem(nextItem)
@@ -745,7 +734,7 @@ export function MultichainActivityDetail({
           <Icon icon="lucide:arrow-up-right" width={15} height={15} />
         </a>
       )}
-      {recoveryAction !== 'none' && (
+      {recoveryFamily && (
         <InlineError
           className="mt-4"
           message={t(retryFailed ? 'send.checkConnection' : 'send.signedSaved')}

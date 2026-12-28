@@ -1,5 +1,6 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { TransactionGraph } from '@/core/transactions/domain'
+import type { TransactionGraph, TransactionLifecycleStatus } from '@/core/transactions/domain'
+import { isActivityTransactionHash } from '@/services/activity/activity-transaction-references'
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
 import { formatExplorerUrl } from '@/lib/block-explorer-preferences'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -10,23 +11,15 @@ import type { OnchainTransferActivity } from '@/services/activity/onchain-transf
 import {
   getOnchainResultAction,
   getOnchainResultTotal,
-  getOnchainTransactionStatusPresentation,
-  resolveVisibleTransactionStatus
+  getOnchainTransactionStatusPresentation
 } from '@/services/activity/onchain-transaction-result'
-import type { OnchainTransferSubmission } from '@/services/activity/onchain-result-adapters'
 import type { Network } from '@/types'
-
-export function originChainId(graph: TransactionGraph): string | null {
-  const target = graph.segments.find(
-    segment => segment.role === 'origin' && segment.target.kind === 'onchain'
-  )?.target
-  return target?.kind === 'onchain' ? target.chainId : null
-}
 
 export function buildOnchainResultView(input: {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
-  readonly submission: OnchainTransferSubmission
+  readonly status: TransactionLifecycleStatus
+  readonly retryEnabled: boolean
   readonly graph: TransactionGraph
   readonly activity: OnchainTransferActivity | null
   readonly feeDecimals: number
@@ -36,15 +29,14 @@ export function buildOnchainResultView(input: {
   readonly network: Network
   readonly t: Translator
 }) {
-  const initialStatus =
-    input.submission.status === 'signed-pending-broadcast'
-      ? 'signed'
-      : input.submission.graph.root.status
-  const status = resolveVisibleTransactionStatus(input.activity?.status ?? initialStatus)
+  const { status } = input
   const reconfirming = input.activity
     ? input.activity.reconfirming === true
-    : input.submission.graph.root.reconfirming === true
-  const segmentEvidence = input.graph.segments[0]?.evidence
+    : input.graph.root.reconfirming === true
+  const origin = input.graph.segments.find(
+    segment => segment.role === 'origin' && segment.target.kind === 'onchain'
+  )
+  const segmentEvidence = origin?.evidence
   const presentation = getOnchainTransactionStatusPresentation(
     status,
     reconfirming,
@@ -60,11 +52,13 @@ export function buildOnchainResultView(input: {
     },
     input.t
   )
-  const amountRaw = input.graph.root.intent?.primaryAmount?.amountRaw ?? '0'
-  const feeRaw =
-    input.graph.root.intent?.networkFee?.amountRaw ??
-    input.graph.root.intent?.feeLimit?.amountRaw ??
-    '0'
+  const graphItem = mapTransactionGraphToActivityItem(input.graph)
+  const snapshot =
+    graphItem.snapshot && input.activity?.replacementFeeLimit
+      ? { ...graphItem.snapshot, feeLimit: input.activity.replacementFeeLimit }
+      : graphItem.snapshot
+  const amountRaw = snapshot?.primaryAmount?.amountRaw ?? '0'
+  const feeRaw = snapshot?.networkFee?.amountRaw ?? snapshot?.feeLimit?.amountRaw ?? '0'
   const fee = formatBaseUnitAmount(feeRaw, input.feeDecimals)
   const total = getOnchainResultTotal(
     amountRaw,
@@ -75,10 +69,10 @@ export function buildOnchainResultView(input: {
   const transactionHash = input.activity?.transactionHash ?? segmentEvidence?.transactionHash
   const replacementTransactionHash =
     input.activity?.replacementTransactionHash ?? segmentEvidence?.replacementTransactionHash
-  const chainId = originChainId(input.graph)
-  const graphItem = mapTransactionGraphToActivityItem(input.graph)
+  const chainId = origin?.target.kind === 'onchain' ? origin.target.chainId : null
   const observedItem = {
     ...graphItem,
+    snapshot,
     status,
     updatedAt: input.activity?.updatedAt ?? graphItem.updatedAt,
     ...(input.activity?.failureCode ? { failureCode: input.activity.failureCode } : {}),
@@ -135,11 +129,11 @@ export function buildOnchainResultView(input: {
     input.t
   )
   const explorerUrl =
-    transactionHash && chainId
+    transactionHash && chainId && isActivityTransactionHash(transactionHash, chainId)
       ? formatExplorerUrl(chainId, transactionHash, 'transaction', input.network)
       : ''
   const compactDetails = reconfirming || replacementTransactionHash !== undefined
-  const resultAction = getOnchainResultAction(status, explorerUrl)
+  const resultAction = getOnchainResultAction(status, explorerUrl, input.retryEnabled)
 
   return {
     status,

@@ -64,25 +64,19 @@ export async function estimateRepricedEvmMaximum(input: {
   readonly recipient: string
   readonly availableRaw: string
   readonly nativeSymbol?: string
-  readonly options: EvmTransferPrepareOptions
+  readonly options: Pick<EvmTransferPrepareOptions, 'feeSelection' | 'executionMode'>
 }) {
   const half = BigInt(input.availableRaw) / 2n
-  return evmAdapter.transaction.probe(
-    [
-      {
-        assetId: input.assetId,
-        recipient: input.recipient,
-        amountRaw: half > 0n ? half.toString() : input.availableRaw
-      },
-      input.options
-    ],
-    review => {
-      const fee = evmAdapter.transaction.reviewFee(review)
-      if (!fee) throw new Error('The wallet returned an invalid EVM review.')
-      return resolveEvmNativeMaximumAmount(input.availableRaw, fee.amountRaw, input.nativeSymbol)
+  const fee = await evmAdapter.transaction.estimateReviewedTransferFee(
+    {
+      assetId: input.assetId,
+      recipient: input.recipient,
+      amountRaw: half > 0n ? half.toString() : input.availableRaw
     },
-    true
+    input.options
   )
+  if (!fee) throw new Error('The wallet returned an invalid EVM review.')
+  return resolveEvmNativeMaximumAmount(input.availableRaw, fee.amountRaw, input.nativeSymbol)
 }
 
 export function getEvmTokenFeeBalanceError(

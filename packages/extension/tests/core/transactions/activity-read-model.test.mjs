@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createChainReads } from '../../../src/services/chains/chain-reads.ts'
+import { createEvmWalletClient } from '../../../src/services/chains/evm/evm-wallet-client.ts'
 
 import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
 import {
@@ -43,7 +44,7 @@ const nearChainId = parseChainId('near:mainnet').id
 const nearPea = '3'.repeat(64)
 const nearMain = '9'.repeat(64)
 const nearUsdtAssetId = `${nearChainId}/nep141:usdt.tether-token.near`
-const nearWithdrawHash = 'z596xHJoyJNKaKrjZP476naVT7x7mM1mbQ6oLotgiPix'
+const nearWithdrawHash = 'A'.repeat(44)
 const nearReceiptHash = 'Gd18Na5zUyecR8qBdfe7afFP47d7EvLq55pmM3NjcRfX'
 
 test('Activity notifications baseline historical receipts and deduplicate route payouts', () => {
@@ -460,7 +461,7 @@ test.describe('Activity read model', () => {
     })
   })
 
-  test('shows the confirmed EVM speed-up fee limit on the original activity', () => {
+  test('shows the confirmed EVM speed-up fee limit on the original activity', async () => {
     const original = graph({ id: 'transaction:speed-up-original' })
     const replacementHash = `0x${'b'.repeat(64)}`
     const sender = '0x1111111111111111111111111111111111111111'
@@ -491,6 +492,7 @@ test.describe('Activity read model', () => {
         unsignedTransaction: unsigned
       }
     }
+    const submitted = structuredClone(original)
     original.root.status = 'final'
     original.segments[0].status = 'final'
     original.segments[0].evidence.replacementTransactionHash = replacementHash
@@ -532,6 +534,23 @@ test.describe('Activity read model', () => {
     expect(item?.id).toBe(original.root.id)
     expect(item?.snapshot?.primaryAmount).toEqual(original.root.intent.primaryAmount)
     expect(original.root.intent.feeLimit.amountRaw).toBe('2100000')
+    const readResult = result =>
+      createEvmWalletClient(async () => ({ result })).getTransferActivity(submitted)
+    await expect(readResult(model)).resolves.toMatchObject({
+      status: 'final',
+      transactionHash: evmHash,
+      replacementTransactionHash: replacementHash,
+      replacementFeeLimit: { assetId: ethAssetId, amountRaw: '2520000' }
+    })
+    const changedValue = structuredClone(model)
+    changedValue.items[0].snapshot.evm.unsignedTransaction.value = '101'
+    const changedFee = structuredClone(model)
+    changedFee.items[0].snapshot.feeLimit.amountRaw = '2520001'
+    const missingReplacement = structuredClone(model)
+    delete missingReplacement.items[0].segments[0].evidence.replacementTransactionHash
+    for (const invalid of [changedValue, changedFee, missingReplacement]) {
+      await expect(readResult(invalid)).rejects.toMatchObject({ code: 'invalid-response' })
+    }
     expect(
       parseActivityReadModel(structuredClone(model)).items.find(
         candidate => candidate.id === original.root.id

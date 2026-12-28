@@ -1578,8 +1578,8 @@ test('Activity details show the outgoing hash before destination settlement', ()
       ]
     })
   ).toEqual([{ id: 'relay', label: 'Transaction Hash', hash: outgoingHash, chainId: 'eip155:1' }])
-  const base58Hash = '3s'.repeat(32)
-  const differentlyCasedBase58Hash = '3S'.repeat(32)
+  const base58Hash = '3s'.repeat(44)
+  const differentlyCasedBase58Hash = '3S'.repeat(44)
   expect(
     getActivityTransactionReferences({
       segments: [

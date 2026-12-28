@@ -1,9 +1,11 @@
 import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { parseAccountId } from '@/core/accounts/domain'
+import { normalizeTransactionHash } from '@/core/chains/registry/transactions'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   isEvmSpeedUpReplacement,
   isKnownNonMinedEvmFailure,
+  projectEvmSpeedUpFees,
   parseTransactionGraph,
   parseTransactionId,
   parseTransactionIntentSnapshot,
@@ -228,13 +230,6 @@ function preferredAssetEffects(
   return primary.completeness === 'complete' ? primary : rpc
 }
 
-export function normalizeHexHash(chainId: string, hash: string): string {
-  const namespace = chainId.slice(0, chainId.indexOf(':'))
-  return (namespace === 'eip155' || namespace === 'bip122') && /^(?:0x)?[0-9a-fA-F]+$/.test(hash)
-    ? hash.toLowerCase()
-    : hash
-}
-
 export function isActivityReceive(item: ActivityItem): boolean {
   return (
     item.kind === 'receive' || (item.kind === 'transfer' && item.snapshot?.direction === 'incoming')
@@ -250,7 +245,7 @@ function isHiddenGasStationIncoming(
   const hash = origin?.evidence?.transactionHash
   if (!origin || origin.target.kind !== 'onchain' || !hash) return false
   return hiddenIncomingHashes.has(
-    `${origin.target.chainId}:${normalizeHexHash(origin.target.chainId, hash)}`
+    `${origin.target.chainId}:${normalizeTransactionHash(origin.target.chainId, hash)}`
   )
 }
 
@@ -268,7 +263,7 @@ function publicZcashTransferKey(item: ActivityItem): string | undefined {
   const [segment] = item.segments
   const hash = segment.evidence?.transactionHash
   if (segment.target.kind !== 'onchain' || !hash) return undefined
-  return `${segment.target.chainId}:${normalizeHexHash(segment.target.chainId, hash)}`
+  return `${segment.target.chainId}:${normalizeTransactionHash(segment.target.chainId, hash)}`
 }
 
 function sortActivityItems(items: ActivityItem[]) {
@@ -337,7 +332,7 @@ function itemIdentityKeys(item: ActivityItem): readonly string[] {
           ? ':shield'
           : ''
     keys.push(
-      `hash:${segment.target.chainId}:${normalizeHexHash(
+      `hash:${segment.target.chainId}:${normalizeTransactionHash(
         segment.target.chainId,
         segment.evidence.transactionHash
       )}${mode}`
@@ -370,8 +365,10 @@ function reconcileRpcDuplicate(primary: ActivityItem, rpc: ActivityItem): Activi
     primarySegment.target.chainId !== rpcSegment.target.chainId ||
     !primarySegment.evidence?.transactionHash ||
     !rpcSegment.evidence?.transactionHash ||
-    normalizeHexHash(primarySegment.target.chainId, primarySegment.evidence.transactionHash) !==
-      normalizeHexHash(rpcSegment.target.chainId, rpcSegment.evidence.transactionHash)
+    normalizeTransactionHash(
+      primarySegment.target.chainId,
+      primarySegment.evidence.transactionHash
+    ) !== normalizeTransactionHash(rpcSegment.target.chainId, rpcSegment.evidence.transactionHash)
   ) {
     return kind === primary.kind ? primary : Object.freeze({ ...primary, kind })
   }
@@ -789,7 +786,7 @@ export function buildActivityReadModel(input: {
   const hiddenIncomingHashes = new Set(
     (input.hiddenIncomingHashes ?? []).flatMap(value =>
       value.chainId && value.hash
-        ? [`${value.chainId}:${normalizeHexHash(value.chainId, value.hash)}`]
+        ? [`${value.chainId}:${normalizeTransactionHash(value.chainId, value.hash)}`]
         : []
     )
   )
@@ -935,19 +932,8 @@ export function buildActivityReadModel(input: {
           )
         })
         const next = replacement?.root.intent
-        const fee = next?.feeLimit
-        const transaction = next?.evm?.unsignedTransaction
-        if (!fee || !transaction || fee.assetId !== item.snapshot.feeLimit?.assetId) return item
-        const maxFeePerGas =
-          transaction.type === 'legacy' ? transaction.gasPrice : transaction.maxFeePerGas
-        if (fee.amountRaw !== (BigInt(transaction.gasLimit) * BigInt(maxFeePerGas)).toString()) {
-          return item
-        }
-        // The stored intent remains immutable; only the displayed maximum reflects the confirmed replacement.
-        return Object.freeze({
-          ...item,
-          snapshot: Object.freeze({ ...item.snapshot, feeLimit: fee, evm: next.evm })
-        })
+        const snapshot = next && projectEvmSpeedUpFees(item.snapshot, next)
+        return snapshot ? Object.freeze({ ...item, snapshot }) : item
       })
       .filter(item => !isUnbroadcastUserCancellation(item)),
     ...[...zcashItems, ...supplementalItems].filter(item => {

@@ -14,7 +14,7 @@ import {
 } from '@/services/account/account-networks-client'
 import { attestChainRpc } from '@/services/account/rpc-adapters'
 import { createChainReads } from './chain-reads'
-import { transferAdapters } from './transfer-adapters'
+import { publicTransactions, transferAdapters } from './transfer-adapters'
 
 type Transfers = typeof transferAdapters
 export type AccountTransfer<Family extends keyof Transfers> = ReturnType<
@@ -25,13 +25,13 @@ type IntentTransfer<Family extends keyof Transfers> = Transfers[Family] extends 
 }
   ? Intent
   : never
-type AccountOperation = 'forAccount' | 'forIntent' | 'buildTransaction' | 'sendTransaction'
+type PublicTransactions = typeof publicTransactions
 type Adapters = {
   [Family in AdapterFamily]: {
     readonly family: Family
     readonly address: (typeof addressAdapters)[Family]
-  } & (Family extends keyof Transfers
-    ? { readonly transaction: Omit<Transfers[Family], AccountOperation> }
+  } & (Family extends keyof PublicTransactions
+    ? { readonly transaction: PublicTransactions[Family] }
     : unknown)
 }
 export type ChainAdapter<Family extends AdapterFamily> = Adapters[Family]
@@ -59,16 +59,13 @@ function transferFor(family: AdapterFamily) {
 
 function familyAdapter(family: AdapterFamily) {
   if (!isAdapterFamily(family)) throw new Error('Unsupported chain family')
-  const provider = transferFor(family)
-  if (!provider) return Object.freeze({ family, address: addressAdapters[family] })
-  const { forAccount, forIntent, buildTransaction, sendTransaction, ...transaction } = {
-    forIntent: undefined,
-    ...provider
-  }
+  const transaction = Object.prototype.hasOwnProperty.call(publicTransactions, family)
+    ? publicTransactions[family as keyof PublicTransactions]
+    : undefined
   return Object.freeze({
     family,
     address: addressAdapters[family],
-    transaction: Object.freeze(transaction)
+    ...(transaction ? { transaction } : {})
   })
 }
 

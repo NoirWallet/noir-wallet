@@ -247,7 +247,6 @@ export {
   type PendingEvmSigningTransfer,
   type SignedPendingEvmTransfer
 } from './evm-pending-transfer-store'
-export { isEvmSpeedUpReplacement } from './evm-speed-up'
 export {
   EVM_RPC_ERROR_CODES,
   EvmRpcError,

@@ -789,6 +789,13 @@ test.describe('Popup EVM wallet client', () => {
       code: 'invalid-response'
     })
 
+    const changedHash = activity('final')
+    changedHash.result.items[0].segments[0].evidence.transactionHash = `0x${'c'.repeat(64)}`
+    const wrongTransaction = createEvmWalletClient(async () => changedHash)
+    await expect(wrongTransaction.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
+      code: 'invalid-response'
+    })
+
     const malformed = activity()
     malformed.result.items[0].segments[0].evidence.confirmations = -1
     const invalidEvidence = createEvmWalletClient(async () => malformed)

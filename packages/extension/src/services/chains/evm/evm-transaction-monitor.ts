@@ -7,6 +7,7 @@ import {
   type TransactionAccountScope,
   type TransactionGraph,
   type TransactionSegment,
+  isEvmSpeedUpReplacement,
   type TransactionAssetEffects
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
@@ -24,7 +25,6 @@ import type {
   EvmActivityHistorySource,
   EvmConfirmedReplacement
 } from '@/infrastructure/chains/evm/evm-indexed-activity'
-import { isEvmSpeedUpReplacement } from '@/infrastructure/chains/evm/evm-speed-up'
 
 export interface EvmTransactionMonitorOptions {
   readonly repository: TransactionRepository

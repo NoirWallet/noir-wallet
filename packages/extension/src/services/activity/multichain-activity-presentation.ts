@@ -5,9 +5,7 @@ import type {
   TransactionAssetAmount,
   TransactionFailureCode,
   TransactionIntentSnapshot,
-  TransactionParty,
-  TransactionSegmentEvidence,
-  TransactionSegmentTarget
+  TransactionSegmentEvidence
 } from '@/core/transactions/domain'
 import { hasDestinationSettlementEvidence, isRheaIntentsRoute } from '@/core/transactions/domain'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
@@ -20,6 +18,9 @@ import {
   NEAR_MAINNET_WRAPPED_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
+import { broadcastRetryFamily, normalizeTransactionHash } from '@/core/chains/registry/transactions'
+import { isSendFamily, type SendFamily } from '@/services/send/send-family'
+import { isBoundBroadcastTransition } from './onchain-transfer-activity'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type {
   ActivityAssetMetadata,
@@ -935,80 +936,14 @@ interface ActivityRowTextPresentation {
   readonly subtitle: string
 }
 
-type ActivityRecoveryAction = 'retry-evm-broadcast' | 'retry-bitcoin-broadcast' | 'none'
-
-function hasSameAssetAmount(
-  left: TransactionAssetAmount | undefined,
-  right: TransactionAssetAmount | undefined
-): boolean {
-  return (
-    left === right ||
-    (left !== undefined &&
-      right !== undefined &&
-      left.assetId === right.assetId &&
-      left.amountRaw === right.amountRaw)
-  )
-}
-
-function hasSameParty(
-  left: TransactionParty | undefined,
-  right: TransactionParty | undefined
-): boolean {
-  return (
-    left === right ||
-    (left !== undefined &&
-      right !== undefined &&
-      left.chainId === right.chainId &&
-      left.address === right.address)
-  )
-}
-
-function hasSameIntentSnapshot(
-  left: TransactionIntentSnapshot | undefined,
-  right: TransactionIntentSnapshot | undefined
-): boolean {
-  return (
-    left === right ||
-    (left !== undefined &&
-      right !== undefined &&
-      left.schemaVersion === right.schemaVersion &&
-      left.direction === right.direction &&
-      left.shield?.operation === right.shield?.operation &&
-      left.shield?.sourceDomain === right.shield?.sourceDomain &&
-      left.shield?.destinationDomain === right.shield?.destinationDomain &&
-      left.shield?.errorStatus === right.shield?.errorStatus &&
-      hasSameAssetAmount(left.primaryAmount, right.primaryAmount) &&
-      hasSameAssetAmount(left.counterAmount, right.counterAmount) &&
-      hasSameAssetAmount(left.feeLimit, right.feeLimit) &&
-      hasSameAssetAmount(left.networkFee, right.networkFee) &&
-      hasSameParty(left.sender, right.sender) &&
-      hasSameParty(left.recipient, right.recipient))
-  )
-}
-
-function hasSameSegmentTarget(
-  left: TransactionSegmentTarget,
-  right: TransactionSegmentTarget
-): boolean {
-  if (left.kind !== right.kind) return false
-  if (left.kind === 'relay' && right.kind === 'relay') return left.provider === right.provider
-  if (left.kind === 'protocol' && right.kind === 'protocol') {
-    return left.provider === right.provider && left.account === right.account
-  }
-  return (
-    left.kind === 'onchain' &&
-    right.kind === 'onchain' &&
-    left.chainId === right.chainId &&
-    left.chainAccountId === right.chainAccountId
-  )
-}
+type RecoveryChainCatalog = Pick<ReadonlyMap<string, ActivityChainMetadata>, 'has'>
 
 export function getActivityRecoveryAction(
   item: ActivityItem,
-  evmChainIds: readonly string[],
-  bitcoinChainId?: string
-): ActivityRecoveryAction {
+  chains: RecoveryChainCatalog
+): SendFamily | null {
   const segment = item.segments[0]
+  const hash = segment?.evidence?.transactionHash
   const eligible =
     item.source === 'wallet-v2' &&
     item.completeness === 'complete' &&
@@ -1020,25 +955,13 @@ export function getActivityRecoveryAction(
     segment?.role === 'origin' &&
     segment.status === 'signed' &&
     segment.failureCode === undefined &&
-    segment.target.kind === 'onchain' &&
-    typeof segment.evidence?.transactionHash === 'string'
-  if (!eligible || segment.target.kind !== 'onchain') return 'none'
-  if (
-    evmChainIds.includes(segment.target.chainId) &&
-    item.snapshot?.primaryAmount?.assetId.startsWith(`${segment.target.chainId}/`) === true &&
-    /^0x[0-9a-f]{64}$/.test(segment.evidence?.transactionHash ?? '')
-  ) {
-    return 'retry-evm-broadcast'
-  }
-  if (
-    bitcoinChainId !== undefined &&
-    segment.target.chainId === bitcoinChainId &&
-    item.snapshot?.primaryAmount?.assetId.startsWith(`${bitcoinChainId}/`) === true &&
-    /^[0-9a-f]{64}$/.test(segment.evidence?.transactionHash ?? '')
-  ) {
-    return 'retry-bitcoin-broadcast'
-  }
-  return 'none'
+    typeof hash === 'string'
+  if (!eligible || segment.target.kind !== 'onchain') return null
+  const { chainId } = segment.target
+  if (!chains.has(chainId) || !item.snapshot?.primaryAmount?.assetId.startsWith(`${chainId}/`))
+    return null
+  const family = broadcastRetryFamily(chainId, hash, 'activity')
+  return family && isSendFamily(family) ? family : null
 }
 
 export function getPendingEvmActivityOrigin(
@@ -1091,32 +1014,10 @@ export function canSpeedUpEvmActivity(
 export function isActivityRecoveryTransition(
   source: ActivityItem,
   next: ActivityItem,
-  evmChainIds: readonly string[],
-  bitcoinChainId?: string
+  chains: RecoveryChainCatalog
 ): boolean {
-  const sourceSegment = source.segments[0]
-  const nextSegment = next.segments[0]
-
   return (
-    getActivityRecoveryAction(source, evmChainIds, bitcoinChainId) !== 'none' &&
-    next.source === 'wallet-v2' &&
-    next.id === source.id &&
-    next.scope.keyDomainId === source.scope.keyDomainId &&
-    next.scope.accountId === source.scope.accountId &&
-    next.kind === source.kind &&
-    next.createdAt === source.createdAt &&
-    next.updatedAt >= source.updatedAt &&
-    next.completeness === source.completeness &&
-    hasSameIntentSnapshot(next.snapshot, source.snapshot) &&
-    next.segments.length === 1 &&
-    nextSegment?.id === sourceSegment?.id &&
-    nextSegment.role === sourceSegment.role &&
-    hasSameSegmentTarget(nextSegment.target, sourceSegment.target) &&
-    nextSegment.evidence?.transactionHash === sourceSegment.evidence?.transactionHash &&
-    (next.status === 'signed' || next.status === 'broadcast') &&
-    nextSegment.status === next.status &&
-    next.failureCode === undefined &&
-    nextSegment.failureCode === undefined
+    getActivityRecoveryAction(source, chains) !== null && isBoundBroadcastTransition(source, next)
   )
 }
 
@@ -1328,7 +1229,9 @@ export function getActivityProgressSteps(
       segment.role === 'origin' &&
       segment.target.kind === 'onchain' &&
       segment.evidence?.transactionHash
-        ? [`${segment.target.chainId}:${segment.evidence.transactionHash.toLowerCase()}`]
+        ? [
+            `${segment.target.chainId}:${normalizeTransactionHash(segment.target.chainId, segment.evidence.transactionHash)}`
+          ]
         : []
     )
   )
@@ -1344,7 +1247,7 @@ export function getActivityProgressSteps(
           segment.target.kind === 'onchain' &&
           segment.evidence?.transactionHash &&
           sourceHashes.has(
-            `${segment.target.chainId}:${segment.evidence.transactionHash.toLowerCase()}`
+            `${segment.target.chainId}:${normalizeTransactionHash(segment.target.chainId, segment.evidence.transactionHash)}`
           )
         ) &&
         (segment.role !== 'refund' ||

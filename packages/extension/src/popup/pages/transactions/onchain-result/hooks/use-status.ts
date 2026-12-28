@@ -1,12 +1,24 @@
 import { useEffect, useState } from 'react'
 import type { TransactionGraph } from '@/core/transactions/domain'
-import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
+import { mapTransactionGraphToActivityItem } from '@/core/activity'
+import {
+  isBoundBroadcastTransition,
+  type OnchainTransferActivity
+} from '@/services/activity/onchain-transfer-activity'
 import { shouldApplyOnchainTransactionStatus } from '@/services/activity/onchain-transaction-result-status'
-import { resolveVisibleTransactionStatus } from '@/services/activity/onchain-transaction-result'
-import type { OnchainTransferSubmission } from '@/services/activity/onchain-result-adapters'
+import {
+  canRetryOnchainResult,
+  resolveVisibleTransactionStatus
+} from '@/services/activity/onchain-transaction-result'
+import type {
+  OnchainResultFamily,
+  OnchainTransferSubmission
+} from '@/services/activity/onchain-result-adapters'
 
 export function useStatus(input: {
   readonly submission: OnchainTransferSubmission
+  readonly family: OnchainResultFamily
+  readonly chainId: string
   readonly client: {
     readonly getTransferActivity: (
       graph: TransactionGraph
@@ -16,19 +28,19 @@ export function useStatus(input: {
     ) => Promise<OnchainTransferSubmission>
   }
 }) {
-  const [graph, setGraph] = useState(input.submission.graph)
+  const [{ graph, activity }, setResult] = useState<{
+    graph: TransactionGraph
+    activity: OnchainTransferActivity | null
+  }>({ graph: input.submission.graph, activity: null })
   const { getTransferActivity, resumeBroadcast } = input.client
-  const [activity, setActivity] = useState<OnchainTransferActivity | null>(null)
   const [resuming, setResuming] = useState(false)
   const [resumeError, setResumeError] = useState(false)
-  const initialStatus =
-    input.submission.status === 'signed-pending-broadcast'
-      ? 'signed'
-      : input.submission.graph.root.status
-  const status = resolveVisibleTransactionStatus(activity?.status ?? initialStatus)
+  const status = resolveVisibleTransactionStatus(activity?.status ?? graph.root.status)
+  const retryEnabled =
+    status === 'signed' && canRetryOnchainResult(graph, input.family, input.chainId)
 
   useEffect(() => {
-    if (status === 'final' || status === 'failed' || status === 'signed') return
+    if (status === 'final' || status === 'failed') return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -37,14 +49,11 @@ export function useStatus(input: {
         const next = await getTransferActivity(graph)
         if (!active) return
         if (next) {
-          setActivity(current => {
-            const currentSnapshot = current ?? {
-              status: graph.root.status,
-              updatedAt: graph.root.updatedAt
-            }
-            return shouldApplyOnchainTransactionStatus(currentSnapshot, next) ? next : current
-          })
-          if (next.status === 'final' || next.status === 'failed') return
+          setResult(current =>
+            shouldApplyOnchainTransactionStatus(current.activity ?? current.graph.root, next)
+              ? { graph: current.graph, activity: next }
+              : current
+          )
         }
       } catch (error) {
         if (active) console.error('[Transaction] Status refresh failed', error)
@@ -60,14 +69,24 @@ export function useStatus(input: {
   }, [getTransferActivity, graph, status])
 
   const handleResume = async () => {
+    if (!retryEnabled || resuming) return
     setResuming(true)
     setResumeError(false)
     try {
       const next = await resumeBroadcast(graph.root.id)
-      setGraph(next.graph)
-      if (next.status === 'broadcast') {
-        setActivity({ status: 'broadcast', updatedAt: Date.now() })
+      if (
+        !isBoundBroadcastTransition(
+          mapTransactionGraphToActivityItem(graph),
+          mapTransactionGraphToActivityItem(next.graph)
+        )
+      ) {
+        throw new Error('Broadcast result does not match the signed transaction')
       }
+      setResult(current =>
+        shouldApplyOnchainTransactionStatus(current.activity ?? current.graph.root, next.graph.root)
+          ? { graph: next.graph, activity: null }
+          : current
+      )
     } catch (error) {
       console.error('[Transaction] Resume failed', error)
       setResumeError(true)
@@ -80,8 +99,9 @@ export function useStatus(input: {
     graph,
     activity,
     status,
+    retryEnabled,
     resuming,
-    resumeError,
+    resumeError: retryEnabled && resumeError,
     handleResume
   }
 }

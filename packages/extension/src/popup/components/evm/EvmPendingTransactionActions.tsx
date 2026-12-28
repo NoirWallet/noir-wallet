@@ -354,23 +354,14 @@ export function EvmPendingTransactionActions({
       )
     }
     setBusy(action)
-    let review: Awaited<ReturnType<typeof evmAdapter.transaction.prepareCancel>> | null = null
+    let review: EvmTransferReview | null = null
     try {
       const transactionId = parseTransactionId(item.id)
+      const transaction = requireAccountTransfer('evm', chainId, activeAccount, executionMode)
       const prepare = (feeSelection?: EvmFeeSelection) =>
         action === 'cancel'
-          ? evmAdapter.transaction.prepareCancel(
-              chainId,
-              transactionId,
-              executionMode,
-              feeSelection
-            )
-          : evmAdapter.transaction.prepareSpeedUp(
-              chainId,
-              transactionId,
-              executionMode,
-              feeSelection
-            )
+          ? transaction.prepareCancel(transactionId, feeSelection)
+          : transaction.prepareSpeedUp(transactionId, feeSelection)
       review = await prepare()
       const summary = review.review.summary
       if (summary.schema !== 'evm.transaction.v1')

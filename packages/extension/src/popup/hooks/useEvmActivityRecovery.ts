@@ -228,7 +228,12 @@ export function useEvmActivityRecovery(
         setError('The transaction queue changed. Check it again.')
         return
       }
-      const transfer = await evmAdapter.transaction.prepareNonceRecovery(chainId, executionMode)
+      const transfer = await requireAccountTransfer(
+        'evm',
+        chainId,
+        activeAccount,
+        executionMode
+      ).prepareNonceRecovery()
       const details = readEvmActivityRecoveryReview(transfer, target, recovery.pendingNonce)
       if (!isCurrent() || !details) {
         await rejectReview(transfer)

@@ -383,14 +383,15 @@ test('persisted processing, failure and refund evidence recover result progress'
 
 test('pending public transfer opens explorer while interruption and completion retain their actions', () => {
   for (const status of ['broadcast', 'confirming']) {
-    assert.equal(getOnchainResultAction(status, 'https://etherscan.io/tx/hash'), 'explorer')
-    assert.equal(getOnchainResultAction(status, null), 'activity')
+    assert.equal(getOnchainResultAction(status, 'https://etherscan.io/tx/hash', false), 'explorer')
+    assert.equal(getOnchainResultAction(status, null, false), 'activity')
     assert.equal(getOnchainResultExitOutcome(status), 'pending')
   }
-  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash'), 'retry')
+  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash', true), 'retry')
+  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash', false), 'activity')
   assert.equal(getOnchainResultExitOutcome('signed'), 'pending')
-  assert.equal(getOnchainResultAction('final', 'https://etherscan.io/tx/hash'), 'done')
+  assert.equal(getOnchainResultAction('final', 'https://etherscan.io/tx/hash', false), 'done')
   assert.equal(getOnchainResultExitOutcome('final'), 'final')
-  assert.equal(getOnchainResultAction('failed', 'https://etherscan.io/tx/hash'), 'done')
+  assert.equal(getOnchainResultAction('failed', 'https://etherscan.io/tx/hash', false), 'done')
   assert.equal(getOnchainResultExitOutcome('failed'), 'failed')
 })

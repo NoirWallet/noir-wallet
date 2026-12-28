@@ -94,7 +94,7 @@ test('Activity observations stay scoped and never regress a terminal transaction
   expect(selectActivityObservation(current, otherAccount)).toBe(otherAccount)
 })
 
-function failedItem(evidence) {
+function failedItem(evidence, chainId = 'eip155:1') {
   return {
     id: 'transaction:evm:replaced',
     source: 'wallet-v2',
@@ -105,7 +105,7 @@ function failedItem(evidence) {
       {
         id: 'segment:evm:replaced',
         role: 'origin',
-        target: { kind: 'onchain', chainId: 'eip155:1' },
+        target: { kind: 'onchain', chainId },
         status: 'failed',
         evidence,
         failureCode: 'dropped'
@@ -532,7 +532,7 @@ test.describe('Multichain Activity presentation', () => {
       }
     ])
     const item = {
-      ...failedItem({ transactionHash: 'z596xHJoyJNKaKrjZP476naVT7x7mM1mbQ6oLotgiPix' }),
+      ...failedItem({ transactionHash: 'A'.repeat(44) }, chainId),
       kind: 'transfer',
       status: 'final',
       failureCode: undefined,

@@ -1,5 +1,5 @@
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
-import { scopedTransfer, type TransferScope } from '../account-transfer'
+import { prepareScopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
 import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
@@ -176,16 +176,43 @@ const transfer = createEvmTransferCapability(evmWalletClient)
 export const evmTransferCapability = {
   ...transfer,
   forAccount: (scope: TransferScope) =>
-    scopedTransfer(
-      scope,
-      transfer,
-      (
-        intent,
-        options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
-      ) => transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
-      (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
-    ),
+    Object.freeze({
+      ...scopedTransfer(
+        scope,
+        transfer,
+        (
+          intent,
+          options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
+        ) => transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
+        (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
+      ),
+      prepareCancel: (
+        transactionId: Parameters<EvmWalletClient['prepareCancel']>[1],
+        feeSelection?: EvmTransferPrepareOptions['feeSelection']
+      ) =>
+        prepareScopedReview(scope, transfer, () =>
+          evmWalletClient.prepareCancel(scope.chainId, transactionId, scope.mode, feeSelection)
+        ),
+      prepareSpeedUp: (
+        transactionId: Parameters<EvmWalletClient['prepareSpeedUp']>[1],
+        feeSelection?: EvmTransferPrepareOptions['feeSelection']
+      ) =>
+        prepareScopedReview(scope, transfer, () =>
+          evmWalletClient.prepareSpeedUp(scope.chainId, transactionId, scope.mode, feeSelection)
+        ),
+      prepareNonceRecovery: (feeSelection?: EvmTransferPrepareOptions['feeSelection']) =>
+        prepareScopedReview(scope, transfer, () =>
+          evmWalletClient.prepareNonceRecovery(scope.chainId, scope.mode, feeSelection)
+        )
+    }),
   withClient: createEvmTransferCapability,
+  estimateReviewedTransferFee: (
+    intent: Parameters<typeof transfer.buildTransaction>[0],
+    {
+      feeSelection,
+      executionMode
+    }: Pick<EvmTransferPrepareOptions, 'feeSelection' | 'executionMode'>
+  ) => transfer.probe([intent, { feeSelection, executionMode }], transfer.reviewFee, true),
   getTransferActivity: evmWalletClient.getTransferActivity,
   withFeeClient: evmTransferOperations,
   getTokenAllowance: evmWalletClient.getTokenAllowance,
@@ -193,8 +220,5 @@ export const evmTransferCapability = {
   getConfirmationEstimate: evmWalletClient.getConfirmationEstimate,
   getExternalSigningRequest: evmWalletClient.getExternalSigningRequest,
   getNonceRecovery: evmWalletClient.getNonceRecovery,
-  prepareNonceRecovery: evmWalletClient.prepareNonceRecovery,
-  estimateReplacementFee: evmWalletClient.estimateReplacementFee,
-  prepareCancel: evmWalletClient.prepareCancel,
-  prepareSpeedUp: evmWalletClient.prepareSpeedUp
+  estimateReplacementFee: evmWalletClient.estimateReplacementFee
 }

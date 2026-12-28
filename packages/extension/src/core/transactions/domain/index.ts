@@ -6,7 +6,11 @@ export {
   type TransactionId,
   type TransactionSegmentId
 } from './identity'
-export { isEvmSpeedUpReplacement, isKnownNonMinedEvmFailure } from './evm-speed-up'
+export {
+  isEvmSpeedUpReplacement,
+  isKnownNonMinedEvmFailure,
+  projectEvmSpeedUpFees
+} from './evm-speed-up'
 export {
   applyTransactionSegmentEvent,
   applyTransactionGraphEvent,

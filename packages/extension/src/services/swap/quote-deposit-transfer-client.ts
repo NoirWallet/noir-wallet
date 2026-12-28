@@ -62,7 +62,8 @@ import type {
   AdditionalReceiveTargetView,
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
-import { getChainAdapter, type ChainAdapter, type AccountTransfer } from '@/services/chains'
+import { getChainAdapter, type AccountTransfer } from '@/services/chains'
+import { quoteTransferAdapters } from '@/services/chains/quote-transfers'
 import type { QuoteSubmissionScope } from './quote-payment'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
@@ -238,7 +239,7 @@ export type WalletOwnedQuoteAsset = Readonly<
 >
 
 type DepositFamily = WalletOwnedQuoteAsset['family']
-type ReviewedAdapters = { [Family in DepositFamily]: ChainAdapter<Family>['transaction'] }
+type ReviewedAdapters = Pick<typeof quoteTransferAdapters, DepositFamily>
 type ReviewedTransferClients = {
   [Family in DepositFamily]: Parameters<ReviewedAdapters[Family]['withClient']>[0]
 }
@@ -786,25 +787,25 @@ type DepositCapabilities = {
   }
 }
 
+function isDepositFamily(value: unknown): value is DepositFamily {
+  return getDepositAdapter(value) !== undefined
+}
+
 type DepositAdapters = {
   readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
     readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
   }
 }
 
-function isDepositFamily(value: unknown): value is DepositFamily {
-  return getDepositAdapter(value) !== undefined
-}
+const depositAdapters: DepositAdapters = quoteTransferAdapters
 
 function getDepositAdapter<Family extends DepositFamily>(
   family: Family
 ): DepositAdapters[Family] | undefined
 function getDepositAdapter(family: unknown): DepositAdapters[DepositFamily] | undefined
 function getDepositAdapter(family: unknown) {
-  if (!isAdapterFamily(family)) return undefined
-  const adapter = getChainAdapter(family)
-  return 'transaction' in adapter && 'quote' in adapter.transaction
-    ? (adapter.transaction satisfies DepositAdapters[DepositFamily])
+  return isAdapterFamily(family) && Object.prototype.hasOwnProperty.call(depositAdapters, family)
+    ? depositAdapters[family as DepositFamily]
     : undefined
 }
 

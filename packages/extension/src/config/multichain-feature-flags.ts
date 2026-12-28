@@ -35,6 +35,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   bitcoin: {
     flag: BITCOIN_CHAIN_FEATURE_FLAG,
     label: 'Bitcoin',
+    fallbackReserveUsd: '1.50',
     namespace: 'bip122',
     rpcProtocol: 'bitcoin-esplora',
     portfolio: { model: 'public', swap: true },

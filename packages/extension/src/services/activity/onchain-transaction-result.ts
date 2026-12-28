@@ -1,8 +1,11 @@
 import type {
   TransactionFailureCode,
+  TransactionGraph,
   TransactionLifecycleStatus,
   TransactionSegmentEvidence
 } from '@/core/transactions/domain'
+import { broadcastRetryFamily } from '@/core/chains/registry/transactions'
+import type { SendFamily } from '@/services/send/send-family'
 import {
   getLifecycleStatusPresentation,
   type TransactionPresentationTone
@@ -10,11 +13,29 @@ import {
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { english, type Translator } from '@/i18n/translator'
 
+export function canRetryOnchainResult(
+  graph: TransactionGraph,
+  family: SendFamily,
+  chainId: string
+) {
+  const [origin] = graph.segments
+  return (
+    graph.root.status === 'signed' &&
+    graph.segments.length === 1 &&
+    origin?.role === 'origin' &&
+    origin.status === 'signed' &&
+    origin.target.kind === 'onchain' &&
+    origin.target.chainId === chainId &&
+    broadcastRetryFamily(chainId, origin.evidence?.transactionHash, 'result') === family
+  )
+}
+
 export function getOnchainResultAction(
   status: TransactionLifecycleStatus,
-  explorerUrl: string | null
+  explorerUrl: string | null,
+  retryEnabled: boolean
 ): 'retry' | 'done' | 'explorer' | 'activity' {
-  if (status === 'signed') return 'retry'
+  if (status === 'signed') return retryEnabled ? 'retry' : 'activity'
   if (status === 'final' || status === 'failed') return 'done'
   return explorerUrl ? 'explorer' : 'activity'
 }

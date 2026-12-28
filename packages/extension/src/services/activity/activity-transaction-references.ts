@@ -1,4 +1,8 @@
 import type { ActivityItem } from '@/core/activity'
+import {
+  isDisplayTransactionHash,
+  normalizeTransactionHash
+} from '@/core/chains/registry/transactions'
 
 export interface ActivityTransactionReference {
   readonly id: string
@@ -8,9 +12,7 @@ export interface ActivityTransactionReference {
 }
 
 export function isActivityTransactionHash(hash: string, chainId: string | null): boolean {
-  if (chainId?.startsWith('eip155:')) return /^0x[0-9a-fA-F]{64}$/.test(hash)
-  if (chainId?.startsWith('bip122:')) return /^[0-9a-fA-F]{64}$/.test(hash)
-  return hash.length > 0 && !/^0x[0-9a-fA-F]{8}$/.test(hash)
+  return isDisplayTransactionHash(chainId ?? '', hash)
 }
 
 function sameTransactionHash(
@@ -19,18 +21,11 @@ function sameTransactionHash(
   chainId: string | null
 ): boolean {
   if (left.hash === hash) return true
-  if (/^0x[0-9a-fA-F]{64}$/.test(left.hash) && /^0x[0-9a-fA-F]{64}$/.test(hash)) {
-    return left.hash.toLowerCase() === hash.toLowerCase()
-  }
-  if (
-    left.chainId?.startsWith('bip122:') &&
-    chainId?.startsWith('bip122:') &&
-    /^[0-9a-fA-F]{64}$/.test(left.hash) &&
-    /^[0-9a-fA-F]{64}$/.test(hash)
-  ) {
-    return left.hash.toLowerCase() === hash.toLowerCase()
-  }
-  return false
+  const chain = left.chainId ?? chainId
+  return (
+    chain !== null &&
+    normalizeTransactionHash(chain, left.hash) === normalizeTransactionHash(chain, hash)
+  )
 }
 
 export function getActivityTransactionReferences(
