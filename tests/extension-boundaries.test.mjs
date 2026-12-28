@@ -178,6 +178,143 @@ test('shared workflows dispatch by capability but can still verify account and c
   )
 })
 
+test('quote transfers are available only to internal chain and swap consumers', async () => {
+  const quoteTransfers = '@/services/chains/quote-transfers'
+  const importQuote = `import { prepareQuote } from '${quoteTransfers}'`
+  for (const [file, source] of [
+    ['popup/example.ts', importQuote],
+    ['popup/example.ts', `export type { Quote } from '${quoteTransfers}'`],
+    ['background/example.ts', `import('${quoteTransfers}')`],
+    ['services/send/example.ts', importQuote],
+    ['services/chains/index.ts', importQuote],
+    ['services/swap/index.ts', `export * from '${quoteTransfers}'`],
+    ['services/chains/bridge.ts', `${importQuote}; export { prepareQuote as prepare }`]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], `${file}: ${source}`)
+  }
+  for (const file of ['services/chains/internal.ts', 'services/swap/rhea/review.ts']) {
+    assert.deepEqual(await rules(file, `${importQuote}; prepareQuote()`), [])
+  }
+})
+
+test('send availability uses registered capabilities while EVM settings keep their own policy', async () => {
+  const app = 'popup/app.tsx'
+  const sendFamily = 'services/send/send-family.ts'
+  for (const [file, source] of [
+    [
+      app,
+      'const multichainSendEnabled = resolveNearFeatureRuntimePolicy(flags).newOperationsEnabled'
+    ],
+    [
+      app,
+      `import { resolveEvmFeatureRuntimePolicy as resolvePolicy } from '@/config/multichain-feature-flags'
+      const multichainSendEnabled = resolvePolicy(flags).newOperationsEnabled`
+    ],
+    [app, "const multichainSendEnabled = isChainFamilyEnabled('evm', flags)"],
+    [app, "const multichainSendEnabled = flags.includes('chain.near')"],
+    [app, 'const multichainSendEnabled = flags.includes(EVM_CHAIN_FEATURE_FLAG)'],
+    [
+      sendFamily,
+      "export function isMultichainSendEnabled(flags: string) { return ['near'].some(family => isChainFamilyEnabled(family, flags)) }"
+    ],
+    [
+      sendFamily,
+      "const isMultichainSendEnabled = () => ADAPTER_FAMILIES.some(family => family !== 'bitcoin')"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  assert.deepEqual(
+    await rules(
+      app,
+      `const multichainSendEnabled = isMultichainSendEnabled(flags)
+      const evmNetworkSettingsEnabled = resolveEvmFeatureRuntimePolicy(flags).networkSettingsEnabled`
+    ),
+    []
+  )
+  assert.deepEqual(
+    await rules(
+      sendFamily,
+      `export function isMultichainSendEnabled(flags: string) {
+        return ADAPTER_FAMILIES.some(family => isSendFamily(family) && isChainFamilyEnabled(family, flags))
+      }`
+    ),
+    []
+  )
+})
+
+test('shared Max, activity and result flows delegate chain-specific decisions', async () => {
+  const maximum = 'core/transactions/transfer-maximum.ts'
+  const evidence = 'services/activity/onchain-transfer-activity.ts'
+  const references = 'services/activity/activity-transaction-references.ts'
+  const result = 'services/activity/onchain-transaction-result.ts'
+  const view = 'popup/pages/transactions/onchain-result/utils/view.ts'
+  const presentation = 'services/activity/multichain-activity-presentation.ts'
+  const detail = 'popup/components/transaction/MultichainActivityDetail.tsx'
+  for (const [file, source] of [
+    [maximum, "const { family: kind } = input; const budget = kind === 'bitcoin' ? 1.5 : 1"],
+    [
+      maximum,
+      "function getReserve({ family: kind }: Input) { return kind === 'bitcoin' ? 1.5 : 1 }"
+    ],
+    [
+      evidence,
+      "function parseEvidence(chainId: string) { const id = chainId; return id?.startsWith('eip155:') }"
+    ],
+    [
+      evidence,
+      "function parseEvidence(target: Target) { const { chainNamespace: ns } = target; return ns === 'near' }"
+    ],
+    [references, "const acceptsReference = target.chainId.startsWith('eip155:')"],
+    [result, "switch (result.chainFamily) { case 'bitcoin': break }"],
+    [view, "const showConfirmations = ['eip155'].includes(chain.namespace)"],
+    [
+      presentation,
+      'function getActivityRecoveryAction(segment: Segment) { return evmChainIds.includes(segment.target.chainId) }'
+    ],
+    [
+      presentation,
+      'function isActivityRecoveryTransition(next: Segment) { return next.target.chainId === bitcoinChainId }'
+    ],
+    [
+      detail,
+      "const handleRetryBroadcast = async () => target.chainId['startsWith']('bip' + '122:')"
+    ],
+    [
+      detail,
+      "const action = recoveryAction; const retry = 'retry-bitcoin-broadcast'; const selected = retry === action"
+    ],
+    [
+      detail,
+      "const recoveryFamily = getAction(); switch (recoveryFamily) { case 'bitcoin': break }"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  for (const [file, source] of [
+    [maximum, 'if (input.family === account.family) returnBudget()'],
+    [references, 'const matchesReference = reference.chainId === target.chainId'],
+    [result, "const action = result.status === 'signed' ? 'retry' : 'done'"],
+    [view, 'const showConfirmations = resolveDisplayPolicy(chain.family).showConfirmations'],
+    [
+      evidence,
+      'function parseEvidence(chainId: string) { return validHash(chainId, hash) && assetId.startsWith(`${chainId}/`) }'
+    ],
+    [
+      presentation,
+      `function getPendingEvmActivityOrigin(segment: Segment) { return evmChainIds.includes(segment.target.chainId) }
+      function isActivityRecoveryTransition(next: Segment) { return next.target.chainId === source.target.chainId }`
+    ],
+    [
+      detail,
+      `const pendingSwap = protocol.origin.chainId.startsWith('eip155:')
+      const handleRetryBroadcast = () => recoveryFamily !== null && resumeBroadcast(recoveryFamily)`
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [], source)
+  }
+})
+
 test('retired adapter entry points cannot be recreated or referenced', async () => {
   for (const [file, source] of [
     ['core/chains/chain-adapter.ts', 'export type Adapter = object'],
@@ -224,6 +361,7 @@ test('capability registration follows ownership of the declared kind', async () 
   const registration = `import { defineChainCapabilities as register } from '@/core/chains/registry/operations'`
   for (const [file, kind] of [
     ['core/chains/registry/addresses.ts', 'address'],
+    ['core/chains/registry/transactions.ts', 'evidence'],
     ['core/chains/registry/product-chain-definitions.ts', 'product'],
     ['infrastructure/chains/readers.ts', 'read'],
     ['services/account/rpc-adapters.ts', 'rpc'],

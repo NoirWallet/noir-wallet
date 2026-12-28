@@ -19,6 +19,7 @@ const nonReactLayers = new Set(['core', 'services', 'infrastructure'])
 const operationsModule = 'core/chains/registry/operations'
 const registrationLayers = new Map([
   ['address', 'core'],
+  ['evidence', 'core'],
   ['product', 'core'],
   ['read', 'infrastructure'],
   ['rpc', 'services'],
@@ -42,9 +43,25 @@ const deviceHandoffs = new Set([
   'services/hardware/ledger-signing-view'
 ])
 const transferAdapters = 'services/chains/transfer-adapters'
+const quoteTransfers = 'services/chains/quote-transfers'
 const familyTransferCapability = /^services\/chains\/(?:[\w-]+\/)+[\w-]+-transfer-capability$/
 const coreAddresses = 'core/chains/registry/addresses'
 const publicChainMessage = 'Use the public @/services/chains entry point.'
+const activityDetail = 'popup/components/transaction/MultichainActivityDetail'
+const sendFamilyEntry = 'services/send/send-family'
+const sendAvailabilityFunctions = new Set(['isMultichainSendEnabled'])
+const transactionChainFlows = new Map([
+  ['core/transactions/transfer-maximum', null],
+  ['services/activity/activity-transaction-references', null],
+  ['services/activity/onchain-transaction-result', null],
+  ['services/activity/onchain-transfer-activity', null],
+  ['popup/pages/transactions/onchain-result/utils/view', null],
+  [
+    'services/activity/multichain-activity-presentation',
+    new Set(['getActivityRecoveryAction', 'isActivityRecoveryTransition'])
+  ],
+  [activityDetail, new Set(['handleRetryBroadcast'])]
+])
 const genericChainFlows = new Set([
   'background/account/receive-targets',
   'background/activity/activity',
@@ -69,7 +86,7 @@ const genericChainFlows = new Set([
   publicChainEntry,
   transferAdapters,
   'services/send/transfer-maximum',
-  'services/send/send-family',
+  sendFamilyEntry,
   'services/chains/account-transfer',
   'services/chains/chain-reads',
   'services/activity/onchain-result-adapters',
@@ -78,50 +95,90 @@ const genericChainFlows = new Set([
   'services/portfolio/unified-portfolio-coordinator'
 ])
 
-function isFamilySelector(node, sourceCode) {
-  if (!node) return false
-  if (
+function unwrapExpression(node) {
+  while (
     [
       'ChainExpression',
       'TSAsExpression',
       'TSTypeAssertion',
       'TSNonNullExpression',
       'TSSatisfiesExpression'
-    ].includes(node.type)
+    ].includes(node?.type)
   ) {
-    return isFamilySelector(node.expression, sourceCode)
+    node = node.expression
   }
-  const name =
-    node.type === 'MemberExpression'
-      ? node.computed
-        ? staticString(node.property, sourceCode)
-        : node.property.name
-      : node.type === 'Identifier'
-        ? node.name
-        : undefined
-  return /^(?:family|\w+Family)$/.test(name ?? '')
+  return node
 }
+
+function propertyName(node, sourceCode) {
+  const key = node.property ?? node.key
+  return node.computed ? staticString(key, sourceCode) : (key.name ?? key.value)
+}
+
+function bindingDefinition(node, sourceCode) {
+  for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
+    const variable = scope.set.get(node.name)
+    if (variable) return variable.defs[0]
+  }
+}
+
+function matchesSelector(node, pattern, sourceCode, seen = new Set()) {
+  node = unwrapExpression(node)
+  if (node?.type === 'MemberExpression') return pattern.test(propertyName(node, sourceCode))
+  if (node?.type !== 'Identifier') return false
+  if (pattern.test(node.name)) return true
+  const binding = bindingDefinition(node, sourceCode)
+  if (!binding || seen.has(binding)) return false
+  const declaration = binding.node
+  const constant = declaration.parent?.kind === 'const'
+  if (!constant && binding.type !== 'Parameter') return false
+  if (constant && declaration.id.type === 'Identifier') {
+    seen.add(binding)
+    return matchesSelector(declaration.init, pattern, sourceCode, seen)
+  }
+  const parent = binding.name.parent
+  const property = parent?.type === 'AssignmentPattern' ? parent.parent : parent
+  return (
+    property?.type === 'Property' &&
+    property.parent.type === 'ObjectPattern' &&
+    pattern.test(propertyName(property, sourceCode))
+  )
+}
+
+function isInsideFunction(node, names) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.type === 'FunctionDeclaration' && names.has(parent.id?.name)) return true
+    if (
+      ['ArrowFunctionExpression', 'FunctionExpression'].includes(parent.type) &&
+      parent.parent.type === 'VariableDeclarator' &&
+      names.has(parent.parent.id.name)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+const familySelector = /^(?:family|\w+Family)$/
+const chainIdSelector = /^(?:chainId|\w+ChainId)$/
+const namespaceSelector = /^(?:namespace|\w+Namespace)$/
+const recoverySelector = /^(?:recovery(?:Action|Family)|\w+Recovery(?:Action|Family))$/
+const familyChainIds = /^(?:evm|bitcoin|zcash|near|solana)ChainId(s)?$/i
+const chainNamespaceLiteral = /^(?:[a-z][a-z\d-]*:|(?:eip155|bip122|bitcoin|zcash|near|solana)$)/
+const sendChainLiteral = /^(?:chain\.[\w-]+|evm|bitcoin|zcash|near|solana|tron|eip155|bip122)$/
+const chainPolicyReference = /^(?:resolve\w+FeatureRuntimePolicy|[A-Z\d]+_CHAIN_FEATURE_FLAG)$/
 const restrictedServiceDomains = new Map([
   ['swap', ['shield', 'workflows']],
   ['shield', ['swap', 'workflows']]
 ])
 
 function staticString(node, sourceCode, seen = new Set()) {
+  node = unwrapExpression(node)
   if (!node || seen.has(node)) return
   if (node.type === 'Literal' && typeof node.value === 'string') return node.value
-  if (
-    ['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression', 'TSSatisfiesExpression'].includes(
-      node.type
-    )
-  ) {
-    return staticString(node.expression, sourceCode, seen)
-  }
   if (node.type === 'Identifier') {
-    for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
-      const variable = scope.set.get(node.name)
-      if (!variable) continue
-      const declaration = variable.defs[0]?.node
-      if (declaration?.parent?.kind !== 'const' || declaration.id?.type !== 'Identifier') return
+    const declaration = bindingDefinition(node, sourceCode)?.node
+    if (declaration?.parent?.kind === 'const' && declaration.id.type === 'Identifier') {
       return staticString(declaration.init, sourceCode, new Set(seen).add(node))
     }
   }
@@ -223,6 +280,8 @@ function boundaryVisitors(context, collect) {
   const file = sourcePath(filename)
   const entry = modulePath(file)
   const generic = genericChainFlows.has(entry)
+  const transactionScope = transactionChainFlows.get(entry)
+  const { sourceCode } = context
   const contract = /^core\/chains\/contracts\/[^/]+\.ts$/.test(file)
   const publicChains = entry === publicChainEntry
   const transfer = entry === transferAdapters
@@ -309,6 +368,23 @@ function boundaryVisitors(context, collect) {
         ((layer === 'popup' || publicChains || blocksSubmission) && targetModule === rawBroadcast))
     ) {
       context.report({ node, message: `Keep signing and broadcast execution out of ${entry}.` })
+    } else if (targetModule === quoteTransfers) {
+      const internalConsumer =
+        layer === 'services' && ['chains', 'swap'].includes(directories[0]) && !publicChains
+      if (!internalConsumer || declaration.type.startsWith('Export')) {
+        context.report({ node, message: 'Keep quote transfers internal to Chains and Swap.' })
+      } else if (declaration.type === 'ImportDeclaration') {
+        for (const binding of sourceCode.getDeclaredVariables(declaration)) {
+          for (const { identifier } of binding.references) {
+            if (['ExportSpecifier', 'ExportDefaultDeclaration'].includes(identifier.parent.type)) {
+              context.report({
+                node: identifier,
+                message: 'Keep quote transfers internal to Chains and Swap.'
+              })
+            }
+          }
+        }
+      }
     }
     if (
       runtimeReference &&
@@ -384,9 +460,57 @@ function boundaryVisitors(context, collect) {
     }
   }
 
+  function inTransactionFlow(node) {
+    return (
+      transactionScope === null ||
+      Boolean(transactionScope && isInsideFunction(node, transactionScope))
+    )
+  }
+
+  function inSendAvailability(node) {
+    if (entry === sendFamilyEntry) return isInsideFunction(node, sendAvailabilityFunctions)
+    for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+      if (parent.type === 'VariableDeclarator' && parent.id.name === 'multichainSendEnabled') {
+        return parent.init === child
+      }
+    }
+    return false
+  }
+
+  function checkSendAvailability(node) {
+    if (!inSendAvailability(node)) return
+    const imported = node.type === 'Identifier' ? bindingDefinition(node, sourceCode)?.node : null
+    if (
+      matchesSelector(node, chainPolicyReference, sourceCode) ||
+      chainPolicyReference.test(imported?.imported?.name ?? imported?.imported?.value) ||
+      sendChainLiteral.test(staticString(node, sourceCode)) ||
+      (node.type === 'MemberExpression' &&
+        matchesSelector(node.object, /^CHAIN_FAMILY_POLICY$/, sourceCode) &&
+        sendChainLiteral.test(propertyName(node, sourceCode)))
+    ) {
+      context.report({
+        node,
+        message: 'Derive multichain send availability from registered send capabilities.'
+      })
+    }
+  }
+
+  function reportChainDispatch(node) {
+    context.report({
+      node,
+      message:
+        'Dispatch through a registered capability instead of branching on a chain family in a shared workflow.'
+    })
+  }
+
   return {
+    ...((entry === 'popup/app' || entry === sendFamilyEntry) && {
+      'Identifier, MemberExpression, Literal, TemplateLiteral, BinaryExpression[operator="+"]':
+        checkSendAvailability
+    }),
     'BinaryExpression, SwitchCase'(node) {
-      if (!generic) return
+      const transaction = inTransactionFlow(node)
+      if (!generic && !transaction && entry !== activityDetail) return
       const pairs =
         node.type === 'SwitchCase'
           ? [[node.parent.discriminant, node.test]]
@@ -396,18 +520,56 @@ function boundaryVisitors(context, collect) {
                 [node.right, node.left]
               ]
             : []
-      if (
-        pairs.some(
-          ([selector, value]) =>
-            isFamilySelector(selector, context.sourceCode) &&
-            staticString(value, context.sourceCode) !== undefined
+      const dispatches = pairs.some(([selector, value]) => {
+        const literal = staticString(value, sourceCode)
+        const matches = pattern => matchesSelector(selector, pattern, sourceCode)
+        if (literal !== undefined) {
+          if ((generic || transaction) && matches(familySelector)) {
+            const coveredBySendAvailability =
+              entry === sendFamilyEntry &&
+              sendChainLiteral.test(literal) &&
+              inSendAvailability(value)
+            return !coveredBySendAvailability
+          }
+          if (
+            (transaction || entry === activityDetail) &&
+            literal !== 'none' &&
+            matches(recoverySelector)
+          )
+            return true
+          if (transaction && matches(namespaceSelector)) return true
+        }
+        return (
+          transaction &&
+          matches(chainIdSelector) &&
+          (chainNamespaceLiteral.test(literal) ||
+            matchesSelector(value, familyChainIds, sourceCode))
         )
+      })
+      if (dispatches) reportChainDispatch(node)
+    },
+    'CallExpression[callee.type="MemberExpression"]'(node) {
+      if (!inTransactionFlow(node)) return
+      const {
+        callee,
+        arguments: [argument]
+      } = node
+      const method = propertyName(callee, sourceCode)
+      const receiver = unwrapExpression(callee.object)
+      if (
+        (method === 'startsWith' &&
+          (matchesSelector(receiver, chainIdSelector, sourceCode) ||
+            matchesSelector(receiver, namespaceSelector, sourceCode)) &&
+          chainNamespaceLiteral.test(staticString(argument, sourceCode))) ||
+        (method === 'includes' &&
+          ((matchesSelector(receiver, familyChainIds, sourceCode) &&
+            matchesSelector(argument, chainIdSelector, sourceCode)) ||
+            (receiver.type === 'ArrayExpression' &&
+              (matchesSelector(argument, familySelector, sourceCode) ||
+                matchesSelector(argument, namespaceSelector, sourceCode)) &&
+              receiver.elements.some(element => staticString(element, sourceCode) !== undefined))))
       ) {
-        context.report({
-          node,
-          message:
-            'Dispatch through a registered capability instead of branching on a chain family in a shared workflow.'
-        })
+        reportChainDispatch(node)
       }
     },
     Program(node) {
