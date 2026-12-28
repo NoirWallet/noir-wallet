@@ -18,9 +18,10 @@ export type NoirIdentityIntent =
       time: number
       idempotency_key: string
       chain: string
-      token: 'USDC' | 'USDT'
+      token: string
       amount: string
       recipient: string
+      asset_id?: string
     }
   | {
       kind: 'gas'
@@ -55,6 +56,24 @@ function isGasStationRecipient(chain: string, recipient: string): boolean {
     : chain === 'near'
       ? /^[a-z0-9_.-]{2,64}$/.test(recipient)
       : /^0x[0-9a-f]{40}$/.test(recipient)
+}
+
+function isAssetWithdrawalRecipient(blockchain: string, recipient: string): boolean {
+  const normalized = blockchain.trim().toLowerCase()
+  if (normalized === 'sol' || normalized === 'solana')
+    return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
+  if (normalized === 'near') return /^[a-z0-9_.-]{2,64}$/.test(recipient)
+  return /^0x[0-9a-f]{40}$/.test(recipient)
+}
+
+function isAssetWithdrawalField(value: string, maximum: number): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= maximum &&
+    value.trim() === value &&
+    !/[\s,]/.test(value) &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value)
+  )
 }
 
 export function normalizeGasStationMergeAddress(
@@ -141,13 +160,23 @@ export function noirIdentityMessage(intent: NoirIdentityIntent): string {
     return gasStationMergeMessage(intent)
   }
   if (intent.kind === 'bind-address') return gasStationBindAddressMessage(intent)
+  if (intent.kind !== 'withdrawal' || !/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key))
+    throw new Error('Invalid Noir identity withdrawal intent')
+  if (!/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(intent.amount) || !/[1-9]/.test(intent.amount))
+    throw new Error('Invalid Noir identity withdrawal intent')
+  if (intent.asset_id) {
+    if (
+      !isAssetWithdrawalField(intent.asset_id, 512) ||
+      !isAssetWithdrawalField(intent.chain, 64) ||
+      !isAssetWithdrawalField(intent.token, 64) ||
+      !isAssetWithdrawalRecipient(intent.chain, intent.recipient)
+    )
+      throw new Error('Invalid Noir identity withdrawal intent')
+    return gasStationWithdrawalMessage(intent)
+  }
   if (
-    intent.kind !== 'withdrawal' ||
-    !/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key) ||
     !isGasStationChain(intent.chain) ||
     (intent.token !== 'USDC' && intent.token !== 'USDT') ||
-    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(intent.amount) ||
-    !/[1-9]/.test(intent.amount) ||
     !isGasStationRecipient(intent.chain, intent.recipient)
   )
     throw new Error('Invalid Noir identity withdrawal intent')
@@ -158,11 +187,14 @@ export function gasStationWithdrawalMessage(intent: {
   time: number
   idempotency_key: string
   chain: string
-  token: 'USDC' | 'USDT'
+  token: string
   amount: string
   recipient: string
+  asset_id?: string
 }): string {
-  const { time, idempotency_key, chain, token, amount, recipient } = intent
+  const { time, idempotency_key, chain, token, amount, recipient, asset_id } = intent
+  if (asset_id)
+    return `withdraw Noir,time:${time},key:${idempotency_key},chain:${chain},token:${token},asset:${asset_id},amount:${amount},to:${recipient}`
   return `withdraw Noir,time:${time},key:${idempotency_key},chain:${chain},token:${token},amount:${amount},to:${recipient}`
 }
 

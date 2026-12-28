@@ -4,7 +4,7 @@ import {
   NEAR_MAINNET_WRAPPED_ASSET_ID,
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
-import { MARKET_ASSETS } from '@/config/asset-market-assets'
+import { ASSET_PRICE_SOURCE_ASSETS, MARKET_ASSETS } from '@/config/asset-market-assets'
 import {
   findBundledWalletMarketAssetId,
   isBundledWalletAsset
@@ -247,7 +247,10 @@ export function getTokenIconCandidates({
     metadataIcon,
     coinGeckoIcon,
     isCoinGeckoIconUrl(contractIcon) ? contractIcon : undefined,
-    nativeIcon
+    nativeIcon,
+    assetId === ASSET_PRICE_SOURCE_ASSETS.usdt
+      ? 'https://coin-images.coingecko.com/coins/images/325/large/Tether.png'
+      : undefined
   ]
   const unique = candidates.filter(
     (candidate, index): candidate is string =>

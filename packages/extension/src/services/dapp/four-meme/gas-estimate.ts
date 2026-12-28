@@ -22,6 +22,8 @@ export const FOUR_MEME_ADD_BNB_HINT =
 const FOUR_MEME_VALUE_TX_FALLBACK_GAS = 500_000n
 const FOUR_MEME_NATIVE_BALANCE_ATTEMPTS = 30
 const FOUR_MEME_NATIVE_BALANCE_DELAY_MS = 2_000
+const FOUR_MEME_GAS_STATION_BALANCE_HINT =
+  'Gas Station balance is unavailable. Deposit to continue.'
 
 function txValueRaw(value: string): string {
   return value.startsWith('0x') ? BigInt(value).toString() : BigInt(value || '0').toString()
@@ -49,6 +51,9 @@ export function fourMemePublicRpcMessage(error: unknown): string | null {
 /** Map a receiving-address failure onto the Shield error the dApp should see. */
 export function fourMemeShieldFailure(error: unknown): unknown {
   if (error instanceof ShieldProviderError) return error
+  if (isGasStationBalanceError(error)) {
+    return new ShieldProviderError(4900, FOUR_MEME_GAS_STATION_BALANCE_HINT)
+  }
   if (
     isFourMemeInsufficientNativeFunds(error) ||
     (error instanceof Error && error.message === FOUR_MEME_ADD_BNB_HINT)
@@ -104,7 +109,6 @@ async function estimateCallGas(
       }
     }
     try {
-      // estimateGasAfterCall already returns a 20% padded limit from simulation gasUsed.
       const estimated = padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
       return inflateGasStationGas(estimated)
     } catch (error) {
@@ -229,7 +233,7 @@ async function fundFourMemeNativeShortfall(input: {
   } catch (error) {
     if (isGasStationBalanceError(error)) {
       await input.onStatus('awaiting-gas')
-      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
+      throw new Error(FOUR_MEME_GAS_STATION_BALANCE_HINT)
     }
     throw error
   }

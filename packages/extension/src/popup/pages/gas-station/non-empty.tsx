@@ -1,7 +1,5 @@
 import { useState } from 'react'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { isMainWalletWithdrawalAccount } from '@/core/gas-station/withdrawal-eligibility'
-import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import type { useHistory } from './hooks/use-history'
 import { GasStationBalance } from './components/balance'
 import { GasStationHeader } from './components/header'
@@ -25,14 +23,7 @@ export function GasStationNonEmpty({
   const [depositOpen, setDepositOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const { catalog, activeAccount, contextChanging } = useActiveAccountNetworks()
-  const canWithdraw =
-    !contextChanging &&
-    !!catalog &&
-    !!activeAccount &&
-    isMainWalletWithdrawalAccount({
-      mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId,
-      keyDomainId: activeAccount.walletId
-    })
+  const canWithdraw = !contextChanging && !!catalog && !!activeAccount
   const lowBalance = isLowGasStationBalance(balance)
   return (
     <>
@@ -49,7 +40,9 @@ export function GasStationNonEmpty({
             </div>
           )}
           <div className="flex gap-3">
-            {canWithdraw && <GasStationWithdrawButton onClick={() => setWithdrawOpen(true)} />}
+            <GasStationWithdrawButton
+              onClick={canWithdraw ? () => setWithdrawOpen(true) : undefined}
+            />
             <GasStationDepositButton onClick={() => setDepositOpen(true)} />
           </div>
         </div>

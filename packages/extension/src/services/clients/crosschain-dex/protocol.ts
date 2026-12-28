@@ -12,7 +12,7 @@ import {
 import type { ChainRef, AssetRef } from '@/core/swap/rhea-swap-request'
 
 interface OmniQuoteOptions {
-  enableOmniTrade?: true
+  enableOmniTrade?: boolean
   mca?: {
     mcaAccountId: string
     signer: McaSigner
@@ -411,7 +411,7 @@ export function assertSingleStepSwap(value: Record<string, unknown>): void {
 
 export function serializeQuoteRequest(request: QuoteRequest): SwapQuoteRequestRaw {
   return {
-    ...(request.enableOmniTrade ? { enableOmniTrade: true as const } : {}),
+    ...(request.enableOmniTrade === undefined ? {} : { enableOmniTrade: request.enableOmniTrade }),
     ...(request.mca ? { mca: request.mca } : {}),
     fromChain: request.fromChain,
     toChain: request.toChain,
@@ -432,6 +432,7 @@ export function serializeQuoteRequest(request: QuoteRequest): SwapQuoteRequestRa
 
 export function parseStoredOmniOptions(value: Record<string, unknown>): OmniQuoteOptions {
   if (value.enableOmniTrade === undefined && value.mca === undefined) return {}
+  if (value.enableOmniTrade === false && value.mca === undefined) return { enableOmniTrade: false }
   const { fromChain, toChain, sender, recipient, mca } = value
   if (
     value.enableOmniTrade !== true ||

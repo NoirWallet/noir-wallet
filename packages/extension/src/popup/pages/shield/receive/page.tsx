@@ -155,7 +155,6 @@ function ShieldReceiveForm({
           accountCatalog={accountCatalog}
           asset={'asset' in form.route ? form.route.asset : null}
           direct={'address' in form.route ? form.route : undefined}
-          slippageBps={form.slippageBps}
         />
       )}
       <ReceivePickers

@@ -10,7 +10,7 @@ import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
 import { nearShieldKeyUnsupported } from '@/services/shield/login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { getIncognito } from '@/services/account/account-networks-client'
 import { resolveSwapPrivateNetworks } from '@/services/swap/swap-page-model'
 import { useSwapMode } from '@/popup/pages/swap/hooks/use-swap-mode'
@@ -211,6 +211,8 @@ function SwapWorkflow() {
       if (publicActive) publicSwap.maximum.selectMaximum()
       else privateSwap.selectMaximum()
     },
+    routesOpen: publicActive && publicSwap.routesOpen,
+    setRoutesOpen: publicSwap.setRoutesOpen,
     selectProviderRoute: routeIndex => {
       if (publicActive) void publicSwap.selectProviderRoute(routeIndex)
     },
@@ -231,8 +233,20 @@ function SwapWorkflow() {
       review.getQuote()
     },
     invalidateQuote: () => {
+      const current = getState()
       publicSwap.reviewRefreshTarget.current = null
-      patch({ quote: null, review: null, amountOut: '', quoteError: null })
+      if (publicActive && current.viewStep === 'input') {
+        publicSwap.sequence.current += 1
+        if (current.quote) void rheaSwapClient.discard(current.quote.quoteHandle).catch(() => {})
+      }
+      patch({
+        quote: null,
+        quoteKey: null,
+        review: null,
+        amountOut: '',
+        depositAddress: '',
+        quoteError: null
+      })
       if (publicActive) publicSwap.refreshQuote()
       else privateSwap.refreshQuote()
     },

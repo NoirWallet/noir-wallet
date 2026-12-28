@@ -34,7 +34,8 @@ import {
   getSwapQuoteNotice,
   NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
-  readNearBalanceShortage
+  readNearBalanceShortage,
+  SWAP_PROVIDER_UNAVAILABLE
 } from '@/services/swap/swap-quote-error-message'
 import {
   Dialog,
@@ -128,6 +129,8 @@ interface SwapInputViewProps {
   providerIsBestPrice?: boolean
   onSelectProviderRoute?: (index: number) => void
   onRefreshQuote?: () => void
+  routesOpen: boolean
+  setRoutesOpen: (open: boolean) => void
   topContent?: ReactNode
   hideAccountDetails?: boolean
   addressType: AddressType
@@ -609,6 +612,8 @@ export function SwapInputView({
   providerIsBestPrice = false,
   onSelectProviderRoute,
   onRefreshQuote,
+  routesOpen,
+  setRoutesOpen,
   topContent,
   hideAccountDetails = false,
   addressType,
@@ -666,12 +671,11 @@ export function SwapInputView({
   const recipientErrorId = useId()
   const [showRefundAddress, setShowRefundAddress] = useState(false)
   const [recipientSelectorOpen, setRecipientSelectorOpen] = useState(false)
-  const [routesOpen, setRoutesOpen] = useState(false)
   const destinationBadge =
     destinationBadgeOverride ??
     (isZecDestination && !requiresRecipientAddress ? addressType : undefined)
   const balanceValidationMessage =
-    hasInsufficientFunds && !recipientError
+    hasInsufficientFunds && !recipientError && quoteError !== SWAP_PROVIDER_UNAVAILABLE
       ? (insufficientMessage ?? insufficientBalanceLabel(t, tokenIn?.symbol ?? tokenInSymbol))
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'

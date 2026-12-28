@@ -14,7 +14,8 @@ import {
 import {
   gasStationSignerFields,
   resolveGasStationPrimaryAccountFromSnapshot,
-  resolveGasStationSignerFromSnapshot
+  resolveGasStationSignerFromSnapshot,
+  selectGasStationNearEd25519Signer
 } from '../../../src/core/gas-station/signer-selection.ts'
 import { supportsGasStationSigning } from '../../../src/core/gas-station/signing.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
@@ -82,6 +83,28 @@ test('Noir identity intent restricts signing to fixed protocol messages', () => 
   assert.throws(() => noirIdentityMessage({ ...intent, chain: 'unknown' }), /withdrawal intent/)
   assert.throws(
     () => noirIdentityMessage({ ...intent, recipient: '0x' + 'AB'.repeat(20) }),
+    /withdrawal intent/
+  )
+  const assetIntent = {
+    kind: 'withdrawal',
+    time,
+    idempotency_key: 'test-asset',
+    chain: 'bsc',
+    token: 'DAI',
+    asset_id: 'nep141:bsc-dai.omft.near',
+    amount: '10.50',
+    recipient: '0x' + 'ab'.repeat(20)
+  }
+  assert.equal(
+    noirIdentityMessage(assetIntent),
+    'withdraw Noir,time:' +
+      time +
+      ',key:test-asset,chain:bsc,token:DAI,asset:nep141:bsc-dai.omft.near,amount:10.50,to:0x' +
+      'ab'.repeat(20)
+  )
+  assert.equal(noirIdentityMessage(assetIntent), gasStationWithdrawalMessage(assetIntent))
+  assert.throws(
+    () => noirIdentityMessage({ ...assetIntent, chain: 'btc', recipient: 'bc1qxy' }),
     /withdrawal intent/
   )
   const gasIntent = {
@@ -615,6 +638,40 @@ test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip1
     signer_family: 'zec',
     signer_address: 'aa'
   })
+  assert.deepEqual(
+    selectGasStationNearEd25519Signer({
+      records: [
+        {
+          scheme: 'ml-dsa-65',
+          publicKey: `ml-dsa-65:${'1'.repeat(43)}`,
+          signer: { kind: 'wallet-seed' }
+        },
+        {
+          scheme: 'ed25519',
+          publicKey: `ed25519:${'1'.repeat(43)}`,
+          signer: { kind: 'account' }
+        }
+      ]
+    }),
+    {
+      scheme: 'ed25519',
+      publicKey: `ed25519:${'1'.repeat(43)}`,
+      signer: { kind: 'account' }
+    }
+  )
+  assert.throws(
+    () =>
+      selectGasStationNearEd25519Signer({
+        records: [
+          {
+            scheme: 'ml-dsa-65',
+            publicKey: `ml-dsa-65:${'1'.repeat(43)}`,
+            signer: { kind: 'wallet-seed' }
+          }
+        ]
+      }),
+    /ed25519 FullAccess key/
+  )
   assert.deepEqual(
     gasStationSignerFields({
       family: 'near',

@@ -638,8 +638,9 @@ export function normalizeRheaSwapEvmTokenAssetId(
 }
 
 export interface OmniSetupFee {
+  readonly chainId: string
   readonly token: OmniSetupFeeToken
-  readonly amount: string
+  readonly amount?: string
   readonly decimals: number
   readonly balance?: string
 }

@@ -136,12 +136,22 @@ export const gasStationMessages = {
     '此提領需要人工審核；審核期間餘額不會凍結。'
   ],
   withdrawalAsset: ['Withdrawal asset', '출금 자산', '提領資產'],
+  chooseWithdrawalToken: [
+    'Choose a token to withdraw',
+    '출금할 토큰을 선택하세요',
+    '請選擇要提領的代幣'
+  ],
   withdrawalAmount: [
     'Withdrawal amount in USD including fee',
     '수수료를 포함한 USD 출금 수량',
     '含手續費的美元提領數量'
   ],
   sendTo: ['Send to', '받는 곳', '發送到'],
+  withdrawalMemoWarning: [
+    'Check the address and network carefully. Transfers cannot be reversed. Memo and tag destinations are not supported.',
+    '주소와 네트워크를 다시 확인하세요. 전송은 되돌릴 수 없습니다. 메모와 태그가 필요한 주소는 지원하지 않습니다.',
+    '請仔細核對地址與網路。轉帳無法撤回。不支援需要 memo 或 tag 的地址。'
+  ],
   selectWithdrawalNetwork: ['Select withdrawal network', '출금 네트워크 선택', '選擇提領網路'],
   retrySameWithdrawal: ['Retry same withdrawal', '같은 출금 다시 시도', '重試同一筆提領'],
   reviewWithdrawal: ['Review gas withdrawal', '가스 출금 검토', '檢查 Gas 提領'],
@@ -230,6 +240,11 @@ export const gasStationMessages = {
     '無法綁定此地址。請確認目前帳戶後再試一次。'
   ],
   prepareDepositFailed: ['Unable to prepare deposit', '입금을 준비할 수 없습니다', '無法準備存入'],
+  insufficientZecDepositFee: [
+    'Insufficient ZEC balance for the deposit amount and network fee',
+    '입금 금액과 네트워크 수수료를 내기에 ZEC 잔액이 부족합니다',
+    'ZEC 餘額不足以支付存入金額與網路手續費'
+  ],
   awaitingBroadcast: [
     'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.',
     '전송이 서명 또는 브로드캐스트를 기다리고 있습니다. 다시 시도하기 전에 활동을 확인하고 다시 보내지 마세요.',

@@ -10,20 +10,10 @@ export interface EvmBalanceContext {
     'storageRepository' | 'cacheRepository' | 'chains' | 'assets' | 'canCommit' | 'isNetworkEnabled'
   >
   readonly evmNetworks: readonly EvmNetworkConfig[]
-  readonly evmRpc: (
-    config: EvmNetworkConfig,
-    chainId: string
-  ) => Pick<EvmPortfolioCoordinatorOptions, 'rpc' | 'resolvePreferredBalanceRpc'>
+  readonly evmRpc: (config: EvmNetworkConfig) => EvmPortfolioCoordinatorOptions['rpc']
   readonly identityReaders: Omit<
     EvmPortfolioCoordinatorOptions,
-    | 'storageRepository'
-    | 'cacheRepository'
-    | 'chains'
-    | 'assets'
-    | 'canCommit'
-    | 'chainId'
-    | 'rpc'
-    | 'resolvePreferredBalanceRpc'
+    'storageRepository' | 'cacheRepository' | 'chains' | 'assets' | 'canCommit' | 'chainId' | 'rpc'
   >
 }
 
@@ -37,7 +27,7 @@ export function evmBalanceReaders(
       const portfolio = new EvmPortfolioCoordinator({
         ...context.common,
         chainId: chain.id,
-        ...context.evmRpc(config, chain.id),
+        rpc: context.evmRpc(config),
         ...context.identityReaders
       })
       return {

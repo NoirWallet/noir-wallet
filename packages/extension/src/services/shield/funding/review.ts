@@ -10,6 +10,7 @@ import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/co
 import { quoteDeadline, sumFundingQuoteOutputs, validQuoteTimeEstimateSeconds } from './quotes'
 import { keepsFrozenConfidentialQuote, type PrepareConfidentialFundingInput } from './route'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
+import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import { parsePreparedEvmTransfer } from '@/infrastructure/chains/evm'
 import { parsePreparedNearConfidentialDeposit } from '@/infrastructure/chains/near'
 
@@ -107,13 +108,11 @@ export function reviewFromPlan(
             decimals: sourceFeeAsset.metadata.decimals,
             storageReserveRaw: nearPrepared.storageReserveYocto,
             attachedDepositsRaw:
-              'wrapAmountYocto' in nearPrepared && 'storageFeeYocto' in nearPrepared
-                ? (
-                    BigInt(nearPrepared.wrapAmountYocto) + BigInt(nearPrepared.storageFeeYocto)
+              'storageFeeYocto' in nearPrepared
+                ? nearConfidentialDepositFeeAttachedYocto(
+                    BigInt(nearPrepared.storageFeeYocto)
                   ).toString()
-                : 'storageFeeYocto' in nearPrepared
-                  ? (BigInt(nearPrepared.storageFeeYocto) + 1n).toString()
-                  : '0'
+                : '0'
           })
         }
       : {}),

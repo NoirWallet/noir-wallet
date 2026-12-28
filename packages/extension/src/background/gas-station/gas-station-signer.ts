@@ -5,9 +5,14 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import { noirIdentityMessage, type NoirIdentityIntent } from '@/core/worker/noir-identity-signing'
 import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { RPCSchema } from '@/core/worker/types'
-import { GAS_STATION_ONE_CLICK } from '@/config/gas-station'
+import { nearTransferSigningWallet, readStoredNearImplicitAddress } from '@/core/chains/near'
+import { parseNearAccessKeyChainId } from '@/core/chains/near/access-keys'
+import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import {
+  NearMultichainSigningClient,
+  type NearStoredSigner
+} from '@/infrastructure/keyring/multichain/near-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToBase64 } from '@/lib/bytes'
@@ -18,13 +23,21 @@ import {
   gasStationSignerFields,
   resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
+  selectGasStationNearEd25519Signer,
   type GasStationIdentityProof,
   type GasStationSigner
 } from '@/core/gas-station/signer-selection'
 
+const GAS_STATION_ONE_CLICK = Object.freeze({
+  walletDomain: 'www.zknoir.com'
+})
+
 const repository = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
-const nearSigner = new NearMultichainSigningClient({ credentials: credentialSession })
+const nearSigner = new NearMultichainSigningClient({
+  credentials: credentialSession,
+  resolveSigner: locateGasStationNearEd25519Signer
+})
 const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
 const NEAR_FULL_ACCESS_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
 const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
@@ -38,6 +51,64 @@ function serializeIdentity<T>(work: () => Promise<T>): Promise<T> {
     () => {}
   )
   return task
+}
+
+async function locateGasStationNearEd25519Signer(input: {
+  readonly keyDomainId: string
+  readonly chainId: string
+  readonly accountIndex: number
+}): Promise<NearStoredSigner | null> {
+  if (input.chainId !== 'near:mainnet' && input.chainId !== 'near:testnet') return null
+  const snapshot = await readActiveStorageV2Snapshot(repository)
+  if (!snapshot) return null
+  const accounts = snapshot.accounts.filter(
+    account =>
+      account.keyDomainId === input.keyDomainId && account.accountIndex === input.accountIndex
+  )
+  if (accounts.length === 0) return null
+  if (accounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
+  const account = accounts[0]
+  const chainAccounts = snapshot.chainAccounts.filter(
+    candidate =>
+      candidate.scope.keyDomainId === input.keyDomainId &&
+      candidate.scope.accountId === account.id &&
+      candidate.scope.chainId === input.chainId
+  )
+  if (chainAccounts.length === 0) return null
+  if (chainAccounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
+  const chainAccount = chainAccounts[0]
+  if (chainAccount.identity.kind !== 'account-identifier') return null
+  const keyDomain = snapshot.keyDomains.find(candidate => candidate.id === input.keyDomainId)
+  if (!keyDomain) throw new Error('NEAR signing wallet is missing')
+  const source = keyDomain.source
+  if (source.kind !== 'software' && source.kind !== 'hardware' && source.kind !== 'private-key') {
+    throw new Error('NEAR Gas Station signing wallet is unavailable')
+  }
+  const wallet = nearTransferSigningWallet({
+    walletKind: source.kind,
+    nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
+    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+  })
+  const scope = await nearAccessKeys.readScope({
+    walletId: keyDomain.id,
+    accountId: account.id,
+    chainId: parseNearAccessKeyChainId(input.chainId)
+  })
+  const selected = selectGasStationNearEd25519Signer({
+    records: scope.records,
+    walletEd25519PublicKey: wallet?.ed25519PublicKey
+  })
+  if (!selected) return null
+  return {
+    resolved: {
+      scheme: 'ed25519',
+      signer: selected.signer as NearStoredSigner['resolved']['signer'],
+      publicKey: selected.publicKey
+    },
+    walletKind: source.kind,
+    accountId: account.id,
+    credentialRef: keyDomain.credentialRef
+  }
 }
 
 export async function resolvePrimaryGasStationSigner(

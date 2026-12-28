@@ -2,6 +2,7 @@ import { isPlainRecord as isRecord } from '@/lib/record'
 import { base58 } from '@scure/base'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
+import { getEvmNetworkConfigs } from '@/config/networks'
 import { parseChainId } from '@/core/chains/registry'
 import {
   readRheaSwapRouterName,
@@ -32,7 +33,7 @@ import {
   readRheaSwapString as readString,
   readRheaSwapRawAmount as readRawAmount,
   readRheaSwapChainRef as readChainRef,
-  readOmniSetupFeeToken as readFeeToken
+  readOmniSetupFeeAsset
 } from '@/core/swap/rhea-swap-request'
 
 function parseEvmCall(value: unknown, label: string): RheaSwapEvmCallView {
@@ -558,7 +559,7 @@ export function parseOmniAccountResult(value: unknown): OmniAccountResult {
     kind === 'create' &&
     Array.isArray(value.fees) &&
     value.fees.length > 0 &&
-    value.fees.length <= 2
+    value.fees.length <= (getEvmNetworkConfigs('mainnet').length + 1) * 2
   ) {
     assertKeys(value, ['kind', 'fees'], [], 'Omni Trade setup')
     const fees = value.fees.map((fee): OmniSetupFee => {
@@ -570,18 +571,24 @@ export function parseOmniAccountResult(value: unknown): OmniAccountResult {
         fee.decimals > 18
       )
         throw new Error('Invalid setup fee')
-      assertKeys(fee, ['token', 'amount', 'decimals'], ['balance'], 'Omni Trade setup fee')
+      assertKeys(
+        fee,
+        ['chainId', 'token', 'decimals'],
+        ['amount', 'balance'],
+        'Omni Trade setup fee'
+      )
       return {
-        token: readFeeToken(fee.token),
-        amount: readRawAmount(fee.amount, 'Setup fee'),
+        ...readOmniSetupFeeAsset(fee),
+        ...(fee.amount === undefined ? {} : { amount: readRawAmount(fee.amount, 'Setup fee') }),
         decimals: fee.decimals,
         ...(fee.balance === undefined
           ? {}
           : { balance: readRawAmount(fee.balance, 'Fee token balance') })
       }
     })
-    if (new Set(fees.map(fee => fee.token)).size !== fees.length)
+    if (new Set(fees.map(fee => `${fee.chainId}:${fee.token}`)).size !== fees.length)
       throw new Error('Duplicate setup fee token')
+    if (!fees.some(fee => fee.amount)) throw new Error('Missing setup fee')
     return { kind, fees }
   }
   throw new Error('Invalid Omni Trade response')

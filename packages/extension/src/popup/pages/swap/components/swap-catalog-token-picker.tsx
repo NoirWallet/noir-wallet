@@ -153,6 +153,7 @@ export function SwapCatalogTokenPicker({
       )
     : []
   const directory = useSwapTokenSearch(searchScope, search, searchChains, onSelect)
+  const isExcluded = (token: SwapToken) => excludeToken?.(token) ?? token.assetId === excludeAssetId
   const selectorNetworks = [
     ...configuredNetworks,
     ...unavailableNetworks
@@ -187,14 +188,17 @@ export function SwapCatalogTokenPicker({
       searching
     }).filter(token => {
       if (availableTokenKeys && !availableTokenKeys.has(tokenKey(token))) return false
-      if (excludeToken?.(token) || (!excludeToken && token.assetId === excludeAssetId)) return false
+      if (isExcluded(token)) return false
       if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain) return false
       if (!searching) return true
+      const fields: TokenSearchFields = tokenSearchFields?.(token) ?? token
       const rank = rankTokenSearchFields(
-        tokenSearchFields?.(token) ??
-          ('isNative' in token && token.isNative
-            ? { ...token, searchTerms: [formatChainName(token.blockchain)] }
-            : token),
+        'isNative' in token && token.isNative
+          ? {
+              ...fields,
+              searchTerms: [...(fields.searchTerms ?? []), formatChainName(token.blockchain)]
+            }
+          : fields,
         deferredSearch
       )
       searchRanks.set(token, rank)
@@ -253,7 +257,11 @@ export function SwapCatalogTokenPicker({
         .map(({ row }) => row)
     }
   }
-  rows = mergeTokenSearchRows(rows, directory.tokens, deferredSearch)
+  rows = mergeTokenSearchRows(
+    rows,
+    directory.tokens.filter(token => !isExcluded(token)),
+    deferredSearch
+  )
   const toItem = (row: SwapToken | TokenSelectorExtraItem): TokenSelectionItem => {
     if ('onSelect' in row) return row
     const token = row

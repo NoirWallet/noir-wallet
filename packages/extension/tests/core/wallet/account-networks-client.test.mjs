@@ -133,7 +133,7 @@ test.describe('Account networks Popup client', () => {
     expect(Object.isFrozen(catalog.accounts[0].networks)).toBe(true)
   })
 
-  test('rejects missing or malformed main wallet identity and limits withdrawal to main-wallet accounts', async () => {
+  test('rejects missing or malformed main wallet identity used for Gas Station account checks', async () => {
     const read = mainKeyDomainId =>
       createAccountNetworksClient(async () => result({ mainKeyDomainId }), chains).getCatalog()
     await expect(

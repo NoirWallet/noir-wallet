@@ -70,11 +70,13 @@ export function Home({
 
       <div
         ref={scroll.region}
-        inert={Boolean(switchingTo)}
         data-testid="home-scroll-container"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-pt-10 [container-type:size]"
       >
-        <div className="home-balance-header shrink-0 overflow-hidden rounded-b-[20px]">
+        <div
+          inert={scope.accountContextChanging}
+          className="home-balance-header shrink-0 overflow-hidden rounded-b-[20px]"
+        >
           <HomeBalanceOverview
             key={scope.modeScopeKey}
             domain={incognito.assetDomain}
@@ -119,7 +121,7 @@ export function Home({
           />
         </div>
 
-        {portfolio.taskWalletsSummary && (
+        {!scope.accountContextChanging && portfolio.taskWalletsSummary && (
           <TaskWalletsHomeRow
             summary={portfolio.taskWalletsSummary}
             hidden={assets.balancesHidden}
@@ -157,7 +159,7 @@ export function Home({
             availability={portfolio.availability}
             actions={actions.wallet}
           />
-          {scope.nearKeyUnsupported ? (
+          {!scope.accountContextChanging && scope.nearKeyUnsupported ? (
             <NearKeyUnsupportedHint
               className="mb-4 px-5"
               walletId={scope.effectiveWalletId}
@@ -172,6 +174,7 @@ export function Home({
             scroll={scroll}
             route={route}
             scope={scope}
+            activityAccountCatalog={switchingTo?.catalog ?? scope.accountCatalog}
             incognito={incognito}
             portfolio={portfolio}
             connectedDApps={dappMode.connectedDApps}

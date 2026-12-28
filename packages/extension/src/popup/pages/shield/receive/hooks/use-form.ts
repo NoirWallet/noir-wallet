@@ -13,7 +13,6 @@ import {
   type ShieldReceiveToken
 } from '@/services/shield/receive'
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
-import { useSwapPreferences } from '@/store/swap-store'
 import type { Network } from '@/types/wallet'
 import type { ShieldReceiveEntry } from '../route'
 import {
@@ -39,7 +38,6 @@ export function useForm({
   readonly entry: ShieldReceiveEntry
   readonly onBack: () => void
 }) {
-  const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
   const nearMessageKey = useNearMessageKeyFacts(account)
   const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account, nearMessageKey))
   const tokens = useMemo(
@@ -114,7 +112,6 @@ export function useForm({
     networks,
     chain,
     providerRoutes,
-    slippageBps,
     selectToken,
     selectNetwork,
     selectProvider

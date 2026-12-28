@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { GasStationWithdrawalIntent as WithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
+import type { WithdrawalIntent } from '@/core/gas-station/asset-withdrawal-intent'
 import {
   dismissRecoveredSubmission,
   sendWithdrawalCommand,

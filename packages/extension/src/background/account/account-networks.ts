@@ -34,8 +34,9 @@ import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import {
-  isStoredAccountNetworkEnabled,
-  readAccountDeletionFilter
+  isWalletNetworkEnabled,
+  readAccountDeletionFilter,
+  readWalletMetadata
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from '../wallet/credential-session'
 
@@ -92,18 +93,17 @@ export interface AccountNetworksCatalog {
   readonly accounts: readonly AccountNetworksSummary[]
 }
 
+type AccountNetworkFilter = (
+  scope: { readonly keyDomainId: KeyDomainId; readonly accountId: AccountId },
+  family: AccountNetworkFamily,
+  chainId: string
+) => boolean | Promise<boolean>
+
 export interface AccountNetworksCoordinatorOptions {
   readonly repository: AccountNetworksRepository
   readonly readAccountDeletionFilter?: typeof readAccountDeletionFilter
   readonly chains: AddressGatedChainRegistry
-  readonly isNetworkEnabled?: (
-    scope: {
-      readonly keyDomainId: KeyDomainId
-      readonly accountId: AccountId
-    },
-    family: AccountNetworkFamily,
-    chainId: string
-  ) => boolean | Promise<boolean>
+  readonly createNetworkFilter?: () => AccountNetworkFilter
   readonly getZcashShieldedReceiveAddress?: (scope: {
     readonly keyDomainId: KeyDomainId
     readonly accountId: AccountId
@@ -178,17 +178,13 @@ export class AccountNetworksCoordinator {
     if (!selection) return null
     const deleted = await this.options.readAccountDeletionFilter?.()
     if (deleted?.(selection.keyDomainId, selection.accountId)) return null
+    const networkEnabled = this.networkFilter(active.catalog.keyDomains)
     return {
       reference: { walletId: selection.keyDomainId, accountId: selection.accountId },
       chainIds: (
         await Promise.all(
           active.availableChainAccounts.map(async item =>
-            (await this.networkEnabled(
-              selection,
-              item.chain.family,
-              item.chain.id,
-              active.catalog.keyDomains
-            ))
+            (await networkEnabled(selection, item.chain.family, item.chain.id))
               ? item.chain.id
               : null
           )
@@ -197,16 +193,16 @@ export class AccountNetworksCoordinator {
     }
   }
 
-  private async networkEnabled(
-    scope: { readonly keyDomainId: KeyDomainId; readonly accountId: AccountId },
-    family: AccountNetworkFamily,
-    chainId: string,
+  private networkFilter(
     keyDomains: readonly { readonly id: KeyDomainId; readonly source: { readonly kind: string } }[]
-  ): Promise<boolean> {
-    if (keyDomains.find(item => item.id === scope.keyDomainId)?.source.kind !== 'software') {
-      return true
+  ): AccountNetworkFilter {
+    const enabled = this.options.createNetworkFilter?.()
+    return (scope, family, chainId) => {
+      if (keyDomains.find(item => item.id === scope.keyDomainId)?.source.kind !== 'software') {
+        return true
+      }
+      return enabled?.(scope, family, chainId) ?? true
     }
-    return (await this.options.isNetworkEnabled?.(scope, family, chainId)) ?? true
   }
 
   async readCatalog(
@@ -231,6 +227,7 @@ export class AccountNetworksCoordinator {
     )
     const deleted = await this.options.readAccountDeletionFilter?.()
     const visible = snapshot.accounts.filter(account => !deleted?.(account.keyDomainId, account.id))
+    const networkEnabled = this.networkFilter(snapshot.keyDomains)
     const accounts = await Promise.all(
       visible.map(async account => {
         const keyDomain = resolveKeyDomain(snapshot.keyDomains, account.keyDomainId)
@@ -256,15 +253,7 @@ export class AccountNetworksCoordinator {
                 const chain = this.options.chains.get(chainAccount.scope.chainId)
                 if (!chain || !keySourceSupportsAddressFamily(keyDomain.source, chain.family))
                   return []
-                if (
-                  !(await this.networkEnabled(
-                    chainAccount.scope,
-                    chain.family,
-                    chain.id,
-                    snapshot.keyDomains
-                  ))
-                )
-                  return []
+                if (!(await networkEnabled(chainAccount.scope, chain.family, chain.id))) return []
                 if (seenChains.has(chain.id)) {
                   throw new Error('Account has duplicate enabled ChainAccounts')
                 }
@@ -478,13 +467,19 @@ export function createBackgroundAccountNetworksCoordinator(
     readHardwarePrivateAddress,
     nearPeaDerivation: new NearMultichainSigningClient({ credentials: credentialSession }),
     getZcashShieldedReceiveAddress,
-    isNetworkEnabled: (scope, family, chainId) =>
-      isStoredAccountNetworkEnabled(
-        scope.keyDomainId,
-        scope.accountId,
-        DEFAULT_NETWORK,
-        family,
-        chainId
-      )
+    createNetworkFilter: () => {
+      let metadata: ReturnType<typeof readWalletMetadata> | undefined
+      return async (scope, family, chainId) => {
+        metadata ??= readWalletMetadata()
+        return isWalletNetworkEnabled(
+          await metadata,
+          scope.keyDomainId,
+          scope.accountId,
+          DEFAULT_NETWORK,
+          family,
+          chainId
+        )
+      }
+    }
   })
 }

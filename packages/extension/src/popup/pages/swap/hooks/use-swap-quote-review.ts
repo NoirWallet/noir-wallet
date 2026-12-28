@@ -12,9 +12,11 @@ import { useResumeRheaSwapReview } from '@/popup/hooks/useRheaSwapQuote'
 import {
   rheaSwapClient,
   getRheaSwapQuoteFailure,
+  resolveSwapProviderQuote,
   retrySwapRead
 } from '@/services/swap/rhea/rhea-swap-client'
 import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
+import { SWAP_PROVIDER_UNAVAILABLE } from '@/services/swap/swap-quote-error-message'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient
@@ -195,6 +197,11 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
               ),
             isCurrent
           )
+          const provider = !recovery && publicSwap.selectedProvider.current
+          if (provider && isCurrent()) {
+            resultToReview = await resolveSwapProviderQuote(resultToReview, provider)
+            if (!resultToReview) throw new Error(SWAP_PROVIDER_UNAVAILABLE)
+          }
         }
         if (!isCurrent()) {
           if (resultToReview)
@@ -235,6 +242,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           })
           const current = getState()
           const stationPaysGas = current.gasStationSupported && current.gasPayer === 'station'
+          const feePreview =
+            publicSwap.formFee.review?.quoteHandle === review.quoteHandle
+              ? publicSwap.formFee.evm
+              : null
           const reviewInput = {
             source: publicSwap.walletOwnedSource,
             review,
@@ -256,12 +267,22 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             publicSwap.walletOwnedSource.family === 'evm' &&
             review.execution.kind === 'evm-transaction' &&
             stationPaysGas
-              ? await estimateRheaEvmReview({
-                  ...reviewInput,
-                  source: publicSwap.walletOwnedSource,
-                  execution: review.execution.kind,
-                  stationPaysGas: true
-                })
+              ? feePreview && !recovery
+                ? {
+                    kind: 'estimated' as const,
+                    estimate: {
+                      maximumNetworkFee: feePreview.amountRaw,
+                      feeEstimate: feePreview.feeEstimate,
+                      feeSelection: feePreview.feeSelection,
+                      afterApproval: feePreview.afterApproval
+                    }
+                  }
+                : await estimateRheaEvmReview({
+                    ...reviewInput,
+                    source: publicSwap.walletOwnedSource,
+                    execution: review.execution.kind,
+                    stationPaysGas: true
+                  })
               : await prepareWalletReview({
                   ...reviewInput,
                   ...(publicSwap.walletOwnedSource.family === 'near' &&
@@ -680,8 +701,8 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       !(uncertainPlan.current && uncertainPlan.current === confidentialReview?.planId),
     refresh: () => {
       if (confidentialReview) void reviewConfidential()
-      else if (nativeReview) void reviewNativeZec()
-      else void reviewPublic()
+      else if (nativeReview) privateSwap?.refreshQuote()
+      else publicSwap?.refreshQuote()
     },
     autoRefreshMs: nativeReview || confidentialReview ? Number.POSITIVE_INFINITY : 60_000
   })

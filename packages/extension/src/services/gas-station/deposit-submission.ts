@@ -19,9 +19,14 @@ import {
   type PreparedDepositSend,
   type ZcashDepositSendDependencies
 } from './deposit-client'
-import { resolveGasStationDepositGasCredit } from './deposit-quote'
+import {
+  gasStationPrimaryNeedsZecDepositCredit,
+  resolveGasStationDepositGasCredit,
+  type GasStationDepositCreditFamily
+} from './deposit-quote'
 import {
   ensureGasStationDepositRefundBound,
+  resolveGasStationPrimaryZecCreditAddress,
   resolveGasStationZecBindingAddress
 } from './ensure-binding'
 
@@ -53,7 +58,10 @@ export async function prepareGasStationDeposit(
   input: Omit<DepositSendRequest, 'context'> & {
     readonly context: Omit<DepositSendRequest['context'], 'boundRefundAddress' | 'isActive'>
     readonly accountCatalog: AccountNetworksCatalogView | null
-    readonly creditAccount: NonNullable<ReturnType<typeof resolveGasStationDepositGasCredit>>
+    readonly creditAccount: {
+      readonly chainFamily: GasStationDepositCreditFamily
+      readonly address: string
+    }
     readonly isCurrent: () => boolean
   }
 ): Promise<PreparedDepositSend | null> {
@@ -61,11 +69,18 @@ export async function prepareGasStationDeposit(
   if (source.family !== 'zcash' && !isGasStationBindFamily(source.family))
     throw new Error('Gas Station deposit route is unsupported')
   const mainKeyDomainId = resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)?.walletId
-  const credit = resolveGasStationDepositGasCredit(
+  if (!isCurrent() || !isActiveDepositAccount(context)) return null
+  const catalogCredit = resolveGasStationDepositGasCredit(
     input.accountCatalog,
     source.family,
     source.chain.chain.id
   )
+  const credit =
+    catalogCredit ??
+    (input.creditAccount.chainFamily === 'zec' &&
+    gasStationPrimaryNeedsZecDepositCredit(input.accountCatalog)
+      ? { chainFamily: 'zec' as const, address: await resolveGasStationPrimaryZecCreditAddress() }
+      : null)
   if (
     !credit ||
     credit.chainFamily !== input.creditAccount.chainFamily ||

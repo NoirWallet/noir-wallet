@@ -1,5 +1,12 @@
-import type { AccountRef, DAppManager } from '@/core/dapp/dapp-manager'
-import type { Caip25StoredScope } from '@/core/dapp/caip25'
+import {
+  evmNetworkAccess,
+  evmNetworkAuthorizationSnapshot,
+  getConnectionChainAuthorization,
+  type AccountRef,
+  type ConnectedDApp,
+  type DAppManager
+} from '@/core/dapp/dapp-manager'
+import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type {
   CurrentDAppEvmNetworkSelectionContext,
   CurrentDAppEvmNetworkState
@@ -56,18 +63,16 @@ export interface CurrentDAppEvmNetworkCatalogEntry {
 }
 
 export interface CurrentDAppEvmNetworkReadInput {
-  readonly origin: string
+  readonly connection: ConnectedDApp
   readonly sourceChainId: string
   readonly actor: EvmDAppNetworkActor | null
+  readonly executionMode: DAppExecutionMode
   readonly networkMode: string
   readonly networkModeMatches: boolean
-  readonly authorizedAccounts: readonly AccountRef[] | null
   readonly authorizationRevision: number
-  readonly authorizationSnapshot: string
   readonly unlockEpoch: string | null
   readonly runtimeKey: string
   readonly catalog: readonly CurrentDAppEvmNetworkCatalogEntry[]
-  readonly caip25Scopes: readonly Caip25StoredScope[] | null
 }
 
 export function evmDAppNetworkActorAuthorized(
@@ -82,11 +87,15 @@ export function evmDAppNetworkActorAuthorized(
   )
 }
 
-export function resolveCurrentDAppEvmNetworkState(
-  input: CurrentDAppEvmNetworkReadInput
-): CurrentDAppEvmNetworkState | null {
+export function resolveCurrentDAppEvmNetworkState(input: CurrentDAppEvmNetworkReadInput) {
+  const { connection } = input
+  const grant = getConnectionChainAuthorization(
+    connection,
+    input.sourceChainId,
+    input.executionMode
+  )
   if (
-    !evmDAppNetworkActorAuthorized(input.actor, input.authorizedAccounts) ||
+    !evmDAppNetworkActorAuthorized(input.actor, grant?.accounts) ||
     !input.networkModeMatches ||
     !input.unlockEpoch ||
     !input.actor.chainIds.includes(input.sourceChainId)
@@ -96,36 +105,28 @@ export function resolveCurrentDAppEvmNetworkState(
   const actor = input.actor
   const options = input.catalog
     .filter(network => actor.chainIds.includes(network.chainId))
-    .filter(
-      network =>
-        !input.caip25Scopes ||
-        input.caip25Scopes.some(
-          scope =>
-            scope.chainId === network.chainId &&
-            (scope.accounts === undefined ||
-              scope.accounts.some(
-                account =>
-                  account.walletId === actor.walletId && account.accountId === actor.accountId
-              ))
-        )
-    )
-    .map(({ chainId, displayName, iconChain }) => ({ chainId, displayName, iconChain }))
+    .flatMap(({ chainId, displayName, iconChain }) => {
+      const access = evmNetworkAccess(connection, chainId, actor)
+      return access === 'unavailable'
+        ? []
+        : [{ chainId, displayName, iconChain, requiresApproval: access === 'request' }]
+    })
   return {
-    origin: input.origin,
+    origin: connection.origin,
     activeChainId: input.sourceChainId,
     options,
     selectionContext: {
-      origin: input.origin,
+      origin: connection.origin,
       walletId: actor.walletId,
       accountId: actor.accountId,
       networkMode: input.networkMode,
       activeChainId: input.sourceChainId,
       authorizationRevision: input.authorizationRevision,
-      authorizationSnapshot: input.authorizationSnapshot,
+      authorizationSnapshot: evmNetworkAuthorizationSnapshot(connection),
       unlockEpoch: input.unlockEpoch,
-      runtimeKey: input.runtimeKey
+      runtimeKey: JSON.stringify([input.runtimeKey, input.executionMode])
     }
-  }
+  } satisfies CurrentDAppEvmNetworkState
 }
 
 interface CurrentDAppEvmNetworkOptions {

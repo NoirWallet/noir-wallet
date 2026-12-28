@@ -1,8 +1,24 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getContentScriptSenderOrigin, getEmbeddedDappSender, isOwnExtensionRouteSender, isOwnExtensionServiceWorkerSender, isTrustedRuntimeMessageSender, parseDAppApprovalResultMessage, parseDAppRuntimeRequestMessage, parseHardwareSignResultMessage, parseKeyringWorkerRpcRuntimeMessage, parseNoirRuntimeEventMessage, parseTrustedExtensionRuntimeMessage, parseWorkerRpcRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { getOwnExtensionSenderContext, isTrustedExtensionSender } from '../../../src/lib/runtime-sender.ts'
+import {
+  getContentScriptSenderOrigin,
+  getEmbeddedDappSender,
+  isOwnExtensionRouteSender,
+  isOwnExtensionServiceWorkerSender,
+  isTrustedRuntimeMessageSender,
+  parseDAppApprovalResultMessage,
+  parseDAppRuntimeRequestMessage,
+  parseHardwareSignResultMessage,
+  parseKeyringWorkerRpcRuntimeMessage,
+  parseNoirRuntimeEventMessage,
+  parseTrustedExtensionRuntimeMessage,
+  parseWorkerRpcRuntimeMessage
+} from '../../../src/lib/runtime-message-security.ts'
+import {
+  getOwnExtensionSenderContext,
+  isTrustedExtensionSender
+} from '../../../src/lib/runtime-sender.ts'
 
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
 
@@ -1013,14 +1029,29 @@ test.describe('Runtime message security', () => {
       expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
       const sender = { id: extensionId, url: `chrome-extension://${extensionId}/index.html` }
       expect(isTrustedRuntimeMessageSender(message.type, sender, extensionId)).toBe(true)
-      expect(isTrustedRuntimeMessageSender(message.type, { ...sender, url: 'https://example.com' }, extensionId)).toBe(false)
+      expect(
+        isTrustedRuntimeMessageSender(
+          message.type,
+          { ...sender, url: 'https://example.com' },
+          extensionId
+        )
+      ).toBe(false)
       expect(() => parseTrustedExtensionRuntimeMessage({ ...message, extra: true })).toThrow()
     }
     const identity = { network: 'mainnet', accountIndex: 0 }
-    const credential = { walletId: 'wallet', globalUnlockEpoch: 'epoch', credentialGenerationId: 'generation' }
+    const credential = {
+      walletId: 'wallet',
+      globalUnlockEpoch: 'epoch',
+      credentialGenerationId: 'generation'
+    }
     const query = { ...identity, mnemonic, timestamp: 1 }
     const register = { ...identity, ...credential, timestamp: 1, height: 419_200 }
-    const record = { address: 'address', timestamp: 1, signature: 'proof', ciphertext: 'ciphertext' }
+    const record = {
+      address: 'address',
+      timestamp: 1,
+      signature: 'proof',
+      ciphertext: 'ciphertext'
+    }
     for (const [method, payload] of [
       ['credential.birthdayQuery', query],
       ['credential.birthdayOpen', { ...identity, mnemonic, record }],
@@ -1030,10 +1061,18 @@ test.describe('Runtime message security', () => {
       expect(parseKeyringWorkerRpcRuntimeMessage(message)).toEqual(message)
       expect(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'WORKER_RPC' })).toThrow()
     }
-    for (const payload of [{ ...register, mnemonic }, { ...query, height: 419_200 }, { ...register, height: 0 }]) {
-      expect(() => parseKeyringWorkerRpcRuntimeMessage({
-        type: 'KEYRING_WORKER_RPC', method: 'credential.birthdayRegister', payload
-      })).toThrow()
+    for (const payload of [
+      { ...register, mnemonic },
+      { ...query, height: 419_200 },
+      { ...register, height: 0 }
+    ]) {
+      expect(() =>
+        parseKeyringWorkerRpcRuntimeMessage({
+          type: 'KEYRING_WORKER_RPC',
+          method: 'credential.birthdayRegister',
+          payload
+        })
+      ).toThrow()
     }
   })
 
@@ -2467,7 +2506,13 @@ test.describe('Runtime message security', () => {
       parseTrustedExtensionRuntimeMessage({
         type: 'RESOLVE_RHEA_OMNI_ACCOUNT',
         quoteHandle: 'rhea-quote:session_1',
-        action: { kind: 'create', token: 'USDC', maxAmount: '100', depositAddress: 'unreviewed' }
+        action: {
+          kind: 'create',
+          chainId: 'eip155:56',
+          token: 'USDC',
+          maxAmount: '100',
+          depositAddress: 'unreviewed'
+        }
       })
     ).toThrow(/schema/i)
     expect(
@@ -2655,9 +2700,9 @@ test.describe('Runtime message security', () => {
       /schema/i
     )
     expect(isTrustedRuntimeMessageSender(message.type, hostSender, extensionId)).toBe(true)
-    expect(isOwnExtensionRouteSender(incognitoSender, extensionId, '/hardware/ledger-incognito')).toBe(
-      true
-    )
+    expect(
+      isOwnExtensionRouteSender(incognitoSender, extensionId, '/hardware/ledger-incognito')
+    ).toBe(true)
     expect(isOwnExtensionRouteSender(hostSender, extensionId, '/hardware/ledger-incognito')).toBe(
       false
     )

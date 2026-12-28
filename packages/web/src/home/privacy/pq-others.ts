@@ -296,14 +296,17 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'LTC',
     status: 'research',
     address: 'open',
-    text: 'Litecoin says its developers are studying the options and has not published a plan or dates. Its advice for now: use a new address each time, and avoid Taproot and MWEB for long-term savings.',
-    step: { title: 'A published plan', when: 'No date' },
+    text: 'A Litecoin developer’s plan from 21 Dec says ordinary payments will use whatever design Bitcoin settles on. MWEB, its private side, could be limited to withdrawals in an emergency. No date. Litecoin’s advice for now: use a new address each time, and avoid Taproot and MWEB for long-term savings.',
+    step: { title: 'Bitcoin’s choice of design', when: 'No date' },
     sources: [
       {
         label: 'Litecoin: What is exposed',
         url: 'https://x.com/litecoin/status/2128987625679724566'
       },
-      { label: 'Litecoin: Statement', url: 'https://x.com/litecoin/status/2129617291813769494' }
+      {
+        label: 'David Burkett: Plan for Litecoin',
+        url: 'https://gist.github.com/DavidBurkett/51db30d6cfc614cc29ce24a87c7ef3de'
+      }
     ]
   },
   {
@@ -446,13 +449,17 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'ATOM',
     status: 'planned',
     address: 'open',
-    text: 'Not live on the Cosmos Hub yet. The shared Cosmos software already supports quantum-safe accounts. The Hub plans to move accounts and validators in stages from early 2027.',
+    text: 'Not live on the Cosmos Hub yet. A draft roadmap is out for feedback until 5 Jan. A software release planned for Q1 2027 will let existing accounts change keys, and the move is due to start in stages from early 2027.',
     recheck: '2027-01-31',
     step: { title: 'Accounts start to move', when: 'Early 2027' },
     sources: [
       {
         label: 'Cosmos Hub: Quantum readiness plan',
         url: 'https://forum.cosmos.network/t/the-cosmos-hub-and-post-quantum-readiness/17721'
+      },
+      {
+        label: 'Cosmos: Release planned for Q1 2027',
+        url: 'https://cosmos.network/blog/preparing-cosmos-stack-for-post-quantum-keys'
       },
       {
         label: 'Cosmos: Quantum readiness update',
@@ -566,16 +573,20 @@ export const OTHER_PQ: readonly OtherChain[] = [
     id: 'starknet',
     name: 'Starknet',
     symbol: 'STRK',
-    status: 'testing',
+    status: 'available',
     address: 'stays',
-    text: 'An experimental quantum-safe account made a transfer on mainnet in July. It is unaudited and not meant for real funds yet. Starknet aims for full protection in 2027.',
+    text: 'Accounts made in the Bramble wallet can add a quantum-safe signature on the live network since 17 Dec, at the same address. It is experimental and unaudited, and can’t be switched off again. Starknet aims for full protection in 2027.',
     recheck: '2027-12-31',
     step: { title: 'Full protection', when: '2027 target' },
     sources: [
       { label: 'Starknet: Quantum roadmap', url: 'https://quantum.starkware.co/roadmap' },
       {
-        label: 'Starknet: Quantum resistance post',
-        url: 'https://www.starknet.io/blog/quantum-resistance/'
+        label: 'Bramble: Quantum accounts are live',
+        url: 'https://x.com/Bramble_fi/status/2133537969726484578'
+      },
+      {
+        label: 'Bramble: Account code and warnings',
+        url: 'https://github.com/starknet-innovation/bramble/blob/main/contracts/pq-account/README.md'
       }
     ]
   },
@@ -1132,12 +1143,12 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'ZK',
     status: 'research',
     address: 'open',
-    text: 'No quantum-safe accounts yet. Current work covers the proofs that secure the network. ZKsync calls moving user signatures a separate track. No date.',
-    step: { title: 'A plan for user signatures', when: 'No date' },
+    text: 'No quantum-safe accounts yet. Quantum-safe proofs went live on ZKsync Era in December 2026. They check the network’s batches and don’t protect wallet keys. User signatures are a separate step that follows Ethereum’s plan. No date.',
+    step: { title: 'Ethereum’s plan for signatures', when: 'No date' },
     sources: [
       {
-        label: 'ZKsync: Quantum-safe proofs update',
-        url: 'https://www.zksync.io/blog/beyond-bn254-airbender-prime'
+        label: 'ZKsync: Quantum-safe proofs on mainnet',
+        url: 'https://www.zksync.io/blog/post-quantum-proofs-live-mainnet'
       }
     ]
   }
