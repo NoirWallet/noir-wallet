@@ -37,6 +37,7 @@ import {
   type SignedPendingNearTransfer
 } from './near-pending-transfer-store'
 import type { NearBroadcastRpc, NearReadRpc } from './near-rpc-types'
+import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import { prepareNearIntentsDeposit } from './near-intents-deposit-preparer'
 import { assertNearNamedAccountSigningKey } from './near-named-account-signing-key'
 import {
@@ -193,17 +194,16 @@ function transferDebit(
   prepared: PreparedNearTransfer | PreparedNearConfidentialFungibleDeposit
 ): PreparedNearTransferApproval['debit'] {
   const attachedDepositsRaw =
-    'kind' in prepared && prepared.kind === 'intents-deposit'
-      ? (BigInt(prepared.wrapAmountYocto) + BigInt(prepared.storageFeeYocto)).toString()
-      : 'kind' in prepared && prepared.kind === 'confidential-ft-deposit'
-        ? (BigInt(prepared.storageFeeYocto) + 1n).toString()
-        : 'kind' in prepared && prepared.kind === 'token'
-          ? (
-              BigInt(prepared.totalRequiredYocto) -
-              BigInt(prepared.maximumFeeYocto) -
-              BigInt(prepared.storageReserveYocto)
-            ).toString()
-          : '0'
+    'kind' in prepared &&
+    (prepared.kind === 'intents-deposit' || prepared.kind === 'confidential-ft-deposit')
+      ? nearConfidentialDepositFeeAttachedYocto(BigInt(prepared.storageFeeYocto)).toString()
+      : 'kind' in prepared && prepared.kind === 'token'
+        ? (
+            BigInt(prepared.totalRequiredYocto) -
+            BigInt(prepared.maximumFeeYocto) -
+            BigInt(prepared.storageReserveYocto)
+          ).toString()
+        : '0'
   return Object.freeze({
     maximumFeeRaw: prepared.maximumFeeYocto,
     storageReserveRaw: prepared.storageReserveYocto,

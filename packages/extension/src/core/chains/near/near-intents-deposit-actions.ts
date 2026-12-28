@@ -79,6 +79,14 @@ function storageDepositAction(accountId: string): NearIntentsDepositAction {
   })
 }
 
+/**
+ * Native NEAR attached besides wrap principal.
+ * Storage registration and the 1 yocto ft_transfer deposit are fees; wrap stays on the sender.
+ */
+export function nearConfidentialDepositFeeAttachedYocto(storageFeeYocto: bigint): bigint {
+  return assertU128(storageFeeYocto, 'NEAR storage deposit fee') + NEAR_FT_TRANSFER_DEPOSIT_YOCTO
+}
+
 export function nearIntentsDepositStorageFeeYocto(input: {
   readonly signerRegistered: boolean
   readonly recipientRegistered: boolean

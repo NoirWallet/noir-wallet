@@ -128,11 +128,6 @@ export const gasStationMessages = {
   ],
   submitting: ['Submitting…', '제출 중…', '提交中…'],
   closeWithdrawal: ['Close gas withdrawal', '가스 출금 닫기', '關閉 Gas 提領'],
-  withdrawMainAccountOnly: [
-    'Withdrawals are only available on the main account ({walletName})',
-    '출금은 메인 계정({walletName})에서만 할 수 있습니다',
-    '只能在主帳號（{walletName}）提領'
-  ],
   confirmWithdrawal: ['Confirm Withdrawal', '출금 확인', '確認提領'],
   loadingWithdrawalQuote: ['Loading withdrawal quote', '출금 견적 불러오는 중', '正在載入提領報價'],
   manualReview: [
@@ -152,6 +147,11 @@ export const gasStationMessages = {
     '含手續費的美元提領數量'
   ],
   sendTo: ['Send to', '받는 곳', '發送到'],
+  withdrawalMemoWarning: [
+    'Check the address and network carefully. Transfers cannot be reversed. Memo and tag destinations are not supported.',
+    '주소와 네트워크를 다시 확인하세요. 전송은 되돌릴 수 없습니다. 메모와 태그가 필요한 주소는 지원하지 않습니다.',
+    '請仔細核對地址與網路。轉帳無法撤回。不支援需要 memo 或 tag 的地址。'
+  ],
   selectWithdrawalNetwork: ['Select withdrawal network', '출금 네트워크 선택', '選擇提領網路'],
   retrySameWithdrawal: ['Retry same withdrawal', '같은 출금 다시 시도', '重試同一筆提領'],
   reviewWithdrawal: ['Review gas withdrawal', '가스 출금 검토', '檢查 Gas 提領'],

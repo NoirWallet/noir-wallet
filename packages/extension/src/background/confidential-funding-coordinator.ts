@@ -168,6 +168,7 @@ import {
   parseNearAccountId,
   parseNearOriginRefundAccount
 } from '@/core/chains/near/identifiers'
+import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import {
   parsePreparedNearConfidentialDeposit,
   type NearTransactionStatus
@@ -934,13 +935,11 @@ function reviewFromPlan(
             decimals: sourceFeeAsset.metadata.decimals,
             storageReserveRaw: nearPrepared.storageReserveYocto,
             attachedDepositsRaw:
-              'wrapAmountYocto' in nearPrepared && 'storageFeeYocto' in nearPrepared
-                ? (
-                    BigInt(nearPrepared.wrapAmountYocto) + BigInt(nearPrepared.storageFeeYocto)
+              'storageFeeYocto' in nearPrepared
+                ? nearConfidentialDepositFeeAttachedYocto(
+                    BigInt(nearPrepared.storageFeeYocto)
                   ).toString()
-                : 'storageFeeYocto' in nearPrepared
-                  ? (BigInt(nearPrepared.storageFeeYocto) + 1n).toString()
-                  : '0'
+                : '0'
           })
         }
       : {}),

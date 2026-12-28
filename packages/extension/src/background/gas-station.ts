@@ -32,6 +32,10 @@ import {
   resolveGasStationWithdrawFamily
 } from '@/popup/pages/gas-station/withdraw-modal/assets'
 import {
+  isGasStationWithdrawRecipient,
+  normalizeGasStationWithdrawRecipient
+} from '@/lib/gas-station-withdrawal-recipient'
+import {
   deriveEvmGasStationPrivateAddress,
   deriveNearGasStationPrivateAddress,
   gasStationSignerFields,
@@ -240,39 +244,39 @@ function parseIntent(input: unknown): Intent {
     typeof fields.recipient !== 'string'
   )
     throw new Error('Invalid withdrawal intent')
-  const recipient = fields.chain === 'sol' ? fields.recipient : fields.recipient.toLowerCase()
-  if (
-    fields.chain === 'sol'
-      ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
-      : fields.chain === 'near'
-        ? !/^[a-z0-9_.-]{2,64}$/.test(recipient)
-        : !/^0x[0-9a-f]{40}$/.test(recipient)
-  )
+  const family = fields.chain === 'sol' ? 'solana' : fields.chain === 'near' ? 'near' : 'evm'
+  if (!isGasStationWithdrawRecipient(family, fields.recipient))
     throw new Error('Invalid withdrawal recipient')
-  return { chain: fields.chain, token: fields.token, recipient, amount: parseAmount(fields.amount) }
+  return {
+    chain: fields.chain,
+    token: fields.token,
+    recipient: normalizeGasStationWithdrawRecipient(family, fields.recipient),
+    amount: parseAmount(fields.amount)
+  }
 }
-
-function normalizeWithdrawRecipient(family: string, recipient: string): string {
-  return family === 'solana' ? recipient : recipient.toLowerCase()
-}
-
-function isWithdrawRecipient(family: string, recipient: string): boolean {
-  return family === 'solana'
-    ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
-    : family === 'near'
-      ? /^[a-z0-9_.-]{2,64}$/.test(recipient)
-      : /^0x[0-9a-f]{40}$/.test(recipient)
-}
-async function assertMainWalletWithdrawalAccount(
-  scope: Scope,
+async function readWithdrawalSnapshot(
   dependencies: Dependencies
 ): Promise<NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>> {
   const snapshot = await readActiveStorageV2Snapshot(dependencies.repository)
-  if (!snapshot) throw new Error('Withdrawal is available only for the main wallet')
-  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot, scope.network)
-  if (primary.keyDomainId !== scope.keyDomainId)
-    throw new Error('Withdrawal is available only for the main wallet')
+  if (!snapshot) throw new Error('Withdrawal unavailable')
   return snapshot
+}
+function isMainWalletWithdrawalScope(
+  snapshot: NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>,
+  scope: Scope
+): boolean {
+  return (
+    resolveGasStationPrimaryAccountFromSnapshot(snapshot, scope.network).keyDomainId ===
+    scope.keyDomainId
+  )
+}
+function assertStablecoinWithdrawalAccount(
+  snapshot: NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>,
+  scope: Scope,
+  intent: Intent | null
+): void {
+  if (intent && !isAssetIntent(intent) && !isMainWalletWithdrawalScope(snapshot, scope))
+    throw new Error('USDC and USDT withdrawals are available only for the main wallet')
 }
 async function assertScope(entry: Pending, dependencies: Dependencies): Promise<void> {
   const current = await dependencies.readActiveScope()
@@ -286,7 +290,8 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
       entry.unlockEpoch
   )
     throw new Error('Active account changed during withdrawal')
-  await assertMainWalletWithdrawalAccount(current, dependencies)
+  const snapshot = await readWithdrawalSnapshot(dependencies)
+  assertStablecoinWithdrawalAccount(snapshot, current, entry.intent)
 }
 async function resolveAssetWithdrawal(
   intent: AssetIntent,
@@ -296,8 +301,9 @@ async function resolveAssetWithdrawal(
   const token = findGasStationWithdrawCatalogToken(catalog, intent.asset_id, network)
   const family = token ? resolveGasStationWithdrawFamily(token.blockchain, network) : null
   if (!token || !family) throw new Error('Withdrawal destination or asset unavailable')
-  const recipient = normalizeWithdrawRecipient(family, intent.recipient)
-  if (!isWithdrawRecipient(family, recipient)) throw new Error('Invalid withdrawal recipient')
+  if (!isGasStationWithdrawRecipient(family, intent.recipient))
+    throw new Error('Invalid withdrawal recipient')
+  const recipient = normalizeGasStationWithdrawRecipient(family, intent.recipient)
   return { family, recipient, chain: token.blockchain, token: token.symbol }
 }
 
@@ -319,29 +325,27 @@ async function validate(
       entry.intent.chain === 'sol' ? 'solana' : entry.intent.chain === 'near' ? 'near' : 'evm'
     recipient = rawRecipient
   }
-  const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
-  if (!local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient))
-    throw new Error('Withdrawal address does not belong to the active account')
   const [chains, bindings, balance] = await Promise.all([
-    api.chains(),
-    api.bindings([`${family}:${recipient}`]),
+    isAssetIntent(entry.intent) ? Promise.resolve([]) : api.chains(),
+    isAssetIntent(entry.intent) ? Promise.resolve(null) : api.bindings([`${family}:${recipient}`]),
     api.balance()
   ])
   if (isAssetIntent(entry.intent)) {
+    if (!isGasStationWithdrawRecipient(family, recipient))
+      throw new Error('Invalid withdrawal recipient')
+  } else {
+    const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
     if (
-      !bindings.items.some(
-        item => item.chain_family === family && item.address === recipient && item.bound
-      )
+      !local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient)
     )
-      throw new Error('Withdrawal destination or asset unavailable')
-  } else if (!isAssetIntent(entry.intent)) {
+      throw new Error('Withdrawal address does not belong to the active account')
     const stablecoin = entry.intent
     const enabled = chains.find(item => item.chain === stablecoin.chain)
     if (
       !enabled?.withdraw_enabled ||
       enabled.chain_family !== family ||
       !enabled.tokens.some(item => item.symbol === stablecoin.token && item.withdraw_enabled) ||
-      !bindings.items.some(
+      !bindings?.items.some(
         item => item.chain_family === family && item.address === recipient && item.bound
       )
     )
@@ -419,7 +423,8 @@ export function handleGasStationWithdrawal(
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
         throw new Error('Active account unavailable')
-      const snapshot = await assertMainWalletWithdrawalAccount(scope, dependencies)
+      const snapshot = await readWithdrawalSnapshot(dependencies)
+      assertStablecoinWithdrawalAccount(snapshot, scope, intent)
       const keyDomain = snapshot.keyDomains.find(item => item.id === scope.keyDomainId)
       if (!supportsGasStationSigning(keyDomain?.source))
         throw new Error('Gas Station signing account required')

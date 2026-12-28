@@ -35,10 +35,15 @@ const {
 const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
   await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
 const {
+  boundGasStationWithdrawAddresses,
   boundGasStationWithdrawFamilies,
   filterGasStationWithdrawAssetsByBoundFamilies,
+  filterGasStationWithdrawAssetsForAccount,
+  defaultGasStationWithdrawRecipient,
   listGasStationWithdrawAssets
 } = await import('../../../src/popup/pages/gas-station/withdraw-modal/assets.ts')
+const { isGasStationWithdrawRecipient, normalizeGasStationWithdrawRecipient } =
+  await import('../../../src/lib/gas-station-withdrawal-recipient.ts')
 const { selectGasStationWithdrawAddresses } =
   await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
@@ -1186,6 +1191,84 @@ test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens
       ])
     ).map(asset => asset.key),
     ['stable:eth:USDC', 'asset:nep141:eth-dai.omft.near']
+  )
+  assert.deepEqual(
+    filterGasStationWithdrawAssetsByBoundFamilies(mixed, []).map(asset => asset.key),
+    ['asset:nep141:eth-dai.omft.near']
+  )
+  assert.deepEqual(
+    filterGasStationWithdrawAssetsForAccount(mixed, false).map(asset => asset.key),
+    ['asset:nep141:eth-dai.omft.near']
+  )
+  assert.deepEqual(
+    filterGasStationWithdrawAssetsForAccount(mixed, true).map(asset => asset.key),
+    mixed.map(asset => asset.key)
+  )
+  assert.deepEqual(
+    boundGasStationWithdrawAddresses(
+      [
+        { chain_family: 'evm', address: '0x' + 'ab'.repeat(20), bound: true },
+        { chain_family: 'evm', address: '0x' + 'cd'.repeat(20), bound: false },
+        { chain_family: 'solana', address: '11111111111111111111111111111111', bound: true }
+      ],
+      'evm'
+    ),
+    ['0x' + 'ab'.repeat(20)]
+  )
+  assert.equal(isGasStationWithdrawRecipient('evm', '0x' + 'ab'.repeat(20)), true)
+  assert.equal(isGasStationWithdrawRecipient('evm', '0x123'), false)
+  assert.equal(
+    normalizeGasStationWithdrawRecipient('evm', '0x' + 'AB'.repeat(20)),
+    '0x' + 'ab'.repeat(20)
+  )
+  assert.equal(isGasStationWithdrawRecipient('near', 'alice.near'), true)
+  assert.equal(isGasStationWithdrawRecipient('solana', 'not a solana address'), false)
+  const daiAsset = mixed.find(asset => asset.key === 'asset:nep141:eth-dai.omft.near')
+  const ethUsdcAsset = mixed.find(asset => asset.key === 'stable:eth:USDC')
+  const solUsdcAsset = mixed.find(asset => asset.key === 'stable:sol:USDC')
+  const evmAccount = {
+    networks: [
+      {
+        chain: { id: 'eip155:1' },
+        addresses: [{ value: '0x' + 'ab'.repeat(20), privacy: 'transparent' }]
+      }
+    ]
+  }
+  assert.equal(
+    defaultGasStationWithdrawRecipient({
+      account: evmAccount,
+      asset: daiAsset,
+      network: 'mainnet',
+      boundAddresses: []
+    }),
+    '0x' + 'ab'.repeat(20)
+  )
+  assert.equal(
+    defaultGasStationWithdrawRecipient({
+      account: evmAccount,
+      asset: solUsdcAsset,
+      network: 'mainnet',
+      boundAddresses: ['11111111111111111111111111111111']
+    }),
+    ''
+  )
+  assert.equal(
+    defaultGasStationWithdrawRecipient({
+      account: evmAccount,
+      asset: ethUsdcAsset,
+      network: 'mainnet',
+      boundAddresses: ['0x' + 'ab'.repeat(20)]
+    }),
+    '0x' + 'ab'.repeat(20)
+  )
+  assert.equal(
+    defaultGasStationWithdrawRecipient({
+      account: evmAccount,
+      asset: ethUsdcAsset,
+      network: 'mainnet',
+      boundAddresses: []
+    }),
+    ''
   )
 })
 

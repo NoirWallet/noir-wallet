@@ -17,6 +17,8 @@ import { parseTokenBalanceDecimal } from './token-balance-format'
 import type { TokenPickerBalance } from './token-selector-visibility'
 import { getConfidentialZcashTransferRecipients } from './zcash-self-transfer'
 
+export const SHIELD_RECEIVE_SLIPPAGE_BPS = 1
+
 type ExternalAsset = ReturnType<typeof listExternalShieldReceiveAssets>[number]
 
 export type ShieldReceiveRoute = Readonly<{

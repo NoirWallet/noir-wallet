@@ -187,6 +187,7 @@ export const dappMessages = {
   ],
   addNetwork: ['Add network', '네트워크 추가', '新增網路'],
   addAndSwitch: ['Add & Switch', '추가 및 전환', '新增並切換'],
+  connectAndSwitch: ['Connect & Switch', '연결 및 전환', '連線並切換'],
   switchNetwork: ['Switch network', '네트워크 전환', '切換網路'],
   confirmSwitchNetwork: ['Switch Network', '네트워크 전환', '切換網路'],
   unknownNetwork: ['Unknown network', '알 수 없는 네트워크', '未知網路'],
