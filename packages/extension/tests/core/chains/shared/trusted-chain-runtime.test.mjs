@@ -18,6 +18,12 @@ const { assertNoSignedTransfersForNetworkSwitch } =
   await import('../../../../src/background/bootstrap/network-mode.ts')
 const { BackgroundBitcoinTransactionMonitor } =
   await import('../../../../src/background/chains/bitcoin/bitcoin-transaction-monitor.ts')
+const { IndexedDbStorageV2Repository } =
+  await import('../../../../src/infrastructure/persistence/repositories/index.ts')
+const { SolanaTransferOrchestrator } =
+  await import('../../../../src/services/chains/solana/solana-transfer-orchestrator.ts')
+const { NearTransferOrchestrator } =
+  await import('../../../../src/services/chains/near/near-transfer-orchestrator.ts')
 const { DEFAULT_CHAIN_ENDPOINT_SETTINGS: settings } =
   await import('../../../../src/core/chains/chain-endpoint-settings.ts')
 const { resolveEvmNetworkCatalog, resolveActiveEvmNetworkConfig } =
@@ -54,6 +60,39 @@ test('reload starts Bitcoin and EVM recovery even when new transfers are disable
     responses.push(response)
   )
   assert.equal(responses[0].error.code, 'unavailable')
+})
+
+test('disabled native chains recover signed work once without enabling new transfers', async context => {
+  const { mock } = context
+  await runtimeNetworkReady
+  mock.method(IndexedDbStorageV2Repository.prototype, 'getActivePointer', async () => null)
+  const scheduled = []
+  globalThis.chrome.alarms = { create: async alarm => scheduled.push(alarm) }
+  context.after(() => {
+    delete globalThis.chrome.alarms
+  })
+  for (const [runtime, orchestrator, prepare] of [
+    [chainRuntimes.solana, SolanaTransferOrchestrator, 'PREPARE_SOLANA_TRANSFER'],
+    [chainRuntimes.near, NearTransferOrchestrator, 'PREPARE_NEAR_TRANSFER']
+  ]) {
+    const recover = mock.method(orchestrator.prototype, 'resumePendingBroadcasts', async () => ({
+      attempted: 1,
+      pending: 1,
+      broadcast: 0,
+      errors: 0
+    }))
+    const bind = runtime.mount({ settings })
+    assert.equal(bind(), undefined)
+    assert.equal(runtime.controller(), null)
+    const response = await new Promise(resolve => runtime.handlers[prepare]({}, {}, resolve))
+    assert.equal(response.error.code, 'unavailable')
+    const monitor = runtime.monitor.current()
+    const [startup, alarm] = await Promise.all([monitor.init(), monitor.handleAlarm()])
+    assert.deepEqual(startup, { checked: 1, applied: 0, unchanged: 1, errors: 0 })
+    assert.deepEqual(alarm, startup)
+    assert.equal(recover.mock.callCount(), 1)
+    assert.deepEqual(scheduled.splice(0), [runtime.monitor.alarm])
+  }
 })
 
 test('signed Bitcoin work blocks network switching even when Bitcoin transfers are disabled', async ({

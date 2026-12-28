@@ -595,6 +595,7 @@ test('exposes wrap and storage separately through an orchestrator review', async
     registered: new Map([[signerId, true]])
   }
   const orchestrator = new NearTransferOrchestrator({
+    chainId,
     repository: new InMemoryTransactionRepository(),
     pendingStore: new ChromeSessionNearPendingTransferStore(storage),
     signer: {

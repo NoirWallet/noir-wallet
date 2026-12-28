@@ -14,6 +14,7 @@ export interface ChainLifecycle<Context, PreparationContext, Binding> {
   readonly cancelWork?: () => void
   readonly monitor?: {
     readonly phase: ChainMonitorPhase
+    readonly fastRecheck?: boolean
     readonly alarm: string
     readonly current: () => ChainMonitor | null
     readonly onError: (error: unknown) => void

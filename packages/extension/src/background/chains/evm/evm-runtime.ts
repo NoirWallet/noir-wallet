@@ -46,6 +46,7 @@ export const evmRuntime: FamilyRuntime = {
   },
   monitor: {
     phase: 'reload',
+    fastRecheck: true,
     alarm: EVM_TRANSACTION_MONITOR_ALARM,
     current: () => backgroundState.evmTransactionMonitor,
     onError: error => console.warn('[EVM Transaction Monitor] Poll failed:', error),

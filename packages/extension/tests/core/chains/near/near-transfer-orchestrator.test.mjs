@@ -168,6 +168,7 @@ function harness(options = {}) {
   const repository = new InMemoryTransactionRepository()
   let id = 0
   const orchestrator = new NearTransferOrchestrator({
+    chainId,
     repository,
     pendingStore,
     signer: signer(calls),
@@ -344,6 +345,21 @@ test('keeps signed NEAR recovery pending while its account network is disabled',
   expect((await repository.get(scope, approval.graph.root.id)).root.status).toBe('signed')
 
   networkEnabled = true
+  const otherNetwork = new NearTransferOrchestrator({
+    chainId: 'near:mainnet',
+    repository,
+    pendingStore,
+    assets,
+    signer: signer([]),
+    rpc: rpc({
+      broadcastSignedTransaction: async () => {
+        broadcastCalls += 1
+      }
+    })
+  })
+  await expect(prepare(otherNetwork)).rejects.toThrow(/network does not match/)
+  expect((await otherNetwork.resumePendingBroadcasts()).errors).toBe(1)
+  expect(broadcastCalls).toBe(1)
   expect(await orchestrator.resumePendingBroadcasts()).toEqual({
     attempted: 1,
     broadcast: 1,

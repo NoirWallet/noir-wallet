@@ -78,6 +78,7 @@ export interface SolanaTransferSigningPort {
 }
 
 export interface SolanaTransferOrchestratorOptions {
+  readonly chainId: string
   readonly repository: TransactionRepository
   readonly pendingStore: SolanaPendingTransferStore
   readonly signer: SolanaTransferSigningPort
@@ -163,6 +164,7 @@ function pendingSigning(pending: AwaitingApprovalSolanaTransfer): PreparedSignin
 }
 
 export class SolanaTransferOrchestrator {
+  private readonly chainId: string
   private readonly repository: TransactionRepository
   private readonly pendingStore: SolanaPendingTransferStore
   private readonly signer: SolanaTransferSigningPort
@@ -178,6 +180,7 @@ export class SolanaTransferOrchestrator {
   ) => Promise<void> | void
 
   constructor(options: SolanaTransferOrchestratorOptions) {
+    this.chainId = parseChainId(options.chainId).id
     this.repository = options.repository
     this.pendingStore = options.pendingStore
     this.signer = options.signer
@@ -191,6 +194,9 @@ export class SolanaTransferOrchestrator {
   }
 
   async prepare(input: PrepareSolanaTransferInput): Promise<PreparedSolanaTransferApproval> {
+    if (input.chainAccount.scope.chainId !== this.chainId) {
+      throw new Error('Solana transfer network does not match its ChainAccount')
+    }
     if (input.chainAccount.identity.kind !== 'account-identifier') {
       throw new Error('Solana transfer requires an account-identifier binding')
     }
@@ -586,6 +592,7 @@ export class SolanaTransferOrchestrator {
     pending: AwaitingApprovalSolanaTransfer,
     graph: TransactionGraph
   ): Promise<boolean> {
+    if (pending.prepared.chainId !== this.chainId) return false
     const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
     const intent = graph.root.intent
     try {
@@ -651,6 +658,8 @@ export class SolanaTransferOrchestrator {
     currentGraph?: TransactionGraph
   ): Promise<TransactionGraph> {
     return persistSignedTransactionGraph({
+      validateEvidence: segment =>
+        segment.target.kind === 'onchain' && segment.target.chainId === this.chainId,
       repository: this.repository,
       reference: pending,
       currentGraph,

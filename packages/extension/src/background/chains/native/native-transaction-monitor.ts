@@ -2,6 +2,7 @@ import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
+import { DedupPromise } from '@/lib/async-utils'
 import type { TransactionMonitorResult } from '@/services/chains/transaction-monitor'
 import type { NativeTransferRecoveryResult } from './native-transfer-controller'
 
@@ -59,5 +60,7 @@ export function createBackgroundNativeTransactionMonitor({
     })
   }
 
-  return { init: poll, handleAlarm: poll }
+  const inFlight = new DedupPromise<TransactionMonitorResult>()
+  const recheck = () => inFlight.run(poll)
+  return { init: recheck, handleAlarm: recheck }
 }

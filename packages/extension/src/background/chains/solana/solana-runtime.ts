@@ -1,5 +1,4 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
-import { getSolanaNetworkConfig } from '@/config/networks'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
@@ -32,45 +31,41 @@ export const solanaRuntime: FamilyRuntime = {
   supportsSwap: () => true,
   monitor: {
     phase: 'startup',
+    fastRecheck: true,
     alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
     current: () => backgroundState.solanaTransactionMonitor,
-    onError: error => console.warn('[Solana Transaction Monitor] Poll failed:', error),
-    configure: () => {
-      const controller = backgroundState.solanaTransferController
-      const { chainId, rpcUrl } = getSolanaNetworkConfig(
-        DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet'
-      )
-      backgroundState.solanaTransactionMonitor = controller
-        ? createBackgroundNativeTransactionMonitor({
-            family: 'solana',
-            chainId,
-            alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
-            label: CHAIN_FAMILY_POLICY.solana.label,
-            controller: getTrustedChainAdapter({
-              family: 'solana',
-              capability: 'recovery',
-              scope: controller
-            }).recovery,
-            monitor: new SolanaTransactionMonitor({
-              repository: new IndexedDbTransactionRepository(),
-              chainId,
-              rpc: createConfiguredSolanaRpcClient({ chainId, rpcUrl })
-            })
-          })
-        : null
-    }
+    onError: error => console.warn('[Solana Transaction Monitor] Poll failed:', error)
   },
   mountBefore: 'swap',
   mount: ({ settings }) => {
-    const controller = areSolanaOperationsEnabled()
-      ? createBackgroundSolanaTransferController(backgroundState.intentsProtocolAssets, settings)
-      : null
-    backgroundState.solanaTransferController = controller
+    const enabled = areSolanaOperationsEnabled()
+    const controller = createBackgroundSolanaTransferController(
+      backgroundState.intentsProtocolAssets,
+      settings
+    )
+    backgroundState.solanaTransferController = enabled ? controller : null
+    const scope = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+    const { chainId, rpcUrl } = scope
+    backgroundState.solanaTransactionMonitor = createBackgroundNativeTransactionMonitor({
+      family: 'solana',
+      chainId,
+      alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
+      label: CHAIN_FAMILY_POLICY.solana.label,
+      controller: getTrustedChainAdapter({
+        family: 'solana',
+        capability: 'recovery',
+        scope: controller
+      }).recovery,
+      monitor: new SolanaTransactionMonitor({
+        repository: new IndexedDbTransactionRepository(),
+        chainId,
+        rpc: createConfiguredSolanaRpcClient({ chainId, rpcUrl })
+      })
+    })
     return () => {
-      const handler = controller ? createBackgroundSolanaDAppHandler(settings) : null
+      const handler = enabled ? createBackgroundSolanaDAppHandler(settings) : null
       backgroundState.solanaDAppHandler = handler
       if (!handler) return
-      const scope = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
       return [
         createDAppSessionScope(
           {

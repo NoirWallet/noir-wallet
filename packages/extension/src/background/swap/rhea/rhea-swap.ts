@@ -363,6 +363,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
     if (solanaRpc) {
       transfer = new SolanaTransferOrchestrator({
         ...options,
+        chainId: solanaNetwork.chainId,
         pendingStore: new ChromeSessionSolanaPendingTransferStore(review),
         signer: {
           prepare: solanaSigner.prepare.bind(solanaSigner),

@@ -181,6 +181,7 @@ function harness(options = {}) {
   const repository = new InMemoryTransactionRepository()
   let id = 0
   const orchestrator = new SolanaTransferOrchestrator({
+    chainId,
     repository,
     pendingStore,
     signer: options.signer ?? signer(calls, options.signerOptions),
@@ -336,6 +337,21 @@ test('keeps signed Solana recovery pending while its account network is disabled
   expect((await repository.get(scope, approval.graph.root.id)).root.status).toBe('signed')
 
   networkEnabled = true
+  const otherNetwork = new SolanaTransferOrchestrator({
+    chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+    repository,
+    pendingStore,
+    assets,
+    signer: signer([]),
+    rpc: rpc({
+      broadcastSignedTransaction: async () => {
+        broadcastCalls += 1
+      }
+    })
+  })
+  await expect(prepare(otherNetwork)).rejects.toThrow(/network does not match/)
+  expect((await otherNetwork.resumePendingBroadcasts()).errors).toBe(1)
+  expect(broadcastCalls).toBe(1)
   expect(await orchestrator.resumePendingBroadcasts()).toEqual({
     attempted: 1,
     broadcast: 1,
