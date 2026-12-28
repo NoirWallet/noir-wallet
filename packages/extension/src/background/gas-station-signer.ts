@@ -7,7 +7,6 @@ import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
 import type { RPCSchema } from '@/core/worker/types'
 import { nearTransferSigningWallet, readStoredNearImplicitAddress } from '@/core/chains/near'
 import { parseNearAccessKeyChainId, readNearAccessKeyScope } from '@/core/chains/near/access-keys'
-import { GAS_STATION_ONE_CLICK } from '@/config/gas-station'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import {
   NearMultichainSigningClient,
@@ -36,6 +35,10 @@ export {
   type GasStationIdentityProof,
   type GasStationSigner
 } from './gas-station-signer-model'
+
+const GAS_STATION_ONE_CLICK = Object.freeze({
+  walletDomain: 'www.zknoir.com'
+})
 
 const repository = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })

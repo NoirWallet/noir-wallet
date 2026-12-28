@@ -47,6 +47,7 @@ const privateAddress = '0x2222222222222222222222222222222222222222'
 function rpc(overrides = {}) {
   return {
     assertExpectedChain: async () => {},
+    callContract: async () => '0x',
     getNativeBalance: async () => '1000000000000000000',
     getErc20Balance: async () => '2000000',
     ...overrides
@@ -166,7 +167,7 @@ test.describe('EVM portfolio source reader', () => {
   })
 
   for (const privateTokenSucceeds of [true, false]) {
-    test(`separates Public and Private balance batches and ${privateTokenSucceeds ? 'skips legacy RPC on success' : 'falls back only for unresolved balances'}`, async () => {
+    test(`separates Public and Private balance batches and ${privateTokenSucceeds ? 'skips individual reads on success' : 'falls back only for unresolved balances'}`, async () => {
       const owners = []
       const fallbackCalls = []
       const observedBlocks = []
@@ -177,17 +178,13 @@ test.describe('EVM portfolio source reader', () => {
         privateAddress,
         onBlockHeight: height => observedBlocks.push(height),
         rpc: rpc({
-          assertExpectedChain: async () => fallbackCalls.push('probe'),
           getNativeBalance: async () => {
             throw new Error('Unexpected native fallback')
           },
           getErc20Balance: async (_contract, owner) => {
             fallbackCalls.push(owner)
             return '7'
-          }
-        }),
-        preferredBalanceRpc: {
-          assertExpectedChain: async () => {},
+          },
           callContract: async (contract, data) => {
             const {
               args: [calls]
@@ -231,13 +228,13 @@ test.describe('EVM portfolio source reader', () => {
               })
             })
           }
-        },
+        }),
         now: () => 100
       })
 
       expect(owners.sort()).toEqual([account.identity.value, privateAddress])
       expect(observedBlocks).toEqual(privateTokenSucceeds ? [100] : [])
-      expect(fallbackCalls).toEqual(privateTokenSucceeds ? [] : ['probe', privateAddress])
+      expect(fallbackCalls).toEqual(privateTokenSucceeds ? [] : [privateAddress])
       expect(source.status).toBe('ready')
       expect(source.balances).toMatchObject([
         { mainRaw: '3', privateRaw: '3', totalRaw: '6' },
@@ -246,20 +243,16 @@ test.describe('EVM portfolio source reader', () => {
     })
   }
 
-  test('uses legacy balances when the preferred endpoint is unavailable', async () => {
+  test('reads individual balances when the configured RPC rejects Multicall', async () => {
     const source = await readEvmPortfolioSource({
       chainId,
       chainAccount: account,
       assets,
-      rpc: rpc(),
-      preferredBalanceRpc: {
-        assertExpectedChain: async () => {
-          throw new EvmRpcError('network-unavailable', 'unavailable')
-        },
+      rpc: rpc({
         callContract: async () => {
-          throw new Error('Unexpected contract call')
+          throw new EvmRpcError('network-unavailable', 'unavailable')
         }
-      }
+      })
     })
     expect(source.status).toBe('ready')
     expect(source.balances.map(balance => balance.totalRaw)).toEqual([
@@ -311,6 +304,10 @@ test.describe('EVM portfolio source reader', () => {
       rpc: rpc({
         assertExpectedChain: async () => {
           throw new EvmRpcError('chain-mismatch', 'wrong chain')
+        },
+        callContract: async () => {
+          balanceCalls += 1
+          return '0x'
         },
         getNativeBalance: async () => {
           balanceCalls += 1
