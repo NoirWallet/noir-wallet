@@ -6,7 +6,7 @@ import {
   type ActiveAccountIdentity
 } from '../../../lib/effective-active-account'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
-import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   isAccountNetworkEnabled,

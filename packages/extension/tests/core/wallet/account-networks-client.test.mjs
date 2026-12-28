@@ -6,8 +6,8 @@ import {
   createInitialProductChainRegistry
 } from '../../../src/core/chains/registry/index.ts'
 import { createAccountNetworksClient } from '../../../src/services/account/account-networks-client.ts'
-import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
-import { isMainWalletWithdrawalAccount } from '../../../src/lib/gas-station-withdrawal-eligibility.ts'
+import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
+import { isMainWalletWithdrawalAccount } from '../../../src/core/gas-station/withdrawal-eligibility.ts'
 
 const walletId = 'wallet:account-networks-client'
 const accountId = 'account:account-networks-client:0'

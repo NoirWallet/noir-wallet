@@ -28,7 +28,7 @@ const { fetchGasStationWithdrawQuote, resolveGasStationWithdrawPair } =
   await import('../../../src/services/gas-station/withdraw-quote.ts')
 import { gasStationWithdrawAmountRaw } from '../../../src/core/gas-station/withdrawal-amount.ts'
 const { selectGasStationWithdrawAddresses } =
-  await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
+  await import('../../../src/core/gas-station/withdrawal-addresses.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/core/gas-station/deposit-intent.ts'
 import {
   resolveDepositTokenAmount,

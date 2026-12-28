@@ -13,10 +13,10 @@ import {
 import {
   gasStationSignerFields,
   resolveGasStationPrimaryAccountFromSnapshot,
-  resolveGasStationSignerFromSnapshot,
-  supportsGasStationSigning
+  resolveGasStationSignerFromSnapshot
 } from '../../../src/core/gas-station/signer-selection.ts'
-import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
+import { supportsGasStationSigning } from '../../../src/core/gas-station/signing.ts'
+import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
 import { AccountTokenClient } from '../../../src/services/gas-station/api/account-token.ts'
 
 const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1)
