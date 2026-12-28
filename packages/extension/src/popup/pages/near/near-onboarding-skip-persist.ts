@@ -3,9 +3,10 @@ import {
   familiesAfterSkippingNear
 } from '@/core/chains/near/near-onboarding-skip'
 import {
-  clearNearImportAccountPage,
-  readNearImportAccountPage
-} from '@/core/chains/near/mnemonic-import'
+  clearNearAddAccountChoice,
+  readNearAddAccountChoice
+} from '@/core/chains/near/near-choice-entry'
+import { clearNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
 import {
   accountNetworkFamiliesWithoutSelection,
   type AccountNetworkFamily
@@ -24,7 +25,6 @@ import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { requestNearAccountChoiceDiscover } from './near-import-account-client'
 import {
   nearNamedAccountAbandonMessage,
   readRecoverableNamedAccount,
@@ -40,6 +40,11 @@ export type NearOnboardingSkipPersist =
       readonly accountId?: string
       readonly wordCount: 12 | 24 | null
     }
+  | {
+      readonly status: 'add-account'
+      readonly walletId: string
+      readonly derivationIndex: number
+    }
 
 export async function persistNearOnboardingSkip(
   persist: NearOnboardingSkipPersist
@@ -47,6 +52,9 @@ export async function persistNearOnboardingSkip(
   await requestNearChainOpenAbort().catch(() => undefined)
   if (persist.status === 'unwritten') {
     return persistUnwrittenSkip(persist.mode)
+  }
+  if (persist.status === 'add-account') {
+    return persistAddAccountSkip(persist)
   }
   await persistWrittenSkip(persist)
   return { path: null }
@@ -61,11 +69,7 @@ async function persistUnwrittenSkip(mode: 'import' | 'create'): Promise<{ readon
   if (wordCount !== 12 && wordCount !== 24) {
     throw new Error('NEAR skip is missing the recovery phrase')
   }
-  const families = familiesAfterSkippingNear({
-    selected: store.selectedNetworkFamilies,
-    available: availableSoftwareAccountFamilies(),
-    wordCount
-  })
+  const families = familiesAfterSkippingNear(store.selectedNetworkFamilies)
   store.setSelectedNetworkFamilies(families)
   store.setNearImportIntent(null)
   try {
@@ -88,6 +92,63 @@ async function persistUnwrittenSkip(mode: 'import' | 'create'): Promise<{ readon
   }
 }
 
+async function persistAddAccountSkip(persist: {
+  readonly walletId: string
+  readonly derivationIndex: number
+}): Promise<{ readonly path: string }> {
+  const stored = await readNearAddAccountChoice()
+  if (
+    !stored ||
+    stored.walletId !== persist.walletId ||
+    stored.derivationIndex !== persist.derivationIndex
+  ) {
+    throw new Error('NEAR skip is missing the add-account choice')
+  }
+  const families = familiesAfterSkippingNear(stored.selectedNetworkFamilies)
+  await rehydrateWalletStore()
+  const record = useWalletStore.getState().getWallet(stored.walletId)
+  const created = stored.createdAccountId
+    ? record?.accounts.find(item => item.id === stored.createdAccountId)
+    : undefined
+  if (stored.createdAccountId && !created) {
+    throw new Error('NEAR skip is missing the wallet account')
+  }
+  const existing =
+    created ?? record?.accounts.find(item => item.derivationIndex === stored.derivationIndex)
+  if (existing) {
+    await zcashWalletRuntimeClient.switchAccount(stored.walletId, existing.id)
+    await rehydrateWalletStore()
+    await persistAccountFamiliesWithoutNear(stored.walletId, existing.id, families)
+    await clearNearAddAccountChoice()
+    return { path: '/' }
+  }
+  let accountId: string
+  try {
+    const added = await zcashWalletRuntimeClient.addAccount(stored.walletId, {
+      expectedDerivationIndex: stored.derivationIndex,
+      selectedNetworkFamilies: families,
+      ...(stored.accountName ? { accountName: stored.accountName } : {}),
+      ...(stored.birthdayHeight === undefined ? {} : { birthdayHeight: stored.birthdayHeight })
+    })
+    accountId = added.accountId
+  } catch (error) {
+    await rehydrateWalletStore()
+    const raced = useWalletStore
+      .getState()
+      .getWallet(stored.walletId)
+      ?.accounts.find(item => item.derivationIndex === stored.derivationIndex)
+    if (!raced) throw error
+    await zcashWalletRuntimeClient.switchAccount(stored.walletId, raced.id)
+    await rehydrateWalletStore()
+    await persistAccountFamiliesWithoutNear(stored.walletId, raced.id, families)
+    accountId = raced.id
+  }
+  await zcashWalletRuntimeClient.switchAccount(stored.walletId, accountId)
+  await rehydrateWalletStore()
+  await clearNearAddAccountChoice()
+  return { path: '/' }
+}
+
 async function persistWrittenSkip(persist: {
   readonly walletId?: string
   readonly accountId?: string
@@ -100,7 +161,6 @@ async function persistWrittenSkip(persist: {
       throw new Error('NEAR skip could not abandon named-account recovery')
     }
   }
-  const marker = await readNearImportAccountPage()
   const scope = resolveWrittenSkipScope(persist, recovery)
   const wallet = useWalletStore.getState()
   if (wallet.currentWalletId !== scope.walletId || wallet.currentAccountId !== scope.accountId) {
@@ -111,43 +171,38 @@ async function persistWrittenSkip(persist: {
   const record = current.getWallet(scope.walletId)
   const account = record?.accounts.find(item => item.id === scope.accountId)
   if (!account) throw new Error('NEAR skip is missing the wallet account')
-  const available = availableSoftwareAccountFamilies()
   const selected =
     account.networkSelections?.[current.currentNetwork] ?? accountNetworkFamiliesWithoutSelection()
-  const remainingWithoutNear = selected.filter(family => family !== 'near')
-  const knownWordCount =
-    persist.wordCount === 12 || persist.wordCount === 24
-      ? persist.wordCount
-      : (marker?.wordCount ?? null)
-  const wordCount =
-    remainingWithoutNear.length > 0
-      ? knownWordCount === 12 || knownWordCount === 24
-        ? knownWordCount
-        : 24
-      : await resolveSkipWordCount(knownWordCount, scope)
-  const families = familiesAfterSkippingNear({
-    selected,
-    available,
-    wordCount
-  })
+  const families = familiesAfterSkippingNear(selected)
+  await persistAccountFamiliesWithoutNear(scope.walletId, scope.accountId, families)
+  await clearNearImportAccountPage()
+  await rehydrateWalletStore()
+}
+
+async function persistAccountFamiliesWithoutNear(
+  walletId: string,
+  accountId: string,
+  families: readonly AccountNetworkFamily[]
+): Promise<void> {
   await useSettingsStore
     .getState()
     .loadSettings()
     .catch(() => undefined)
-  const chains = productChainsForSkip(available)
+  const current = useWalletStore.getState()
+  const account = current.getWallet(walletId)?.accounts.find(item => item.id === accountId)
+  if (!account) throw new Error('NEAR skip is missing the wallet account')
+  const available = availableSoftwareAccountFamilies()
   const chainIds = chainIdsForFamilies({
     families,
-    chains,
+    chains: productChainsForSkip(available),
     currentChainIds: account.networkChainSelections?.[current.currentNetwork]
   })
   await setAccountNetworkSelection({
-    walletId: scope.walletId,
-    accountId: scope.accountId,
+    walletId,
+    accountId,
     families,
     chainIds
   })
-  await clearNearImportAccountPage()
-  await rehydrateWalletStore()
 }
 
 function requireUnwrittenSecrets(
@@ -186,24 +241,6 @@ function resolveWrittenSkipScope(
     record?.accounts[0]
   if (!walletId || !account) throw new Error('NEAR skip is missing the wallet account')
   return { walletId, accountId: account.id }
-}
-
-async function resolveSkipWordCount(
-  wordCount: 12 | 24 | null,
-  scope: { readonly walletId: string; readonly accountId: string }
-): Promise<12 | 24> {
-  if (wordCount === 12 || wordCount === 24) return wordCount
-  try {
-    const discovered = await requestNearAccountChoiceDiscover({
-      kind: 'enable',
-      walletId: scope.walletId,
-      accountId: scope.accountId
-    })
-    if (discovered?.wordCount === 12 || discovered?.wordCount === 24) return discovered.wordCount
-  } catch {
-    // Skip still has to finish when discovery is the thing that failed.
-  }
-  return 12
 }
 
 function productChainsForSkip(

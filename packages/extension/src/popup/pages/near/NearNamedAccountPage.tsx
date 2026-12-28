@@ -26,6 +26,10 @@ import { Button } from '@/popup/components/ui/button'
 import { useTranslation } from '@/i18n'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { parseNearChoiceQuery } from '@/core/chains/near/near-choice-entry'
+import {
+  accountNetworkFamiliesWithoutSelection,
+  type AccountNetworkFamily
+} from '@/core/wallet/account-network-selection'
 import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
@@ -108,6 +112,9 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const [commitCreated, setCommitCreated] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const phraseInMemory = useOnboardingStore(state => state.seedPhrase.length > 0)
+  const onboardingFamilies = useOnboardingStore(state => state.selectedNetworkFamilies)
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const wallets = useWalletStore(state => state.wallets)
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const left = useRef(false)
   const skippingRef = useRef(false)
@@ -547,7 +554,19 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     : addAccountScope
       ? { kind: 'choice' }
       : { kind: 'recovery-create' }
-  const skipVisible = nearOnboardingSkipVisible(skipEntry)
+  const recoveryScope = skipEntry.kind === 'recovery-create' ? scope.current : null
+  const recoveryAccount = recoveryScope
+    ? (wallets
+        .find(wallet => wallet.id === recoveryScope.walletId)
+        ?.accounts.find(item => item.id === recoveryScope.accountId) ?? null)
+    : null
+  const skipSelected: readonly AccountNetworkFamily[] | null = deferred
+    ? onboardingFamilies
+    : recoveryAccount
+      ? (recoveryAccount.networkSelections?.[currentNetwork] ??
+        accountNetworkFamiliesWithoutSelection())
+      : null
+  const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
   const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const busy = skipping || form.phase !== 'idle'
   const errorView = nearNamedAccountErrorView(form.error, form.availability)

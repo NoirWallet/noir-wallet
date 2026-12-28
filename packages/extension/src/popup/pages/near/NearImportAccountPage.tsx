@@ -40,6 +40,10 @@ import { Button } from '@/popup/components/ui/button'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useNavigate } from '@/popup/provider/Router'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import {
+  accountNetworkFamiliesWithoutSelection,
+  type AccountNetworkFamily
+} from '@/core/wallet/account-network-selection'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useWalletStore } from '@/store/wallet-store'
 
@@ -106,6 +110,13 @@ export function NearImportAccountPage({
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const localWriteRef = useRef<NearOpenPageWrite>('idle')
   const phraseInMemory = useOnboardingStore(state => state.importedSeedPhrase.trim().length > 0)
+  const onboardingFamilies = useOnboardingStore(state => state.selectedNetworkFamilies)
+  const currentWalletId = useWalletStore(state => state.currentWalletId)
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const wallets = useWalletStore(state => state.wallets)
+  const [addAccountSkipFamilies, setAddAccountSkipFamilies] = useState<
+    readonly AccountNetworkFamily[] | null
+  >(null)
   const successPath = useRef<string | null>(null)
   const wordCount = useRef<12 | 24 | null>(null)
   const left = useRef(false)
@@ -118,12 +129,62 @@ export function NearImportAccountPage({
     setLocalWrite(write)
   }
 
-  const skipEntry: NearOnboardingSkipEntry = choice
-    ? { kind: 'choice' }
-    : deferred
-      ? { kind: 'deferred-import' }
-      : { kind: 'recovery-import' }
-  const skipVisible = nearOnboardingSkipVisible(skipEntry)
+  useEffect(() => {
+    if (!choice || choice === 'invalid' || choice.kind !== 'add-account') {
+      setAddAccountSkipFamilies(null)
+      return
+    }
+    let cancelled = false
+    void readNearAddAccountChoice()
+      .then(stored => {
+        if (cancelled) return
+        if (
+          stored &&
+          stored.walletId === choice.walletId &&
+          stored.derivationIndex === choice.derivationIndex &&
+          stored.selectedNetworkFamilies
+        ) {
+          setAddAccountSkipFamilies(stored.selectedNetworkFamilies)
+          return
+        }
+        setAddAccountSkipFamilies(null)
+      })
+      .catch(() => {
+        if (!cancelled) setAddAccountSkipFamilies(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [choice])
+
+  const skipEntry: NearOnboardingSkipEntry =
+    choice === 'invalid' || choice?.kind === 'enable'
+      ? { kind: 'choice' }
+      : choice?.kind === 'add-account'
+        ? { kind: 'add-account' }
+        : deferred
+          ? { kind: 'deferred-import' }
+          : { kind: 'recovery-import' }
+  const recoveryWallet =
+    skipEntry.kind === 'recovery-import' && currentWalletId
+      ? wallets.find(wallet => wallet.id === currentWalletId)
+      : undefined
+  const recoveryAccount =
+    recoveryWallet?.accounts.find(item => item.derivationIndex === 0) ??
+    recoveryWallet?.accounts[0] ??
+    null
+  const skipSelected: readonly AccountNetworkFamily[] | null =
+    skipEntry.kind === 'deferred-import'
+      ? onboardingFamilies
+      : skipEntry.kind === 'add-account'
+        ? addAccountSkipFamilies
+        : skipEntry.kind === 'recovery-import'
+          ? recoveryAccount
+            ? (recoveryAccount.networkSelections?.[currentNetwork] ??
+              accountNetworkFamiliesWithoutSelection())
+            : null
+          : null
+  const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
   const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const pageSurface =
     choice && choice !== 'invalid' ? 'choice' : deferred ? 'new-wallet' : 'recovery'
@@ -1122,6 +1183,17 @@ export function NearImportAccountPage({
                 setSkipping(true)
                 void (async () => {
                   try {
+                    if (choice && choice !== 'invalid' && choice.kind === 'add-account') {
+                      await persistNearOnboardingSkip({
+                        status: 'add-account',
+                        walletId: choice.walletId,
+                        derivationIndex: choice.derivationIndex
+                      })
+                      if (left.current) return
+                      left.current = true
+                      replace('/')
+                      return
+                    }
                     const written = !deferred || localWriteRef.current === 'written'
                     if (!written) {
                       const skipped = await persistNearOnboardingSkip({

@@ -1,5 +1,4 @@
 import {
-  getDefaultImportNetworkFamilies,
   parseSelectedChainIds,
   parseSelectedNetworkFamilies,
   type AccountNetworkFamily
@@ -10,17 +9,25 @@ export type NearOnboardingSkipEntry =
   | { readonly kind: 'deferred-create' }
   | { readonly kind: 'recovery-import' }
   | { readonly kind: 'recovery-create' }
+  | { readonly kind: 'add-account' }
   | { readonly kind: 'choice' }
   | { readonly kind: 'pending' }
   | { readonly kind: 'private-key' }
 
-export function nearOnboardingSkipVisible(entry: NearOnboardingSkipEntry): boolean {
-  return (
-    entry.kind === 'deferred-import' ||
-    entry.kind === 'deferred-create' ||
-    entry.kind === 'recovery-import' ||
-    entry.kind === 'recovery-create'
-  )
+export function nearOnboardingSkipVisible(input: {
+  readonly entry: NearOnboardingSkipEntry
+  readonly selected: readonly AccountNetworkFamily[] | null
+}): boolean {
+  if (
+    input.entry.kind !== 'deferred-import' &&
+    input.entry.kind !== 'deferred-create' &&
+    input.entry.kind !== 'recovery-import' &&
+    input.entry.kind !== 'recovery-create' &&
+    input.entry.kind !== 'add-account'
+  ) {
+    return false
+  }
+  return input.selected !== null && input.selected.some(family => family !== 'near')
 }
 
 export function nearOnboardingSkipDisabled(input: {
@@ -30,19 +37,10 @@ export function nearOnboardingSkipDisabled(input: {
   return input.write === 'writing' || input.skipping
 }
 
-export function familiesAfterSkippingNear(input: {
-  readonly selected: readonly AccountNetworkFamily[] | null | undefined
-  readonly available: readonly AccountNetworkFamily[]
-  readonly wordCount: 12 | 24
-}): readonly AccountNetworkFamily[] {
-  const remaining = (input.selected ?? []).filter(family => family !== 'near')
-  const families =
-    remaining.length > 0
-      ? remaining
-      : getDefaultImportNetworkFamilies(input.wordCount, input.available).filter(
-          family => family !== 'near'
-        )
-  return parseSelectedNetworkFamilies(families)
+export function familiesAfterSkippingNear(
+  selected: readonly AccountNetworkFamily[] | null | undefined
+): readonly AccountNetworkFamily[] {
+  return parseSelectedNetworkFamilies((selected ?? []).filter(family => family !== 'near'))
 }
 
 export function chainIdsForFamilies(input: {

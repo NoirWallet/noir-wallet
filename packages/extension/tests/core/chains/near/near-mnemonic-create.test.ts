@@ -54,7 +54,6 @@ import {
   nearOnboardingSkipVisible,
   type NearOnboardingSkipEntry
 } from '../../../../src/core/chains/near/near-onboarding-skip.ts'
-import { parseSelectedNetworkFamilies } from '../../../../src/core/wallet/account-network-selection.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -540,17 +539,26 @@ describe('NEAR open page entry', () => {
 })
 
 describe('NEAR onboarding skip', () => {
-  const available = ['zcash', 'evm', 'bitcoin', 'near'] as const
+  const otherFamily = ['evm', 'near'] as const
+  const nearOnly = ['near'] as const
+  const skippable: NearOnboardingSkipEntry[] = [
+    { kind: 'deferred-import' },
+    { kind: 'deferred-create' },
+    { kind: 'recovery-import' },
+    { kind: 'recovery-create' },
+    { kind: 'add-account' }
+  ]
 
-  it('shows Skip for mnemonic import and create onboarding entries', () => {
-    const visible: NearOnboardingSkipEntry[] = [
-      { kind: 'deferred-import' },
-      { kind: 'deferred-create' },
-      { kind: 'recovery-import' },
-      { kind: 'recovery-create' }
-    ]
-    for (const entry of visible) {
-      assert.equal(nearOnboardingSkipVisible(entry), true)
+  it('shows Skip when another family remains selected', () => {
+    for (const entry of skippable) {
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: otherFamily }), true)
+    }
+  })
+
+  it('hides Skip when the selection is NEAR-only or not known yet', () => {
+    for (const entry of skippable) {
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: nearOnly }), false)
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: null }), false)
     }
   })
 
@@ -561,45 +569,15 @@ describe('NEAR onboarding skip', () => {
       { kind: 'private-key' }
     ]
     for (const entry of hidden) {
-      assert.equal(nearOnboardingSkipVisible(entry), false)
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: otherFamily }), false)
     }
   })
 
-  it('falls back to non-NEAR default families when Skip drops a NEAR-only selection', () => {
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['near'],
-        available,
-        wordCount: 24
-      }),
-      ['zcash', 'evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['near'],
-        available,
-        wordCount: 12
-      }),
-      ['evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      parseSelectedNetworkFamilies(
-        familiesAfterSkippingNear({
-          selected: ['near'],
-          available,
-          wordCount: 24
-        })
-      ),
-      ['zcash', 'evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['evm', 'near'],
-        available,
-        wordCount: 24
-      }),
-      ['evm']
-    )
+  it('drops NEAR and rejects a NEAR-only selection', () => {
+    assert.deepEqual(familiesAfterSkippingNear(['evm', 'near']), ['evm'])
+    assert.throws(() => familiesAfterSkippingNear(['near']), {
+      message: 'Select at least one supported network'
+    })
   })
 })
 
