@@ -82,4 +82,30 @@ test.describe('Home navigation', () => {
     expect(actions.providersFor('receive')).toEqual(['near-confidential'])
     expect(actions.providersFor('swap')).toEqual(['near-confidential'])
   })
+
+  test('lets a mnemonic NEAR-only account Shield without a visible EVM chain', () => {
+    const chain = createInitialProductChainRegistry('mainnet')
+      .list()
+      .find(chain => chain.family === 'near')
+    const actions = selectHomeActions(
+      {
+        walletSource: { kind: 'software' },
+        accountIndex: 0,
+        networks: [
+          {
+            chain,
+            addresses: [{ preferredForReceive: true, value: 'alice.near' }]
+          }
+        ]
+      },
+      'mainnet'
+    )
+    expect(actions).toMatchObject({
+      canSendPublic: true,
+      canShield: true,
+      canUnshield: true,
+      canManageNear: true
+    })
+    expect(actions.providersFor('receive')).toEqual(['near-confidential'])
+  })
 })
