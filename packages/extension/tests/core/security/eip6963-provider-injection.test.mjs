@@ -762,6 +762,52 @@ test('NEAR Connect exposes a dynamic signDelegateActions feature without changin
   ).toBe(true)
 })
 
+test('NEAR Connect emits accountsChanged and signedOut from injected account lists', async () => {
+  const harness = createHarness(['chain.near'])
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  const wallet = harness.nearConnectWallets[0]
+  const accountEvents = []
+  const signedOutEvents = []
+  const removedEvents = []
+  const onAccountsChanged = payload => accountEvents.push(payload)
+  const onSignedOut = payload => signedOutEvents.push(payload)
+  const onRemoved = payload => removedEvents.push(payload)
+  wallet.on('accountsChanged', onAccountsChanged)
+  wallet.on('signedOut', onSignedOut)
+  wallet.on('accountsChanged', onRemoved)
+  wallet.removeListener('accountsChanged', onRemoved)
+
+  const reportNearAccounts = data => {
+    harness.windowMock.dispatchEvent({
+      type: 'message',
+      source: harness.windowMock,
+      data: {
+        target: 'noir-provider',
+        type: 'NOIR_EVENT',
+        chainId: 'near',
+        eventName: 'accountsChanged',
+        data
+      }
+    })
+  }
+
+  reportNearAccounts(['named-account.near'])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(accountEvents).toEqual([{ accounts: [{ accountId: 'named-account.near' }] }])
+  expect(signedOutEvents).toEqual([])
+  expect(removedEvents).toEqual([])
+
+  reportNearAccounts([])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(accountEvents).toEqual([
+    { accounts: [{ accountId: 'named-account.near' }] },
+    { accounts: [] }
+  ])
+  expect(signedOutEvents).toEqual([null])
+  expect(removedEvents).toEqual([])
+})
+
 test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
   const bytes = new Uint8Array(1952).fill(2)

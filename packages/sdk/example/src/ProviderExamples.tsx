@@ -1461,6 +1461,145 @@ export function BitcoinExample({ navigation }: { navigation: ExampleNavigationPr
   )
 }
 
+interface NearConnectAccount {
+  readonly accountId: string
+}
+
+interface NearConnectWallet {
+  readonly manifest: { readonly id: string }
+  signIn: () => Promise<readonly NearConnectAccount[]>
+  signOut: () => Promise<void>
+  getAccounts: () => Promise<readonly NearConnectAccount[]>
+  on: (event: string, handler: (data: unknown) => void) => void
+  removeListener: (event: string, handler: (data: unknown) => void) => void
+}
+
+function isNearConnectWallet(value: unknown): value is NearConnectWallet {
+  if (!value || typeof value !== 'object') return false
+  const manifest = Reflect.get(value, 'manifest')
+  return (
+    !!manifest &&
+    typeof manifest === 'object' &&
+    Reflect.get(manifest, 'id') === 'noir-wallet' &&
+    typeof Reflect.get(value, 'signIn') === 'function' &&
+    typeof Reflect.get(value, 'signOut') === 'function' &&
+    typeof Reflect.get(value, 'getAccounts') === 'function' &&
+    typeof Reflect.get(value, 'on') === 'function' &&
+    typeof Reflect.get(value, 'removeListener') === 'function'
+  )
+}
+
+function NearConnectExample() {
+  const [wallet, setWallet] = useState<NearConnectWallet | null>(null)
+  const [account, setAccount] = useState('')
+  const [logs, setLogs] = useState<readonly string[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const onInjected = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail : undefined
+      if (isNearConnectWallet(detail)) setWallet(detail)
+    }
+    window.addEventListener('near-wallet-injected', onInjected)
+    window.dispatchEvent(new Event('near-selector-ready'))
+    return () => window.removeEventListener('near-wallet-injected', onInjected)
+  }, [])
+
+  useEffect(() => {
+    if (!wallet) return
+    let cancelled = false
+    const readAccount = async () => {
+      const accounts = await wallet.getAccounts()
+      return accounts[0]?.accountId ?? ''
+    }
+    const refreshFromEvent = (eventName: 'accountsChanged' | 'signedOut') => {
+      void readAccount()
+        .then(nextAccount => {
+          if (cancelled) return
+          setAccount(nextAccount)
+          setLogs(current => [
+            ...current,
+            eventName === 'signedOut' ? 'signedOut' : `accountsChanged: ${nextAccount || 'none'}`
+          ])
+        })
+        .catch(refreshError => {
+          if (!cancelled) setError(formatError(refreshError))
+        })
+    }
+    const onAccountsChanged = () => refreshFromEvent('accountsChanged')
+    const onSignedOut = () => refreshFromEvent('signedOut')
+    wallet.on('accountsChanged', onAccountsChanged)
+    wallet.on('signedOut', onSignedOut)
+    void readAccount()
+      .then(nextAccount => {
+        if (!cancelled) setAccount(nextAccount)
+      })
+      .catch(refreshError => {
+        if (!cancelled) setError(formatError(refreshError))
+      })
+    return () => {
+      cancelled = true
+      wallet.removeListener('accountsChanged', onAccountsChanged)
+      wallet.removeListener('signedOut', onSignedOut)
+    }
+  }, [wallet])
+
+  const run = async (operation: () => Promise<void>) => {
+    if (!wallet || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await operation()
+      const accounts = await wallet.getAccounts()
+      setAccount(accounts[0]?.accountId ?? '')
+    } catch (operationError) {
+      setError(formatError(operationError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card card-compact">
+      <h2>NEAR Connect</h2>
+      <Result label="Account" value={account || (wallet ? 'Not connected' : 'Unavailable')} />
+      <div className="provider-actions compact-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!wallet || busy}
+          onClick={() =>
+            void run(async () => {
+              if (!wallet) throw new Error('NEAR Connect wallet is unavailable.')
+              await wallet.signIn()
+            })
+          }
+        >
+          Connect
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={!wallet || busy}
+          onClick={() =>
+            void run(async () => {
+              if (!wallet) throw new Error('NEAR Connect wallet is unavailable.')
+              await wallet.signOut()
+            })
+          }
+        >
+          Disconnect
+        </button>
+      </div>
+      {logs.map((line, index) => (
+        <Result key={`${index}-${line}`} label="Event" value={line} />
+      ))}
+      {error && <div className="message error">{error}</div>}
+    </section>
+  )
+}
+
 type NativeExampleProvider = SolanaProvider | NearProvider
 
 export function NativeTransferExample({
@@ -1852,6 +1991,7 @@ export function NativeTransferExample({
           </div>
         </section>
       </div>
+      {chain === 'near' && <NearConnectExample />}
       {result && <div className="message success provider-result">{result}</div>}
       {error && <div className="message error provider-result">{error}</div>}
     </ExampleLayout>
