@@ -11,7 +11,11 @@ import {
   GasRequestStopped
 } from '@/services/gas-station/request-gas'
 import { NoirApiError } from '@/services/api/noir-api-client'
-import type { CreateGasRequest, GasStationApi } from '@/services/gas-station/api/endpoints'
+import type {
+  CreateGasRequest,
+  GasStationApi,
+  Submission
+} from '@/services/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,
   failGasStationFundingActivity
@@ -80,6 +84,7 @@ class GasStationFundingStageError extends Error {
 export class GasStationFundingCoordinator {
   private readonly now: () => number
   private readonly createId: () => string
+  private readonly pendingGasReceipts = new Map<string, Submission>()
   private pollTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly options: GasStationFundingCoordinatorOptions) {
@@ -245,35 +250,36 @@ export class GasStationFundingCoordinator {
     let gasRequestId = task.gasRequestId
     let status = task.gasStatus ?? 'PENDING'
     if (!gasRequestId) {
-      const signed = await this.options
-        .signGasRequest({
+      let receipt = this.pendingGasReceipts.get(task.id)
+      if (!receipt) {
+        const request = {
           chain: task.chain,
           recipient: address,
           amount: task.amount,
           idempotency_key: task.idempotencyKey
-        })
-        .catch(cause => {
+        }
+        try {
+          const signed = await this.options.signGasRequest(request)
+          receipt = await api.createGasRequest({ ...request, ...signed })
+        } catch (cause) {
           throw new GasStationFundingStageError(cause)
-        })
-      const created = await api
-        .createGasRequest({
-          chain: task.chain,
-          recipient: address,
-          amount: task.amount,
-          idempotency_key: task.idempotencyKey,
-          ...signed
-        })
-        .catch(cause => {
-          throw new GasStationFundingStageError(cause)
-        })
-      gasRequestId = created.id
-      status = created.status
-      task = await this.updateTask(task.id, {
+        }
+        this.pendingGasReceipts.set(task.id, receipt)
+      }
+      gasRequestId = receipt.id
+      status = receipt.status
+      const receiptProgress = {
         gasRequestId,
         gasStatus: status,
         updatedAt: this.now()
-      })
+      }
+      const persisted =
+        (await this.persistFundingProgress(task.id, receiptProgress)) ??
+        (await this.persistFundingProgress(task.id, receiptProgress))
+      if (!persisted) return task
+      task = persisted
     }
+    this.pendingGasReceipts.delete(task.id)
     let settledTxHash: string | null = null
     const settlement = await waitForGasSettlement({
       api,
@@ -286,11 +292,12 @@ export class GasStationFundingCoordinator {
           settledTxHash = detail.tx_hash
           return
         }
-        task = await this.updateTask(task.id, {
+        const persisted = await this.persistFundingProgress(task.id, {
           gasStatus: detail.status,
           ...(detail.tx_hash ? { gasTxHash: detail.tx_hash } : {}),
           updatedAt: this.now()
         })
+        if (persisted) task = persisted
       }
     })
     if (settlement === 'paused') return task
@@ -303,15 +310,24 @@ export class GasStationFundingCoordinator {
         // Activity can still show the funded action if the settlement hash is delayed.
       }
     }
-    try {
-      return await this.updateTask(task.id, {
+    return (
+      (await this.persistFundingProgress(task.id, {
         status: 'submitting',
         gasStatus: 'SETTLED',
         ...(gasTxHash ? { gasTxHash } : {}),
         updatedAt: this.now()
-      })
+      })) ?? task
+    )
+  }
+
+  private async persistFundingProgress(
+    id: string,
+    patch: Partial<GasStationFundingTask>
+  ): Promise<GasStationFundingTask | undefined> {
+    try {
+      return await this.updateTask(id, patch)
     } catch {
-      return task
+      return undefined
     }
   }
 

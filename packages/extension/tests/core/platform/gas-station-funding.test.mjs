@@ -839,37 +839,48 @@ test('Gas Station deposit binds refund addresses from the signing wallet only', 
   }
 })
 
-async function verifyGasStationFundingContinuation({ failSettlementWrite = false } = {}) {
+async function verifyGasStationFundingContinuation(failWriteAt) {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
     await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
   const stored = new Map()
-  let settlementWriteFailures = 0
+  const { initialStatus, failedWriteStatus, expectedWriteFailures } = {
+    'initial-settlement': {
+      initialStatus: 'SETTLED', failedWriteStatus: 'SETTLED', expectedWriteFailures: 2
+    },
+    'polled-progress': {
+      initialStatus: 'PENDING', failedWriteStatus: 'SENT', expectedWriteFailures: 1
+    },
+    'polled-settlement': {
+      initialStatus: 'SENT', failedWriteStatus: 'SETTLED', expectedWriteFailures: 1
+    }
+  }[failWriteAt] ?? { initialStatus: 'SETTLED', expectedWriteFailures: 0 }
+  let writeFailures = 0
   const storage = {
     async get(key) {
       return { [key]: stored.get(key) }
     },
     async set(value) {
       if (
-        failSettlementWrite &&
-        settlementWriteFailures === 0 &&
-        Object.values(value).some(tasks => tasks.some(task => task.gasStatus === 'SETTLED'))
+        failedWriteStatus &&
+        writeFailures < expectedWriteFailures &&
+        Object.values(value).some(tasks => tasks.some(task => task.gasStatus === failedWriteStatus))
       ) {
-        settlementWriteFailures += 1
+        writeFailures += 1
         throw new Error('Temporary task storage failure')
       }
       for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
     }
   }
-  let continued = 0
+  const continued = []
   let releaseContinue
   const continueGate = new Promise(resolve => {
     releaseContinue = resolve
   })
   let createdIds = 0
-  let gasRequestsCreated = 0
+  const submittedKeys = []
   const polledRequestIds = []
   const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
   const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
@@ -881,12 +892,15 @@ async function verifyGasStationFundingContinuation({ failSettlementWrite = false
     isUnlocked: async () => true,
     isUnavailable: () => false,
     apiFor: () => ({
-      createGasRequest: async () => {
-        gasRequestsCreated += 1
-        return { id: 'gas-1', status: failSettlementWrite ? 'SENT' : 'SETTLED' }
+      createGasRequest: async request => {
+        submittedKeys.push(request.idempotency_key)
+        return { id: 'gas-1', status: initialStatus }
       },
       gasRequest: async id => {
         polledRequestIds.push(id)
+        if (failWriteAt === 'polled-progress' && polledRequestIds.length === 1) {
+          return { id, status: 'SENT', error: null, tx_hash: null }
+        }
         return { id, status: 'SETTLED', error: null, tx_hash: `0x${'a'.repeat(64)}` }
       }
     }),
@@ -906,7 +920,7 @@ async function verifyGasStationFundingContinuation({ failSettlementWrite = false
     storage,
     continueTask: async task => {
       await continueGate
-      continued += 1
+      continued.push([task.gasRequestId, task.idempotencyKey])
       return { kind: 'public-send', transactionId: task.transactionId, status: 'broadcast' }
     }
   })
@@ -935,20 +949,21 @@ async function verifyGasStationFundingContinuation({ failSettlementWrite = false
   assert.equal(graphs[0].root.status, 'created')
   releaseContinue()
   await coordinator.resume()
-  if (failSettlementWrite) {
+  if (failWriteAt === 'initial-settlement' || failWriteAt === 'polled-settlement') {
     const pending = await coordinator.get(started.id)
-    assert.equal(settlementWriteFailures, 1)
     assert.equal(pending.status, 'funding')
-    assert.equal(pending.gasRequestId, 'gas-1')
-    assert.equal(continued, 0)
+    assert.equal(pending.gasRequestId, failWriteAt === 'initial-settlement' ? null : 'gas-1')
+    assert.equal(continued.length, 0)
     const retried = await coordinator.start(input)
     assert.equal(retried.id, started.id)
     await coordinator.resume()
-    assert.deepEqual(polledRequestIds, ['gas-1', 'gas-1'])
   }
   await coordinator.resume()
-  assert.equal(gasRequestsCreated, 1)
-  assert.equal(continued, 1)
+  const expectedPollCount = failWriteAt?.startsWith('polled-') ? 2 : 1
+  assert.equal(writeFailures, expectedWriteFailures)
+  assert.deepEqual(polledRequestIds, Array(expectedPollCount).fill('gas-1'))
+  assert.deepEqual(submittedKeys, [started.idempotencyKey])
+  assert.deepEqual(continued, [['gas-1', started.idempotencyKey]])
   const completed = await coordinator.get(started.id)
   assert.equal(completed.status, 'completed')
   assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
@@ -959,7 +974,15 @@ test('Request gas creates one Activity record and continues after the popup is g
 })
 
 test('Request gas resumes the same payment after a temporary settlement write failure', async () => {
-  await verifyGasStationFundingContinuation({ failSettlementWrite: true })
+  await verifyGasStationFundingContinuation('polled-settlement')
+})
+
+test('Request gas preserves an immediately settled payment when the receipt write fails', async () => {
+  await verifyGasStationFundingContinuation('initial-settlement')
+})
+
+test('Request gas keeps polling the same payment when a progress write fails', async () => {
+  await verifyGasStationFundingContinuation('polled-progress')
 })
 
 test('Request gas signs an unbound recipient instead of checking or binding the address', async () => {
