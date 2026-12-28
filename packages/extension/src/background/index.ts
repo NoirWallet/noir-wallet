@@ -9200,7 +9200,16 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
       network: account.network,
       walletId: account.walletId,
       accountId: account.accountId
-    })
+    }),
+  sendExpired: async (account, depositAddress) => {
+    const sends = (await loadTransactions(account.accountKey)).filter(
+      record => record.type === 'swap' && record.depositAddress === depositAddress
+    )
+    return (
+      sends.length > 0 &&
+      sends.every(record => record.status === 'failed' && record.failureReason === 'expired')
+    )
+  }
 })
 
 async function handleBackgroundZcashTx(params: {

@@ -68,6 +68,8 @@ export interface TaskZcashFundingDeps {
     binding: QuoteBinding,
     account: TaskZcashAccount
   ) => Promise<SwapStatus | null>
+  // Whether the Zcash transaction that paid this deposit address expired before it was mined.
+  readonly sendExpired: (account: TaskZcashAccount, depositAddress: string) => Promise<boolean>
   readonly now?: () => number
 }
 
@@ -207,7 +209,11 @@ export function createTaskZcashFundingPort(deps: TaskZcashFundingDeps): TaskFund
             ? 'refunded'
             : status?.status === 'FAILED'
               ? 'failed'
-              : 'pending'
+              : // Only while 1Click has seen no deposit: a swap it works on is never given up here.
+                status?.status === 'PENDING_DEPOSIT' &&
+                  (await deps.sendExpired(account, review.depositAddress))
+                ? 'expired'
+                : 'pending'
       const destinationHash = status?.swapDetails?.destinationChainTxHashes?.[0]?.hash
       return Object.freeze({
         state,

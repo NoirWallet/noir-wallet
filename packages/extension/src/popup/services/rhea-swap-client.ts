@@ -39,6 +39,7 @@ import {
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
   NO_SWAP_ROUTE_NOTICE,
+  SWAP_PROVIDER_UNAVAILABLE,
   isSwapRouteUnavailable
 } from './swap-quote-error-message'
 import { isNearAccessKeyUnavailableMessage } from './near-access-key-unavailable'
@@ -184,6 +185,7 @@ export function getRheaSwapQuoteFailure(error: unknown): {
       message === 'Quote expired.' ||
       message === 'Swap quote expired. Refresh it and try again.' ||
       message === 'Request timed out.' ||
+      message === SWAP_PROVIDER_UNAVAILABLE ||
       (message === NO_SWAP_ROUTE_NOTICE &&
         !isSwapRouteUnavailable(error) &&
         (isRetryableSwapRead(error) || classifyError(error).retryable))
@@ -663,4 +665,22 @@ export function pendingHardwareRheaOrderId(
   )
     return null
   return item.id
+}
+
+export async function resolveSwapProviderQuote(
+  quote: RheaSwapQuoteView,
+  provider: string,
+  client: Pick<typeof rheaSwapClient, 'selectRoute' | 'discard'> = rheaSwapClient
+): Promise<RheaSwapQuoteView | null> {
+  if (quote.router === provider) return quote
+  try {
+    const route = quote.alternatives?.find(candidate => candidate.router === provider)
+    if (!route) return null
+    const selected = await client.selectRoute(quote.quoteHandle, route.index)
+    if (selected.router === provider) return selected
+    await client.discard(selected.quoteHandle).catch(() => {})
+    return null
+  } finally {
+    await client.discard(quote.quoteHandle).catch(() => {})
+  }
 }

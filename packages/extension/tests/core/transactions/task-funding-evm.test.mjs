@@ -32,6 +32,7 @@ import {
   TaskFundingLoopService,
   TaskRefusedError
 } from '../../../src/background/task-funding-loop.ts'
+import { createTaskZcashFundingPort } from '../../../src/background/task-zcash-funding.ts'
 import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task-pea.ts'
 import { toCaip25ErrorShape } from '../../../src/background/multichain-session-dapp-handler.ts'
 import { WorkbenchDAppHandler } from '../../../src/background/workbench-dapp-handler.ts'
@@ -3920,6 +3921,64 @@ test('only a fresh one-address task is funded from Zcash, and only a build with 
     })
   }
   expect(zcash.quotes.size).toBe(0)
+})
+
+test('a top-up whose Zcash transaction expired unmined fails at once, and another can follow', async () => {
+  const now = { value: 5_000_000 }
+  const tasks = evmTasks(1)
+  const bsc = fakeBsc()
+  const zcash = fakeZcash(now)
+  const runner = service({ tasks, bsc, now, shield: bscShield(now).shield, zcash: zcash.port })
+  const { view, quote } = await runner.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+  const loopId = view.loop.loopId
+  await runner.approve(loopId, view.loop.reviewFingerprint)
+  payOut(bsc, zcash, quote.quoteId, tasks.task.legs[0].address, BigInt(quote.expectedOutputRaw))
+  await runner.tick()
+
+  const first = await runner.quoteTopUp({ taskSequence: 9, legIndex: 0, amountRaw: '1000000' })
+  await runner.topUp(loopId, 0, first.quote.quoteId)
+  await runner.tick()
+  expect((await runner.get(loopId)).loop.legs[0].topUps[0].outcome).toBeUndefined()
+
+  zcash.statuses.set(first.quote.quoteId, { state: 'expired', expiresAt: now.value + 600_000 })
+  await runner.tick()
+  expect((await runner.get(loopId)).loop.legs[0].topUps[0]).toMatchObject({
+    outcome: 'failed',
+    failureStatus: 'EXPIRED'
+  })
+  const second = await runner.quoteTopUp({ taskSequence: 9, legIndex: 0, amountRaw: '1000000' })
+  await runner.topUp(loopId, 0, second.quote.quoteId)
+  expect(zcash.sent.at(-1)).toBe(second.quote.quoteId)
+})
+
+test('ZEC counts as never sent only once its transaction expired and 1Click saw no deposit', async () => {
+  const account = {
+    network: 'mainnet',
+    walletId: 'wallet',
+    accountId: 'account',
+    accountKey: 'mainnet_wallet_account',
+    shieldedAddress: 'u1account'
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const state = { oneClick: 'PENDING_DEPOSIT', expired: false }
+  const port = createTaskZcashFundingPort({
+    readAccount: async () => account,
+    getSwap: async () => ({ quoteBinding: {}, depositAddress: 't1deposit', expiresAt: 9 }),
+    readStatus: async () => (state.oneClick ? { status: state.oneClick } : null),
+    sendExpired: async (_account, address) => address === 't1deposit' && state.expired
+  })
+  const read = async () => (await port.status(scope, 'zq')).state
+
+  expect(await read()).toBe('pending')
+  state.expired = true
+  expect(await read()).toBe('expired')
+  // 1Click could not be asked, or already works on a deposit.
+  for (const oneClick of [null, 'KNOWN_DEPOSIT_TX', 'PROCESSING']) {
+    state.oneClick = oneClick
+    expect(await read()).toBe('pending')
+  }
+  state.oneClick = 'SUCCESS'
+  expect(await read()).toBe('success')
 })
 
 test('a task address that trades is topped up from Zcash, withdraws to Shield and keeps trading', async () => {

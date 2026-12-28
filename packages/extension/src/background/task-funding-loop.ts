@@ -265,7 +265,8 @@ export interface TaskFundingZcashQuote {
 }
 
 export interface TaskFundingZcashStatus {
-  readonly state: 'pending' | 'success' | 'refunded' | 'failed'
+  // 'expired': the Zcash transaction was never mined and no longer can be, so the ZEC never left.
+  readonly state: 'pending' | 'success' | 'refunded' | 'failed' | 'expired'
   // The transaction that paid the task address, once 1Click reports it.
   readonly destinationHash?: string
   readonly expiresAt: number
@@ -1192,7 +1193,7 @@ export class TaskFundingLoopService {
       this.notices.set(loop.loopId, errorMessage(error))
       return null
     }
-    if (status.state === 'refunded' || status.state === 'failed') {
+    if (status.state === 'refunded' || status.state === 'failed' || status.state === 'expired') {
       return { outcome: 'failed', failureStatus: status.state.toUpperCase() }
     }
     if (status.state === 'pending') {

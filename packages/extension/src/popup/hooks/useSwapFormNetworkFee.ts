@@ -17,6 +17,7 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
 import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import type { SwapQuoteReplacement } from './useRheaSwapQuote'
 import {
   estimateSwapFormEvmFee,
   estimateSwapFormNearFee,
@@ -53,6 +54,7 @@ const idleState: SwapFormNetworkFeeState = {
 export function useSwapFormNetworkFee(input: {
   readonly purpose: PrivateQuotePurpose | null
   readonly quote: RheaSwapQuoteView | null
+  readonly replacement: SwapQuoteReplacement | null
   readonly quoteKey: string | null
   readonly liveQuoteKey: string | null
   readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT' | undefined
@@ -72,6 +74,7 @@ export function useSwapFormNetworkFee(input: {
   readonly setDepositAddress: (address: string) => void
 }): SwapFormNetworkFeeState {
   const purpose = input.purpose
+  const quote = input.replacement?.quote ?? input.quote
   const [state, setState] = useState<SwapFormNetworkFeeState>(idleState)
   const sequence = useRef(0)
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
@@ -90,7 +93,7 @@ export function useSwapFormNetworkFee(input: {
   // Gas estimation follows the swap quote. Portfolio, fee-tier, and catalog refreshes must not
   // start another estimate while the same quote is still current.
   const estimateKey = JSON.stringify([
-    input.quote?.quoteHandle ?? null,
+    quote?.quoteHandle ?? null,
     input.quoteKey,
     input.liveQuoteKey,
     sourceReady,
@@ -111,15 +114,19 @@ export function useSwapFormNetworkFee(input: {
     if (!current.purpose) return
 
     if (
-      !current.quote ||
+      !quote ||
       !current.quoteKey ||
       current.quoteKey !== current.liveQuoteKey ||
-      !isRheaSwapQuoteFresh(current.quote) ||
+      !isRheaSwapQuoteFresh(quote) ||
       !current.tokenIn ||
       !current.tokenOut ||
       !current.swapType ||
       !current.requestedAmount
     ) {
+      if (current.replacement) {
+        current.replacement.finish(false)
+        return
+      }
       sequence.current += 1
       reviewCache.current = null
       estimatedQuoteHandle.current = null
@@ -129,25 +136,38 @@ export function useSwapFormNetworkFee(input: {
     }
 
     if (
-      estimatedQuoteHandle.current === current.quote.quoteHandle &&
-      reviewCache.current?.quoteHandle === current.quote.quoteHandle
+      estimatedQuoteHandle.current === quote.quoteHandle &&
+      reviewCache.current?.quoteHandle === quote.quoteHandle
     ) {
       return
     }
 
     const requestSequence = ++sequence.current
-    const quote = current.quote
+    const replacement = current.replacement
     const tokenIn = current.tokenIn
     const tokenOut = current.tokenOut
     const swapType = current.swapType
     const requestedAmount = current.requestedAmount
     const isCurrent = () => requestSequence === sequence.current
-    setState(prev => ({
-      ...prev,
-      loading: true,
-      error: null,
-      ready: false
-    }))
+    const publish = (next: SwapFormNetworkFeeState) => {
+      if (replacement && !replacement.finish(next.ready)) {
+        if (next.bitcoin)
+          void quoteDepositTransferClient.reject(next.bitcoin.prepared).catch(() => {})
+        return
+      }
+      discardBitcoin()
+      estimatedQuoteHandle.current = quote.quoteHandle
+      if (replacement && next.review)
+        reviewCache.current = { quoteHandle: quote.quoteHandle, review: next.review }
+      bitcoinPrepared.current = next.bitcoin?.prepared ?? null
+      const execution = next.review?.execution
+      if (next.ready && execution?.kind === 'zcash-transfer' && execution.target)
+        setDepositAddress(execution.target)
+      setState(next)
+    }
+    if (!replacement) {
+      setState(current => ({ ...current, loading: true, error: null, ready: false }))
+    }
 
     if (
       (current.walletOwnedSource?.family === 'evm' ||
@@ -176,25 +196,13 @@ export function useSwapFormNetworkFee(input: {
             isCurrent
           }))
         if (!review || !isCurrent()) return
-        reviewCache.current = { quoteHandle: quote.quoteHandle, review }
+        if (!replacement) reviewCache.current = { quoteHandle: quote.quoteHandle, review }
 
         if (review.execution.kind === 'zcash-transfer') {
           if (!review.execution.target || review.execution.amountRaw !== review.amountIn) {
             throw new Error('Zcash transaction amount differs from the quote. Get a new quote.')
           }
-          setDepositAddress(review.execution.target)
-          discardBitcoin()
-          estimatedQuoteHandle.current = quote.quoteHandle
-          setState({
-            review,
-            evm: null,
-            bitcoin: null,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
+          publish({ ...idleState, review, required: true })
           return
         }
 
@@ -231,49 +239,25 @@ export function useSwapFormNetworkFee(input: {
             isCurrent
           })
           if (!isCurrent() || estimated.kind === 'cancelled') return
-          discardBitcoin()
-          estimatedQuoteHandle.current = quote.quoteHandle
           if (estimated.kind === 'signature-required') {
-            setState({
-              review,
-              evm: null,
-              bitcoin: null,
-              near: null,
-              loading: false,
-              required: false,
-              ready: true,
-              error: null
-            })
+            publish({ ...idleState, review })
             return
           }
           if (estimated.kind === 'blocked') {
-            setState({
+            publish({
+              ...idleState,
               review,
-              evm: null,
-              bitcoin: null,
-              near: null,
-              loading: false,
               required: swapFormFeeRequired(review.execution.kind),
               ready: false,
               error: estimated.notice
             })
             return
           }
-          setState({
-            review,
-            evm: estimated.preview,
-            bitcoin: null,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
+          publish({ ...idleState, review, evm: estimated.preview, required: true })
           return
         }
 
         if (source.family === 'bitcoin' && review.execution.kind === 'bitcoin-transfer') {
-          discardBitcoin()
           const bitcoin = await prepareSwapFormBitcoinFee({
             source,
             review,
@@ -286,23 +270,11 @@ export function useSwapFormNetworkFee(input: {
             if (bitcoin) void quoteDepositTransferClient.reject(bitcoin.prepared).catch(() => {})
             return
           }
-          bitcoinPrepared.current = bitcoin.prepared
-          estimatedQuoteHandle.current = quote.quoteHandle
-          setState({
-            review,
-            evm: null,
-            bitcoin,
-            near: null,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
+          publish({ ...idleState, review, bitcoin, required: true })
           return
         }
 
         if (source.family === 'near' && review.execution.kind === 'near-transaction-batch') {
-          discardBitcoin()
           const near = await estimateSwapFormNearFee({
             source,
             review,
@@ -312,42 +284,19 @@ export function useSwapFormNetworkFee(input: {
             isCurrent
           })
           if (!near || !isCurrent()) return
-          estimatedQuoteHandle.current = quote.quoteHandle
-          setState({
-            review,
-            evm: null,
-            bitcoin: null,
-            near,
-            loading: false,
-            required: true,
-            ready: true,
-            error: null
-          })
+          publish({ ...idleState, review, near, required: true })
           return
         }
 
-        discardBitcoin()
-        estimatedQuoteHandle.current = quote.quoteHandle
-        setState({
-          review,
-          evm: null,
-          bitcoin: null,
-          near: null,
-          loading: false,
-          required: false,
-          ready: true,
-          error: null
-        })
+        publish({ ...idleState, review })
       } catch (error) {
         if (!isCurrent()) return
-        discardBitcoin()
-        estimatedQuoteHandle.current = quote.quoteHandle
-        setState({
-          review: reviewCache.current?.review ?? null,
-          evm: null,
-          bitcoin: null,
-          near: null,
-          loading: false,
+        publish({
+          ...idleState,
+          review:
+            reviewCache.current?.quoteHandle === quote.quoteHandle
+              ? reviewCache.current.review
+              : null,
           required: true,
           ready: false,
           error: getRheaSwapErrorMessage(error)

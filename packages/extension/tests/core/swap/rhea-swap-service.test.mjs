@@ -5,6 +5,7 @@ import { ConfidentialFundingApi } from '../../../src/services/confidential/confi
 import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
+import { resolveSwapProviderQuote } from '../../../src/popup/services/rhea-swap-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
@@ -948,6 +949,25 @@ test('Zcash Swap quotes bind the funding scope, account, and selected build', as
           service.quote(quoteRequest, undefined, { ...privateScope, zcashFundingSource })
         ).rejects.toThrow(/funding source/)
       }
+    }
+  )
+  await testContext.test(
+    'refresh keeps the chosen provider across reordered routes and never substitutes a missing one',
+    async () => {
+      const [alternate] = raw.allQuotes
+      const other = { ...alternate, router: 'other' }
+      raw.allQuotes = [other, { ...alternate, amountOut: '2350' }]
+      const refreshed = await service.quote(quoteRequest, undefined, scope)
+      const matched = await resolveSwapProviderQuote(refreshed, selected.router, service)
+      expect(await service.readQuoteView(matched.quoteHandle)).toMatchObject({
+        router: selected.router,
+        estimatedOut: '2350'
+      })
+      expect(await sessions.get(refreshed.quoteHandle)).toBeNull()
+      raw.allQuotes = [other]
+      const missing = await service.quote(quoteRequest, undefined, scope)
+      expect(await resolveSwapProviderQuote(missing, selected.router, service)).toBeNull()
+      expect(await sessions.get(missing.quoteHandle)).toBeNull()
     }
   )
   now = 20_001
