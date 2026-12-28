@@ -2,7 +2,8 @@ import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfo
 import { matchesAccountSearch } from '@/lib/account-search'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
-import { buildAccountKey } from '@/store/account-data-store'
+import { buildAccountKey } from '@/core/wallet/account-scope'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import type { AccountData, WalletItem, ZcashBalance } from '@/types'
 import type {
@@ -14,11 +15,6 @@ import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import {
   importedAccountFlags,
   type ImportedAccountPreferences
-} from '@/core/wallet/imported-account-preferences'
-
-export {
-  importedAccountFlags,
-  importedAccountPreferenceKeys
 } from '@/core/wallet/imported-account-preferences'
 
 export interface AccountListItem {
@@ -141,6 +137,7 @@ export function buildAccountSwitcherGroups(input: {
   for (const account of catalogAccounts) {
     if (retained.has(accountListKey(account.walletId, account.accountId))) continue
     const flags = importedAccountFlags(
+      DEFAULT_NETWORK,
       account.walletId,
       account.accountId,
       input.importedAccountPreferences
@@ -409,6 +406,7 @@ export function buildVisibleAccountList(input: {
   }
   for (const account of nativeAccounts) {
     const flags = importedAccountFlags(
+      DEFAULT_NETWORK,
       account.walletId,
       account.accountId,
       input.importedAccountPreferences

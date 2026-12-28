@@ -12,9 +12,9 @@ globalThis.chrome = {
 const {
   buildAccountSwitcherGroups,
   buildVisibleAccountList,
-  hasAccountMenuAddAction,
-  importedAccountPreferenceKeys
+  hasAccountMenuAddAction
 } = await import('../../../src/services/account/account-list-model.ts')
+const { importedAccountPreferenceKeys } = await import('../../../src/core/wallet/imported-account-preferences.ts')
 
 const wallet = {
   id: 'wallet-1',
@@ -484,8 +484,8 @@ test('pins and hides catalog-only hardware accounts from imported account prefer
   const pinned = hardware('ledger-native', 'account-1', 'ledger')
   const hidden = hardware('keystone-native', 'account-1', 'keystone')
   const visible = hardware('ledger-visible', 'account-1', 'ledger')
-  const pinnedKeys = importedAccountPreferenceKeys(pinned.walletId, pinned.accountId)
-  const hiddenKeys = importedAccountPreferenceKeys(hidden.walletId, hidden.accountId)
+  const pinnedKeys = importedAccountPreferenceKeys('mainnet', pinned.walletId, pinned.accountId)
+  const hiddenKeys = importedAccountPreferenceKeys('mainnet', hidden.walletId, hidden.accountId)
   const importedAccountPreferences = {
     [pinnedKeys.isPinned]: true,
     [hiddenKeys.isHidden]: true

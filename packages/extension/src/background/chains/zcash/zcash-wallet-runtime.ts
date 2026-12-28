@@ -80,7 +80,7 @@ import {
 import {
   clearImportedAccountPreferences,
   readImportedAccountPreferenceFlags
-} from '@/lib/imported-account-preferences-storage'
+} from '@/infrastructure/persistence/imported-account-preferences'
 import { getNetworkConfig, getZcashRpcPoolKey, DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
 import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'

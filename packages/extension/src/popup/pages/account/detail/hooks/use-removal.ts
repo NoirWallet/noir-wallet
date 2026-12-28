@@ -8,7 +8,8 @@ import { useSettingsStore } from '@/store/settings-store'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { nativeHardwareWalletClient } from '@/services/hardware/native-hardware-wallet-client'
-import { importedAccountPreferenceKeys } from '@/services/account/account-list-model'
+import { importedAccountPreferenceKeys } from '@/core/wallet/imported-account-preferences'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import type { FullDetailScope } from './use-scope'
 import { walletRemoval } from '../utils/removal'
 
@@ -19,7 +20,9 @@ type Removal =
 function clearCatalogAccountPreferences(walletId: string, accountIds: readonly string[]) {
   const settings = useSettingsStore.getState()
   for (const accountId of accountIds) {
-    for (const key of Object.values(importedAccountPreferenceKeys(walletId, accountId))) {
+    for (const key of Object.values(
+      importedAccountPreferenceKeys(DEFAULT_NETWORK, walletId, accountId)
+    )) {
       if (settings.importedAccountPreferences[key]) {
         settings.setImportedAccountPreference(key, false)
       }

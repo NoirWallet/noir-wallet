@@ -107,7 +107,7 @@ import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-ide
 import {
   clearAllImportedAccountPreferences,
   clearImportedAccountPreferences
-} from '@/lib/imported-account-preferences-storage'
+} from '@/infrastructure/persistence/imported-account-preferences'
 import { removeOneClickStatusTokens } from '../swap/one-click/one-click-status-tokens'
 
 type ActiveAccount = {
