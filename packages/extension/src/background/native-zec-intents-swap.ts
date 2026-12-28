@@ -482,13 +482,13 @@ export class NativeZecIntentsSwapCoordinator {
     })
   }
 
-  private async assertActiveAccount(
+  private assertActiveAccount(
+    state: NativeZecActiveAccountSnapshot | undefined,
     walletId: string,
     accountId: string,
     refundAddress: string | undefined,
     sourceAddress?: string
-  ): Promise<void> {
-    const state = await this.options.getActiveAccount?.()
+  ): void {
     if (
       !state ||
       state.network !== this.options.network ||
@@ -555,8 +555,9 @@ export class NativeZecIntentsSwapCoordinator {
         throw new Error('Native ZEC Intents Swap route is invalid')
       await this.assertUnlocked()
       const { sourceAddress } = input
-      const assertActiveAccount = () =>
+      const assertActiveAccount = async () =>
         this.assertActiveAccount(
+          await this.options.getActiveAccount?.(),
           input.walletId,
           input.accountId,
           input.refundAddress,
@@ -869,7 +870,6 @@ export class NativeZecIntentsSwapCoordinator {
         input.network,
         async () => {
           const ids = await this.readIndex()
-          await assertActiveAccount()
           if (ids.length >= MAX_STORED_QUOTES) {
             throw new Error('Too many recent Intents Swap quotes')
           }
@@ -893,7 +893,8 @@ export class NativeZecIntentsSwapCoordinator {
     await this.assertUnlocked()
     const record = await this.read(quoteId)
     if (!record) throw new Error('Native ZEC Intents quote is unavailable')
-    await this.assertActiveAccount(
+    this.assertActiveAccount(
+      await this.options.getActiveAccount?.(),
       record.walletId,
       record.accountId,
       record.fundingSource === 'bonsai' ? undefined : record.refundAddress
@@ -914,7 +915,8 @@ export class NativeZecIntentsSwapCoordinator {
       async () => {
         const record = await this.read(quoteId)
         if (!record || record.claimedTransactionId) return false
-        await this.assertActiveAccount(
+        this.assertActiveAccount(
+          active,
           record.walletId,
           record.accountId,
           record.fundingSource === 'bonsai' ? undefined : record.refundAddress
@@ -944,51 +946,53 @@ export class NativeZecIntentsSwapCoordinator {
       throw new Error('Native ZEC Intents quote is missing')
     }
     const quoteId = input.binding.quoteHandle
+    const readClaimableQuote = async () => {
+      const record = await this.read(quoteId)
+      if (
+        !record ||
+        record.walletId !== input.walletId ||
+        record.accountId !== input.accountId ||
+        record.network !== this.options.network ||
+        (record.claimedTransactionId !== undefined &&
+          record.claimedTransactionId !== input.transactionId) ||
+        record.expiresAt <= Date.now() ||
+        input.fundingSource !== (record.schemaVersion === 2 ? record.fundingSource : 'shielded') ||
+        (record.fundingSource === 'bonsai' && input.sourceAddress !== record.sourceAddress) ||
+        input.to !== record.depositAddress ||
+        zecToZats(input.amount) !== record.amountZats ||
+        !sameNativeZecQuoteBinding(input.binding, record.quoteBinding)
+      ) {
+        throw new Error('Native ZEC Intents quote changed or was already submitted')
+      }
+      return record
+    }
+    const approved = await readClaimableQuote()
+    const assertActiveAccount = async () =>
+      this.assertActiveAccount(
+        await this.options.getActiveAccount?.(),
+        input.walletId,
+        input.accountId,
+        approved.refundAddress,
+        approved.sourceAddress
+      )
+    await assertActiveAccount()
+    if (approved.schemaVersion === 2) {
+      const recipient = await this.options.resolveConfidentialIdentity?.({
+        walletId: input.walletId,
+        accountId: input.accountId
+      })
+      if (recipient !== approved.destination.recipient) {
+        throw new Error('Native ZEC Confidential account changed before submission')
+      }
+      if (approved.sourceAddress !== undefined) await this.assertUnlocked()
+      await assertActiveAccount()
+    }
     return withUndeletedWalletAccountMetadata(
       input.walletId,
       input.accountId,
       this.options.network,
       async () => {
-        const record = await this.read(quoteId)
-        if (
-          !record ||
-          record.walletId !== input.walletId ||
-          record.accountId !== input.accountId ||
-          record.network !== this.options.network ||
-          (record.claimedTransactionId !== undefined &&
-            record.claimedTransactionId !== input.transactionId) ||
-          record.expiresAt <= Date.now() ||
-          input.fundingSource !==
-            (record.schemaVersion === 2 ? record.fundingSource : 'shielded') ||
-          (record.fundingSource === 'bonsai' && input.sourceAddress !== record.sourceAddress) ||
-          input.to !== record.depositAddress ||
-          zecToZats(input.amount) !== record.amountZats ||
-          !sameNativeZecQuoteBinding(input.binding, record.quoteBinding)
-        ) {
-          throw new Error('Native ZEC Intents quote changed or was already submitted')
-        }
-        const assertActiveAccount = () =>
-          this.assertActiveAccount(
-            input.walletId,
-            input.accountId,
-            record.refundAddress,
-            record.sourceAddress
-          )
-        await assertActiveAccount()
-        if (
-          record.schemaVersion === 2 &&
-          (await this.options.resolveConfidentialIdentity?.({
-            walletId: input.walletId,
-            accountId: input.accountId
-          })) !== record.destination.recipient
-        ) {
-          throw new Error('Native ZEC Confidential account changed before submission')
-        }
-        if (record.sourceAddress !== undefined) {
-          await this.assertUnlocked()
-          await assertActiveAccount()
-          if (record.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
-        }
+        const record = await readClaimableQuote()
         if (record.claimedTransactionId === input.transactionId) return record.expiresAt
         await chrome.storage.local.set({
           [recordKey(quoteId)]: { ...record, claimedTransactionId: input.transactionId }

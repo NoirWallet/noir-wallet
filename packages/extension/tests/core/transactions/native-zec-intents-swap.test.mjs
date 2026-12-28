@@ -2,6 +2,7 @@ import { after, test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
+import { readWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
 import {
   isNativeZecIntentsSwapBinding,
   readNearIntentsZcashDepositDeadline,
@@ -466,9 +467,20 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       }
     }
   }
+  const heldLocks = new Set()
   Object.defineProperty(globalThis.navigator, 'locks', {
     configurable: true,
-    value: { request: async (_name, operation) => operation() }
+    value: {
+      async request(name, operation) {
+        assert(!heldLocks.has(name), `Recursive lock request: ${name}`)
+        heldLocks.add(name)
+        try {
+          return await operation()
+        } finally {
+          heldLocks.delete(name)
+        }
+      }
+    }
   })
   const api = new ConfidentialFundingApi({}, '', { send: 'send-token', swap: 'swap-token' })
   Date.now = () => originalNow() + clockOffsetMs
@@ -547,15 +559,18 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
         refundSource === 'shielded' || refundSource === 'bonsai'
           ? shieldedViewer
           : { chainFamily: 'zcash', walletAddress: address, signingMode: 'transparent' },
-      getActiveAccount: () => ({
-        network: 'mainnet',
-        walletId: 'wallet-one',
-        accountId: activeAccountId,
-        refundAddresses: [refundAddress],
-        shieldedRefundAddressHistory: [shieldedRefundAddress],
-        ownsBonsaiReceiver: address =>
-          bonsaiEnabled && [bonsaiReceiver, otherBonsaiReceiver].includes(address)
-      }),
+      getActiveAccount: async () => {
+        await readWalletMetadata()
+        return {
+          network: 'mainnet',
+          walletId: 'wallet-one',
+          accountId: activeAccountId,
+          refundAddresses: [refundAddress],
+          shieldedRefundAddressHistory: [shieldedRefundAddress],
+          ownsBonsaiReceiver: address =>
+            bonsaiEnabled && [bonsaiReceiver, otherBonsaiReceiver].includes(address)
+        }
+      },
       resolveConfidentialIdentity: async () => {
         identityResolutionCount += 1
         if (switchDuringIdentityResolution && identityResolutionCount === 2)
@@ -746,7 +761,25 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     expect(values.get(`native_zec_intents_swap:${bonsaiReview.quoteId}`).terminalStatus).toBe(
       'REFUNDED'
     )
-    expect(await coordinator.cancel(review.quoteId)).toBe(true)
+    const interrupted = new NativeZecIntentsSwapCoordinator({
+      ...options,
+      resolveConfidentialIdentity: async () => {
+        expect(await coordinator.cancel(review.quoteId)).toBe(true)
+        return recipient
+      }
+    })
+    await expect(
+      interrupted.claimSpend({
+        walletId: request.walletId,
+        accountId: request.accountId,
+        transactionId: 'cancelled-during-claim',
+        binding: review.quoteBinding,
+        to: review.depositAddress,
+        amount: review.amountZec,
+        fundingSource: request.fundingSource
+      })
+    ).rejects.toThrow('quote changed or was already submitted')
+    await expect(coordinator.get(review.quoteId)).rejects.toThrow('quote is unavailable')
     clockOffsetMs = 61_000
     catalogUnavailable = true
     await expect(coordinator.prepare(request)).rejects.toThrow('Failed to fetch')

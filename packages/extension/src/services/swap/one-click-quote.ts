@@ -84,7 +84,6 @@ export function requestOneClickQuote(
   const viewer = quote.dry ? null : options.viewer
   if (viewer === undefined) throw new Error('1Click quote owner must be specified')
   const token = rheaAccessToken.trim()
-  console.log('token', token)
   if (!token) throw new Error('RHEA Swap is unavailable')
   return request(`${apiUrl.replace(/\/+$/, '')}/proxy/1click/quote`, {
     signal: options.signal,
