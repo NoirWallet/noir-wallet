@@ -3,8 +3,14 @@ import { parseChainId } from '@/core/chains/registry'
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 
-import { OnchainTransactionMonitor, type TransactionMonitorResult } from '../transaction-monitor'
-import type { NearReadRpc, NearTransactionStatus } from './near-rpc-types'
+import {
+  OnchainTransactionMonitor,
+  type TransactionMonitorResult
+} from '@/services/chains/transaction-monitor'
+import type {
+  NearReadRpc,
+  NearTransactionStatus
+} from '@/infrastructure/chains/near/near-rpc-types'
 
 export interface NearTransactionMonitorOptions {
   readonly repository: TransactionRepository

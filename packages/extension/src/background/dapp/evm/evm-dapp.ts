@@ -21,7 +21,7 @@ import {
   isDAppNetworkEnabled,
   listDAppChainAccounts
 } from '../dapp-chain-account-catalog'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { PrivateExecutionUnavailableError } from '@/core/dapp/dapp-execution-mode'
 import {
   dappExecutionModeCoordinator,

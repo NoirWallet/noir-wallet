@@ -2,15 +2,18 @@ import type { BitcoinAddressObservation, BitcoinSupportedAddressType } from '@/c
 import type { TransactionId } from '@/core/transactions/domain'
 import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { DedupPromise } from '@/lib/async-utils'
-import type { BitcoinDiscoveryRepository } from './bitcoin-discovery-repository'
-import { hasExactKeys, isRecord } from './bitcoin-discovery-persistence-model'
+import type { BitcoinDiscoveryRepository } from '@/infrastructure/chains/bitcoin/bitcoin-discovery-repository'
+import {
+  hasExactKeys,
+  isRecord
+} from '@/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-model'
 import {
   bitcoinChangeReservationKey,
   parseBitcoinChangeReservationScope,
   type BitcoinChangeReservation,
   type BitcoinChangeReservationRepository,
   type BitcoinChangeReservationScope
-} from './bitcoin-change-reservation-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-change-reservation-model'
 
 export interface ReserveBitcoinChangeInput extends BitcoinChangeReservationScope {
   readonly transactionId: TransactionId

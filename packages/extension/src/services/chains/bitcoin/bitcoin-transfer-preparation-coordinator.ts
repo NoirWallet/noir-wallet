@@ -1,10 +1,16 @@
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { parseTransactionId, type TransactionId } from '@/core/transactions/domain'
 import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
-import type { BitcoinChangeReservation } from './bitcoin-change-reservation-model'
+import type { BitcoinChangeReservation } from '@/infrastructure/chains/bitcoin/bitcoin-change-reservation-model'
 import type { BitcoinChangeReservationCoordinator } from './bitcoin-change-reservation-coordinator'
-import { selectBitcoinCoins, selectBitcoinFeeRate } from './bitcoin-coin-selection'
-import type { BitcoinDiscoveryRpc, BitcoinTransactionRpc } from './bitcoin-esplora-client'
+import {
+  selectBitcoinCoins,
+  selectBitcoinFeeRate
+} from '@/infrastructure/chains/bitcoin/bitcoin-coin-selection'
+import type {
+  BitcoinDiscoveryRpc,
+  BitcoinTransactionRpc
+} from '@/infrastructure/chains/bitcoin/bitcoin-esplora-client'
 import {
   bitcoinChainAccountsMatch,
   hasExactKeys,
@@ -14,15 +20,18 @@ import {
   parseTimestamp,
   type BitcoinDiscoveryRepository,
   type BitcoinDiscoveryScope
-} from './bitcoin-discovery-persistence-model'
-import { parseObservation } from './bitcoin-discovery-persistence-observation'
+} from '@/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-model'
+import { parseObservation } from '@/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-observation'
 import {
   parseBitcoinInputReservation,
   type BitcoinInputReservation,
   type BitcoinInputReservationRepository
-} from './bitcoin-input-reservation-model'
-import { bitcoinInputsNeedPreviousTransactions, buildBitcoinPsbt } from './bitcoin-psbt-builder'
-import { collectBitcoinSpendableUtxos } from './bitcoin-spendable-utxos'
+} from '@/infrastructure/chains/bitcoin/bitcoin-input-reservation-model'
+import {
+  bitcoinInputsNeedPreviousTransactions,
+  buildBitcoinPsbt
+} from '@/infrastructure/chains/bitcoin/bitcoin-psbt-builder'
+import { collectBitcoinSpendableUtxos } from '@/infrastructure/chains/bitcoin/bitcoin-spendable-utxos'
 import {
   BITCOIN_DEFAULT_FEE_TARGET_BLOCKS,
   BITCOIN_MAXIMUM_FEE_TARGET_BLOCKS,
@@ -38,7 +47,7 @@ import {
   type BitcoinCoinSelection,
   type BitcoinFeeRateQuote,
   type PreparedBitcoinPsbt
-} from './bitcoin-transaction-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import type { BitcoinTransferAmount } from '@/core/chains/bitcoin/runtime-contract'
 
 export interface BitcoinTransferPreparationRpc

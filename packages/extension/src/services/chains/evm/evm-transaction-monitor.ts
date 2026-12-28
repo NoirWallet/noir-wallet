@@ -15,12 +15,18 @@ import {
   monitoredSegments,
   parseMonitorConcurrency,
   settleMonitorWork
-} from '../transaction-monitor'
-import { createEvmTransactionSegmentEvent } from './evm-transaction-lifecycle'
-import { observeEvmTransaction, type EvmTransactionObservation } from './evm-transaction-observer'
-import type { EvmBroadcastRpc } from './evm-rpc-client'
-import type { EvmActivityHistorySource, EvmConfirmedReplacement } from './evm-indexed-activity'
-import { isEvmSpeedUpReplacement } from './evm-speed-up'
+} from '@/services/chains/transaction-monitor'
+import { createEvmTransactionSegmentEvent } from '@/infrastructure/chains/evm/evm-transaction-lifecycle'
+import {
+  observeEvmTransaction,
+  type EvmTransactionObservation
+} from '@/infrastructure/chains/evm/evm-transaction-observer'
+import type { EvmBroadcastRpc } from '@/infrastructure/chains/evm/evm-rpc-client'
+import type {
+  EvmActivityHistorySource,
+  EvmConfirmedReplacement
+} from '@/infrastructure/chains/evm/evm-indexed-activity'
+import { isEvmSpeedUpReplacement } from '@/infrastructure/chains/evm/evm-speed-up'
 
 export interface EvmTransactionMonitorOptions {
   readonly repository: TransactionRepository

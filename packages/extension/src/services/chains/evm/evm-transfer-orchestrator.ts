@@ -34,8 +34,8 @@ import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
-} from '../pending-transaction-graph'
-import { findBroadcastSubmission } from '../pending-transfer-recovery'
+} from '@/services/chains/pending-transaction-persistence'
+import { findBroadcastSubmission } from '@/services/chains/pending-transfer-recovery'
 import {
   assertEvmSigningSummaryMatchesPrepared,
   assertEvmReplacementNonceAvailable,
@@ -53,9 +53,9 @@ import {
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
   type PeaEvmExecutionAccount
-} from './evm-transaction-builder'
-import { parseEvmAccountBinding } from './evm-account'
-import { isEvmSpeedUpReplacement } from './evm-speed-up'
+} from '@/infrastructure/chains/evm/evm-transaction-builder'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
+import { isEvmSpeedUpReplacement } from '@/infrastructure/chains/evm/evm-speed-up'
 import {
   type AwaitingApprovalEvmTransfer,
   type AwaitingExternalSignatureEvmTransfer,
@@ -64,20 +64,23 @@ import {
   type PendingEvmTransfer,
   type PendingEvmSigningTransfer,
   type SignedPendingEvmTransfer
-} from './evm-pending-transfer-store'
-import { classifyEvmContractCall, createEvmTransferGraph } from './evm-transaction-graph'
-import { broadcastSignedEvmTransaction } from './evm-transaction-observer'
+} from '@/infrastructure/chains/evm/evm-pending-transfer-store'
+import {
+  classifyEvmContractCall,
+  createEvmTransferGraph
+} from '@/infrastructure/chains/evm/evm-transaction-graph'
+import { broadcastSignedEvmTransaction } from '@/infrastructure/chains/evm/evm-transaction-observer'
 import {
   EvmRpcError,
   type EvmBroadcastRpc,
   type EvmNonceQueueEndpointSelector,
   type EvmNonceQueueRpc,
   type EvmTransactionRpc
-} from './evm-rpc-client'
+} from '@/infrastructure/chains/evm/evm-rpc-client'
 import {
   assertSignedEvmTransactionMatchesPrepared,
   createSignedEvmTransaction
-} from './evm-signed-transaction'
+} from '@/infrastructure/chains/evm/evm-signed-transaction'
 import {
   validateSigningAccount,
   transactionInteraction,
@@ -91,8 +94,6 @@ import {
 } from '@/infrastructure/keyring/evm-transaction-signing'
 import { keccak256, type Hex } from 'viem'
 import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
-
-export type { EvmTransferSigningPort } from '@/infrastructure/keyring/evm-transaction-signing'
 
 type EvmTransferRpc = EvmTransactionRpc &
   EvmBroadcastRpc &

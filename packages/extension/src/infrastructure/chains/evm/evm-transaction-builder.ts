@@ -9,7 +9,7 @@ import {
   type AssetRegistry,
   type AssetRegistryEntry
 } from '@/core/chains/registry'
-import { parseEvmAccountBinding } from './evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import {
   type EvmFeeSelection,
   deriveEvmFeeTierQuote,

@@ -63,21 +63,25 @@ import { parseEvmAddress } from '@/core/dapp/eip1193'
 import {
   ChromeSessionEvmPendingTransferStore,
   createConfiguredEvmRpcClient,
-  EvmTransferOrchestrator,
   loadActiveEvmPortfolioContext,
-  parseEvmAccountBinding,
-  parseEvmTransferIntent,
-  type PreparedEvmTransferApproval
+  parseEvmTransferIntent
 } from '@/infrastructure/chains/evm'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
+import {
+  EvmTransferOrchestrator,
+  type PreparedEvmTransferApproval
+} from '@/services/chains/evm/evm-transfer-orchestrator'
 import { resolveNearRpcEndpointOptions } from '@/infrastructure/chains/managed-rpc-endpoints'
 import type { SessionStorageArea } from '@/infrastructure/chains/pending-transaction-store'
 import {
   ChromeSessionSolanaPendingTransferStore,
   createConfiguredSolanaRpcClient,
-  parseSolanaPublicKey,
+  parseSolanaPublicKey
+} from '@/infrastructure/chains/solana'
+import {
   SolanaTransferOrchestrator,
   type PreparedSolanaTransferApproval
-} from '@/infrastructure/chains/solana'
+} from '@/services/chains/solana/solana-transfer-orchestrator'
 import { parseBase58Bytes } from '@/infrastructure/chains/solana/solana-rpc-codecs'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'

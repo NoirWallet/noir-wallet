@@ -1,5 +1,5 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { FOUR_MEME_CHAIN_ID } from '@/core/dapp/four-meme/origin'

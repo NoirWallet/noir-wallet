@@ -3,7 +3,8 @@ import { Buffer } from 'buffer'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { AssetRegistry } from '@/core/chains/registry'
-import { parseKeyDomainId, type SigningSummary } from '@/core/keyring/domain'
+import { parseKeyDomainId } from '@/core/keyring/domain'
+import type { BitcoinExternalSigningRequest } from '@/core/chains/bitcoin/runtime-contract'
 import {
   parseSigningCommandId,
   type PreparedSigningCommand,
@@ -29,24 +30,24 @@ import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
   transitionPendingTransactionGraph
-} from '../pending-transaction-graph'
-import { findBroadcastSubmission } from '../pending-transfer-recovery'
+} from '@/services/chains/pending-transaction-persistence'
+import { findBroadcastSubmission } from '@/services/chains/pending-transfer-recovery'
 import type { BitcoinChangeReservationCoordinator } from './bitcoin-change-reservation-coordinator'
 import {
   parseBitcoinChangeReservation,
   type BitcoinChangeReservation
-} from './bitcoin-change-reservation-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-change-reservation-model'
 import {
   parseBitcoinInputOutpoints,
   parseBitcoinInputReservation,
   type BitcoinInputOutpoint,
   type BitcoinInputReservation,
   type BitcoinInputReservationRepository
-} from './bitcoin-input-reservation-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-input-reservation-model'
 import {
   bitcoinChainAccountsMatch,
   parseScope as parseBitcoinDiscoveryScope
-} from './bitcoin-discovery-persistence-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-model'
 import {
   type AwaitingApprovalBitcoinTransfer,
   type AwaitingExternalSignatureBitcoinTransfer,
@@ -54,9 +55,9 @@ import {
   type PendingBitcoinTransfer,
   type PendingBitcoinSigningTransfer,
   type SignedPendingBitcoinTransfer
-} from './bitcoin-pending-transfer-store'
-import { finalizeBitcoinPsbt } from './bitcoin-psbt-finalizer'
-import { parsePreparedBitcoinPsbt } from './bitcoin-prepared-psbt-validator'
+} from '@/infrastructure/chains/bitcoin/bitcoin-pending-transfer-store'
+import { finalizeBitcoinPsbt } from '@/infrastructure/chains/bitcoin/bitcoin-psbt-finalizer'
+import { parsePreparedBitcoinPsbt } from '@/infrastructure/chains/bitcoin/bitcoin-prepared-psbt-validator'
 import {
   assertBitcoinSigningSummaryMatchesPrepared,
   computeBitcoinSigningPayloadFingerprint,
@@ -65,14 +66,17 @@ import {
   EXTERNAL_BITCOIN_SIGNING_TTL_MS,
   normalizeBitcoinSigningSummary,
   type BitcoinSigningPreparePayload
-} from './bitcoin-signing-summary-validator'
-import { createBitcoinTransferGraph } from './bitcoin-transaction-graph'
-import { parseBitcoinAddress, type PreparedBitcoinPsbt } from './bitcoin-transaction-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-signing-summary-validator'
+import { createBitcoinTransferGraph } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-graph'
+import {
+  parseBitcoinAddress,
+  type PreparedBitcoinPsbt
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import {
   broadcastSignedBitcoinTransaction,
   parseBitcoinFinalityConfirmations,
   type BitcoinMonitorRpc
-} from './bitcoin-transaction-observer'
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
 
 export interface BitcoinTransferSigningPort {
   readonly prepare: (
@@ -162,20 +166,6 @@ export interface BitcoinExternalSignatureRequired {
 export type BitcoinTransferApprovalResult =
   | BitcoinTransferSubmission
   | BitcoinExternalSignatureRequired
-
-export interface BitcoinExternalSigningRequest {
-  readonly commandId: SigningCommandId
-  readonly transactionId: TransactionId
-  readonly scope: TransactionAccountScope
-  readonly chainId: string
-  readonly summary: SigningSummary
-  readonly request: Extract<
-    PreparedSigningCommand['execution'],
-    { readonly kind: 'external' }
-  >['request']
-  readonly payloadFingerprint: string
-  readonly expiresAt: number
-}
 
 export interface SubmitBitcoinExternalSignatureInput extends ContinueBitcoinTransferInput {
   readonly payloadFingerprint: string

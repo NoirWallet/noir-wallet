@@ -21,12 +21,12 @@ import {
 } from '../../../../src/core/transactions/domain/index.ts'
 import {
   BitcoinRpcError,
-  BitcoinTransferOrchestrator,
   buildBitcoinPsbt,
   ChromeSessionBitcoinPendingTransferStore,
   computeBitcoinSigningPayloadFingerprint,
   selectBitcoinCoins
 } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BitcoinTransferOrchestrator } from '../../../../src/services/chains/bitcoin/bitcoin-transfer-orchestrator.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 
 initEccLib(secp256k1)

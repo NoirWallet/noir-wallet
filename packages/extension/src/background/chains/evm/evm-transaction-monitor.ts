@@ -7,12 +7,11 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
 import { DedupPromise } from '@/lib/async-utils'
+import { createEvmHistoryRoutes, createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import {
-  createEvmHistoryRoutes,
-  createConfiguredEvmRpcClient,
   EvmTransactionMonitor,
   type EvmTransactionMonitorResult
-} from '@/infrastructure/chains/evm'
+} from '@/services/chains/evm/evm-transaction-monitor'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository

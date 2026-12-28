@@ -5,7 +5,7 @@ import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import { parseTransactionId } from '../../../../src/core/transactions/domain/index.ts'
-import { BitcoinTransferPreparationCoordinator } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BitcoinTransferPreparationCoordinator } from '../../../../src/services/chains/bitcoin/bitcoin-transfer-preparation-coordinator.ts'
 import { parsePreparedBitcoinPsbt } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-prepared-psbt-validator.ts'
 
 initEccLib(secp256k1)

@@ -9,7 +9,7 @@ import {
   type KeystoneMultiAccountsExport,
   parseStoredHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import {
   deriveKeystoneIncognito,
   projectKeystoneMultiCoinAccounts

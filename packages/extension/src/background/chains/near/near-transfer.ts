@@ -12,9 +12,9 @@ import {
 } from '@/core/chains/registry'
 import {
   ChromeSessionNearPendingTransferStore,
-  createConfiguredNearRpcClient,
-  NearTransferOrchestrator
+  createConfiguredNearRpcClient
 } from '@/infrastructure/chains/near'
+import { NearTransferOrchestrator } from '@/services/chains/near/near-transfer-orchestrator'
 import {
   nearSigningAccountIndex,
   type NearMultichainSigningClient

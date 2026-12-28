@@ -19,7 +19,7 @@ import { assertPersistableTransactionGraph } from '../../../src/infrastructure/p
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
-import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
+import { EvmTransactionMonitor } from '../../../src/services/chains/evm/evm-transaction-monitor.ts'
 import { getRheaSwapProgressStatus } from '../../../src/core/swap/swap-progress.ts'
 import { getShieldFundsNotice } from '../../../src/services/shield/transfer.ts'
 import { getActivityTransactionReferences } from '../../../src/services/activity/activity-transaction-references.ts'

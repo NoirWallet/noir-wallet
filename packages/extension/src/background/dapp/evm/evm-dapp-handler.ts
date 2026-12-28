@@ -16,7 +16,7 @@ import {
   type EvmBalanceRpc,
   type EvmDAppReadRpc
 } from '@/infrastructure/chains/evm'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type {
   EvmMessageExecution,
   EvmMessageRequest

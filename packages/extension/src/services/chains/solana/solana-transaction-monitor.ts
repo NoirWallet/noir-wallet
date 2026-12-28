@@ -2,8 +2,14 @@ import { parseChainId } from '@/core/chains/registry'
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 
-import { OnchainTransactionMonitor, type TransactionMonitorResult } from '../transaction-monitor'
-import type { SolanaReadRpc, SolanaSignatureStatus } from './solana-rpc-types'
+import {
+  OnchainTransactionMonitor,
+  type TransactionMonitorResult
+} from '@/services/chains/transaction-monitor'
+import type {
+  SolanaReadRpc,
+  SolanaSignatureStatus
+} from '@/infrastructure/chains/solana/solana-rpc-types'
 
 export interface SolanaTransactionMonitorOptions {
   readonly repository: TransactionRepository

@@ -12,10 +12,12 @@ import {
 import {
   ChromeSessionEvmPendingTransferStore,
   createConfiguredEvmRpcClient,
-  EvmTransferOrchestrator,
-  loadActiveEvmPortfolioContext,
-  type EvmTransferOrchestratorOptions
+  loadActiveEvmPortfolioContext
 } from '@/infrastructure/chains/evm'
+import {
+  EvmTransferOrchestrator,
+  type EvmTransferOrchestratorOptions
+} from '@/services/chains/evm/evm-transfer-orchestrator'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import {
   IndexedDbStorageV2Repository,

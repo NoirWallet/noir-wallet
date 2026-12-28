@@ -12,23 +12,26 @@ import {
   monitoredSegments,
   parseMonitorConcurrency,
   settleMonitorWork
-} from '../transaction-monitor'
-import type { BitcoinDiscoveryRefresher } from './bitcoin-discovery-refresh'
-import type { BitcoinDiscoveryRepository } from './bitcoin-discovery-repository'
-import { BitcoinRpcError } from './bitcoin-esplora-client'
+} from '@/services/chains/transaction-monitor'
+import type { BitcoinDiscoveryRefresher } from '@/infrastructure/chains/bitcoin/bitcoin-discovery-refresh'
+import type { BitcoinDiscoveryRepository } from '@/infrastructure/chains/bitcoin/bitcoin-discovery-repository'
+import { BitcoinRpcError } from '@/infrastructure/chains/bitcoin/bitcoin-esplora-client'
 import type {
   BitcoinInputReservation,
   BitcoinInputReservationRepository
-} from './bitcoin-input-reservation-model'
-import { createBitcoinTransactionSegmentEvent } from './bitcoin-transaction-lifecycle'
-import { BITCOIN_MAINNET_CHAIN_ID, BITCOIN_TESTNET_CHAIN_ID } from './bitcoin-transaction-model'
+} from '@/infrastructure/chains/bitcoin/bitcoin-input-reservation-model'
+import { createBitcoinTransactionSegmentEvent } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-lifecycle'
+import {
+  BITCOIN_MAINNET_CHAIN_ID,
+  BITCOIN_TESTNET_CHAIN_ID
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import { BitcoinTransactionRecovery } from './bitcoin-transaction-recovery'
 import {
   observeBitcoinTransaction,
   parseBitcoinFinalityConfirmations,
   type BitcoinMonitorRpc,
   type BitcoinTransactionObservation
-} from './bitcoin-transaction-observer'
+} from '@/infrastructure/chains/bitcoin/bitcoin-transaction-observer'
 
 export interface BitcoinTransactionMonitorOptions {
   readonly repository: TransactionRepository

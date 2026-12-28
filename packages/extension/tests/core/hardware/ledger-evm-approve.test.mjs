@@ -10,11 +10,9 @@ import {
   getBundledEvmAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
-import {
-  ChromeSessionEvmPendingTransferStore,
-  EvmTransferOrchestrator
-} from '../../../src/infrastructure/chains/evm/index.ts'
-import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
+import { ChromeSessionEvmPendingTransferStore } from '../../../src/infrastructure/chains/evm/index.ts'
+import { EvmTransferOrchestrator } from '../../../src/services/chains/evm/evm-transfer-orchestrator.ts'
+import { parseEvmAccountBinding } from '../../../src/core/chains/evm/account-binding.ts'
 import { loadLedgerSigningView } from '../../../src/services/hardware/ledger-signing-view.ts'
 import { saveSwapApprovalContinuation } from '../../../src/background/swap/swap-approval-continuation.ts'
 import { restoreSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'

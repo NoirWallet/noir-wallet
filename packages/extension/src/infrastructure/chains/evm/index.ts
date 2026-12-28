@@ -157,7 +157,6 @@ export type {
 } from './evm-indexed-activity'
 
 export { readEvmPortfolioSource, type ReadEvmPortfolioInput } from './evm-balance-reader'
-export { parseEvmAccountBinding, type EvmAccountBinding } from './evm-account'
 export { readErc20Metadata } from './evm-erc20-metadata-reader'
 export {
   ChromeUserEvmAssetCatalogRepository,
@@ -248,28 +247,7 @@ export {
   type PendingEvmSigningTransfer,
   type SignedPendingEvmTransfer
 } from './evm-pending-transfer-store'
-export {
-  EvmTransferOrchestrator,
-  type ApproveEvmTransferInput,
-  type ContinueEvmTransferInput,
-  type EvmExternalSignatureRequired,
-  type EvmExternalSigningRequest,
-  type EvmTransferApprovalResult,
-  type EvmTransferOrchestratorOptions,
-  type EvmTransferSigningPort,
-  type EvmTransferSubmission,
-  type PreparedEvmTransferApproval,
-  type PrepareEvmTransferInput,
-  type PrepareEvmCancelInput,
-  type EvmNonceRecoveryState,
-  type SubmitEvmExternalSignatureInput
-} from './evm-transfer-orchestrator'
 export { isEvmSpeedUpReplacement } from './evm-speed-up'
-export {
-  EvmTransactionMonitor,
-  type EvmTransactionMonitorOptions,
-  type EvmTransactionMonitorResult
-} from './evm-transaction-monitor'
 export {
   EVM_RPC_ERROR_CODES,
   EvmRpcError,

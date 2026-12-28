@@ -30,8 +30,8 @@ import {
   resolveIdentity,
   type EvmIdentityReaders
 } from '@/infrastructure/chains/evm/evm-account-identity'
+import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import {
-  parseEvmAccountBinding,
   type ActiveEvmPortfolioContext,
   parsePreparedEvmTransfer,
   type PreparedEvmTransfer

@@ -20,9 +20,9 @@ import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitc
 import type { BitcoinMultichainDerivationClient } from './bitcoin-derivation-client'
 import type {
   ActiveBitcoinDiscoveryContext,
-  BitcoinExternalSigningRequest,
   BitcoinSigningPreparePayload
 } from '@/infrastructure/chains/bitcoin'
+import type { BitcoinExternalSigningRequest } from '@/core/chains/bitcoin/runtime-contract'
 import {
   assertExactKeys,
   readBoolean,

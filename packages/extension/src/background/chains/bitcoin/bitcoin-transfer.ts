@@ -6,15 +6,13 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '@/core/chains/registry'
+import { BitcoinChangeReservationCoordinator } from '@/services/chains/bitcoin/bitcoin-change-reservation-coordinator'
 import {
-  BitcoinChangeReservationCoordinator,
   BitcoinDiscoveryCoordinator,
   BitcoinDiscoveryRefresher,
   BitcoinGapLimitScanner,
   BitcoinOwnedTransactionBalanceUpdater,
   BitcoinPortfolioCoordinator,
-  BitcoinTransferOrchestrator,
-  BitcoinTransferPreparationCoordinator,
   ChromeSessionBitcoinPendingTransferStore,
   createConfiguredBitcoinEsploraClient,
   IndexedDbBitcoinChangeReservationRepository,
@@ -22,6 +20,8 @@ import {
   IndexedDbBitcoinInputReservationRepository,
   loadActiveBitcoinDiscoveryContext
 } from '@/infrastructure/chains/bitcoin'
+import { BitcoinTransferOrchestrator } from '@/services/chains/bitcoin/bitcoin-transfer-orchestrator'
+import { BitcoinTransferPreparationCoordinator } from '@/services/chains/bitcoin/bitcoin-transfer-preparation-coordinator'
 import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { BitcoinAddressDerivationRouter } from '@/infrastructure/keyring/bitcoin-address-derivation-router'
 import {

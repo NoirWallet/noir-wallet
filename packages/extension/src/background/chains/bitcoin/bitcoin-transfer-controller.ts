@@ -20,13 +20,15 @@ import {
   bitcoinFeeTargetBlocks,
   bitcoinDiscoveryAccountRoot,
   type ActiveBitcoinDiscoveryContext,
-  type BitcoinDiscoveryState,
-  type BitcoinTransferOrchestrator,
-  type BitcoinTransferPreparationCoordinator,
-  type BitcoinTransferApprovalResult,
-  type BitcoinTransferSubmission,
-  type PreparedBitcoinTransferApproval
+  type BitcoinDiscoveryState
 } from '@/infrastructure/chains/bitcoin'
+import type {
+  BitcoinTransferOrchestrator,
+  BitcoinTransferApprovalResult,
+  BitcoinTransferSubmission,
+  PreparedBitcoinTransferApproval
+} from '@/services/chains/bitcoin/bitcoin-transfer-orchestrator'
+import type { BitcoinTransferPreparationCoordinator } from '@/services/chains/bitcoin/bitcoin-transfer-preparation-coordinator'
 import { accountContextTransition } from '../../account/account-context-transition'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
