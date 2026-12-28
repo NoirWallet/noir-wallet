@@ -33,7 +33,7 @@ import {
   readVotingRecord,
   saveVotingRecord,
   type VotingRecord
-} from '@/lib/voting-draft'
+} from '@/infrastructure/persistence/voting-draft'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { discoverVotingRounds } from '@/services/dapp/voting-discovery'
 
