@@ -5,7 +5,7 @@ import {
   type ActivityItem,
   type ActivityScope
 } from '@/core/activity'
-import { sharedHistoryChainIds } from '@/infrastructure/chains/chain-adapters'
+import { sharedHistoryChainIds } from '@/infrastructure/chains/readers'
 import type { Network } from '@/types'
 
 const LEGACY_STORAGE_KEY_PREFIX = 'activity_history_cache_v2:'

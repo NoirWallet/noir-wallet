@@ -1,3 +1,4 @@
+import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { readRecord } from '@/lib/record'
 import {
@@ -7,7 +8,8 @@ import {
 } from '@/core/accounts/execution-identity'
 import type { Network } from '@/types'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import { addressAdapters, type AccountAddress } from '@/core/chains/address-adapter'
+import type { AccountAddress } from '@/core/chains/contracts/address'
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -595,7 +597,6 @@ export const accountNetworksClient = Object.freeze({
     return result
   }
 })
-import { isAdapterFamily } from '@/config/multichain-feature-flags'
 
 export function resolveEffectiveAccountNetworks(
   accounts: readonly AccountNetworksView[],

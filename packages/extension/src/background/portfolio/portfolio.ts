@@ -7,9 +7,10 @@ import {
   createInitialProductChainRegistry,
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions,
+  parseChainId,
   type AssetDefinitionInput
 } from '@/core/chains/registry'
-import { createChainAdapters, registerBalanceReaders } from '@/infrastructure/chains/chain-adapters'
+import { registerBalanceReaders } from '@/infrastructure/chains/readers'
 import { createNearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
 import { UnifiedPortfolioCoordinator } from '@/services/portfolio/unified-portfolio-coordinator'
 import {
@@ -82,13 +83,16 @@ export function createBackgroundPortfolioCoordinator(
     ),
     chains
   )
-  const adapters = createChainAdapters(DEFAULT_NETWORK, chains)
   const isNetworkEnabled = (
     scope: { readonly keyDomainId: string; readonly accountId: string },
     family: Parameters<typeof isStoredAccountNetworkEnabled>[3],
     chainId: string
   ) =>
-    Boolean(adapters.resolve({ ...scope, network: DEFAULT_NETWORK, chainId }, family)) &&
+    Boolean(
+      scope.accountId &&
+      scope.keyDomainId &&
+      chains.get(parseChainId(chainId).id)?.family === family
+    ) &&
     isStoredAccountNetworkEnabled(
       scope.keyDomainId,
       scope.accountId,
@@ -96,7 +100,7 @@ export function createBackgroundPortfolioCoordinator(
       family,
       chainId
     )
-  const readers = registerBalanceReaders(adapters, {
+  const readers = registerBalanceReaders({
     common: {
       storageRepository,
       cacheRepository,

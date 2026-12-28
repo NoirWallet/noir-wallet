@@ -1,5 +1,5 @@
 import { parseNearAccountId } from '@/core/chains/near'
-import { getAccountAddress } from '@/core/chains/address-adapter'
+import { getAccountAddress } from '@/core/chains/registry/addresses'
 import {
   nearDirectQuoteAsset,
   nearQuoteCatalogProtocolAssetId

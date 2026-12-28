@@ -4,10 +4,8 @@ import {
   parseSupportedBitcoinAddress,
   type BitcoinSupportedAddressType
 } from '@/core/chains/bitcoin'
-import {
-  addressAdapters,
-  type AdditionalReceiveTarget as ReceiveTarget
-} from '@/core/chains/address-adapter'
+import type { AdditionalReceiveTarget as ReceiveTarget } from '@/core/chains/contracts/address'
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import { isAdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import {
   createBuildAddressGatedChainRegistry,

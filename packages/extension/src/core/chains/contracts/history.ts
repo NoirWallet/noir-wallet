@@ -1,6 +1,14 @@
 import type { ActivityItem, ActivityScope } from '@/core/activity'
-import type { ActivityReadOptions } from '@/core/chains/chain-adapter'
 import type { ChainDefinition } from '@/core/chains/registry'
+
+export interface ActivityReadOptions {
+  readonly forDisplay?: boolean
+  readonly includeSupplemental?: boolean
+  readonly accountMode?: 'main' | 'private' | 'all'
+  readonly chainIds?: readonly string[]
+  readonly historyPageCount?: number
+  readonly protocolProvider?: 'Confidential Intents'
+}
 
 export type HistoryMode = NonNullable<ActivityReadOptions['accountMode']>
 

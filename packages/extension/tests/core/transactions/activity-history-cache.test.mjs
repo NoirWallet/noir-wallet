@@ -3,10 +3,7 @@ import { expect } from '@playwright/test'
 
 import { ActivityHistoryCache } from '../../../src/background/activity/activity-history-cache.ts'
 import { readHistorySources } from '../../../src/services/activity/supplemental-history.ts'
-import {
-  createChainAdapters,
-  registerHistoryReaders
-} from '../../../src/infrastructure/chains/chain-adapters.ts'
+import { registerHistoryReaders } from '../../../src/infrastructure/chains/readers.ts'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
@@ -224,7 +221,6 @@ test('persists Solana and NEAR RPC Activity in the shared cache', async () => {
 test('registered readers preserve cache ownership and pagination across a gated chain set', async () => {
   const product = createInitialProductChainRegistry('mainnet')
   const chains = createAddressGatedChainRegistry(product, ['chain.bitcoin', 'chain.evm'])
-  const registry = createChainAdapters('mainnet', chains)
   const evmId = 'eip155:1'
   const btc = bitcoinActivityItem()
   const foreign = nativeActivityItem('near:mainnet', '397', 'rpc:near:foreign')
@@ -243,13 +239,15 @@ test('registered readers preserve cache ownership and pagination across a gated 
       return [evm]
     }
   }
-  const registrations = registerHistoryReaders(registry, {
+  const registrations = registerHistoryReaders(chains, {
     bitcoin: () => ({ refresh: async () => [btc] }),
     evm: () => external,
     near: () => {
       throw new Error('Disabled history source was constructed')
     }
   })
+  expect(registerHistoryReaders(chains, { evm: () => undefined })).toEqual([])
+  expect(() => registerHistoryReaders(chains, { bitcoin: () => external })).toThrow(/cache ownership/)
   const sources = await readHistorySources(registrations, scope, 'private', {
     items: [btc, foreign],
     refreshedAtByChainId: { [chainId]: 1000 }

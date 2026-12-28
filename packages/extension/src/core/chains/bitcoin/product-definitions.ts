@@ -18,7 +18,7 @@ function bitcoinDefinition(network: Network): ChainDefinitionInput {
         status: 'available',
         addressSchemes: addressTargets.map(target => target.addressScheme),
         derivationSchemes: [...addressTargets.map(target => target.derivationScheme), 'imported'],
-        supportsRotation: true,
+        supportsRotation: false,
         supportsChange: true
       },
       signing: {

@@ -1,7 +1,7 @@
 import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
 import { type RheaSwapCatalogResult, type RheaSwapToken } from '@/services/swap/rhea'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-import { addressAdapters } from '@/core/chains/address-adapter'
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import {
   isNearBridgeFungibleContract,
   isNearFungibleContractId,

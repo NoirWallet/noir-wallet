@@ -2,7 +2,6 @@ import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
-import { createChainAdapters } from '../chains/chain-adapters'
 import { getBitcoinNetworkConfig, getEvmNetworkConfigs } from '@/config/networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
@@ -39,13 +38,7 @@ export function createConfiguredActivityHistorySources(input: {
       .filter(chain => input.enabledChainFeatureFlags.includes(chain.featureFlag))
       .map(chain => chain.featureFlag)
   )
-  const registry = createChainAdapters(input.network, chains)
-  const supported = new Set<string>(
-    registry
-      .registrations()
-      .filter(({ adapter }) => adapter.supplementalHistory)
-      .map(({ chain }) => chain.id)
-  )
+  const supported = new Set<string>(chains.list().map(chain => chain.id))
   const bitcoinNetwork = getBitcoinNetworkConfig(input.network)
   const evmNetworks = getEvmNetworkConfigs(input.network).filter(config =>
     supported.has(config.chainId)
@@ -55,7 +48,7 @@ export function createConfiguredActivityHistorySources(input: {
   const nearNetwork = resolveNearRuntimeNetworkConfig(input.network, input.endpointSettings)
 
   return Object.freeze({
-    registry,
+    chains,
     bitcoinNetwork,
     bitcoinHistory: supported.has(bitcoinNetwork.chainId)
       ? createBitcoinActivityHistorySource({

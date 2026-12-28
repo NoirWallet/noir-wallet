@@ -1,6 +1,7 @@
 import { readRecord } from '@/lib/record'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import { addressAdapters, type AdditionalReceiveTarget } from '@/core/chains/address-adapter'
+import type { AdditionalReceiveTarget } from '@/core/chains/contracts/address'
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import { parseBitcoinAddressType } from '@/infrastructure/chains/bitcoin'
 import {
