@@ -264,17 +264,19 @@ export function ConfidentialSendForm({
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const draftKey = JSON.stringify([
-    scopeKey,
-    sourceId,
-    destinationNetworkId,
-    recipient,
-    amountDraft,
-    slippage,
-    feeCoverage,
-    evmMoveFee,
-    entry.provider
-  ])
+  const draftKeyForFee = (selection: EvmFeeSelection) =>
+    JSON.stringify([
+      scopeKey,
+      sourceId,
+      destinationNetworkId,
+      recipient,
+      amountDraft,
+      slippage,
+      feeCoverage,
+      selection,
+      entry.provider
+    ])
+  const draftKey = draftKeyForFee(evmMoveFee)
   const latestDraftKey = useRef(draftKey)
   latestDraftKey.current = draftKey
   const confirmationAttempt = useRef<string | null>(null)
@@ -903,8 +905,9 @@ export function ConfidentialSendForm({
         setError(opened.error)
         return
       }
-      quoteReview.begin(draftKey, confidentialQuoteTerms(preview))
-      quoteReview.stage(draftKey, {
+      const stationKey = draftKeyForFee(feeSelection)
+      quoteReview.begin(stationKey, confidentialQuoteTerms(preview))
+      quoteReview.stage(stationKey, {
         id: `station:${intentKey}:${fee.raw}`,
         terms: confidentialQuoteTerms(preview),
         expiresAt: preview.expiresAt
@@ -1027,7 +1030,7 @@ export function ConfidentialSendForm({
     }
     return status
   }
-  const refreshReview = async () => {
+  const refreshReview = async (nextFee?: EvmFeeSelection) => {
     if (!prepared || busy || uncertain || !canManageNear || !scopeStillCurrent()) return
     if (
       !previewRequest ||
@@ -1037,6 +1040,7 @@ export function ConfidentialSendForm({
       return
     }
     const current = prepared
+    const request = nextFee ? { ...current.request, feeSelection: nextFee } : current.request
     const submittedDraftKey = draftKey
     const requestId = ++reviewRequestId.current
     setBusy(true)
@@ -1064,10 +1068,12 @@ export function ConfidentialSendForm({
         return
       }
       const review = acceptConfidentialFundingReview(
-        await confidentialFundingClient.prepare(current.request),
-        scopeStillCurrent() && latestDraftKey.current === submittedDraftKey,
+        await confidentialFundingClient.prepare(request),
+        reviewRequestId.current === requestId &&
+          scopeStillCurrent() &&
+          latestDraftKey.current === submittedDraftKey,
         review =>
-          matchesConfidentialSendReview(review, current.request, {
+          matchesConfidentialSendReview(review, request, {
             source: current.source.asset.metadata.decimals,
             destination: current.destination.asset.metadata.decimals
           })
@@ -1088,8 +1094,10 @@ export function ConfidentialSendForm({
         openActivity(review)
         return
       }
+      const reviewKey = nextFee ? draftKeyForFee(nextFee) : submittedDraftKey
+      if (nextFee) quoteReview.begin(reviewKey, confidentialQuoteTerms(current.review))
       if (
-        !quoteReview.stage(submittedDraftKey, {
+        !quoteReview.stage(reviewKey, {
           id: JSON.stringify([review.planId, review.payloadFingerprint]),
           terms: confidentialQuoteTerms(review),
           expiresAt: review.expiresAt
@@ -1107,8 +1115,10 @@ export function ConfidentialSendForm({
       }
       confirmationAttempt.current = null
       cancelledPlanId.current = null
+      if (nextFee) setEvmMoveFee(nextFee)
       const pending = {
         ...current,
+        request,
         review,
         amount:
           current.request.swapType === 'EXACT_OUTPUT'
@@ -1314,32 +1324,7 @@ export function ConfidentialSendForm({
       setEvmMoveFee(next)
       return
     }
-    setBusy(true)
-    setError(null)
-    try {
-      if (cancelledPlanId.current !== prepared.review.planId) {
-        await confidentialFundingClient.cancel(prepared.review.planId)
-        cancelledPlanId.current = prepared.review.planId
-      }
-      const request = { ...previewRequest, feeSelection: next }
-      const review = acceptConfidentialFundingReview(
-        await confidentialFundingClient.prepare(request),
-        scopeStillCurrent()
-      )
-      if (!review) return
-      if (review.phase !== 'prepared') {
-        openActivity(review)
-        return
-      }
-      setEvmMoveFee(next)
-      const pending = { ...prepared, review, request }
-      preparedRef.current = pending
-      setPrepared(pending)
-    } catch (cause) {
-      if (scopeStillCurrent()) setError(classifyError(cause).userMessage)
-    } finally {
-      if (scopeStillCurrent()) setBusy(false)
-    }
+    await refreshReview(next)
   }
   const reviewPrepared =
     prepared ??
