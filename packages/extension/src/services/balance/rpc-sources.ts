@@ -7,10 +7,8 @@ import {
   supportsNearPrivateExecution,
   type NearPortfolioPrivateExecution
 } from '@/core/chains/near'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import {
   createFastNearAccountTokenClient,
   createConfiguredNearRpcClient,

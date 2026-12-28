@@ -3,7 +3,7 @@ import { isRecord } from '@/lib/record'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { parseAccountId } from '@/core/accounts/domain'
 import {
   buildNearConfidentialFungibleDepositActions,

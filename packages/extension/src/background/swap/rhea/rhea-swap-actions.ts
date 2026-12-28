@@ -3,7 +3,7 @@ import type { AccountContextInvalidation } from '@/core/accounts/account-context
 import { readBoundSwapBuild } from '../transfer-binding'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import {
   IndexedDbStorageV2Repository,

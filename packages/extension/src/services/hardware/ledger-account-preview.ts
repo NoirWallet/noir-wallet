@@ -8,10 +8,8 @@ import {
   resolveEvmNetworkCatalog,
   type EvmRuntimeNetworkConfig
 } from '@/core/chains/evm-runtime-config'
-import {
-  resolveSolanaRuntimeNetworkConfig,
-  resolveNearRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { getBitcoinChainId } from '@/core/chains/registry'
 import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'

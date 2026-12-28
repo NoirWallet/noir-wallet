@@ -14,7 +14,7 @@ import { resolveNearDAppExecutionIdentity } from './near/near-dapp-identity'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { createNearSigner } from '../chains/native/native-signing'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 interface FirstPartySessionAccount {

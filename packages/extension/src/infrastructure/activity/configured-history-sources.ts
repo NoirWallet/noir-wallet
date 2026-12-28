@@ -1,9 +1,7 @@
 import { getBitcoinNetworkConfig, getEvmNetworkConfigs } from '@/config/networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import type { Network } from '@/types'
 import {
   createBitcoinActivityHistorySource,

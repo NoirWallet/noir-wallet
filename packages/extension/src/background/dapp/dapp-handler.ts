@@ -84,7 +84,7 @@ import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { Caip25ProviderError } from '@/core/dapp/caip25'
 import {
   activeDAppSessionAccountMatches,

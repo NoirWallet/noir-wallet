@@ -1,9 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '../../../../src/core/chains/solana-near-runtime-config.ts'
+import { resolveNearRuntimeNetworkConfig } from '../../../../src/core/chains/near/runtime-config.ts'
+import { resolveSolanaRuntimeNetworkConfig } from '../../../../src/core/chains/solana/runtime-config.ts'
 import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints.ts'
 
 test('uses browser-compatible Mainnet RPC defaults', () => {

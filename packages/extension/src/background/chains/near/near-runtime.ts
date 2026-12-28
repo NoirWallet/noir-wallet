@@ -1,6 +1,6 @@
 import { nearState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import {
   createConfiguredNearRpcClient,
   ChromeSessionNearPendingTransferStore

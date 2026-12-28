@@ -64,7 +64,7 @@ import {
 } from '@/core/wallet/ledger-account-page'
 import type { LedgerPathFixed } from '@/core/wallet/ledger-path-template'
 import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import { ledgerNearImportedAccountIds } from '@/core/wallet/ledger-hardware-credential'

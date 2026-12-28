@@ -6,7 +6,7 @@ import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-setting
 import { getSolanaNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { buildAccountKey } from '@/core/wallet/account-scope'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

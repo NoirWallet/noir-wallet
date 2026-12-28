@@ -56,10 +56,8 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '@/core/chains/registry'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import { parseEvmAddress } from '@/core/dapp/eip1193'
 import {
   ChromeSessionEvmPendingTransferStore,

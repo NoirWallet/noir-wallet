@@ -313,6 +313,18 @@ export function findChainEndpointOverride(
   return settings.overrides.find(override => override.chainId === normalized)
 }
 
+export function resolveRuntimeRpcConfig<Config extends { chainId: string; rpcUrl: string }>(
+  network: Config,
+  settingsValue: unknown,
+  protocol: ChainRpcProtocol,
+  retired?: ReadonlySet<string>
+): Readonly<Config> {
+  const settings = parseChainEndpointSettings(settingsValue)
+  const rpc = findChainEndpointOverride(settings, network.chainId)?.rpc
+  const rpcUrl = rpc?.protocol === protocol && !retired?.has(rpc.url) ? rpc.url : network.rpcUrl
+  return Object.freeze({ ...network, rpcUrl })
+}
+
 export function withChainEndpointOverride(
   settings: ChainEndpointSettings,
   override: ChainEndpointOverride

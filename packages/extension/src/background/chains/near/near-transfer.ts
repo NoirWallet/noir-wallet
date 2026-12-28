@@ -2,7 +2,7 @@ import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage
 import { readStoredNearImplicitAddress, resolveNearTransferSigner } from '@/core/chains/near'
 import { parseAccountIndex } from '@/core/accounts/domain/account'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
   createAssetRegistry,

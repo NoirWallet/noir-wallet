@@ -74,10 +74,8 @@ import {
 } from '@/core/dapp/shield-provider'
 import type { ProviderChain } from '@/core/dapp/provider-events'
 import { ZCASH_DAPP_RUNTIME_METHODS } from '@/lib/runtime-message-security'
-import {
-  resolveNearRuntimeNetworkConfig,
-  resolveSolanaRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import { handleDAppRequest, promptUnlock } from './dapp-entry'
 import { handleDAppDisconnect } from '../wallet/session-transitions'
 import {

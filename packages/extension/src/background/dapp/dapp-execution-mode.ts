@@ -6,7 +6,7 @@ import {
 } from '@/core/chains/near/execution-capability'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
 import {

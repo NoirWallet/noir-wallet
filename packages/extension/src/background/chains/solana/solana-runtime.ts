@@ -1,6 +1,6 @@
 import { solanaState } from './runtime-state'
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
-import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import {
   createConfiguredSolanaRpcClient,
   ChromeSessionSolanaPendingTransferStore
