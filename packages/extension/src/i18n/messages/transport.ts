@@ -44,11 +44,22 @@ export const transportMessages = {
     '비공개 네트워크 설정을 저장하지 못했습니다. 다시 시도해 주세요.',
     '無法儲存隱私網路設定。請重試。'
   ],
+  aboutTitle: ['What is {provider}?', '{provider} 네트워크란?', '{provider} 是什麼？'],
+  about: [
+    '{provider} is an independent privacy network run by many operators. Your request is encrypted and passed through several of its nodes, so the service that receives it sees a {provider} node instead of you.',
+    '{provider} 네트워크는 여러 운영자가 함께 운영하는 독립적인 프라이버시 네트워크입니다. 요청은 암호화된 뒤 여러 노드를 거쳐 전달되므로, 요청을 받는 서비스에는 내가 아닌 {provider} 노드가 보입니다.',
+    '{provider} 是由眾多營運者共同運作的獨立隱私網路。你的請求會先加密，再經過其中多個節點轉送，因此接收請求的服務看到的是 {provider} 節點，而不是你。'
+  ],
   introTitle: ['Want more privacy?', '개인정보를 더 보호할까요?', '想加強隱私保護嗎？'],
   introDescription: [
     'Route selected requests through {provider} to hide your IP address from RPC providers.',
     '선택한 요청이 {provider} 네트워크를 거치면 RPC 제공자에게 내 IP 주소가 노출되지 않습니다.',
     '透過 {provider} 傳送所選請求，讓 RPC 服務提供者看不到你的 IP 位址。'
+  ],
+  introNote: [
+    'Requests sent this way can take longer.',
+    '이 방식으로 보내는 요청은 시간이 더 걸릴 수 있습니다.',
+    '以這種方式傳送的請求可能需要較長時間。'
   ],
   later: ['Later', '나중에', '稍後'],
   setNow: ['Set now', '지금 설정', '立即設定'],
@@ -61,6 +72,17 @@ export const transportMessages = {
     'Could not connect through {provider}. Try again or turn off “Broadcast over {provider}” in Settings.',
     '{provider} 연결에 실패했습니다. 다시 시도하거나 설정에서 ‘{provider} 경유 전송’을 꺼 주세요.',
     '{provider} 連線失敗。請重試，或在設定中關閉「透過 {provider} 廣播」。'
+  ],
+  nodeUnreachable: [
+    'Could not reach the {network} RPC node through {provider}. Switch to another node.',
+    '{provider} 경유로는 {network} RPC 노드에 연결할 수 없습니다. 다른 노드로 전환해 주세요.',
+    '無法透過 {provider} 連線至 {network} 的 RPC 節點。請切換至其他節點。'
+  ],
+  switchNode: ['Switch node', '노드 전환', '切換節點'],
+  serviceUnreachable: [
+    '{provider} is connected, but could not reach this service. Try again or turn off “Broadcast over {provider}” in Settings.',
+    '{provider}에는 연결되었지만 이 서비스에 연결할 수 없습니다. 다시 시도하거나 설정에서 ‘{provider} 경유 전송’을 꺼 주세요.',
+    '{provider} 已連線，但無法連線至此服務。請重試，或在設定中關閉「透過 {provider} 廣播」。'
   ],
   notice: ['Notice for {provider}', '{provider} 알림', '{provider} 通知'],
   dismiss: ['Dismiss notice for {provider}', '{provider} 알림 닫기', '關閉 {provider} 通知']

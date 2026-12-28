@@ -8,7 +8,11 @@ const TIMEOUTS = { setup: 90, check: 60, recheck: 20, fetch: 150 }
 const FRESH_MS = 1_000
 const REJECTION_MEMORY_MS = 5_000
 
+const SILENT = 'https://silent.example'
+const TIMED_OUT = 'Private tunnel fetch timed out'
+
 const ok = () => ({ status: 200, statusText: 'OK', headers: [], body: new Uint8Array([1]) })
+const read = origin => ({ url: `${origin}/rpc`, method: 'POST', headers: [], body: null })
 const send = origin => ({
   url: `${origin}/svc/SendTransaction`,
   method: 'POST',
@@ -299,7 +303,6 @@ test('a pending prewarm allows a read after setup but holds the broadcast until 
 })
 
 test('a ready tunnel carries a repeatable request without checking its destination first', async () => {
-  const read = origin => ({ url: `${origin}/rpc`, method: 'POST', headers: [], body: null })
   const harness = createHarness(request => {
     if (request.url.startsWith(OTHER)) throw new Error('TLS handshake rejected')
     return ok()
@@ -391,6 +394,286 @@ test('a destination that rejects the connection keeps the tunnel and is left alo
   harness.respond = () => ok()
   assert.equal((await harness.supervisor.fetch(send(OTHER))).status, 200)
   assert.equal(harness.links.length, 1)
+})
+
+/**
+ * A harness whose `SILENT` destination does not answer: its requests stay inside the tunnel
+ * until the test answers them, late, with `answerSilent`. `at` moves the clock and the timers
+ * together.
+ */
+function createSilentHarness(t, answerOthers = () => ok()) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const silent = []
+  const harness = createHarness(request => {
+    if (!request.url.startsWith(SILENT)) return answerOthers(request)
+    return new Promise(resolve => silent.push(() => resolve(ok())))
+  })
+  harness.answerSilent = () => silent.splice(0).forEach(answer => answer())
+  harness.settled = () => new Promise(resolve => setImmediate(resolve))
+  harness.at = time => advanceTo(t, harness, time)
+  return harness
+}
+
+/** Lets requests under way reach their timers, then moves the clock and the timers to `time`. */
+async function advanceTo(t, harness, time) {
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(time - harness.time)
+  harness.time = time
+  await new Promise(resolve => setImmediate(resolve))
+}
+
+test('a destination silent while the tunnel answers for another is left alone, not the tunnel', async t => {
+  const harness = createSilentHarness(t)
+  const third = 'https://third.example'
+  const judge = {
+    limitMs: 25,
+    comparisonDelayMs: 10,
+    graceMs: 10,
+    controls: [SILENT, NODE, OTHER, third]
+  }
+  const unreachable = /Private broadcast destination did not answer through the tunnel/
+
+  const estimate = harness.supervisor.fetch(read(SILENT), undefined, false, { judge })
+  const call = { ...read(SILENT), url: `${SILENT}/call` }
+  const beside = harness.supervisor.fetch(call, undefined, false, { judge })
+  await harness.settled()
+  // The tunnel keeps the requests for their whole wait; nothing else is asked while no answer
+  // is late.
+  assert.deepEqual(harness.links[0].calls.slice().sort(), [
+    `POST ${SILENT}/call@${TIMEOUTS.fetch}`,
+    `POST ${SILENT}/rpc@${TIMEOUTS.fetch}`,
+    `setup@${TIMEOUTS.setup}`
+  ])
+
+  // Once it is late, two other destinations are asked, each for as long as a first check, and
+  // once for both requests: what they tell is the verdict of both.
+  await harness.at(10)
+  assert.deepEqual(harness.links[0].calls.slice(3), [
+    `GET ${NODE}/@${TIMEOUTS.check}`,
+    `GET ${OTHER}/@${TIMEOUTS.check}`
+  ])
+
+  const judged = assert.rejects(estimate, error => {
+    assert.match(error.message, unreachable)
+    // The request was sent, so it is not reported as unsent.
+    assert.doesNotMatch(error.message, /^Private broadcast network unavailable/)
+    return true
+  })
+  const judgedBeside = assert.rejects(beside, unreachable)
+  await harness.at(25)
+  await judged
+  await judgedBeside
+  assert.equal(harness.links[0].closed, false)
+
+  // Asked again it fails unsent with the same reason, while the tunnel serves the others.
+  const calls = harness.links[0].calls.length
+  await assert.rejects(
+    harness.supervisor.fetch(read(SILENT), undefined, false, { judge }),
+    /^Error: Private broadcast network unavailable: Private broadcast destination did not answer/
+  )
+  assert.equal(harness.links[0].calls.length, calls)
+  assert.equal((await harness.supervisor.fetch(read(NODE), undefined, false)).status, 200)
+  assert.equal(harness.links.length, 1)
+
+  // A destination left alone is passed over as a control: the next in the list is asked.
+  const sibling = `${SILENT}:8443`
+  const calls2 = harness.links[0].calls.length
+  const second = assert.rejects(
+    harness.supervisor.fetch(read(sibling), undefined, false, { judge }),
+    unreachable
+  )
+  await harness.at(35)
+  assert.deepEqual(harness.links[0].calls.slice(calls2 + 1), [
+    `GET ${NODE}/@${TIMEOUTS.recheck}`,
+    `GET ${OTHER}/@${TIMEOUTS.recheck}`
+  ])
+  await harness.at(50)
+  await second
+
+  // Once the memory lapses the destination is asked again.
+  harness.time += REJECTION_MEMORY_MS + 1
+  harness.respond = () => ok()
+  assert.equal((await harness.supervisor.fetch(read(SILENT), undefined, false)).status, 200)
+})
+
+test('a request waiting its turn is not cut short while the destination answers others', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // A tunnel answers one destination's requests one after another: these wait until released.
+  const waiting = new Map()
+  const harness = createHarness(request => {
+    if (!request.url.startsWith(NODE)) return ok()
+    return new Promise(resolve => waiting.set(request.url, () => resolve(ok())))
+  })
+  const answer = url => waiting.get(url)()
+  const at = time => advanceTo(t, harness, time)
+  const judge = { limitMs: 25, comparisonDelayMs: 10, graceMs: 10, controls: [OTHER] }
+  const history = { ...read(NODE), url: `${NODE}/history` }
+
+  const ahead = harness.supervisor.fetch(history, undefined, false)
+  const estimate = harness.supervisor.fetch(read(NODE), undefined, false, { judge })
+  await at(10)
+  assert.deepEqual(harness.links[0].calls.slice(3), [`GET ${OTHER}/@${TIMEOUTS.check}`])
+
+  // The destination answers the request ahead: its silence starts over, and so does the wait
+  // before others are asked again.
+  await at(12)
+  answer(history.url)
+  assert.equal((await ahead).status, 200)
+  await at(21)
+  assert.equal(harness.links[0].calls.length, 4)
+  await at(22)
+  assert.deepEqual(harness.links[0].calls.slice(4), [`GET ${OTHER}/@${TIMEOUTS.recheck}`])
+  // Past the limit since the estimate was sent, and within it since the destination answered.
+  await at(30)
+  answer(read(NODE).url)
+  assert.equal((await estimate).status, 200)
+
+  // Silent for the whole limit after that, it is judged like any other.
+  const next = assert.rejects(
+    harness.supervisor.fetch(read(NODE), undefined, false, { judge }),
+    /Private broadcast destination did not answer through the tunnel/
+  )
+  await at(40)
+  await at(55)
+  await next
+  assert.equal(harness.links[0].closed, false)
+  await assert.rejects(
+    harness.supervisor.fetch(read(NODE), undefined, false),
+    /^Error: Private broadcast network unavailable: Private broadcast destination did not answer/
+  )
+
+  // Its answer arrives after all: the destination can be reached, so it is asked again.
+  answer(read(NODE).url)
+  await at(56)
+  harness.respond = () => ok()
+  assert.equal((await harness.supervisor.fetch(read(NODE), undefined, false)).status, 200)
+  assert.equal(harness.links.length, 1)
+})
+
+test('a silent destination is not judged before those it is compared with have told', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const judge = { limitMs: 25, comparisonDelayMs: 10, graceMs: 10, controls: [NODE, OTHER] }
+  // Through a tunnel that was just built every first answer is slow: all wait to be released.
+  const scenario = () => {
+    const waiting = new Map()
+    const harness = createHarness(
+      request =>
+        new Promise((resolve, reject) =>
+          waiting.set(request.url, { answer: () => resolve(ok()), fail: reject })
+        )
+    )
+    const state = { harness, waiting, at: time => advanceTo(t, harness, time), outcome: 'pending' }
+    state.estimate = harness.supervisor.fetch(read(SILENT), undefined, false, { judge })
+    state.estimate.then(
+      () => (state.outcome = 'answered'),
+      error => (state.outcome = error.message)
+    )
+    return state
+  }
+
+  // Nobody has answered when the limit is reached: that says nothing against the tunnel yet.
+  const slow = scenario()
+  await slow.at(10)
+  await slow.at(25)
+  await slow.at(40)
+  assert.equal(slow.outcome, 'pending')
+  // One of the others answers: the tunnel works. First answers come seconds apart, so the
+  // destination still has the grace, and is judged once that is over.
+  slow.waiting.get(`${OTHER}/`).answer()
+  await slow.at(49)
+  assert.equal(slow.outcome, 'pending')
+  await slow.at(50)
+  assert.match(slow.outcome, /Private broadcast destination did not answer through the tunnel/)
+  assert.equal(slow.harness.links[0].closed, false)
+
+  // The destination answers first: it was the tunnel that was slow, and nothing is judged.
+  const late = scenario()
+  await late.at(10)
+  await late.at(40)
+  late.waiting.get(`${SILENT}/rpc`).answer()
+  assert.equal((await late.estimate).status, 200)
+  assert.equal(late.harness.links[0].closed, false)
+
+  // The destination answers a little behind another: within the grace it is not judged either.
+  const behind = scenario()
+  await behind.at(10)
+  await behind.at(30)
+  behind.waiting.get(`${NODE}/`).answer()
+  await behind.at(39)
+  behind.waiting.get(`${SILENT}/rpc`).answer()
+  assert.equal((await behind.estimate).status, 200)
+
+  // None of them answers in the time a first check has: the failure is the tunnel's.
+  const dead = scenario()
+  await dead.at(10)
+  await dead.at(70)
+  assert.equal(dead.outcome, 'pending')
+  for (const control of judge.controls) dead.waiting.get(`${control}/`).fail(new Error(TIMED_OUT))
+  await dead.at(70)
+  assert.equal(dead.outcome, `${TIMED_OUT} after 70ms`)
+  assert.equal(dead.harness.links[0].closed, true)
+})
+
+test('a broadcast is judged by its destination check and never cut short once sent', async t => {
+  const harness = createSilentHarness(t)
+  const judge = { limitMs: 25, comparisonDelayMs: 10, graceMs: 10, controls: [NODE] }
+
+  let sent = 0
+  const broadcast = harness.supervisor.fetch(send(SILENT), undefined, true, {
+    judge,
+    onSent: () => (sent += 1)
+  })
+  await harness.settled()
+  assert.deepEqual(harness.links[0].calls, [
+    `setup@${TIMEOUTS.setup}`,
+    `GET ${SILENT}/@${TIMEOUTS.check}`
+  ])
+  const judged = assert.rejects(
+    broadcast,
+    /^Error: Private broadcast network unavailable: Private broadcast destination did not answer/
+  )
+  await harness.at(10)
+  await harness.at(25)
+  await judged
+  assert.equal(sent, 0)
+  assert.equal(harness.links.length, 1)
+  assert.equal(harness.links[0].closed, false)
+  assert.ok(!harness.links[0].calls.some(call => call.startsWith('POST')))
+
+  // A broadcast that was sent keeps the whole wait: cutting it short would invite a second one.
+  await harness.supervisor.fetch(send(NODE), undefined, true, { judge })
+  assert.equal(harness.links[0].calls.at(-1), `POST ${NODE}/svc/SendTransaction@${TIMEOUTS.fetch}`)
+})
+
+test('silence that no other destination breaks is the failure of the tunnel', async t => {
+  const harness = createSilentHarness(t, () => {
+    throw new Error(TIMED_OUT)
+  })
+  const judge = { limitMs: 25, comparisonDelayMs: 10, graceMs: 10, controls: [NODE] }
+
+  const estimate = harness.supervisor.fetch(read(SILENT), undefined, false, { judge })
+  await harness.settled()
+  const failed = assert.rejects(estimate, { message: `${TIMED_OUT} after 25ms` })
+  await harness.at(10)
+  await harness.at(25)
+  await failed
+  // The tunnel is replaced and the destination is asked again through the next one.
+  assert.equal(harness.links[0].closed, true)
+  harness.respond = () => ok()
+  assert.equal((await harness.supervisor.fetch(read(SILENT), undefined, false)).status, 200)
+  assert.equal(harness.links.length, 2)
+
+  // A request that fails before an answer is late is not judged, whatever else was answered.
+  harness.respond = request => {
+    if (request.url.startsWith(OTHER)) throw new Error('connection reset')
+    return ok()
+  }
+  await assert.rejects(harness.supervisor.fetch(read(OTHER), undefined, false, { judge }), {
+    message: 'connection reset'
+  })
+  harness.respond = () => ok()
+  assert.equal((await harness.supervisor.fetch(read(OTHER), undefined, false)).status, 200)
+  assert.equal(harness.links.length, 2)
 })
 
 test('a request is not failed by another destination that cannot be reached', async () => {

@@ -51,6 +51,32 @@ export const PRIVATE_TRANSPORT = Object.freeze({
    * tunnel build with its destination check; the build goes on, so the next try starts ahead.
    */
   estimateTunnelWaitMs: 60_000,
+  /**
+   * How long a destination may stay silent once a tunnel is ready before it is judged, while an
+   * estimate or quote, or the check ahead of a broadcast, waits on it. Counted from the
+   * destination's last answer to any request: the tunnel answers a destination's requests one
+   * after another, about a second apart, so thirty of them hold the last one for a minute. A
+   * destination's first answer through a tunnel took up to 15 s when measured, while the
+   * tunnel's own verdict on an address its exit may not connect to takes over a minute.
+   *
+   * The verdict waits for the destinations it is compared with. Through a tunnel that was just
+   * built and carries the wallet's opening requests a first answer took up to 26 s, so they
+   * have `healthCheckTimeoutMs` for theirs: silence from them at this limit says nothing yet.
+   */
+  destinationAnswerLimitMs: 25_000,
+  /**
+   * Silence after which other destinations are asked through the same tunnel, to tell a
+   * destination that cannot be reached from a tunnel that stopped forwarding. Past the time an
+   * answer on an open connection takes, and early enough that the others have usually told by
+   * the limit above.
+   */
+  destinationComparisonDelayMs: 5_000,
+  /**
+   * How long a silent destination still has once another answered the comparison. Through one
+   * tunnel the first answers of two destinations asked together arrived up to 12 s apart, and
+   * the silent one was asked `destinationComparisonDelayMs` ahead of the others.
+   */
+  destinationGraceMs: 10_000,
   maxTunnelBuildAttempts: 3,
   /**
    * Wait for one relayed request (an estimate or quote, a status lookup, a history read). A
