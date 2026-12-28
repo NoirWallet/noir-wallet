@@ -274,6 +274,7 @@ export class GasStationFundingCoordinator {
         updatedAt: this.now()
       })
     }
+    let settledTxHash: string | null = null
     const settlement = await waitForGasSettlement({
       api,
       request: { id: gasRequestId, status },
@@ -281,6 +282,10 @@ export class GasStationFundingCoordinator {
       now: this.now,
       canPoll: () => this.options.isUnlocked(),
       onUpdate: async detail => {
+        if (detail.status === 'SETTLED') {
+          settledTxHash = detail.tx_hash
+          return
+        }
         task = await this.updateTask(task.id, {
           gasStatus: detail.status,
           ...(detail.tx_hash ? { gasTxHash: detail.tx_hash } : {}),
@@ -289,7 +294,7 @@ export class GasStationFundingCoordinator {
       }
     })
     if (settlement === 'paused') return task
-    let gasTxHash = task.gasTxHash
+    let gasTxHash = settledTxHash ?? task.gasTxHash
     if (!gasTxHash && gasRequestId) {
       try {
         const detail = await api.gasRequest(gasRequestId)
@@ -298,12 +303,16 @@ export class GasStationFundingCoordinator {
         // Activity can still show the funded action if the settlement hash is delayed.
       }
     }
-    return this.updateTask(task.id, {
-      status: 'submitting',
-      gasStatus: 'SETTLED',
-      ...(gasTxHash ? { gasTxHash } : {}),
-      updatedAt: this.now()
-    })
+    try {
+      return await this.updateTask(task.id, {
+        status: 'submitting',
+        gasStatus: 'SETTLED',
+        ...(gasTxHash ? { gasTxHash } : {}),
+        updatedAt: this.now()
+      })
+    } catch {
+      return task
+    }
   }
 
   private async failTask(task: GasStationFundingTask, cause: unknown): Promise<void> {
