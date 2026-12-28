@@ -404,15 +404,15 @@ function fourMemeCall(state, to, data) {
       // A curve takes at most what it has left; four.meme refunds the rest.
       const taken =
         token.curveLeft !== undefined && funds > token.curveLeft ? token.curveLeft : funds
-      const usdt = token.quote === USDT
+      const approved = token.quote === USDT || token.quote === ZEC
       return result([
         FOUR_MEME_BSC.tokenManager2,
         token.quote ?? ZERO,
         taken * 1000n,
         (taken * 99n) / 100n,
         taken - (taken * 99n) / 100n,
-        usdt ? 0n : funds,
-        usdt ? funds : 0n,
+        approved ? 0n : funds,
+        approved ? funds : 0n,
         funds
       ])
     }
@@ -580,6 +580,11 @@ function fakeExecute(state, tokens, sender, to, data, value) {
     const received = taxed(token, funds * 1000n)
     atLeast(received, minimum)
     credit(token.toLowerCase(), received)
+    if (info(token).quote === ZEC) {
+      if (value !== 0n) throw new Error('bad value')
+      debit(ZEC, funds)
+      return { nativeIn: 0n, gasUsed: 270_000n }
+    }
     return { nativeIn: value - funds, gasUsed: 200_000n }
   }
   if (to === FOUR_MEME_BSC.tokenManager2 && functionName === 'sellToken') {
@@ -589,7 +594,12 @@ function fakeExecute(state, tokens, sender, to, data, value) {
     // TokenManager2 checks the minimum before its fee and the token's tax.
     atLeast(gross, minimum)
     debit(token.toLowerCase(), amount)
-    return { nativeIn: taxed(token, gross - gross / 100n), gasUsed: 200_000n }
+    const proceeds = taxed(token, gross - gross / 100n)
+    if (info(token).quote === ZEC) {
+      credit(ZEC, proceeds)
+      return { nativeIn: 0n, gasUsed: 200_000n }
+    }
+    return { nativeIn: proceeds, gasUsed: 200_000n }
   }
   if (to === FOUR_MEME_BSC.helper3 && functionName === 'buyWithEth') {
     const [, token, , funds, minimum] = args
@@ -1446,7 +1456,7 @@ test('a BSC task leg buys and sells four.meme tokens it plans and checks itself'
   // Unsupported tokens and failing simulations stop before anything is signed.
   const signedBefore = bsc.state.signed.length
   await expect(trade('buy', evmAddress('busd-token'), '1000000000')).rejects.toThrow(
-    'priced in BNB or USDT'
+    'priced in BNB, USDT or ZEC'
   )
   await expect(trade('buy', evmAddress('not-four-meme'), '1000000000')).rejects.toThrow(
     'four.meme and Flap tokens only'
@@ -1527,12 +1537,13 @@ test('a ZEC task swaps its BNB into bnbZEC, trades Flap tokens priced in ZEC, an
   expect((await runner.get(loopId)).loop.legs[0].pending.kind).toBe('zec-swap')
   await expect(trade('buy', flap, '1000000000000000')).rejects.toThrow('still waiting')
 
-  // Then it approves 4Gacha, Flap, PancakeSwap V2 and V3 for its bnbZEC, one a pass, and is ready.
+  // Then it approves four.meme, 4Gacha, Flap, PancakeSwap V2 and V3 for its bnbZEC, one a pass, and is ready.
   await mine(() => {
     bsc.state.balances.set(leg.address, 19_000_000_000_000_000n - swapped)
     bsc.state.tokenBalances.set(`${ZEC}:${leg.address}`, zecForBnb(swapped))
   })
   const spenders = [
+    FOUR_MEME_BSC.tokenManager2,
     FOUR_MEME_BSC.gacha,
     FOUR_MEME_BSC.flapPortal,
     FOUR_MEME_BSC.pancakeRouter,
@@ -1596,6 +1607,22 @@ test('a ZEC task swaps its BNB into bnbZEC, trades Flap tokens priced in ZEC, an
     bsc.state.tokenBalances.set(`${gacha}:${leg.address}`, 0n)
   })
 
+  // So does TokenManager2's curve; the return sells what is left of it.
+  const fourMeme = evmAddress('four-meme-zec-token')
+  bsc.state.tokens.set(fourMeme, { quote: ZEC })
+  await expect(trade('buy', fourMeme, zecSpent.toString())).resolves.toMatchObject({
+    router: 'four.meme',
+    outAmount: (zecSpent * 1000n).toString()
+  })
+  signed = bsc.state.signed.at(-1)
+  expect(signed.transaction).toMatchObject({ to: FOUR_MEME_BSC.tokenManager2, value: '0' })
+  expect(decoded(signed).args.slice(1)).toEqual([zecSpent, (zecSpent * 1000n * 99n) / 100n])
+  await mine(() => {
+    bsc.state.tokenBalances.set(`${ZEC}:${leg.address}`, zecOf() - zecSpent)
+    bsc.state.tokenBalances.set(`${fourMeme}:${leg.address}`, zecSpent * 1000n)
+    bsc.state.allowances.set(`${fourMeme}:${leg.address}:${FOUR_MEME_BSC.tokenManager2}`, max)
+  })
+
   // A ZEC task buys only tokens priced in ZEC.
   const curve = evmAddress('bnb-curve-token')
   bsc.state.tokens.set(curve, {})
@@ -1623,6 +1650,14 @@ test('a ZEC task swaps its BNB into bnbZEC, trades Flap tokens priced in ZEC, an
   await mine(() => {
     bsc.state.tokenBalances.set(`${flap}:${leg.address}`, 0n)
     bsc.state.tokenBalances.set(`${ZEC}:${leg.address}`, zecOf() + zecSpent)
+  })
+  const fourMemeSale = decoded(bsc.state.signed.at(-1))
+  expect(fourMemeSale.functionName).toBe('sellToken')
+  // The minimum is before four.meme's fee.
+  expect(fourMemeSale.args.slice(2)).toEqual([zecSpent * 1000n, (zecSpent * 99n) / 100n])
+  await mine(() => {
+    bsc.state.tokenBalances.set(`${fourMeme}:${leg.address}`, 0n)
+    bsc.state.tokenBalances.set(`${ZEC}:${leg.address}`, zecOf() + (zecSpent * 99n) / 100n)
   })
   signed = bsc.state.signed.at(-1)
   expect(signed.transaction).toMatchObject({ to: FOUR_MEME_BSC.pancakeV3Router, value: '0' })

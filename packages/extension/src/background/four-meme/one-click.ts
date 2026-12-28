@@ -1,11 +1,11 @@
 import {
-  RHEA_MCA_MANAGER,
   RHEA_ONE_CLICK_QUOTE_URL,
   getRheaAccessTokens,
   rheaOneClickStatusUrl
 } from '@/config/intents'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { request } from '@/lib/fetch'
+import { FOUR_MEME_MCA_MANAGER } from './config'
 
 const FOUR_MEME_SLIPPAGE_BPS = 50
 const ONE_CLICK_BNB_ASSET = 'nep141:bnb.omdep.near'
@@ -54,7 +54,7 @@ export async function quoteFourMemeMcaSetupPayment(input: {
       destinationAsset: ONE_CLICK_NEAR_ZEC_ASSET,
       amount: input.amount,
       refundTo: input.refundTo,
-      recipient: RHEA_MCA_MANAGER,
+      recipient: FOUR_MEME_MCA_MANAGER,
       recipientType: 'DESTINATION_CHAIN',
       refundType: 'ORIGIN_CHAIN',
       depositType: 'ORIGIN_CHAIN',

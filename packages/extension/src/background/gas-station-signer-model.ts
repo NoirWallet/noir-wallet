@@ -149,6 +149,39 @@ export function resolveGasStationPrimaryAccountFromSnapshot(
   throw new Error('Gas Station primary account unavailable')
 }
 
+export type GasStationNearEd25519Record = Readonly<{
+  scheme: 'ed25519' | 'ml-dsa-65'
+  publicKey: string
+  signer: Readonly<{ kind: string }>
+}>
+
+/**
+ * Gas Station NEAR proofs must be NEP-413 signatures from an ed25519 FullAccess key.
+ * Named 24-word accounts keep that key even when ML-DSA is the account primary.
+ */
+export function selectGasStationNearEd25519Signer(input: {
+  readonly records: readonly GasStationNearEd25519Record[]
+  readonly walletEd25519PublicKey?: string
+}): GasStationNearEd25519Record | null {
+  const ed25519 = input.records.filter(
+    record => record.scheme === 'ed25519' && record.signer.kind !== 'attached-key'
+  )
+  const preferred =
+    ed25519.find(
+      record => record.signer.kind === 'account' || record.signer.kind === 'wallet-seed'
+    ) ?? ed25519[0]
+  if (preferred) return preferred
+  if (input.records.length === 0 && input.walletEd25519PublicKey) {
+    return {
+      scheme: 'ed25519',
+      publicKey: input.walletEd25519PublicKey,
+      signer: { kind: 'account' }
+    }
+  }
+  if (input.records.length === 0) return null
+  throw new Error('NEAR Gas Station requires an ed25519 FullAccess key')
+}
+
 export function gasStationSignerFields(proof: GasStationIdentityProof): {
   readonly signer_family: 'zec' | 'evm' | 'near' | 'solana'
   readonly signer_address: string

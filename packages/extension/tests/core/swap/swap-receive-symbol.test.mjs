@@ -7,10 +7,8 @@ import {
   presentSwapReceiveTokens,
   swapReceiveTokenSearchFields
 } from '../../../src/lib/swap-receive-symbol.ts'
-import {
-  getSwapDestinationTokens,
-  rankTokenSearchFields
-} from '../../../src/popup/services/swap-token-selection.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
+import { getSwapDestinationTokens } from '../../../src/popup/services/swap-token-selection.ts'
 
 const wrappedNear = {
   blockchain: 'near',

@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { swapContractKey } from '@/core/tokens/swap-search'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
@@ -11,10 +12,7 @@ import {
   type TokenSelectorExtraItem,
   type SwapCatalogTokenPickerProps
 } from './SwapCatalogTokenPicker'
-import {
-  findVerifiedRheaSwapToken,
-  toWalletEvmSwapToken
-} from '@/popup/services/token-address-discovery'
+import { findVerifiedRheaSwapToken, toWalletEvmSwapToken } from '@/core/tokens/evm-swap-token'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
@@ -46,10 +44,7 @@ interface SelectorFilter {
 
 function swapTokenKey(token: SwapToken): string {
   const route = token as RheaSwapToken
-  const address = /^[1-9]\d*$/.test(route.rheaChainId)
-    ? route.rheaAddress.toLowerCase()
-    : route.rheaAddress
-  return `${route.rheaChainId}:${address}:${route.assetId}:${route.decimals}:${route.isNative}`
+  return `${swapContractKey(route)}:${route.assetId}:${route.decimals}:${route.isNative}`
 }
 
 interface SwapBalanceScope {
@@ -63,8 +58,14 @@ interface SwapBalanceScope {
 
 interface SwapTokenSelectorProps extends Omit<
   SwapCatalogTokenPickerProps,
-  'tokens' | 'onSelect' | 'balances' | 'onDiscoveredToken' | 'acceptsDiscoveredToken'
+  | 'tokens'
+  | 'onSelect'
+  | 'balances'
+  | 'onDiscoveredToken'
+  | 'acceptsDiscoveredToken'
+  | 'searchScope'
 > {
+  readonly enableTokenSearch?: boolean
   readonly accountScope?: Readonly<{ walletId: string; accountId: string }> | null
   readonly initialTokens: readonly RheaSwapToken[]
   readonly loadTokens: (
@@ -86,6 +87,7 @@ interface SwapTokenSelectorProps extends Omit<
 }
 
 export function SwapTokenSelector({
+  enableTokenSearch,
   initialTokens,
   loadTokens,
   onSelect,
@@ -386,6 +388,16 @@ export function SwapTokenSelector({
         {...props}
         tokenKey={swapTokenKey}
         tokens={resolvedItems.tokens}
+        searchScope={
+          enableTokenSearch && managedReady && network === 'mainnet' && activeNetwork === network
+            ? {
+                catalog: tokens,
+                hidden: hiddenAssetIds,
+                filter: filterLocalTokens,
+                excludeAssetId: props.excludeAssetId
+              }
+            : undefined
+        }
         extraItems={guardedExtraItems}
         defaultTokens={defaultTokens}
         balances={balances}

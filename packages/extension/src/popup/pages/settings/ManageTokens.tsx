@@ -25,8 +25,8 @@ import {
   DialogTitle
 } from '../../components/ui/dialog'
 import { SearchInput } from '../../components/ui/input'
-import { isEvmTokenContractAddress } from '../../services/token-address-discovery'
-import { userEvmAssetsClient } from '../../services/user-evm-assets-client'
+import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 import { swapTokenCatalogClient } from '../../services/swap-token-catalog-client'
 import {
   intentsAssetManagerClient,

@@ -253,7 +253,7 @@ test.describe('Account networks coordinator', () => {
     const coordinator = new AccountNetworksCoordinator({
       repository: repository(),
       chains,
-      isNetworkEnabled: (_scope, family) => family !== 'zcash' || enabled
+      createNetworkFilter: () => (_scope, family) => family !== 'zcash' || enabled
     })
     expect((await coordinator.readActiveAccount()).chainIds).not.toContain(zcashChainId)
     expect(
@@ -323,7 +323,7 @@ test.describe('Account networks coordinator', () => {
     const coordinator = new AccountNetworksCoordinator({
       repository: repository(source),
       chains,
-      isNetworkEnabled: (_scope, family, chainId) =>
+      createNetworkFilter: () => (_scope, family, chainId) =>
         isAccountChainEnabled(account, 'testnet', family, chainId)
     })
     expect((await coordinator.readActiveAccount()).chainIds).toEqual([

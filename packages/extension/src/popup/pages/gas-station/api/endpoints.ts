@@ -105,10 +105,8 @@ export interface GasRequest {
   frozen_at: number | null
   settled_at: number | null
 }
-export interface CreateWithdrawalRequest {
+interface WithdrawalProof {
   idempotency_key: string
-  chain: string
-  token: 'USDC' | 'USDT'
   recipient: string
   amount: string
   time: number
@@ -118,6 +116,17 @@ export interface CreateWithdrawalRequest {
   public_key?: string
   nonce?: string
 }
+export interface StablecoinWithdrawalRequest extends WithdrawalProof {
+  chain: string
+  token: 'USDC' | 'USDT'
+  asset_id?: never
+}
+export interface AssetWithdrawalRequest extends WithdrawalProof {
+  asset_id: string
+  chain?: never
+  token?: never
+}
+export type CreateWithdrawalRequest = StablecoinWithdrawalRequest | AssetWithdrawalRequest
 export interface Withdrawal {
   id: string
   chain: string
@@ -133,6 +142,8 @@ export interface Withdrawal {
   tx_hash: string | null
   created_at: number
   settled_at: number | null
+  asset_id?: string | null
+  decimals?: number | null
 }
 export interface Submission {
   id: string
@@ -300,7 +311,12 @@ const withdrawalResult = (v: unknown): v is Omit<Withdrawal, 'id'> & { id: strin
     tx_hash: value => nullable(value, str),
     created_at: num,
     settled_at: value => nullable(value, num)
-  })
+  }) &&
+  obj(v) &&
+  (v.asset_id === undefined || nullable(v.asset_id, str)) &&
+  (v.decimals === undefined ||
+    v.decimals === null ||
+    (num(v.decimals) && v.decimals >= 0 && v.decimals <= 255))
 const mergeFamily = (v: unknown): v is ChainFamily =>
   v === 'evm' || v === 'solana' || v === 'near' || v === 'zec'
 const mergeProof = (v: unknown): v is MergePartyProof =>
@@ -506,19 +522,30 @@ export class GasStationApi extends GasStationClient {
   createWithdrawal(body: CreateWithdrawalRequest, signal?: AbortSignal): Promise<Submission> {
     if (!obj(body)) throw new TypeError('Invalid withdrawal request')
     key(body.idempotency_key)
-    required(body.chain)
     required(body.recipient)
     required(body.signature)
     time(body.time)
     optionalSigner(body)
     if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
-    if (body.token !== 'USDC' && body.token !== 'USDT') throw new TypeError('Invalid token')
     if (
       !str(body.amount) ||
       !/^\d+(?:\.\d{1,6})?$/.test(body.amount) ||
       !/[1-9]/.test(body.amount)
     ) {
       throw new TypeError('Invalid withdrawal amount')
+    }
+    const assetId = 'asset_id' in body ? body.asset_id : undefined
+    if (assetId !== undefined) {
+      if (body.chain !== undefined || body.token !== undefined)
+        throw new TypeError('Invalid withdrawal request')
+      required(assetId)
+      if (assetId.length > 512 || /[\s,]/.test(assetId) || /[\s,]/.test(body.recipient))
+        throw new TypeError('Invalid withdrawal request')
+      if (body.recipient.length > 128) throw new TypeError('Invalid withdrawal recipient')
+    } else {
+      if (typeof body.chain !== 'string' || (body.token !== 'USDC' && body.token !== 'USDT'))
+        throw new TypeError('Invalid token')
+      required(body.chain)
     }
     return this.post('/v1/gas-station/withdrawals', body, submission, signal).then(data => ({
       ...data,

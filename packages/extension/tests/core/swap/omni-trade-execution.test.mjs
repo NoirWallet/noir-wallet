@@ -324,7 +324,7 @@ async function checkReview(context, input) {
     }
   }
   const sessions = new ChromeRheaSwapQuoteStore()
-  const service = new RheaSwapService(client, sessions, { now })
+  const service = new RheaSwapService(client, sessions, { now, enableOmniTrade: true })
   const first = await service.quote(request, undefined, scope)
   const wallet = {
     ...scope,

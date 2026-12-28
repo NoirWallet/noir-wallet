@@ -76,67 +76,91 @@ export function useSwapFormNetworkFee(input: {
   const sequence = useRef(0)
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
+  const estimatedQuoteHandle = useRef<string | null>(null)
+  const latest = useRef(input)
+  latest.current = input
   const setDepositAddress = input.setDepositAddress
   const feeTier = useRef(input.feeTier)
   feeTier.current = input.feeTier
-  const feeKey = JSON.stringify([
+  const sourceReady = input.isZecSource || Boolean(input.walletOwnedSource)
+  const catalogReady = !(
+    (input.walletOwnedSource?.family === 'evm' || input.walletOwnedSource?.family === 'near') &&
+    input.gasStationCatalogLoading === true
+  )
+  // Gas estimation follows the swap quote. Portfolio, fee-tier, and catalog refreshes must not
+  // start another estimate while the same quote is still current.
+  const estimateKey = JSON.stringify([
     input.quote?.quoteHandle ?? null,
+    input.quoteKey,
     input.liveQuoteKey,
-    // EVM estimates include all three tier quotes; Bitcoin preparation remains tier-specific.
-    input.walletOwnedSource?.family === 'bitcoin' ? input.feeTier : null,
-    input.customFee,
-    input.stationPaysGas,
-    input.gasStationCatalogLoading === true,
-    input.executionMode,
+    sourceReady,
+    catalogReady,
+    input.isZecSource,
     input.walletOwnedSource?.family ?? (input.isZecSource ? 'zcash' : null)
   ])
 
   useEffect(() => {
+    const current = latest.current
     const discardBitcoin = () => {
       const prepared = bitcoinPrepared.current
       bitcoinPrepared.current = null
       if (prepared) void quoteDepositTransferClient.reject(prepared).catch(() => {})
     }
 
+    // Keep the estimate from the current quote while the review step is open.
+    if (!current.purpose) return
+
     if (
-      !purpose ||
-      !input.quote ||
-      !input.quoteKey ||
-      input.quoteKey !== input.liveQuoteKey ||
-      !isRheaSwapQuoteFresh(input.quote) ||
-      !input.tokenIn ||
-      !input.tokenOut ||
-      !input.swapType ||
-      !input.requestedAmount
+      !current.quote ||
+      !current.quoteKey ||
+      current.quoteKey !== current.liveQuoteKey ||
+      !isRheaSwapQuoteFresh(current.quote) ||
+      !current.tokenIn ||
+      !current.tokenOut ||
+      !current.swapType ||
+      !current.requestedAmount
     ) {
       sequence.current += 1
       reviewCache.current = null
+      estimatedQuoteHandle.current = null
       discardBitcoin()
       setState(idleState)
       return
     }
 
+    if (
+      estimatedQuoteHandle.current === current.quote.quoteHandle &&
+      reviewCache.current?.quoteHandle === current.quote.quoteHandle
+    ) {
+      return
+    }
+
     const requestSequence = ++sequence.current
-    const quote = input.quote
-    const tokenIn = input.tokenIn
-    const tokenOut = input.tokenOut
-    const swapType = input.swapType
-    const requestedAmount = input.requestedAmount
+    const quote = current.quote
+    const tokenIn = current.tokenIn
+    const tokenOut = current.tokenOut
+    const swapType = current.swapType
+    const requestedAmount = current.requestedAmount
     const isCurrent = () => requestSequence === sequence.current
-    setState(current => ({
-      ...current,
+    setState(prev => ({
+      ...prev,
       loading: true,
       error: null,
       ready: false
     }))
 
     if (
-      (input.walletOwnedSource?.family === 'evm' || input.walletOwnedSource?.family === 'near') &&
-      input.gasStationCatalogLoading === true
+      (current.walletOwnedSource?.family === 'evm' ||
+        current.walletOwnedSource?.family === 'near') &&
+      current.gasStationCatalogLoading === true
     ) {
       return () => {
         sequence.current += 1
       }
+    }
+
+    if (!current.isZecSource && !current.walletOwnedSource) {
+      return
     }
 
     void (async () => {
@@ -160,6 +184,7 @@ export function useSwapFormNetworkFee(input: {
           }
           setDepositAddress(review.execution.target)
           discardBitcoin()
+          estimatedQuoteHandle.current = quote.quoteHandle
           setState({
             review,
             evm: null,
@@ -173,21 +198,21 @@ export function useSwapFormNetworkFee(input: {
           return
         }
 
-        if (!input.walletOwnedSource) {
+        if (!current.walletOwnedSource) {
           throw new Error('The selected source asset is unavailable')
         }
 
-        const source = input.walletOwnedSource
+        const source = current.walletOwnedSource
         const createBinding = () =>
           createRheaSwapBinding({
             source,
-            purpose,
+            purpose: current.purpose!,
             tokenIn,
             tokenOut,
             quote,
             review,
-            portfolio: input.portfolio,
-            confidentiality: input.confidentiality
+            portfolio: current.portfolio,
+            confidentiality: current.confidentiality
           })
         if (
           source.family === 'evm' &&
@@ -197,16 +222,17 @@ export function useSwapFormNetworkFee(input: {
             source,
             review,
             binding: createBinding(),
-            executionMode: input.executionMode,
-            capabilities: input.capabilities,
+            executionMode: current.executionMode,
+            capabilities: current.capabilities,
             feeTier: feeTier.current,
-            customFee: input.customFee,
-            stationPaysGas: input.stationPaysGas,
+            customFee: current.customFee,
+            stationPaysGas: current.stationPaysGas,
             allowCombinedApproval: true,
             isCurrent
           })
           if (!isCurrent() || estimated.kind === 'cancelled') return
           discardBitcoin()
+          estimatedQuoteHandle.current = quote.quoteHandle
           if (estimated.kind === 'signature-required') {
             setState({
               review,
@@ -253,7 +279,7 @@ export function useSwapFormNetworkFee(input: {
             review,
             binding: createBinding(),
             feeTier: feeTier.current,
-            executionMode: input.executionMode,
+            executionMode: current.executionMode,
             isCurrent
           })
           if (!bitcoin || !isCurrent()) {
@@ -261,6 +287,7 @@ export function useSwapFormNetworkFee(input: {
             return
           }
           bitcoinPrepared.current = bitcoin.prepared
+          estimatedQuoteHandle.current = quote.quoteHandle
           setState({
             review,
             evm: null,
@@ -280,11 +307,12 @@ export function useSwapFormNetworkFee(input: {
             source,
             review,
             binding: createBinding(),
-            executionMode: input.executionMode,
-            stationPaysGas: input.stationPaysGas,
+            executionMode: current.executionMode,
+            stationPaysGas: current.stationPaysGas,
             isCurrent
           })
           if (!near || !isCurrent()) return
+          estimatedQuoteHandle.current = quote.quoteHandle
           setState({
             review,
             evm: null,
@@ -299,6 +327,7 @@ export function useSwapFormNetworkFee(input: {
         }
 
         discardBitcoin()
+        estimatedQuoteHandle.current = quote.quoteHandle
         setState({
           review,
           evm: null,
@@ -312,6 +341,7 @@ export function useSwapFormNetworkFee(input: {
       } catch (error) {
         if (!isCurrent()) return
         discardBitcoin()
+        estimatedQuoteHandle.current = quote.quoteHandle
         setState({
           review: reviewCache.current?.review ?? null,
           evm: null,
@@ -328,27 +358,7 @@ export function useSwapFormNetworkFee(input: {
     return () => {
       sequence.current += 1
     }
-  }, [
-    purpose,
-    feeKey,
-    input.quote,
-    input.quoteKey,
-    input.liveQuoteKey,
-    input.swapType,
-    input.requestedAmount,
-    input.tokenIn,
-    input.tokenOut,
-    input.portfolio,
-    input.walletOwnedSource,
-    input.isZecSource,
-    input.executionMode,
-    input.customFee,
-    input.stationPaysGas,
-    input.gasStationCatalogLoading,
-    input.capabilities,
-    input.confidentiality,
-    setDepositAddress
-  ])
+  }, [estimateKey, setDepositAddress])
 
   useEffect(
     () => () => {
@@ -359,7 +369,7 @@ export function useSwapFormNetworkFee(input: {
     []
   )
 
-  if (!purpose) return idleState
+  if (!purpose && !state.review) return idleState
   if (input.isZecSource) {
     return {
       ...state,

@@ -39,6 +39,7 @@ import {
   readRheaSwapStoredString as readStoredString
 } from './rhea-swap-pending-store'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application'
+import type { ChainAccount } from '@/core/accounts/domain'
 import {
   findChainEndpointOverride,
   getActiveChainEndpointSettings,
@@ -85,7 +86,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { assertMainnetProtocolFeature, DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { OmniWalletContext } from '@/services/swap/omni-trade/account'
+import type { OmniPaymentContext, OmniWalletContext } from '@/services/swap/omni-trade/account'
 import { fundingAssets, units } from '@/services/swap/omni-trade/funding'
 import { credentialSession } from './credential-session'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
@@ -144,8 +145,6 @@ function depositReviewStorage(): SessionStorageArea {
 
 export async function createOmniWalletContext(input: WalletInput): Promise<OmniWalletContext> {
   const storage = new IndexedDbStorageV2Repository()
-  const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
-  const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
   const { walletId, accountId, fromChain, sender, assertActive: assertCurrent } = input
   assertMainnetProtocolFeature('Swap')
   const settings = getActiveChainEndpointSettings()
@@ -158,15 +157,16 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
   const family = solana ? 'solana' : 'evm'
   const policy = solana ? resolveSolanaFeatureRuntimePolicy : resolveEvmFeatureRuntimePolicy
   const solanaNetwork = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
-  const evmNetwork = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings).find(
-    network => network.chainId === `eip155:${fromChain}` && network.source !== 'custom'
+  const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings).filter(
+    network => network.source !== 'custom'
   )
+  const evmNetwork = networks.find(network => network.chainId === `eip155:${fromChain}`)
   if (!policy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled || (!solana && !evmNetwork)) {
     throw new Error('Omni Trade source network is unavailable')
   }
-  const chainId = evmNetwork?.chainId ?? solanaNetwork.chainId
+  const signingChainId = evmNetwork?.chainId ?? solanaNetwork.chainId
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK)
-  const { signing, transaction } = chains.resolve(chainId).capabilities
+  const { signing, transaction } = chains.resolve(signingChainId).capabilities
   if (
     signing.status !== 'available' ||
     (!solana && !signing.messageFormats.includes('eip191')) ||
@@ -177,7 +177,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
   }
   const address = solana ? parseSolanaPublicKey : parseEvmAddress
   const owner = address(sender)
-  async function readSource() {
+  async function readSource(chainId: string = signingChainId) {
     await assertCurrent()
     const context = solana
       ? await requireSelectedTransferNetwork(
@@ -195,6 +195,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
       !keySourceSupportsChainFamily(context.keyDomainSource, family) ||
       context.chainAccount.scope.keyDomainId !== walletId ||
       context.chainAccount.scope.accountId !== accountId ||
+      context.chainAccount.scope.chainId !== chainId ||
       context.chainAccount.identity.kind !== 'account-identifier' ||
       address(context.chainAccount.identity.value) !== owner ||
       getChainEndpointRuntimeKey(getActiveChainEndpointSettings()) !== runtimeKey
@@ -219,6 +220,8 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
 
   async function signMessage(message: string) {
     await assertActive()
+    const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
+    const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
     const bytes = new TextEncoder().encode(message)
     const signer = solana ? solanaSigner : evmSigner
     const prepared = solana
@@ -267,18 +270,64 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
     }
   }
 
-  const solanaRpc = solana ? createConfiguredSolanaRpcClient(solanaNetwork) : undefined
-  const evmRpc = evmNetwork && createConfiguredEvmRpcClient(DEFAULT_NETWORK, evmNetwork)
+  async function payment(chainId: string): Promise<OmniPaymentContext> {
+    const network = networks.find(candidate => candidate.chainId === chainId)
+    if (solana ? chainId !== signingChainId : !network)
+      throw new Error('Unsupported MCA payment network')
+    const { transaction } = chains.resolve(chainId).capabilities
+    if (transaction.status !== 'available' || !transaction.actions.includes('token-transfer'))
+      throw new Error('Unsupported MCA payment network')
+    const { chainAccount, index: paymentIndex } = await readSource(chainId)
+    if (paymentIndex !== index) throw new Error('Omni Trade payment account changed')
+    async function assertPaymentActive() {
+      await assertActive()
+      if (chainId === signingChainId) return
+      const current = await readSource(chainId)
+      if (current.chainAccount.id !== chainAccount.id || current.index !== paymentIndex)
+        throw new Error('Omni Trade payment account changed')
+    }
+    return createOmniPaymentContext({
+      chains,
+      chainAccount,
+      index: paymentIndex,
+      owner,
+      assertActive: assertPaymentActive,
+      solanaRpc: solana ? createConfiguredSolanaRpcClient(solanaNetwork) : undefined,
+      evmRpc: network && createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+    })
+  }
+  return Object.freeze({ ...input, rpcUrl, assertActive, signMessage, payment })
+}
+
+function createOmniPaymentContext({
+  chains,
+  chainAccount,
+  index,
+  owner,
+  assertActive,
+  solanaRpc,
+  evmRpc
+}: {
+  chains: ReturnType<typeof createInitialProductChainRegistry>
+  chainAccount: ChainAccount
+  index: number
+  owner: string
+  assertActive: () => Promise<void>
+  solanaRpc?: ReturnType<typeof createConfiguredSolanaRpcClient>
+  evmRpc?: ReturnType<typeof createConfiguredEvmRpcClient>
+}): OmniPaymentContext {
+  const { chainId, keyDomainId } = chainAccount.scope
+  const solana = !!solanaRpc
+  const address = solana ? parseSolanaPublicKey : parseEvmAddress
   function fundingToken(tokenAddress: string) {
     const reference = address(tokenAddress)
-    const token = fundingAssets.get(fromChain)?.find(asset => asset.tokenAddress === reference)
+    const token = fundingAssets.get(chainId)?.find(asset => asset.tokenAddress === reference)
     if (!token) throw new Error('Unsupported Omni Trade funding token')
     return token
   }
 
   async function balance(tokenAddress: string) {
     const token = fundingToken(tokenAddress)
-    await assertActive()
     if (solanaRpc) {
       await solanaRpc.assertExpectedChain()
       const { accounts } = await solanaRpc.getTokenAccountsByMints(owner, [token.tokenAddress])
@@ -297,7 +346,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
     return BigInt(await evmRpc.getErc20Balance(token.tokenAddress, owner)).toString()
   }
 
-  const fund: OmniWalletContext['fund'] = async ({
+  const fund: OmniPaymentContext['fund'] = async ({
     tokenAddress,
     amount,
     depositAddress,
@@ -354,6 +403,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
     let transfer: SolanaTransferOrchestrator | EvmTransferOrchestrator
     let prepared: PreparedEvmTransferApproval | PreparedSolanaTransferApproval
     if (solanaRpc) {
+      const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
       transfer = new SolanaTransferOrchestrator({
         ...options,
         pendingStore: new ChromeSessionSolanaPendingTransferStore(review),
@@ -382,6 +432,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
         amountRaw: amount
       })
     } else if (evmRpc) {
+      const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
       transfer = new EvmTransferOrchestrator({
         ...options,
         networkMode: DEFAULT_NETWORK,
@@ -428,25 +479,13 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
       const hash = result.graph.segments[0]?.evidence?.transactionHash
       if (result.status !== 'broadcast' || !hash)
         throw new Error('Omni Trade deposit broadcast not confirmed')
-      return { chainId: sourceChainId, hash }
+      return { chainId, hash }
     } catch (error) {
       await transfer.reject(approval).catch(() => {})
       throw error
     }
   }
-  return Object.freeze({
-    quoteHandle: input.quoteHandle,
-    unlockEpoch: input.unlockEpoch,
-    walletId,
-    accountId,
-    fromChain,
-    sender,
-    rpcUrl,
-    assertActive,
-    signMessage,
-    balance,
-    fund
-  })
+  return { assertActive, balance, fund }
 }
 
 export async function readRheaZcashTransferDeadline(

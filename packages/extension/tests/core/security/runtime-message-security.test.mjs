@@ -2444,7 +2444,13 @@ test.describe('Runtime message security', () => {
       parseTrustedExtensionRuntimeMessage({
         type: 'RESOLVE_RHEA_OMNI_ACCOUNT',
         quoteHandle: 'rhea-quote:session_1',
-        action: { kind: 'create', token: 'USDC', maxAmount: '100', depositAddress: 'unreviewed' }
+        action: {
+          kind: 'create',
+          chainId: 'eip155:56',
+          token: 'USDC',
+          maxAmount: '100',
+          depositAddress: 'unreviewed'
+        }
       })
     ).toThrow(/schema/i)
     expect(

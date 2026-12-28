@@ -18,7 +18,7 @@ import {
 } from '@/core/chains/near/near-incognito-move'
 import { decodeNearContractId } from '@/core/chains/near/near-portfolio-assets'
 import { parseAssetId } from '@/core/chains/registry'
-import { toWalletEvmQuoteToken } from './token-address-discovery'
+import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 
 type BalanceTransferAsset = Readonly<{ asset: PortfolioAssetView; chain: PortfolioChainView }>
 type ShieldBalance = Readonly<{ tokenId: string; available: string }>

@@ -26,12 +26,18 @@ import {
 import { NoirApiError } from '@/services/noir-api-client'
 import { getNoirAccountToken } from './noir-account-token'
 import { credentialSession } from './credential-session'
+import { backgroundSwapTokenCatalog } from './swap-token-catalog'
+import {
+  findGasStationWithdrawCatalogToken,
+  resolveGasStationWithdrawFamily
+} from '@/popup/pages/gas-station/withdraw-modal/assets'
 import {
   deriveEvmGasStationPrivateAddress,
   deriveNearGasStationPrivateAddress,
   gasStationSignerFields,
   signEvmGasStationMessage,
   resolveGasStationWalletAddress,
+  resolvePrimaryGasStationSigner,
   signGasStationIdentity,
   signGasStationWalletIdentity,
   signNearGasStationMessage,
@@ -51,7 +57,22 @@ function scopedGasStationApi(scope: Scope): GasStationApi {
   return api
 }
 
-type Intent = Pick<CreateWithdrawalRequest, 'chain' | 'token' | 'recipient' | 'amount'>
+type StablecoinIntent = {
+  chain: string
+  token: 'USDC' | 'USDT'
+  recipient: string
+  amount: string
+}
+type AssetIntent = {
+  asset_id: string
+  recipient: string
+  amount: string
+}
+type Intent = StablecoinIntent | AssetIntent
+
+function isAssetIntent(intent: Intent): intent is AssetIntent {
+  return 'asset_id' in intent
+}
 type Scope = { network: Network; keyDomainId: string; accountId: string }
 interface Dependencies {
   network: Network
@@ -159,7 +180,7 @@ function isRecovery(value: unknown): value is Recovery {
       return false
     const intent = parseIntent(record.intent)
     return Object.entries(intent).every(
-      ([key, value]) => record.signed?.[key as keyof Intent] === value
+      ([key, value]) => record.signed?.[key as keyof CreateWithdrawalRequest] === value
     )
   } catch {
     return false
@@ -179,18 +200,44 @@ function units(value: string): bigint {
     BigInt((fraction + '000000').slice(0, 6))
   return negative ? -magnitude : magnitude
 }
+function parseAmount(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(value) ||
+    units(value) <= 0n
+  )
+    throw new Error('Invalid withdrawal intent')
+  return value
+}
+
 function parseIntent(input: unknown): Intent {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new Error('Invalid withdrawal intent')
   const fields = input as Record<string, unknown>
+  if (typeof fields.asset_id === 'string') {
+    if (fields.chain !== undefined || fields.token !== undefined)
+      throw new Error('Invalid withdrawal intent')
+    if (
+      !fields.asset_id ||
+      fields.asset_id.length > 512 ||
+      /[\s,]/.test(fields.asset_id) ||
+      typeof fields.recipient !== 'string' ||
+      !fields.recipient ||
+      fields.recipient.length > 128 ||
+      /[\s,]/.test(fields.recipient)
+    )
+      throw new Error('Invalid withdrawal intent')
+    return {
+      asset_id: fields.asset_id,
+      recipient: fields.recipient,
+      amount: parseAmount(fields.amount)
+    }
+  }
   if (
     typeof fields.chain !== 'string' ||
     !/^(eth|bnb|base|arb|op|pol|sol|near)$/.test(fields.chain) ||
     (fields.token !== 'USDC' && fields.token !== 'USDT') ||
-    typeof fields.recipient !== 'string' ||
-    typeof fields.amount !== 'string' ||
-    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(fields.amount) ||
-    units(fields.amount) <= 0n
+    typeof fields.recipient !== 'string'
   )
     throw new Error('Invalid withdrawal intent')
   const recipient = fields.chain === 'sol' ? fields.recipient : fields.recipient.toLowerCase()
@@ -202,7 +249,19 @@ function parseIntent(input: unknown): Intent {
         : !/^0x[0-9a-f]{40}$/.test(recipient)
   )
     throw new Error('Invalid withdrawal recipient')
-  return { chain: fields.chain, token: fields.token, recipient, amount: fields.amount }
+  return { chain: fields.chain, token: fields.token, recipient, amount: parseAmount(fields.amount) }
+}
+
+function normalizeWithdrawRecipient(family: string, recipient: string): string {
+  return family === 'solana' ? recipient : recipient.toLowerCase()
+}
+
+function isWithdrawRecipient(family: string, recipient: string): boolean {
+  return family === 'solana'
+    ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
+    : family === 'near'
+      ? /^[a-z0-9_.-]{2,64}$/.test(recipient)
+      : /^0x[0-9a-f]{40}$/.test(recipient)
 }
 async function assertMainWalletWithdrawalAccount(
   scope: Scope,
@@ -229,14 +288,37 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
     throw new Error('Active account changed during withdrawal')
   await assertMainWalletWithdrawalAccount(current, dependencies)
 }
+async function resolveAssetWithdrawal(
+  intent: AssetIntent,
+  network: Network
+): Promise<{ family: 'evm' | 'solana' | 'near'; recipient: string; chain: string; token: string }> {
+  const catalog = await backgroundSwapTokenCatalog.read()
+  const token = findGasStationWithdrawCatalogToken(catalog, intent.asset_id, network)
+  const family = token ? resolveGasStationWithdrawFamily(token.blockchain, network) : null
+  if (!token || !family) throw new Error('Withdrawal destination or asset unavailable')
+  const recipient = normalizeWithdrawRecipient(family, intent.recipient)
+  if (!isWithdrawRecipient(family, recipient)) throw new Error('Invalid withdrawal recipient')
+  return { family, recipient, chain: token.blockchain, token: token.symbol }
+}
+
 async function validate(
   entry: Pending,
   api: GasStationApi,
   dependencies: Dependencies
 ): Promise<void> {
   await assertScope(entry, dependencies)
-  const { chain, token, recipient, amount } = entry.intent
-  const family = chain === 'sol' ? 'solana' : chain === 'near' ? 'near' : 'evm'
+  const { recipient: rawRecipient, amount } = entry.intent
+  let family: string
+  let recipient: string
+  if (isAssetIntent(entry.intent)) {
+    const resolved = await resolveAssetWithdrawal(entry.intent, entry.scope.network)
+    family = resolved.family
+    recipient = resolved.recipient
+  } else {
+    family =
+      entry.intent.chain === 'sol' ? 'solana' : entry.intent.chain === 'near' ? 'near' : 'evm'
+    recipient = rawRecipient
+  }
   const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
   if (!local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient))
     throw new Error('Withdrawal address does not belong to the active account')
@@ -245,16 +327,26 @@ async function validate(
     api.bindings([`${family}:${recipient}`]),
     api.balance()
   ])
-  const enabled = chains.find(item => item.chain === chain)
-  if (
-    !enabled?.withdraw_enabled ||
-    enabled.chain_family !== family ||
-    !enabled.tokens.some(item => item.symbol === token && item.withdraw_enabled) ||
-    !bindings.items.some(
-      item => item.chain_family === family && item.address === recipient && item.bound
+  if (isAssetIntent(entry.intent)) {
+    if (
+      !bindings.items.some(
+        item => item.chain_family === family && item.address === recipient && item.bound
+      )
     )
-  )
-    throw new Error('Withdrawal destination or asset unavailable')
+      throw new Error('Withdrawal destination or asset unavailable')
+  } else if (!isAssetIntent(entry.intent)) {
+    const stablecoin = entry.intent
+    const enabled = chains.find(item => item.chain === stablecoin.chain)
+    if (
+      !enabled?.withdraw_enabled ||
+      enabled.chain_family !== family ||
+      !enabled.tokens.some(item => item.symbol === stablecoin.token && item.withdraw_enabled) ||
+      !bindings.items.some(
+        item => item.chain_family === family && item.address === recipient && item.bound
+      )
+    )
+      throw new Error('Withdrawal destination or asset unavailable')
+  }
   if (units(balance.debt) !== 0n || units(balance.available) < units(amount))
     throw new Error('Insufficient available Gas Station balance')
   await assertScope(entry, dependencies)
@@ -319,7 +411,11 @@ export function handleGasStationWithdrawal(
     if (message.action === 'prepare' || message.action === 'recover') {
       if (message.action === 'prepare' && pending.size >= 100)
         throw new Error('Too many pending withdrawals')
-      const intent = message.action === 'prepare' ? parseIntent(message.intent) : null
+      let intent = message.action === 'prepare' ? parseIntent(message.intent) : null
+      if (intent && isAssetIntent(intent)) {
+        const resolved = await resolveAssetWithdrawal(intent, dependencies.network)
+        intent = { ...intent, recipient: resolved.recipient }
+      }
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
         throw new Error('Active account unavailable')
@@ -407,15 +503,42 @@ export function handleGasStationWithdrawal(
         await validate(entry, api, dependencies)
         const time = Date.now()
         const idempotency_key = crypto.randomUUID()
+        const assetIntent = isAssetIntent(entry.intent) ? entry.intent : null
+        const signingIntent = assetIntent
+          ? await resolveAssetWithdrawal(assetIntent, entry.scope.network).then(resolved => ({
+              kind: 'withdrawal' as const,
+              time,
+              idempotency_key,
+              chain: resolved.chain,
+              token: resolved.token,
+              asset_id: assetIntent.asset_id,
+              amount: assetIntent.amount,
+              recipient: resolved.recipient
+            }))
+          : {
+              kind: 'withdrawal' as const,
+              time,
+              idempotency_key,
+              chain: (entry.intent as StablecoinIntent).chain,
+              token: (entry.intent as StablecoinIntent).token,
+              amount: entry.intent.amount,
+              recipient: entry.intent.recipient
+            }
         const proof = await signGasStationIdentity({
           walletId: entry.scope.keyDomainId,
           network: entry.scope.network,
           globalUnlockEpoch: entry.unlockEpoch,
-          intent: { kind: 'withdrawal', time, idempotency_key, ...entry.intent }
+          intent: signingIntent
         })
         await assertScope(entry, dependencies)
         const signed = {
-          ...entry.intent,
+          ...(assetIntent
+            ? {
+                asset_id: assetIntent.asset_id,
+                recipient: signingIntent.recipient,
+                amount: assetIntent.amount
+              }
+            : (entry.intent as StablecoinIntent)),
           idempotency_key,
           time,
           signature: proof.signature,
@@ -912,7 +1035,7 @@ export function handleGasStationBinding(
 }
 
 export function handleGasStationZecAddress(
-  _message: Record<string, unknown>,
+  message: Record<string, unknown>,
   sender: chrome.runtime.MessageSender,
   sendResponse: (
     response: { result: { family: 'zec'; address: string } } | { error: string }
@@ -933,9 +1056,14 @@ export function handleGasStationZecAddress(
   void (async () => {
     const scope = await dependencies.readActiveScope()
     if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    // Gas credit belongs to the Gas Station signing wallet, even when a later account is active.
+    const identitySource =
+      message.primary === true
+        ? await resolvePrimaryGasStationSigner(scope.network)
+        : { keyDomainId: scope.keyDomainId, accountId: scope.accountId }
     const identity = await resolveGasStationWalletAddress({
-      walletId: scope.keyDomainId,
-      accountId: scope.accountId,
+      walletId: identitySource.keyDomainId,
+      accountId: identitySource.accountId,
       network: scope.network
     })
     if (identity.family !== 'zec' || !isZecBindAddress(identity.address)) {

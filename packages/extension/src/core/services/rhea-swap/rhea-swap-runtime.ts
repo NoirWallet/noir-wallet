@@ -2,6 +2,11 @@ import { base58 } from '@scure/base'
 import type { AssetRef, ChainRef } from './rhea-swap-protocol'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
+import {
+  findBuiltinEvmNetworkConfig,
+  getEvmNetworkConfigs,
+  getSolanaNetworkConfig
+} from '@/config/networks'
 import { parseChainId } from '@/core/chains/registry'
 import {
   readRheaSwapRouterName,
@@ -398,11 +403,6 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
     !Number.isFinite(value.price) ||
     value.price < 0 ||
     typeof value.isNative !== 'boolean' ||
-    (value.name !== undefined &&
-      (typeof value.name !== 'string' ||
-        value.name.length === 0 ||
-        value.name.length > 64 ||
-        value.name.trim() !== value.name)) ||
     (value.contractAddress !== null && typeof value.contractAddress !== 'string') ||
     (value.icon !== null &&
       (typeof value.icon !== 'string' || !value.icon.startsWith('https://'))) ||
@@ -427,7 +427,9 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
     price: value.price,
     priceUpdatedAt: readString(value.priceUpdatedAt, 'RHEA Swap token price timestamp', 64),
     symbol: readString(value.symbol, 'RHEA Swap token symbol', 64),
-    ...(typeof value.name === 'string' ? { name: value.name } : {}),
+    ...(value.name === undefined
+      ? {}
+      : { name: readString(value.name, 'RHEA Swap token name', 256) }),
     rheaChainId: chain,
     tokenListChainId: descriptor.tokenListChainId,
     rheaAddress: readString(value.rheaAddress, 'RHEA Swap token address'),
@@ -549,9 +551,17 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
   })
 }
 
-function readFeeToken(value: unknown): OmniSetupFee['token'] {
-  if (value !== 'USDC' && value !== 'USDT') throw new Error('Invalid setup fee token')
-  return value
+function readFeeAsset(value: Record<string, unknown>): Pick<OmniSetupFee, 'chainId' | 'token'> {
+  const chainId = readString(value.chainId, 'MCA payment chain', 64)
+  if (
+    chainId !== getSolanaNetworkConfig('mainnet').chainId &&
+    !findBuiltinEvmNetworkConfig('mainnet', chainId)
+  )
+    throw new Error('Invalid setup fee chain')
+  const { token } = value
+  if (token !== 'USDC' && token !== 'USDT' && token !== 'USDT0')
+    throw new Error('Invalid setup fee token')
+  return { chainId, token }
 }
 
 export function parseOmniAccountAction(value: unknown): OmniAccountAction {
@@ -564,14 +574,12 @@ export function parseOmniAccountAction(value: unknown): OmniAccountAction {
   if (kind === 'create' || kind === 'upgrade') {
     assertKeys(
       value,
-      kind === 'create' ? ['kind', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
+      kind === 'create' ? ['kind', 'chainId', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
       [],
       'Omni Trade confirmation'
     )
     const maxAmount = readRawAmount(value.maxAmount, 'Maximum fee')
-    return kind === 'create'
-      ? { kind, token: readFeeToken(value.token), maxAmount }
-      : { kind, maxAmount }
+    return kind === 'create' ? { kind, ...readFeeAsset(value), maxAmount } : { kind, maxAmount }
   }
   throw new Error('Invalid Omni Trade action')
 }
@@ -627,7 +635,7 @@ export function parseOmniAccountResult(value: unknown): OmniAccountResult {
     kind === 'create' &&
     Array.isArray(value.fees) &&
     value.fees.length > 0 &&
-    value.fees.length <= 2
+    value.fees.length <= getEvmNetworkConfigs('mainnet').length * 2
   ) {
     assertKeys(value, ['kind', 'fees'], [], 'Omni Trade setup')
     const fees = value.fees.map((fee): OmniSetupFee => {
@@ -639,18 +647,24 @@ export function parseOmniAccountResult(value: unknown): OmniAccountResult {
         fee.decimals > 18
       )
         throw new Error('Invalid setup fee')
-      assertKeys(fee, ['token', 'amount', 'decimals'], ['balance'], 'Omni Trade setup fee')
+      assertKeys(
+        fee,
+        ['chainId', 'token', 'decimals'],
+        ['amount', 'balance'],
+        'Omni Trade setup fee'
+      )
       return {
-        token: readFeeToken(fee.token),
-        amount: readRawAmount(fee.amount, 'Setup fee'),
+        ...readFeeAsset(fee),
+        ...(fee.amount === undefined ? {} : { amount: readRawAmount(fee.amount, 'Setup fee') }),
         decimals: fee.decimals,
         ...(fee.balance === undefined
           ? {}
           : { balance: readRawAmount(fee.balance, 'Fee token balance') })
       }
     })
-    if (new Set(fees.map(fee => fee.token)).size !== fees.length)
+    if (new Set(fees.map(fee => `${fee.chainId}:${fee.token}`)).size !== fees.length)
       throw new Error('Duplicate setup fee token')
+    if (!fees.some(fee => fee.amount)) throw new Error('Missing setup fee')
     return { kind, fees }
   }
   throw new Error('Invalid Omni Trade response')

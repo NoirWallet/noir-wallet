@@ -18,10 +18,8 @@ import {
   resolveSwapEntry,
   swapSessionReducer
 } from '../../../src/popup/services/swap-page-model.ts'
-import {
-  rankTokenSearchFields,
-  resolveNativeShieldDestination
-} from '../../../src/popup/services/swap-token-selection.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
+import { resolveNativeShieldDestination } from '../../../src/popup/services/swap-token-selection.ts'
 import {
   shieldTokenPickerAdapter,
   shieldTokenSelectionItem

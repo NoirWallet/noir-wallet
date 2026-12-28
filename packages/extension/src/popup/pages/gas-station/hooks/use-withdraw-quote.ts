@@ -4,6 +4,7 @@ import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-clie
 import { selectGasStationDepositTarget, useGasStationChainStore } from '@/store/gas-station-store'
 import type { Network } from '@/types'
 import type { GasStationChain } from '../api/endpoints'
+import type { GasStationWithdrawAsset } from '../withdraw-modal/assets'
 import {
   fetchGasStationWithdrawQuote,
   gasStationWithdrawAmountRaw,
@@ -13,28 +14,29 @@ import {
 export function useWithdrawQuote(input: {
   readonly open: boolean
   readonly network: Network
+  readonly catalog: readonly SwapToken[]
+  readonly catalogLoading: boolean
   readonly chain: GasStationChain | undefined
-  readonly token: 'USDC' | 'USDT' | null
+  readonly asset: GasStationWithdrawAsset | undefined
   readonly amount: string
   readonly recipient: string
 }) {
   const origin = useGasStationChainStore(state =>
     selectGasStationDepositTarget(state, input.network)
   )
-  const [catalog, setCatalog] = useState<readonly SwapToken[]>([])
-  const [catalogLoading, setCatalogLoading] = useState(false)
   const [quoteState, setQuoteState] = useState<{ key: string; quote: QuoteResult } | null>(null)
   const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
   const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
   const amountRaw = gasStationWithdrawAmountRaw(input.amount)
   const pair =
-    catalog.length > 0
+    input.catalog.length > 0 && input.asset
       ? resolveGasStationWithdrawPair({
           network: input.network,
-          catalog,
+          catalog: input.catalog,
           origin,
-          chain: input.chain,
-          token: input.token,
+          chain: input.asset.kind === 'stablecoin' ? input.chain : undefined,
+          token: input.asset.kind === 'stablecoin' ? input.asset.token : null,
+          assetId: input.asset.kind === 'asset' ? input.asset.assetId : null,
           recipient: input.recipient
         })
       : null
@@ -43,8 +45,7 @@ export function useWithdrawQuote(input: {
     input.network,
     origin?.protocolId,
     origin?.recipient,
-    input.chain?.chain,
-    input.token,
+    input.asset?.key,
     input.amount,
     amountRaw,
     input.recipient,
@@ -58,32 +59,12 @@ export function useWithdrawQuote(input: {
       : null
   const quoteEligible = Boolean(input.open && pair && amountRaw)
   const quoteLoading = Boolean(
-    (input.open && amountRaw && catalogLoading) ||
+    (input.open && amountRaw && input.catalogLoading) ||
     (quoteEligible &&
       !shownQuote &&
       quoteError?.key !== quoteKey &&
       (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey))
   )
-
-  useEffect(() => {
-    if (!input.open) return
-    let cancelled = false
-    setCatalogLoading(true)
-    void swapTokenCatalogClient
-      .refresh()
-      .then(tokens => {
-        if (!cancelled) setCatalog(tokens)
-      })
-      .catch(() => {
-        if (!cancelled) setCatalog([])
-      })
-      .finally(() => {
-        if (!cancelled) setCatalogLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [input.open])
 
   useEffect(() => {
     if (!quoteEligible) return
@@ -92,10 +73,11 @@ export function useWithdrawQuote(input: {
     const timer = window.setTimeout(() => {
       void fetchGasStationWithdrawQuote({
         network: input.network,
-        catalog,
+        catalog: input.catalog,
         origin,
-        chain: input.chain,
-        token: input.token,
+        chain: input.asset?.kind === 'stablecoin' ? input.chain : undefined,
+        token: input.asset?.kind === 'stablecoin' ? input.asset.token : null,
+        assetId: input.asset?.kind === 'asset' ? input.asset.assetId : null,
         recipient: input.recipient,
         amount: input.amount,
         signal: controller.signal
@@ -132,6 +114,7 @@ export function useWithdrawQuote(input: {
   }, [quoteEligible, quoteKey])
 
   return {
+    amountRaw,
     shownQuote,
     quoteLoading,
     quoteError:
@@ -140,12 +123,36 @@ export function useWithdrawQuote(input: {
         : input.open &&
             amountRaw &&
             input.recipient &&
-            input.chain &&
-            input.token &&
-            !catalogLoading &&
+            input.asset &&
+            !input.catalogLoading &&
             !pair
           ? 'Withdrawal quote unavailable'
           : null,
     quoteReady: Boolean(shownQuote)
   }
+}
+
+export function useWithdrawCatalog(open: boolean) {
+  const [catalog, setCatalog] = useState<readonly SwapToken[]>([])
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setCatalogLoading(true)
+    void swapTokenCatalogClient
+      .refresh()
+      .then(tokens => {
+        if (!cancelled) setCatalog(tokens)
+      })
+      .catch(() => {
+        if (!cancelled) setCatalog([])
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+  return { catalog, catalogLoading }
 }

@@ -312,7 +312,7 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'CRO',
     status: 'research',
     address: 'open',
-    text: 'The next version, v1.9, prepares validators for quantum-safe keys, which would still need a governance vote. For user accounts, Cronos Labs is working on a shared plan with other Cosmos chains. No date.',
+    text: 'Not available on Cronos, and accounts have no date. Its next version, v1.9, prepares validators for quantum-safe keys. A separate chain, Cronos POS, already tests quantum-safe accounts on its public test network.',
     step: { title: 'Version 1.9, for validators', when: 'No date' },
     sources: [
       {
@@ -320,8 +320,8 @@ export const OTHER_PQ: readonly OtherChain[] = [
         url: 'https://github.com/crypto-org-chain/cronos/pull/2263'
       },
       {
-        label: 'Cosmos: Working group',
-        url: 'https://cosmos.network/blog/post-quantum-readiness-cosmos-stack'
+        label: 'Cronos POS: v9 release',
+        url: 'https://github.com/crypto-org-chain/chain-main/releases/tag/v9.0.0'
       }
     ]
   },
@@ -424,9 +424,9 @@ export const OTHER_PQ: readonly OtherChain[] = [
     id: 'kaspa',
     name: 'Kaspa',
     symbol: 'KAS',
-    status: 'planned',
+    status: 'testing',
     address: 'changes',
-    text: 'Quantum-safe addresses are not live yet. Kaspa developers propose adding them in an upgrade targeted for the end of January 2027. The community still has to adopt it.',
+    text: 'Not on mainnet yet. A public test network opened on 25 Dec 2026 to try quantum-safe signatures. Developers target the end of January 2027 for the mainnet upgrade, which the community still has to adopt.',
     recheck: '2027-01-31',
     step: { title: 'Upgrade with new addresses', when: 'End Jan 2027 target' },
     sources: [
@@ -435,8 +435,8 @@ export const OTHER_PQ: readonly OtherChain[] = [
         url: 'https://someone235.medium.com/kaspas-roadmap-to-the-pqai-era-f8a2560c194e'
       },
       {
-        label: 'Kaspa: Signature check code',
-        url: 'https://github.com/kaspanet/rusty-kaspa/pull/1199'
+        label: 'Kaspa: Testnet 14 guide',
+        url: 'https://github.com/kaspanet/rusty-kaspa/blob/tn14/docs/testnet14.md'
       }
     ]
   },
@@ -545,7 +545,7 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'SEI',
     status: 'planned',
     address: 'planned',
-    text: 'Not available yet. A draft proposal would let users add a quantum-safe key and keep their address. It passed a governance vote on 20 Dec 2026. No launch date.',
+    text: 'Not available yet. The approved design lets users add a quantum-safe key and keep their address. It passed a governance vote on 20 Dec 2026, and developers are now building it. No launch date.',
     step: { title: 'Launch on mainnet', when: 'No date' },
     sources: [
       {
@@ -683,16 +683,16 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'INJ',
     status: 'research',
     address: 'planned',
-    text: 'Not available yet. Injective says it is developing quantum-safe accounts that would keep the same address. A full roadmap is promised. No date.',
-    step: { title: 'Full roadmap', when: 'No date' },
+    text: 'Not available yet. Injective is developing quantum-safe accounts that would keep the same address. A vote on 27 Dec 2026 approved launching Frontier, its first public test network for them. No launch date.',
+    step: { title: 'Frontier test network', when: 'No date' },
     sources: [
       {
         label: 'Injective: Official quantum statement',
         url: 'https://x.com/injective/status/2128854796216226150'
       },
       {
-        label: 'Injective: Quantum-safe update',
-        url: 'https://x.com/injective/status/2130423113074475125'
+        label: 'Injective: Vote result',
+        url: 'https://sentry.lcd.injective.network/cosmos/gov/v1/proposals/729'
       }
     ]
   },

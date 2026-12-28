@@ -20,6 +20,10 @@ import type { SendTransactionParams, TransactionResult } from '@/popup/hooks/use
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import type { DepositEstimate } from '@/core/zcash/fee-policy'
 import { resolveGasStationDepositPair, type GasStationZcashDepositSource } from './quote'
+import {
+  estimateGasStationZcashDepositMaximum,
+  type GasStationZcashDepositMaximum
+} from './maximum'
 
 type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
@@ -95,6 +99,12 @@ interface ZcashDepositSendDependencies {
     amount: string
     feeTier: FeeTier
   }) => Promise<DepositEstimate>
+  readonly estimateMaximum?: (input: {
+    sourceAddress: string
+    fundingSource: GasStationZcashDepositSource['fundingSource']
+    to: string
+    feeTier: FeeTier
+  }) => Promise<GasStationZcashDepositMaximum>
   readonly submit?: typeof submitZcashQuoteDeposit
   readonly sendTransaction?: (
     input: SendTransactionParams
@@ -121,6 +131,7 @@ function validate(input: DepositSendRequest): {
     !/^[1-9]\d{0,77}$/.test(input.amountRaw)
   )
     throw new Error('Gas Station deposit account or source has changed')
+  // Quote matching already ignores freshness so a stale snapshot can still be reviewed.
   const pair = resolveGasStationDepositPair({
     assetId: input.assetId,
     network: context.network,
@@ -138,7 +149,6 @@ function validate(input: DepositSendRequest): {
     held[0].asset.id !== source.asset.asset.id ||
     held[0].asset.chainId !== source.asset.asset.chainId ||
     held[0].metadata.decimals !== source.asset.metadata.decimals ||
-    source.asset.freshness !== 'fresh' ||
     !/^\d+$/.test(held[0].balance.availableRaw) ||
     BigInt(input.amountRaw) > BigInt(held[0].balance.availableRaw) ||
     !/^\d+$/.test(source.asset.balance.availableRaw) ||
@@ -328,6 +338,19 @@ async function prepareZcashDepositSend(
   const { pair, quote, source } = validateZcash(input)
   const feeTier = input.context.feeTier ?? 'standard'
   const amountZec = formatBaseUnitDecimalAmount(input.amountRaw, source.asset.metadata.decimals)
+  // Estimating the typed amount first would propose an unpayable Max fill of the full balance.
+  const estimateMaximum = dependencies.estimateMaximum ?? estimateGasStationZcashDepositMaximum
+  const maximum = await estimateMaximum({
+    sourceAddress: source.sourceAddress,
+    fundingSource: source.fundingSource,
+    to: quote.depositAddress,
+    feeTier
+  })
+  if (
+    !/^[1-9]\d*$/.test(maximum.maxAmountZats) ||
+    BigInt(input.amountRaw) > BigInt(maximum.maxAmountZats)
+  )
+    throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
   const estimate = await (dependencies.estimateDeposit ?? zcashWalletRuntimeClient.estimateDeposit)(
     {
       sourceAddress: source.sourceAddress,

@@ -2,7 +2,11 @@ import {
   ASSET_PRICE_SOURCE_ASSETS,
   EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID
 } from '@/config/asset-market-assets'
-import { getEvmNetworkConfigs, type EvmNetworkConfig } from '@/config/networks'
+import {
+  getEvmNetworkConfigs,
+  getSolanaNetworkConfig,
+  type EvmNetworkConfig
+} from '@/config/networks'
 import {
   getRheaAccessTokens,
   RHEA_MCA_MANAGER,
@@ -11,17 +15,20 @@ import {
 } from '@/config/intents'
 import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana/identifiers'
 import { request } from '@/lib/fetch'
-import type { OmniWalletContext } from './account'
+import type { OmniSetupFee } from '@/core/services/rhea-swap/rhea-swap-model'
 
-const feeContracts = {
+export const feeContracts = {
   USDC: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
   USDT: 'usdt.tether-token.near'
 }
 
-type Token = keyof typeof feeContracts
-
-function asset(token: Token, tokenAddress: string, originAsset: string, decimals = 6) {
-  return { token, tokenAddress, originAsset, decimals, feeTokenId: feeContracts[token] }
+function asset(
+  token: OmniSetupFee['token'],
+  tokenAddress: string,
+  originAsset: string,
+  decimals = 6
+) {
+  return { token, tokenAddress, originAsset, decimals }
 }
 
 export type FundingAsset = ReturnType<typeof asset>
@@ -29,7 +36,8 @@ export type FundingAsset = ReturnType<typeof asset>
 const usdtRoutes = new Map([
   ['1', ASSET_PRICE_SOURCE_ASSETS.usdt],
   ['56', 'nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near'],
-  ['137', 'nep141:pol-0xc2132d05d31c914a87c6611c10748aeb04b58e8f.omdep.near']
+  ['137', 'nep141:pol-0xc2132d05d31c914a87c6611c10748aeb04b58e8f.omdep.near'],
+  ['42161', 'nep141:arb-0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9.omft.near']
 ])
 
 function evmFundingAssets(network: EvmNetworkConfig): [string, FundingAsset[]] {
@@ -43,14 +51,15 @@ function evmFundingAssets(network: EvmNetworkConfig): [string, FundingAsset[]] {
   }
   const usdt = usdtRoutes.get(chain)
   const address = usdt?.match(/-(0x[0-9a-f]{40})\./)?.[1]
-  if (usdt && address) assets.push(asset('USDT', address, usdt, chain === '56' ? 18 : 6))
-  return [chain, assets]
+  if (usdt && address)
+    assets.push(asset(chain === '42161' ? 'USDT0' : 'USDT', address, usdt, chain === '56' ? 18 : 6))
+  return [network.chainId, assets]
 }
 
 export const fundingAssets: ReadonlyMap<string, readonly FundingAsset[]> = new Map([
   ...getEvmNetworkConfigs('mainnet').map(evmFundingAssets),
   [
-    'solana',
+    getSolanaNetworkConfig('mainnet').chainId,
     [
       asset(
         'USDC',
@@ -107,10 +116,16 @@ type QuoteResponse = {
   quoteRequest?: Record<string, unknown>
 }
 
+export interface FundingRoute {
+  chainId: string
+  source: FundingAsset
+  feeTokenId: string
+  output: string
+}
+
 export async function fundingQuote(
-  context: OmniWalletContext,
-  source: FundingAsset,
-  amount: string,
+  sender: string,
+  { chainId, source, feeTokenId, output: amount }: FundingRoute,
   customRecipientMsg: string,
   dry: boolean
 ) {
@@ -119,9 +134,9 @@ export async function fundingQuote(
     swapType: 'EXACT_OUTPUT',
     slippageTolerance: 50,
     originAsset: source.originAsset,
-    destinationAsset: `1cs_v1:near:nep141:${source.feeTokenId}`,
+    destinationAsset: `1cs_v1:near:nep141:${feeTokenId}`,
     amount,
-    refundTo: context.sender,
+    refundTo: sender,
     recipient: RHEA_MCA_MANAGER,
     customRecipientMsg,
     recipientType: 'DESTINATION_CHAIN',
@@ -135,6 +150,7 @@ export async function fundingQuote(
     {
       headers: headers(),
       json: body,
+      ...(dry ? { timeoutMs: 6000 } : {}),
       errorDetails: false
     }
   )
@@ -164,13 +180,14 @@ export async function fundingQuote(
     quote.timeWhenInactive == null ? Infinity : Date.parse(String(quote.timeWhenInactive))
   )
   if (!dry) {
-    if (context.fromChain === 'solana') parseSolanaPublicKey(depositAddress)
+    const solana = chainId === getSolanaNetworkConfig('mainnet').chainId
+    if (solana) parseSolanaPublicKey(depositAddress)
     else if (!/^0x[\da-f]{40}$/i.test(depositAddress) || /^0x0{40}$/i.test(depositAddress)) {
       throw new Error('Invalid MCA deposit address')
     }
-    const recipient = context.fromChain === 'solana' ? depositAddress : depositAddress.toLowerCase()
+    const recipient = solana ? depositAddress : depositAddress.toLowerCase()
     if (
-      recipient === context.sender ||
+      recipient === sender ||
       recipient === source.tokenAddress ||
       /^1{32}$/.test(recipient) ||
       quote.depositMemo ||

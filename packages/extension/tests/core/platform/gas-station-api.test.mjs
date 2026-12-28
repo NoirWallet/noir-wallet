@@ -22,26 +22,35 @@ Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
 const { prepareGasStationDepositSend } =
   await import('../../../src/popup/pages/gas-station/deposit-modal/send.ts')
 const {
+  resolveGasStationDepositOrigin,
   resolveGasStationDepositPair,
   resolveGasStationDepositCreditAccount,
   resolveGasStationDepositGasCredit,
+  gasStationPrimaryNeedsZecDepositCredit,
   resolveGasStationDepositZcashRefund,
   resolveGasStationZcashDepositSource,
-  fetchGasStationDepositQuote
+  fetchGasStationDepositQuote,
+  withGasStationNativeNearDepositToken
 } = await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
 const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
   await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+const {
+  boundGasStationWithdrawFamilies,
+  filterGasStationWithdrawAssetsByBoundFamilies,
+  listGasStationWithdrawAssets
+} = await import('../../../src/popup/pages/gas-station/withdraw-modal/assets.ts')
 const { selectGasStationWithdrawAddresses } =
   await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
 import {
-  isDepositTokenAmountInput,
   listDepositPickerAssets,
   resolveDepositAssetAvailable,
   resolveDepositTokenAmount,
   tokenToUsd,
   usdToToken
 } from '../../../src/popup/pages/gas-station/deposit-modal/deposit-assets.ts'
+const { provisionalGasStationZcashDepositMaximumRaw } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/maximum.ts')
 
 const origin = 'https://apinoir.refburrow.top'
 const balance = { balance: '1.5', frozen: '0.5', available: '1', debt: '0' }
@@ -368,6 +377,64 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     ),
     null
   )
+  const derivedCredit = { chainFamily: 'evm', address: '0x' + '56'.repeat(20) }
+  const splitFamilyCatalog = {
+    ...mainCatalog,
+    accounts: [
+      mainCatalog.accounts[0],
+      {
+        ...mainCatalog.accounts[2],
+        networks: [
+          {
+            chain: {
+              family: 'zcash',
+              id: 'bip122:00040fe8ec8471911baa1db1266ea15d',
+              network: { kind: 'mainnet' }
+            },
+            addresses: [
+              {
+                value: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+                scheme: 'zcash-transparent-p2pkh',
+                privacy: 'transparent',
+                preferredForReceive: true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        walletId: 'main-wallet',
+        accountId: 'main-1',
+        accountIndex: 1,
+        walletCreatedAt: 3,
+        walletSource: { kind: 'software' },
+        networks: [
+          {
+            chain: { family: 'evm', id: 'eip155:42161', network: { kind: 'mainnet' } },
+            addresses: [
+              {
+                value: derivedCredit.address,
+                scheme: 'evm',
+                privacy: 'transparent',
+                preferredForReceive: true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  assert.equal(
+    resolveGasStationDepositCreditAccount(splitFamilyCatalog, 'evm', 'eip155:42161'),
+    null
+  )
+  assert.equal(resolveGasStationDepositGasCredit(splitFamilyCatalog, 'evm', 'eip155:42161'), null)
+  assert.equal(gasStationPrimaryNeedsZecDepositCredit(splitFamilyCatalog), true)
+  assert.equal(gasStationPrimaryNeedsZecDepositCredit(mainCatalog), false)
+  const zecCredit = {
+    chainFamily: 'zec',
+    address: '03' + 'ab'.repeat(32)
+  }
   const input = {
     network: 'mainnet',
     assetId: walletId,
@@ -495,6 +562,52 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     assert.equal(sentBody, undefined)
     const quote = await fetchGasStationDepositQuote(validQuoteInput)
     assert.equal(quote.quoteStatus, 'success')
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...validQuoteInput,
+        refundTo: derivedCredit.address,
+        creditAccount: derivedCredit,
+        accountCatalog: splitFamilyCatalog,
+        viewer: {
+          chainFamily: 'evm',
+          walletAddress: derivedCredit.address,
+          signingMode: 'public'
+        }
+      }),
+      /unavailable/
+    )
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...validQuoteInput,
+        refundTo: derivedCredit.address,
+        creditAccount: {
+          chainFamily: 'zec',
+          address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
+        },
+        accountCatalog: splitFamilyCatalog,
+        viewer: {
+          chainFamily: 'evm',
+          walletAddress: derivedCredit.address,
+          signingMode: 'public'
+        }
+      }),
+      /unavailable/
+    )
+    const derivedQuote = await fetchGasStationDepositQuote({
+      ...validQuoteInput,
+      refundTo: derivedCredit.address,
+      creditAccount: zecCredit,
+      accountCatalog: splitFamilyCatalog,
+      viewer: {
+        chainFamily: 'evm',
+        walletAddress: derivedCredit.address,
+        signingMode: 'public'
+      }
+    })
+    assert.equal(derivedQuote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'zec')
+    assert.equal(sentBody.gasDepositsAddress, zecCredit.address)
+    assert.equal(sentBody.refundTo, derivedCredit.address)
     const staleQuote = await fetchGasStationDepositQuote({
       ...validQuoteInput,
       portfolio: stalePortfolio
@@ -508,6 +621,125 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('Gas Station deposit matches native NEAR and wNEAR as separate wrap.near holdings', () => {
+  const usdc = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    symbol: 'USDC',
+    decimals: 6,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const wrapped = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    symbol: 'wNEAR',
+    decimals: 24,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    blockchain: 'near',
+    contractAddress: 'usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const catalog = [wrapped, usdt, usdc]
+  const expanded = withGasStationNativeNearDepositToken(catalog)
+  assert.equal(expanded[0].symbol, 'NEAR')
+  assert.equal(expanded[0].contractAddress, null)
+  assert.equal(expanded[1], wrapped)
+  const nativeAssetId = 'near:mainnet/slip44:397'
+  const wrappedAssetId = 'near:mainnet/nep141:wrap.near'
+  const usdtAssetId = 'near:mainnet/nep141:usdt.tether-token.near'
+  const portfolio = {
+    assets: [
+      {
+        asset: {
+          id: nativeAssetId,
+          chainId: 'near:mainnet',
+          kind: 'native',
+          namespace: 'slip44',
+          reference: '397'
+        },
+        metadata: { decimals: 24, symbol: 'NEAR' },
+        freshness: 'fresh',
+        balance: { availableRaw: '1', mainRaw: '1' }
+      },
+      {
+        asset: {
+          id: wrappedAssetId,
+          chainId: 'near:mainnet',
+          kind: 'token',
+          namespace: 'nep141',
+          reference: 'wrap.near'
+        },
+        metadata: { decimals: 24, symbol: 'wNEAR' },
+        freshness: 'fresh',
+        balance: { availableRaw: '1', mainRaw: '1' }
+      },
+      {
+        asset: {
+          id: usdtAssetId,
+          chainId: 'near:mainnet',
+          kind: 'token',
+          namespace: 'nep141',
+          reference: 'usdt.tether-token.near'
+        },
+        metadata: { decimals: 6, symbol: 'USDT' },
+        freshness: 'fresh',
+        balance: { availableRaw: '1', mainRaw: '1' }
+      }
+    ]
+  }
+  const nativeOrigin = resolveGasStationDepositOrigin({
+    assetId: nativeAssetId,
+    network: 'mainnet',
+    portfolio,
+    catalog,
+    requireFresh: false
+  })
+  const wrappedOrigin = resolveGasStationDepositOrigin({
+    assetId: wrappedAssetId,
+    network: 'mainnet',
+    portfolio,
+    catalog,
+    requireFresh: false
+  })
+  const usdtOrigin = resolveGasStationDepositOrigin({
+    assetId: usdtAssetId,
+    network: 'mainnet',
+    portfolio,
+    catalog,
+    requireFresh: false
+  })
+  assert.equal(nativeOrigin?.assetId, 'nep141:wrap.near')
+  assert.equal(nativeOrigin?.contractAddress, null)
+  assert.equal(nativeOrigin?.symbol, 'NEAR')
+  assert.equal(wrappedOrigin, wrapped)
+  assert.equal(usdtOrigin, usdt)
+  assert.deepEqual(
+    resolveGasStationDepositPair({
+      assetId: nativeAssetId,
+      network: 'mainnet',
+      portfolio,
+      catalog,
+      target: { recipient, protocolId: `nep141:${contract}` },
+      requireFresh: false
+    }),
+    {
+      origin: nativeOrigin,
+      destination: usdc,
+      recipient
+    }
+  )
 })
 
 test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async () => {
@@ -622,6 +854,20 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
     chainFamily: 'evm',
     address: '0x' + '12'.repeat(20)
   })
+  const zcashOnlyCatalog = {
+    ...accountCatalog,
+    accounts: [
+      {
+        ...accountCatalog.accounts[0],
+        networks: accountCatalog.accounts[0].networks.filter(
+          network => network.chain.family === 'zcash'
+        )
+      }
+    ]
+  }
+  const zecCredit = { chainFamily: 'zec', address: '03' + 'ab'.repeat(32) }
+  assert.equal(resolveGasStationDepositGasCredit(zcashOnlyCatalog, 'zcash', zcashChainId), null)
+  assert.equal(gasStationPrimaryNeedsZecDepositCredit(zcashOnlyCatalog), true)
   const originalFetch = globalThis.fetch
   let sentBody
   globalThis.fetch = async (_url, init) => {
@@ -666,6 +912,19 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
     assert.equal(shieldedQuote.quoteStatus, 'success')
     assert.equal(sentBody.refundTo, shielded)
     assert.equal(sentBody.user, derived)
+    const zcashOnlyQuote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '100000000',
+      availableRaw: '100000000',
+      refundTo: transparent,
+      creditAccount: zecCredit,
+      accountCatalog: zcashOnlyCatalog,
+      viewer: { chainFamily: 'zcash', walletAddress: transparent, signingMode: 'transparent' }
+    })
+    assert.equal(zcashOnlyQuote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'zec')
+    assert.equal(sentBody.gasDepositsAddress, zecCredit.address)
+    assert.equal(sentBody.refundTo, transparent)
     await assert.rejects(
       fetchGasStationDepositQuote({
         ...input,
@@ -762,6 +1021,8 @@ test('Gas Station withdrawal quote matches NEAR USDC to the selected destination
   }
   assert.equal(gasStationWithdrawAmountRaw('10.5'), '10500000')
   assert.equal(gasStationWithdrawAmountRaw('0'), null)
+  assert.equal(gasStationWithdrawAmountRaw('01'), null)
+  assert.equal(gasStationWithdrawAmountRaw('1.'), null)
   assert.deepEqual(resolveGasStationWithdrawPair(input), {
     origin: catalog[0],
     destination: catalog[1],
@@ -787,6 +1048,144 @@ test('Gas Station withdrawal quote matches NEAR USDC to the selected destination
   await assert.rejects(
     fetchGasStationWithdrawQuote({ ...input, amount: '0', recipient: input.recipient }),
     /unavailable/
+  )
+})
+
+test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens', () => {
+  const dai = {
+    assetId: 'nep141:eth-dai.omft.near',
+    blockchain: 'eth',
+    contractAddress: '0x' + 'da'.repeat(20),
+    symbol: 'DAI',
+    decimals: 18,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const ethUsdc = {
+    assetId: 'nep141:eth-usdc.omft.near',
+    blockchain: 'eth',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    symbol: 'USDC',
+    decimals: 6,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const btc = {
+    assetId: 'nep141:btc.omft.near',
+    blockchain: 'btc',
+    symbol: 'BTC',
+    decimals: 8,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const deprecated = {
+    assetId: 'nep245:v2_1.omni.hot.tg:56_11111111111111111111',
+    blockchain: 'bsc',
+    symbol: 'BNB(DEPRECATED)',
+    decimals: 18,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const chain = {
+    ...nearChain,
+    chain: 'eth',
+    chain_family: 'evm',
+    chain_id: 1,
+    tokens: [
+      {
+        chain: 'eth',
+        symbol: 'USDC',
+        contract: ethUsdc.contractAddress,
+        decimals: 6,
+        deposit_enabled: false,
+        withdraw_enabled: true
+      }
+    ]
+  }
+  const assets = listGasStationWithdrawAssets({
+    chains: [chain],
+    catalog: [dai, ethUsdc, btc, deprecated],
+    network: 'mainnet'
+  })
+  assert.deepEqual(
+    assets.map(asset => asset.key),
+    ['stable:eth:USDC', 'asset:nep141:eth-dai.omft.near']
+  )
+  assert.equal(
+    resolveGasStationWithdrawPair({
+      network: 'mainnet',
+      catalog: [
+        {
+          assetId: `nep141:${contract}`,
+          blockchain: 'near',
+          contractAddress: contract,
+          symbol: 'USDC',
+          decimals: 6,
+          price: 1,
+          priceUpdatedAt: new Date(0).toISOString()
+        },
+        dai
+      ],
+      origin: { recipient, protocolId: `nep141:${contract}` },
+      assetId: dai.assetId,
+      recipient: '0x' + 'ab'.repeat(20)
+    })?.destination.assetId,
+    dai.assetId
+  )
+  assert.equal(
+    resolveGasStationWithdrawPair({
+      network: 'mainnet',
+      catalog: [dai],
+      origin: { recipient, protocolId: `nep141:${contract}` },
+      chain,
+      token: 'USDC',
+      assetId: dai.assetId,
+      recipient: '0x' + 'ab'.repeat(20)
+    }),
+    null
+  )
+  const solUsdc = {
+    assetId: 'nep141:sol-usdc.omft.near',
+    blockchain: 'sol',
+    contractAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    symbol: 'USDC',
+    decimals: 6,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const mixed = listGasStationWithdrawAssets({
+    chains: [
+      chain,
+      {
+        ...nearChain,
+        chain: 'sol',
+        chain_family: 'solana',
+        chain_id: 0,
+        tokens: [
+          {
+            chain: 'sol',
+            symbol: 'USDC',
+            contract: solUsdc.contractAddress,
+            decimals: 6,
+            deposit_enabled: true,
+            withdraw_enabled: true
+          }
+        ]
+      }
+    ],
+    catalog: [dai, ethUsdc, solUsdc, btc, deprecated],
+    network: 'mainnet'
+  })
+  assert.deepEqual(
+    filterGasStationWithdrawAssetsByBoundFamilies(
+      mixed,
+      boundGasStationWithdrawFamilies([
+        { chain_family: 'evm', address: '0x' + 'ab'.repeat(20), bound: true },
+        { chain_family: 'solana', address: '11111111111111111111111111111111', bound: false },
+        { chain_family: 'near', address: 'alice.near', bound: false }
+      ])
+    ).map(asset => asset.key),
+    ['stable:eth:USDC', 'asset:nep141:eth-dai.omft.near']
   )
 })
 
@@ -892,6 +1291,19 @@ test('Gas Station send refuses changed scope, unsupported memo and stale quotes 
     /quote/
   )
   assert.equal(prepared, 0)
+  const staleAsset = { ...asset, freshness: 'stale' }
+  await assert.rejects(
+    prepareGasStationDepositSend(
+      {
+        ...input,
+        source: { ...source, asset: staleAsset },
+        context: { ...context, portfolio: { ...portfolio, assets: [staleAsset] } }
+      },
+      client
+    ),
+    /unexpected prepare/
+  )
+  assert.equal(prepared, 1)
 })
 
 test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpaid fees', async () => {
@@ -1005,6 +1417,7 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
   }
   let estimated = 0
   const zcash = {
+    estimateMaximum: async () => ({ maxAmountZats: '99990000', feeZats: '10000' }),
     estimateDeposit: async () => {
       estimated++
       return {
@@ -1054,11 +1467,15 @@ test('Gas Station ZEC send refuses changed scope, memo, expired quotes and unpai
   )
   await assert.rejects(
     prepareGasStationDepositSend(input, undefined, {
-      estimateDeposit: async () => ({
-        feeZats: '10000',
-        marginalFeeZats: '5000',
-        feeQuote: { id: 'fee-1', expiresAt: Date.now() + 60_000, standardMarginalFeeZats: 5000 }
-      })
+      estimateMaximum: async () => ({ maxAmountZats: '99990000', feeZats: '10000' }),
+      estimateDeposit: async () => {
+        estimated++
+        return {
+          feeZats: '10000',
+          marginalFeeZats: '5000',
+          feeQuote: { id: 'fee-1', expiresAt: Date.now() + 60_000, standardMarginalFeeZats: 5000 }
+        }
+      }
     }),
     /Insufficient/
   )
@@ -1325,6 +1742,47 @@ test('Gas Station accepts numeric withdrawal submission IDs for detail polling',
   })
   assert.deepEqual(created, { id: '1', status: 'PENDING' })
   assert.deepEqual(calls, ['/v1/gas-station/withdrawals'])
+  const bodies = []
+  const assetClient = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async (_url, options) => {
+      bodies.push(JSON.parse(String(options.body)))
+      return new Response(JSON.stringify({ code: 0, data: { id: 2, status: 'PENDING' } }), {
+        status: 200
+      })
+    }
+  })
+  await assetClient.createWithdrawal({
+    idempotency_key: 'key-asset',
+    asset_id: 'nep141:eth-dai.omft.near',
+    recipient: '0x' + 'ab'.repeat(20),
+    amount: '10.5',
+    time: Date.now(),
+    signature: 'test-signature'
+  })
+  assert.deepEqual(bodies[0], {
+    idempotency_key: 'key-asset',
+    asset_id: 'nep141:eth-dai.omft.near',
+    recipient: '0x' + 'ab'.repeat(20),
+    amount: '10.5',
+    time: bodies[0].time,
+    signature: 'test-signature'
+  })
+  assert.throws(
+    () =>
+      assetClient.createWithdrawal({
+        idempotency_key: 'key-mixed',
+        chain: 'eth',
+        token: 'USDC',
+        asset_id: 'nep141:eth-dai.omft.near',
+        recipient: '0x' + 'ab'.repeat(20),
+        amount: '10.5',
+        time: Date.now(),
+        signature: 'test-signature'
+      }),
+    /Invalid withdrawal request|Invalid token/
+  )
 })
 
 test('Gas Station refuses incompatible retry inputs before sending', async () => {
@@ -1663,8 +2121,13 @@ test('Gas Station deposit amount conversion keeps Max fills exact and USD input 
   assert.equal(usdToToken('10.00', '1250', 18), '0.008')
   assert.equal(tokenToUsd('0.008', '1250'), '10.00')
   assert.equal(resolveDepositTokenAmount('0.009123456789123456', 18), '0.009123456789123456')
-  assert.equal(isDepositTokenAmountInput('0.0091234567891234567', 18), false)
-  assert.equal(isDepositTokenAmountInput('0.00', 18), true)
+  assert.equal(resolveDepositTokenAmount('0.0091234567891234567', 18), null)
+})
+
+test('Gas Station ZEC Max leaves a network-fee reserve instead of the full balance', () => {
+  assert.equal(provisionalGasStationZcashDepositMaximumRaw('560102', 'standard'), '542102')
+  assert.equal(provisionalGasStationZcashDepositMaximumRaw('18000', 'standard'), null)
+  assert.equal(provisionalGasStationZcashDepositMaximumRaw('0', 'standard'), null)
 })
 
 test('Gas Station deposit intent stays current until amount, asset, account, wallet, or network changes', () => {

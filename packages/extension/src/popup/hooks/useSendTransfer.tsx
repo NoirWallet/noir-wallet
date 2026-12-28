@@ -7,7 +7,11 @@ import {
   isTransferAmountSpendable,
   selectNativeMaximumRaw
 } from '@/core/transactions/transfer-maximum'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitAmount,
+  formatBaseUnitDecimalAmount,
+  parsePositiveDisplayUnitAmount
+} from '@/lib/number-format'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type {
   SendTransferNotice,
@@ -23,7 +27,7 @@ import {
   estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
+import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
 import { isWalletPopupHandoff } from '@/popup/services/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
@@ -246,7 +250,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     ? isNative
       ? nativeMaximumRaw
       : selectedRaw
-    : parseSendAmount(manualAmount, asset.metadata.decimals)
+    : parsePositiveDisplayUnitAmount(manualAmount, asset.metadata.decimals)
   const maximumNotice =
     isNative &&
     maxSelected &&
@@ -262,7 +266,6 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       : null
 
   const setInputAmount = (value: string) => {
-    if (!/^\d*\.?\d*$/.test(value)) return
     clearMaximum()
     setAmount(value)
   }
@@ -570,6 +573,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     feeSymbol: config.feeSymbol,
     totalLabel: config.totalLabel,
     amount,
+    decimals: asset.metadata.decimals,
     recipient,
     selectedRecipient,
     recipientInvalid: Boolean(recipient && !parsedRecipient),
