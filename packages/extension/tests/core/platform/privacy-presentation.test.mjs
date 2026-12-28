@@ -1101,10 +1101,12 @@ test('home asset domains count each EVM and Zcash balance once', () => {
   expect(getAssetDomainRaw(zcashAsset, 'shield')).toBe('6')
   const discoveredZec = {
     ...zcashAsset,
-    balance: { ...zcashAsset.balance, totalRaw: '12', bonsaiRaw: '2' }
+    balance: { ...zcashAsset.balance, totalRaw: '13', bonsaiRaw: '3' }
   }
-  expect(getAssetDomainRaw(discoveredZec, 'public')).toBe('6')
-  expect(getAssetDomainRaw(discoveredZec, 'shield')).toBe('6')
+  const zecDetail = getAssetDetailCategories(discoveredZec, null, false)
+  expect(zecDetail.raw).toEqual({ all: '13', public: '7', shield: '6', private: null })
+  expect(getAssetDomainRaw(discoveredZec, 'public')).toBe(zecDetail.raw.public)
+  expect(getAssetDomainRaw(discoveredZec, 'shield')).toBe(zecDetail.raw.shield)
   expect(
     publicZecRows(discoveredZec)?.map(({ source, asset }) => [
       source,
@@ -1114,7 +1116,7 @@ test('home asset domains count each EVM and Zcash balance once', () => {
     ])
   ).toEqual([
     ['transparent', zcashAsset.asset.id, '4', '12'],
-    ['bonsai', zcashAsset.asset.id, '2', '6']
+    ['bonsai', zcashAsset.asset.id, '3', '9']
   ])
   expect(getAssetDomainRaw(zcashAsset, 'private')).toBe('0')
   expect(projectPortfolioForDomain(model, 'public').chains[1].assets[0].balance.totalRaw).toBe('4')

@@ -55,11 +55,10 @@ function selectZcashDomainBalanceRaw(
   domain: Exclude<PortfolioDomain, 'all'>
 ): string | null {
   if (domain === 'private') return '0'
-  if (!completeRawParts(balance.totalRaw, [balance.transparentRaw, balance.shieldedRaw])) {
-    return null
-  }
-  if (domain === 'public') return balance.transparentRaw ?? null
-  return balance.shieldedRaw ?? null
+  const { transparentRaw, shieldedRaw, bonsaiRaw = '0' } = balance
+  if (!completeRawParts(balance.totalRaw, [transparentRaw, shieldedRaw, bonsaiRaw])) return null
+  if (domain === 'public') return (BigInt(transparentRaw!) + BigInt(bonsaiRaw)).toString()
+  return shieldedRaw ?? null
 }
 
 function nearDomainSplitReady(balance: PortfolioBalanceView): boolean {
