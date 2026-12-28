@@ -5,6 +5,7 @@ import {
   type ActivityScope
 } from '@/core/activity'
 import type { TransactionGraph } from '@/core/transactions/domain'
+import type { ActivityReadOptions } from '@/core/chains/chain-adapter'
 import type { Transaction } from '@/types'
 import type { StorageV2ReadRepository, TransactionRepository } from '@/ports/repositories'
 import { resolveZcashHistory } from '@/infrastructure/chains/chain-adapters'
@@ -51,15 +52,6 @@ export interface ActivityCoordinatorOptions {
   readonly loadHiddenIncomingHashes?: (
     scope: ActivityScope
   ) => Promise<readonly { readonly chainId: string; readonly hash: string }[]>
-}
-
-export interface ActivityReadOptions {
-  readonly forDisplay?: boolean
-  readonly includeSupplemental?: boolean
-  readonly accountMode?: 'main' | 'private' | 'all'
-  readonly chainIds?: readonly string[]
-  readonly historyPageCount?: number
-  readonly protocolProvider?: 'Confidential Intents'
 }
 
 export class ActivityCoordinator {

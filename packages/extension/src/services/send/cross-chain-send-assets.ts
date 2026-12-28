@@ -1,7 +1,7 @@
 import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
 import { type RheaSwapCatalogResult, type RheaSwapToken } from '@/services/swap/rhea'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-import { parseNearAccountId } from '@/core/chains/near'
+import { addressAdapters } from '@/core/chains/address-adapter'
 import {
   isNearBridgeFungibleContract,
   isNearFungibleContractId,
@@ -475,19 +475,13 @@ export function isCrossChainSendRecipientValid(
   address: string
 ): boolean {
   if (!destination || !address) return false
-  if (destination.rheaChainId === 'solana') {
-    try {
-      return parseSolanaPublicKey(address) === address
-    } catch {
-      return false
-    }
+  const family = RHEA_SWAP_CHAIN_CATALOG.find(
+    chain => chain.apiChainId === destination.rheaChainId
+  )?.walletFamily
+  if (family !== 'evm' && family !== 'solana' && family !== 'near') return false
+  try {
+    return addressAdapters[family].validateAddress(address) === address
+  } catch {
+    return false
   }
-  if (destination.rheaChainId === 'near') {
-    try {
-      return parseNearAccountId(address) === address
-    } catch {
-      return false
-    }
-  }
-  return /^0x[0-9a-fA-F]{40}$/.test(address)
 }

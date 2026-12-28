@@ -3,6 +3,7 @@ import { selectAddressBookContactsForChain } from '@/core/address-book/address-b
 import type { Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
+import { getAccountAddress } from '@/core/chains/address-adapter'
 import { receivingAddresses } from '@/services/account/account-network-presentation'
 import type { SwitcherGroup } from '@/services/account/account-list-model'
 import type {
@@ -84,9 +85,8 @@ export function buildMyAccountRecipientGroups(
     if (!network && !options.includeUnavailableAccounts) continue
 
     const isZcash = network?.chain.family === 'zcash'
-    const isEvm = network?.chain.family === 'evm'
-    const isNear = network?.chain.family === 'near'
-    const showsExecutionAccounts = isEvm || isNear
+    const showsExecutionAccounts =
+      network?.chain.family === 'evm' || network?.chain.family === 'near'
     if (
       account.active &&
       network &&
@@ -105,26 +105,17 @@ export function buildMyAccountRecipientGroups(
         getBonsaiReceiveAddress(retained, account.accountId, DEFAULT_NETWORK)
       ).addresses
     } else if (network) {
-      const preferred =
-        network.addresses.find(address => address.preferredForReceive) ?? network.addresses[0]
+      const preferred = getAccountAddress(network)
       if (preferred) receiveAddresses = [preferred]
     }
+    const privateAddress = options.incognitoReadyAccountKeys?.has(accountKey)
+      ? getAccountAddress(network, 'private')
+      : undefined
     const candidates: readonly MyAccountRecipientAddress[] =
       showsExecutionAccounts && network
         ? [
             ...receiveAddresses.map(address => ({ ...address, executionMode: 'main' as const })),
-            ...(network.privateExecutionAddress &&
-            options.incognitoReadyAccountKeys?.has(accountKey)
-              ? [
-                  {
-                    value: network.privateExecutionAddress,
-                    scheme: isNear ? 'near' : 'evm',
-                    privacy: 'transparent' as const,
-                    preferredForReceive: false,
-                    executionMode: 'private' as const
-                  }
-                ]
-              : [])
+            ...(privateAddress ? [{ ...privateAddress, executionMode: 'private' as const }] : [])
           ]
         : receiveAddresses
     const addresses = candidates.filter(address => {

@@ -2,19 +2,27 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { ZCASH_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { resolveKeyDomain } from '@/core/accounts/application/key-source-chain-policy'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { ChainAdapterRegistry, type ChainAdapterScope } from '@/core/chains/chain-adapter'
+import {
+  ChainAdapterRegistry,
+  defineChainCapabilities,
+  type AccountOperations,
+  type AdapterFamily,
+  type ChainAdapterScope,
+  type ChainFamilyAdapter,
+  type Recovery,
+  type Resync,
+  type Rotation
+} from '@/core/chains/chain-adapter'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry,
   getZcashChainId,
   parseChainId,
   type AddressGatedChainRegistry,
-  type ChainDefinition,
   type ChainFamily
 } from '@/core/chains/registry'
-import type { Network, Transaction } from '@/types'
+import type { Network } from '@/types'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
-import type { ActivityReadOptions } from '@/infrastructure/activity/activity-coordinator'
 import { projectZcashV1Activity } from '@/infrastructure/activity/zcash-v1-activity-source'
 import type { ActivityScope } from '@/core/activity'
 import {
@@ -64,56 +72,10 @@ interface BalanceContext {
   ) => Omit<ReadZcashPortfolioInput, 'chainId' | 'chainAccount' | 'chains' | 'assets'>
 }
 
-type HistoryReader = (
-  scope: ActivityScope,
-  options: ActivityReadOptions
-) => Promise<readonly Transaction[]>
-interface Rotation<Result> {
-  readonly prepare: (walletId: string, accountId: string) => Promise<unknown>
-  readonly rotate: (walletId: string, accountId: string) => Promise<Result>
-}
+type Adapter = ChainFamilyAdapter<AccountOperations<BalanceContext>>
 
-interface Recovery {
-  readonly walletId: string
-  readonly accountId: string
-  readonly network: Network
-  readonly assertCurrent: () => Promise<void>
-}
-
-interface Resync<Scope extends Recovery> {
-  readonly recovery: Scope
-  readonly birthdayHeight: number
-  readonly schedule: (walletId: string, run: () => Promise<void>) => Promise<void>
-  readonly resync: (scope: Scope, birthdayHeight: number) => Promise<void>
-}
-
-interface Adapter {
-  readonly family: ChainFamily
-  readonly balance: (
-    chain: ChainDefinition,
-    context: BalanceContext
-  ) => readonly PortfolioSourceReader[]
-  readonly history?: (
-    scope: ActivityScope,
-    options: ActivityReadOptions,
-    load: HistoryReader
-  ) => Promise<{
-    transactions: readonly Transaction[]
-    activity: ReturnType<typeof projectZcashV1Activity>
-  }>
-  readonly rotate?: <Result>(
-    scope: ChainAdapterScope,
-    operation: Rotation<Result>
-  ) => Promise<Result>
-  readonly resync?: <Scope extends Recovery>(
-    scope: ChainAdapterScope,
-    operation: Resync<Scope>
-  ) => Promise<void>
-}
-
-export function singleChainAdapter(family: ChainFamily): Adapter {
+function singleChainAdapter(family: AdapterFamily): AccountOperations<BalanceContext> {
   return {
-    family,
     balance: (chain, context) => {
       const source = context.sources[family]?.()
       if (!source || parseChainId(source.chainId).id !== chain.id) return []
@@ -198,9 +160,8 @@ export function zcashBalanceReader(
   }
 }
 
-const adapters: readonly Adapter[] = [
-  {
-    family: 'zcash',
+const adapters = defineChainCapabilities({
+  zcash: {
     balance: (_, context) => [zcashBalanceReader(context.common, context.zcash)],
     history: async (scope, options, load) => {
       const transactions = options.protocolProvider ? [] : await load(scope, options)
@@ -224,8 +185,7 @@ const adapters: readonly Adapter[] = [
       await schedule(scope.keyDomainId, () => resync(recovery, birthdayHeight))
     }
   },
-  {
-    family: 'evm',
+  evm: {
     balance: (chain, context) =>
       context.evmNetworks
         .filter(config => parseChainId(config.chainId).id === chain.id)
@@ -243,17 +203,20 @@ const adapters: readonly Adapter[] = [
           }
         })
   },
-  { family: 'bitcoin', balance: (_, context) => [bitcoinBalanceReader(context.bitcoin())] },
-  singleChainAdapter('solana'),
-  singleChainAdapter('near')
-]
+  bitcoin: { balance: (_, context) => [bitcoinBalanceReader(context.bitcoin())] },
+  solana: singleChainAdapter('solana'),
+  near: singleChainAdapter('near')
+} satisfies Record<AdapterFamily, AccountOperations<BalanceContext>>)
 
 export function createChainAdapters(
   network: Network,
   chains: AddressGatedChainRegistry,
   additional: readonly Adapter[] = []
 ) {
-  return new ChainAdapterRegistry(network, chains, [...adapters, ...additional])
+  return new ChainAdapterRegistry<Adapter>(network, chains, [
+    ...Object.values(adapters),
+    ...additional
+  ])
 }
 
 export function registerBalanceReaders(

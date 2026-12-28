@@ -1,12 +1,8 @@
 import { readRecord } from '@/lib/record'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import {
-  parseSupportedBitcoinAddress,
-  type BitcoinSupportedAddressType
-} from '@/core/chains/bitcoin'
+import { addressAdapters } from '@/core/chains/address-adapter'
+import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { parseBitcoinAddressType } from '@/infrastructure/chains/bitcoin'
-import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -73,33 +69,21 @@ function parseTarget(
     throw new Error('Receive target has invalid values')
   }
   const chain = chains.resolve(target.chainId)
-  if (target.kind === 'evm') {
-    assertExactKeys(target, ['chainId', 'kind', 'address'], 'Receive target')
-    if (chain.family !== 'evm' || !/^0x[0-9a-fA-F]{40}$/.test(target.address)) {
-      throw new Error('Invalid EVM receive target')
-    }
-    return Object.freeze({ chain, kind: 'evm', address: target.address })
-  }
+  if (chain.family !== target.kind) throw new Error('Invalid receive target chain')
   if (target.kind === 'bitcoin') {
     assertExactKeys(target, ['chainId', 'kind', 'address', 'addressType'], 'Receive target')
-    if (chain.family !== 'bitcoin') throw new Error('Invalid Bitcoin receive target chain')
     const addressType = parseBitcoinAddressType(target.addressType)
-    return Object.freeze({
+    const address = addressAdapters.bitcoin.validateAddress(
+      target.address,
       chain,
-      kind: 'bitcoin',
-      addressType,
-      address: parseSupportedBitcoinAddress(target.address, chain.id, addressType)
-    })
+      `bitcoin-${addressType}`
+    )
+    return Object.freeze({ chain, kind: 'bitcoin', addressType, address })
   }
-  if (target.kind === 'solana') {
+  if (target.kind === 'evm' || target.kind === 'solana' || target.kind === 'near') {
     assertExactKeys(target, ['chainId', 'kind', 'address'], 'Receive target')
-    if (chain.family !== 'solana') throw new Error('Invalid Solana receive target chain')
-    return Object.freeze({ chain, kind: 'solana', address: parseSolanaPublicKey(target.address) })
-  }
-  if (target.kind === 'near') {
-    assertExactKeys(target, ['chainId', 'kind', 'address'], 'Receive target')
-    if (chain.family !== 'near') throw new Error('Invalid NEAR receive target chain')
-    return Object.freeze({ chain, kind: 'near', address: parseNearAccountId(target.address) })
+    const address = addressAdapters[target.kind].validateAddress(target.address, chain)
+    return Object.freeze({ chain, kind: target.kind, address })
   }
   throw new Error('Unsupported receive target kind')
 }

@@ -6,9 +6,7 @@ import {
 } from '@/core/accounts/execution-identity'
 import type { Network } from '@/types'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
-import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { addressAdapters, type AccountAddress } from '@/core/chains/address-adapter'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -31,12 +29,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 const ADDRESS_PRIVACY = new Set(['transparent', 'shielded', 'mixed'])
 
-export interface AccountNetworkAddressView {
-  readonly value: string
-  readonly scheme: string
-  readonly privacy: 'transparent' | 'shielded' | 'mixed'
-  readonly preferredForReceive: boolean
-}
+export type AccountNetworkAddressView = AccountAddress
 
 export interface AccountNetworkView {
   readonly chain: ChainDefinition
@@ -228,45 +221,8 @@ function parseAddress(value: unknown, chain: ChainDefinition): AccountNetworkAdd
     throw new Error('Invalid Account network Address')
   }
 
-  if (chain.family === 'evm') {
-    if (address.scheme !== 'evm' || !/^0x[0-9a-fA-F]{40}$/.test(address.value)) {
-      throw new Error('Invalid EVM Account network Address')
-    }
-  } else if (chain.family === 'bitcoin') {
-    const addressTypes = {
-      'bitcoin-p2pkh': 'p2pkh',
-      'bitcoin-p2sh-p2wpkh': 'p2sh-p2wpkh',
-      'bitcoin-p2wpkh': 'p2wpkh',
-      'bitcoin-p2tr': 'p2tr'
-    } as const
-    const addressType = addressTypes[address.scheme as keyof typeof addressTypes]
-    if (!addressType) {
-      throw new Error('Invalid Bitcoin Account network Address scheme')
-    }
-    parseSupportedBitcoinAddress(address.value, chain.id, addressType)
-  } else if (chain.family === 'zcash') {
-    const shieldedPrefix = chain.network.kind === 'mainnet' ? 'u1' : 'utest1'
-    const transparentPrefix = chain.network.kind === 'mainnet' ? 't1' : 'tm'
-    const validShielded =
-      address.scheme === 'zcash-shielded-unified' && address.value.startsWith(shieldedPrefix)
-    const validTransparent =
-      address.scheme === 'zcash-transparent-p2pkh' && address.value.startsWith(transparentPrefix)
-    if (!validShielded && !validTransparent) {
-      throw new Error('Invalid Zcash Account network Address')
-    }
-  } else if (chain.family === 'solana') {
-    if (address.scheme !== 'solana') {
-      throw new Error('Invalid Solana Account network Address scheme')
-    }
-    parseSolanaPublicKey(address.value)
-  } else if (chain.family === 'near') {
-    if (address.scheme !== 'near') {
-      throw new Error('Invalid NEAR Account network Address scheme')
-    }
-    parseNearAccountId(address.value)
-  } else {
-    throw new Error('Unsupported Account network family')
-  }
+  if (chain.family === 'tron') throw new Error('Unsupported Account network family')
+  addressAdapters[chain.family].validateAddress(address.value, chain, address.scheme)
 
   return Object.freeze({
     value: address.value,

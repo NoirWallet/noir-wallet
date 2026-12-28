@@ -1,4 +1,5 @@
 import { parseNearAccountId } from '@/core/chains/near'
+import { getAccountAddress } from '@/core/chains/address-adapter'
 import {
   nearDirectQuoteAsset,
   nearQuoteCatalogProtocolAssetId
@@ -94,9 +95,7 @@ export function selectNearSendCatalogAccount(input: {
   return readNearSendAccount({
     accountIndex: entry.accountIndex,
     walletKind: entry.walletSource.kind,
-    mainAccountId:
-      network.addresses.find(address => address.preferredForReceive)?.value ??
-      network.addresses[0]?.value,
+    mainAccountId: getAccountAddress(network)?.value,
     persistedPeaAccountId: network.privateExecutionAddress
   })
 }
