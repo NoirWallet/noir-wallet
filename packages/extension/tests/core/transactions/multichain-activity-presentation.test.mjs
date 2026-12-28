@@ -21,6 +21,7 @@ import {
   getActivityProgressSteps,
   getActivityStatusPresentation,
   getConfirmedFailedActivityAmount,
+  getActivityAccountRouteLabel,
   getActivitySwapPresentation,
   resolveActivityDisplayAmount,
   getClusterSettledDestination,
@@ -560,6 +561,130 @@ test.describe('Multichain Activity presentation', () => {
     expect(route?.destinationAccountMode).toBe('Public')
     expect(getActivityRouteTitle(item, route, { viewedDomain: 'private' })).toBe('Send')
     expect(getActivityRouteTitle(item, route, { viewedDomain: 'public' })).toBe('Receive')
+  })
+
+  test('labels an Incognito swap to an owned Zcash u1 recipient as Shield', () => {
+    const nearChainId = 'near:mainnet'
+    const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+    const pea = 'a'.repeat(64)
+    const shielded = 'u1ownedshieldedrecipient'
+    const transparent = 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
+    const sourceAssetId = `${nearChainId}/nep141:usdt.tether-token.near`
+    const destinationAssetId = `${zcashChainId}/slip44:133`
+    const addressModes = buildActivityExecutionAddressModes([
+      {
+        chain: { id: nearChainId, family: 'near' },
+        addresses: [{ value: 'b'.repeat(64) }],
+        privateExecutionAddress: pea
+      },
+      {
+        chain: { id: zcashChainId, family: 'zcash' },
+        addresses: [
+          { value: shielded, privacy: 'shielded' },
+          { value: transparent, privacy: 'transparent' }
+        ]
+      }
+    ])
+    const assets = new Map([
+      [sourceAssetId, { metadata: { symbol: 'USDC', decimals: 6 } }],
+      [destinationAssetId, { metadata: { symbol: 'ZEC', decimals: 8 } }]
+    ])
+    const chains = new Map([
+      [nearChainId, { displayName: 'NEAR' }],
+      [zcashChainId, { displayName: 'Zcash' }]
+    ])
+    const swap = recipient => ({
+      ...failedItem({ transactionHash: 'z596xHJoyJNKaKrjZP476naVT7x7mM1mbQ6oLotgiPix' }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      completeness: 'complete',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: sourceAssetId, amountRaw: '1691100' },
+        counterAmount: { assetId: destinationAssetId, amountRaw: '1755' },
+        sender: { chainId: nearChainId, address: pea },
+        recipient: { chainId: zcashChainId, address: recipient },
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          destination: { chainId: zcashChainId, recipient, assetId: destinationAssetId }
+        }
+      }
+    })
+
+    const shieldedRoute = getActivitySwapPresentation(swap(shielded), assets, chains, addressModes)
+    expect(shieldedRoute?.sourceAccountMode).toBe('Confidential')
+    expect(shieldedRoute?.destinationAccountMode).toBe('Shield')
+    expect(getActivityAccountRouteLabel(shieldedRoute)).toBe('Incognito → Shield')
+
+    const transparentRoute = getActivitySwapPresentation(
+      swap(transparent),
+      assets,
+      chains,
+      addressModes
+    )
+    expect(transparentRoute?.destinationAccountMode).toBe('Public')
+
+    const externalRoute = getActivitySwapPresentation(
+      swap('u1externalshieldedrecipient'),
+      assets,
+      chains,
+      addressModes
+    )
+    expect(externalRoute?.destinationAccountMode).toBeUndefined()
+  })
+
+  test('resolves an EVM-source swap destination from the protocol Zcash recipient', () => {
+    const evmChainId = 'eip155:1'
+    const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+    const pea = `0x${'2'.repeat(40)}`
+    const shielded = 'u1ownedshieldedrecipient'
+    const sourceAssetId = `${evmChainId}/slip44:60`
+    const destinationAssetId = `${zcashChainId}/slip44:133`
+    const addressModes = buildActivityExecutionAddressModes([
+      {
+        chain: { id: evmChainId, family: 'evm' },
+        addresses: [{ value: `0x${'1'.repeat(40)}` }],
+        privateExecutionAddress: pea
+      },
+      {
+        chain: { id: zcashChainId, family: 'zcash' },
+        addresses: [{ value: shielded, privacy: 'shielded' }]
+      }
+    ])
+    const item = {
+      ...failedItem({ transactionHash }),
+      kind: 'swap',
+      status: 'final',
+      failureCode: undefined,
+      completeness: 'complete',
+      snapshot: {
+        schemaVersion: 1,
+        direction: 'outgoing',
+        primaryAmount: { assetId: sourceAssetId, amountRaw: '1000000000000000' },
+        counterAmount: { assetId: destinationAssetId, amountRaw: '1755' },
+        sender: { chainId: evmChainId, address: pea },
+        recipient: { chainId: evmChainId, address: `0x${'d'.repeat(40)}` },
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          destination: { chainId: zcashChainId, recipient: shielded, assetId: destinationAssetId }
+        }
+      }
+    }
+    const assets = new Map([
+      [sourceAssetId, { metadata: { symbol: 'ETH', decimals: 18 } }],
+      [destinationAssetId, { metadata: { symbol: 'ZEC', decimals: 8 } }]
+    ])
+    const chains = new Map([
+      [evmChainId, { displayName: 'Ethereum' }],
+      [zcashChainId, { displayName: 'Zcash' }]
+    ])
+
+    const route = getActivitySwapPresentation(item, assets, chains, addressModes)
+    expect(route?.recipientAddress).toBe(shielded)
+    expect(route?.sourceAccountMode).toBe('Confidential')
+    expect(route?.destinationAccountMode).toBe('Shield')
   })
 
   test('keeps both Swap assets and their route tied to the correct chains', () => {

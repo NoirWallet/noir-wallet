@@ -31,6 +31,7 @@ import {
   isDirectAccountMove,
   resolveActivityChainMetadata
 } from './multichain-activity-presentation'
+import type { ActivityExecutionAddressModes } from './activity-balance-route'
 import { getShieldFundsNotice } from './shield-transfer'
 
 type ActivitySwap = NonNullable<ReturnType<typeof getActivitySwapPresentation>>
@@ -103,7 +104,7 @@ export function buildActivityTransactionView(
     readonly network: Network
     readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
     readonly chainMetadata: ReadonlyMap<string, ActivityChainMetadata>
-    readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
+    readonly executionAddressModes?: ActivityExecutionAddressModes
     readonly perspective?: ActivityPerspective
     readonly fallback?: ActivityTransactionFallback
     readonly refunded?: boolean
