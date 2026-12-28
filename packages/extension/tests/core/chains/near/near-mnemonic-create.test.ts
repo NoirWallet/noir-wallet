@@ -39,7 +39,8 @@ import {
   nearNamedAccountAbandonMessage,
   nearNamedAccountCheckMessage,
   nearNamedAccountCreateMessage,
-  nearNamedAccountStatusMessage
+  nearNamedAccountStatusMessage,
+  readNearNamedAccountResult
 } from '../../../../src/popup/pages/near/near-named-account-client.ts'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
@@ -286,6 +287,41 @@ describe('NEAR mnemonic account creation', () => {
     assert.deepEqual(namedAccountCreationView({ status: 'created' }), { type: 'success' })
     assert.deepEqual(namedAccountCreationView({ status: 'abandoned' }), { type: 'ignore' })
     assert.deepEqual(namedAccountCreationView({ status: 'idle' }), { type: 'ignore' })
+    assert.deepEqual(
+      namedAccountCreationView({
+        status: 'rejected',
+        message: 'invalid ed25519 public key'
+      }),
+      { type: 'failure', error: 'rejected', message: 'invalid ed25519 public key' }
+    )
+    assert.deepEqual(
+      namedAccountCreationView({
+        status: 'unavailable',
+        message: 'Per-minute request limit exceeded'
+      }),
+      { type: 'failure', error: 'unavailable', message: 'Per-minute request limit exceeded' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: { status: 'rejected', message: 'invalid ed25519 public key' }
+      }),
+      { status: 'rejected', message: 'invalid ed25519 public key' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: {
+          status: 'unavailable',
+          message: 'Per-minute request limit exceeded'
+        }
+      }),
+      { status: 'unavailable', message: 'Per-minute request limit exceeded' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: { status: 'unavailable', message: '   ' }
+      }),
+      { status: 'unavailable' }
+    )
   })
 
   it('lets a failed name stay editable and still be abandoned', () => {
@@ -351,6 +387,23 @@ describe('NEAR mnemonic account creation', () => {
         error !== 'rejected'
       )
     }
+    const serverFailed = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
+      type: 'failure',
+      error: 'unavailable',
+      message: 'Per-minute request limit exceeded'
+    })
+    assert.equal(serverFailed.error, 'unavailable')
+    assert.equal(serverFailed.message, 'Per-minute request limit exceeded')
+    const serverEnded = reduceNearNamedAccountForm(serverFailed, { type: 'ended' })
+    assert.equal(serverEnded.message, 'Per-minute request limit exceeded')
+    assert.deepEqual(
+      nearNamedAccountErrorView(serverEnded.error, serverEnded.availability, serverEnded.message),
+      {
+        kind: 'server',
+        text: 'Per-minute request limit exceeded',
+        retry: true
+      }
+    )
     const creating = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
       type: 'creating'
     })

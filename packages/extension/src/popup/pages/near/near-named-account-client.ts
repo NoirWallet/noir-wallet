@@ -10,6 +10,7 @@ import {
   createNearAccountCreationIntentStore,
   type NearAccountCreationResult
 } from '@/background/near/near-named-account'
+import { parseNearAccountCreateServerMessage } from '@/infrastructure/chains/near/account-creation'
 import type { NearNamedAccountError } from '@/popup/components/near/near-account-ui-model'
 
 export { NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, NEAR_NAMED_ACCOUNT_PATH }
@@ -41,7 +42,11 @@ export type NamedAccountPageView =
   | { readonly type: 'success' }
   | { readonly type: 'confirming' }
   | { readonly type: 'pending'; readonly nearAccountId: string }
-  | { readonly type: 'failure'; readonly error: NearNamedAccountError }
+  | {
+      readonly type: 'failure'
+      readonly error: NearNamedAccountError
+      readonly message?: string
+    }
   | { readonly type: 'ignore' }
 
 export function nearNamedAccountCreateMessage(input: {
@@ -156,6 +161,7 @@ export function nearImplicitAccountCreateMessage(
 export function namedAccountCreationView(result: {
   readonly status: string
   readonly nearAccountId?: string
+  readonly message?: unknown
 }): NamedAccountPageView {
   if (result.status === 'created') return { type: 'success' }
   if (result.status === 'confirming') return { type: 'confirming' }
@@ -163,16 +169,24 @@ export function namedAccountCreationView(result: {
     return { type: 'pending', nearAccountId: result.nearAccountId }
   }
   if (result.status === 'taken' || result.status === 'rejected' || result.status === 'timeout') {
-    return { type: 'failure', error: result.status }
+    return namedAccountFailureView(result.status, result.message)
   }
   if (
     result.status === 'unavailable' ||
     result.status === 'invalid' ||
     result.status === 'unsupported'
   ) {
-    return { type: 'failure', error: 'unavailable' }
+    return namedAccountFailureView('unavailable', result.message)
   }
   return { type: 'ignore' }
+}
+
+function namedAccountFailureView(
+  error: NearNamedAccountError,
+  message: unknown
+): NamedAccountPageView {
+  const parsed = parseNearAccountCreateServerMessage(message)
+  return parsed ? { type: 'failure', error, message: parsed } : { type: 'failure', error }
 }
 
 export function nearAccountNamePrefix(accountId: string): string {
@@ -268,7 +282,7 @@ export async function requestNearNamedAccount(
   return readNearNamedAccountResult(response)
 }
 
-function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
+export function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
   if (typeof value !== 'object' || value === null || !('result' in value)) {
     return { status: 'unavailable' }
   }
@@ -288,11 +302,13 @@ function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
     return { status, nearAccountId: result.nearAccountId }
   }
   if (status === 'invalid') return { status: 'unavailable' }
+  if (status === 'rejected' || status === 'unavailable') {
+    const message = parseNearAccountCreateServerMessage('message' in result ? result.message : null)
+    return message ? { status, message } : { status }
+  }
   if (
     status === 'available' ||
     status === 'taken' ||
-    status === 'rejected' ||
-    status === 'unavailable' ||
     status === 'timeout' ||
     status === 'unsupported' ||
     status === 'idle' ||

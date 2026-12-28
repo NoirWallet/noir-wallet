@@ -19,6 +19,7 @@ import { NearNamedAccountForm } from '@/popup/components/near/NearNamedAccountFo
 import {
   nearAccountNamePrefixValidation,
   nearCalculatedImplicitAddress,
+  nearNamedAccountErrorText,
   nearNamedAccountErrorView,
   type NearAccountKind
 } from '@/popup/components/near/near-account-ui-model'
@@ -167,7 +168,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       if (view.type === 'confirming') dispatch({ type: 'confirming' })
       else if (view.type === 'pending') {
         dispatch({ type: 'resume', namePrefix: nearAccountNamePrefix(view.nearAccountId) })
-      } else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+      } else if (view.type === 'failure')
+        dispatch({ type: 'failure', error: view.error, message: view.message })
       if (!cancelled) setReady(true)
     })().catch(() => {
       if (!cancelled && !left.current) {
@@ -192,7 +194,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           const view = namedAccountCreationView(result)
           if (view.type === 'success') finish()
           else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-          else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+          else if (view.type === 'failure')
+            dispatch({ type: 'failure', error: view.error, message: view.message })
         })
         .catch(() => {
           // A failed status read retries on the next tick while create or confirm is in progress.
@@ -362,7 +365,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         const view = namedAccountCreationView(opened)
         dispatch({
           type: 'failure',
-          error: view.type === 'failure' ? view.error : 'unavailable'
+          error: view.type === 'failure' ? view.error : 'unavailable',
+          message: view.type === 'failure' ? view.message : undefined
         })
         return
       }
@@ -413,7 +417,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         return
       }
       if (view.type === 'failure') {
-        dispatch({ type: 'failure', error: view.error })
+        dispatch({ type: 'failure', error: view.error, message: view.message })
         return
       }
       dispatch({ type: 'ended' })
@@ -422,7 +426,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     const view = namedAccountCreationView(result)
     if (view.type === 'success') finish()
     else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-    else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+    else if (view.type === 'failure')
+      dispatch({ type: 'failure', error: view.error, message: view.message })
   }
 
   const confirmDeferredImplicit = () => {
@@ -447,7 +452,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           const view = namedAccountCreationView(opened)
           dispatch({
             type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
+            error: view.type === 'failure' ? view.error : 'unavailable',
+            message: view.type === 'failure' ? view.message : undefined
           })
           return
         }
@@ -488,7 +494,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           const view = namedAccountCreationView(created)
           dispatch({
             type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
+            error: view.type === 'failure' ? view.error : 'unavailable',
+            message: view.type === 'failure' ? view.message : undefined
           })
           return
         }
@@ -550,7 +557,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const skipVisible = nearOnboardingSkipVisible(skipEntry)
   const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const busy = skipping || form.phase !== 'idle'
-  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+  const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
   const kindSelector = (
     <div className="mb-5">
       <NearAccountKindSelector
@@ -630,6 +637,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           availability={form.availability}
           phase={form.phase}
           error={form.error}
+          message={form.message}
           canAbandon={form.canAbandon}
           leading={kindSelector}
           onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
@@ -645,7 +653,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
             {kindSelector}
             {errorView && (
               <p role="alert" className="text-sm text-danger">
-                {t(`onboarding.${errorView.messageKey}`)}
+                {nearNamedAccountErrorText(errorView, t)}
               </p>
             )}
           </div>

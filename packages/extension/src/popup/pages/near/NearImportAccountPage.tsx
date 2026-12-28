@@ -31,6 +31,7 @@ import {
   nearImportPageButtonKey,
   nearImportPageView,
   nearImportRequestsImplicitCreation,
+  nearNamedAccountErrorText,
   nearNamedAccountErrorView,
   type NearDiscoveryBalanceView,
   type NearImportPageSelection
@@ -97,6 +98,7 @@ export function NearImportAccountPage({
   const [data, setData] = useState<NearImportAccountPageData | null>(null)
   const [selection, setSelection] = useState<NearImportPageSelection | null>(null)
   const [failed, setFailed] = useState(false)
+  const [failedMessage, setFailedMessage] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [skipping, setSkipping] = useState(false)
@@ -184,6 +186,11 @@ export function NearImportAccountPage({
           if (opened.status !== 'created') {
             setData(discovered)
             setFailed(true)
+            setFailedMessage(
+              opened.status === 'rejected' || opened.status === 'unavailable'
+                ? (opened.message ?? null)
+                : null
+            )
             setReady(true)
             return
           }
@@ -240,6 +247,11 @@ export function NearImportAccountPage({
         if (opened.status !== 'created') {
           setData(discovered)
           setFailed(true)
+          setFailedMessage(
+            opened.status === 'rejected' || opened.status === 'unavailable'
+              ? (opened.message ?? null)
+              : null
+          )
           setReady(true)
           return
         }
@@ -268,6 +280,7 @@ export function NearImportAccountPage({
       if (discovered.matchingWallet) {
         setData(discovered)
         setFailed(false)
+        setFailedMessage(null)
         setSelection(view.defaultSelection)
         setReady(true)
         return
@@ -416,7 +429,8 @@ export function NearImportAccountPage({
           const view = namedAccountCreationView(result)
           if (view.type === 'success') void finish()
           else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-          else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+          else if (view.type === 'failure')
+            dispatch({ type: 'failure', error: view.error, message: view.message })
         })
         .catch(() => {
           // A failed status read retries on the next tick while create or confirm is in progress.
@@ -489,7 +503,7 @@ export function NearImportAccountPage({
         })
       : null
   const busy = submitting || skipping || form.phase !== 'idle'
-  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+  const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
 
   const suggestName = () => {
     if (form.phase !== 'idle') return
@@ -504,7 +518,8 @@ export function NearImportAccountPage({
       return
     }
     if (creation.type === 'confirming') dispatch({ type: 'confirming' })
-    else if (creation.type === 'failure') dispatch({ type: 'failure', error: creation.error })
+    else if (creation.type === 'failure')
+      dispatch({ type: 'failure', error: creation.error, message: creation.message })
     else dispatch({ type: 'ended' })
   }
 
@@ -577,7 +592,8 @@ export function NearImportAccountPage({
         const view = namedAccountCreationView(opened)
         dispatch({
           type: 'failure',
-          error: view.type === 'failure' ? view.error : 'unavailable'
+          error: view.type === 'failure' ? view.error : 'unavailable',
+          message: view.type === 'failure' ? view.message : undefined
         })
         return
       }
@@ -685,7 +701,8 @@ export function NearImportAccountPage({
           const view = namedAccountCreationView(opened)
           dispatch({
             type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
+            error: view.type === 'failure' ? view.error : 'unavailable',
+            message: view.type === 'failure' ? view.message : undefined
           })
           return
         }
@@ -854,7 +871,8 @@ export function NearImportAccountPage({
           const view = namedAccountCreationView(opened)
           dispatch({
             type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
+            error: view.type === 'failure' ? view.error : 'unavailable',
+            message: view.type === 'failure' ? view.message : undefined
           })
           return
         }
@@ -925,7 +943,8 @@ export function NearImportAccountPage({
           const view = namedAccountCreationView(opened)
           dispatch({
             type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
+            error: view.type === 'failure' ? view.error : 'unavailable',
+            message: view.type === 'failure' ? view.message : undefined
           })
           return 'failed'
         }
@@ -1161,10 +1180,11 @@ export function NearImportAccountPage({
       {ready && failed && (
         <div className="page-content">
           <InlineError
-            message={t('onboarding.addressesFailed')}
+            message={failedMessage ?? t('onboarding.addressesFailed')}
             retryLabel={t('common.retry')}
             onRetry={() => {
               setFailed(false)
+              setFailedMessage(null)
               setReady(false)
               setAttempt(value => value + 1)
             }}
@@ -1178,6 +1198,7 @@ export function NearImportAccountPage({
           availability={form.availability}
           phase={form.phase}
           error={form.error}
+          message={form.message}
           canAbandon={false}
           leading={choices}
           onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
@@ -1193,7 +1214,7 @@ export function NearImportAccountPage({
             {choices}
             {errorView && (
               <InlineError
-                message={t(`onboarding.${errorView.messageKey}`)}
+                message={nearNamedAccountErrorText(errorView, t)}
                 retryLabel={t('common.retry')}
                 onRetry={errorView.retry ? continueSelection : undefined}
               />

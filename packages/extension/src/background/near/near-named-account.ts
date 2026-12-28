@@ -11,6 +11,7 @@ import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
+  NearAccountCreateUnavailableError,
   NearAccountCreationRequestError,
   assertNearAccountCreationTarget,
   type NearAccountCreateReceipt,
@@ -56,8 +57,8 @@ export type NearAccountCreationResult =
   | { readonly status: 'created'; readonly accountId: string }
   | { readonly status: 'confirming'; readonly nearAccountId: string }
   | { readonly status: 'pending'; readonly nearAccountId: string }
-  | { readonly status: 'rejected' }
-  | { readonly status: 'unavailable' }
+  | { readonly status: 'rejected'; readonly message?: string }
+  | { readonly status: 'unavailable'; readonly message?: string }
   | { readonly status: 'timeout' }
   | { readonly status: 'invalid'; readonly reason: NearAccountCreationRejectionReason }
   | { readonly status: 'unsupported' }
@@ -395,9 +396,21 @@ export function createNearAccountCreationController(
           submittedAt: null
         })
         confirmed.delete(scopeKey(intent))
-        return settle(quiet, { status: 'rejected' })
+        return settle(
+          quiet,
+          creationFailure(
+            'rejected',
+            error instanceof NearAccountCreateResponseError ? error.serverMessage : null
+          )
+        )
       }
-      return settle(quiet, { status: 'unavailable' })
+      return settle(
+        quiet,
+        creationFailure(
+          'unavailable',
+          error instanceof NearAccountCreateUnavailableError ? error.serverMessage : null
+        )
+      )
     }
     const submitted: NearAccountCreationIntent = Object.freeze({
       ...intent,
@@ -658,6 +671,13 @@ export function createNearAccountCreationController(
       deps.now() >= intent.submittedAt + NEAR_ACCOUNT_CREATION_CONFIRM_WINDOW_MS
     )
   }
+}
+
+function creationFailure(
+  status: 'rejected' | 'unavailable',
+  message: string | null
+): NearAccountCreationResult {
+  return message ? { status, message } : { status }
 }
 
 function sameTarget(intent: NearAccountCreationIntent, target: NearAccountCreationTarget): boolean {
