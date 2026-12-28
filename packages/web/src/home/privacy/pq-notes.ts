@@ -729,7 +729,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     today:
       'any NEAR account can add a quantum-safe key and delete the old one, keeping its address.',
     next: 'quantum-safe checks for validators, starting early Feb 2027.',
-    noir: 'We plan to add native NEAR accounts. We haven’t announced when they’ll launch or which signing options they’ll support.',
+    noir: 'We plan to add native NEAR accounts with ML-DSA, NEAR’s quantum-safe signature. We haven’t announced a launch date.',
     meaning:
       'NEAR already lets compatible wallets add a quantum-safe key to an existing account. Using a NEAR-powered swap in Noir does not change your signing key.',
     facts: [
