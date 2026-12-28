@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { shieldReceiveFailureMessage } from '@/services/confidential/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -7,16 +8,10 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
 import {
-  externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
-import {
-  getSwapQuoteFailureMessage,
-  getSwapQuoteNotice,
-  isSwapRouteUnavailable,
-  NO_SWAP_ROUTE_NOTICE
-} from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import type { Network } from '@/types'
 import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -407,19 +402,8 @@ export function ShieldReceiveAddress({
       setOpen(true)
       pendingRequest.current = null
     } catch (cause) {
-      if (mounted.current && scopeRef.current === requestScope) {
-        const depositMessage = externalShieldDepositFailureMessage(cause)
-        const quoteFailure =
-          (cause as { depositStage?: unknown } | null)?.depositStage === 'quote' ||
-          isSwapRouteUnavailable(cause)
-        setError(
-          depositMessage === 'Enter a NEAR account'
-            ? depositMessage
-            : quoteFailure
-              ? getSwapQuoteFailureMessage(cause) || depositMessage
-              : depositMessage
-        )
-      }
+      if (mounted.current && scopeRef.current === requestScope)
+        setError(shieldReceiveFailureMessage(cause, t))
     } finally {
       busyRef.current = false
       if (mounted.current) setBusy(false)

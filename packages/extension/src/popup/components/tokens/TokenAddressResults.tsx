@@ -5,7 +5,7 @@ import {
   useTokenPickerDiscovery,
   type TokenPickerDiscovery
 } from '@/popup/hooks/useTokenPickerDiscovery'
-import { isEvmTokenContractAddress } from '@/popup/services/token-address-discovery'
+import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
 import { Button } from '../ui/button'
 import { TokenIcon } from './TokenIcon'
 

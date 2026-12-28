@@ -1,5 +1,5 @@
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
-import { RHEA_MCA_MANAGER } from '@/config/intents'
+import { FOUR_MEME_MCA_MANAGER } from './config'
 import { resolveNearRpcEndpointOptions } from '@/infrastructure/chains/managed-rpc-endpoints'
 import { request } from '@/lib/fetch'
 
@@ -21,7 +21,7 @@ async function mcaView(methodName: string, args: unknown): Promise<unknown> {
     params: {
       request_type: 'call_function',
       finality: 'final',
-      account_id: RHEA_MCA_MANAGER,
+      account_id: FOUR_MEME_MCA_MANAGER,
       method_name: methodName,
       args_base64: btoa(JSON.stringify(args))
     }
@@ -54,7 +54,7 @@ export async function readFourMemeMcaAccountId(identityKey: string): Promise<str
     wallet: { EVM: address.replace(/^0x/i, '') }
   })
   if (result === null || result === '') return null
-  const manager = RHEA_MCA_MANAGER
+  const manager = FOUR_MEME_MCA_MANAGER
   if (
     typeof result !== 'string' ||
     !(result === manager || result.endsWith(`.${manager}`)) ||

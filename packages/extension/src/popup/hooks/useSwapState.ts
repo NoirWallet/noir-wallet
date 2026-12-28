@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'r
 import { isZecToken } from '@/core/services/intents-api'
 import { type RheaSwapToken } from '@/core/services/rhea-swap'
 import { findAssetPrice } from '@/core/prices/asset-price'
+import { isAmountDraft } from '@/lib/number-format'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
 import {
@@ -161,8 +162,9 @@ export function useSwapState(
   const {
     dispatch,
     setAmount: setAmountIn,
-    state: { amount: amountIn }
+    state: { amount: amountDraft }
   } = session
+  const amountIn = isAmountDraft(amountDraft) ? amountDraft : ''
   const [amountOut, setAmountOut] = useState('')
   const [recipientAddress, setRecipientAddressState] = useState('')
   const [depositAddress, setDepositAddress] = useState('')
@@ -174,6 +176,7 @@ export function useSwapState(
   const switchRequestSequence = useRef(0)
   const switchingTokens = useRef(false)
   const selectionEdited = useRef(false)
+  const amountEditScope = useRef<string | null>(null)
   const selectionRestored = useRef(false)
   const inputRevision = useRef(0)
   const markSelectionEdited = useCallback(() => {
@@ -191,9 +194,14 @@ export function useSwapState(
   const [selectionScope, setSelectionScope] = useState(preferenceScope)
   useEffect(() => {
     if (activePreferenceScope.current === preferenceScope) return
+    const keepAmount =
+      activePreferenceScope.current === null &&
+      catalogScope !== null &&
+      amountEditScope.current === catalogScope
+    amountEditScope.current = null
     activePreferenceScope.current = preferenceScope
     setSelectionScope(preferenceScope)
-    selectionEdited.current = false
+    selectionEdited.current = keepAmount
     selectionRestored.current = false
     inputRevision.current += 1
     switchRequestSequence.current += 1
@@ -202,12 +210,12 @@ export function useSwapState(
     setTokenIn(null)
     setTokenOut(null)
     setSelectedSourceAssetId(null)
-    setAmountIn('')
+    if (!keepAmount) setAmountIn('')
     setAmountOut('')
     setRecipientAddressState('')
     setDepositAddress('')
     setQuoteError(null)
-  }, [preferenceScope])
+  }, [preferenceScope, catalogScope])
 
   useEffect(() => {
     if (preferenceScope && shouldClearSameSwapAssetPair(tokenIn, tokenOut, allowSameZecAssetPair)) {
@@ -621,11 +629,11 @@ export function useSwapState(
   }, [])
 
   const setTokenPair = useCallback(
-    (nextTokenIn: RheaSwapToken, nextTokenOut: RheaSwapToken | null) => {
+    (nextTokenIn: RheaSwapToken, nextTokenOut: RheaSwapToken | null, keepAmount = false) => {
       inputRevision.current += 1
       setTokenIn(nextTokenIn)
       setTokenOut(nextTokenOut)
-      setAmountIn('')
+      if (!keepAmount) setAmountIn('')
       setAmountOut('')
       setQuoteError(null)
     },
@@ -727,8 +735,9 @@ export function useSwapState(
 
   const updateAmountIn = useCallback(
     (value: string) => {
+      amountEditScope.current = currentSelectionContext.current.catalogScope
       markSelectionEdited()
-      setAmountIn(value.replace(/[^0-9.]/g, ''))
+      setAmountIn(value)
       setAmountOut('')
       setQuoteError(null)
     },
@@ -750,6 +759,7 @@ export function useSwapState(
       if (
         selectionEdited.current ||
         selectionRestored.current ||
+        !isAmountDraft(selection.amountIn) ||
         activePreferenceScope.current !== preferenceScope
       )
         return false
@@ -769,7 +779,7 @@ export function useSwapState(
         domain: selection.sourceMode === 'private' ? 'private' : 'public',
         from: pair.tokenIn,
         to: pair.tokenOut,
-        amount: selection.amountIn.replace(/[^0-9.]/g, '')
+        amount: selection.amountIn
       })
       setAmountOut('')
       setRecipientAddressState(selection.recipientAddress)
@@ -790,6 +800,7 @@ export function useSwapState(
     sourceTokens: sourceCatalog,
     crossChainDestinationTokens: crossChainDestinationCatalog,
     destinationTokens,
+    amountDraft,
     amountIn,
     amountOut,
     recipientAddress,

@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import Big from '@/lib/big'
 import { getZcashChainId } from '@/core/chains/registry'
-import { parseDisplayUnitAmount } from '@/lib/number-format'
+import Big from '@/lib/big'
+import {
+  isAmountDraft,
+  parseDisplayUnitAmount,
+  parsePositiveDisplayUnitAmount
+} from '@/lib/number-format'
 import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intents-api'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
@@ -46,8 +50,7 @@ import {
   type PreparedDepositSend
 } from '../deposit-modal/send'
 import {
-  isDepositTokenAmountInput,
-  isDepositUsdAmountInput,
+  DEPOSIT_USD_DECIMALS,
   listDepositAssets,
   resolveDepositTokenAmount,
   tokenToUsd,
@@ -206,13 +209,20 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           })
       ) ?? null)
   const price = asset ? (findAssetPrice(prices, asset.assetId)?.priceUsd ?? null) : null
-  const tokenAmount = asset
-    ? amountUnit === 'token'
-      ? resolveDepositTokenAmount(amount, asset.decimals)
-      : usdToToken(amount || '0', price, asset.decimals)
-    : null
+  const amountDecimals = amountUnit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
+  const amountDraft = isAmountDraft(amount, amountDecimals) ? amount : null
+  const tokenAmount =
+    asset && amountDraft !== null
+      ? amountUnit === 'token'
+        ? resolveDepositTokenAmount(amountDraft, asset.decimals)
+        : usdToToken(amountDraft || '0', price, asset.decimals)
+      : null
   const usdAmount =
-    amountUnit === 'usd' ? amount : tokenAmount === null ? null : tokenToUsd(tokenAmount, price)
+    amountUnit === 'usd'
+      ? amountDraft
+      : tokenAmount === null
+        ? null
+        : tokenToUsd(tokenAmount, price)
   const selectedWalletId = selectedInContext ? selectedAsset!.walletId : walletId
   const selectedAccountId = selectedInContext ? selectedAsset!.accountId : accountId
   const scope =
@@ -265,12 +275,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           }
         : null
   const quoteAmount =
-    tokenAmount && asset && new Big(tokenAmount).gt(0)
-      ? new Big(tokenAmount)
-          .times(new Big(10).pow(asset.decimals))
-          .round(0, Big.roundDown)
-          .toFixed(0)
-      : null
+    tokenAmount && asset ? parsePositiveDisplayUnitAmount(tokenAmount, asset.decimals) : null
   let sourceAvailableRaw: string | null = null
   if (asset) {
     try {
@@ -328,7 +333,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     creditAccount &&
     viewer &&
     quoteAmount &&
-    quoteAmount !== '0' &&
     sourceAvailableRaw &&
     amountWithinBalance &&
     (family === 'zcash' || target) &&
@@ -796,13 +800,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }, [open])
 
   function changeAmount(value: string) {
-    const normalized = value.startsWith('.') ? `0${value}` : value
-    const valid =
-      amountUnit === 'usd'
-        ? isDepositUsdAmountInput(normalized)
-        : isDepositTokenAmountInput(normalized, asset?.decimals ?? 18)
-    if (!valid) return
-    setAmount(normalized)
+    setAmount(value)
     setSelectedAmount(null)
   }
 
@@ -813,14 +811,12 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       return
     }
     if (amountUnit === 'usd') {
-      const next = usdToToken(amount, price, asset.decimals)
-      if (next === null) return
-      setAmount(next)
+      if (tokenAmount === null) return
+      setAmount(tokenAmount)
       setAmountUnit('token')
     } else {
-      const next = tokenAmount === null ? null : tokenToUsd(tokenAmount, price)
-      if (next === null) return
-      setAmount(next)
+      if (usdAmount === null) return
+      setAmount(usdAmount)
       setAmountUnit('usd')
     }
     setSelectedAmount(null)
@@ -851,13 +847,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       context: `${network}:${walletId}:${accountId}`
     })
     setSelectedAmount(null)
-    if (
-      amountUnit === 'token' &&
-      amount &&
-      !isDepositTokenAmountInput(amount, item.asset.decimals)
-    ) {
-      setAmount('')
-    }
   }
 
   function cancelReview() {
@@ -870,6 +859,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
 
   return {
     amount,
+    amountDecimals,
+    invalidAmount: amountDraft === null,
     amountUnit,
     selectedAmount,
     pickerOpen,

@@ -19,7 +19,7 @@ import {
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
 import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
-import { rankTokenSearchFields } from '../../../src/popup/services/swap-token-selection.ts'
+import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   createEvmWalletClient,
   EvmWalletClientError

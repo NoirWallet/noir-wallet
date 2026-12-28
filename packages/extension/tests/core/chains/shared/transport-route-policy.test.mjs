@@ -95,6 +95,7 @@ test('a transaction request is routed with its kind and group', () => {
     [post(`${ONE_CLICK}/quote`, '{"dry":false}'), 'swapQuote', 'estimate'],
     [post(`${RHEA}/crosschain/swap/swap`, '{}'), 'swapPreparation', 'broadcast'],
     [post(`${RHEA}/crosschain/swap/report`, '{}'), 'swapPreparation', 'broadcast'],
+    [post(`${RHEA}/api/swap/report`, '{}'), 'swapPreparation', 'broadcast'],
     [post(`${RHEA}/api/swap/order-submit`, '{}'), 'swapOrder', 'broadcast'],
     // A Confidential account's swap is an intent the wallet prepares, signs and submits.
     [post(`${ONE_CLICK}/generate-intent`, '{}'), 'swapPreparation', 'broadcast'],

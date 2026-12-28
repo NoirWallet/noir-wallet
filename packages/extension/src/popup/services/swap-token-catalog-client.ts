@@ -15,7 +15,7 @@ import {
   nearProtocolAssetIdFromWalletAsset,
   parseNearChainBridgeProtocolAssetId
 } from '@/core/chains/near/near-portfolio-assets'
-import { userEvmAssetsClient } from './user-evm-assets-client'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 
 const cache = new ChromeSwapTokenCatalogCacheRepository()
 const requests = new DedupPromise<readonly SwapToken[]>()

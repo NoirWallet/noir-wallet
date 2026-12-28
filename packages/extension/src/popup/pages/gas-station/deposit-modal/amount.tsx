@@ -1,11 +1,13 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { tokenToUsd, type DepositAsset } from './deposit-assets'
 
 interface GasStationDepositAmountProps {
   amount: string
+  amountDecimals: number
   amountUnit: 'usd' | 'token'
   onAmountChange: (amount: string) => void
   asset: DepositAsset | null
@@ -19,6 +21,7 @@ interface GasStationDepositAmountProps {
 
 export function GasStationDepositAmount({
   amount,
+  amountDecimals,
   amountUnit,
   onAmountChange,
   asset,
@@ -59,12 +62,11 @@ export function GasStationDepositAmount({
               $
             </span>
           ) : null}
-          <input
-            type="text"
-            inputMode="decimal"
+          <AmountInput
+            decimals={amountDecimals}
             value={amount}
             placeholder="0.00"
-            onChange={event => onAmountChange(event.target.value)}
+            onValueChange={onAmountChange}
             className="min-w-0 w-full bg-transparent text-white outline-none placeholder:text-white/30"
             aria-label={
               usdMode ? t('gasStation.depositAmountUsd') : t('gasStation.depositAmountToken')

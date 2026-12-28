@@ -1,4 +1,7 @@
 import { useTranslation } from '@/i18n'
+import { isAmountDraft } from '@/lib/number-format'
+import { AmountInput } from '@/popup/components/ui/amount-input'
+import { WITHDRAW_USD_DECIMALS } from './quote'
 
 interface GasStationWithdrawAmountProps {
   amount: string
@@ -49,12 +52,11 @@ export function GasStationWithdrawAmount({
           <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre">
             {`${amount || '0.00'}\u00a0`}
           </span>
-          <input
-            type="text"
-            inputMode="decimal"
+          <AmountInput
+            decimals={WITHDRAW_USD_DECIMALS}
             size={1}
             value={amount}
-            onChange={event => onAmountChange(event.target.value)}
+            onValueChange={onAmountChange}
             placeholder="0.00"
             aria-label={t('gasStation.withdrawalAmount')}
             className="col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none placeholder:text-white/30"
@@ -65,7 +67,7 @@ export function GasStationWithdrawAmount({
         <span>{available === null ? '—' : `$${available}`}</span>
         <button
           type="button"
-          disabled={available === null || !/^\d+(?:\.\d{1,6})?$/.test(available)}
+          disabled={!available || !isAmountDraft(available, WITHDRAW_USD_DECIMALS)}
           onClick={() => available !== null && onAmountChange(available)}
           className="rounded-md bg-white/5 px-2 py-0.5 disabled:cursor-not-allowed"
         >

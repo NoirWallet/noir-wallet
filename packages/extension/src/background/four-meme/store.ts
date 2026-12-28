@@ -33,6 +33,10 @@ export interface FourMemeStatusRecord {
   readonly requestId?: string
   readonly transactionHash?: string
   readonly receivingBalanceRaw?: string
+  readonly reportRecordId?: string
+  readonly depositAddress?: string
+  readonly amount?: string
+  readonly estimatedOut?: string
   readonly updatedAt: number
 }
 
@@ -53,8 +57,8 @@ const IN_FLIGHT_STATUSES = new Set<FourMemeStatusName>([
 ])
 
 /**
- * A leftover approval wait or MCA setup record must not block the next Shield
- * request. Those calls have already returned to the dApp when a retry arrives.
+ * A leftover approval wait, gas wait, or MCA setup record must not block the next
+ * Shield request. Those calls have already returned to the dApp when a retry arrives.
  */
 export function isBlockingFourMemeRequest(
   latest: { status: FourMemeStatusName; requestId?: string } | null,
@@ -63,7 +67,11 @@ export function isBlockingFourMemeRequest(
   if (!latest || latest.requestId === requestId) return false
   if (!IN_FLIGHT_STATUSES.has(latest.status)) return false
   if (!latest.requestId) return false
-  if (latest.status === 'awaiting-approval' || latest.status === 'setting-up-account') {
+  if (
+    latest.status === 'awaiting-approval' ||
+    latest.status === 'awaiting-gas' ||
+    latest.status === 'setting-up-account'
+  ) {
     return false
   }
   return true
@@ -211,6 +219,18 @@ function parseStatusRecord(value: unknown): FourMemeStatusRecord | null {
     ...(typeof record.receivingBalanceRaw === 'string'
       ? { receivingBalanceRaw: record.receivingBalanceRaw }
       : {}),
+    ...(typeof record.reportRecordId === 'string' && record.reportRecordId.length > 0
+      ? { reportRecordId: record.reportRecordId }
+      : {}),
+    ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
+      ? { depositAddress: record.depositAddress }
+      : {}),
+    ...(typeof record.amount === 'string' && record.amount.length > 0
+      ? { amount: record.amount }
+      : {}),
+    ...(typeof record.estimatedOut === 'string' && record.estimatedOut.length > 0
+      ? { estimatedOut: record.estimatedOut }
+      : {}),
     updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
   })
 }
@@ -267,6 +287,33 @@ export async function writeFourMemeStatus(
   }
   await chrome.storage.local.set(writes)
   return stored
+}
+
+/**
+ * Drop a Shield request that never reached the chain. A leftover awaiting-gas
+ * record would otherwise keep the next request blocked.
+ */
+export async function deleteFourMemeStatus(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string,
+  requestId?: string
+): Promise<void> {
+  const requestKey = statusKey(network, keyDomainId, accountId, direction, referenceId, requestId)
+  const legacyKey = statusKey(network, keyDomainId, accountId, direction, referenceId)
+  const latestKey = latestStatusKey(network, keyDomainId, accountId, direction, referenceId)
+  const keys = [requestKey]
+  const legacy = await readStoredStatus(legacyKey)
+  if (!requestId || !legacy || legacy.requestId === requestId) {
+    keys.push(legacyKey)
+  }
+  const latest = await chrome.storage.local.get(latestKey)
+  if (!requestId || latest[latestKey] === requestId) {
+    keys.push(latestKey)
+  }
+  await chrome.storage.local.remove([...new Set(keys)])
 }
 
 export async function readFourMemeMcaFundingReceipt(
