@@ -1,4 +1,4 @@
-import { addressAdapters } from '@/core/chains/address-adapter'
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import {
   isGasStationBindFamily,
   normalizeGasStationBindingAddress,

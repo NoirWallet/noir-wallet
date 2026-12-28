@@ -1,4 +1,4 @@
-import type { TransactionNetworkAdapter } from '@/core/chains/transaction-network-adapter'
+import type { TransactionNetworkAdapter } from '@/core/chains/contracts/network'
 import {
   broadcastSignedBitcoinTransaction,
   observeBitcoinTransaction,
@@ -8,7 +8,6 @@ import {
 } from './bitcoin-transaction-observer'
 
 export const bitcoinTransactionNetworkAdapter: TransactionNetworkAdapter<
-  'bitcoin',
   BroadcastSignedBitcoinTransactionInput,
   Parameters<typeof observeBitcoinTransaction>,
   BitcoinTransactionObservation,

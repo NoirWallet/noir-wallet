@@ -4,6 +4,7 @@ import {
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import { isSoftwareAccountPathFamily } from '@/core/wallet/software-account-path'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
@@ -13,7 +14,9 @@ export function availableSoftwareAccountFamilies(): readonly AccountNetworkFamil
       .list()
       .map(chain => chain.family)
   )
-  return ADAPTER_FAMILIES.filter(family => available.has(family))
+  return ADAPTER_FAMILIES.filter(
+    family => available.has(family) && isSoftwareAccountPathFamily(family)
+  )
 }
 
 export function manageableSoftwareAccountFamilies() {

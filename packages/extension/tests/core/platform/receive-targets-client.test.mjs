@@ -203,23 +203,16 @@ test.describe('Receive targets Popup client', () => {
     expect((await read()).targets).toHaveLength(1)
   })
 
-  test('rejects stale scope, extra fields, duplicate chains, and malformed Bitcoin addresses', async () => {
+  test('rejects stale scope, extra fields, duplicate chains, and mismatched Bitcoin receive targets', async () => {
+    const [evm, bitcoin] = result().result.targets
     const invalidResponses = [
       result({ accountId: 'account:receive-client:1' }),
       { ...result(), unexpected: true },
-      result({
-        targets: [result().result.targets[0], result().result.targets[0]]
-      }),
-      result({
-        targets: [
-          {
-            chainId: 'bip122:000000000933ea01ad0ee984209779ba',
-            kind: 'bitcoin',
-            addressType: 'p2wpkh',
-            address: 'tb1q-invalid'
-          }
-        ]
-      })
+      result({ targets: [evm, evm] }),
+      result({ targets: [{ ...evm, addressType: 'p2wpkh' }] }),
+      result({ targets: [{ ...bitcoin, address: 'tb1q-invalid' }] }),
+      result({ targets: [{ ...bitcoin, address: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu' }] }),
+      result({ targets: [{ ...bitcoin, addressType: 'p2tr' }] })
     ]
 
     for (const response of invalidResponses) {

@@ -1,15 +1,15 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
+import {
+  CHAIN_FAMILY_POLICY,
+  isAdapterFamily,
+  type ChainFamily
+} from '@/config/multichain-feature-flags'
+import { chainFamilyForId } from './registry/chain-ids'
 import { parseChainId } from './registry'
 
 const CHAIN_ENDPOINT_SETTINGS_SCHEMA_VERSION = 1 as const
 
-export type ChainRpcProtocol =
-  | 'evm-json-rpc'
-  | 'bitcoin-esplora'
-  | 'zcash-lightwalletd'
-  | 'solana-json-rpc'
-  | 'tron-http-api'
-  | 'near-json-rpc'
+export type ChainRpcProtocol = NonNullable<(typeof CHAIN_FAMILY_POLICY)[ChainFamily]['rpcProtocol']>
 
 export interface CustomChainRpcEndpoint {
   readonly protocol: ChainRpcProtocol
@@ -87,14 +87,6 @@ export function getChainEndpointRuntimeKey(settings: ChainEndpointSettings): str
   })
 }
 
-const RPC_PROTOCOLS = new Set<ChainRpcProtocol>([
-  'evm-json-rpc',
-  'bitcoin-esplora',
-  'zcash-lightwalletd',
-  'solana-json-rpc',
-  'tron-http-api',
-  'near-json-rpc'
-])
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/
 
 function assertKeys(
@@ -151,17 +143,10 @@ export function parseCustomServiceUrl(value: unknown, label: string): string {
   return url.toString()
 }
 
-function parseRpcEndpoint(value: unknown, expectedProtocol?: ChainRpcProtocol) {
+function parseRpcEndpoint(value: unknown, protocol: ChainRpcProtocol) {
   if (!isRecord(value)) throw new Error('Invalid custom RPC endpoint')
   assertKeys(value, ['protocol', 'label', 'url'], [], 'Custom RPC endpoint')
-  if (
-    typeof value.protocol !== 'string' ||
-    !RPC_PROTOCOLS.has(value.protocol as ChainRpcProtocol)
-  ) {
-    throw new Error('Invalid custom RPC protocol')
-  }
-  const protocol = value.protocol as ChainRpcProtocol
-  if (expectedProtocol !== undefined && protocol !== expectedProtocol) {
+  if (value.protocol !== protocol) {
     throw new Error('Custom RPC protocol does not match its chain')
   }
   const url = parseCustomServiceUrl(value.url, 'custom RPC URL')
@@ -197,22 +182,6 @@ export function parseExplorer(value: unknown): CustomChainExplorer {
   })
 }
 
-function protocolForChainId(chainId: string): ChainRpcProtocol {
-  const parsed = parseChainId(chainId)
-  switch (parsed.namespace) {
-    case 'eip155':
-      return 'evm-json-rpc'
-    case 'bip122':
-      throw new Error('BIP-122 endpoint protocol must be selected by the chain adapter')
-    case 'solana':
-      return 'solana-json-rpc'
-    case 'near':
-      return 'near-json-rpc'
-    default:
-      throw new Error('Unsupported custom RPC chain namespace')
-  }
-}
-
 function parseChainEndpointOverride(value: unknown): ChainEndpointOverride {
   if (!isRecord(value)) throw new Error('Invalid chain endpoint override')
   assertKeys(value, ['chainId'], ['rpc', 'explorer'], 'Chain endpoint override')
@@ -223,15 +192,10 @@ function parseChainEndpointOverride(value: unknown): ChainEndpointOverride {
   }
   let rpc: CustomChainRpcEndpoint | undefined
   if (value.rpc !== undefined) {
-    const expected = chainId.startsWith('bip122:') ? undefined : protocolForChainId(chainId)
+    const family = chainFamilyForId(chainId)
+    const expected = isAdapterFamily(family) ? CHAIN_FAMILY_POLICY[family].rpcProtocol : null
+    if (!expected) throw new Error('Unsupported custom RPC chain namespace')
     rpc = parseRpcEndpoint(value.rpc, expected)
-    if (
-      chainId.startsWith('bip122:') &&
-      rpc.protocol !== 'bitcoin-esplora' &&
-      rpc.protocol !== 'zcash-lightwalletd'
-    ) {
-      throw new Error('Invalid BIP-122 RPC protocol')
-    }
   }
   return Object.freeze({
     chainId,

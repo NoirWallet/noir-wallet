@@ -21,7 +21,7 @@ import { acceptsHardwarePcztSender } from '../sender-guards'
 import { dappHandler } from '../../dapp/dapp-handler'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { createZcashCommands } from '@/infrastructure/chains/chain-adapters'
+import { createZcashCommands } from '../../chains/zcash/account-commands'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry

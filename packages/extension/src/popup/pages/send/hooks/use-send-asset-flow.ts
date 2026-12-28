@@ -32,6 +32,7 @@ import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useZcashBalance, useZcashFundingOptions } from '@/popup/hooks/usePortfolioSnapshot'
 import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
+import { supportsPublicRecipient } from '@/core/address-book/address-book'
 import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { isSendFamily } from '@/services/send/send-family'
@@ -838,7 +839,7 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
         !submitted ||
         !recipient ||
         !chain ||
-        (chain.family !== 'evm' && chain.family !== 'bitcoin') ||
+        !supportsPublicRecipient(chain.family) ||
         (chain.network.kind !== 'mainnet' && chain.network.kind !== 'testnet')
       ) {
         return

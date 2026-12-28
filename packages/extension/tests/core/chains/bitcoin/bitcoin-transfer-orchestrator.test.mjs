@@ -6,8 +6,9 @@ import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
-  getBundledBitcoinAssetDefinitions
+  createInitialProductChainRegistry,
+  getBitcoinChainId,
+  getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
 import { testDevice } from '../../hardware/test-device.mjs'
@@ -35,8 +36,13 @@ const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const scope = { keyDomainId: 'key-domain:bitcoin', accountId: 'account:bitcoin:0' }
 const transactionId = parseTransactionId('transaction:bitcoin:orchestrator')
 const segmentId = parseTransactionSegmentId('segment:bitcoin:orchestrator')
-const chains = createEvmBitcoinChainRegistry('mainnet')
-const assets = createAssetRegistry(chains, getBundledBitcoinAssetDefinitions('mainnet'))
+const chains = createInitialProductChainRegistry('mainnet')
+const assets = createAssetRegistry(
+  chains,
+  getBundledInitialProductAssetDefinitions('mainnet').filter(
+    asset => asset.chainId === getBitcoinChainId('mainnet')
+  )
+)
 
 function bitcoinAddressProfile(addressType) {
   if (addressType === 'p2pkh') {

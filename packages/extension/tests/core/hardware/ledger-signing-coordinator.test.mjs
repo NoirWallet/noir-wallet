@@ -16,7 +16,7 @@ import { utils } from 'near-api-js'
 import { createEvmPersonalMessageSummary } from '../../../src/core/keyring/domain/evm-personal-message-summary.ts'
 import { sha256 } from '../../../src/infrastructure/keyring/multichain/signing-adapter-common.ts'
 import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
-import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
+import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
 import {
   buildNearDelegateActionPayload,
@@ -531,6 +531,33 @@ it('accepts optional Cluster transfer labels and rejects illegal sequence, total
     /Cluster transfer/
   )
   await cancelAllLedgerSigning('Test cleanup')
+})
+
+it('rejects a Bitcoin request bound to a Zcash chain before opening a signing session', async () => {
+  const address = 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'
+  const message = 'Review'
+  const summary = await ledgerBitcoinMessageSummary(getBitcoinChainId('mainnet'), address, message)
+  await assert.rejects(
+    requestLedgerSignature(
+      {
+        kind: 'bip322-simple',
+        accountPath: "m/84'/0'/0'",
+        masterFingerprintHex: '00000000',
+        expectedAddress: address,
+        network: 'mainnet',
+        message
+      },
+      {
+        scope: { ...scope, chainId: getZcashChainId('mainnet') },
+        summary,
+        expiresAt: Date.now() + 5_000,
+        payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+        validate: async () => {}
+      }
+    ),
+    /Bitcoin network does not match request chain/
+  )
+  assert.equal(records.size, 0)
 })
 
 it('preserves empty and whitespace-bearing BIP-322 messages in pending signing views', async () => {

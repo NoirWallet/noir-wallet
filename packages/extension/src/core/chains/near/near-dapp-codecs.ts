@@ -60,6 +60,22 @@ export function encodeNearDAppFunctionArgs(
     : bytesToBase64(new TextEncoder().encode(JSON.stringify(args)))
 }
 
+export function encodeNearSigningActions(actions: NearTransactionRequest['actions']) {
+  return Object.freeze(
+    actions.map(action =>
+      action.type === 'transfer'
+        ? Object.freeze({ type: 'transfer' as const, depositYocto: action.deposit })
+        : Object.freeze({
+            type: 'functionCall' as const,
+            methodName: action.methodName,
+            args: encodeNearDAppFunctionArgs(action.args),
+            gas: action.gas,
+            depositYocto: action.deposit
+          })
+    )
+  )
+}
+
 function readRecord(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new NativeTransferProviderError(-32602, `${label} must be an object.`)

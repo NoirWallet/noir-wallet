@@ -4,7 +4,7 @@ import type {
   HistoryReader,
   HistoryRegistration,
   HistorySnapshot
-} from '@/infrastructure/activity/history-reader'
+} from '@/core/chains/contracts/history'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
 const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000

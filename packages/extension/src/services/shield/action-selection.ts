@@ -1,7 +1,18 @@
-import type { Network } from '@/types/wallet'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import type { KeySource, Network } from '@/types'
+import type { ChainDefinition } from '@/core/chains/registry'
+import { matchesWalletNetwork } from '@/core/chains/registry/capabilities'
+import { isSendFamily } from '@/services/send/send-family'
+import { isAdapterFamily } from '@/config/multichain-feature-flags'
+import {
+  getNetworkExecutionCapabilities,
+  type AccountNetworksView
+} from '@/services/account/account-networks-client'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
-import { canSignChainAction, nativeShieldActions } from '@/services/shield/providers/zcash-shield'
+import {
+  canSignChainAction,
+  nativeShieldActions,
+  selectNativeZcashActions
+} from '@/services/shield/providers/zcash-shield'
 import { nearConfidentialProvider } from '@/services/shield/providers/near-confidential'
 import { eligibleShieldProviders, selectShieldProvider } from '@/services/shield/provider-registry'
 export {
@@ -74,6 +85,42 @@ export function buildShieldActionPath(
   return `/swap?${query}`
 }
 
+function hasPublicAddress(chain: ChainDefinition, network: Network) {
+  return (
+    isAdapterFamily(chain.family) &&
+    chain.family !== 'zcash' &&
+    matchesWalletNetwork(chain.network.kind, network) &&
+    chain.capabilities.address.status === 'available'
+  )
+}
+
+export function selectAssetActions(input: {
+  readonly chain: ChainDefinition | null | undefined
+  readonly account: AccountNetworksView | null | undefined
+  readonly network: Network
+  readonly keySource: KeySource | undefined
+  readonly token: boolean
+}) {
+  const { chain, account, network, keySource, token } = input
+  const nativeZcash = selectNativeZcashActions(
+    chain?.family === 'zcash' && matchesWalletNetwork(chain.network.kind, network)
+      ? chain
+      : undefined,
+    keySource
+  )
+  if (!chain || !hasPublicAddress(chain, network)) {
+    return { nativeZcash, canSend: nativeZcash.canSendPublic, canReceive: nativeZcash.canReceive }
+  }
+  return {
+    nativeZcash,
+    canSend:
+      isSendFamily(chain.family) &&
+      getNetworkExecutionCapabilities(account, chain.id, 'main', network).transaction &&
+      canSignChainAction(chain, token ? 'token-transfer' : 'native-transfer'),
+    canReceive: true
+  }
+}
+
 export function selectHomeActions(
   account: AccountNetworksView | null,
   network: Network,
@@ -82,23 +129,22 @@ export function selectHomeActions(
   const context = { account, network, facts }
   const canManageNear = nearConfidentialProvider.isEligible({ ...context, operation: 'send' })
   const chains = account?.networks.map(({ chain }) => chain) ?? []
-  const otherPublicChains = chains.filter(
-    chain =>
-      chain.network.kind === network &&
-      (chain.family === 'evm' || chain.family === 'bitcoin' || chain.family === 'near')
-  )
+  const otherPublicChains = chains.filter(chain => hasPublicAddress(chain, network))
   const nativeZcash = nativeShieldActions({ ...context, operation: 'send' })
   const canSendPublic =
     nativeZcash.canSendPublic ||
-    otherPublicChains.some(chain => canSignChainAction(chain, 'native-transfer'))
+    otherPublicChains.some(
+      chain =>
+        isSendFamily(chain.family) &&
+        canSignChainAction(chain, 'native-transfer') &&
+        getNetworkExecutionCapabilities(account, chain.id, 'main', network).transaction
+    )
   const providersFor = (operation: ShieldProviderAction): readonly ShieldProvider[] =>
     eligibleShieldProviders({ ...context, operation })
   return {
     canManageNear,
     canSendPublic,
-    canReceivePublic:
-      nativeZcash.canReceive ||
-      otherPublicChains.some(chain => chain.capabilities.address.status === 'available'),
+    canReceivePublic: nativeZcash.canReceive || otherPublicChains.length > 0,
     canShield: canManageNear || nativeZcash.canShield,
     canUnshield: canManageNear || nativeZcash.canSendShield,
     sendFromNativeShield: nativeZcash.canSendShield && !canSendPublic,

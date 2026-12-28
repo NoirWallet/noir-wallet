@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
   parseHardwareCredentialMetadata,
@@ -21,7 +22,7 @@ export type KeyDomainSource =
     }
   | {
       readonly kind: 'private-key'
-      readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+      readonly chainFamily: PrivateKeyFamily
       readonly bitcoinNetwork?: 'mainnet' | 'testnet'
       readonly nearKeyType?: 'ed25519' | 'ml-dsa-65'
     }

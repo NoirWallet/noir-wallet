@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react'
-import { privateKeyFooterAction } from '@/services/wallet/private-key-export'
 import {
-  accountNetworksClient,
-  type AccountNetworkView
-} from '@/services/account/account-networks-client'
+  privateKeyExportCatalog,
+  privateKeyFooterAction
+} from '@/services/wallet/private-key-export'
+import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { groupAccountNetworksForDisplay } from '@/services/account/account-network-presentation'
 
 export function useCatalog(walletId: string, accountId: string) {
-  const [catalogAccount, setCatalogAccount] = useState<{
-    hardware: boolean
-    networks: readonly AccountNetworkView[]
-  }>()
+  const [catalogAccount, setCatalogAccount] = useState<ReturnType<typeof privateKeyExportCatalog>>()
   const [chainId, setChainId] = useState('')
   const [loading, setLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<{ message: string | null }>()
@@ -28,14 +25,9 @@ export function useCatalog(walletId: string, accountId: string) {
         const account = catalog?.accounts.find(
           item => item.walletId === walletId && item.accountId === accountId
         )
-        const hardware = account?.walletSource.kind === 'hardware'
-        const networks =
-          account?.networks.filter(
-            ({ chain: { family } }) =>
-              family === 'near' ||
-              (!hardware && (family === 'evm' || family === 'bitcoin' || family === 'solana'))
-          ) ?? []
-        setCatalogAccount({ hardware, networks })
+        const projection = privateKeyExportCatalog(account)
+        const { networks } = projection
+        setCatalogAccount(projection)
         setChainId(current =>
           networks.some(network => network.chain.id === current)
             ? current

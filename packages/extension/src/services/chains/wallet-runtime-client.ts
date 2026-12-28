@@ -1,4 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import type { AdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   getTransactionProtocolIntentKind,
@@ -10,6 +11,9 @@ import {
 } from '@/core/transactions/domain'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
 import { parseOnchainTransferActivityResponse } from '@/services/activity/onchain-transfer-activity'
+import type { QuoteDepositInput } from '@/services/swap/quote-deposit-transfer-client'
+
+export type { QuoteDepositInput }
 
 export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>
@@ -20,14 +24,9 @@ export interface TransferReview {
   readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
 }
 
-export function sendTransaction<Submission>(
-  client: {
-    readonly approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Submission>
-  },
-  review: TransferReview
-) {
-  return client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex)
-}
+export type ReviewedTransferClient<
+  Client extends { prepareTransfer: unknown; approveTransfer: unknown; rejectTransfer: unknown }
+> = Pick<Client, 'prepareTransfer' | 'approveTransfer' | 'rejectTransfer'>
 
 export function reviewedTransfer<
   Build extends unknown[],
@@ -40,7 +39,8 @@ export function reviewedTransfer<
 }) {
   return {
     buildTransaction: client.prepareTransfer,
-    sendTransaction: (review: Review) => sendTransaction(client, review),
+    sendTransaction: (review: Review) =>
+      client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex),
     reject: client.rejectTransfer,
     async probe<Result>(args: Build, read: (review: Review) => Result, bestEffort = false) {
       const review = await client.prepareTransfer(...args)
@@ -51,6 +51,24 @@ export function reviewedTransfer<
         await (bestEffort ? cleanup.catch(() => {}) : cleanup)
       }
     }
+  }
+}
+
+export function assertQuoteDepositAmount(value: string): string {
+  if (!/^[1-9][0-9]{0,77}$/.test(value)) {
+    throw new Error('Quote deposit amount must be a positive base-unit integer')
+  }
+  return value
+}
+
+export function nearIntentsDepositIntent(input: QuoteDepositInput) {
+  if (!input.nearIntentsBinding) {
+    throw new Error('This transfer route is unavailable. Get a new quote.')
+  }
+  return {
+    assetId: input.source.asset.asset.id,
+    recipient: input.depositAddress,
+    amountRaw: input.amountRaw
   }
 }
 
@@ -73,7 +91,7 @@ export const sendWalletRuntimeMessage: WalletRuntimeMessenger = message =>
   chrome.runtime.sendMessage(message)
 
 export function createWalletRuntimeClient<Code extends string, ClientError extends Error>(
-  chain: 'Bitcoin' | 'EVM' | 'NEAR' | 'Solana',
+  chain: (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['label'],
   ClientError: new (
     code: Code | 'invalid-response' | 'invalid-request',
     message: string

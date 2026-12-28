@@ -5,7 +5,7 @@ import {
   type ActivityItem,
   type ActivityScope
 } from '@/core/activity'
-import { sharedHistoryChainIds } from '@/infrastructure/chains/chain-adapters'
+import { sharedHistoryChainIds } from '@/infrastructure/chains/readers'
 import type { Network } from '@/types'
 
 const LEGACY_STORAGE_KEY_PREFIX = 'activity_history_cache_v2:'
@@ -191,7 +191,7 @@ interface ActivityHistoryCacheRecord {
 }
 
 function storageKey(network: Network, scope: ActivityScope, partition = 'default'): string {
-  if (!/^[a-z0-9-]{1,64}$/.test(partition)) {
+  if (!/^[a-z0-9-]{1,64}(?:\.[a-z0-9-]{1,64})*$/.test(partition)) {
     throw new Error('Invalid Activity history cache partition')
   }
   return `${STORAGE_KEY_PREFIX}${network}:${scope.keyDomainId}:${scope.accountId}:${partition}`

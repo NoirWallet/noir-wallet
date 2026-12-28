@@ -101,10 +101,8 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
-import {
-  createNativeTransferSource,
-  estimateRheaRouteMaximum
-} from '@/services/send/transfer-maximum'
+import { createNativeTransferSource } from '@/services/send/transfer-maximum'
+import { estimateRheaRouteMaximum } from '@/services/swap/rhea/route-maximum'
 import {
   fallbackTransferMaximum,
   spendableNativeMaximumRaw
@@ -1551,16 +1549,26 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
               const tokenOut = privateTransferDestination
                 ? toWalletEvmQuoteToken(privateTransferDestination.asset)
                 : tokenIn
-              if (!source || !tokenIn || !tokenOut || !directRecipient) {
+              if (
+                selected.chain.chain.family !== 'evm' ||
+                !source ||
+                !tokenIn ||
+                !tokenOut ||
+                !directRecipient
+              ) {
                 throw new Error('Transfer maximum is unavailable')
               }
               return estimateRheaRouteMaximum({
-                source: createNativeTransferSource({
-                  asset: selected.asset,
-                  chain: selected.chain,
-                  availableRaw: maximumBalanceRaw,
-                  sender: source.sender
-                }),
+                source: {
+                  ...createNativeTransferSource({
+                    asset: selected.asset,
+                    chain: selected.chain,
+                    availableRaw: maximumBalanceRaw
+                  }),
+                  family: 'evm',
+                  refundAddress: source.sender,
+                  sourceAssetId: selected.asset.asset.id
+                },
                 tokenIn,
                 tokenOut,
                 recipient: directRecipient,

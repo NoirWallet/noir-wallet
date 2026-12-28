@@ -278,7 +278,7 @@ export function registerLifecycleListeners(): void {
           }
         }
         for (const { monitor } of registeredRuntimes) {
-          if (alarm.name === monitor.alarm) monitor.current()?.handleAlarm().catch(monitor.onError)
+          if (alarm.name === monitor?.alarm) monitor.current()?.handleAlarm().catch(monitor.onError)
         }
         if (alarm.name === NEAR_INTENTS_TRANSACTION_MONITOR_ALARM) {
           backgroundState.nearIntentsTransactionMonitor?.handleAlarm().catch(error => {

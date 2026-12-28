@@ -1,3 +1,4 @@
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -33,6 +34,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
+import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin/address-policy'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
@@ -81,7 +83,8 @@ export function useBitcoinSendTransfer({
   const chain = selection.chain
   const network = useWalletStore(state => state.currentNetwork)
   const priceUsd = findAssetPrice(useAssetPrices(network), asset.asset.id)?.priceUsd
-  const bitcoinAddressType = addressCatalog?.activeAddressType ?? 'p2wpkh'
+  const bitcoinAddressType =
+    addressCatalog?.activeAddressType ?? BITCOIN_ADDRESS_POLICY.defaultCreate.addressType
   const selectedAvailableRaw = addressCatalog?.availableRaw ?? asset.balance.availableRaw
   const balanceKnown = Boolean(
     addressCatalog && isBitcoinBalanceKnown(addressCatalog.updatedAt || asset.updatedAt)
@@ -107,7 +110,7 @@ export function useBitcoinSendTransfer({
   }, [manualAmount, asset.metadata.decimals])
   const parsedRecipient = useMemo(() => {
     try {
-      return transferAdapters.bitcoin.address.validateAddress(recipient, chain.chain)
+      return addressAdapters.bitcoin.validateAddress(recipient, chain.chain)
     } catch {
       return null
     }
@@ -137,7 +140,6 @@ export function useBitcoinSendTransfer({
             asset,
             chain,
             availableRaw: selectedAvailableRaw,
-            sender: '',
             bitcoinAddressType
           }),
           priceUsd
@@ -148,7 +150,6 @@ export function useBitcoinSendTransfer({
             asset,
             chain,
             availableRaw: selectedAvailableRaw,
-            sender: '',
             bitcoinAddressType
           }),
           recipient: parsedRecipient ?? '',

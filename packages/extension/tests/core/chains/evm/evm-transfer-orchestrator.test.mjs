@@ -14,7 +14,7 @@ import {
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -31,7 +31,7 @@ import { InMemoryTransactionRepository } from '../../../../src/infrastructure/pe
 import { RheaSwapTransactionMonitor } from '../../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
 const customToken = '0x3333333333333333333333333333333333333333'
 const customAssets = createAssetRegistry(chains, [

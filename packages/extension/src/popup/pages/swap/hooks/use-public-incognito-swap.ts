@@ -94,7 +94,7 @@ import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
 import { getFundingAmountErrorCopy } from '@/services/send/zcash-send-validation'
-import { estimateNearNativeSwapMaximum } from '@/services/send/transfer-maximum'
+import { estimateNearNativeSwapMaximum } from '@/services/swap/rhea/route-maximum'
 import {
   presentNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE

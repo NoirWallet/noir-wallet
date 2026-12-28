@@ -1,14 +1,13 @@
 import { loadActiveReceiveWalletSet } from '@/core/accounts/application'
 import type { AccountId } from '@/core/accounts/domain'
+import type {
+  AdditionalReceiveTarget as ReceiveTarget,
+  ReceiveTargetFamily
+} from '@/core/chains/contracts/receive-target'
 import {
-  parseSupportedBitcoinAddress,
-  type BitcoinSupportedAddressType
-} from '@/core/chains/bitcoin'
-import {
-  addressAdapters,
-  type AdditionalReceiveTarget as ReceiveTarget
-} from '@/core/chains/address-adapter'
-import { isAdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+  decodeReceiveTarget,
+  supportsAdditionalReceiveTargets
+} from '@/core/chains/receive-targets'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -20,12 +19,15 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
 import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
-import {
-  DEFAULT_BITCOIN_ADDRESS_TYPE,
-  getBitcoinAccountPreferences
-} from '../chains/bitcoin/bitcoin-account-preferences'
+import { getBitcoinAccountPreferences } from '../chains/bitcoin/bitcoin-account-preferences'
+import { createBitcoinReceiveTargetSelector } from '../chains/bitcoin/bitcoin-receive-target'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
+import {
+  selectPreferredReceiveAddress,
+  type ReceiveAccountScope,
+  type ReceiveTargetSelector
+} from './receive-target-selection'
 
 type ReceiveTargetsRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
 
@@ -42,19 +44,11 @@ export interface AdditionalReceiveTargetsCoordinatorOptions {
   readonly repository: ReceiveTargetsRepository
   readonly chains: AddressGatedChainRegistry
   readonly isNetworkEnabled?: (
-    scope: {
-      readonly keyDomainId: KeyDomainId
-      readonly accountId: AccountId
-    },
+    scope: ReceiveAccountScope,
     family: AccountNetworkFamily,
     chainId: string
   ) => boolean | Promise<boolean>
-  readonly getBitcoinReceiveTarget: (scope: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-    readonly chainId: string
-    readonly nativeSegwitAddress?: string
-  }) => Promise<Readonly<{ address: string; addressType: BitcoinSupportedAddressType }> | null>
+  readonly selectors?: { readonly [Family in ReceiveTargetFamily]?: ReceiveTargetSelector<Family> }
 }
 
 export class AdditionalReceiveTargetsCoordinator {
@@ -64,17 +58,13 @@ export class AdditionalReceiveTargetsCoordinator {
     return this.read()
   }
 
-  readActive(scope: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-  }): Promise<AdditionalReceiveTargetsSnapshot | null> {
+  readActive(scope: ReceiveAccountScope): Promise<AdditionalReceiveTargetsSnapshot | null> {
     return this.read(scope)
   }
 
-  private async read(scope?: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-  }): Promise<AdditionalReceiveTargetsSnapshot | null> {
+  private async read(
+    scope?: ReceiveAccountScope
+  ): Promise<AdditionalReceiveTargetsSnapshot | null> {
     const active = await loadActiveReceiveWalletSet({
       repository: this.options.repository,
       chainRegistry: this.options.chains
@@ -99,77 +89,40 @@ export class AdditionalReceiveTargetsCoordinator {
         (releaseOrder.get(right.chain.id) ?? Number.MAX_SAFE_INTEGER)
     )
     const selectedAccount = active.activeAccount
+    const selectedScope = Object.freeze({
+      keyDomainId: selectedAccount.keyDomainId,
+      accountId: selectedAccount.id
+    })
     const isSoftwareWallet =
       active.catalog.keyDomains.find(item => item.id === selectedAccount.keyDomainId)?.source
         .kind === 'software'
     for (const available of orderedChainAccounts) {
-      if (available.chain.family === 'zcash') continue
+      const { chain } = available
+      if (!supportsAdditionalReceiveTargets(chain.family)) continue
       if (
         isSoftwareWallet &&
         this.options.isNetworkEnabled &&
-        !(await this.options.isNetworkEnabled(
-          { keyDomainId: selectedAccount.keyDomainId, accountId: selectedAccount.id },
-          available.chain.family,
-          available.chain.id
-        ))
+        !(await this.options.isNetworkEnabled(selectedScope, chain.family, chain.id))
       ) {
         continue
       }
-      if (chainIds.has(available.chain.id)) {
+      if (chainIds.has(chain.id)) {
         throw new Error('Active receive targets contain a duplicate chain')
       }
-      chainIds.add(available.chain.id)
-      if (available.chain.family === 'bitcoin') {
-        const nativeSegwitAddress = available.addresses.find(
-          candidate => candidate.scheme === 'bitcoin-p2wpkh' && candidate.preferredForReceive
-        )?.value
-        const selected = await this.options.getBitcoinReceiveTarget({
-          keyDomainId: active.activeAccount.keyDomainId,
-          accountId: active.activeAccount.id,
-          chainId: available.chain.id,
-          ...(nativeSegwitAddress === undefined ? {} : { nativeSegwitAddress })
-        })
-        if (!selected) throw new Error('Active Bitcoin receive Address is unavailable')
-        targets.push(
-          Object.freeze({
-            chainId: available.chain.id,
-            kind: 'bitcoin' as const,
-            addressType: selected.addressType,
-            address: parseSupportedBitcoinAddress(
-              selected.address,
-              available.chain.id,
-              selected.addressType
-            )
-          })
-        )
-        continue
-      }
-
-      const address = available.addresses.find(candidate => candidate.preferredForReceive)
-      if (!address) throw new Error('Active ChainAccount has no preferred receive Address')
-
-      const family = available.chain.family
-      if (!isAdapterFamily(family)) throw new Error('Enabled chain has no receive target adapter')
-      if (address.scheme !== family)
-        throw new Error(`Active ${CHAIN_FAMILY_POLICY[family].label} receive scheme is unavailable`)
-      let validated: string
-      try {
-        validated = addressAdapters[family].validateAddress(
-          address.value,
-          available.chain,
-          address.scheme
-        )
-      } catch (error) {
-        if (family === 'evm') throw new Error('Active EVM receive Address is invalid')
-        throw error
-      }
-      targets.push(Object.freeze({ chainId: available.chain.id, kind: family, address: validated }))
+      chainIds.add(chain.id)
+      const select = this.options.selectors?.[chain.family] ?? selectPreferredReceiveAddress
+      const selected = await select(available, selectedScope)
+      const target = decodeReceiveTarget(chain, {
+        ...selected,
+        chainId: chain.id,
+        kind: chain.family
+      })
+      targets.push(Object.freeze({ chainId: chain.id, ...target }))
     }
 
     return Object.freeze({
       generationId: active.generationId,
-      keyDomainId: active.activeAccount.keyDomainId,
-      accountId: active.activeAccount.id,
+      ...selectedScope,
       targets: Object.freeze(targets)
     })
   }
@@ -179,7 +132,6 @@ export function createBackgroundAdditionalReceiveTargetsCoordinator(
   customEvmNetworks: readonly EvmNetworkConfig[],
   readBitcoinAddressBalances: () => Promise<BitcoinAddressBalanceCatalog | null>
 ): AdditionalReceiveTargetsCoordinator {
-  const bitcoinPreferences = getBitcoinAccountPreferences()
   return new AdditionalReceiveTargetsCoordinator({
     repository: new IndexedDbStorageV2Repository(),
     chains: createBuildAddressGatedChainRegistry(
@@ -193,36 +145,12 @@ export function createBackgroundAdditionalReceiveTargetsCoordinator(
         family,
         chainId
       ),
-    getBitcoinReceiveTarget: async scope => {
-      const activeAddressType = await bitcoinPreferences.get({
-        network: DEFAULT_NETWORK,
-        keyDomainId: scope.keyDomainId,
-        accountId: scope.accountId
-      })
-      if (activeAddressType === DEFAULT_BITCOIN_ADDRESS_TYPE && scope.nativeSegwitAddress) {
-        return Object.freeze({
-          address: scope.nativeSegwitAddress,
-          addressType: activeAddressType
-        })
-      }
-      const catalog = await readBitcoinAddressBalances()
-      if (
-        !catalog ||
-        catalog.walletId !== scope.keyDomainId ||
-        catalog.accountId !== scope.accountId ||
-        catalog.chainId !== scope.chainId
-      ) {
-        return null
-      }
-      const address = catalog.addresses.find(
-        candidate =>
-          candidate.addressType === activeAddressType &&
-          !candidate.change &&
-          candidate.addressIndex === 0
+    selectors: {
+      bitcoin: createBitcoinReceiveTargetSelector(
+        DEFAULT_NETWORK,
+        getBitcoinAccountPreferences(),
+        readBitcoinAddressBalances
       )
-      return address
-        ? Object.freeze({ address: address.value, addressType: address.addressType })
-        : null
     }
   })
 }

@@ -5,8 +5,9 @@ import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
-  getBundledBitcoinAssetDefinitions
+  createInitialProductChainRegistry,
+  getBitcoinChainId,
+  getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import {
   BitcoinDiscoveryError,
@@ -17,8 +18,13 @@ import {
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 initEccLib(secp256k1)
-const chains = createEvmBitcoinChainRegistry('mainnet')
-const assets = createAssetRegistry(chains, getBundledBitcoinAssetDefinitions('mainnet'))
+const chains = createInitialProductChainRegistry('mainnet')
+const assets = createAssetRegistry(
+  chains,
+  getBundledInitialProductAssetDefinitions('mainnet').filter(
+    asset => asset.chainId === getBitcoinChainId('mainnet')
+  )
+)
 const privateKey = Buffer.alloc(32)
 privateKey[31] = 1
 const identity = payments.p2wpkh({

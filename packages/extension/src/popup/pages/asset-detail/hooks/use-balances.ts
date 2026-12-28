@@ -12,9 +12,9 @@ import { useAssetMarketHistory } from '@/popup/hooks/useAssetPrices'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import { useLendingMarketRate } from '@/popup/hooks/useLendingMarketRate'
 import { useZcashFundingLabels } from '@/popup/components/zcash/ZcashFundingBadge'
-import { getNetworkExecutionCapabilities } from '@/services/account/account-networks-client'
-import { canSignChainAction, selectNativeZcashActions } from '@/services/shield/action-selection'
+import { selectAssetActions } from '@/services/shield/action-selection'
 import { canSwapNativeShieldZec } from '@/services/shield/swap-zec-sources'
+import { isSwapNetworkEnabled } from '@/services/swap/swap-catalog-loading'
 import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { AssetDetailScope } from './use-scope'
 import { resolveDetailMode, visibleDetailModes } from '../utils/domain'
@@ -98,28 +98,16 @@ export function useBalances(scope: AssetDetailScope) {
     asset && chain ? formatExplorerUrl(chain.chain.id, asset.asset, 'asset', currentNetwork) : ''
   const zcashKeySource = zcash.keySource
   const zcashFundingSource = resolveZcashFundingSource(zcashKeySource)
-  const nativeZcash = selectNativeZcashActions(
-    chain?.chain.family === 'zcash' ? chain.chain : undefined,
-    zcashKeySource
+  const { nativeZcash, canSend, canReceive } = selectAssetActions({
+    chain: chain?.chain,
+    account: storageV2Account,
+    network: currentNetwork,
+    keySource: zcashKeySource,
+    token: asset?.asset.kind === 'token'
+  })
+  const canSwap = Boolean(
+    asset && chain && canSend && isSwapNetworkEnabled(chain.chain, __ENABLED_CHAIN_FEATURE_FLAGS__)
   )
-  const canSend = Boolean(
-    chain?.chain.family === 'zcash'
-      ? nativeZcash.canSendPublic
-      : chain &&
-          ['evm', 'bitcoin', 'near'].includes(chain.chain.family) &&
-          getNetworkExecutionCapabilities(storageV2Account, chain.chain.id, 'main', currentNetwork)
-            .transaction &&
-          canSignChainAction(
-            chain.chain,
-            asset?.asset.kind === 'token' ? 'token-transfer' : 'native-transfer'
-          )
-  )
-  const canReceive = Boolean(
-    chain &&
-    chain.chain.capabilities.address.status === 'available' &&
-    ['zcash', 'evm', 'bitcoin', 'near'].includes(chain.chain.family)
-  )
-  const canSwap = Boolean(asset && canSend)
   const canSwapPrivate =
     canSwap &&
     scope.moveAndSwapActions.canSwapPrivate &&

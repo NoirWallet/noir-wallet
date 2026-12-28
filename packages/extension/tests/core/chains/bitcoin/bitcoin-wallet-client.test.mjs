@@ -6,8 +6,9 @@ import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
-  getBundledBitcoinAssetDefinitions
+  createInitialProductChainRegistry,
+  getBitcoinChainId,
+  getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import {
   parseTransactionId,
@@ -27,8 +28,13 @@ const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const transactionId = 'transaction:bitcoin:client'
 const segmentId = 'segment:bitcoin:client'
 const fingerprint = 'a'.repeat(64)
-const chains = createEvmBitcoinChainRegistry('mainnet')
-const assets = createAssetRegistry(chains, getBundledBitcoinAssetDefinitions('mainnet'))
+const chains = createInitialProductChainRegistry('mainnet')
+const assets = createAssetRegistry(
+  chains,
+  getBundledInitialProductAssetDefinitions('mainnet').filter(
+    asset => asset.chainId === getBitcoinChainId('mainnet')
+  )
+)
 
 function keyMaterial(digit) {
   const privateKey = Buffer.alloc(32)

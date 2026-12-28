@@ -10,7 +10,7 @@ import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '../../../src/core/wallet/cred
 import { parseActivityReadModel } from '../../../src/core/activity/activity-read-model.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../src/core/chains/registry/index.ts'
@@ -28,7 +28,7 @@ import { selectActivityObservation } from '../../../src/services/activity/activi
 import { getActivityStatusPresentation } from '../../../src/services/activity/multichain-activity-presentation.ts'
 import { resolveScopedZcashActivityTransaction } from '../../../src/services/activity/zcash-activity-detail.ts'
 
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
 const scope = { keyDomainId: 'wallet:activity', accountId: 'account:activity' }
 const pointer = {

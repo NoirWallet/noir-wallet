@@ -1,3 +1,4 @@
+import type { ValidationScope } from '@/core/chains/contracts/address'
 import { bech32, bech32m } from '@scure/base'
 import bs58check from 'bs58check'
 import type { FundingSource, Network } from '../../types/wallet'
@@ -274,4 +275,16 @@ export function zcashTransferOutputAddress(
   assertZcashTransferFunding(address, requireTransferFundingSource(fundingSource))
   if (memo && !recipient.supportsMemo) throw new Error('This Zcash address cannot receive a memo.')
   return recipient.outputAddress
+}
+
+export function validateZcashAddress(value: string, chain: ValidationScope, scheme?: string) {
+  const network = chain.network.kind
+  if (network !== 'mainnet' && network !== 'testnet') throw new Error('Invalid Zcash network')
+  if (scheme === undefined) return parseZcashAddress(value, network).address
+  const shielded =
+    scheme === 'zcash-shielded-unified' && value.startsWith(network === 'mainnet' ? 'u1' : 'utest1')
+  const transparent =
+    scheme === 'zcash-transparent-p2pkh' && value.startsWith(network === 'mainnet' ? 't1' : 'tm')
+  if (!shielded && !transparent) throw new Error('Invalid Zcash Account network Address')
+  return value
 }

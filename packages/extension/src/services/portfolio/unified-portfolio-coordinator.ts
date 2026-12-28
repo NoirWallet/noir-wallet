@@ -17,7 +17,7 @@ import type {
   PortfolioSourceRegistration
 } from '@/ports/portfolio-source'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { BalanceReader } from '@/infrastructure/chains/chain-adapters'
+import type { BalanceReader } from '@/core/chains/contracts/balance'
 
 type UnifiedPortfolioStorageRepository = Pick<
   StorageV2ReadRepository,

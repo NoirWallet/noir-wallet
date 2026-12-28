@@ -1,7 +1,5 @@
-import {
-  bitcoinBalanceReader,
-  zcashBalanceReader
-} from '../../../src/infrastructure/chains/chain-adapters.ts'
+import { bitcoinBalanceReader } from '../../../src/infrastructure/chains/bitcoin/balance-reader.ts'
+import { zcashBalanceReader } from '../../../src/infrastructure/chains/zcash/balance-reader.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 

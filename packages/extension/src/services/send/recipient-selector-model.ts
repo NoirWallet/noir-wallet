@@ -3,7 +3,7 @@ import { selectAddressBookContactsForChain } from '@/core/address-book/address-b
 import type { Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
-import { getAccountAddress } from '@/core/chains/address-adapter'
+import { getAccountAddress } from '@/core/chains/registry/addresses'
 import { receivingAddresses } from '@/services/account/account-network-presentation'
 import type { SwitcherGroup } from '@/services/account/account-list-model'
 import type {

@@ -1,7 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
 import {
   parseNearIntentsTransactionBinding,
@@ -14,7 +12,6 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
-  RheaSwapEvmCallView,
   RheaSwapReviewView,
   RheaSwapToken
 } from '@/services/swap/rhea'
@@ -48,7 +45,6 @@ import {
   getNetworkExecutionCapabilities,
   type AccountNetworksView
 } from '@/services/account/account-networks-client'
-import { InsufficientBalanceError } from '@/lib/errors'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
   createAssetId,
@@ -65,11 +61,8 @@ import type {
   AdditionalReceiveTargetView,
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
-import {
-  reviewedTransferFactories,
-  transferAdapters,
-  type ReviewedTransferClients
-} from '@/services/chains/transfer-adapters'
+import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
@@ -78,9 +71,13 @@ import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { BITCOIN_ADDRESS_POLICY, type BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
-import { selectEvmQuoteAssetExecution } from './evm-quote-asset-execution'
-import { selectNearQuoteAssetExecution } from './near-quote-asset-execution'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import {
+  estimateTransferMaximum,
+  type TransferMaximum,
+  type TransferMaximumEstimator,
+  type TransferMaximumInput
+} from '@/services/send/transfer-maximum-model'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
 
@@ -238,12 +235,11 @@ export type WalletOwnedQuoteAsset = Readonly<
     })
 >
 
-type ReviewedAdapters = {
-  [Family in keyof typeof reviewedTransferFactories]: ReturnType<
-    (typeof reviewedTransferFactories)[Family]
-  >
+type DepositFamily = WalletOwnedQuoteAsset['family']
+type ReviewedAdapters = Pick<typeof transferAdapters, DepositFamily>
+type ReviewedTransferClients = {
+  [Family in DepositFamily]: Parameters<ReviewedAdapters[Family]['withClient']>[0]
 }
-type DepositFamily = keyof ReviewedAdapters
 
 type DepositReview<Family extends DepositFamily> = Awaited<
   ReturnType<ReviewedAdapters[Family]['buildTransaction']>
@@ -301,36 +297,28 @@ export async function loadQuoteDepositEvmFeePreviews(
   return getEvmFeeTierPreviews(estimate, source.networkFeeAsset.metadata, reviewedTier)
 }
 
-export interface QuoteDepositMaximum {
+interface QuoteFundingInput {
+  readonly source: WalletOwnedQuoteAsset
+  readonly depositAddress: string
+  readonly feeTier?: NetworkFeeTier
+  readonly executionMode?: QuoteDepositExecutionMode
+  readonly stationPaysGas?: boolean
+}
+
+export interface QuoteMaximumInput
+  extends
+    QuoteFundingInput,
+    Pick<TransferMaximumInput, 'feeSelection' | 'evmTransaction' | 'quotedAmountRaw'> {}
+
+export interface QuoteDepositInput extends QuoteFundingInput {
   readonly amountRaw: string
-  readonly networkFeeRaw: string
-  readonly networkFeeSymbol: string
-  readonly networkFeeDecimals: number
-  readonly expiresAt?: number
-  readonly evmFeeEstimate?: EvmFeeEstimate
+  readonly nearIntentsBinding?: NearIntentsTransactionBinding
+  readonly rheaSwapBinding?: RheaSwapTransactionBinding
 }
 
 export interface QuoteDepositTransferClient {
-  readonly estimateMaximum: (input: {
-    readonly source: WalletOwnedQuoteAsset
-    readonly depositAddress: string
-    readonly feeTier?: NetworkFeeTier
-    readonly feeSelection?: EvmFeeSelection
-    readonly executionMode?: QuoteDepositExecutionMode
-    readonly stationPaysGas?: boolean
-    readonly evmTransaction?: RheaSwapEvmCallView
-    readonly quotedAmountRaw?: string
-  }) => Promise<QuoteDepositMaximum>
-  readonly prepare: (input: {
-    readonly source: WalletOwnedQuoteAsset
-    readonly depositAddress: string
-    readonly amountRaw: string
-    readonly nearIntentsBinding?: NearIntentsTransactionBinding
-    readonly rheaSwapBinding?: RheaSwapTransactionBinding
-    readonly feeTier?: NetworkFeeTier
-    readonly executionMode?: QuoteDepositExecutionMode
-    readonly stationPaysGas?: boolean
-  }) => Promise<PreparedQuoteDepositTransfer>
+  readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>
+  readonly prepare: (input: QuoteDepositInput) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
     prepared: PreparedQuoteDepositTransfer
   ) => Promise<QuoteDepositTransferSubmission>
@@ -545,7 +533,7 @@ function resolveMappedPortfolioAsset(
   const chain = portfolio.chains.find(candidate => candidate.chain.id === asset.asset.chainId)
   if (
     !chain ||
-    !Object.prototype.hasOwnProperty.call(routes, chain.chain.family) ||
+    !getDepositAdapter(chain.chain.family) ||
     chain.chain.capabilities.transaction.status !== 'available'
   ) {
     return null
@@ -574,7 +562,12 @@ export function resolveWalletOwnedQuoteAsset(
   const resolved = resolveMappedPortfolioAsset(token, portfolio, mappings)
   if (!resolved) return null
   const receiveTarget = resolveReceiveTarget(resolved.chain, receiveTargets)
-  if (!receiveTarget || receiveTarget.kind !== resolved.chain.chain.family) return null
+  if (
+    !receiveTarget ||
+    receiveTarget.kind !== resolved.chain.chain.family ||
+    !isDepositFamily(receiveTarget.kind)
+  )
+    return null
   if (receiveTarget.kind === 'bitcoin') {
     return Object.freeze({
       family: 'bitcoin',
@@ -601,17 +594,6 @@ export function resolvePrivateQuoteAddress(
     : undefined
 }
 
-function publicExecution(source: WalletOwnedQuoteAsset, mode: QuoteDepositExecutionMode) {
-  return mode === 'main' ? source : null
-}
-
-const executionSelectors = {
-  evm: selectEvmQuoteAssetExecution,
-  near: selectNearQuoteAssetExecution,
-  bitcoin: publicExecution,
-  solana: publicExecution
-} satisfies Record<DepositFamily, unknown>
-
 export function selectWalletOwnedQuoteAssetExecution(
   source: WalletOwnedQuoteAsset,
   mode: QuoteDepositExecutionMode,
@@ -619,8 +601,11 @@ export function selectWalletOwnedQuoteAssetExecution(
   publicOnly = false
 ): WalletOwnedQuoteAsset | null {
   const privateExecutionAddress = privateAddresses?.get(source.chain.chain.id)
-  if (!Object.prototype.hasOwnProperty.call(executionSelectors, source.family)) return null
-  return executionSelectors[source.family](source, mode, privateExecutionAddress, publicOnly)
+  const adapter = getDepositAdapter(source.family)
+  if (!adapter) return null
+  const { selectExecution } = adapter.quote
+  if (!selectExecution) return mode === 'main' ? source : null
+  return selectExecution(source, mode, privateExecutionAddress, publicOnly)
 }
 
 export function resolveWalletQuoteReceiveTarget(
@@ -778,284 +763,56 @@ export function createNearIntentsSwapBinding(input: {
   })
 }
 
-function assertAmountRaw(value: string): string {
-  if (!/^[1-9][0-9]{0,77}$/.test(value)) {
-    throw new Error('Quote deposit amount must be a positive base-unit integer')
-  }
-  return value
-}
-
-function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
-  return BigInt(addEvmL1FeeWei(estimate.maximumFeeWei, estimate.l1FeeWei))
-}
-
-type MaximumInput = Parameters<QuoteDepositTransferClient['estimateMaximum']>[0]
-type DepositInput = Parameters<QuoteDepositTransferClient['prepare']>[0]
-
 type DepositCapabilities = {
-  [Family in DepositFamily]: {
-    assertMode?: (mode: QuoteDepositExecutionMode | undefined) => void
-    estimateMaximum: (input: MaximumInput, availableRaw: bigint) => Promise<QuoteDepositMaximum>
-    buildDeposit: (input: DepositInput) => Promise<DepositReview<Family>>
-    sendTransaction: (review: DepositReview<Family>) => Promise<DepositResult<Family>>
-    reject: ReviewedAdapters[Family]['reject']
-    reviewFee: (
+  [Family in DepositFamily]: TransferMaximumEstimator & {
+    readonly quote: {
+      readonly assertMode?: (mode: QuoteDepositExecutionMode | undefined) => void
+      readonly selectExecution?: (
+        source: WalletOwnedQuoteAsset,
+        mode: QuoteDepositExecutionMode,
+        privateExecutionAddress?: string,
+        publicOnly?: boolean
+      ) => WalletOwnedQuoteAsset | null
+      readonly buildDeposit: (input: QuoteDepositInput) => Promise<DepositReview<Family>>
+    }
+    readonly sendTransaction: (review: DepositReview<Family>) => Promise<DepositResult<Family>>
+    readonly reject: ReviewedAdapters[Family]['reject']
+    readonly reviewFee: (
       review: DepositReview<Family>
     ) => { amountRaw: string; requiredNativeRaw?: bigint } | undefined
   }
 }
 
-function depositIntent(input: DepositInput) {
-  if (!input.nearIntentsBinding)
-    throw new Error('This transfer route is unavailable. Get a new quote.')
-  return {
-    assetId: input.source.asset.asset.id,
-    recipient: input.depositAddress,
-    amountRaw: input.amountRaw
+const depositAdapters: {
+  readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
+    readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
   }
+} = {
+  bitcoin: transferAdapters.bitcoin,
+  evm: transferAdapters.evm,
+  near: transferAdapters.near,
+  solana: transferAdapters.solana
 }
 
-async function calculateEvmMaximum(
-  evm: ReviewedAdapters['evm'],
-  input: MaximumInput,
-  availableRaw: bigint
-) {
-  const isNative = input.source.asset.asset.kind === 'native'
-  // A direct native fee probe must still fit when gas consumes most of the balance.
-  const probeAmountRaw = isNative ? '1' : availableRaw.toString()
-  const prepareOptions = {
-    ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
-    ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
-    ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),
-    ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
-  }
-  const transaction = input.evmTransaction
-  const quotedAmountRaw =
-    input.quotedAmountRaw === undefined ? null : BigInt(assertAmountRaw(input.quotedAmountRaw))
-  if (
-    transaction &&
-    (!isNative ||
-      `eip155:${transaction.chainId}` !== input.source.chain.chain.id ||
-      quotedAmountRaw === null ||
-      !/^(0|[1-9][0-9]*)$/.test(transaction.value))
-  ) {
-    throw new Error('The EVM maximum plan does not match its native source amount')
-  }
-  const additionalValueRaw =
-    transaction && quotedAmountRaw !== null ? BigInt(transaction.value) - quotedAmountRaw : 0n
-  if (additionalValueRaw < 0n) {
-    throw new Error('The EVM maximum plan does not match its native source amount')
-  }
-  let estimate =
-    transaction && transaction.data !== '0x'
-      ? await evm.estimateContractCallFee(
-          {
-            chainId: input.source.chain.chain.id,
-            contractAddress: transaction.to,
-            valueRaw: transaction.value,
-            calldata: transaction.data
-          },
-          prepareOptions
-        )
-      : await evm.estimateFee(
-          {
-            assetId: input.source.asset.asset.id,
-            recipient: transaction?.to ?? input.depositAddress,
-            amountRaw: transaction?.value ?? probeAmountRaw
-          },
-          prepareOptions
-        )
-  if (isNative && !transaction && estimate.amountIndependent !== true) {
-    const initialFee = evmMaximumFeeRaw(estimate)
-    const initialMaximum = availableRaw - initialFee - (initialFee + 3n) / 4n
-    let candidate = initialMaximum < availableRaw / 2n ? initialMaximum : availableRaw / 2n
-    let settled = false
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (candidate <= 0n) break
-      const checked = await evm.estimateFee(
-        {
-          assetId: input.source.asset.asset.id,
-          recipient: input.depositAddress,
-          amountRaw: candidate.toString()
-        },
-        prepareOptions
-      )
-      const fee = evmMaximumFeeRaw(checked)
-      const next = availableRaw - fee - (fee + 3n) / 4n
-      if (next === candidate) {
-        estimate = checked
-        settled = true
-        break
-      }
-      candidate = next
-    }
-    if (!settled) throw new Error('Unable to calculate a spendable EVM maximum')
-  }
-  const feeRaw = evmMaximumFeeRaw(estimate)
-  // Max needs room for a fresh RHEA quote and EVM fee calculation before signing.
-  const feeHeadroomRaw = (feeRaw + 3n) / 4n
-  const amountRaw = isNative
-    ? availableRaw - feeRaw - feeHeadroomRaw - additionalValueRaw
-    : availableRaw
-  if (amountRaw <= 0n) {
-    throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
-  }
-  return Object.freeze({
-    amountRaw: amountRaw.toString(),
-    networkFeeRaw: feeRaw.toString(),
-    networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-    networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals,
-    expiresAt: Date.now() + 30_000,
-    evmFeeEstimate: estimate
-  })
+function isDepositFamily(value: unknown): value is DepositFamily {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(depositAdapters, value)
 }
 
-function balanceMaximum(
-  input: MaximumInput,
-  availableRaw: bigint,
-  prepaidFeeRaw: string | undefined,
-  displayedFeeRaw: string | undefined,
-  reserveRaw = 0n
-) {
-  if (
-    prepaidFeeRaw === undefined ||
-    displayedFeeRaw === undefined ||
-    !/^(0|[1-9][0-9]*)$/.test(prepaidFeeRaw) ||
-    !/^(0|[1-9][0-9]*)$/.test(displayedFeeRaw)
-  ) {
-    throw new Error('The maximum estimate has no valid network fee')
-  }
-  const amountRaw =
-    input.source.asset.asset.kind === 'native'
-      ? availableRaw - BigInt(prepaidFeeRaw) - reserveRaw
-      : availableRaw
-  if (amountRaw <= 0n)
-    throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
-  return Object.freeze({
-    amountRaw: amountRaw.toString(),
-    networkFeeRaw: displayedFeeRaw,
-    networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-    networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
-  })
-}
-
-function probeIntent(input: MaximumInput, availableRaw: bigint) {
-  return {
-    assetId: input.source.asset.asset.id,
-    recipient: input.depositAddress,
-    amountRaw: input.source.asset.asset.kind === 'native' ? '1' : availableRaw.toString()
-  }
-}
-
-function bitcoinOptions(input: MaximumInput) {
-  return {
-    bitcoinAddressType:
-      'bitcoinAddressType' in input.source ? input.source.bitcoinAddressType : undefined,
-    ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
-  }
-}
-
-const depositFactories = {
-  evm: (evm: ReviewedAdapters['evm']): DepositCapabilities['evm'] => ({
-    ...evm,
-    estimateMaximum: (input, availableRaw) => calculateEvmMaximum(evm, input, availableRaw),
-    buildDeposit: input =>
-      evm.buildTransaction(depositIntent(input), {
-        nearIntentsBinding: input.nearIntentsBinding,
-        ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
-        ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode })
-      })
-  }),
-  solana: (solana: ReviewedAdapters['solana']): DepositCapabilities['solana'] => ({
-    ...solana,
-    estimateMaximum: (input, availableRaw) =>
-      solana.probe([probeIntent(input, availableRaw)], review => {
-        const feeRaw = solana.reviewFee(review)?.amountRaw
-        return balanceMaximum(input, availableRaw, feeRaw, feeRaw)
-      }),
-    buildDeposit: input =>
-      solana.buildTransaction(depositIntent(input), {
-        nearIntentsBinding: input.nearIntentsBinding
-      })
-  }),
-  near: (near: ReviewedAdapters['near']): DepositCapabilities['near'] => ({
-    ...near,
-    estimateMaximum: (input, availableRaw) => {
-      const intent = probeIntent(input, availableRaw)
-      return near.probe([intent], review => {
-        const actions = review.review.summary.fields.actions
-        const actionDepositRaw = actions.reduce(
-          (total, action) =>
-            total + (action.kind === 'function-call' ? BigInt(action.depositYocto) : 0n),
-          0n
-        )
-        const attachedDepositRaw =
-          actionDepositRaw > BigInt(intent.amountRaw)
-            ? actionDepositRaw - BigInt(intent.amountRaw)
-            : 0n
-        const feeRaw = review.debit.maximumFeeRaw
-        return balanceMaximum(
-          input,
-          availableRaw,
-          feeRaw,
-          review.graph.root.intent?.networkFee?.amountRaw ?? feeRaw,
-          BigInt(review.debit.storageReserveRaw) + attachedDepositRaw
-        )
-      })
-    },
-    buildDeposit: input =>
-      near.buildTransaction(depositIntent(input), {
-        nearIntentsBinding: input.nearIntentsBinding,
-        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
-      })
-  }),
-  bitcoin: (bitcoin: ReviewedAdapters['bitcoin']): DepositCapabilities['bitcoin'] => ({
-    ...bitcoin,
-    assertMode: mode => {
-      if (mode === 'private') throw new Error('Bitcoin quote deposits require a public account')
-    },
-    estimateMaximum: input =>
-      bitcoin.probe(
-        [{ recipient: input.depositAddress, amount: { mode: 'max' } }, bitcoinOptions(input)],
-        review => {
-          const amountRaw = review.graph.root.intent?.primaryAmount?.amountRaw
-          const networkFeeRaw = bitcoin.reviewFee(review)?.amountRaw
-          if (networkFeeRaw === undefined || amountRaw === undefined || BigInt(amountRaw) <= 0n) {
-            throw new Error('The Bitcoin maximum estimate has an invalid signing summary')
-          }
-          return Object.freeze({
-            amountRaw,
-            networkFeeRaw,
-            networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-            networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
-          })
-        }
-      ),
-    buildDeposit: input =>
-      bitcoin.buildTransaction(
-        {
-          recipient: input.depositAddress,
-          amount: { mode: 'exact', valueSats: input.amountRaw }
-        },
-        {
-          ...bitcoinOptions(input),
-          nearIntentsBinding: input.nearIntentsBinding,
-          rheaSwapBinding: input.rheaSwapBinding
-        }
-      )
-  })
+function getDepositAdapter<Family extends DepositFamily>(
+  family: Family
+): (typeof depositAdapters)[Family] | undefined
+function getDepositAdapter(family: unknown): (typeof depositAdapters)[DepositFamily] | undefined
+function getDepositAdapter(family: unknown) {
+  return isDepositFamily(family) ? depositAdapters[family] : undefined
 }
 
 function capability<Family extends DepositFamily>(
-  routes: Partial<DepositCapabilities>,
   family: Family,
   source: WalletOwnedQuoteAsset,
-  reviewedChainId?: string
+  reviewedChainId?: string,
+  clients?: Partial<ReviewedTransferClients>
 ): DepositCapabilities[Family] {
-  const adapter =
-    typeof family === 'string' && Object.prototype.hasOwnProperty.call(routes, family)
-      ? routes[family]
-      : undefined
+  const adapter = getDepositAdapter(family)
   const chain = source.chain?.chain
   if (
     !adapter ||
@@ -1065,59 +822,40 @@ function capability<Family extends DepositFamily>(
   ) {
     throw new Error('This transfer route is unavailable. Get a new quote.')
   }
-  return adapter
-}
-
-const routes = {
-  evm: depositFactories.evm(transferAdapters.evm),
-  solana: depositFactories.solana(transferAdapters.solana),
-  near: depositFactories.near(transferAdapters.near),
-  bitcoin: depositFactories.bitcoin(transferAdapters.bitcoin)
+  if (!clients) return adapter
+  const client = clients[family]
+  if (!client) throw new Error('This transfer route is unavailable. Get a new quote.')
+  return adapter.withClient(client)
 }
 
 export function getQuoteDepositReviewFee<Family extends DepositFamily>(
   prepared: PreparedQuoteDepositTransfer<Family>
 ) {
-  return capability(
-    routes,
-    prepared.family,
-    prepared.source,
-    prepared.review.review.chainId
-  ).reviewFee(prepared.review)
+  return capability(prepared.family, prepared.source, prepared.review.review.chainId).reviewFee(
+    prepared.review
+  )
 }
 
 export function createQuoteDepositTransferClient(
   options?: Partial<ReviewedTransferClients>
 ): QuoteDepositTransferClient {
-  const adapters: Partial<DepositCapabilities> = options
-    ? {
-        evm: options.evm && depositFactories.evm(reviewedTransferFactories.evm(options.evm)),
-        solana:
-          options.solana &&
-          depositFactories.solana(reviewedTransferFactories.solana(options.solana)),
-        near: options.near && depositFactories.near(reviewedTransferFactories.near(options.near)),
-        bitcoin:
-          options.bitcoin &&
-          depositFactories.bitcoin(reviewedTransferFactories.bitcoin(options.bitcoin))
-      }
-    : routes
+  const clients = options && { ...options }
   return Object.freeze({
-    async estimateMaximum(input: MaximumInput) {
-      const adapter = capability(adapters, input.source.family, input.source)
-      adapter.assertMode?.(input.executionMode)
-      const availableRaw = BigInt(input.source.asset.balance.availableRaw)
-      if (availableRaw <= 0n) throw new Error('The source wallet has no available balance')
-      return adapter.estimateMaximum(input, availableRaw)
+    async estimateMaximum(input: QuoteMaximumInput) {
+      const { depositAddress, ...maximum } = input
+      const adapter = capability(input.source.family, input.source, undefined, clients)
+      adapter.quote.assertMode?.(input.executionMode)
+      return estimateTransferMaximum({ ...maximum, recipient: depositAddress }, adapter)
     },
-    async prepare(input: DepositInput) {
+    async prepare(input: QuoteDepositInput) {
       const { source } = input
-      const adapter = capability(adapters, source.family, source)
-      adapter.assertMode?.(input.executionMode)
-      assertAmountRaw(input.amountRaw)
+      const { quote } = capability(source.family, source, undefined, clients)
+      quote.assertMode?.(input.executionMode)
+      assertQuoteDepositAmount(input.amountRaw)
       if (Boolean(input.nearIntentsBinding) === Boolean(input.rheaSwapBinding)) {
         throw new Error('Quote deposit transfer requires exactly one protocol binding')
       }
-      const review = await adapter.buildDeposit(input)
+      const review = await quote.buildDeposit(input)
       return Object.freeze({
         family: source.family,
         source,
@@ -1127,19 +865,19 @@ export function createQuoteDepositTransferClient(
     async approve<Family extends DepositFamily>(prepared: PreparedQuoteDepositTransfer<Family>) {
       const { family, source, review } = prepared
       const value = await capability(
-        adapters,
         family,
         source,
-        review.review.chainId
+        review.review.chainId,
+        clients
       ).sendTransaction(review)
       return Object.freeze({ family, value }) as QuoteDepositTransferSubmission<Family>
     },
     async reject(prepared: PreparedQuoteDepositTransfer) {
       return capability(
-        adapters,
         prepared.family,
         prepared.source,
-        prepared.review.review.chainId
+        prepared.review.review.chainId,
+        clients
       ).reject(prepared.review.graph.root.id)
     }
   })

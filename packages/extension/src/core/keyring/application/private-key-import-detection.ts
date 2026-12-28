@@ -1,6 +1,7 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { decodeNearBase58 } from '@/core/chains/near/identifiers'
 
-export type PrivateKeyImportChainFamily = 'eip155' | 'bip122' | 'solana' | 'near'
+export type PrivateKeyImportChainFamily = PrivateKeyFamily
 
 export const PRIVATE_KEY_IMPORT_MAX_CHARACTERS = 6_000
 

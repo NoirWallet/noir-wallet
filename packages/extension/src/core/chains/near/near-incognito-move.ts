@@ -1,4 +1,4 @@
-import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
+import { NEAR_CHAIN_FEATURE_FLAG, type PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import type { Network } from '@/types'
@@ -57,7 +57,7 @@ export interface NearMoveAccount {
     | Readonly<{ kind: 'software' }>
     | Readonly<{
         kind: 'private-key'
-        chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+        chainFamily: PrivateKeyFamily
       }>
     | Readonly<{ kind: 'hardware' }>
   readonly accountIndex: number

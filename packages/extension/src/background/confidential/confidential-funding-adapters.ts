@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAssetId, parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import {
@@ -94,7 +95,7 @@ export interface NearConfidentialAccount {
     | Readonly<{ kind: 'software' }>
     | Readonly<{
         kind: 'private-key'
-        chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+        chainFamily: PrivateKeyFamily
         accountIndex: number
       }>
     | Readonly<{

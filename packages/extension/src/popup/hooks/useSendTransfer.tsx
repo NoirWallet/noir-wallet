@@ -213,8 +213,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
                   createNativeTransferSource({
                     asset,
                     chain,
-                    availableRaw: asset.balance.availableRaw,
-                    sender: ''
+                    availableRaw: asset.balance.availableRaw
                   }),
                   priceUsd
                 ),
@@ -223,8 +222,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
               source: createNativeTransferSource({
                 asset,
                 chain,
-                availableRaw: asset.balance.availableRaw,
-                sender: ''
+                availableRaw: asset.balance.availableRaw
               }),
               recipient: parsedRecipient ?? '',
               ...(stationPaysGas ? { stationPaysGas: true } : {})

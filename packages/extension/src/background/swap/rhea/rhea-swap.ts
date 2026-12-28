@@ -176,7 +176,7 @@ export async function createOmniWalletContext(input: WalletInput): Promise<OmniW
   const { signing, transaction } = chains.resolve(chainId).capabilities
   if (
     signing.status !== 'available' ||
-    (!solana && !signing.messageFormats.includes('eip191')) ||
+    !signing.messageFormats.includes(solana ? 'solana-message' : 'eip191') ||
     transaction.status !== 'available' ||
     !transaction.actions.includes('token-transfer')
   ) {

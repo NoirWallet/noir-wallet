@@ -34,12 +34,12 @@ Keep shared contracts with their domain. Use `types` and `ports` for shared shap
 
 ### Chain adapters
 
-Use the [family contracts](../../../packages/extension/src/core/chains/chain-adapter.ts) to define capabilities for Bitcoin, EVM, NEAR, Solana and Zcash. Registration does not enable a chain or authorize an operation. Resolve the network, product flags, account, execution mode and device capabilities before use. Keep the following entry points separate so a page that estimates fees never loads a signer:
+Define public types in [Core contracts](../../../packages/extension/src/core/chains/contracts/). Use [defineChainCapabilities](../../../packages/extension/src/core/chains/registry/operations.ts) in the layer that owns each operation. Tables are keyed by product family, not by chain namespace. Register product, address and read capabilities for every adapter family. A custom RPC protocol requires an attestation adapter. Multichain Send requires transfer and runtime bindings. Omit unsupported roles instead of supplying placeholders. Registration neither enables a chain nor authorizes an operation. Resolve the network, release flags, [account and key source](../../../packages/extension/src/core/chains/registry/account.ts), execution mode and device capabilities before use. Never aggregate trusted and public tables into a shared registry instance.
 
-- [Address adapters](../../../packages/extension/src/core/chains/address-adapter.ts) select and validate addresses. [Account adapters](../../../packages/extension/src/infrastructure/chains/chain-adapters.ts) register balance readers and supported history, rotation and resync operations.
+- [Address adapters](../../../packages/extension/src/core/chains/registry/addresses.ts) select and validate public or private addresses. Derivation stays in the keyring. [Readers](../../../packages/extension/src/infrastructure/chains/readers.ts) bind balances and supplemental history. A cache policy is not a reader: a factory must return a working source for that network. Zcash projects local history separately. [Account commands](../../../packages/extension/src/background/chains/zcash/account-commands.ts) authorize rotation and schedule resync in Background.
 - [Transfer adapters](../../../packages/extension/src/services/chains/transfer-adapters.ts) expose `estimateFee`, `buildTransaction` and `sendTransaction`. Pass the complete reviewed transfer to submission so its transaction ID and payload fingerprint travel together. Zcash uses an account-scoped request and keeps proving, signing and submission in the existing trusted flow.
-- [Signing contracts](../../../packages/extension/src/core/chains/signing-adapter.ts) distinguish `signMessage`, EVM `signTypedData`, Bitcoin `signPsbt` and standalone NEAR or Solana `signTransaction`. Background supplies authorization, approval and signer access. A message signature never authorizes a transfer.
-- [Network adapters](../../../packages/extension/src/core/chains/transaction-network-adapter.ts) keep broadcast and status handling chain-specific. Preserve expected-hash checks for reviewed transfers, provider confirmation options and recovery semantics. Zcash exposes status lookup here, not a second broadcast path.
+- [Signing contracts](../../../packages/extension/src/core/chains/contracts/signing.ts) distinguish `signMessage`, EVM `signTypedData`, Bitcoin `signPsbt` and standalone NEAR or Solana `signTransaction`. Only [Background](../../../packages/extension/src/background/dapp/signing-adapters.ts) binds approval and signer access. A message signature never authorizes a transfer.
+- [Network contracts](../../../packages/extension/src/core/chains/contracts/network.ts) keep broadcast and status handling chain-specific. Preserve expected-hash checks for reviewed transfers, provider confirmation options and recovery semantics. Zcash exposes status lookup here, not a second broadcast path.
 
 ### Adding a chain family
 
@@ -47,22 +47,23 @@ Register an existing family's new network in its catalog. Add a family only when
 
 ```mermaid
 flowchart TB
-    Policy[Family policy and product definitions] --> Scope[Network, account, key source and operation]
-    Scope --> Reads[Balance and history readers]
-    Scope --> Form[Registered Send form or Swap interaction]
-    Form --> Workflow[Services: estimate, Max, build and review]
+    Policy[Family policy and product definitions] --> Registry[Core: contracts and registration rules]
+    Registry --> Scope[Network, account, key source and operation]
+    Scope --> Reads[Infrastructure: balance and history readers]
+    Scope --> Form[Popup: registered Send form or Swap interaction]
+    Form --> Workflow[Services: shared transfer, fee, Max and review]
     Workflow -. reviewed request .-> Runtime[Background: validate and bind approval]
     Scope --> Runtime
     Runtime --> Sign[Keyring, Worker or hardware signer]
     Sign --> Submit[Trusted submission and persistence]
-    Submit --> Monitor[Status, restart and recovery]
+    Submit --> Monitor[Background: monitor, restart and recovery]
     Monitor --> Reads
     Reads --> View[Account-scoped projections]
 ```
 
-1. **Set product policy.** Add a [family policy](../../../packages/extension/src/config/multichain-feature-flags.ts) and register its networks and assets together in [product definitions](../../../packages/extension/src/core/chains/registry/product-chain-definitions.ts). Decide default release, legacy visibility, management and Send separately. A private-key namespace is not a network identifier: Bitcoin and Zcash share `bip122`. Validate the full chain ID and register the [RPC attestation](../../../packages/extension/src/services/account/rpc-adapters.ts) used by both probes and settings commits.
-2. **Bind public identities.** Register address validation, software derivation and the account path template. Declare [balance domains](../../../packages/extension/src/core/portfolio/domain-balance-policy.ts), balance readers, token discovery, history sources and cache ownership. Only advertise rotation or resync with a bound implementation. A readable account does not imply a signer. Keep device support explicit in the [vendor profile](../../../packages/extension/src/core/keyring/domain/hardware-capabilities.ts) and [trusted binding](../../../packages/extension/src/background/hardware/registry.ts).
-3. **Enable operations individually.** Implement the typed transfer and signing contracts above. Register the [Send form](../../../packages/extension/src/popup/components/transaction/NetworkSendForm.tsx) if supported. Reuse reviewed transfers in [quote deposits](../../../packages/extension/src/services/swap/quote-deposit-transfer-client.ts); keep provider bindings, refunds and fee rules explicit. A missing route must not fall through to another family. Reject discarded estimates, and require a fresh review when the payload changes. Do not infer Swap, Shield, Gas Station or public provider support from Send.
+1. **Set product policy.** Add a [family policy](../../../packages/extension/src/config/multichain-feature-flags.ts) and register its networks and assets together in [product definitions](../../../packages/extension/src/core/chains/registry/product-chain-definitions.ts). Decide default release, legacy visibility, management, balance domains and Send separately. For shared namespaces such as `bip122`, register [exact chain IDs](../../../packages/extension/src/core/chains/registry/chain-ids.ts). Set `rpcProtocol` to `null` unless the family supports [custom RPC attestation](../../../packages/extension/src/services/account/rpc-adapters.ts).
+2. **Bind public identities.** Register address validation and a [receive decoder](../../../packages/extension/src/core/chains/receive-targets.ts) for additional receive targets. Add a path template and software derivation only for derivable families. Bind balance readers, token discovery, history sources and cache ownership. Only advertise rotation or resync with a bound implementation. A readable account does not imply a signer. Keep device support explicit in the [vendor profile](../../../packages/extension/src/core/keyring/domain/hardware-capabilities.ts) and [trusted binding](../../../packages/extension/src/background/hardware/registry.ts).
+3. **Enable operations individually.** Implement the typed transfer and signing contracts above. Register the [Send form](../../../packages/extension/src/popup/components/transaction/network-send-forms.ts) if supported. Reuse reviewed transfers in [quote deposits](../../../packages/extension/src/services/swap/quote-deposit-transfer-client.ts); keep provider bindings, refunds and fee rules explicit. A missing route must not fall through to another family. Reject discarded estimates, and require a fresh review when the payload changes. Do not infer Swap, Shield, Gas Station or public provider support from Send.
 4. **Wire trusted execution.** Register handlers, account and dApp bindings, cancellation, monitor phase and pending work in the [Background runtime](../../../packages/extension/src/background/bootstrap/chain-runtime.ts). Validate the origin, account, network, approval and payload again at execution. Disabling new operations must not orphan a signed transaction. A new message schema or signing format needs its own protocol review; an existing lifecycle does not need another family switch.
 5. **Verify both release states.** Exercise disabled and enabled builds, wrong accounts and networks, unsupported devices, cancellation, a changed fee and restart after signing. Verify that unsupported operations never reach a signer. Run the checks below and a real isolated extension for lifecycle changes. A successful read or a software-wallet test is not hardware acceptance.
 
@@ -76,7 +77,7 @@ flowchart TB
 
 ## Enforced boundaries
 
-The [shared ESLint policy](../../../scripts/lib/extension-boundaries.mjs) rejects literal family comparisons in the designated generic forms, fee hook, portfolio coordinator, registry and runtime dispatch entry points. Use registered operations there. Identity comparisons, protocol discriminants and chain-specific validation still need review; the static checks do not prove business correctness.
+The [shared ESLint policy](../../../scripts/lib/extension-boundaries.mjs) keeps contracts type-only, rejects retired adapter entry points and checks registration ownership: Core owns product and address, Infrastructure owns read, Services owns RPC selection and transfer, and Background owns signing and runtime. It rejects literal family comparisons in designated generic flows. Identity comparisons, protocol discriminants and chain-specific validation still need review; the static checks do not prove business correctness.
 
 The [shared policy](../../../scripts/lib/extension-boundaries.mjs) defines forbidden layer dependencies. Both direct and indirect references count, including type imports and re-exports. For example, `services -> config -> background` is invalid even if the middle module exports only types. Move the contract to Core or pass a narrow capability into the service from the trusted runtime.
 

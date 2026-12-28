@@ -1,6 +1,8 @@
 import bs58check from 'bs58check'
 import type { ChainId } from '@/core/chains/domain'
-import type { BitcoinAddressType } from './address-policy'
+import type { ValidationScope } from '../contracts/address'
+import { BITCOIN_CHAIN_IDS } from '../registry/chain-ids'
+import { BITCOIN_ADDRESS_POLICY, type BitcoinAddressType } from './address-policy'
 
 export type BitcoinSupportedAddressType = BitcoinAddressType
 
@@ -10,8 +12,7 @@ export const BITCOIN_MAXIMUM_GAP_LIMIT = 100
 export const BITCOIN_DEFAULT_MAXIMUM_ADDRESSES_PER_TARGET = 1_000
 export const BITCOIN_MAXIMUM_ADDRESSES_PER_TARGET = 10_000
 
-const BITCOIN_MAINNET = 'bip122:000000000019d6689c085ae165831e93'
-const BITCOIN_TESTNET = 'bip122:000000000933ea01ad0ee984209779ba'
+const { mainnet: BITCOIN_MAINNET, testnet: BITCOIN_TESTNET } = BITCOIN_CHAIN_IDS
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 const BECH32_GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
 const BECH32_CONSTANT = 1
@@ -51,6 +52,12 @@ function convertWitnessProgram(values: readonly number[]): readonly number[] | n
   }
   if (bits >= 5 || ((accumulator << (8 - bits)) & 0xff) !== 0) return null
   return output
+}
+
+export function validateBitcoinAddress(value: string, chain: ValidationScope, scheme?: string) {
+  const target = BITCOIN_ADDRESS_POLICY.importDiscovery.find(item => item.addressScheme === scheme)
+  if (scheme !== undefined && !target) throw new Error('Invalid Bitcoin address scheme')
+  return parseSupportedBitcoinAddress(value, chain.id, target?.addressType)
 }
 
 export function parseSupportedBitcoinAddress(

@@ -6,7 +6,6 @@ import {
 } from '../../../src/core/portfolio/index.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
   createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   getBundledInitialProductAssetDefinitions,
@@ -84,7 +83,6 @@ test('an observed zero balance is ready and remains distinct from an unknown bal
 
 test('imported EVM accounts refresh Main-only caches before exposing combined balances', async () => {
   const chainId = 'eip155:1'
-  const chains = createEvmBitcoinChainRegistry('mainnet')
   const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
   const scope = { keyDomainId: 'wallet:imported-evm', accountId: 'account:imported-evm:0' }
   const mainAddress = `0x${'1'.repeat(40)}`

@@ -18,7 +18,7 @@ import {
   reloadChainRuntimes
 } from './chain-runtime'
 import { promptUnlock } from '../dapp/dapp-entry'
-import { dispatchDAppChainRequest, notifyEvmSiteChainChanged } from '../dapp/dapp-network'
+import { notifyEvmSiteChainChanged } from '../dapp/dapp-network'
 import { taskZcashFundingPort } from '../chains/zcash/background-zcash-tx'
 import { readDirectoryNearPrivateExecutionAddress } from '../swap/swap-runtime'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
@@ -310,7 +310,7 @@ export async function reloadMultichainRuntime(
       )
     }
   )
-  const sessionBindings = mountChainRuntimes(runtimeContext, {
+  const scopes = mountChainRuntimes(runtimeContext, {
     shield: () => {
       backgroundState.confidentialFundingCoordinator = evmFeatureRuntimePolicy.newOperationsEnabled
         ? createBackgroundShieldFundingRuntime({
@@ -404,14 +404,11 @@ export async function reloadMultichainRuntime(
           enabled: true
         }))
     },
-    network: DEFAULT_NETWORK,
-    evmNetworks: catalog,
+    scopes,
     readFirstPartySnapshot: () =>
       readFirstPartyDAppSessionSnapshot(backgroundState.accountNetworksCoordinator),
     manager: dappManager,
-    approval: dappHandler,
-    ...sessionBindings,
-    dispatch: dispatchDAppChainRequest
+    approval: dappHandler
   })
   priceStore.configure({
     userEvmAssets: userAssets.definitions,

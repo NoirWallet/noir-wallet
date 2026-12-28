@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -33,7 +33,7 @@ const account = {
   createdAt: 1
 }
 const bundled = getBundledEvmAssetDefinitions('mainnet')
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const unverified = {
   chainId,
   namespace: 'erc20',

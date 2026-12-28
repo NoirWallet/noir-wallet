@@ -30,7 +30,6 @@ import {
   type AuthorizedNativeAccount,
   type NativeTransferDAppTabInfo
 } from '../native-transfer-dapp-handler'
-import { encodeNearSigningActions } from '@/core/chains/signing-adapter'
 import { dappSigningAdapters } from '../signing-adapters'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
 import {
@@ -42,6 +41,7 @@ import type {
   DAppSessionAccountSelection
 } from '../dapp-session-accounts'
 import {
+  encodeNearSigningActions,
   parseNearDAppDelegateActions,
   parseNearDAppMessage,
   parseNearDAppTransaction,

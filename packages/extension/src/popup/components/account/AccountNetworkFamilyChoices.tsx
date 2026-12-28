@@ -2,18 +2,10 @@ import { Checkbox } from '../ui/checkbox'
 import { Icon } from '@iconify/react'
 import { ChainIcon } from '../common/ChainIcon'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
-
-const FAMILY_LABELS: Record<AccountNetworkFamily, string> = {
-  zcash: 'Zcash',
-  evm: 'Ethereum & EVM',
-  bitcoin: 'Bitcoin',
-  solana: 'Solana',
-  near: 'NEAR',
-  tron: 'Tron'
-}
 
 export function AccountNetworkFamilyChoices({
   availableFamilies,
@@ -61,6 +53,8 @@ export function AccountNetworkFamilyChoices({
       aria-label={t('onboarding.accountNetworks')}
     >
       {orderedFamilies.map(family => {
+        const label =
+          family === 'evm' ? t('onboarding.evmNetworks') : CHAIN_FAMILY_POLICY[family].label
         const checked = selectedFamilies.includes(family)
         const pathPreview = pathPreviews?.[family]
         const showAddressPreview = Boolean(
@@ -113,7 +107,7 @@ export function AccountNetworkFamilyChoices({
                     (variant === 'import' || variant === 'management') && 'text-base'
                   )}
                 >
-                  {family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
+                  {label}
                 </span>
                 {pathPreview && (
                   <span
@@ -127,10 +121,7 @@ export function AccountNetworkFamilyChoices({
                   <span
                     className="mt-0.5 block truncate font-mono text-xs text-muted"
                     title={addressPreviews[family]}
-                    aria-label={t('onboarding.networkAddress', {
-                      network:
-                        family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]
-                    })}
+                    aria-label={t('onboarding.networkAddress', { network: label })}
                   >
                     {addressPreviews[family]
                       ? formatSortAddress(addressPreviews[family])
@@ -154,7 +145,7 @@ export function AccountNetworkFamilyChoices({
                       : selectedFamilies.filter(item => item !== family)
                   )
                 }
-                aria-label={family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
+                aria-label={label}
                 className={cn(
                   'size-6 rounded-md data-[state=checked]:bg-foreground data-[state=checked]:text-background data-[state=checked]:border-foreground',
                   variant === 'import' && 'size-5'

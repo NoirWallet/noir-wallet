@@ -1,3 +1,4 @@
+import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseChainId } from '@/core/chains/registry'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
@@ -13,7 +14,7 @@ import { credentialSession } from './credential-session'
 
 export interface ImportPrivateKeyWalletInput {
   readonly privateKey: string
-  readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
+  readonly chainFamily: PrivateKeyFamily
   readonly displayName: string
 }
 
