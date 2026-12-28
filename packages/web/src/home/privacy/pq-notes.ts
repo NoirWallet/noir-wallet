@@ -207,7 +207,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         date: '22 Dec 2026',
         title: 'Validator path chosen',
-        text: 'Core developers pick PQ Orbit for the Izar upgrade. One validator penalty that a quantum attacker could misuse will be paused from Glamsterdam, due 26 Jan 2027, until Izar.'
+        text: 'Core developers pick PQ Orbit for the Izar upgrade. One validator penalty that a quantum attacker could misuse will be paused from 7 Jan 2027 until Izar.'
       },
       {
         date: '17 Dec 2026',
@@ -232,10 +232,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     ahead: [
       {
-        when: '22 to 23 Dec 2026',
+        when: 'Expected soon',
         title: 'Next test network',
-        text: 'hegota-devnet-1, with signatures at 160-bit security.',
-        until: '2026-12-31'
+        text: 'hegota-devnet-1, with signatures at 160-bit security. It was due 22 to 23 Dec and is running late.',
+        until: '2027-01-08'
       },
       {
         when: 'Q1 2027 target',
@@ -267,6 +267,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         label: 'Core developer call, 22 Dec: PQ Orbit chosen',
         url: 'https://ethereum-magicians.org/t/30736'
+      },
+      {
+        label: 'EIP-8560: the validator penalty pause',
+        url: 'https://eips.ethereum.org/EIPS/eip-8560'
       },
       {
         label: 'Ethereum Foundation: Protocol priorities',
@@ -861,16 +865,16 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     name: 'X Layer',
     symbol: 'OKB',
     status: 'testing',
-    address: 'open',
+    address: 'planned',
     hint: { text: 'Test tokens only' },
     today:
       'nothing live on mainnet. The X Layer testnet checks quantum-safe signatures, and a demo sends test tokens with one.',
-    next: 'a mainnet release. X Layer has not published a date we could confirm.',
+    next: 'tests of new accounts and of upgrading existing ones, then a mainnet release. X Layer says the mainnet date is still to be confirmed.',
     noir: 'Use Swap or add X Layer under Settings → Networks. Your existing key still signs payments.',
     meaning:
       'You can try a quantum-safe transfer with test tokens on X Layer’s demo page. Your account on X Layer mainnet has not changed.',
     facts: [
-      ['Keeps your address', 'Not settled. The demo creates a new test wallet'],
+      ['Keeps your address', 'Planned. X Layer is still testing how'],
       ['Action today', 'None'],
       ['Schemes on testnet', 'ML-DSA-65 and SLH-DSA-SHA2-128s'],
       ['Run by', 'OKX']
@@ -893,6 +897,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         label: 'X Layer: Testnet announcement',
         url: 'https://x.com/XLayerOfficial/status/2131581096143855624'
+      },
+      {
+        label: 'OKX: The four phases for X Layer',
+        url: 'https://www.okx.com/learn/x-layer-post-quantum-verifiable'
       },
       { label: 'X Layer: Testnet demo', url: 'https://web3.okx.com/xlayer/pqc-sign' },
       {
@@ -1073,26 +1081,31 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
   hyperevm: {
     name: 'HyperEVM',
     symbol: 'HYPE',
-    status: 'planned',
+    status: 'testing',
     address: 'planned',
-    hint: { label: 'Proposed for HyperEVM' },
+    hint: { text: 'No mainnet date' },
     today:
-      'nothing live. Hyperliquid, the network HyperEVM is part of, is testing quantum-safe keys on HyperCore, its trading side. HyperEVM does not support them yet.',
-    next: 'support on HyperEVM, with no date. Hyperliquid also plans a technical proposal in Q1 2027.',
+      'nothing live on mainnet. On Hyperliquid’s test network, an account can add a quantum-safe key and use it on HyperEVM since 24 Dec 2026.',
+    next: 'a technical proposal in Q1 2027. Hyperliquid has not given a mainnet date.',
     noir: 'Your HyperEVM signing key stays the same. Use Swap or add HyperEVM under Settings → Networks.',
     meaning:
-      'On Hyperliquid’s test network, an account can add a quantum-safe key and keep its address. It works for HyperCore only, and assets on HyperEVM still use today’s signatures. You don’t need to do anything.',
+      'On Hyperliquid’s test network, an account can add a quantum-safe key and keep its address. Its payments then need both keys, on HyperEVM and on HyperCore, the trading side. Your account on mainnet has not changed.',
     facts: [
-      ['Keeps your address', 'Yes, in the HyperCore test'],
+      ['Keeps your address', 'Yes, on the test network'],
       ['Action today', 'None'],
       ['Scheme', 'SLH-DSA, used together with today’s key'],
-      ['Spec', 'Published for HyperCore, not for HyperEVM']
+      ['Mainnet', 'No date yet']
     ],
     done: [
       {
+        date: '24 Dec 2026',
+        title: 'HyperEVM joins the test',
+        text: 'Hyperliquid’s example code sends a HyperEVM payment signed with both keys on the test network.'
+      },
+      {
         date: '20 Dec 2026',
         title: 'Test on HyperCore',
-        text: 'Hyperliquid’s test network lets accounts add an SLH-DSA key and sign with both keys. HyperEVM is not covered yet.'
+        text: 'Hyperliquid’s test network lets accounts add an SLH-DSA key and sign with both keys.'
       },
       {
         date: '4 Dec 2026',
@@ -1108,8 +1121,8 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       },
       {
         when: 'No date',
-        title: 'HyperEVM support, then mainnet',
-        text: 'The test covers HyperCore only for now.'
+        title: 'Mainnet',
+        text: 'Quantum-safe keys for real funds on Hyperliquid.'
       }
     ],
     sources: [

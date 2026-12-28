@@ -132,7 +132,7 @@ test('a chain’s row gives its status and a date that is still ahead', () => {
   assert.equal(line('ethereum'), 'Testing · Q1 2027 target')
   assert.equal(line('ethereum', Date.parse('2027-04-01T00:00:00Z')), 'Testing')
   assert.equal(line('near'), 'Live on NEAR · Not in Noir')
-  assert.equal(line('hyperevm'), 'Proposed for HyperEVM')
+  assert.equal(line('hyperevm'), 'Testing · No mainnet date')
   assert.equal(line('plasma'), 'No public plan')
   // A label of its own still names the status it stands in for
   const first = text => text.split(' ')[0]
