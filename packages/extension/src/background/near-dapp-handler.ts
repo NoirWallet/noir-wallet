@@ -146,6 +146,10 @@ export class BackgroundNearDAppHandler {
     return this.options.native.notifyAccountsChanged(origin)
   }
 
+  connectCurrentAccountToDApp(origin: string): Promise<void> {
+    return this.options.native.connectCurrentAccountToDApp(origin)
+  }
+
   prepareSessionAccountSelection(origin: string): Promise<DAppSessionAccountProposal> {
     return this.options.native.prepareSessionAccountSelection(origin)
   }

@@ -1202,9 +1202,14 @@ const walletDAppConnection = new WalletDAppConnectionCoordinator({
   loadActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
   getEvmChainId: async dapp => (await evmDAppOrigins.get(dapp.origin)).getCaip2ChainId(),
   getZcashChainId: () => getZcashChainId(DEFAULT_NETWORK),
+  getNearChainId: () => resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
   connectEvm: async origin =>
     (await evmDAppOrigins.get(origin)).connectCurrentAccountToDApp(origin),
   connectZcash: origin => dappHandler.connectCurrentAccountToDApp(origin),
+  connectNear: async origin => {
+    if (!nearDAppHandler) throw new Error('NEAR dApp runtime is unavailable')
+    await nearDAppHandler.connectCurrentAccountToDApp(origin)
+  },
   connectSession: (origin, chainIds, account) =>
     dappManager.addCaip25AuthorizedAccount(origin, chainIds, account),
   notifyChainAccountsChanged: async (origin, chainIds) => {

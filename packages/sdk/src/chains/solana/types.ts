@@ -44,7 +44,10 @@ export interface SolanaProvider {
   readonly isConnected: boolean
   readonly publicKey: SolanaPublicKey | null
   connect(): Promise<SolanaConnectResult>
-  /** Addresses explicitly authorized for this site. The current address is first. */
+  /**
+   * Addresses explicitly authorized for this site. The current address is first.
+   * Returns [] when the current account is unauthorized.
+   */
   getAccounts(): Promise<readonly string[]>
   disconnect(): Promise<void>
   signTransaction(

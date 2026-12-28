@@ -72,7 +72,10 @@ export interface NearSignedMessage {
  */
 export interface NearProvider {
   requestSignIn(): Promise<NearSignInResult>
-  /** Account IDs explicitly authorized for this site. The current account is first. */
+  /**
+   * Account IDs explicitly authorized for this site. The current account is first.
+   * Returns [] when the current account is unauthorized.
+   */
   getAccounts(): Promise<readonly string[]>
   /** Active wallet chain. This read does not request authorization. */
   getNetwork(): Promise<NearChainId>
