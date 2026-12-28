@@ -1,21 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import dayjs from 'dayjs'
+import { getImportZcashHistoryDefaults } from '../../../src/core/wallet/zcash-history-selection.ts'
 import {
-  getImportZcashHistoryDefaults,
   resolveZcashHistorySelection,
   resolveZcashHistoryRecoveryDate
-} from '../../../src/core/wallet/zcash-history-selection.ts'
+} from '../../../src/services/wallet/zcash-history-selection.ts'
 
-test('keeps the exact birthday when revisiting a recovered date', async () => {
+function mockDateLookup(context, height) {
+  const originalChrome = globalThis.chrome
+  context.after(() => {
+    if (originalChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = originalChrome
+  })
+  const sendMessage = context.mock.fn(async () => ({ success: true, height }))
+  globalThis.chrome = { runtime: { sendMessage } }
+  return sendMessage
+}
+
+test('keeps the exact birthday when revisiting a recovered date', async context => {
   const saved = { mode: 'restore', date: '2026-10-01', height: 2_100_000 }
   const fields = getImportZcashHistoryDefaults(saved)
+  const lookup = mockDateLookup(context, 2_099_000)
   const selection = await resolveZcashHistorySelection(
     { ...fields, syncDate: dayjs(fields.syncDate), exactHeight: saved.height },
-    419_200,
-    async () => 2_099_000
+    419_200
   )
   assert.deepEqual(selection, saved)
+  assert.equal(lookup.mock.callCount(), 0)
 })
 
 test('restores manually entered heights only from the network activation onward', async () => {
@@ -31,20 +43,20 @@ test('restores manually entered heights only from the network activation onward'
   await assert.rejects(resolve('abc'), { key: 'invalidHeight' })
 })
 
-test('resolves recovery date at UTC day start and rejects invalid network heights', async () => {
-  let requestedTimestamp
-  const height = await resolveZcashHistoryRecoveryDate(
-    dayjs('2026-10-01'),
-    419_200,
-    async timestamp => {
-      requestedTimestamp = timestamp
-      return 419_199
-    }
+test('resolves recovery date at UTC day start and rejects invalid network heights', async context => {
+  const lookup = mockDateLookup(context, 419_199)
+  const selection = await resolveZcashHistorySelection(
+    { ...getImportZcashHistoryDefaults(null), syncDate: dayjs('2026-10-01') },
+    419_200
   )
-  assert.equal(requestedTimestamp, Date.UTC(2026, 9, 1) / 1_000)
-  assert.equal(height, 419_200)
+  assert.deepEqual(
+    lookup.mock.calls.map(call => call.arguments[0]),
+    [{ type: 'GET_ZCASH_BLOCK_BY_TIME', timestamp: Date.UTC(2026, 9, 1) / 1_000 }]
+  )
+  assert.deepEqual(selection, { mode: 'restore', date: '2026-10-01', height: 419_200 })
+  lookup.mock.mockImplementationOnce(async () => ({ success: true, height: 0 }))
   await assert.rejects(
-    resolveZcashHistoryRecoveryDate(dayjs('2026-10-01'), 419_200, async () => 0),
+    resolveZcashHistoryRecoveryDate(dayjs('2026-10-01'), 419_200),
     /invalid block height/
   )
 })

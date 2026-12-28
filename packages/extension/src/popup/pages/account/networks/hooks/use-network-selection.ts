@@ -14,8 +14,8 @@ import {
 import { LatestAttempt } from '@/lib/async-utils'
 import { useNavigate } from '@/popup/provider/Router'
 import { setAccountNetworkSelection } from '@/services/account/account-network-selection-client'
-import { resolveZcashHistoryRecoveryDate } from '@/core/wallet/zcash-history-selection'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { resolveZcashHistoryRecoveryDate } from '@/services/wallet/zcash-history-selection'
 import { toast } from '@/store/toast-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import type { AccountData, Network } from '@/types'
@@ -96,9 +96,7 @@ export function useNetworkSelection(
         birthdayHeight = parsed
       } else if (choosingZcashHistory && history === 'date') {
         if (!date) throw new Error(t('account.selectFirstDate'))
-        birthdayHeight = await resolveZcashHistoryRecoveryDate(date, recoveryFloor, timestamp =>
-          zcashWalletRuntimeClient.getBlockByTime(timestamp)
-        )
+        birthdayHeight = await resolveZcashHistoryRecoveryDate(date, recoveryFloor)
       }
       if (!attempts.current.isCurrent(attempt)) return
       const current = useWalletStore.getState()

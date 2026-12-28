@@ -1,5 +1,5 @@
 import dayjs from '@/lib/dayjs'
-import { getBirthdayDateFromBlockTimestamp, getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
+import { getBirthdayDateFromBlockTimestamp } from '@/lib/zcash-birthday'
 import type { Dayjs } from 'dayjs'
 import { isValidZcashBirthdayHeight, parseZcashBirthdayHeightInput } from './birthday-height'
 
@@ -60,12 +60,7 @@ export function getZcashHistoryRecoverySuggestion(
   return { height: result.height, date: date ? dayjs(date.format('YYYY-MM-DD')) : null }
 }
 
-export async function resolveZcashHistoryRecoveryDate(
-  date: Dayjs,
-  recoveryFloor: number,
-  getBlockByTime: (timestamp: number) => Promise<number>
-): Promise<number> {
-  const height = await getBlockByTime(getUtcDayStartTimestamp(date))
+export function normalizeZcashHistoryRecoveryHeight(height: number, recoveryFloor: number): number {
   if (!isValidZcashBirthdayHeight(height)) {
     throw new Error('The Zcash network returned an invalid block height. Please try again.')
   }
@@ -80,17 +75,18 @@ export class ZcashHistoryValidationError extends Error {
   }
 }
 
-export async function resolveZcashHistorySelection(
-  fields: Readonly<{
-    historyMode: ZcashHistoryMode
-    restoreMethod: ZcashRestoreMethod
-    syncDate: Dayjs | null
-    syncHeight: string
-    exactHeight?: number
-  }>,
-  recoveryFloor: number,
-  getBlockByTime: (timestamp: number) => Promise<number>
-): Promise<ZcashHistorySelection> {
+export type ZcashHistorySelectionFields = Readonly<{
+  historyMode: ZcashHistoryMode
+  restoreMethod: ZcashRestoreMethod
+  syncDate: Dayjs | null
+  syncHeight: string
+  exactHeight?: number
+}>
+
+export function planZcashHistorySelection(
+  fields: ZcashHistorySelectionFields,
+  recoveryFloor: number
+): ZcashHistorySelection | Readonly<{ mode: 'lookup-date'; date: Dayjs }> {
   if (fields.historyMode === 'new') return { mode: 'new' }
   if (fields.restoreMethod === 'date') {
     if (isValidZcashBirthdayHeight(fields.exactHeight) && fields.exactHeight >= recoveryFloor) {
@@ -101,12 +97,7 @@ export async function resolveZcashHistorySelection(
       }
     }
     if (!fields.syncDate) throw new ZcashHistoryValidationError('missingRecoveryDate')
-    const height = await resolveZcashHistoryRecoveryDate(
-      fields.syncDate,
-      recoveryFloor,
-      getBlockByTime
-    )
-    return { mode: 'restore', date: fields.syncDate.format('YYYY-MM-DD'), height }
+    return { mode: 'lookup-date', date: fields.syncDate }
   }
   const height = parseZcashBirthdayHeightInput(fields.syncHeight)
   if (height === null) throw new ZcashHistoryValidationError('invalidHeight')
