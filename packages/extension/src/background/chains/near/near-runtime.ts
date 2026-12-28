@@ -1,5 +1,4 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
-import { getNearNetworkConfig } from '@/config/networks'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
@@ -42,6 +41,7 @@ export const nearRuntime: FamilyRuntime = {
   supportsSwap: () => true,
   monitor: {
     phase: 'startup',
+    fastRecheck: true,
     alarm: NEAR_TRANSACTION_MONITOR_ALARM,
     current: () => backgroundState.nearTransactionMonitor,
     onError: error => console.warn('[NEAR Transaction Monitor] Poll failed:', error)
@@ -49,34 +49,34 @@ export const nearRuntime: FamilyRuntime = {
   mountBefore: 'session',
   bindAfterTasks: true,
   mount: ({ settings }) => {
-    const controller = areNearOperationsEnabled()
-      ? createBackgroundNearTransferController(backgroundState.intentsProtocolAssets, settings)
-      : null
-    backgroundState.nearTransferController = controller
-    const { chainId, rpcUrl } = getNearNetworkConfig(DEFAULT_NETWORK)
-    backgroundState.nearTransactionMonitor = controller
-      ? createBackgroundNativeTransactionMonitor({
-          family: 'near',
-          chainId,
-          alarm: NEAR_TRANSACTION_MONITOR_ALARM,
-          label: CHAIN_FAMILY_POLICY.near.label,
-          controller: getTrustedChainAdapter({
-            family: 'near',
-            capability: 'recovery',
-            scope: controller
-          }).recovery,
-          monitor: new NearTransactionMonitor({
-            repository: new IndexedDbTransactionRepository(),
-            chainId,
-            rpc: createConfiguredNearRpcClient({ chainId, rpcUrl })
-          })
-        })
-      : null
+    const enabled = areNearOperationsEnabled()
+    const controller = createBackgroundNearTransferController(
+      backgroundState.intentsProtocolAssets,
+      settings
+    )
+    backgroundState.nearTransferController = enabled ? controller : null
+    const scope = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+    const { chainId, rpcUrl } = scope
+    backgroundState.nearTransactionMonitor = createBackgroundNativeTransactionMonitor({
+      family: 'near',
+      chainId,
+      alarm: NEAR_TRANSACTION_MONITOR_ALARM,
+      label: CHAIN_FAMILY_POLICY.near.label,
+      controller: getTrustedChainAdapter({
+        family: 'near',
+        capability: 'recovery',
+        scope: controller
+      }).recovery,
+      monitor: new NearTransactionMonitor({
+        repository: new IndexedDbTransactionRepository(),
+        chainId,
+        rpc: createConfiguredNearRpcClient({ chainId, rpcUrl })
+      })
+    })
     return () => {
-      const handler = controller ? createBackgroundNearDAppHandler(settings) : null
+      const handler = enabled ? createBackgroundNearDAppHandler(settings) : null
       backgroundState.nearDAppHandler = handler
       if (!handler) return
-      const scope = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
       return [
         createDAppSessionScope(
           {

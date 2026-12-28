@@ -60,6 +60,7 @@ export function createBackgroundSolanaTransferController(
   const scheduleMonitor = () =>
     chrome.alarms.create(SOLANA_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   const orchestrator = new SolanaTransferOrchestrator({
+    chainId: network.chainId,
     repository: new IndexedDbTransactionRepository(),
     pendingStore: new ChromeSessionSolanaPendingTransferStore(),
     signer: createSolanaSigner(),

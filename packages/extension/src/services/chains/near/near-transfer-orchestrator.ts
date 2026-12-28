@@ -95,6 +95,7 @@ export interface NearTransferSigningPort {
 }
 
 export interface NearTransferOrchestratorOptions {
+  readonly chainId: string
   readonly repository: TransactionRepository
   readonly pendingStore: NearPendingTransferStore
   readonly signer: NearTransferSigningPort
@@ -222,6 +223,7 @@ function pendingSigning(pending: AwaitingApprovalNearTransfer): PreparedSigningC
 }
 
 export class NearTransferOrchestrator {
+  private readonly chainId: string
   private readonly repository: TransactionRepository
   private readonly pendingStore: NearPendingTransferStore
   private readonly signer: NearTransferSigningPort
@@ -238,6 +240,7 @@ export class NearTransferOrchestrator {
   private readonly deriveNearPea?: NearTransferOrchestratorOptions['deriveNearPea']
 
   constructor(options: NearTransferOrchestratorOptions) {
+    this.chainId = parseChainId(options.chainId).id
     this.repository = options.repository
     this.pendingStore = options.pendingStore
     this.signer = options.signer
@@ -358,6 +361,9 @@ export class NearTransferOrchestrator {
   }
 
   async prepare(input: PrepareNearTransferInput): Promise<PreparedNearTransferApproval> {
+    if (input.chainAccount.scope.chainId !== this.chainId) {
+      throw new Error('NEAR transfer network does not match its ChainAccount')
+    }
     if (input.chainAccount.identity.kind !== 'account-identifier') {
       throw new Error('NEAR transfer requires an account-identifier binding')
     }
@@ -721,6 +727,7 @@ export class NearTransferOrchestrator {
     pending: AwaitingApprovalNearTransfer,
     graph: TransactionGraph
   ): Promise<boolean> {
+    if (pending.prepared.chainId !== this.chainId) return false
     const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
     const intent = graph.root.intent
     try {
@@ -802,6 +809,8 @@ export class NearTransferOrchestrator {
     currentGraph?: TransactionGraph
   ): Promise<TransactionGraph> {
     return persistSignedTransactionGraph({
+      validateEvidence: segment =>
+        segment.target.kind === 'onchain' && segment.target.chainId === this.chainId,
       repository: this.repository,
       reference: pending,
       currentGraph,

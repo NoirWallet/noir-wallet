@@ -1,4 +1,5 @@
 import { backgroundState } from '../../bootstrap/runtime-state'
+import { registeredRuntimes } from '../../bootstrap/chain-runtime'
 import { getTrustedChainAdapter } from '../../chains/index'
 import { backgroundServices } from '../../bootstrap/services'
 import { getZcashAccountScopes, rheaSignedRecoveryJobs } from '../../bootstrap/startup'
@@ -90,15 +91,14 @@ export const transactionsHandlers: RuntimeHandlerMap = {
   },
   RECHECK_PENDING_TRANSACTIONS: handleRecheckPendingTransactions,
   RECHECK_FAST_PENDING_TRANSACTIONS: (message, _sender, sendResponse) => {
-    const evmOnly = message.family === 'evm'
-    const monitors = evmOnly
-      ? [backgroundState.evmTransactionMonitor?.handleAlarm() ?? Promise.resolve(null)]
-      : [
-          backgroundState.evmTransactionMonitor?.handleAlarm() ?? Promise.resolve(null),
-          backgroundState.solanaTransactionMonitor?.handleAlarm() ?? Promise.resolve(null),
-          backgroundState.nearTransactionMonitor?.handleAlarm() ?? Promise.resolve(null),
-          backgroundState.nearIntentsTransactionMonitor?.handleAlarm() ?? Promise.resolve(null)
-        ]
+    const monitors = registeredRuntimes.flatMap(({ family, monitor }) => {
+      if (!monitor?.fastRecheck || (message.family && message.family !== family)) return []
+      const current = monitor.current()
+      return current ? [current.handleAlarm()] : []
+    })
+    if (!message.family && backgroundState.nearIntentsTransactionMonitor) {
+      monitors.push(backgroundState.nearIntentsTransactionMonitor.handleAlarm())
+    }
     void Promise.allSettled(monitors).then(async results => {
       for (const result of results) {
         if (result.status === 'rejected') {

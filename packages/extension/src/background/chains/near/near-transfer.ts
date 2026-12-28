@@ -95,6 +95,7 @@ export function createBackgroundNearTransferController(
   const scheduleMonitor = () =>
     chrome.alarms.create(NEAR_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   const orchestrator = new NearTransferOrchestrator({
+    chainId: network.chainId,
     repository: new IndexedDbTransactionRepository(),
     pendingStore: new ChromeSessionNearPendingTransferStore(),
     signer,
