@@ -106,17 +106,25 @@ export function readFourMemeOmniTradeHistoryRecordId(
   return undefined
 }
 
+export interface FourMemeHistoryCursor {
+  readonly firstId: string
+  readonly nextPage: number
+}
+
 async function readFourMemeOmniTradeHistoryRecordIdBySender(
   sender: string,
-  sourceHash: string
-): Promise<string | undefined> {
+  sourceHash: string,
+  cursor?: FourMemeHistoryCursor
+): Promise<string | FourMemeHistoryCursor | undefined> {
   const url = new URL(HISTORY_URL)
   url.searchParams.set('sender', sender)
   const pageSize = 20
   url.searchParams.set('page_size', String(pageSize))
   const unavailable = 'Privacy Mode status is unavailable.'
   const seen = new Set<string>()
-  for (let page = 1; page <= 50; page++) {
+  let page = 1
+  let firstId = ''
+  for (let count = 0; count < 5; count++) {
     url.searchParams.set('page_number', String(page))
     const data = await getFourMemeRheaJson(url.toString(), unavailable)
     const records = asRecord(data)?.record_list
@@ -126,8 +134,15 @@ async function readFourMemeOmniTradeHistoryRecordIdBySender(
     const lastId = readRheaSwapReportRecordId(asRecord(records.at(-1))?.id)
     if (!lastId || seen.has(lastId)) throw new Error(unavailable)
     seen.add(lastId)
+    if (page === 1) {
+      firstId = readRheaSwapReportRecordId(asRecord(records[0])?.id) ?? ''
+      if (!firstId) throw new Error(unavailable)
+      page = cursor?.firstId === firstId ? cursor.nextPage : 2
+    } else {
+      page++
+    }
   }
-  throw new Error(unavailable)
+  return { firstId, nextPage: page }
 }
 
 /** Register the source transaction so Omni Trade can track delivery. */
@@ -136,15 +151,23 @@ export async function reportFourMemeOmniTrade(
     receiving: string
     shielded: string
     recovering: boolean
+    historyCursor?: FourMemeHistoryCursor
+    saveHistoryCursor: (cursor: FourMemeHistoryCursor) => Promise<unknown>
   }
 ): Promise<string | undefined> {
   const participants = fourMemeParticipants(input.direction, input.receiving, input.shielded)
-  if (input.recovering) {
-    const previous = await readFourMemeOmniTradeHistoryRecordIdBySender(
+  const lookup = async (cursor?: FourMemeHistoryCursor) => {
+    const result = await readFourMemeOmniTradeHistoryRecordIdBySender(
       participants.sender,
-      input.sourceHash
+      input.sourceHash,
+      cursor
     )
-    if (previous) return previous
+    if (typeof result === 'object') await input.saveHistoryCursor(result)
+    return result
+  }
+  if (input.recovering) {
+    const previous = await lookup(input.historyCursor)
+    if (previous) return typeof previous === 'string' ? previous : undefined
   }
   const mcaAccountId = await readFourMemeMcaAccountId(input.receiving).catch(() => null)
   const data = await postFourMemeRheaJson(
@@ -155,7 +178,8 @@ export async function reportFourMemeOmniTrade(
   const recordId = readFourMemeOmniTradeReportRecordId(data)
   if (recordId) return recordId
   // Shield BSC -> Zcash currently returns data: null even after the record is stored.
-  return readFourMemeOmniTradeHistoryRecordIdBySender(participants.sender, input.sourceHash)
+  const reported = await lookup()
+  return typeof reported === 'string' ? reported : undefined
 }
 
 /** Read the Omni Trade delivery status for a reported four.meme swap. */

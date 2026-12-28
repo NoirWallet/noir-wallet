@@ -206,3 +206,41 @@ test('recovery finds a lost Omni Trade response or reports the original quote', 
     assert.deepEqual(reports.map(body => [body.from_hash, body.swapId]), [['def', 'quote-def']])
   })
 })
+
+test('resumes a long sender history across restarts without replaying an existing report', async context => {
+  globalThis.__RHEA_SEND_ACCESS_TOKEN__ = ''
+  globalThis.__RHEA_SWAP_ACCESS_TOKEN__ = 'test-token'
+  let reports = 0
+  context.mock.method(globalThis, 'fetch', async url => {
+    const request = new URL(url)
+    if (request.pathname === '/api/swap/history') {
+      const page = Number(request.searchParams.get('page_number'))
+      const records = page > 50
+        ? [{ from_hash: '0xABC', id: '123' }]
+        : Array.from({ length: 20 }, (_, index) => ({ from_hash: 'unrelated', id: page * 20 + index }))
+      return Response.json({ data: { record_list: records } })
+    }
+    if (request.pathname === '/crosschain/swap/report') {
+      reports++
+      return Response.json({ data: { id: '456' } })
+    }
+    return Response.json({ result: { result: [...new TextEncoder().encode('null')] } })
+  })
+  await withChromeStorage(async () => {
+    for (const [hash, expected] of [['abc', '123'], ['def', '456']]) {
+      const record = { status: 'confirming', referenceId: 'order', requestId: hash, transactionHash: hash }
+      await writeFourMemeStatus(account, 'shield', record)
+      let id
+      for (let attempt = 0; !id && attempt < 20; attempt++) {
+        const stored = await readFourMemeStatus('mainnet', 'wallet-1', 'account-1', 'shield', 'order', hash)
+        id = await reportFourMemeOmniTrade({
+          direction: 'shield', receiving: `0x${'1'.repeat(40)}`, shielded: 'test-recipient',
+          sourceHash: hash, recovering: true, historyCursor: stored.historyCursor,
+          saveHistoryCursor: cursor => writeFourMemeStatus(account, 'shield', { ...record, historyCursor: cursor }, true)
+        })
+      }
+      assert.equal(id, expected)
+    }
+    assert.equal(reports, 1)
+  })
+})
