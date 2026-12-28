@@ -4562,6 +4562,11 @@ function DepositWithdrawForm({
               }
               isLoading={
                 preparingShield ||
+                (!transferError &&
+                  depositSelected &&
+                  from === 'public' &&
+                  selected?.chain.chain.family === 'evm' &&
+                  (depositEstimate.loading || depositNetworkFeeEstimate.loading)) ||
                 ((shieldPair || connectShieldRequired) &&
                   from === 'shield' &&
                   (shieldConnecting || shieldConnection === 'checking')) ||
