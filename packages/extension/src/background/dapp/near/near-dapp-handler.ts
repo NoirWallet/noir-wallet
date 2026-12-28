@@ -49,7 +49,7 @@ import {
   type NearDelegateActionsRequest,
   type NearMessageRequest,
   type NearTransactionRequest
-} from './near-dapp-codecs'
+} from '@/core/chains/near/near-dapp-codecs'
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
 

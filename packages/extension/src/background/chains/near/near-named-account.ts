@@ -39,7 +39,10 @@ import {
 } from './near-account-creation-key'
 import { createNearIdentityPin, type NearIdentityPinStore } from './near-identity-pin'
 import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
-import { pollNearAccountCreation, readNearCreationObservation } from './near-account-creation-poll'
+import {
+  pollNearAccountCreation,
+  readNearCreationObservation
+} from '@/services/chains/near/near-account-creation-poll'
 
 export const NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS = 3_000
 export const NEAR_ACCOUNT_CREATION_CONFIRM_WINDOW_MS = 90_000

@@ -1,23 +1,9 @@
-const NEAR_CREATION_ACCESS_OBSERVATIONS = [
-  'missing-account',
-  'full-access',
-  'present',
-  'unknown'
-] as const
-
-export type NearCreationAccessObservation = (typeof NEAR_CREATION_ACCESS_OBSERVATIONS)[number]
-
-export type NearCreationAccountPresence = Extract<
-  NearCreationAccessObservation,
-  'missing-account' | 'present' | 'unknown'
->
-
-export type NearCreationTransactionState =
-  | 'unknown'
-  | 'confirming'
-  | 'failed'
-  | 'final'
-  | 'unavailable'
+import {
+  combineNearCreationObservations,
+  type NearCreationAccessObservation,
+  type NearCreationAccountPresence,
+  type NearCreationTransactionState
+} from '@/core/chains/near/account-creation'
 
 export type NearAccountCreationPollStep =
   | { readonly status: 'full-access' }
@@ -66,17 +52,6 @@ export async function pollNearAccountCreation(input: {
   }
   if (input.signal.aborted) return { status: 'abandoned' }
   return { status: 'timeout' }
-}
-
-export function combineNearCreationObservations(
-  observations: readonly NearCreationAccessObservation[]
-): NearCreationAccessObservation {
-  if (observations.length === 0 || observations.some(item => item === 'unknown')) return 'unknown'
-  if (observations.every(item => item === 'full-access')) return 'full-access'
-  if (observations.every(item => item === 'missing-account')) return 'missing-account'
-  // A missing account and an existing account cannot both be true.
-  if (observations.some(item => item === 'missing-account')) return 'unknown'
-  return 'present'
 }
 
 export async function readNearCreationObservation(input: {

@@ -6,7 +6,6 @@ import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/l
 import nearLogo from '@/images/figma-near-confidential.svg'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { postExactNearIntentsQuote } from '@/services/clients/near-intents/one-click/intents-api'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
@@ -35,11 +34,9 @@ import {
   type NearTransferSubmission
 } from '@/services/chains/near/near-wallet-client'
 import {
-  NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
-  buildNearPrivateSendRouteInput,
-  decideNearSendPage,
-  nearPrivatePreparationMatches
-} from '@/popup/components/transaction/near-send-receive-page'
+  prepareNearIncognitoSend,
+  type NearPrivateSendReview
+} from '@/services/send/near-private-send-preparation'
 import type { NearPrivateSendAccount } from '@/services/send/near-send-routing'
 import {
   describeNearSendPrepareError,
@@ -65,7 +62,6 @@ import {
 } from '@/popup/pages/gas-station/gas-panel'
 import { useWalletStore } from '@/store/wallet-store'
 
-const PRIVATE_PREPARE_ERROR = 'The private transfer could not be prepared.'
 const RAW_AMOUNT = /^(?:0|[1-9][0-9]*)$/
 
 type PrivateSendFailure =
@@ -140,12 +136,7 @@ export function NearPrivateSendForm({
   const [approving, setApproving] = useState(false)
   const [error, setError] = useState<PrivateSendFailure | null>(null)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
-  const [review, setReview] = useState<{
-    readonly prepared: NearTransferReview
-    readonly recipient: string
-    readonly amountRaw: string
-    readonly depositAddress: string
-  } | null>(null)
+  const [review, setReview] = useState<NearPrivateSendReview | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const reviewRef = useRef(review)
   reviewRef.current = review
@@ -341,86 +332,35 @@ export function NearPrivateSendForm({
     if (source !== 'incognito') return
     const account = accountState.account
     if (!account || !parsedRecipient || !amountRaw || insufficient || preparing) return
-    const now = Date.now()
     const abort = new AbortController()
     abortRef.current?.abort()
     abortRef.current = abort
     setPreparing(true)
     setError(null)
-    let prepared: NearTransferReview | null = null
     try {
-      const quoteRoute = buildNearPrivateSendRouteInput({
+      const result = await prepareNearIncognitoSend({
         chainId: chain.chain.id,
-        source,
         assetId: asset.asset.id,
         amountRaw,
         recipient: parsedRecipient,
         account,
-        now
+        signal: abort.signal
       })
-      const quoted = quoteRoute
-        ? decideNearSendPage({ sendPrivately: true, source, route: quoteRoute })
-        : null
-      if (!quoted || quoted.action !== 'private' || quoted.route.phase !== 'quote') {
-        setError(textFailure(quoted?.action === 'stopped' ? quoted.message : PRIVATE_PREPARE_ERROR))
+      if (abort.signal.aborted) {
+        if (result.status === 'ready') {
+          await nearWalletClient
+            .rejectTransfer(result.review.prepared.graph.root.id)
+            .catch(() => undefined)
+        }
         return
       }
-      const quote = await postExactNearIntentsQuote(quoted.route.quoteRequest, abort.signal)
-      if (abort.signal.aborted) return
-      const fundedRoute = buildNearPrivateSendRouteInput({
-        chainId: chain.chain.id,
-        source,
-        assetId: asset.asset.id,
-        amountRaw,
-        recipient: parsedRecipient,
-        account,
-        now,
-        quote
-      })
-      const funded = fundedRoute
-        ? decideNearSendPage({ sendPrivately: true, source, route: fundedRoute })
-        : null
-      if (!funded || funded.action !== 'private' || funded.route.phase !== 'intents-deposit') {
-        setError(textFailure(funded?.action === 'stopped' ? funded.message : PRIVATE_PREPARE_ERROR))
+      if (result.status === 'stopped') {
+        setError(textFailure(result.message))
         return
       }
-      prepared = await nearWalletClient.preparePrivateSend({
-        source,
-        assetId: asset.asset.id,
-        amountRaw,
-        recipient: parsedRecipient,
-        slippageTolerance: NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
-        deadline: funded.route.quoteRequest.deadline,
-        quote
-      })
-      const intent = prepared.graph.root.intent
-      if (
-        !nearPrivatePreparationMatches(
-          {
-            assetId: intent?.primaryAmount?.assetId ?? '',
-            recipient: intent?.recipient?.address ?? '',
-            amountRaw: intent?.primaryAmount?.amountRaw ?? '',
-            signerId: intent?.sender?.address ?? ''
-          },
-          funded.route
-        )
-      ) {
-        await nearWalletClient.rejectTransfer(prepared.graph.root.id).catch(() => undefined)
-        prepared = null
-        setError(textFailure(PRIVATE_PREPARE_ERROR))
-        return
-      }
-      setReview({
-        prepared,
-        recipient: parsedRecipient,
-        amountRaw,
-        depositAddress: funded.route.intentsDeposit.depositAddress
-      })
-      prepared = null
+      reviewRef.current = result.review
+      setReview(result.review)
     } catch (caught) {
-      if (prepared) {
-        await nearWalletClient.rejectTransfer(prepared.graph.root.id).catch(() => undefined)
-      }
       if (!abort.signal.aborted) setError(privatePrepareFailure(caught, networkName))
     } finally {
       setPreparing(false)

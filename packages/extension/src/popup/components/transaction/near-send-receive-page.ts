@@ -8,9 +8,9 @@ import { resolveNearAddressRole } from '@/core/accounts/near-address-role'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import {
+  buildNearPrivateSendRouteInput,
   describeNearPrivateSendRoute,
   type NearPrivateSendAccount,
-  type NearPrivateSendDepositRoute,
   type NearPrivateSendKeySource,
   type NearPrivateSendRoute,
   type NearPrivateSendRouteInput,
@@ -19,8 +19,6 @@ import {
 
 export const NEAR_PRIVATE_SEND_TOGGLE_MESSAGE =
   'Turn on Send privately to send to this Incognito address.'
-export const NEAR_PRIVATE_SEND_SLIPPAGE_BPS = 50
-const PRIVATE_SEND_DEADLINE_MS = 60 * 60 * 1000
 
 export type NearSendPageDecision =
   | Readonly<{ action: 'public' }>
@@ -35,12 +33,6 @@ function canonicalAccountId(value: unknown): string | null {
   } catch {
     return null
   }
-}
-
-export function createNearPrivateSendDeadline(now: number): string | null {
-  if (!Number.isFinite(now)) return null
-  const deadline = new Date(now + PRIVATE_SEND_DEADLINE_MS).toISOString()
-  return Number.isNaN(Date.parse(deadline)) ? null : deadline
 }
 
 export function isNearPrivateSendAsset(
@@ -106,31 +98,6 @@ export function selectNearSendCatalogAccount(input: {
       network.addresses.find(address => address.preferredForReceive)?.value ??
       network.addresses[0]?.value,
     persistedPeaAccountId: network.privateExecutionAddress
-  })
-}
-
-export function buildNearPrivateSendRouteInput(input: {
-  readonly chainId: string
-  readonly source: NearPrivateSendSource
-  readonly assetId: string
-  readonly amountRaw: string
-  readonly recipient: string
-  readonly account: NearPrivateSendAccount
-  readonly now: number
-  readonly quote?: unknown
-}): NearPrivateSendRouteInput | null {
-  const deadline = createNearPrivateSendDeadline(input.now)
-  if (deadline === null) return null
-  return Object.freeze({
-    chainId: input.chainId,
-    source: input.source,
-    assetId: input.assetId,
-    amountRaw: input.amountRaw,
-    recipient: input.recipient,
-    slippageTolerance: NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
-    deadline,
-    account: input.account,
-    ...(input.quote === undefined ? {} : { quote: input.quote })
   })
 }
 
@@ -209,26 +176,4 @@ export function guardNearPublicPrepare(input: {
   return decision.action === 'stopped'
     ? decision.message
     : 'The private transfer could not be prepared.'
-}
-
-export function nearPrivatePreparationMatches(
-  prepared: {
-    readonly assetId: string
-    readonly recipient: string
-    readonly amountRaw: string
-    readonly signerId: string
-  },
-  route: NearPrivateSendDepositRoute
-): boolean {
-  const deposit = route.intentsDeposit
-  return (
-    deposit.transactionCount === 1 &&
-    deposit.kind === 'intents-deposit' &&
-    prepared.assetId === deposit.assetId &&
-    prepared.recipient === deposit.depositAddress &&
-    prepared.amountRaw === deposit.amountRaw &&
-    prepared.signerId === deposit.signerId &&
-    prepared.recipient !== route.quoteRequest.recipient &&
-    prepared.recipient !== route.quoteRequest.refundTo
-  )
 }
