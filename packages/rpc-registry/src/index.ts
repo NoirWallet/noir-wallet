@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
+  RETRY_INTERVAL_MS,
   advanceMonitorState,
   markNotificationSent,
   parseStoredSnapshot,
@@ -82,12 +83,12 @@ export class MonitorCoordinator extends DurableObject<Env> {
     )
       return
 
-    const now = Date.now()
+    const startedAt = Date.now()
     const fullHistory = scheduledTime !== undefined && new Date(scheduledTime).getUTCMinutes() === 0
     const due = new Map<string, ProbeCheck[]>()
     if (scheduledTime === undefined) {
       for (const state of Object.values(previous.checks)) {
-        if (state.nextRetryAt === undefined || state.nextRetryAt > now) continue
+        if (state.nextRetryAt === undefined || state.nextRetryAt > startedAt) continue
         const key = `${state.chainId}:${state.targetId}`
         const checks = due.get(key) ?? []
         checks.push({ check: state.check, pool: state.pool, fullHistory: state.fullHistory })
@@ -116,7 +117,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
       }
     })
     const checkedAt = Date.now()
-    const transition = advanceMonitorState(previous, results, checkedAt, configured)
+    const transition = advanceMonitorState(previous, results, checkedAt, configured, startedAt)
     let snapshot: MonitorSnapshot = transition.snapshot
     if (scheduledTime !== undefined) snapshot.lastScheduledTime = scheduledTime
     const notificationErrors: string[] = []
@@ -134,7 +135,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
       )
       .flatMap(state => {
         if (state.nextRetryAt === undefined) return []
-        return [state.nextRetryAt <= now ? checkedAt + 120_000 : state.nextRetryAt]
+        return [state.nextRetryAt <= startedAt ? startedAt + RETRY_INTERVAL_MS : state.nextRetryAt]
       })
     if (deadlines.length) {
       await this.ctx.storage.setAlarm(Math.min(...deadlines))
@@ -143,7 +144,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
     for (const notification of transition.notifications) {
       try {
         await sendSlackNotification(this.env.SLACK_WEBHOOK_URL, notification, checkedAt)
-        snapshot = markNotificationSent(snapshot, notification, Date.now())
+        snapshot = markNotificationSent(snapshot, notification, startedAt)
         await this.ctx.storage.put(STORAGE_KEY, snapshot)
       } catch (error) {
         const message = safeErrorMessage(error)
