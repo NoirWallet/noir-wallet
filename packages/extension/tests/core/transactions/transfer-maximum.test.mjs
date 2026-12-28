@@ -14,7 +14,7 @@ import {
   isTransferAmountSpendable,
   spendableNativeMaximumRaw
 } from '../../../src/core/transactions/transfer-maximum.ts'
-import { EvmWalletClientError } from '../../../src/services/chains/evm/evm-wallet-client.ts'
+import { EvmWalletClientError } from '../../../src/core/chains/evm/runtime-response.ts'
 import { TransferMaximumEstimateCache } from '../../../src/services/send/transfer-maximum-cache.ts'
 import { quickShieldSpendableRaw } from '../../../src/services/shield/quick-shield.ts'
 test('quick Shield uses spendable public funds and rejects incomplete domain balances', () => {

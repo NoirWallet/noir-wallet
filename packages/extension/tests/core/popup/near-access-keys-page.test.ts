@@ -5,21 +5,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import { NearAddKeyConfirmForm } from '@/popup/pages/near/access-keys/near-add-key-confirm-form'
 import { submitNearAccessKeySetPrimary } from '@/services/chains/near/near-access-key-client'
 import type { ParsedNearAccessKeyList } from '@/services/chains/near/near-access-key-client'
 import {
   nearAccessKeyAddAllowed,
   nearAccessKeysScreen,
+  setPrimaryNoticeKeys,
   watchNearAccessKeySecrets,
   type NearAccessKeyCardModel
 } from '@/popup/pages/near/access-keys/access-key-screen'
 import { ExportKeySecret } from '@/popup/pages/near/access-keys/export-key-secret'
 import { NearAccessKeysScreen } from '@/popup/pages/near/access-keys/near-access-keys-screen'
-import {
-  RevokeConfirmBody,
-  SetPrimaryDialogBody
-} from '@/popup/pages/near/access-keys/near-access-key-dialogs'
+import { RevokeConfirmBody } from '@/popup/pages/near/access-keys/near-access-key-dialogs'
 
 const ledgerKey = 'ed25519:4fA2example9k'
 const exportSecret = 'ed25519:export-fixture-secret'
@@ -355,52 +352,7 @@ test('setting a not-added key as primary polls the operation', async () => {
   assert.equal(blockedHtml.includes('Set as Primary Key'), true)
   assert.equal(blockedHtml.includes('Network fee'), false)
   assert.equal(blockedHtml.includes('0.0008'), false)
-  const dialog = markup(
-    createElement(SetPrimaryDialogBody, {
-      card,
-      phase: 'adding',
-      password: '',
-      errorKey: null,
-      busy: true,
-      onPassword: () => undefined,
-      onCancel: () => undefined,
-      onConfirm: () => undefined
-    })
-  )
-  assert.match(dialog, /Adding key/)
-  const form = markup(
-    createElement(SetPrimaryDialogBody, {
-      card,
-      phase: 'form',
-      password: '',
-      errorKey: null,
-      busy: false,
-      onPassword: () => undefined,
-      onCancel: () => undefined,
-      onConfirm: () => undefined
-    })
-  )
-  assert.equal(form.includes('Network fee'), false)
-  assert.equal(form.includes('0.0008'), false)
-  assert.match(form, /The security status will change to Quantum ready/)
-
-  const confirmForm = markup(
-    createElement(NearAddKeyConfirmForm, {
-      password: 'wallet-password',
-      busy: true,
-      errorKey: null,
-      onPassword: () => undefined,
-      onSubmit: () => undefined
-    })
-  )
-  assert.match(confirmForm, /Enter password/)
-  assert.match(confirmForm, /Wallet password/)
-  assert.match(confirmForm, /Confirming on NEAR/)
-  assert.match(confirmForm, /disabled=""/)
-  assert.match(confirmForm, /value="wallet-password"/)
-  assert.equal(confirmForm.includes('Network fee'), false)
-  assert.equal(confirmForm.includes('Storage deposit'), false)
-  assert.equal(confirmForm.includes('Key added'), false)
+  assert.ok(setPrimaryNoticeKeys(card).includes('quantumReadyChange'))
 })
 
 test('on-device keys show secrets and later keys stay after the primary', () => {

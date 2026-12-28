@@ -7,18 +7,13 @@ import {
   createNearIdentityPinStore
 } from '../../../../src/background/chains/near/near-identity-pin.ts'
 import {
-  NEAR_NAMED_ACCOUNT_PATH,
   nearCreateDuplicateForOpenedChain,
-  nearMnemonicCreatePath,
   planNearMnemonicCreate
 } from '../../../../src/core/chains/near/mnemonic-create.ts'
 import {
   applyNearMnemonicImportPlan,
   nearMnemonicImportOpensAccountPage,
   nearImportContinueIntent,
-  nearImportDirectIntent,
-  nearImportInitialAccountKind,
-  nearImportNeedsAccountChoice,
   nearImportPreviewCandidate,
   parseNearImportAccountPage,
   planNearImportAccountCommit,
@@ -46,18 +41,13 @@ const base: NearMnemonicImportInput = {
 }
 
 describe('NEAR mnemonic import', () => {
-  it('keeps one discovered account and leaves several unresolved', () => {
-    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 0 }), true)
-    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 1 }), true)
-    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 2 }), true)
-    assert.equal(nearImportNeedsAccountChoice({ nearSelected: false, candidateCount: 2 }), false)
-    assert.equal(nearImportInitialAccountKind(0), 'implicit')
-    assert.equal(nearImportInitialAccountKind(1), 'named')
-    assert.equal(nearImportInitialAccountKind(2), 'named')
-    const implicit = nearImportDirectIntent([])
-    assert.deepEqual(implicit, { type: 'implicit' })
+  it('honors the explicit import intent and skips NEAR when unselected', () => {
     assert.deepEqual(
-      resolveNearMnemonicImportChoice({ nearSelected: true, kind: 'named', intent: implicit }),
+      resolveNearMnemonicImportChoice({
+        nearSelected: true,
+        kind: 'named',
+        intent: { type: 'implicit' }
+      }),
       { kind: 'implicit', mlDsaFullAccess: false }
     )
     assert.deepEqual(
@@ -79,19 +69,6 @@ describe('NEAR mnemonic import', () => {
         intent: { type: 'discovered', accountId: 'alice.near', mlDsaFullAccess: false }
       }),
       { kind: 'implicit', mlDsaFullAccess: false }
-    )
-    const discovered = nearImportDirectIntent([{ accountId: 'alice.near', mlDsaFullAccess: true }])
-    assert.deepEqual(discovered, {
-      type: 'discovered',
-      accountId: 'alice.near',
-      mlDsaFullAccess: true
-    })
-    assert.equal(
-      nearImportDirectIntent([
-        { accountId: 'alice.near', mlDsaFullAccess: true },
-        { accountId: 'bob.near', mlDsaFullAccess: false }
-      ]),
-      null
     )
   })
 
@@ -189,7 +166,6 @@ describe('NEAR mnemonic import', () => {
   it('saves an empty mainnet list before opening the named-account page', async () => {
     const named = await run({ ...base, choice: { kind: 'create-named' } })
     assert.equal(named.plan.route, 'near-named-account')
-    assert.equal(nearMnemonicCreatePath(named.plan.route), NEAR_NAMED_ACCOUNT_PATH)
     assert.equal(named.routeName, 'named')
     assert.deepEqual(
       named.saves.map(record => record.scheme),
@@ -204,7 +180,7 @@ describe('NEAR mnemonic import', () => {
     assert.equal(named.starts, 0)
 
     const short = await run({ ...base, wordCount: 12, choice: { kind: 'create-named' } })
-    assert.equal(nearMnemonicCreatePath(short.plan.route), NEAR_NAMED_ACCOUNT_PATH)
+    assert.equal(short.plan.route, 'near-named-account')
     assert.deepEqual(
       short.saves.map(record => record.scheme),
       ['ed25519']

@@ -21,13 +21,13 @@ import {
 import { fourMemeGasIdempotencyKey } from '../../../src/services/dapp/four-meme/gas-key.ts'
 import {
   estimateFourMemeReceivingGasFee,
+  estimateFourMemeReceivingNativeCost,
   ensureFourMemeSignedGas,
   estimateFourMemeTransactionGasLimit,
   fourMemeFundedNativeCost,
   fourMemeGasShortfall,
   fourMemePublicRpcMessage,
   fourMemeShieldFailure,
-  fourMemeSignedNativeCost,
   fourMemeTransactionValue,
   isFourMemeInsufficientNativeFunds
 } from '../../../src/services/dapp/four-meme/gas-estimate.ts'
@@ -271,7 +271,10 @@ test('funding and signing use the larger of estimateGas and sequential gas', asy
     await estimateFourMemeReceivingGasFee(rpc, from, [approve, bridge]),
     (approveLimit + bridgeLimit) * 2n
   )
-  assert.equal(fourMemeSignedNativeCost(bridgeLimit, 2n, 5n), bridgeLimit * 2n + 5n)
+  assert.equal(
+    await estimateFourMemeReceivingNativeCost(rpc, from, [approve, bridge]),
+    (approveLimit + bridgeLimit) * 2n + 5n
+  )
 
   const sequentialWins = {
     ...rpc,

@@ -2,7 +2,7 @@ import type { RheaSwapToken } from './rhea-swap-model'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transfer-client'
 import { rheaSwapClient } from './rhea-swap-client'
-import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { InsufficientBalanceError } from '@/lib/errors'
 import type { RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 

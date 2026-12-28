@@ -1,4 +1,4 @@
-import { NoirApiClient, type NoirApiClientOptions } from '@/services/api/noir-api-client'
+import { NoirApiClient } from '@/services/api/noir-api-client'
 
 export class GasStationClient extends NoirApiClient {
   protected override isPublicRequest(method: string, path: string): boolean {
@@ -12,7 +12,3 @@ export class GasStationClient extends NoirApiClient {
     }
   }
 }
-
-export type GasStationClientOptions = NoirApiClientOptions
-export { NoirApiError as GasStationApiError } from '@/services/api/noir-api-client'
-export type { Query, QueryValue, TokenProvider } from '@/services/api/noir-api-client'

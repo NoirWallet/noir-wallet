@@ -11,7 +11,6 @@ export type LedgerPageNumber = number & { readonly [ledgerPageNumberBrand]: true
 
 export const LEDGER_ACCOUNT_PAGE_SIZE = 5
 export const LEDGER_PAGED_INDEX_LIMIT = 0x7fffffff
-export const LEDGER_PAGED_INDEX_COUNT = LEDGER_PAGED_INDEX_LIMIT + 1
 export const LEDGER_PAGE_COUNT = Math.floor(LEDGER_PAGED_INDEX_LIMIT / LEDGER_ACCOUNT_PAGE_SIZE) + 1
 
 export const LEDGER_PAGE_ERROR_MESSAGE = 'Enter a page from 1 to 429496730.'

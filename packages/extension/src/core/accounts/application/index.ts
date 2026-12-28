@@ -1,13 +1,9 @@
 export {
   createWalletSetCatalog,
-  listWalletSetAccounts,
-  registerProvisionedWalletSet,
   renameAccount,
   renameWalletSet,
-  setMainWalletSet,
   switchActiveAccount,
   type ActiveAccountSelection,
-  type RegisterProvisionedWalletSetInput,
   type WalletSetCatalog,
   type WalletSetCatalogInput
 } from './wallet-set-catalog'

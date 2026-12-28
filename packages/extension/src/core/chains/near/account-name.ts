@@ -35,10 +35,3 @@ export function suggestNearAccountName(random: (size: number) => Uint8Array): st
   }
   return name
 }
-
-export function parseNearNamedAccountId(value: unknown, label = 'NEAR named account'): string {
-  if (typeof value !== 'string' || !isNearNamedAccountId(value)) {
-    throw new Error(`${label} must be a <prefix>.near account`)
-  }
-  return value
-}

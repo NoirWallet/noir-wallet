@@ -4,29 +4,6 @@ import {
   isBuiltinGasStationEvmChainId,
   supportsGasStationFunding
 } from '@/core/gas-station/supported-chains'
-import {
-  calculateGasFunding,
-  calculateNearGasFunding,
-  validateGasFundingRange
-} from './requirement'
-
-/** An operation adapter supplies chain-specific fees, never signing material. */
-export interface GasStationOperation {
-  readonly scope: string
-  readonly chain: string
-  readonly chainId: string
-  readonly sourceAddress: string | null
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string | null
-  readonly storageReserve?: string | null
-  readonly attachedDeposits?: string | null
-  readonly feeLoading: boolean
-  readonly supported: boolean
-  readonly feeKey: string
-}
-
-export type GasStationOperationInput = Omit<GasStationOperation, 'chain' | 'supported'>
 
 /** Quote preview identity. `GET /gas-station/quote` takes only the chain and amount. */
 export interface GasStationQuoteTarget {
@@ -85,44 +62,4 @@ export function createGasStationQuote(input: {
     feeLoading: input.feeLoading,
     supported: !!listed
   }
-}
-
-export function createGasStationOperation(
-  input: GasStationOperationInput,
-  chains?: readonly GasStationChain[] | null
-): GasStationOperation {
-  const listed = findGasEnabledStationChain(chains, input.chainId)
-  return { ...input, chain: listed?.chain ?? '', supported: !!listed }
-}
-
-export function resolveGasStationFunding(
-  chains: readonly GasStationChain[],
-  operation: GasStationOperation
-): { chain: GasStationChain; amount: string } | null {
-  if (
-    !operation.supported ||
-    !operation.sourceAddress ||
-    operation.feeLoading ||
-    operation.maximumNetworkFee === null
-  )
-    return null
-  const chain = findGasEnabledStationChain(chains, operation.chainId)
-  if (!chain || chain.chain !== operation.chain) return null
-  const amount =
-    chain.chain_family === 'near'
-      ? calculateNearGasFunding({
-          nativeBalance: operation.nativeBalance,
-          nativePrincipal: operation.nativePrincipal,
-          maximumNetworkFee: operation.maximumNetworkFee,
-          storageReserve: operation.storageReserve ?? '0',
-          attachedDeposits: operation.attachedDeposits ?? '0'
-        })
-      : calculateGasFunding({
-          nativeBalance: operation.nativeBalance,
-          nativePrincipal: operation.nativePrincipal,
-          maximumNetworkFee: operation.maximumNetworkFee
-        })
-  if (amount === '0') return null
-  if (!validateGasFundingRange(amount, chain.gas_min_amount, chain.gas_max_amount)) return null
-  return { chain, amount }
 }

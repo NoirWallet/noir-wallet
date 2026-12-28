@@ -471,22 +471,6 @@ function confidentialEvmPrincipal(value: string | null | undefined): string | nu
   return address
 }
 
-export function selectBalanceTransferMethod(input: {
-  readonly family: string
-  readonly method: NearIncognitoMoveMethod
-  readonly clusterUnavailable: boolean
-  readonly directUnavailable: boolean
-  readonly clusterQuoted: boolean
-  readonly directQuoted: boolean
-}): NearIncognitoMoveMethod {
-  if (input.family === 'near') return input.method
-  if (input.method === 'cluster' && input.clusterUnavailable && input.directQuoted)
-    return 'directly'
-  if (input.method === 'directly' && input.directUnavailable && input.clusterQuoted)
-    return 'cluster'
-  return input.method
-}
-
 export function acceptNearDirectDeposit(input: {
   readonly depositAddress?: string | null
   readonly memo?: string | null

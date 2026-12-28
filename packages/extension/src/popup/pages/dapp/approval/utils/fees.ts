@@ -6,21 +6,6 @@ export function readNativeCurrency(data: any): {
   readonly symbol: string
 } {
   const decimals =
-    Number.isInteger(data.nativeCurrency?.decimals) &&
-    data.nativeCurrency.decimals >= 0 &&
-    data.nativeCurrency.decimals <= 255
-      ? data.nativeCurrency.decimals
-      : 18
-  const symbol =
-    typeof data.nativeCurrency?.symbol === 'string' ? data.nativeCurrency.symbol : 'Native'
-  return { decimals, symbol }
-}
-
-export function readSafeNativeCurrency(data: any): {
-  readonly decimals: number
-  readonly symbol: string
-} {
-  const decimals =
     Number.isSafeInteger(data.nativeCurrency?.decimals) &&
     data.nativeCurrency.decimals >= 0 &&
     data.nativeCurrency.decimals <= 255
@@ -35,16 +20,10 @@ export function readDappNetworkFeeTier(data: any) {
   return parseNetworkFeeTier(data.feeTier ?? 'standard')
 }
 
-export function readDappEvmFeeSelection(data: any): EvmFeeSelection {
-  const dappNetworkFeeTier = readDappNetworkFeeTier(data)
+export function readDappEvmFeeSelection(value: unknown): EvmFeeSelection {
   try {
-    return parseEvmFeeSelection(data.feeSelection ?? { kind: 'tier', tier: dappNetworkFeeTier })
+    return parseEvmFeeSelection(value)
   } catch {
     return { kind: 'tier' as const, tier: 'standard' as const }
   }
-}
-
-export function readFeePreviewRaw(values: object, tier: string): string | null {
-  const raw = Reflect.get(values, tier)
-  return typeof raw === 'string' && /^(0|[1-9]\d{0,77})$/.test(raw) ? raw : null
 }

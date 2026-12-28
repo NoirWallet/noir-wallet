@@ -1,7 +1,7 @@
 import Big, { safeBig } from '@/lib/big'
 
 import { ZEC_DECIMALS } from '@/config/wallet'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { resolveTransferSpendableRaw } from '@/core/transactions/transfer-maximum'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
@@ -23,22 +23,6 @@ export function resolveAccountAvailableRaw(
   return mode === 'private'
     ? (balance.privateOnchainRaw ?? balance.privateRaw ?? '0')
     : (balance.mainRaw ?? balance.availableRaw)
-}
-
-export function resolveEvmAccountAvailability(
-  balance: AccountBalance,
-  decimals: number,
-  privateAddress: string | undefined
-) {
-  const privateRaw = balance.privateOnchainRaw ?? balance.privateRaw
-  return {
-    privateSourceAvailable: Boolean(
-      privateAddress && balance.mainRaw !== undefined && balance.privateRaw !== undefined
-    ),
-    mainDisplay: formatBaseUnitAmount(resolveAccountAvailableRaw(balance, 'main'), decimals),
-    privateDisplay:
-      privateRaw === undefined ? undefined : formatBaseUnitAmount(privateRaw, decimals)
-  }
 }
 
 /** Display stays the account balance. amountRaw is the spend cap after a native Max estimate. */

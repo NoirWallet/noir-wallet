@@ -4,7 +4,6 @@ import { expect } from '@playwright/test'
 
 import {
   DEFAULT_NETWORK_FEE_TIER,
-  getNetworkFeeTierLabel,
   parseNetworkFeeTier
 } from '../../../../src/core/transactions/domain/network-fee-tier.ts'
 import { bitcoinFeeTargetBlocks } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-fee-tier.ts'
@@ -14,7 +13,7 @@ test('maps the shared fee presets to Bitcoin confirmation targets', () => {
   expect(bitcoinFeeTargetBlocks('low')).toBe(24)
   expect(bitcoinFeeTargetBlocks('standard')).toBe(6)
   expect(bitcoinFeeTargetBlocks('fast')).toBe(2)
-  expect(getNetworkFeeTierLabel(parseNetworkFeeTier('fast'))).toBe('Fast')
+  expect(parseNetworkFeeTier('fast')).toBe('fast')
   expect(() => parseNetworkFeeTier('instant')).toThrow(/fee tier/i)
 })
 

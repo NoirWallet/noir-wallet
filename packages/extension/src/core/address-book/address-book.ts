@@ -41,13 +41,6 @@ export interface CreateAddressBookContactInput {
   readonly znsName?: string
 }
 
-export interface LegacyContact {
-  readonly address: string
-  readonly name: string
-  readonly addedAt: number
-  readonly znsName?: string
-}
-
 export interface LegacyContactMigrationResult {
   readonly contacts: readonly AddressBookContact[]
   readonly skippedCount: number

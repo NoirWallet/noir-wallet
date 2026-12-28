@@ -13,7 +13,6 @@ import {
   createKeyringCommandSuccess,
   createKeyringErrorEnvelope,
   isKeyringCommandExpired,
-  normalizeKeyringError,
   parseKeyringCommand,
   parseKeyringCommandId,
   parseKeyringCommandResult,
@@ -231,7 +230,7 @@ test.describe('Keyring command protocol', () => {
     ).toThrow(/protocol version/i)
   })
 
-  test('serializes stable safe errors without leaking unknown engine messages', () => {
+  test('serializes stable errors with the expected retry policy', () => {
     const timeout = createKeyringErrorEnvelope('COMMAND_TIMEOUT')
     expect(JSON.parse(JSON.stringify(timeout))).toEqual(timeout)
     expect(timeout.retry).toBe('status-check')
@@ -241,11 +240,6 @@ test.describe('Keyring command protocol', () => {
       createKeyringErrorEnvelope('CREDENTIAL_LOCKED')
     )
     expect(locked.retry).toBe('after-unlock')
-
-    const secret = 'seed phrase abandon abandon abandon'
-    const normalized = normalizeKeyringError(new Error(secret))
-    expect(normalized.code).toBe('INTERNAL_ERROR')
-    expect(JSON.stringify(normalized)).not.toContain(secret)
   })
 
   test('rejects forged messages and retry policies for known error codes', () => {

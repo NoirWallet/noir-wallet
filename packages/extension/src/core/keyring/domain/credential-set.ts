@@ -1,4 +1,3 @@
-import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { isPlainRecord as isRecord, hasExactKeys } from '@/lib/record'
 import { parseKeyDomainId, type KeyDomainId } from './key-domain'
 import {
@@ -20,10 +19,8 @@ export type CredentialGenerationId = string & {
 export type VerificationAnchorRef = string & { readonly [verificationAnchorRefBrand]: true }
 export type EngineCredentialRef = string & { readonly [engineCredentialRefBrand]: true }
 export type CredentialEngine = 'zcash' | 'multichain'
-export type CredentialSetSource = 'software' | 'private-key' | 'hardware'
 export type MnemonicWordCount = 12 | 24
 export type ZcashSeedPolicy = 'direct-bip39-v1'
-export type PrivateKeyChainFamily = PrivateKeyFamily
 export type PrivateKeyBitcoinNetwork = 'mainnet' | 'testnet'
 
 export type PrivateKeyCredentialScope =

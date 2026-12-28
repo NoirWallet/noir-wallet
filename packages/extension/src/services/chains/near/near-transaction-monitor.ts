@@ -3,10 +3,7 @@ import { parseChainId } from '@/core/chains/registry'
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
-import {
-  OnchainTransactionMonitor,
-  type TransactionMonitorResult
-} from '@/services/chains/transaction-monitor'
+import { OnchainTransactionMonitor } from '@/services/chains/transaction-monitor'
 import type {
   NearReadRpc,
   NearTransactionStatus
@@ -20,8 +17,6 @@ export interface NearTransactionMonitorOptions {
   readonly now?: () => number
   readonly createEventId?: () => string
 }
-
-export type NearTransactionMonitorResult = TransactionMonitorResult
 
 function eventForStatus(
   status: NearTransactionStatus,

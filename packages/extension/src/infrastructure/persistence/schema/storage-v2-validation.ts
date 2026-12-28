@@ -1,6 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
-import { STORAGE_V2_LIMITS } from './storage-v2'
 import {
   STORAGE_V2_SCHEMA_VERSION,
   type StorageV2ActivePointer,
@@ -24,6 +23,13 @@ import {
 } from './storage-v2-validation-helpers'
 
 const GENERATION_STATUSES = new Set(['staged', 'verified'])
+
+export const STORAGE_V2_LIMITS = Object.freeze({
+  keyDomains: 100,
+  accounts: 2_000,
+  chainAccounts: 10_000,
+  addresses: 40_000
+})
 
 export function parseStorageV2GenerationId(value: unknown): StorageV2GenerationId {
   return parseStorageV2String(value, 'generationId', 128) as StorageV2GenerationId

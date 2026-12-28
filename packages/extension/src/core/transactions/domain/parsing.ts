@@ -19,7 +19,6 @@ import {
   type TransactionIntentSnapshot,
   type TransactionEvmUnsignedTransaction,
   type TransactionRoot,
-  type TransactionRootReconciliation,
   type TransactionSegment,
   type TransactionSegmentEvent,
   type TransactionSegmentEvidence,
@@ -760,20 +759,5 @@ export function parseTransactionSegmentEvent(value: unknown): TransactionSegment
       ? {}
       : { evidence: parseTransactionSegmentEvidence(value.evidence) }),
     ...(value.failure === undefined ? {} : { failure: parseFailure(value.failure) })
-  })
-}
-
-export function parseTransactionRootReconciliation(value: unknown): TransactionRootReconciliation {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(value, ['id', 'observedAt'], ['allowReorg']) ||
-    (value.allowReorg !== undefined && typeof value.allowReorg !== 'boolean')
-  ) {
-    throw new Error('Invalid transaction root reconciliation')
-  }
-  return Object.freeze({
-    id: parseTransactionEventId(value.id),
-    observedAt: parseNonNegativeInteger(value.observedAt, 'reconciliation.observedAt'),
-    ...(value.allowReorg === undefined ? {} : { allowReorg: value.allowReorg })
   })
 }

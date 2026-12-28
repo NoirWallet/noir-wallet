@@ -43,13 +43,6 @@ export function resolveNearAddressRole(
   return 'external'
 }
 
-export function isCurrentAccountNearIncognitoAddress(
-  address: string,
-  account?: NearAccountAddressIdentity | null
-): boolean {
-  return resolveNearAddressRole(address, account) === 'incognito'
-}
-
 export type NearDirectoryAddressRole = 'public' | 'incognito' | 'external'
 
 /** Local account directory entry. Chain identity may be nested or flat. */

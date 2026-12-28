@@ -142,23 +142,6 @@ export function listDepositTokenChoices(
   })
 }
 
-export function depositTokenForNetwork(
-  tokens: readonly SwapToken[],
-  selectionId: string | null,
-  network: ChainDefinition | null
-): SwapToken | null {
-  if (!selectionId || !network) return null
-  const matches = tokens.filter(
-    token =>
-      depositTokenChainId(token) === network.id &&
-      (selectionId.startsWith('asset:')
-        ? token.assetId === selectionId.slice(6)
-        : selectionId.startsWith('symbol:') &&
-          token.symbol.trim().toLowerCase() === selectionId.slice(7))
-  )
-  return matches.length === 1 ? matches[0]! : null
-}
-
 export function defaultDepositRefundAddress(
   network: ChainDefinition | null,
   accountNetworks: readonly AccountNetworkView[]

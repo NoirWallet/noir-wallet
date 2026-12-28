@@ -892,9 +892,6 @@ export function ConfidentialSendForm({
       const opened = gas.openReview(
         buildConfidentialGasStationDraft({
           intentKey,
-          network,
-          walletId: account.walletId,
-          accountId: account.accountId,
           chainId: source.chain.chain.id,
           sourceAddress,
           nativeBalance: nativeFeeRaw,
@@ -1168,9 +1165,6 @@ export function ConfidentialSendForm({
       try {
         const draft = buildConfidentialGasStationDraft({
           intentKey,
-          network,
-          walletId: account.walletId,
-          accountId: account.accountId,
           chainId: stationDraft.source.chain.chain.id,
           sourceAddress,
           nativeBalance: nativeFeeRaw,

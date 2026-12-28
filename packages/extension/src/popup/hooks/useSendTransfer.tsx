@@ -372,7 +372,6 @@ export function useSendTransfer<R extends TransferReview>(
             maximumNetworkFee: debit.maximumFeeRaw,
             storageReserve: debit.storageReserveRaw,
             attachedDeposits: debit.attachedDepositsRaw,
-            scope: JSON.stringify([network, walletId, accountId, chain.chain.id]),
             chainId: chain.chain.id,
             feeKey: intentKey
           })

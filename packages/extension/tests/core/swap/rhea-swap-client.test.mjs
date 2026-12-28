@@ -10,7 +10,6 @@ import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
-  getSwapPrepareRequoteMessage,
   getSwapSubmissionErrorMessage,
   isSwapAwaitingBroadcastMessage,
   retrySwapRead,
@@ -19,10 +18,8 @@ import {
 } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea/rhea-swap-near-wrap.ts'
 import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
-import {
-  createEvmWalletClient,
-  EvmWalletClientError
-} from '../../../src/services/chains/evm/evm-wallet-client.ts'
+import { createEvmWalletClient } from '../../../src/services/chains/evm/evm-wallet-client.ts'
+import { EvmWalletClientError } from '../../../src/core/chains/evm/runtime-response.ts'
 import { isSwapQuotePriceMoved } from '../../../src/services/swap/swap-quote-error-message.ts'
 import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
@@ -468,9 +465,7 @@ test('shows the minimum-return failure when preparing a recovered EVM Swap', asy
   const notice = 'Refresh quote or adjust slippage.'
   expect(getRheaSwapErrorMessage(failure)).toBe(notice)
   const sequentialFailure = new RheaSwapClientError(failure.message)
-  expect(
-    getSwapPrepareRequoteMessage('evm-estimate-swap-gas-after-approval', sequentialFailure)
-  ).toBe(notice)
+  expect(getRheaSwapErrorMessage(sequentialFailure)).toBe(notice)
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

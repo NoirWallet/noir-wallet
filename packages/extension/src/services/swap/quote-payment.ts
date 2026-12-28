@@ -42,7 +42,6 @@ export type QuoteSubmissionRoute = Pick<
 type SwapContinuation = Extract<GasStationFundingContinuation, { kind: 'swap' }>
 
 export function buildSwapStationPayment(
-  scope: QuoteSubmissionScope,
   route: QuoteSubmissionRoute,
   input: Parameters<typeof createRheaSwapBinding>[0],
   fees: Pick<SwapContinuation, 'approvalMode' | 'allowCombinedApproval'> & {
@@ -60,7 +59,6 @@ export function buildSwapStationPayment(
   const nativeBalance = source.networkFeeAsset.balance.availableRaw
   const isNative = source.asset.asset.kind === 'native'
   const feeKey = `${quote.quoteHandle}:${feeRaw}`
-  const accountScope = [scope.network, scope.walletId, scope.accountId, chainId]
   const base = {
     intentKey: quote.quoteHandle,
     sourceAddress,
@@ -75,8 +73,7 @@ export function buildSwapStationPayment(
     nearGasStationReviewDraft({
       ...base,
       storageReserve: nearReview.storageReserveYocto,
-      attachedDeposits: nearReview.attachedDepositsYocto,
-      scope: JSON.stringify([...accountScope, sourceAddress])
+      attachedDeposits: nearReview.attachedDepositsYocto
     })
   const continuation: SwapContinuation = {
     kind: 'swap',
@@ -100,7 +97,7 @@ export function buildSwapStationPayment(
   }
   return {
     feeKey,
-    draft: nearDraft ?? { ...base, scope: JSON.stringify(accountScope) },
+    draft: nearDraft ?? base,
     describeError: getSwapSubmissionErrorMessage,
     expiresAt: getRheaSwapQuoteDeadline(quote),
     continuation,

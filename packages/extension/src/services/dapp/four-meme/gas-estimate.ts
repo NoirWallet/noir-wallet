@@ -180,15 +180,6 @@ export async function estimateFourMemeReceivingGasFee(
   return totalGas * gasPrice
 }
 
-/** Native cost of the gas limit that will actually be signed, plus attached value. */
-export function fourMemeSignedNativeCost(
-  gasLimit: bigint,
-  gasPrice: bigint,
-  transactionValue: bigint
-): bigint {
-  return gasLimit * gasPrice + transactionValue
-}
-
 /** Gas plus attached native value. The receiving address must hold this before broadcast. */
 export async function estimateFourMemeReceivingNativeCost(
   rpc: FourMemeBscRpc,

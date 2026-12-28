@@ -6,15 +6,14 @@ import { UR } from '@ngraveio/bc-ur'
 import { Psbt, networks } from 'bitcoinjs-lib'
 import {
   KEYSTONE_BITCOIN_PSBT_UR_TYPE,
-  assertKeystoneSignedBitcoinPsbtMatchesRequest,
   createBitcoinPsbtUREncoder,
   parseSignedBitcoinPsbt
 } from '../../../src/lib/keystone/bitcoin-psbt-ur.ts'
 
-function psbtBytes(locktime = 100) {
+function psbtBytes() {
   const psbt = new Psbt({ network: networks.testnet })
   psbt.setVersion(2)
-  psbt.setLocktime(locktime)
+  psbt.setLocktime(100)
   psbt.addInput({
     hash: Buffer.alloc(32, 1),
     index: 0,
@@ -44,20 +43,15 @@ test.describe('Keystone Bitcoin crypto-psbt adapter', () => {
 
     expect(encoder.nextPart()).toMatch(/^ur:crypto-psbt\//)
     expect(decoded).toEqual(requested)
-    expect(() => assertKeystoneSignedBitcoinPsbtMatchesRequest(requested, decoded)).not.toThrow()
   })
 
-  test('rejects wrong UR types, malformed payloads, and changed unsigned transactions', () => {
-    const requested = psbtBytes()
+  test('rejects wrong UR types and malformed payloads', () => {
     expect(() => parseSignedBitcoinPsbt(new UR(Buffer.from([0x41, 0x00]), 'bytes'))).toThrow(
       /expected crypto-psbt/
     )
     expect(() =>
       parseSignedBitcoinPsbt(new UR(Buffer.from([0x41, 0x00]), KEYSTONE_BITCOIN_PSBT_UR_TYPE))
     ).toThrow('Invalid signed Bitcoin PSBT')
-    expect(() => assertKeystoneSignedBitcoinPsbtMatchesRequest(requested, psbtBytes(101))).toThrow(
-      'does not match the request'
-    )
   })
 
   test('rejects non-PSBT request bytes and unsafe fragment lengths', () => {

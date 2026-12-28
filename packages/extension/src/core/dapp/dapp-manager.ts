@@ -630,24 +630,6 @@ export function connectionHasEvmAuthorization(dapp: ConnectedDApp): boolean {
   }
 }
 
-export function connectionHasEvmAuthorizationForAccount(
-  dapp: ConnectedDApp,
-  account: AccountRef
-): boolean {
-  if (!isAccountRef(account)) return false
-  if (dapp.evmAuthorization?.accounts.some(reference => accountRefsEqual(reference, account)))
-    return true
-  try {
-    return normalizeChainAuthorizations(dapp.chainAuthorizations, dapp.origin).some(
-      authorization =>
-        parseChainId(authorization.chainId).namespace === 'eip155' &&
-        authorization.accounts.some(reference => accountRefsEqual(reference, account))
-    )
-  } catch {
-    return false
-  }
-}
-
 export interface ReplaceDAppAuthorizationInput {
   readonly origin: string
   readonly id: string
@@ -752,32 +734,6 @@ export function connectionAuthorizesAccountForWalletStatus(
   } catch {
     return false
   }
-}
-
-export interface DAppPrivateExecutionSupportSummary {
-  readonly connected: number
-  readonly privateCapable: number
-  readonly mainOnly: number
-}
-
-/**
- * Counts connected origins for the active Account without widening any
- * chain-specific permission. V1 Private Execution is available only to an
- * origin that has an EVM authorization for that Account.
- */
-export function summarizeDAppPrivateExecutionSupport(
-  dapps: readonly ConnectedDApp[],
-  account: AccountRef
-): DAppPrivateExecutionSupportSummary {
-  const active = dapps.filter(dapp => connectionAuthorizesAccountForWalletStatus(dapp, account))
-  const privateCapable = active.filter(dapp =>
-    connectionHasEvmAuthorizationForAccount(dapp, account)
-  ).length
-  return Object.freeze({
-    connected: active.length,
-    privateCapable,
-    mainOnly: active.length - privateCapable
-  })
 }
 
 export function getConnectionChainAuthorization(

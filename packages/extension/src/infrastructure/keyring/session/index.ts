@@ -8,10 +8,8 @@ export {
 } from './credential-session-host'
 export {
   CREDENTIAL_CAPSULE_SCHEMA_VERSION,
-  parseCredentialSessionAttestation,
   parseCredentialSessionUnlockInput,
   parseEncryptedCredentialCapsule,
-  type CredentialSessionAttestation,
   type CredentialSessionUnlockCredential,
   type CredentialSessionUnlockInput,
   type EncryptedCredentialCapsule

@@ -1,7 +1,6 @@
 import {
   parseNearAccessKeyListPublicKey,
   parseNearAccountId,
-  parseNearAnyPublicKey,
   parseNearBase58
 } from '@/core/chains/near'
 
@@ -49,15 +48,6 @@ function invalid(label: string): NearRpcError {
 export function readNearAccountId(value: unknown, label: string): string {
   try {
     return parseNearAccountId(value, label)
-  } catch {
-    throw invalid(label)
-  }
-}
-
-export function readNearPublicKey(value: unknown, label: string): string {
-  if (typeof value !== 'string') throw invalid(label)
-  try {
-    return parseNearAnyPublicKey(value).publicKey
   } catch {
     throw invalid(label)
   }

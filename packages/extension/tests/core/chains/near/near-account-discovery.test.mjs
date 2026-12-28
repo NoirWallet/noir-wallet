@@ -3,8 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   applyNearNamedAccountDiscovery,
-  discoverNearAccounts,
-  nearImportPreviewAddress
+  discoverNearAccounts
 } from '../../../../src/infrastructure/chains/near/near-account-discovery.ts'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
@@ -20,8 +19,7 @@ function response(accountIds, responsePublicKey = publicKey) {
   )
 }
 
-test('import preview and metadata use a verified named account and stay retryable after lookup failure', () => {
-  expect(nearImportPreviewAddress(implicitAccountId, null)).toBe(implicitAccountId)
+test('import metadata uses a verified named account and stays retryable after lookup failure', () => {
   expect(applyNearNamedAccountDiscovery({ address: implicitAccountId }, null)).toEqual({
     address: implicitAccountId,
     namedAccountDiscovery: 'unavailable'
@@ -31,7 +29,6 @@ test('import preview and metadata use a verified named account and stay retryabl
     primaryAccountId: 'alice.near',
     accountIds: ['alice.near', implicitAccountId]
   }
-  expect(nearImportPreviewAddress(implicitAccountId, discovered)).toBe('alice.near')
   expect(
     applyNearNamedAccountDiscovery({ address: implicitAccountId, publicKey }, discovered)
   ).toEqual({
@@ -42,7 +39,7 @@ test('import preview and metadata use a verified named account and stay retryabl
     namedAccountDiscovery: 'resolved'
   })
   expect(() =>
-    nearImportPreviewAddress(implicitAccountId, {
+    applyNearNamedAccountDiscovery({ address: implicitAccountId, publicKey }, {
       ...discovered,
       implicitAccountId: 'ab'.repeat(32)
     })

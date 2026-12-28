@@ -7,14 +7,7 @@ import {
   registerIntentsProgress,
   updateIntentsProgressStatus
 } from '../../../src/core/swap/intents-progress.ts'
-import {
-  createIntentsDeadline,
-  getIntentsQuoteValidityMs
-} from '../../../src/lib/intents-timeouts.ts'
-import {
-  getIntentsStatusCopy,
-  getTransactionStatusCopy
-} from '../../../src/core/transactions/transaction-status-copy.ts'
+import { getIntentsStatusCopy } from '../../../src/core/transactions/transaction-status-copy.ts'
 import { getSwapResultAction } from '../../../src/services/swap/swap-status-model.ts'
 
 const INPUT = {
@@ -28,19 +21,6 @@ const INPUT = {
   originChain: 'zec',
   destinationChain: 'near'
 }
-
-test.describe('Intents quote validity', () => {
-  test('uses ten minutes normally and thirty minutes for Zcash or Bitcoin routes', () => {
-    expect(getIntentsQuoteValidityMs('near', 'eth')).toBe(10 * 60 * 1000)
-    expect(getIntentsQuoteValidityMs('zec', 'near')).toBe(30 * 60 * 1000)
-    expect(getIntentsQuoteValidityMs('eth', 'btc')).toBe(30 * 60 * 1000)
-    expect(getIntentsQuoteValidityMs('ZCASH', 'near')).toBe(30 * 60 * 1000)
-
-    const now = Date.parse('2026-09-04T00:00:00.000Z')
-    expect(createIntentsDeadline('near', 'eth', now)).toBe('2026-09-04T00:10:00.000Z')
-    expect(createIntentsDeadline('zec', 'near', now)).toBe('2026-09-04T00:30:00.000Z')
-  })
-})
 
 test.describe('Intents progress lifecycle', () => {
   test('keeps the first-seen time and links a later local transaction', () => {
@@ -143,39 +123,5 @@ test.describe('Intents user-facing status copy', () => {
     )
     expect(getSwapResultAction('failed', false, true)).toBe('done')
     expect(getSwapResultAction('loading', true)).toBe('continue')
-  })
-
-  test('maps local Activity states without consumers comparing display strings', () => {
-    const base = {
-      id: 'tx-1',
-      txHash: 'origin-hash',
-      status: 'pending',
-      type: 'swap',
-      amount: '1',
-      to: 'destination',
-      from: 'source',
-      fromType: 'shielded',
-      fee: '0.0001',
-      timestamp: 1_000,
-      network: 'mainnet',
-      depositAddress: 'deposit'
-    }
-
-    expect(getTransactionStatusCopy(base, 1_000)).toMatchObject({
-      key: 'waiting_confirmation',
-      tone: 'neutral'
-    })
-    expect(getTransactionStatusCopy(base, 1_000 + INTENTS_PROGRESS_STALE_MS).label).toBe(
-      'Status unavailable'
-    )
-    expect(getTransactionStatusCopy({ ...base, status: 'success' }).tone).toBe('neutral')
-    expect(
-      getTransactionStatusCopy({
-        ...base,
-        status: 'success',
-        destinationTxHash: 'destination-hash'
-      }).tone
-    ).toBe('success')
-    expect(getTransactionStatusCopy({ ...base, status: 'failed' }).tone).toBe('error')
   })
 })

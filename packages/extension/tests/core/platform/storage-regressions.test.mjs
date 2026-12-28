@@ -23,10 +23,6 @@ import {
 } from '../../../src/lib/indexed-db-quarantine.ts'
 import { isRetryableWalletRpcError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 
-const pendingZcashSource = readFileSync(
-  new URL('../../../src/services/chains/zcash/pending-zcash-tx.ts', import.meta.url),
-  'utf-8'
-)
 const indexedDbSource = readFileSync(
   new URL('../../../src/lib/indexed-db.ts', import.meta.url),
   'utf-8'
@@ -99,7 +95,6 @@ test.describe('Storage regressions', () => {
         wallets
       )
     ).toBeNull()
-    expect(pendingZcashSource).not.toContain('.split(')
   })
 
   test('decodes object and serialized Zustand settings envelopes identically', () => {

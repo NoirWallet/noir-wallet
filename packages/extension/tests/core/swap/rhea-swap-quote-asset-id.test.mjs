@@ -10,10 +10,7 @@ import {
   toRheaSwapProtocolRequest
 } from '../../../src/services/swap/rhea/rhea-swap-model.ts'
 import { parseRheaSwapToken } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
-import {
-  filterSelectableSwapDestinationTokens,
-  filterSwapDestinationTokens
-} from '../../../src/services/swap/swap-page-model.ts'
+import { isConfidentialSwapDestinationSupported } from '../../../src/services/swap/swap-page-model.ts'
 import {
   getRheaSwapErrorMessage,
   RheaSwapClientError
@@ -223,48 +220,12 @@ it('keeps EVM Private destinations available for a quote regardless of catalog r
   const unknown = { assetId: 'unknown', rheaChainId: '1', sources: [] }
   const external = { assetId: 'external', rheaChainId: 'btc', sources: ['nearIntents'] }
   const catalog = [near, preSwap, ordinary, unknown, external]
-  assert.equal(filterSwapDestinationTokens(catalog, undefined), catalog)
-  assert.deepEqual(filterSwapDestinationTokens(catalog, 'basic'), [
+  assert.deepEqual(catalog.filter(isConfidentialSwapDestinationSupported), [
     near,
     preSwap,
     ordinary,
     unknown
   ])
-})
-
-it('keeps eligible cross-chain Send destinations available for a Private quote', () => {
-  const nativeToken = chainId =>
-    toRheaSwapToken(
-      normalizeFromTokenList(
-        {
-          native: {
-            chainId,
-            address: `0x${'0'.repeat(40)}`,
-            symbol: 'ETH',
-            decimals: 18,
-            isNative: true
-          }
-        },
-        chainId
-      )[0]
-    )
-  const sourceToken = { ...nativeToken(1), sources: ['lifi'] }
-  const near = { ...nativeToken(8453), sources: ['nearintents'] }
-  const ordinary = { ...nativeToken(8453), sources: ['lifi'] }
-  const options = {
-    tokens: [near, ordinary],
-    sourceToken,
-    crossChainSendRequested: true,
-    capabilities: { evm: true, solana: false }
-  }
-  assert.deepEqual(
-    filterSelectableSwapDestinationTokens({ ...options, confidentiality: undefined }),
-    [near, ordinary]
-  )
-  assert.deepEqual(
-    filterSelectableSwapDestinationTokens({ ...options, confidentiality: 'basic' }),
-    [near, ordinary]
-  )
 })
 
 it('allows a legacy EVM token without route sources to request a Private quote', () => {
@@ -289,8 +250,7 @@ it('allows a legacy EVM token without route sources to request a Private quote',
   const { sources: _sources, ...legacy } = token
   const parsed = parseRheaSwapToken(legacy)
   assert.deepEqual(parsed.sources, [])
-  assert.deepEqual(filterSwapDestinationTokens([parsed], 'basic'), [parsed])
-  assert.deepEqual(filterSwapDestinationTokens([parsed], undefined), [parsed])
+  assert.equal(isConfidentialSwapDestinationSupported(parsed), true)
 })
 
 it('gives a usable destination error without exposing backend route details', () => {

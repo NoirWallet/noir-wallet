@@ -32,7 +32,6 @@ import { assertPersistableTransactionGraph } from '../../../src/infrastructure/p
 import {
   createExternalShieldDepositGraph,
   hasExternalShieldDepositFunding,
-  isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
 } from '../../../src/services/shield/funding/external-deposit.ts'
@@ -68,7 +67,6 @@ import {
   depositSourceAssetId,
   depositStatusLabel,
   canPayShieldDeposit,
-  depositTokenForNetwork,
   formatDepositAmount,
   formatMinimumDepositPaymentAmount,
   formatShieldReceiveMinimumDeposit,
@@ -431,9 +429,7 @@ test('offers current BNB deposits without exposing the deprecated protocol token
   expect(availableDepositTokens([deprecated, current], [bnb])).toEqual([current])
 })
 
-test('resolves the selected deposit token only on the explicitly selected network', () => {
-  const ethereum = { id: 'eip155:1' }
-  const base = { id: 'eip155:8453' }
+test('groups deposit assets across chains unless a symbol collides on one chain', () => {
   const tokens = [
     { assetId: 'nep141:eth-usdc', blockchain: 'eth', symbol: 'USDC' },
     { assetId: 'nep141:base-usdc', blockchain: 'base', symbol: 'USDC' }
@@ -441,9 +437,7 @@ test('resolves the selected deposit token only on the explicitly selected networ
 
   const choice = listDepositTokenChoices(tokens)[0]
   expect(choice.assetIds).toEqual(['nep141:eth-usdc', 'nep141:base-usdc'])
-  expect(depositTokenForNetwork(tokens, choice.id, null)).toBeNull()
-  expect(depositTokenForNetwork(tokens, choice.id, ethereum)?.assetId).toBe('nep141:eth-usdc')
-  expect(depositTokenForNetwork(tokens, choice.id, base)?.assetId).toBe('nep141:base-usdc')
+  expect(choice.id).toBe('symbol:usdc')
 
   const sameChainToken = { assetId: 'nep141:base-other-usdc', blockchain: 'base', symbol: 'USDC' }
   const collidingTokens = [...tokens, sameChainToken]
@@ -453,11 +447,11 @@ test('resolves the selected deposit token only on the explicitly selected networ
     ['nep141:base-usdc'],
     ['nep141:base-other-usdc']
   ])
-  expect(depositTokenForNetwork(collidingTokens, choices[2].id, base)?.assetId).toBe(
-    sameChainToken.assetId
-  )
-  expect(depositTokenForNetwork(collidingTokens, choices[2].id, ethereum)).toBeNull()
-  expect(depositTokenForNetwork(collidingTokens, 'symbol:usdc', base)).toBeNull()
+  expect(choices.map(item => item.id)).toEqual([
+    'asset:nep141:eth-usdc',
+    'asset:nep141:base-usdc',
+    'asset:nep141:base-other-usdc'
+  ])
 })
 
 test('Shield Receive groups wrapped NEAR with BNB NEAR and drops unsupported networks', t => {
@@ -521,13 +515,8 @@ test('Shield Receive groups wrapped NEAR with BNB NEAR and drops unsupported net
     expect.objectContaining({ assetId: bnbNear.assetId, decimals: 18, symbol: 'NEAR' })
   ])
   expect(near.routes.some(route => route.chain.id === 'solana:mainnet')).toBe(false)
-  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('near:mainnet'))).toBeNull()
-  expect(
-    depositTokenForNetwork(catalog, 'symbol:wnear', registry.get('near:mainnet'))?.assetId
-  ).toBe(wrap.assetId)
-  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('eip155:56'))?.assetId).toBe(
-    bnbNear.assetId
-  )
+  expect(near.routes.find(route => route.chain.id === 'near:mainnet').asset.token).toEqual(wrap)
+  expect(near.routes.find(route => route.chain.id === 'eip155:56').asset.token).toEqual(bnbNear)
 })
 
 test('Shield Receive defaults ZEC to Native, requires an explicit multichain choice and binds a holding to its route', t => {
@@ -2006,7 +1995,6 @@ test.describe('confidential funding safety rules', () => {
     expect(await repository.get(depositScope, created.transactionId)).toBeNull()
     expect(canPayShieldDeposit(created, now)).toBe(true)
     expect(canPayShieldDeposit(created, created.expiresAt)).toBe(false)
-    expect(isExternalShieldDepositPending(created, created.expiresAt)).toBe(false)
     const providerExpired = {
       ...created,
       providerStatus: 'EXPIRED',
@@ -2014,7 +2002,6 @@ test.describe('confidential funding safety rules', () => {
     }
     expect(depositStatusLabel(providerExpired, now)).toBe('Quote expired')
     expect(canPayShieldDeposit(providerExpired, now)).toBe(false)
-    expect(isExternalShieldDepositPending(providerExpired, now)).toBe(false)
     expect(hasExternalShieldDepositFunding(providerExpired)).toBe(false)
     expect(hasExternalShieldDepositFunding({ ...providerExpired, phase: 'failed' })).toBe(false)
     records.set(created.depositId, providerExpired)
@@ -2140,7 +2127,6 @@ test.describe('confidential funding safety rules', () => {
     expect(expiredPartial.providerStatus).toBe('EXPIRED')
     expect(expiredPartial.fundingObservedAt).toBe(fundedWithoutAmount.fundingObservedAt)
     expect(canPayShieldDeposit(expiredPartial, now)).toBe(false)
-    expect(isExternalShieldDepositPending(expiredPartial, now)).toBe(true)
     expect(hasExternalShieldDepositFunding(expiredPartial)).toBe(true)
     const beforeRecovery = statusCalls
     await new ConfidentialFundingCoordinator(coordinatorOptions).resumeAll()

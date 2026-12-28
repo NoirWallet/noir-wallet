@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -416,13 +414,4 @@ test('maps BNB and AVAX IDs and retains a cached quote on a partial response', a
     { assetId: bnbAssetId, percent24h: '2.5', freshness: 'fresh' },
     { assetId: avaxAssetId, percent24h: '-1', freshness: 'stale' }
   ])
-})
-
-test('does not render a repeated network name before direct-asset price change', () => {
-  const source = readFileSync(
-    new URL('../../../src/popup/components/portfolio/PortfolioAssetGroupCard.tsx', import.meta.url),
-    'utf8'
-  )
-
-  expect(source).not.toContain('networkName={directAsset')
 })

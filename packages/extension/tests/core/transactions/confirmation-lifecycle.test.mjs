@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { INTENTS_PROGRESS_STALE_MS } from '../../../src/core/swap/intents-progress.ts'
 
 import {
   normalizeTxHash,
@@ -20,10 +21,8 @@ import {
   resolveMinedTransactionStatus,
   synchronizeInternalTransferConfirmations
 } from '../../../src/lib/transaction-status.ts'
-import {
-  formatConfirmingStatus,
-  getTransactionStatusCopy
-} from '../../../src/core/transactions/transaction-status-copy.ts'
+import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
+import { getActivityStatusPresentation } from '../../../src/services/activity/multichain-activity-presentation.ts'
 import { isWalletSettlementComplete } from '../../../src/lib/wallet-settlement.ts'
 
 function tx(overrides) {
@@ -44,12 +43,18 @@ function tx(overrides) {
 }
 
 test.describe('Zcash confirmation lifecycle', () => {
-  test('confirming transactions use the neutral tone', () => {
-    expect(
-      getTransactionStatusCopy(
-        tx({ status: 'confirming', confirmations: 2, requiredConfirmations: 3 })
+  test('Activity shows neutral confirmation progress for incoming and outgoing Zcash', () => {
+    const scope = { keyDomainId: 'wallet:history', accountId: 'account:history' }
+    for (const type of ['receive', 'send']) {
+      const item = mapZcashV1TransactionToActivityItem(
+        tx({ type, status: 'confirming', confirmations: 2, requiredConfirmations: 3 }),
+        scope
       )
-    ).toMatchObject({ label: 'Confirming (2/3)', tone: 'neutral' })
+      expect(getActivityStatusPresentation(item)).toEqual({
+        label: 'Confirming · 2/3',
+        tone: 'neutral'
+      })
+    }
   })
 
   test('mined history settles at three confirmations', () => {
@@ -76,11 +81,6 @@ test.describe('Zcash confirmation lifecycle', () => {
     })
     expect(getZcashConfirmationHeight({ currentHeight: 110, latestHeight: 109 })).toBe(110)
     expect(getZcashConfirmationHeight({ currentHeight: 101, latestHeight: Number.NaN })).toBe(101)
-  })
-
-  test('confirmation progress uses the same label for incoming and outgoing transactions', () => {
-    expect(formatConfirmingStatus('receive', 2, 3)).toBe('Confirming (2/3)')
-    expect(formatConfirmingStatus('send', 2, 3)).toBe('Confirming (2/3)')
   })
 })
 
@@ -298,7 +298,7 @@ test.describe('Withdraw monitor continuation', () => {
   })
 })
 
-test('relay success retries a missing ZEC hash and hands off only native destinations', async context => {
+test('relay monitoring hands off native destinations, settles terminal orders, and retires stale orders', async context => {
   const account = { id: 'account' }
   const wallet = { id: 'wallet', accounts: [account] }
   const scope = { walletId: wallet.id, accountId: account.id, accountKey: 'mainnet_wallet_account' }
@@ -398,6 +398,27 @@ test('relay success retries a missing ZEC hash and hands off only native destina
   }
   expect(destinations).toEqual(['payout'])
   expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+
+  response = { status: 'FAILED' }
+  const failed = await register('swap', 'near')
+  await monitor.recheckNow()
+  expect(failed.status).toBe('failed')
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+
+  context.mock.timers.enable({ apis: ['Date'], now: 1_000 })
+  const stale = await register('swap', 'btc')
+  response = { status: 'PROCESSING' }
+  context.mock.timers.setTime(2_000)
+  await monitor.recheckNow()
+  context.mock.timers.setTime(2_000 + INTENTS_PROGRESS_STALE_MS - 1)
+  await monitor.recheckNow()
+  expect(await monitor.getProgress(scope.accountKey)).toMatchObject([
+    { transactionId: stale.id, status: 'PROCESSING' }
+  ])
+  context.mock.timers.setTime(2_000 + INTENTS_PROGRESS_STALE_MS)
+  await monitor.recheckNow()
+  expect(await monitor.getProgress(scope.accountKey)).toEqual([])
+  expect(stale.status).toBe('pending')
 })
 
 test.describe('Source invariants for confirmation lifecycle', () => {
@@ -409,18 +430,10 @@ test.describe('Source invariants for confirmation lifecycle', () => {
     new URL('../../../src/background/bootstrap/startup.ts', import.meta.url),
     'utf-8'
   )
-  const walletTypes = readFileSync(
-    new URL('../../../src/types/wallet.ts', import.meta.url),
-    'utf-8'
-  )
   const zcashWalletRuntimeSource = readFileSync(
     new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
     'utf-8'
   )
-
-  test('TransactionStatus type includes confirming', () => {
-    assert.match(walletTypes, /'confirming'/)
-  })
 
   test('ZcashTxMonitor updates confirming status for mined-but-immature tx', () => {
     assert.match(monitorSource, /updateConfirmingStatus/)

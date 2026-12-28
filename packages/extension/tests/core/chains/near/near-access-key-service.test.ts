@@ -919,6 +919,19 @@ describe('NEAR access-key background orchestration', () => {
     const record = scope.records.find(item => item.publicKey === OTHER_ML_DSA_KEY)
     assert.equal(record?.signer.kind, 'attached-key')
     assert.equal(record?.signer.kind === 'attached-key' ? record.signer.origin : null, 'generated')
+    harness.chain.keys.push({ publicKey: OTHER_ML_DSA_HASH, permission: 'full-access' })
+    const listed = await harness.service.list({ walletId: 'wallet-1', accountId: 'account-1' })
+    const listedKey = listed.views.find(view => view.publicKey === OTHER_ML_DSA_KEY)
+    assert.deepEqual(listedKey?.signer, record?.signer)
+    assert.equal(listedKey?.hasRecoveryPhrase, true)
+    const response = JSON.stringify(listed)
+    assert.equal(response.includes('"authenticatedVault"'), false)
+    assert.equal(response.includes('"recoveryPhrase"'), false)
+    assert.equal(response.includes('"words"'), false)
+    assert.equal(
+      FRESH_WORDS.some(word => response.includes(word)),
+      false
+    )
     const phrase = await harness.service.exportPhrase({
       walletId: 'wallet-1',
       accountId: 'account-1',

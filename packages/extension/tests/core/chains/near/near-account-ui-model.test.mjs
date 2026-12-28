@@ -20,64 +20,12 @@ import {
   nearOpenImportedAccountText,
   importAccountsDuplicatePreview,
   nextNearDiscoverySelection,
-  resolvePrivateKeyNearImport,
-  shouldOfferNearAccountKind
+  resolvePrivateKeyNearImport
 } from '../../../../src/popup/components/near/near-account-ui-model.ts'
 
 const ONE_NEAR = `1${'0'.repeat(24)}`
 const ONE_AND_A_HALF_NEAR = `15${'0'.repeat(23)}`
 const IMPLICIT_ID = '0123456789abcdef'.repeat(4)
-
-test('the selector is offered only for the confirmed NEAR flows', () => {
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: true,
-      flow: 'create',
-      networkMode: 'mainnet'
-    }),
-    true
-  )
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: true,
-      flow: 'create',
-      networkMode: 'testnet'
-    }),
-    false
-  )
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: false,
-      flow: 'create',
-      networkMode: 'mainnet'
-    }),
-    false
-  )
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: true,
-      flow: 'import',
-      networkMode: 'mainnet'
-    }),
-    true
-  )
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: true,
-      flow: 'import',
-      networkMode: 'testnet'
-    }),
-    true
-  )
-  assert.equal(
-    shouldOfferNearAccountKind({
-      nearChainSelected: false,
-      flow: 'import',
-      networkMode: 'testnet'
-    }),
-    false
-  )
-})
 
 test('a NEAR name prefix is 2 to 32 letters or numbers, with separators only between them', () => {
   assert.equal(nearAccountNamePrefixValidation(''), 'empty')

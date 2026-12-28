@@ -53,11 +53,6 @@ export type SolanaTransactionSigningPreparePayload = Extract<
   { readonly kind: 'solana-transaction' }
 >
 
-export type SolanaMessageSigningPreparePayload = Extract<
-  SolanaSigningPreparePayload,
-  { readonly kind: 'solana-message' }
->
-
 export type SolanaPeaTransactionSigningPreparePayload = Extract<
   SolanaPeaSigningPreparePayload,
   { readonly kind: 'pea-solana-transaction' }

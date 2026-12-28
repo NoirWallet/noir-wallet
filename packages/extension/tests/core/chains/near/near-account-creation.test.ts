@@ -18,7 +18,7 @@ import {
   submitNearAccountCreation,
   type NearAccountCreationRejectionReason
 } from '../../../../src/infrastructure/chains/near/account-creation/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/chains/near/near-account-access-observation.ts'
+import { readNearCreationAccessKey } from '../../../../src/background/chains/near/near-account-access-observation.ts'
 import { selectNearAccountCreationKey } from '../../../../src/background/chains/near/near-account-creation-key.ts'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
@@ -397,49 +397,12 @@ describe('NEAR account creation orchestration', () => {
     assert.equal(harness.records.snapshot()[NEAR_IDENTITY_PIN_STORAGE_KEY], undefined)
   })
 
-  it('posts when a missing access key is an account that does not exist', async () => {
-    const observation = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return null
-        },
-        async getAccount() {
-          return null
-        }
-      },
-      'alice.near',
-      PUBLIC_KEY
-    )
-    assert.equal(observation, 'missing-account')
-    const harness = createHarness({ view: async () => observation })
-    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
-    assert.equal(result.status, 'timeout')
-    assert.equal(harness.fetchCalls.length, 1)
-  })
-
   it('does not POST when a missing access key belongs to an existing account', async () => {
-    const observation = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return null
-        },
-        async getAccount() {
-          return {
-            accountId: 'alice.near',
-            amountRaw: '1',
-            lockedRaw: '0',
-            storageUsage: 1,
-            codeHash: '11111111111111111111111111111111',
-            blockHash: '11111111111111111111111111111111',
-            blockHeight: 1
-          }
-        }
-      },
-      'alice.near',
-      PUBLIC_KEY
-    )
-    assert.equal(observation, 'present')
-    const harness = createHarness({ view: async () => observation })
+    const harness = createHarness({
+      viewAccount: async () => 'present',
+      view: publicKey =>
+        readNearCreationAccessKey({ getAccessKey: async () => null }, 'alice.near', publicKey)
+    })
     const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
     assert.deepEqual(result, { status: 'taken' })
     assert.equal(harness.fetchCalls.length, 0)

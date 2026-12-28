@@ -3,10 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import { shareInFlight } from '@/lib/async-utils'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
-import {
-  EvmWalletClientError,
-  type EvmTransferReview
-} from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
   completeHardwareExternalSignature,

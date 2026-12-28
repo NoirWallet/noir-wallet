@@ -2,10 +2,8 @@ import { normalizeAccountName } from '@/core/wallet/account-name'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import {
   accountNetworkFamiliesIncludingNear,
-  isAccountNetworkEnabled,
   parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
-import type { KeySource } from '@/types/wallet'
 import { NEAR_NAMED_ACCOUNT_PATH } from './mnemonic-create'
 import {
   implicitNearImportBlocked,
@@ -14,11 +12,6 @@ import {
 } from './mnemonic-import'
 
 export const NEAR_ADD_ACCOUNT_CHOICE_SESSION_KEY = 'nearAddAccountChoice'
-
-export type NearChoiceEntry =
-  | { readonly kind: 'onboarding' }
-  | NearEnableEntry
-  | NearAddAccountEntry
 
 export interface NearEnableEntry {
   readonly kind: 'enable'
@@ -214,31 +207,6 @@ export function mergeNearAddAccountChoice(
     return null
   }
   return stored
-}
-
-export function softwareMnemonicNearIsOn(input: {
-  readonly nearChainEnabled: boolean
-  readonly keySource: KeySource | undefined
-  readonly accounts: readonly {
-    readonly networkSelections?: Partial<Record<'mainnet' | 'testnet', readonly string[]>>
-  }[]
-  readonly network: 'mainnet' | 'testnet'
-}): boolean {
-  if (!input.nearChainEnabled) return false
-  if (input.keySource !== undefined && input.keySource !== 'software') {
-    return false
-  }
-  return input.accounts.some(account =>
-    isAccountNetworkEnabled(
-      { networkSelections: networkSelections(account.networkSelections) },
-      input.network,
-      'near'
-    )
-  )
-}
-
-export function decideSoftwareAddAccount(nearOn: boolean): 'choose-near-account' | 'create-now' {
-  return nearOn ? 'choose-near-account' : 'create-now'
 }
 
 export function planAccountNetworkFamilySave(input: {
@@ -444,22 +412,6 @@ function withOptionalCreated(
   if (!hasCreated) return entry
   if (!isScopeId(record.createdAccountId)) return null
   return { ...entry, createdAccountId: record.createdAccountId }
-}
-
-function networkSelections(
-  value: Partial<Record<'mainnet' | 'testnet', readonly string[]>> | undefined
-):
-  | { mainnet?: readonly AccountNetworkFamily[]; testnet?: readonly AccountNetworkFamily[] }
-  | undefined {
-  if (value === undefined) return undefined
-  return {
-    ...(value.mainnet === undefined
-      ? {}
-      : { mainnet: value.mainnet as readonly AccountNetworkFamily[] }),
-    ...(value.testnet === undefined
-      ? {}
-      : { testnet: value.testnet as readonly AccountNetworkFamily[] })
-  }
 }
 
 function isScopeId(value: unknown): value is string {

@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import {
-  isNearNamedAccountId,
-  parseNearNamedAccountId,
-  suggestNearAccountName
-} from '../../../../src/core/chains/near/account-name.ts'
+import { isNearNamedAccountId, suggestNearAccountName } from '../../../../src/core/chains/near/account-name.ts'
 
 describe('NEAR named account ids', () => {
   it('accepts a 2 to 32 character mainnet prefix', () => {
@@ -20,7 +16,6 @@ describe('NEAR named account ids', () => {
       'jimmygu2.near'
     ]) {
       assert.equal(isNearNamedAccountId(accountId), true)
-      assert.equal(parseNearNamedAccountId(accountId), accountId)
     }
   })
 
@@ -46,9 +41,7 @@ describe('NEAR named account ids', () => {
       ''
     ]) {
       assert.equal(isNearNamedAccountId(accountId), false)
-      assert.throws(() => parseNearNamedAccountId(accountId), /<prefix>\.near/)
     }
-    assert.throws(() => parseNearNamedAccountId(undefined), /<prefix>\.near/)
   })
 
   it('suggests a readable name the account id rules accept', () => {

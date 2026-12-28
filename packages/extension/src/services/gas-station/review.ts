@@ -1,8 +1,13 @@
 import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import type { GasStationChain } from '@/core/gas-station/catalog-types'
-import { createGasStationOperation } from './operation'
-import { calculateGasFunding, calculateNearGasFunding } from './requirement'
+import { findGasEnabledStationChain } from './operation'
+import {
+  calculateGasFunding,
+  calculateNearGasFunding,
+  type GasFundingRequirement,
+  type NearGasFundingRequirement
+} from './requirement'
 
 export interface GasStationReview {
   readonly intentKey: string
@@ -13,46 +18,29 @@ export interface GasStationReview {
   readonly feeKey: string
 }
 
-export function openEvmGasStationReview(input: {
+interface ReviewInput extends GasFundingRequirement {
   readonly intentKey: string
   readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly l1FeeWei?: string | null
-  readonly scope: string
   readonly chainId: string
   readonly feeKey: string
   readonly chains?: readonly GasStationChain[] | null
-}): { ok: true; review: GasStationReview } | { ok: false; error: string } {
-  const maximumNetworkFee = addEvmL1FeeWei(input.maximumNetworkFee, input.l1FeeWei)
-  let funded = maximumNetworkFee
+}
+
+function openGasStationReview(
+  input: ReviewInput,
+  calculate: () => string
+): { ok: true; review: GasStationReview } | { ok: false; error: string } {
+  let funded: string
   try {
-    funded = calculateGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee
-    })
+    funded = calculate()
   } catch (cause) {
     return {
       ok: false,
       error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
     }
   }
-  const operation = createGasStationOperation(
-    {
-      scope: input.scope,
-      chainId: input.chainId,
-      sourceAddress: input.sourceAddress,
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee,
-      feeLoading: false,
-      feeKey: input.feeKey
-    },
-    input.chains
-  )
-  if (!operation.supported || funded === '0') {
+  const listed = findGasEnabledStationChain(input.chains, input.chainId)
+  if (!listed || funded === '0') {
     return { ok: false, error: english('gasStation.unavailableOnChain') }
   }
   return {
@@ -60,7 +48,7 @@ export function openEvmGasStationReview(input: {
     review: {
       intentKey: input.intentKey,
       chainId: input.chainId,
-      chain: operation.chain,
+      chain: listed.chain,
       sourceAddress: input.sourceAddress,
       feeRaw: funded,
       feeKey: input.feeKey
@@ -68,63 +56,15 @@ export function openEvmGasStationReview(input: {
   }
 }
 
-export function openNearGasStationReview(input: {
-  readonly intentKey: string
-  readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve: string
-  readonly attachedDeposits: string
-  readonly scope: string
-  readonly chainId: string
-  readonly feeKey: string
-  readonly chains?: readonly GasStationChain[] | null
-}): { ok: true; review: GasStationReview } | { ok: false; error: string } {
-  let funded = '0'
-  try {
-    funded = calculateNearGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee: input.maximumNetworkFee,
-      storageReserve: input.storageReserve,
-      attachedDeposits: input.attachedDeposits
-    })
-  } catch (cause) {
-    return {
-      ok: false,
-      error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
-    }
-  }
-  const operation = createGasStationOperation(
-    {
-      scope: input.scope,
-      chainId: input.chainId,
-      sourceAddress: input.sourceAddress,
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee: input.maximumNetworkFee,
-      storageReserve: input.storageReserve,
-      attachedDeposits: input.attachedDeposits,
-      feeLoading: false,
-      feeKey: input.feeKey
-    },
-    input.chains
-  )
-  if (!operation.supported || funded === '0') {
-    return { ok: false, error: english('gasStation.unavailableOnChain') }
-  }
-  return {
-    ok: true,
-    review: {
-      intentKey: input.intentKey,
-      chainId: input.chainId,
-      chain: operation.chain,
-      sourceAddress: input.sourceAddress,
-      feeRaw: funded,
-      feeKey: input.feeKey
-    }
-  }
+export function openEvmGasStationReview(
+  input: ReviewInput & { readonly l1FeeWei?: string | null }
+) {
+  const maximumNetworkFee = addEvmL1FeeWei(input.maximumNetworkFee, input.l1FeeWei)
+  return openGasStationReview(input, () => calculateGasFunding({ ...input, maximumNetworkFee }))
+}
+
+export function openNearGasStationReview(input: ReviewInput & NearGasFundingRequirement) {
+  return openGasStationReview(input, () => calculateNearGasFunding(input))
 }
 
 export function nearGasStationReviewDraft(input: {
@@ -135,7 +75,6 @@ export function nearGasStationReviewDraft(input: {
   readonly maximumNetworkFee: string
   readonly storageReserve?: string | null
   readonly attachedDeposits?: string | null
-  readonly scope: string
   readonly chainId: string
   readonly feeKey: string
 }): Parameters<typeof openNearGasStationReview>[0] {
@@ -147,7 +86,6 @@ export function nearGasStationReviewDraft(input: {
     maximumNetworkFee: input.maximumNetworkFee,
     storageReserve: input.storageReserve ?? '0',
     attachedDeposits: input.attachedDeposits ?? '0',
-    scope: input.scope,
     chainId: input.chainId,
     feeKey: input.feeKey
   }

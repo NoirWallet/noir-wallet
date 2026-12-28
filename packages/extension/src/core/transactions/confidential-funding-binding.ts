@@ -67,8 +67,6 @@ export type ConfidentialSignedPayload =
 
 export type ConfidentialSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
 
-export type ConfidentialSendSwapType = Exclude<ConfidentialSwapType, 'FLEX_INPUT'>
-
 export interface ConfidentialQuoteBinding {
   readonly originAsset: string
   readonly destinationAsset: string

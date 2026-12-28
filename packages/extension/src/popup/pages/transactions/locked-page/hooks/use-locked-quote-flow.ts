@@ -1053,7 +1053,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             : null
         const feeRaw = nearReview?.networkFeeYocto ?? evmFeeRaw ?? '0'
         const payment = buildSwapStationPayment(
-          scope,
           route,
           {
             source,

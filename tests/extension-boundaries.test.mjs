@@ -63,7 +63,7 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
     ['background/test.ts', "import '@/background/chains'"],
     [
       'popup/test.ts',
-      "import { type EvmTransferReview, EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'"
+      "import { type NearTransferReview, NearWalletClientError } from '@/services/chains/near/near-wallet-client'"
     ],
     [
       'core/test.ts',

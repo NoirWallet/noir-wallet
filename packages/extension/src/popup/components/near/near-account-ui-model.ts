@@ -4,7 +4,6 @@ import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 
 export type NearAccountKind = 'named' | 'implicit'
-export type NearAccountFlow = 'create' | 'import'
 export type NearNetworkMode = 'mainnet' | 'testnet'
 export type NearKeyScheme = 'ed25519' | 'ml-dsa-65'
 export type NearDiscoveryMode = 'single' | 'multi'
@@ -127,17 +126,6 @@ export function isNearAccountNamePrefix(prefix: string): boolean {
 export function nearAccountNamePrefixValidation(prefix: string): NearAccountNameValidation {
   if (prefix.length === 0) return 'empty'
   return isNearAccountNamePrefix(prefix) ? 'valid' : 'invalid'
-}
-
-/** Create offers the selector only on mainnet. Import offers it on both networks. */
-export function shouldOfferNearAccountKind(input: {
-  readonly nearChainSelected: boolean
-  readonly flow: NearAccountFlow
-  readonly networkMode: NearNetworkMode
-}): boolean {
-  if (!input.nearChainSelected) return false
-  if (input.flow === 'import') return true
-  return input.networkMode === 'mainnet'
 }
 
 export function nearNamedAccountSubmitState(input: {

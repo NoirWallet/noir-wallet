@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { selectActivityObservation } from '../../../src/services/activity/activity-observation.ts'
 import { getActivityAction } from '../../../src/services/activity/activity-action-label.ts'
+import { buildActivityTransactionView } from '../../../src/services/activity/activity-transaction-model.ts'
 import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
 import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/services/shield/funding/graph.ts'
 import { getNearSwapTransactionLabel } from '../../../src/services/swap/rhea/near-swap-transaction-label.ts'
@@ -12,7 +13,6 @@ import {
   canCancelEvmActivity,
   canSpeedUpEvmActivity,
   getActivityDetailTitle,
-  getActivityExternalReferenceLabel,
   getActivityFailureLabel,
   getActivityRowTextPresentation,
   getActivityRouteTitle,
@@ -1053,38 +1053,31 @@ test.describe('Multichain Activity presentation', () => {
     })
   })
 
-  test('labels public references by their transaction role and replacement evidence', () => {
-    const replaced = failedItem({
-      transactionHash,
-      replacementTransactionHash,
-      externalReference: `${'c'.repeat(64)}:1`
-    }).segments[0]
-    expect(getActivityExternalReferenceLabel(replaced)).toBe('Spent input')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        target: { kind: 'relay', provider: 'near-intents' },
-        failureCode: undefined
-      })
-    ).toBe('Relay reference')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        target: {
-          kind: 'protocol',
-          provider: 'RHEA Lending',
-          account: 'rhea00000x.multica.near'
-        },
-        failureCode: undefined
-      })
-    ).toBe('Protocol reference')
-    expect(
-      getActivityExternalReferenceLabel({
-        ...replaced,
-        evidence: { transactionHash, externalReference: 'evm-nonce:7' },
-        failureCode: 'dropped'
-      })
-    ).toBe('Network reference')
+  test('keeps a Bitcoin replacement hash distinct from its spent input reference', () => {
+    const chainId = 'bip122:000000000019d6689c085ae165831e93'
+    const originalHash = 'a'.repeat(64)
+    const replacementHash = 'b'.repeat(64)
+    const item = failedItem(
+      {
+        transactionHash: originalHash,
+        replacementTransactionHash: replacementHash,
+        externalReference: `${'c'.repeat(64)}:1`
+      },
+      chainId
+    )
+    const view = buildActivityTransactionView({
+      item,
+      network: 'mainnet',
+      assetMetadata: new Map(),
+      chainMetadata: new Map()
+    })
+
+    expect(view.references).toEqual([
+      { id: item.segments[0].id, label: 'Transaction Hash', hash: originalHash, chainId }
+    ])
+    expect(view.replacementReferences).toEqual([
+      { id: item.segments[0].id, hash: replacementHash, chainId }
+    ])
   })
 
   test('marks untouched cross-chain segments as not started after user rejection', () => {

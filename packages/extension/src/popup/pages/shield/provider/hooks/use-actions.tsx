@@ -82,5 +82,3 @@ export function useActions(scope: ShieldProviderScope, detail: ShieldProviderDet
     refreshHardwareBalances
   }
 }
-
-export type ShieldProviderActions = ReturnType<typeof useActions>

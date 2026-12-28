@@ -38,23 +38,6 @@ type ProgressSegment = Readonly<{
 }>
 type TransactionHashes = NonNullable<SwapStatus['swapDetails']>['originChainTxHashes']
 
-export function getZcashRheaSwapProgress(
-  transaction: Transaction | undefined,
-  quoteHandle: string | undefined,
-  current: SwapStatus | null
-): SwapStatus | null {
-  const binding = transaction?.quoteBinding
-  if (
-    !quoteHandle ||
-    transaction?.type !== 'swap' ||
-    binding?.provider !== 'rhea-cross-chain-dex' ||
-    binding.quoteHandle !== quoteHandle
-  )
-    return null
-
-  return getRecordedSwapProgress(transaction, current)
-}
-
 function mergeHashes(current: TransactionHashes, incoming: TransactionHashes): TransactionHashes {
   if (!current && !incoming) return undefined
   const hashes = new Map<string, NonNullable<TransactionHashes>[number]>()

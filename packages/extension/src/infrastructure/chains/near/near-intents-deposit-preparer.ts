@@ -751,16 +751,6 @@ async function quoteNearConfidentialDepositFee(
 }
 
 /**
- * Expected network fee for a NEAR cluster deposit card.
- * Matches the prepared display fee without reading an access key or rejecting a low balance.
- */
-export async function estimateNearConfidentialDepositNetworkFee(
-  input: NearConfidentialDepositFeeQuoteInput
-): Promise<string> {
-  return (await quoteNearConfidentialDepositFee(input)).expectedFeeYocto.toString()
-}
-
-/**
  * Prepaid debit for a NEAR deposit card. Reads the Public or Incognito signer
  * account for the storage reserve, and does not prepare a signature.
  */

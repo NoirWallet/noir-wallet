@@ -9,10 +9,9 @@ import {
   parsePublicPrivateSendDraft,
   parsePublicPrivateSwapRoute
 } from '../../../../src/services/workflows/send-privately.ts'
-import { EvmWalletClientError } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
+import { EvmWalletClientError } from '../../../../src/core/chains/evm/runtime-response.ts'
 import { resolveAccountAvailableRaw } from '../../../../src/services/send/transfer-availability.ts'
 import {
-  calculatePrivateFundingSourceAmount,
   calculateSuggestedPrivateGasFundingRaw
 } from '../../../../src/core/transactions/private-funding.ts'
 
@@ -355,34 +354,6 @@ test.describe('EVM send validation', () => {
     ).toBe('167')
   })
 
-  test('keeps every wei for the same canonical native asset despite route aliases', () => {
-    const native = { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 0 }
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: native,
-        destination: { ...native }
-      })
-    ).toBe('0.000000000000000001')
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: native,
-        destination: { ...native, decimals: 6 }
-      })
-    ).toBeNull()
-  })
-
-  test('rounds different assets up at the source token precision', () => {
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: 'eip155:1/erc20:source', decimals: 18, price: '1000' },
-        destination: { assetId: 'eip155:1/erc20:destination', decimals: 18, price: '2000' }
-      })
-    ).toBe('0.000000000000000002')
-  })
-
   test('rejects invalid funding amounts, decimals, prices and excessive output', () => {
     const priced = { decimals: 18, nativePriceUsd: '2000' }
     for (const raw of ['01', '-1', '1.5', `${'9'.repeat(79)}`]) {
@@ -399,20 +370,6 @@ test.describe('EVM send validation', () => {
     ).toBeNull()
     expect(
       calculateSuggestedPrivateGasFundingRaw(((1n << 256n) - 1n).toString(), '1', priced)
-    ).toBeNull()
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: 'eip155:1/slip44:60', decimals: 18, price: Number.NaN },
-        destination: { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 2000 }
-      })
-    ).toBeNull()
-    expect(
-      calculatePrivateFundingSourceAmount({
-        suggestedOutputRaw: '1',
-        source: { assetId: ' ', decimals: 18, price: 2000 },
-        destination: { assetId: 'eip155:8453/slip44:60', decimals: 18, price: 2000 }
-      })
     ).toBeNull()
   })
 })

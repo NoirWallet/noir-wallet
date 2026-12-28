@@ -1,6 +1,5 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 
 import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
 import { parseChainId } from '../../../src/core/chains/registry/index.ts'
@@ -18,19 +17,6 @@ import {
   reconcileTransactionRoot,
   validateTransactionGraph
 } from '../../../src/core/transactions/domain/index.ts'
-
-const transactionSource = readFileSync(
-  new URL('../../../src/core/transactions/domain/transaction.ts', import.meta.url),
-  'utf8'
-)
-const lifecycleSource = readFileSync(
-  new URL('../../../src/core/transactions/domain/lifecycle.ts', import.meta.url),
-  'utf8'
-)
-const validationSource = readFileSync(
-  new URL('../../../src/core/transactions/domain/validation.ts', import.meta.url),
-  'utf8'
-)
 
 const transactionId = parseTransactionId('transaction:1')
 const keyDomainId = parseKeyDomainId('key-domain:1')
@@ -658,11 +644,16 @@ test.describe('Unified transaction lifecycle', () => {
     ).toThrow(/does not belong/)
   })
 
-  test('keeps the new domain independent from V1 status and runtime frameworks', () => {
-    const source = `${transactionSource}\n${lifecycleSource}\n${validationSource}`
+  test('rejects a legacy relay status in a unified transaction graph', () => {
+    const originId = segmentId('legacy-status')
+    const root = createRoot([originId])
+    const origin = createSegment(originId, 'origin', { kind: 'onchain', chainId: zcashChainId })
 
-    expect(source).not.toMatch(/relay_confirmed|from ['"]@\/types/)
-    expect(source).not.toMatch(/chrome\.|react|zustand|indexed-db|WORKER_RPC/i)
-    expect(source).not.toMatch(/console\.(?:log|warn|error)/)
+    expect(() =>
+      validateTransactionGraph({ ...root, status: 'relay_confirmed' }, [origin])
+    ).toThrow(/unknown transaction lifecycle status/i)
+    expect(() =>
+      validateTransactionGraph(root, [{ ...origin, status: 'relay_confirmed' }])
+    ).toThrow(/unknown transaction lifecycle status/i)
   })
 })

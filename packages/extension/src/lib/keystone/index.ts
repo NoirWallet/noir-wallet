@@ -11,7 +11,6 @@ export {
 export {
   DEFAULT_BITCOIN_PSBT_FRAGMENT_LENGTH,
   KEYSTONE_BITCOIN_PSBT_UR_TYPE,
-  assertKeystoneSignedBitcoinPsbtMatchesRequest,
   createBitcoinPsbtUREncoder,
   parseSignedBitcoinPsbt
 } from './bitcoin-psbt-ur'
@@ -32,7 +31,6 @@ export type {
 export type { KeystoneAccount, KeystoneAccountsPayload } from './ur'
 export {
   KEYSTONE_CHAIN_FIRMWARE_PROFILES,
-  KEYSTONE_FIRMWARE_LABELS,
   KEYSTONE_PRODUCT_CHAINS_BY_PROFILE,
   resolveKeystoneSetupPlan
 } from './firmware-profile'

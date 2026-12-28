@@ -29,7 +29,6 @@ export {
   parseTransactionAssetEffects,
   parseTransactionSegmentTarget,
   parseTransactionRoot,
-  parseTransactionRootReconciliation,
   parseTransactionSegment,
   parseTransactionSegmentEvent
 } from './parsing'
@@ -62,7 +61,6 @@ export {
   type TransactionSegmentEvidence,
   type TransactionSegmentRole,
   type TransactionSegmentTarget,
-  type TransactionTerminalStatus,
   type TransactionRelationKind,
   type TransactionTransitionCause
 } from './transaction'
@@ -92,7 +90,6 @@ export {
 export {
   DEFAULT_NETWORK_FEE_TIER,
   NETWORK_FEE_TIERS,
-  getNetworkFeeTierLabel,
   parseNetworkFeeTier,
   type NetworkFeeTier
 } from './network-fee-tier'

@@ -135,7 +135,9 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
     )
 
   const dappNetworkFeeTier = readDappNetworkFeeTier(input.data)
-  const dappEvmFeeSelection = readDappEvmFeeSelection(input.data)
+  const dappEvmFeeSelection = readDappEvmFeeSelection(
+    input.data.feeSelection ?? { kind: 'tier', tier: dappNetworkFeeTier }
+  )
   const loadEvmFeeTierPreviews = useCallback(async () => {
     if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
     return loadEvmApprovalFeeTierPreviews(

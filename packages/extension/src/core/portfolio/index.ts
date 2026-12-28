@@ -1,6 +1,5 @@
 export { buildPortfolioReadModel } from './portfolio-read-model'
 export { parsePortfolioReadModel } from './portfolio-read-model-parsing'
-export { hidePortfolioAssets } from './portfolio-visibility'
 export {
   applyTokenDisplayPolicy,
   isPortfolioTokenVisible,

@@ -288,17 +288,6 @@ export function isExternalShieldDepositExpired(
   return now >= record.expiresAt || record.providerStatus?.trim().toUpperCase() === 'EXPIRED'
 }
 
-export function isExternalShieldDepositPending(
-  record: ExternalShieldDepositLifecycle,
-  now = Date.now()
-): boolean {
-  return (
-    record.phase === 'processing' ||
-    (record.phase === 'awaiting-payment' &&
-      (!isExternalShieldDepositExpired(record, now) || hasExternalShieldDepositFunding(record)))
-  )
-}
-
 export function shouldAutoRefreshExternalShieldDeposit(
   record: ExternalShieldDepositLifecycle,
   now = Date.now()

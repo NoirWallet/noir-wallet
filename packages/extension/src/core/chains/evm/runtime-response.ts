@@ -5,7 +5,7 @@ import {
 } from './runtime-contract'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
 
-export type EvmWalletClientErrorCode = EvmWalletRuntimeErrorCode | 'invalid-response'
+type EvmWalletClientErrorCode = EvmWalletRuntimeErrorCode | 'invalid-response'
 
 export class EvmWalletClientError extends Error {
   readonly code: EvmWalletClientErrorCode

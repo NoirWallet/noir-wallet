@@ -3,11 +3,7 @@ import { formatInsufficientBalance } from '@/lib/format'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseAssetId } from '@/core/chains/registry'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
-import {
-  getNearMoveChainIds,
-  nearDirectQuoteAsset,
-  selectBalanceTransferMethod
-} from '@/core/chains/near/near-incognito-move'
+import { getNearMoveChainIds, nearDirectQuoteAsset } from '@/core/chains/near/near-incognito-move'
 import {
   NEAR_MAINNET_CHAIN_ID,
   NEAR_MAINNET_NATIVE_ASSET_ID
@@ -20,7 +16,7 @@ import {
 } from '@/services/portfolio/asset-domains'
 import { buildAddToPrivateEvmPath } from '@/services/send/evm-send-routing'
 
-export { getNearMoveChainIds, selectBalanceTransferMethod }
+export { getNearMoveChainIds }
 
 export type PrivateBalanceTransferDirection = 'main-to-private' | 'private-to-main'
 

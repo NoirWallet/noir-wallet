@@ -31,19 +31,10 @@ import {
 } from '../wallet-runtime-client'
 import type { EvmContractCallIntent, EvmTransferIntent } from '@/core/chains/evm/runtime-contract'
 
-export type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
-
-export {
-  EvmWalletClientError,
-  type EvmWalletClientErrorCode
-} from '@/core/chains/evm/runtime-response'
-export type EvmRuntimeMessenger = WalletRuntimeMessenger
-
 const {
   readRecord,
   assertExactKeys,
   parseClientInput,
-  parseRuntimeResult,
   parseReviewFingerprint,
   readExternalSigningRequest,
   parseExternalSigningScope,
@@ -51,8 +42,6 @@ const {
   parseApprovalResult,
   bindMessenger
 } = createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
-
-export { readRecord, assertExactKeys, parseClientInput, parseRuntimeResult }
 
 const MAXIMUM_SIGNING_BASE64_LENGTH = 512 * 1024
 
@@ -491,7 +480,7 @@ function parseExternalSigningRequest(
   })
 }
 
-export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWalletClient {
+export function createEvmWalletClient(sendMessage: WalletRuntimeMessenger): EvmWalletClient {
   const { send, getTransferActivity, bindTransfer, bindExternalSigning } = bindMessenger(
     sendMessage,
     {

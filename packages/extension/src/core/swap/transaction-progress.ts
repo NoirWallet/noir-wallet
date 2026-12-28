@@ -3,13 +3,6 @@ import type { SwapApprovalProgress } from './swap-approval-types'
 import type { SwapStatusType } from './swap-progress'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import { getIntentsStatusCopy } from '@/core/transactions/transaction-status-copy'
-import {
-  getZcashIntentsOriginStatus,
-  isIntentsSettledTransaction
-} from '@/core/transactions/cross-chain-transaction'
-import type { IntentsProgressEntry } from './intents-progress'
-import type { Transaction } from '@/types/wallet'
-import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { isInternalSwapProvider } from './rhea-quote-view'
 
 export type ProgressStepState = 'complete' | 'active' | 'pending' | 'warning' | 'failed'
@@ -232,36 +225,6 @@ export function getIntentsProgressPresentation({
           : (copy.description ?? ''),
     steps
   }
-}
-
-export function getLegacyIntentsProgressPresentation(
-  transaction: Transaction,
-  progress: IntentsProgressEntry
-): IntentsProgressPresentation {
-  const outboundFromZcash = isIntentsSettledTransaction(transaction.type)
-  const waitsForDestinationConfirmations =
-    transaction.status === 'relay_confirmed' ||
-    (transaction.status === 'confirming' && progress.status === 'SUCCESS')
-  return getIntentsProgressPresentation({
-    status: progress.status,
-    actionName: progress.actionName,
-    router: 'Intents',
-    originStatus: outboundFromZcash
-      ? getZcashIntentsOriginStatus(transaction)
-      : !transaction.txHash
-        ? 'created'
-        : transaction.status === 'success' || transaction.status === 'relay_confirmed'
-          ? 'final'
-          : 'broadcast',
-    originTxHash: transaction.txHash,
-    originConfirmations: outboundFromZcash ? transaction.confirmations : undefined,
-    destinationTxHash: transaction.destinationTxHash,
-    waitsForDestinationConfirmations,
-    destinationConfirmations: waitsForDestinationConfirmations
-      ? transaction.confirmations
-      : undefined,
-    requiredConfirmations: transaction.requiredConfirmations ?? ZCASH_CONFIRMATIONS
-  })
 }
 
 export function getActivityOriginStatus(

@@ -27,33 +27,19 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 export function buildConfidentialGasStationDraft(input: {
   intentKey: string
-  network: PrepareConfidentialFundingRequest['network']
-  walletId: string | null | undefined
-  accountId: string | null | undefined
   chainId: string | undefined
   sourceAddress: string
   nativeBalance: string
   nativePrincipal: string
   fee: Pick<ClusterNetworkFee, 'raw' | 'storageReserveRaw' | 'attachedDepositsRaw' | 'l1FeeWei'>
 }) {
-  const {
-    intentKey,
-    network,
-    walletId,
-    accountId,
-    chainId,
-    sourceAddress,
-    nativeBalance,
-    nativePrincipal,
-    fee
-  } = input
+  const { intentKey, chainId, sourceAddress, nativeBalance, nativePrincipal, fee } = input
   const draft = {
     intentKey,
     sourceAddress,
     nativeBalance,
     nativePrincipal,
     maximumNetworkFee: fee.raw,
-    scope: JSON.stringify([network, walletId, accountId, chainId, sourceAddress]),
     chainId: chainId ?? '',
     feeKey: `${intentKey}:${fee.raw}`
   }
@@ -114,16 +100,8 @@ export interface ConfidentialSwapPayment {
   readonly recipientChainId: string
 }
 
-export function buildConfidentialSwapPayment(
-  payment: ConfidentialSwapPayment,
-  scope: {
-    network: PrepareConfidentialFundingRequest['network']
-    walletId: string | null
-    accountId: string | null
-  }
-) {
+export function buildConfidentialSwapPayment(payment: ConfidentialSwapPayment) {
   const draft = buildConfidentialGasStationDraft({
-    ...scope,
     intentKey: JSON.stringify(payment.request),
     sourceAddress: payment.sourceAddress,
     nativeBalance: payment.nativeBalanceRaw,

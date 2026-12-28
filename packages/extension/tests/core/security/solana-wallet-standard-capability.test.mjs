@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { build } from 'vite'
+import { encodeBase58 } from '../../../src/lib/base58.ts'
 
 async function loadWalletStandard() {
   const result = await build({
@@ -29,7 +30,7 @@ it('requires the connected Solana account to support message signing', async () 
   const page = new EventTarget()
   globalThis.window = page
   try {
-    const { registerSolanaWalletStandard, encodeBase58 } = await loadWalletStandard()
+    const { registerSolanaWalletStandard } = await loadWalletStandard()
     const restrictedAddress = encodeBase58(new Uint8Array(32).fill(7))
     const signingAddress = encodeBase58(new Uint8Array(32).fill(8))
     const signature = encodeBase58(new Uint8Array(64).fill(9))

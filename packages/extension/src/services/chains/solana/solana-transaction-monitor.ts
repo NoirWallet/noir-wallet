@@ -3,10 +3,7 @@ import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provide
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
-import {
-  OnchainTransactionMonitor,
-  type TransactionMonitorResult
-} from '@/services/chains/transaction-monitor'
+import { OnchainTransactionMonitor } from '@/services/chains/transaction-monitor'
 import type {
   SolanaReadRpc,
   SolanaRpcCommitment,
@@ -21,8 +18,6 @@ export interface SolanaTransactionMonitorOptions {
   readonly now?: () => number
   readonly createEventId?: () => string
 }
-
-export type SolanaTransactionMonitorResult = TransactionMonitorResult
 
 const commitmentRank = { processed: 0, confirmed: 1, finalized: 2 } satisfies Record<
   SolanaRpcCommitment,

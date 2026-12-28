@@ -3,10 +3,10 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
-import {
-  EvmWalletClientError,
-  type EvmTransferReview,
-  type EvmTransferSubmission
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type {
+  EvmTransferReview,
+  EvmTransferSubmission
 } from '@/services/chains/evm/evm-wallet-client'
 import {
   formatBaseUnitAmount,
@@ -1022,7 +1022,6 @@ export function useEvmSendTransfer({
           nativePrincipal: asset.asset.kind === 'native' ? amountRaw : '0',
           maximumNetworkFee: freshFee.amountRaw,
           l1FeeWei: freshFee.details.l1FeeWei,
-          scope: JSON.stringify([networkMode, walletId, accountId, chain.chain.id, sourceAddress]),
           chainId: chain.chain.id,
           feeKey: `${intentKey}:${JSON.stringify(feeSelection)}`
         })

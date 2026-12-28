@@ -36,11 +36,7 @@ export {
   readStoredNearImplicitAddress,
   resolveNearTransferSigner
 } from './transfer-signer'
-export {
-  isNearNamedAccountId,
-  parseNearNamedAccountId,
-  suggestNearAccountName
-} from './account-name'
+export { isNearNamedAccountId, suggestNearAccountName } from './account-name'
 export {
   assertNearImplicitAccountSigner,
   mlDsa65PublicKeyHash,

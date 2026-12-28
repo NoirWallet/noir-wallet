@@ -9,7 +9,6 @@ import {
   applyNearMnemonicCreatePlan,
   createNearMnemonicCreateFinish,
   nearMnemonicCreateOpensAccountPage,
-  nearMnemonicCreatePath,
   nearAddedAccountPath,
   nearMnemonicWordCount,
   nearNamedAccountFinishPath,
@@ -189,8 +188,6 @@ describe('NEAR mnemonic account creation', () => {
   })
 
   it('routes the named page only after the wallet save', () => {
-    assert.equal(nearMnemonicCreatePath('near-named-account'), '/onboarding/near-named-account')
-    assert.equal(nearMnemonicCreatePath('congratulations'), ONBOARDING_CONGRATULATIONS_PATH)
     assert.equal(NEAR_NAMED_ACCOUNT_PATH, '/onboarding/near-named-account')
     assert.equal(NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, 400)
     const recovery = { walletId: 'wallet', accountId: 'account', nearAccountId: 'alice.near' }

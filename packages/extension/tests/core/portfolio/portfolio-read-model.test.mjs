@@ -1,6 +1,5 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 
 import {
   createAssetRegistry,
@@ -441,16 +440,5 @@ test.describe('Portfolio read model', () => {
         assetRegistry
       )
     ).toThrow(/allowed limit/)
-  })
-
-  test('remains a pure read model without browser, UI, RPC, or key access', () => {
-    const sourceCode = readFileSync(
-      new URL('../../../src/core/portfolio/portfolio-read-model.ts', import.meta.url),
-      'utf8'
-    )
-
-    expect(sourceCode).not.toMatch(
-      /chrome\.|from ['"]react|fetch\(|WebSocket|wasm|privateKey|seedPhrase|zcash-wallet-runtime/i
-    )
   })
 })

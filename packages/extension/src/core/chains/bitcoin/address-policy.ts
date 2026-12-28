@@ -14,11 +14,6 @@ export interface BitcoinAddressTarget {
   readonly discoverOnImport: boolean
 }
 
-export interface BitcoinImportDiscoverySupport {
-  readonly available: readonly BitcoinAddressTarget[]
-  readonly waiting: readonly BitcoinAddressTarget[]
-}
-
 const BIP_44 = Object.freeze({
   addressType: 'p2pkh',
   addressScheme: 'bitcoin-p2pkh',
@@ -62,33 +57,3 @@ export const BITCOIN_ADDRESS_POLICY = Object.freeze({
   defaultCreate: BIP_84,
   importDiscovery: Object.freeze([BIP_84, BIP_44, BIP_49, BIP_86])
 })
-
-const ADDRESS_TYPES = new Set<BitcoinAddressType>(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'])
-
-export function resolveBitcoinImportDiscoverySupport(
-  availableAddressTypes: readonly BitcoinAddressType[]
-): BitcoinImportDiscoverySupport {
-  const availableTypes = new Set<BitcoinAddressType>()
-  for (const addressType of availableAddressTypes) {
-    if (!ADDRESS_TYPES.has(addressType)) {
-      throw new Error(`Unsupported Bitcoin address type: ${String(addressType)}`)
-    }
-    if (availableTypes.has(addressType)) {
-      throw new Error(`Duplicate Bitcoin address type: ${addressType}`)
-    }
-    availableTypes.add(addressType)
-  }
-
-  return Object.freeze({
-    available: Object.freeze(
-      BITCOIN_ADDRESS_POLICY.importDiscovery.filter(target =>
-        availableTypes.has(target.addressType)
-      )
-    ),
-    waiting: Object.freeze(
-      BITCOIN_ADDRESS_POLICY.importDiscovery.filter(
-        target => !availableTypes.has(target.addressType)
-      )
-    )
-  })
-}

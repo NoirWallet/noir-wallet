@@ -114,22 +114,3 @@ export function parseKeyringErrorEnvelope(value: unknown): KeyringErrorEnvelope 
 
   return createKeyringErrorEnvelope(value.code)
 }
-
-export function isKeyringErrorEnvelope(value: unknown): value is KeyringErrorEnvelope {
-  try {
-    parseKeyringErrorEnvelope(value)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function normalizeKeyringError(error: unknown): KeyringErrorEnvelope {
-  if (error instanceof KeyringError) {
-    return error.toJSON()
-  }
-  if (isKeyringErrorEnvelope(error)) {
-    return parseKeyringErrorEnvelope(error)
-  }
-  return createKeyringErrorEnvelope('INTERNAL_ERROR')
-}

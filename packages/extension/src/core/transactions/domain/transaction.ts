@@ -16,8 +16,6 @@ export const TRANSACTION_LIFECYCLE_STATUSES = Object.freeze([
 ] as const)
 
 export type TransactionLifecycleStatus = (typeof TRANSACTION_LIFECYCLE_STATUSES)[number]
-export type TransactionTerminalStatus = Extract<TransactionLifecycleStatus, 'final' | 'failed'>
-
 export const TRANSACTION_FAILURE_CODES = Object.freeze([
   'user-rejected',
   'cancelled',

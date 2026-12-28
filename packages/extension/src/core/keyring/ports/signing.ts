@@ -45,17 +45,6 @@ export interface SigningCommandResume<Payload> {
   readonly prepared: PreparedSigningCommand
 }
 
-export type ConfirmSigningCommand =
-  | {
-      readonly commandId: SigningCommandId
-      readonly execution: 'internal'
-    }
-  | {
-      readonly commandId: SigningCommandId
-      readonly execution: 'external'
-      readonly response: EncodedPayload
-    }
-
 export type SigningResult =
   | {
       readonly kind: 'broadcast'

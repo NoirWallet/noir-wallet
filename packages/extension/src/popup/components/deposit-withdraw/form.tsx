@@ -2610,9 +2610,6 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       const opened = gas.openReview(
         buildConfidentialGasStationDraft({
           intentKey: key,
-          network: currentNetwork,
-          walletId: effective.walletId,
-          accountId: effective.accountId,
           chainId: selected.chain.chain.id,
           sourceAddress: gasStationFundingAddress,
           nativeBalance: nativeFeeRaw,
@@ -2718,9 +2715,6 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       try {
         const draft = buildConfidentialGasStationDraft({
           intentKey: activeStationShieldDraft.key,
-          network: currentNetwork,
-          walletId: effective?.walletId,
-          accountId: effective?.accountId,
           chainId: selected?.chain.chain.id,
           sourceAddress: gasStationFundingAddress,
           nativeBalance: nativeFeeRaw,

@@ -19,11 +19,6 @@ export type Nu8PaymentReview = Readonly<{
   max: boolean
 }>
 
-export interface ZcashAddress {
-  address: string
-  type: AddressType
-}
-
 export interface ZcashTransaction {
   txid: string
   from: string

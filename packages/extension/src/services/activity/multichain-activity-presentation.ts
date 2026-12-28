@@ -106,8 +106,6 @@ export function activityActionLabel(
   }
 }
 
-const BITCOIN_OUTPOINT_REFERENCE_PATTERN = /^[0-9a-f]{64}:(0|[1-9]\d*)$/
-
 export type ActivityStatusTone = TransactionPresentationTone
 
 export interface ActivityDisplayAmount {
@@ -1461,7 +1459,6 @@ export function getActivityRowTextPresentation(
         : defaultSubtitle
   }
 }
-
 export function getActivityFailureLabel(
   failureCode: TransactionFailureCode,
   evidence?: TransactionSegmentEvidence,
@@ -1483,17 +1480,4 @@ export function getActivityFailureLabel(
     return t('activity.replacedByConfirmed')
   }
   return t(FAILURE_LABELS[failureCode])
-}
-
-export function getActivityExternalReferenceLabel(segment: ActivitySegment): string {
-  if (segment.target.kind === 'relay') return 'Relay reference'
-  if (segment.target.kind === 'protocol') return 'Protocol reference'
-  if (
-    segment.failureCode === 'dropped' &&
-    segment.evidence?.replacementTransactionHash !== undefined &&
-    BITCOIN_OUTPOINT_REFERENCE_PATTERN.test(segment.evidence.externalReference ?? '')
-  ) {
-    return 'Spent input'
-  }
-  return 'Network reference'
 }

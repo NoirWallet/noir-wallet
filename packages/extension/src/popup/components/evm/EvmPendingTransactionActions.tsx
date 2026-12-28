@@ -15,10 +15,8 @@ import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
-import {
-  EvmWalletClientError,
-  type EvmTransferReview
-} from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { toast } from '@/store/toast-store'

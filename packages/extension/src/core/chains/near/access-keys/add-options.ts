@@ -30,8 +30,6 @@ export interface NearAddKeyEd25519Option {
   readonly source: 'new-mnemonic'
 }
 
-export type NearAddKeyOption = NearAddKeyMlDsaOption | NearAddKeyEd25519Option
-
 export type NearAddKeyAvailability =
   | {
       readonly available: false

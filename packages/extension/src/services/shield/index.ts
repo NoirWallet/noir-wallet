@@ -24,7 +24,6 @@ export {
   type ConfidentialErc191SignedPayload,
   type ConfidentialQuote,
   type ConfidentialQuoteBinding,
-  type ConfidentialSendSwapType,
   type ConfidentialSignedPayload,
   type ConfidentialWithdrawRequest,
   type ConfidentialWithdrawRow

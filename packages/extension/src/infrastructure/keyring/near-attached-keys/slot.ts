@@ -76,23 +76,6 @@ export interface NearAttachedKeySlotRecord {
   readonly recoveryPhrase: Uint8Array | null
 }
 
-export interface NearAttachedKeyPublicIndex {
-  readonly version: typeof NEAR_ATTACHED_KEY_SLOT_VERSION
-  readonly slotId: string
-  readonly keyDomainId: string
-  readonly accountId: string
-  readonly attachmentId: string
-  readonly credentialGenerationId: string
-  readonly scheme: NearAttachedKeyScheme
-  readonly origin: NearAttachedKeyOrigin
-  readonly publicKey: string
-  readonly signer: {
-    readonly kind: 'attached-key'
-    readonly attachmentId: string
-    readonly origin: NearAttachedKeyOrigin
-  }
-}
-
 export interface NearAttachedKeySlotStore {
   get(slotId: string): Promise<NearAttachedKeySlotRecord | null>
   listByKeyDomain(keyDomainId: string): Promise<readonly NearAttachedKeySlotRecord[]>
@@ -129,27 +112,6 @@ export function nearAttachedCredentialRef(
   return parseEngineCredentialRef(
     `near-attached:${base64url(TEXT_ENCODER.encode(accountId))}.${base64url(TEXT_ENCODER.encode(attachmentId))}`
   )
-}
-
-export function readNearAttachedKeyPublicIndex(
-  record: NearAttachedKeySlotRecord
-): NearAttachedKeyPublicIndex {
-  return Object.freeze({
-    version: record.version,
-    slotId: record.slotId,
-    keyDomainId: record.keyDomainId,
-    accountId: record.accountId,
-    attachmentId: record.attachmentId,
-    credentialGenerationId: record.credentialGenerationId,
-    scheme: record.scheme,
-    origin: record.origin,
-    publicKey: record.publicKey,
-    signer: Object.freeze({
-      kind: 'attached-key' as const,
-      attachmentId: record.attachmentId,
-      origin: record.origin
-    })
-  })
 }
 
 export function parseNearAttachedKeySlotRecord(value: unknown): NearAttachedKeySlotRecord {

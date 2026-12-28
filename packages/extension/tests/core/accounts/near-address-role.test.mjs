@@ -3,7 +3,6 @@ import { describe, it } from 'node:test'
 
 import {
   collectNearDirectoryIncognitoAccountIds,
-  isCurrentAccountNearIncognitoAddress,
   resolveNearAddressRole,
   resolveNearDirectoryAddressRole
 } from '../../../src/core/accounts/near-address-role.ts'
@@ -19,8 +18,6 @@ describe('NEAR address roles', () => {
     const account = { mainAccountId: main, peaImplicitAccountId: pea }
     assert.equal(resolveNearAddressRole(main, account), 'main')
     assert.equal(resolveNearAddressRole(pea, account), 'incognito')
-    assert.equal(isCurrentAccountNearIncognitoAddress(pea, account), true)
-    assert.equal(isCurrentAccountNearIncognitoAddress(main, account), false)
     assert.equal(
       resolveNearAddressRole(implicitMain, {
         mainAccountId: implicitMain,
@@ -41,10 +38,8 @@ describe('NEAR address roles', () => {
     assert.equal(resolveNearAddressRole('Savings', account), 'external')
     assert.equal(resolveNearAddressRole(external, account), 'external')
     assert.equal(resolveNearAddressRole(otherPea, account), 'external')
-    assert.equal(isCurrentAccountNearIncognitoAddress(otherPea, account), false)
     assert.equal(resolveNearAddressRole(pea, null), 'external')
     assert.equal(resolveNearAddressRole(pea, undefined), 'external')
-    assert.equal(isCurrentAccountNearIncognitoAddress(pea, null), false)
   })
 
   it('requires a canonical id and a distinct implicit PEA', () => {
@@ -61,22 +56,8 @@ describe('NEAR address roles', () => {
       'external'
     )
     assert.equal(
-      isCurrentAccountNearIncognitoAddress('hidden.near', {
-        mainAccountId: main,
-        peaImplicitAccountId: 'hidden.near'
-      }),
-      false
-    )
-    assert.equal(
       resolveNearAddressRole(pea, { mainAccountId: pea, peaImplicitAccountId: pea }),
       'main'
-    )
-    assert.equal(
-      isCurrentAccountNearIncognitoAddress(pea, {
-        mainAccountId: pea,
-        peaImplicitAccountId: pea
-      }),
-      false
     )
   })
 

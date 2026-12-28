@@ -126,21 +126,6 @@ export async function discoverNearAccounts(
   })
 }
 
-/**
- * Selects the import preview account. A failed lookup returns the implicit
- * account so the import can continue and a later unlock can retry.
- */
-export function nearImportPreviewAddress(
-  implicitAccountId: string,
-  discovered: NearAccountDiscoveryResult | null
-): string {
-  if (discovered === null) return implicitAccountId
-  if (discovered.implicitAccountId !== implicitAccountId) {
-    throw new Error('NEAR named account discovery does not match the derived implicit account')
-  }
-  return discovered.primaryAccountId
-}
-
 export function applyPinnedNearIdentity<
   T extends { readonly address: string; readonly implicitAddress?: string }
 >(
