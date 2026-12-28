@@ -6,7 +6,8 @@ import {
 } from '@/lib/wallet-settings-storage'
 import type { Network } from '@/types'
 import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import {
   fetchRpcRegistry,
   parseRpcRegistryDocument,
@@ -157,10 +158,7 @@ function applyBonsaiRollout(
 }
 
 function syncChainSettings(raw: unknown): void {
-  const network = resolvePersistedNetworkMode(
-    raw,
-    typeof __NETWORK_MODE__ === 'string' && __NETWORK_MODE__ === 'testnet' ? 'testnet' : 'mainnet'
-  )
+  const network = resolvePersistedNetworkMode(raw, BUILD_DEFAULT_NETWORK)
   setActiveChainEndpointSettings(resolvePersistedNetworkChainEndpointSettings(raw, network))
 }
 

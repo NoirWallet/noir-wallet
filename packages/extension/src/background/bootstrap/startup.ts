@@ -1,8 +1,13 @@
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
+import type { Network } from '@/types'
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
 import { backgroundServices } from './services'
 import { BALANCE_SYNC_ALARM, BALANCE_SYNC_SCHEDULE_STATE_KEY, mempool } from './context'
 import { scheduleMultichainRuntimeReload } from './multichain-runtime'
+import { createGasStationFundingCoordinator } from '../gas-station/create-gas-station-funding-coordinator'
+import { createCombinedEvmSwap } from '../swap/create-combined-evm-swap'
+import { createRheaSwapService } from '../swap/rhea/create-rhea-swap-service'
+import { createRheaSwapTransactionMonitor } from '../swap/rhea/create-rhea-swap-transaction-monitor'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { credentialLifecycle, type WalletUpgrade } from '../wallet/credential-lifecycle'
 import { accountContextTransition } from '../account/account-context-transition'
@@ -179,6 +184,13 @@ export function getZcashAccountScopes(): AccountScope[] {
   )
 }
 
+function initializeNetworkBoundServices(network: Network): void {
+  backgroundServices.rheaSwapService = createRheaSwapService(network)
+  backgroundServices.combinedEvmSwap = createCombinedEvmSwap(network)
+  backgroundServices.gasStationFundingCoordinator = createGasStationFundingCoordinator(network)
+  backgroundServices.rheaSwapTransactionMonitor = createRheaSwapTransactionMonitor(network)
+}
+
 export function startBackgroundRuntime(): void {
   const trustedStorageAccessReady = Promise.all([
     chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }),
@@ -226,7 +238,10 @@ export function startBackgroundRuntime(): void {
   )
   credentialLifecycle.upgrade = walletUpgrade
   backgroundServices.walletUpgrade = walletUpgrade
-  const walletMetadataReady = runtimeNetworkReady.then(walletUpgrade?.prepare)
+  const walletMetadataReady = runtimeNetworkReady.then(network => {
+    initializeNetworkBoundServices(network)
+    return walletUpgrade?.prepare()
+  })
   backgroundServices.walletMetadataReady = walletMetadataReady
   const multichainStartupReady = walletMetadataReady.then(async () => {
     void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)

@@ -1,6 +1,6 @@
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { launchMultichainHardwareSignTab } from '@/lib/hardware-tab'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { Network } from '@/types'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
@@ -12,10 +12,10 @@ import {
 } from './gas-station-funding-coordinator'
 import { signGasStationGasRequest } from './gas-station-signer'
 
-export function createGasStationFundingCoordinator(): GasStationFundingCoordinator {
+export function createGasStationFundingCoordinator(network: Network): GasStationFundingCoordinator {
   const gasStationFundingRepository = new IndexedDbTransactionRepository()
   return new GasStationFundingCoordinator({
-    network: DEFAULT_NETWORK,
+    network,
     repository: gasStationFundingRepository,
     readActiveScope: readActiveWalletScope,
     readUnlockEpoch: async keyDomainId =>
@@ -27,7 +27,7 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
     isUnavailable: () =>
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
     apiFor: scopedGasStationApiFor,
-    signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
+    signGasRequest: request => signGasStationGasRequest({ network, ...request }),
     continuation: {
       now: Date.now,
       isUnlocked: () =>

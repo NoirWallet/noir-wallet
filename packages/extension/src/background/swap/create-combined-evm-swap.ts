@@ -1,6 +1,6 @@
 import { parseTransactionId } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { Network } from '@/types'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
@@ -8,7 +8,7 @@ import { credentialSession } from '../wallet/credential-session'
 import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
 import { requireCurrentPrivateSwapQuote } from './swap-runtime'
 
-export function createCombinedEvmSwap(): CombinedEvmSwap {
+export function createCombinedEvmSwap(network: Network): CombinedEvmSwap {
   const combinedSwapRepository = new IndexedDbTransactionRepository()
   return new CombinedEvmSwap({
     router: () => backgroundState.evmTransferRouter,
@@ -16,7 +16,7 @@ export function createCombinedEvmSwap(): CombinedEvmSwap {
     readAccount: async () => {
       const active = await readActiveWalletScope()
       return {
-        network: DEFAULT_NETWORK,
+        network,
         walletId: active?.keyDomainId ?? null,
         accountId: active?.accountId ?? null,
         unlockEpoch:

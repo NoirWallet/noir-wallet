@@ -93,6 +93,10 @@ test('a task address signs only the four.meme and PancakeSwap calls the wallet p
     // A USDT-priced 4Gacha buy names its funds in USDT, not in the BNB it carries.
     gachaBuyCall(token, 4_500n, 1n, 10n),
     call(gacha, 'sell', [token, 10n, 1n, 2n, '0x']),
+    // A ZEC task's 4Gacha trades carry no BNB: it pays bnbZEC it approved and is paid in it.
+    gachaBuyCall(token, 10n, 1n, 0n),
+    call(gacha, 'sell', [token, 10n, 1n, 0n, '0x']),
+    call(FOUR_MEME_BSC.zec, 'approve', [gacha, max]),
     call(token, 'approve', [tokenManager2, max]),
     call(token, 'approve', [gacha, max]),
     call(token, 'approve', [pancakeRouter, max]),
@@ -132,13 +136,14 @@ test('a task address signs only the four.meme and PancakeSwap calls the wallet p
       [1n, [wbnb, USDT], leg, deadline],
       10n
     ),
-    // A 4Gacha trade with a signed request or another option, a sale paid out in the token's
-    // quote, a sale carrying BNB, and a buy carrying none.
+    // A 4Gacha trade with a signed request or another option, a sale carrying BNB, and bnbZEC
+    // approved for a contract that does not trade it.
     gachaBuyCall(token, 10n, 1n, 10n, 0n, '0x01'),
     gachaBuyCall(token, 10n, 1n, 10n, 1n),
-    gachaBuyCall(token, 10n, 1n, 0n),
+    gachaBuyCall(token, 10n, 1n, 0n, 0n, '0x01'),
+    call(FOUR_MEME_BSC.zec, 'approve', [tokenManager2, max]),
     gachaBuyCall(USDT, 10n, 1n, 10n),
-    call(gacha, 'sell', [token, 10n, 1n, 0n, '0x']),
+    call(gacha, 'sell', [token, 10n, 1n, 1n, '0x']),
     call(gacha, 'sell', [token, 10n, 1n, 2n, '0x01']),
     call(gacha, 'sell', [token, 10n, 1n, 2n, '0x'], 1n),
     { ...gachaBuyCall(token, 10n, 1n, 10n), to: other },
@@ -154,6 +159,88 @@ test('a task address signs only the four.meme and PancakeSwap calls the wallet p
     { to: helper3, value: '0', data: '0x' }
   ]
   for (const item of refused) {
+    expect(() => assertEvmTaskCall(item, leg)).toThrow('Task addresses only sign')
+  }
+})
+
+const ROUTER_ABI = parseAbi([
+  'function multicall(uint256 deadline, bytes[] data) payable',
+  'function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable',
+  'function swapExactTokensForTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to) payable',
+  'function unwrapWETH9(uint256 amountMinimum, address recipient) payable'
+])
+
+test('a task address swaps BNB and a ZEC-priced token only through bnbZEC, and only to itself', () => {
+  const leg = evmAddress('router-leg')
+  const token = evmAddress('router-token')
+  const other = evmAddress('router-other')
+  const { pancakeSmartRouter, wbnb, zec } = FOUR_MEME_BSC
+  const self = '0x0000000000000000000000000000000000000002'
+  const step = (functionName, args) => encodeFunctionData({ abi: ROUTER_ABI, functionName, args })
+  const pool = (tokenIn, tokenOut, amountIn, changes = {}) =>
+    step('exactInputSingle', [
+      {
+        tokenIn,
+        tokenOut,
+        fee: 2500,
+        recipient: self,
+        amountIn,
+        amountOutMinimum: 0n,
+        sqrtPriceLimitX96: 0n,
+        ...changes
+      }
+    ])
+  const pair = (path, amountIn, to) => step('swapExactTokensForTokens', [amountIn, 1n, path, to])
+  const unwrap = to => step('unwrapWETH9', [1n, to])
+  const call = (steps, value = 0n) => ({
+    to: pancakeSmartRouter,
+    value: value.toString(),
+    data: step('multicall', [1_800_000_000n, steps])
+  })
+  const approve = (asset, spender) => ({
+    to: asset,
+    value: '0',
+    data: encodeFunctionData({
+      abi: FOUR_MEME_ABI,
+      functionName: 'approve',
+      args: [spender, 2n ** 256n - 1n]
+    })
+  })
+  const buyPool = pool(wbnb, zec, 10n)
+  const buyPair = pair([zec, token], 0n, leg)
+  const salePair = pair([token, zec], 10n, self)
+  const salePool = pool(zec, wbnb, 0n)
+
+  for (const item of [
+    call([buyPool, buyPair], 10n),
+    call([salePair, salePool, unwrap(leg)]),
+    approve(token, pancakeSmartRouter)
+  ]) {
+    expect(() => assertEvmTaskCall(item, leg)).not.toThrow()
+  }
+  for (const item of [
+    // Anyone but the leg paid, on either side.
+    call([buyPool, pair([zec, token], 0n, other)], 10n),
+    call([salePair, salePool, unwrap(other)]),
+    call([pair([token, zec], 10n, other), salePool, unwrap(leg)]),
+    call([salePair, pool(zec, wbnb, 0n, { recipient: other }), unwrap(leg)]),
+    // More or less BNB than the call carries, or a step that leaves something behind.
+    call([pool(wbnb, zec, 9n), buyPair], 10n),
+    call([buyPool, pair([zec, token], 5n, leg)], 10n),
+    call([salePair, pool(zec, wbnb, 5n), unwrap(leg)]),
+    call([salePair, salePool, unwrap(leg)], 1n),
+    // Another pool or path, a sale where a buy belongs, and steps missing or added.
+    call([pool(wbnb, zec, 10n, { fee: 100 }), buyPair], 10n),
+    call([pool(wbnb, other, 10n), buyPair], 10n),
+    call([buyPool, pair([zec, other, token], 0n, leg)], 10n),
+    call([buyPool, pair([token, zec], 0n, leg)], 10n),
+    call([buyPool], 10n),
+    call([salePair, salePool]),
+    call([buyPool, buyPair, unwrap(other)], 10n),
+    call([salePair, salePool, unwrap(leg), unwrap(other)]),
+    // The leg's own bnbZEC is never this router's to take.
+    approve(zec, pancakeSmartRouter)
+  ]) {
     expect(() => assertEvmTaskCall(item, leg)).toThrow('Task addresses only sign')
   }
 })

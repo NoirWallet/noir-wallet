@@ -215,6 +215,7 @@ export async function reloadMultichainRuntime(
   const customEvmNetworks = catalog.filter(network => network.source === 'custom')
   const priceStore = await backgroundServices.assetPriceStore
   const userAssets = await createBackgroundUserEvmAssetRuntime(
+    DEFAULT_NETWORK,
     catalog,
     customEvmNetworks,
     priceStore,

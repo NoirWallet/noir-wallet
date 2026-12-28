@@ -1,26 +1,15 @@
-import type { ChainFeatureFlagValue } from './multichain-feature-flags'
-
-const CHAIN_FEATURE_FLAG_PATTERN = /^chain\.[a-z0-9][a-z0-9.-]*$/
-
-function isChainFeatureFlag(value: string): value is ChainFeatureFlagValue {
-  return CHAIN_FEATURE_FLAG_PATTERN.test(value)
-}
+import { isChainFeatureFlag, type ChainFeatureFlagValue } from './multichain-feature-flags'
 
 // Vite replaces the compile-time flag list. Node tests leave the identifier
 // unbound, so a missing list stays empty instead of changing the defaults.
 export function readEnabledChainFeatureFlags(): readonly ChainFeatureFlagValue[] {
-  let compiled: readonly string[] | undefined
-  try {
-    compiled = __ENABLED_CHAIN_FEATURE_FLAGS__
-  } catch {
-    compiled = undefined
-  }
-  const override = (globalThis as { __ENABLED_CHAIN_FEATURE_FLAGS__?: unknown })
-    .__ENABLED_CHAIN_FEATURE_FLAGS__
-  const source = Array.isArray(compiled) ? compiled : override
-  if (!Array.isArray(source)) return []
+  if (
+    typeof __ENABLED_CHAIN_FEATURE_FLAGS__ === 'undefined' ||
+    !Array.isArray(__ENABLED_CHAIN_FEATURE_FLAGS__)
+  )
+    return []
   return Object.freeze(
-    source.filter(
+    __ENABLED_CHAIN_FEATURE_FLAGS__.filter(
       (flag): flag is ChainFeatureFlagValue => typeof flag === 'string' && isChainFeatureFlag(flag)
     )
   )

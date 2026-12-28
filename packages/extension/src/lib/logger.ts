@@ -1,11 +1,12 @@
 import { wordlist } from '@scure/bip39/wordlists/english'
+import { isDevelopmentBuild } from '@/config/build-channel'
 import { SerialTaskQueue, withTimeout } from './async-utils'
 import { withLegacyDiagnosticLogs } from './diagnostic-log-migration'
+import type { Network } from '@/types'
 
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
 
-const developmentConsoleErrors =
-  typeof __BUILD_CHANNEL__ !== 'undefined' && __BUILD_CHANNEL__ === 'development'
+const developmentConsoleErrors = isDevelopmentBuild()
 
 export function developmentErrorArgs(error: unknown): unknown[] {
   return developmentConsoleErrors && error !== undefined ? [error] : []
@@ -683,7 +684,9 @@ export function appendDiagnosticLog(
   })
 }
 
-function exportDiagnosticLogs(): Promise<{ text: string; filename: string; count: number }> {
+function exportDiagnosticLogs(
+  network: Network
+): Promise<{ text: string; filename: string; count: number }> {
   flushPendingEntries()
   return writeQueue.run(async () => {
     const directory = await openDiagnosticDirectory()
@@ -693,7 +696,7 @@ function exportDiagnosticLogs(): Promise<{ text: string; filename: string; count
     const lines = [
       'Noir Wallet Diagnostics',
       `Version: ${chrome.runtime.getManifest().version}`,
-      `Network: ${__NETWORK_MODE__}`,
+      `Network: ${network}`,
       `Exported at: ${exportedAt.toISOString()}`,
       `Entries: ${retained.length}`,
       '',
@@ -901,7 +904,8 @@ function writeForwardedLog(
 export function handleDiagnosticLogMessage(
   message: Readonly<Record<string, unknown>>,
   sendResponse: SendResponse,
-  isOffscreenSender: () => boolean
+  isOffscreenSender: () => boolean,
+  readNetwork: () => Promise<Network>
 ): boolean {
   switch (message.type) {
     case 'WORKER_LOG':
@@ -933,10 +937,12 @@ export function handleDiagnosticLogMessage(
       )
     }
     case 'EXPORT_DIAGNOSTIC_LOGS':
-      void exportDiagnosticLogs().then(
-        exported => sendResponse({ success: true, ...exported }),
-        () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
-      )
+      void readNetwork()
+        .then(exportDiagnosticLogs)
+        .then(
+          exported => sendResponse({ success: true, ...exported }),
+          () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
+        )
       return true
     default:
       return false

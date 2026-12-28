@@ -320,10 +320,14 @@ export function registerLifecycleListeners(): void {
           })
         }
         if (alarm.name === RHEA_SWAP_TRANSACTION_MONITOR_ALARM) {
-          void recoverSignedRheaSwapsAndPoll(
-            rheaSignedRecoveryJobs(),
-            backgroundServices.rheaSwapTransactionMonitor
-          ).catch(console.error)
+          void backgroundServices.multichainStartupReady
+            .then(() =>
+              recoverSignedRheaSwapsAndPoll(
+                rheaSignedRecoveryJobs(),
+                backgroundServices.rheaSwapTransactionMonitor
+              )
+            )
+            .catch(console.error)
         }
         if (alarm.name === CONFIDENTIAL_FUNDING_MONITOR_ALARM) {
           backgroundState.confidentialFundingCoordinator?.resumeAll().catch(error => {

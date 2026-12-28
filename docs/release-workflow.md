@@ -1,19 +1,19 @@
 # Noir Wallet CI/CD and Release Workflow
 
-This runbook covers V2 extension previews, Beta releases, and production candidates on `main`. [Extension CI](../.github/workflows/extension-ci.yml) creates development inspection artifacts. [Prepare Extension Release](../.github/workflows/extension-release.yml) builds manual Betas and automatic release candidates; [Publish Accepted Extension](../.github/workflows/publish-extension.yml) promotes an accepted production artifact and optionally submits it for Chrome Web Store review. SDK staging and final store go-live remain separate manual operations. The [documentation workflow](../.github/workflows/docs.yml) validates documentation without deploying it.
+This runbook covers V2 extension previews, Beta releases, and production candidates on `main`. [Extension CI](../.github/workflows/extension-ci.yml) creates PR previews. [Prepare Extension Release](../.github/workflows/extension-release.yml) builds manual Betas and automatic release candidates; [Publish Accepted Extension](../.github/workflows/publish-extension.yml) promotes an accepted production artifact and optionally submits it for Chrome Web Store review. SDK staging and final store go-live remain separate manual operations. The [documentation workflow](../.github/workflows/docs.yml) validates documentation without deploying it.
 
 On repeated PR pushes, SDK and documentation verification reuse a prior successful run only when the target branch commit and relevant inputs are unchanged. A failed, cancelled, or incomparable run performs the checks again.
 
 ## Branches and Versions
 
-- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
+- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, or related build and test inputs automatically run Extension CI. New commits cancel older runs for the same PR. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
 - To prepare a V2 Beta, dispatch `extension-release.yml` from the `main` workflow branch with mode `beta` and `source_ref=main`. The workflow builds that dispatched commit; required `confirm_sha` checks it against the reviewed full SHA. Publishing is controlled by that manual run's `publish_beta` input; see [Routine Previews](#routine-previews).
 - `v1` retains the frozen V1 source. New development targets `main`; V1 packages are no longer built or published. Merging a same-repository `release/X.Y.Z` PR into `main` builds an RC only. Publishing a stable release requires separate manual promotion.
 - The production extension has one ZIP with runtime Mainnet/Testnet Mode. `NETWORK_MODE=testnet` is reserved for isolated local test builds, not a second release package.
 
 ## Verification and Build
 
-Extension CI installs dependencies, runs `pnpm test`, and builds and packages the development extension:
+Extension CI installs dependencies, runs `pnpm test`, and builds the requested previews:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -33,7 +33,7 @@ The public History proxy serves EVM history, token discovery, and icons. The cli
 
 Private broadcast uses the separate `/v1/zero-indexer-endpoints` endpoint on `https://rpc.zknoir.com`, maintained in `packages/rpc-registry/src/zero-indexer-registry.ts`. Broadcast nodes are excluded from the scheduled synchronization-RPC monitor. For managed node changes, including rollbacks, advance `updatedAt`, deploy the registry alone, and verify the response. The extension refreshes automatically and ignores lists older than its cache or bundled defaults. If the registry is unavailable, the extension uses its cache or bundled broadcast nodes. Wallet settings and recovery behavior are documented in the [broadcasting guide](../packages/docs/content/docs/wallet-guide/install-and-setup.mdx#transaction-broadcasting).
 
-The V2 Beta contains one ZIP for both runtime network modes, `SHA256SUMS`, and Release notes with its source commit. The manual workflow builds the dispatched `main` commit and publishes the verified artifact in a separate write-scoped job. CI previews retain numeric base-version labels for the [preview reporter](../.github/workflows/extension-preview-comment.yml); their metadata retains the full Beta version and tested merge commit.
+The V2 Beta contains one ZIP for both runtime network modes, `SHA256SUMS`, and Release notes with its source commit. The manual workflow builds the dispatched `main` commit and publishes the verified artifact in a separate write-scoped job. Release builds always use production services. Preview metadata records the service environment, full version, and tested merge commit.
 
 ### Historical Releases
 
@@ -58,7 +58,11 @@ Develop and test the extension against the generated package, then submit its co
 
 ## Routine Previews
 
-1. Open a PR against `main` and check **Extension CI**. After a successful run, including any required fork workflow approval, download the development package from its PR comment or **Actions → Extension CI**. Downloads require GitHub sign-in and repository access and expire after three days. Rerun Extension CI for the current PR commit if the package expires. Use fork builds only in a separate browser profile with a test wallet; never import a real recovery phrase.
+Repository PRs default to production services. Apply `build:staging` to request only staging services or `build:both` to request both (`build:both` takes precedence). Changing either label requests missing builds. The [preview reporter](../.github/workflows/extension-preview-comment.yml) runs from trusted `main` and keeps matching downloads in one comment. Each service retains up to two recent packages. Forks receive a single public development preview. Neither label changes the wallet's Mainnet/Testnet setting.
+
+Create both labels and set `STAGING_RHEA_SEND_ACCESS_TOKEN` and `STAGING_RHEA_SWAP_ACCESS_TOKEN` as public-distribution Actions variables before requesting staging. They never fall back to production tokens. Only assign the same values if approved for both services. For local development, set `SERVICE_ENV=staging` and use the matching `RHEA_SEND_ACCESS_TOKEN` and `RHEA_SWAP_ACCESS_TOKEN` in `packages/extension/.env.local`. The public API and contract pairs are maintained in [service environments](../packages/extension/src/config/service-environments.ts).
+
+1. Open a PR against `main` and check **Extension CI**. After a successful run, including any required fork workflow approval, download the preview package from its PR comment or **Actions → Extension CI**. Downloads require GitHub sign-in and repository access and expire after three days. Rerun Extension CI for the current PR commit if the package expires. Use fork builds only in a separate browser profile with a test wallet; never import a real recovery phrase.
 2. Run `gh workflow run extension-release.yml --ref main -f mode=beta -f source_ref=main -f confirm_sha=<reviewed-full-SHA> -F publish_beta=false` to build without publishing. The selected source must match the dispatched and current `main` commit. Set `publish_beta=true` to create its public GitHub prerelease. A mismatched `confirm_sha` stops the build.
 3. Check Mainnet and Testnet Mode separately in a real isolated MV3 extension. Verify unavailable chain selectors and V1 Golden Profile upgrade compatibility using the same default flags as the Beta. Run browser and external-service checks locally; the workflow does not run them.
 

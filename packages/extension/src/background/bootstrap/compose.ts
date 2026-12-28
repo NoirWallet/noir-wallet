@@ -13,11 +13,7 @@ import { accountContextTransition } from '../account/account-context-transition'
 import { createActivityNotifications } from '../activity/create-activity-notifications'
 import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
 import { createWalletDAppConnection } from '../dapp/create-wallet-dapp-connection'
-import { createGasStationFundingCoordinator } from '../gas-station/create-gas-station-funding-coordinator'
 import { createBackgroundTransportRoutingSettings } from '../settings/create-transport-routing-settings'
-import { createCombinedEvmSwap } from '../swap/create-combined-evm-swap'
-import { createRheaSwapService } from '../swap/rhea/create-rhea-swap-service'
-import { createRheaSwapTransactionMonitor } from '../swap/rhea/create-rhea-swap-transaction-monitor'
 import { readSwapDestinationReceipt } from '../swap/swap-receipt'
 import { refreshLegacySwapReceipt } from '../swap/swap-runtime'
 import { createTaskAuthorizations } from '../task/create-task-authorizations'
@@ -35,10 +31,6 @@ export function mountBackgroundServices(): void {
 
 export function mountNetworkBackgroundServices(): void {
   backgroundServices.assetPriceStore = createAssetPriceStore()
-  backgroundServices.rheaSwapService = createRheaSwapService()
-  backgroundServices.combinedEvmSwap = createCombinedEvmSwap()
-  backgroundServices.gasStationFundingCoordinator = createGasStationFundingCoordinator()
-  backgroundServices.rheaSwapTransactionMonitor = createRheaSwapTransactionMonitor()
   backgroundServices.walletDAppConnection = createWalletDAppConnection()
 }
 

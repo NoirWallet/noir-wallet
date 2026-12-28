@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
 import { revealSettledSwapDestinationAsset } from '../../bootstrap/multichain-runtime'
 import { backgroundState } from '../../bootstrap/runtime-state'
@@ -10,7 +10,9 @@ import { recoverRheaWithdrawActivity } from './rhea-swap'
 import { RheaSwapTransactionMonitor } from './rhea-swap-transaction-monitor'
 import { prepareRheaSwapZcashDestinationCatchUp } from './rhea-swap-zcash-sync'
 
-export function createRheaSwapTransactionMonitor(): RheaSwapTransactionMonitor | null {
+export function createRheaSwapTransactionMonitor(
+  network: Network
+): RheaSwapTransactionMonitor | null {
   const rheaSwapService = backgroundServices.rheaSwapService
   if (!rheaSwapService) return null
   return new RheaSwapTransactionMonitor(rheaSwapService, {
@@ -38,10 +40,7 @@ export function createRheaSwapTransactionMonitor(): RheaSwapTransactionMonitor |
         onCatchUpError: console.error
       }),
     refreshPortfolio: async ({ scope, chainIds }) => {
-      await backgroundServices.balanceStore.invalidate(
-        { network: DEFAULT_NETWORK, ...scope },
-        chainIds
-      )
+      await backgroundServices.balanceStore.invalidate({ network, ...scope }, chainIds)
     }
   })
 }

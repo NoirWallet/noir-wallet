@@ -186,7 +186,6 @@ class ProviderRpcError extends Error {
 
 const eventListeners = new Map<string, Set<ProviderListener>>()
 const appVersion = import.meta.env.NOIR_APP_VERSION
-const networkMode = import.meta.env.NOIR_NETWORK_MODE
 const enabledChainFeatureFlags = import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS
 const evmProviderEnabled = enabledChainFeatureFlags.includes('chain.evm')
 const bitcoinProviderEnabled = enabledChainFeatureFlags.includes('chain.bitcoin')
@@ -262,6 +261,25 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
     throw new ProviderRpcError({ code: -32602, message: 'Invalid provider request.' })
   }
 
+  return requestBridge({
+    type: 'NOIR_REQUEST',
+    chainId,
+    payload: {
+      method: args.method,
+      ...(args.params === undefined ? {} : { params: args.params })
+    }
+  })
+}
+
+function requestBridge(
+  message:
+    | { readonly type: 'NOIR_GET_NETWORK_MODE' }
+    | {
+        readonly type: 'NOIR_REQUEST'
+        readonly chainId: ProviderChain
+        readonly payload: ProviderRequestArguments
+      }
+): Promise<unknown> {
   return new Promise<unknown>((resolve, reject) => {
     const requestId = generateRequestId()
     let settled = false
@@ -290,16 +308,7 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
     void bridgeReady.then(() => {
       if (settled) return
       window.postMessage(
-        {
-          target: 'noir-content-script',
-          type: 'NOIR_REQUEST',
-          requestId,
-          chainId,
-          payload: {
-            method: args.method,
-            ...(args.params === undefined ? {} : { params: args.params })
-          }
-        },
+        { ...message, target: 'noir-content-script', requestId },
         window.location.origin
       )
     })
@@ -952,36 +961,46 @@ function installProviders() {
     enumerable: true
   })
 
-  if (solanaProvider) {
-    registerSolanaWalletStandard({
-      chain: networkMode === 'testnet' ? 'solana:devnet' : 'solana:mainnet',
-      request: (method, params = []) => requestProvider('solana', { method, params }),
-      onAccountCapabilitiesChanged: listener => {
-        addProviderListener('solana', 'accountCapabilitiesChanged', value => {
-          if (!Array.isArray(value)) return
-          listener(
-            value.flatMap(item =>
-              item &&
-              typeof item === 'object' &&
-              typeof item.address === 'string' &&
-              typeof item.signMessage === 'boolean'
-                ? [{ address: item.address, signMessage: item.signMessage }]
-                : []
+  const runtimeNetwork =
+    solanaProvider || nearProvider
+      ? requestBridge({ type: 'NOIR_GET_NETWORK_MODE' }).then(
+          network => (network === 'mainnet' || network === 'testnet' ? network : null),
+          () => null
+        )
+      : null
+
+  if (solanaProvider && runtimeNetwork) {
+    void runtimeNetwork.then(networkMode => {
+      if (networkMode === null) return
+      registerSolanaWalletStandard({
+        chain: networkMode === 'testnet' ? 'solana:devnet' : 'solana:mainnet',
+        request: (method, params = []) => requestProvider('solana', { method, params }),
+        onAccountCapabilitiesChanged: listener => {
+          addProviderListener('solana', 'accountCapabilitiesChanged', value => {
+            if (!Array.isArray(value)) return
+            listener(
+              value.flatMap(item =>
+                item &&
+                typeof item === 'object' &&
+                typeof item.address === 'string' &&
+                typeof item.signMessage === 'boolean'
+                  ? [{ address: item.address, signMessage: item.signMessage }]
+                  : []
+              )
             )
-          )
-        })
-      },
-      onAccountsChanged: listener => {
-        addProviderListener('solana', 'accountsChanged', value => {
-          listener(Array.isArray(value) ? value.filter(item => typeof item === 'string') : [])
-        })
-      }
+          })
+        },
+        onAccountsChanged: listener => {
+          addProviderListener('solana', 'accountsChanged', value => {
+            listener(Array.isArray(value) ? value.filter(item => typeof item === 'string') : [])
+          })
+        }
+      })
     })
   }
 
-  if (nearProvider) {
-    registerNearConnectWallet({
-      network: networkMode,
+  if (nearProvider && runtimeNetwork) {
+    registerNearConnectWallet(runtimeNetwork, {
       version: appVersion,
       connect: async () => {
         const connection = await nearProvider.requestSignIn()

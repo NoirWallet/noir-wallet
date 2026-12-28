@@ -1,4 +1,4 @@
-import { backgroundState } from '../bootstrap/runtime-state'
+import { backgroundState, runtimeNetworkReady } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
 import { refreshIntentsProtocolAssets } from '../bootstrap/multichain-runtime'
 import { routeConfidentialFundingMessage } from '../dapp/shield/shield-runtime'
@@ -17,7 +17,11 @@ import { contentScriptHandlers } from './handlers/content-script'
 import { hardwareExtensionHandlers } from './handlers/hardware'
 import { sessionHandlers } from './handlers/session'
 import { handleNearAccessKeyRuntimeMessage, nearAccountHandlers } from './handlers/near-account'
-import { platformExtensionHandlers, platformHandlers } from './handlers/platform'
+import {
+  handleGetNetworkMode,
+  platformExtensionHandlers,
+  platformHandlers
+} from './handlers/platform'
 import { settingsHandlers } from './handlers/settings'
 import { portfolioHandlers } from './handlers/portfolio'
 import { activityHandlers } from './handlers/activity'
@@ -93,6 +97,20 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (runtimeMessage.type === 'GET_NETWORK_MODE') {
+    if (!isTrustedRuntimeMessageSender(runtimeMessage.type, sender, chrome.runtime.id)) {
+      sendResponse({ error: 'Unauthorized runtime message sender' })
+      return true
+    }
+    try {
+      parseTrustedExtensionRuntimeMessage(runtimeMessage)
+    } catch {
+      sendResponse({ error: 'Invalid runtime message' })
+      return true
+    }
+    return handleGetNetworkMode(runtimeMessage, sender, sendResponse)
+  }
+
   const contentScript = dispatchRuntimeHandler(
     contentScriptHandlers,
     runtimeMessage,
@@ -148,7 +166,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     handleDiagnosticLogMessage(
       trustedMessage,
       sendResponse,
-      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document',
+      () => runtimeNetworkReady
     )
   )
     return true
@@ -188,7 +207,9 @@ export function registerRuntimeMessageRouter(): void {
     if (preInit !== undefined) return preInit
     if (
       isRuntimeRecord(message) &&
-      (message.type === 'GET_WALLET_SESSION_STATE' || message.type === 'GET_SYNC_STATE')
+      (message.type === 'GET_WALLET_SESSION_STATE' ||
+        message.type === 'GET_SYNC_STATE' ||
+        message.type === 'GET_NETWORK_MODE')
     ) {
       return handleRuntimeMessage(message, sender, sendResponse)
     }
