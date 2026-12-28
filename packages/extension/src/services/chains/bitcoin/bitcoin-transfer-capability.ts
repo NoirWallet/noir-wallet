@@ -106,5 +106,6 @@ export const bitcoinTransferCapability = {
     )
   },
   withClient: createBitcoinTransferCapability,
+  getTransferActivity: bitcoinWalletClient.getTransferActivity,
   resumeBroadcast: bitcoinWalletClient.resumeTransfer
 }

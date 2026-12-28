@@ -48,5 +48,6 @@ export const solanaTransferCapability = {
       transfer.estimateFee(intent, scope.chainId)
     ),
   withClient: createSolanaTransferCapability,
+  getTransferActivity: solanaWalletClient.getTransferActivity,
   resumeBroadcast: solanaWalletClient.resumeTransfer
 }

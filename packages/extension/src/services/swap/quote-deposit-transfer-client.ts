@@ -62,7 +62,8 @@ import type {
   AdditionalReceiveTargetView,
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
-import { getChainAdapter, type ChainAdapter } from '@/services/chains'
+import { getChainAdapter, type ChainAdapter, type AccountTransfer } from '@/services/chains'
+import type { QuoteSubmissionScope } from './quote-payment'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
   getEvmFeeTierPreviews,
@@ -243,10 +244,10 @@ type ReviewedTransferClients = {
 }
 
 type DepositReview<Family extends DepositFamily> = Awaited<
-  ReturnType<ReviewedAdapters[Family]['buildTransaction']>
+  ReturnType<ReviewedAdapters[Family]['quote']['buildDeposit']>
 >
 type DepositResult<Family extends DepositFamily> = Awaited<
-  ReturnType<ReviewedAdapters[Family]['sendTransaction']>
+  ReturnType<AccountTransfer<Family>['sendTransaction']>
 >
 
 export type PreparedQuoteDepositTransfer<Family extends DepositFamily = DepositFamily> = {
@@ -321,7 +322,9 @@ export interface QuoteDepositTransferClient {
   readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>
   readonly prepare: (input: QuoteDepositInput) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
-    prepared: PreparedQuoteDepositTransfer
+    prepared: PreparedQuoteDepositTransfer,
+    scope: QuoteSubmissionScope,
+    mode: QuoteDepositExecutionMode
   ) => Promise<QuoteDepositTransferSubmission>
   readonly reject: (prepared: PreparedQuoteDepositTransfer) => Promise<TransactionGraph>
 }
@@ -776,7 +779,6 @@ type DepositCapabilities = {
       ) => WalletOwnedQuoteAsset | null
       readonly buildDeposit: (input: QuoteDepositInput) => Promise<DepositReview<Family>>
     }
-    readonly sendTransaction: (review: DepositReview<Family>) => Promise<DepositResult<Family>>
     readonly reject: ReviewedAdapters[Family]['reject']
     readonly reviewFee: (
       review: DepositReview<Family>
@@ -862,14 +864,27 @@ export function createQuoteDepositTransferClient(
         review
       }) as PreparedQuoteDepositTransfer
     },
-    async approve<Family extends DepositFamily>(prepared: PreparedQuoteDepositTransfer<Family>) {
+    async approve<Family extends DepositFamily>(
+      prepared: PreparedQuoteDepositTransfer<Family>,
+      scope: QuoteSubmissionScope,
+      mode: QuoteDepositExecutionMode
+    ) {
       const { family, source, review } = prepared
-      const value = await capability(
+      const chainId = review.review.chainId
+      capability(family, source, chainId, clients)
+      if (!scope.walletId || !scope.accountId || scope.network !== DEFAULT_NETWORK) {
+        throw new Error('This transfer route is unavailable. Get a new quote.')
+      }
+      const bound = await getChainAdapter({
         family,
-        source,
-        review.review.chainId,
-        clients
-      ).sendTransaction(review)
+        chainId,
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        mode
+      })
+      const transaction = bound.transaction ?? bound.intentTransaction
+      if (!transaction) throw new Error('This transfer route is unavailable. Get a new quote.')
+      const value = await transaction.sendTransaction(review)
       return Object.freeze({ family, value }) as QuoteDepositTransferSubmission<Family>
     },
     async reject(prepared: PreparedQuoteDepositTransfer) {

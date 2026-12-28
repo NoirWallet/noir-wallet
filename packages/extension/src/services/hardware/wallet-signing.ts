@@ -1,7 +1,6 @@
 import { parseTransactionId } from '@/core/transactions/domain'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
-import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { getChainAdapter } from '@/services/chains'
 import {
   ledgerDurableStepTitle,
   ledgerSigningEvmPresentation
@@ -133,7 +132,5 @@ export async function resumeHardwareExternalSignature(
   transactionId: string
 ) {
   const parsed = parseTransactionId(transactionId)
-  return family === 'evm'
-    ? evmWalletClient.resumeTransfer(parsed)
-    : bitcoinWalletClient.resumeTransfer(parsed)
+  return getChainAdapter(family).transaction.resumeBroadcast(parsed)
 }

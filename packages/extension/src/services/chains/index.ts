@@ -17,12 +17,21 @@ import { createChainReads } from './chain-reads'
 import { transferAdapters } from './transfer-adapters'
 
 type Transfers = typeof transferAdapters
+export type AccountTransfer<Family extends keyof Transfers> = ReturnType<
+  Transfers[Family]['forAccount']
+>
+type IntentTransfer<Family extends keyof Transfers> = Transfers[Family] extends {
+  forIntent: (...args: never[]) => infer Intent
+}
+  ? Intent
+  : never
+type AccountOperation = 'forAccount' | 'forIntent' | 'buildTransaction' | 'sendTransaction'
 type Adapters = {
   [Family in AdapterFamily]: {
     readonly family: Family
     readonly address: (typeof addressAdapters)[Family]
   } & (Family extends keyof Transfers
-    ? { readonly transaction: Omit<Transfers[Family], 'forAccount'> }
+    ? { readonly transaction: Omit<Transfers[Family], AccountOperation> }
     : unknown)
 }
 export type ChainAdapter<Family extends AdapterFamily> = Adapters[Family]
@@ -48,14 +57,19 @@ function transferFor(family: AdapterFamily) {
     : undefined
 }
 
-function familyAdapter<Family extends AdapterFamily>(family: Family): ChainAdapter<Family> {
+function familyAdapter(family: AdapterFamily) {
   if (!isAdapterFamily(family)) throw new Error('Unsupported chain family')
-  const { forAccount, ...transaction } = transferFor(family) ?? {}
+  const provider = transferFor(family)
+  if (!provider) return Object.freeze({ family, address: addressAdapters[family] })
+  const { forAccount, forIntent, buildTransaction, sendTransaction, ...transaction } = {
+    forIntent: undefined,
+    ...provider
+  }
   return Object.freeze({
     family,
     address: addressAdapters[family],
-    ...(forAccount ? { transaction } : {})
-  }) as ChainAdapter<Family>
+    transaction: Object.freeze(transaction)
+  })
 }
 
 function bindAccount({
@@ -79,16 +93,18 @@ function bindAccount({
   const protocol = CHAIN_FAMILY_POLICY[family].rpcProtocol
   const execution = getNetworkExecutionCapabilities(account, chain.id, mode)
   const direct = mode === 'main' || privateIdentityPolicy(chain)?.transfer === 'direct'
-  const transaction =
-    account.active && execution.transaction && direct
-      ? transferFor(family)?.forAccount({
-          chainId: chain.id,
-          keyDomainId: walletId,
-          accountId,
-          network: DEFAULT_NETWORK,
-          mode
-        })
-      : undefined
+  const provider = account.active && execution.transaction ? transferFor(family) : undefined
+  const scope = {
+    chainId: chain.id,
+    keyDomainId: walletId,
+    accountId,
+    network: DEFAULT_NETWORK,
+    mode,
+    privateAddress: entry.privateExecutionAddress
+  }
+  const transaction = direct ? provider?.forAccount(scope) : undefined
+  const intentTransaction =
+    !direct && provider && 'forIntent' in provider ? provider.forIntent(scope) : undefined
   return Object.freeze({
     family,
     address: {
@@ -106,6 +122,7 @@ function bindAccount({
         : {})
     },
     ...createChainReads({ chainId: chain.id, walletId, accountId, mode }),
+    ...(intentTransaction ? { intentTransaction } : {}),
     ...(transaction ? { transaction } : {})
   })
 }
@@ -122,12 +139,11 @@ async function resolveAccount({ accountId, walletId, ...selection }: AccountLook
 
 type BoundAdapter<Family extends AdapterFamily> = Omit<
   ReturnType<typeof bindAccount>,
-  'family' | 'transaction'
+  'family' | 'transaction' | 'intentTransaction'
 > & {
   readonly family: Family
-  readonly transaction?: Family extends keyof Transfers
-    ? ReturnType<Transfers[Family]['forAccount']>
-    : never
+  readonly transaction?: Family extends keyof Transfers ? AccountTransfer<Family> : never
+  readonly intentTransaction?: Family extends keyof Transfers ? IntentTransfer<Family> : never
 }
 
 export function getChainAdapter<Family extends AdapterFamily>(family: Family): ChainAdapter<Family>
@@ -139,7 +155,9 @@ export function getChainAdapter<Family extends AdapterFamily>(
 ): Promise<BoundAdapter<Family>>
 export function getChainAdapter(selection: AccountSelection): ReturnType<typeof bindAccount>
 export function getChainAdapter(selection: AccountLookup): ReturnType<typeof resolveAccount>
-export function getChainAdapter(selection: AdapterFamily | AccountSelection | AccountLookup) {
+export function getChainAdapter(
+  selection: AdapterFamily | AccountSelection | AccountLookup
+): unknown {
   if (typeof selection === 'string') return familyAdapter(selection)
   return 'account' in selection ? bindAccount(selection) : resolveAccount(selection)
 }

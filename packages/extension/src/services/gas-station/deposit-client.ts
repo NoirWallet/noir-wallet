@@ -508,7 +508,7 @@ export async function approveGasStationDepositSend(
     await client.reject(send.prepared).catch(() => {})
     throw error
   }
-  return client.approve(send.prepared)
+  return client.approve(send.prepared, send.context, 'main')
 }
 
 export async function rejectGasStationDepositSend(

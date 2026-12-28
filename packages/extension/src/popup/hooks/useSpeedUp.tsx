@@ -149,7 +149,7 @@ export function useSpeedUp() {
             return
           }
           const estimate = usesMaxTransfer
-            ? await zcashWalletRuntimeClient.estimateMaxTransfer({
+            ? await zcashAdapter.transaction.estimateMax({
                 to: tx.to,
                 memo: tx.memo,
                 fundingSource,

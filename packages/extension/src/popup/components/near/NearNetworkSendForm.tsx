@@ -87,7 +87,7 @@ export function NearNetworkSendForm({
       <NearPrivateSendForm
         selection={selection}
         source={source}
-        accountState={{ scope, account, status: accountStatus }}
+        accountState={{ scope, account, activeAccount, status: accountStatus }}
         initialRecipient={draft.recipient}
         initialAmount={draft.amount}
         destinationNetworks={publicNetworks}

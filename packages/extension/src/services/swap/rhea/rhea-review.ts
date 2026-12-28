@@ -224,7 +224,7 @@ async function reviewEvm(
       debugRequestId
     }
     return nativeTransfer
-      ? measure('evm-prepare-transfer', () => wallet.buildTransaction(transferIntent(), options))
+      ? measure('evm-prepare-transfer', () => wallet.prepareRheaTransfer(transferIntent(), options))
       : measure('evm-prepare-contract-call', () =>
           wallet.prepareContractCall(callIntent(), options)
         )

@@ -1,4 +1,8 @@
-import { buildZcashTransaction, sendZcashTransaction } from './zcash-transfer'
+import {
+  buildZcashTransaction,
+  getZcashAccountChangedMessage,
+  sendZcashTransaction
+} from './zcash-transfer'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { TransferScope } from '../account-transfer'
 import { zcashWalletRuntimeClient } from './zcash-wallet-runtime-client'
@@ -22,12 +26,12 @@ export const zcashTransferCapability = {
         selection: Parameters<typeof buildZcashTransaction>[1]
       ) {
         if (params.expectedAccountKey && params.expectedAccountKey !== expectedAccountKey)
-          throw new Error('Account changed. Review again.')
+          throw new Error(getZcashAccountChangedMessage(params))
         return buildZcashTransaction({ ...params, expectedAccountKey }, selection)
       },
       async sendTransaction(review: ReturnType<typeof buildZcashTransaction>) {
         if (review.params.expectedAccountKey !== expectedAccountKey)
-          throw new Error('Account changed. Review again.')
+          throw new Error(getZcashAccountChangedMessage(review.params))
         return sendZcashTransaction(review)
       }
     })

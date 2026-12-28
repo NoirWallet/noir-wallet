@@ -20,6 +20,14 @@ import type { Network } from '@/types'
 
 export type ZcashSendOutcome = TransactionResult | { step: 'sync-required'; accountKey: string }
 
+export function getZcashAccountChangedMessage({
+  replacesTransactionId
+}: Pick<SendTransactionParams, 'replacesTransactionId'>): string {
+  return replacesTransactionId
+    ? 'Account changed. Reopen Speed Up.'
+    : 'Account changed. Review again.'
+}
+
 interface WalletSelection {
   readonly currentNetwork: Network
   readonly currentWalletId: string | null
@@ -76,9 +84,7 @@ export async function sendZcashTransaction({
     monitorParams,
     onCreated
   } = params
-  const accountChangedMessage = replacesTransactionId
-    ? 'Account changed. Reopen Speed Up.'
-    : 'Account changed. Review again.'
+  const accountChangedMessage = getZcashAccountChangedMessage(params)
 
   if (expectedAccountKey) {
     if (getActiveAccountKey(readSelection()) !== expectedAccountKey) {

@@ -14,7 +14,7 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { parseTransactionId, type TransactionGraph } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { getChainAdapter } from '@/services/chains'
 import { isCurrentRheaSwapQuote } from './quote-review'
 import { RheaSwapClientError } from '@/services/swap/rhea/rhea-swap-client'
 
@@ -193,7 +193,7 @@ export async function hasSubmittedSwapApprovalAllowance(
   chainId: string,
   approval: SubmittedSwapApproval
 ): Promise<boolean> {
-  const allowance = await evmWalletClient.getTokenAllowance(
+  const allowance = await getChainAdapter('evm').transaction.getTokenAllowance(
     chainId,
     approval.token,
     approval.spender,

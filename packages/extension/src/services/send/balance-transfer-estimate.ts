@@ -18,7 +18,8 @@ import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from '@/core/tokens/
 import type { ConfidentialFundingPreview } from '@/services/shield'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import { evmWalletClient, type EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'
+import type { EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'
+import { getChainAdapter } from '@/services/chains'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiredRheaEvmApproval } from '@/services/swap/rhea/rhea-evm-approval'
 import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/clients/near-intents/confidential/funding-api'
@@ -107,7 +108,7 @@ async function estimateDirectSourceNetworkFee(
     chainId: input.chain.chain.id,
     owner: input.sender,
     executionMode: input.executionMode,
-    getTokenAllowance: evmWalletClient.getTokenAllowance
+    getTokenAllowance: getChainAdapter('evm').transaction.getTokenAllowance
   })
   const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
   const feeOptions = {
@@ -122,7 +123,7 @@ async function estimateDirectSourceNetworkFee(
     // Native Direct plans with empty calldata are plain transfers.
     fees.push(
       input.asset.asset.kind === 'native' && call.data === '0x' && !forApproval
-        ? await evmWalletClient.estimateTransferFee(
+        ? await getChainAdapter('evm').transaction.estimateFee(
             {
               assetId: input.asset.asset.id,
               recipient: call.to,
@@ -130,7 +131,7 @@ async function estimateDirectSourceNetworkFee(
             },
             feeOptions
           )
-        : await evmWalletClient.estimateContractCallFee(
+        : await getChainAdapter('evm').transaction.estimateContractCallFee(
             {
               chainId: input.chain.chain.id,
               contractAddress: call.to,

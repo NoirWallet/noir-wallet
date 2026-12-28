@@ -21,7 +21,7 @@ import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatShieldSymbol } from '@/lib/format'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { getChainAdapter } from '@/services/chains'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
@@ -632,7 +632,7 @@ export async function previewReviewedConfidentialDepositFeeTiers(
     return {}
   }
   const executionMode = sourceDomain === 'public' ? 'main' : 'private'
-  const estimate = await evmWalletClient.estimateTransferFee(
+  const estimate = await getChainAdapter('evm').transaction.estimateFee(
     { assetId, recipient: depositAddress, amountRaw: sourceAmountRaw },
     {
       executionMode,

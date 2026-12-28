@@ -248,6 +248,83 @@ function review(transactionId, fingerprint = 'a'.repeat(64)) {
   }
 }
 
+function bindApproval(context, prepared, calls, mode) {
+  const previous = { chrome: globalThis.chrome, flags: globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ }
+  context.after(() => {
+    globalThis.chrome = previous.chrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previous.flags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm', 'chain.bitcoin']
+  const { family, source, review } = prepared
+  const chainId = source.chain.chain.id
+  const { keyDomainId: walletId, accountId } = portfolio().scope
+  const address =
+    family === 'evm'
+      ? { scheme: 'evm', value: '0x1111111111111111111111111111111111111111' }
+      : { scheme: 'bitcoin-p2wpkh', value: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu' }
+  const privateExecutionAddress = '0x3333333333333333333333333333333333333333'
+  const network = {
+    chainId,
+    addresses: [{ ...address, privacy: 'transparent', preferredForReceive: true }],
+    ...(mode === 'private' ? { privateExecutionAddress } : {})
+  }
+  const account = {
+    walletId,
+    accountId,
+    walletDisplayName: 'Wallet',
+    accountDisplayName: 'Account',
+    walletSource: { kind: 'software' },
+    accountIndex: 0,
+    active: true,
+    networks: [network]
+  }
+  const { id } = review.graph.root
+  const segment = {
+    id: 'segment:quote',
+    transactionId: id,
+    role: 'origin',
+    target: { kind: 'onchain', chainId },
+    status: 'broadcast',
+    requiredForFinality: true,
+    dependsOn: [],
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 0
+  }
+  const root = {
+    id,
+    scope: portfolio().scope,
+    kind: 'transfer',
+    status: 'broadcast',
+    segmentIds: [segment.id],
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 0
+  }
+  const sender = { address: mode === 'private' ? privateExecutionAddress : address.value, chainId }
+  review.graph = { root: { ...root, intent: { sender } }, segments: [segment] }
+  review.review.chainId = chainId
+  globalThis.chrome = {
+    runtime: {
+      onMessage: { addListener() {} },
+      async sendMessage(message) {
+        if (message.type === 'GET_ACCOUNT_NETWORKS')
+          return {
+            result: {
+              generationId: 'storage-v2:generation:quote',
+              mainKeyDomainId: walletId,
+              accounts: [account]
+            }
+          }
+        expect(message.type).toBe(`APPROVE_${family.toUpperCase()}_TRANSFER`)
+        calls.push(['approve', message.transactionId, message.payloadFingerprint])
+        return { result: { status: 'broadcast', graph: { root, segments: [segment] } } }
+      }
+    }
+  }
+  return { network: 'mainnet', walletId, accountId }
+}
+
 function nearIntentsBinding(source, depositAddress, amountRaw) {
   return {
     schemaVersion: 1,
@@ -1817,7 +1894,7 @@ test.describe('quote deposit transfer client', () => {
     })
   })
 
-  test('routes EVM quote deposits through prepare, fingerprint-bound approve, and reject', async () => {
+  test('routes EVM quote deposits through prepare, fingerprint-bound approve, and reject', async context => {
     const calls = []
     const evmReview = review('transaction:evm:quote')
     const client = createQuoteDepositTransferClient({
@@ -1825,10 +1902,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async (intent, protocol) => {
           calls.push(['prepare', intent, protocol])
           return evmReview
-        },
-        approveTransfer: async (transactionId, fingerprint) => {
-          calls.push(['approve', transactionId, fingerprint])
-          return { status: 'broadcast', graph: { root: { id: transactionId } } }
         },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
@@ -1867,7 +1940,14 @@ test.describe('quote deposit transfer client', () => {
       nearIntentsBinding: binding,
       executionMode: 'private'
     })
-    await client.approve(prepared)
+    const scope = bindApproval(context, prepared, calls, 'private')
+    await expect(
+      client.approve(prepared, { ...scope, accountId: 'account:other' }, 'private')
+    ).rejects.toThrow(/Unknown or ambiguous/)
+    await expect(client.approve(prepared, scope, 'main')).rejects.toThrow(
+      /Transfer review does not match/
+    )
+    await client.approve(prepared, scope, 'private')
     await client.reject(prepared)
 
     expect(calls).toEqual([
@@ -2023,7 +2103,7 @@ test.describe('quote deposit transfer client', () => {
     expect(() => create({ deadline: '2026-08-10T23:59:59.000Z' })).toThrow(/expired/)
   })
 
-  test('routes Bitcoin quote deposits as exact-value PSBT transfers', async () => {
+  test('routes Bitcoin quote deposits as exact-value PSBT transfers', async context => {
     const calls = []
     const bitcoinReview = review('transaction:bitcoin:quote', 'b'.repeat(64))
     const client = createQuoteDepositTransferClient({
@@ -2042,10 +2122,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async (intent, protocol) => {
           calls.push(['prepare', intent, protocol])
           return bitcoinReview
-        },
-        approveTransfer: async (transactionId, fingerprint) => {
-          calls.push(['approve', transactionId, fingerprint])
-          return { status: 'broadcast', graph: { root: { id: transactionId } } }
         },
         rejectTransfer: async transactionId => ({ root: { id: transactionId } })
       }
@@ -2077,7 +2153,8 @@ test.describe('quote deposit transfer client', () => {
     await expect(client.estimateMaximum(privateDeposit)).rejects.toThrow(/public account/)
     await expect(client.prepare(privateDeposit)).rejects.toThrow(/public account/)
     const prepared = await client.prepare(deposit)
-    await client.approve(prepared)
+    const scope = bindApproval(context, prepared, calls, 'main')
+    await client.approve(prepared, scope, 'main')
 
     expect(calls).toEqual([
       [

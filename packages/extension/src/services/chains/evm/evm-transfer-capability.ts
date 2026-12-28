@@ -31,7 +31,14 @@ function evmFeeOperations(client: FeeClient) {
 }
 
 function evmTransferOperations(client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>) {
-  return { buildTransaction: client.prepareTransfer, ...evmFeeOperations(client) }
+  return {
+    ...evmFeeOperations(client),
+    prepareRheaTransfer: (
+      intent: Parameters<EvmWalletClient['prepareTransfer']>[0],
+      options: EvmTransferPrepareOptions &
+        Required<Pick<EvmTransferPrepareOptions, 'rheaSwapBinding'>>
+    ) => client.prepareTransfer(intent, options)
+  }
 }
 
 function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
@@ -137,7 +144,7 @@ async function calculateEvmMaximum(
 
 function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletClient> & FeeClient) {
   const transfer = reviewedTransfer(client)
-  const fees = evmFeeOperations(client)
+  const fees = evmTransferOperations(client)
   return {
     ...transfer,
     ...fees,
@@ -179,6 +186,7 @@ export const evmTransferCapability = {
       (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
     ),
   withClient: createEvmTransferCapability,
+  getTransferActivity: evmWalletClient.getTransferActivity,
   withFeeClient: evmTransferOperations,
   getTokenAllowance: evmWalletClient.getTokenAllowance,
   resumeBroadcast: evmWalletClient.resumeTransfer,

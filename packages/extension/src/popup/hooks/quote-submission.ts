@@ -49,7 +49,7 @@ export async function submitPreparedQuote(
     return
   }
   const submission = await runWalletConfirm(scope.hostedSigning, () =>
-    quoteDepositTransferClient.approve(preparedTransfer)
+    quoteDepositTransferClient.approve(preparedTransfer, scope, route.sourceMode)
   )
   patch({ preparedTransfer: null })
   const finished = await finishQuoteDepositSubmission({

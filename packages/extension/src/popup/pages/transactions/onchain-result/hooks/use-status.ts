@@ -11,12 +11,13 @@ export function useStatus(input: {
     readonly getTransferActivity: (
       graph: TransactionGraph
     ) => Promise<OnchainTransferActivity | null>
-    readonly resumeTransfer: (
+    readonly resumeBroadcast: (
       transactionId: OnchainTransferSubmission['graph']['root']['id']
     ) => Promise<OnchainTransferSubmission>
   }
 }) {
   const [graph, setGraph] = useState(input.submission.graph)
+  const { getTransferActivity, resumeBroadcast } = input.client
   const [activity, setActivity] = useState<OnchainTransferActivity | null>(null)
   const [resuming, setResuming] = useState(false)
   const [resumeError, setResumeError] = useState(false)
@@ -33,7 +34,7 @@ export function useStatus(input: {
 
     const poll = async () => {
       try {
-        const next = await input.client.getTransferActivity(graph)
+        const next = await getTransferActivity(graph)
         if (!active) return
         if (next) {
           setActivity(current => {
@@ -56,13 +57,13 @@ export function useStatus(input: {
       active = false
       if (timer) clearTimeout(timer)
     }
-  }, [input.client, graph, status])
+  }, [getTransferActivity, graph, status])
 
   const handleResume = async () => {
     setResuming(true)
     setResumeError(false)
     try {
-      const next = await input.client.resumeTransfer(graph.root.id)
+      const next = await resumeBroadcast(graph.root.id)
       setGraph(next.graph)
       if (next.status === 'broadcast') {
         setActivity({ status: 'broadcast', updatedAt: Date.now() })

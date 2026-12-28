@@ -45,6 +45,8 @@ test('public transfer adapters reject a different wallet, account or origin befo
   const selection = { chainId: chain.id, account }
   const adapter = getChainAdapter(selection)
   assert.equal(adapter.signing, undefined)
+  assert.equal(getChainAdapter('solana').transaction.sendTransaction, undefined)
+  assert.equal(getChainAdapter('solana').transaction.buildTransaction, undefined)
   assert.equal(
     getChainAdapter({ ...selection, account: { ...account, active: false } }).transaction,
     undefined
@@ -73,6 +75,45 @@ test('public transfer adapters reject a different wallet, account or origin befo
   assert.deepEqual(messages, [])
   globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash']
   assert.throws(() => getChainAdapter(selection))
+})
+
+test('NEAR intent reviews cannot switch between the main and Incognito senders', async context => {
+  const flags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  context.after(() => {
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = flags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.near']
+  const chain = product.list().find(entry => entry.family === 'near')
+  const privateExecutionAddress = 'a'.repeat(64)
+  const account = {
+    active: true,
+    walletId: activeAccount.keyDomainId,
+    accountId: activeAccount.accountId,
+    walletSource: { kind: 'software' },
+    accountIndex: 0,
+    networks: [{ chain, addresses: [{ value: 'main.near' }], privateExecutionAddress }]
+  }
+  const selection = { chainId: chain.id, account }
+  const main = getChainAdapter(selection)
+  const incognito = getChainAdapter({ ...selection, mode: 'private' })
+  assert.equal(incognito.transaction, undefined)
+  assert.equal(main.intentTransaction, undefined)
+  for (const [transfer, address] of [
+    [main.transaction, privateExecutionAddress],
+    [incognito.intentTransaction, 'main.near'],
+    [incognito.intentTransaction, 'b'.repeat(64)]
+  ]) {
+    await assert.rejects(
+      transfer.sendTransaction({
+        graph: {
+          root: { scope: activeAccount, intent: { sender: { address } } },
+          segments: [{ role: 'origin', target: { kind: 'onchain', chainId: chain.id } }]
+        },
+        review: { chainId: chain.id }
+      }),
+      /Transfer review does not match/
+    )
+  }
 })
 
 test('optional families cannot cross release flags, private key namespaces or the Zcash BIP-122 boundary', () => {

@@ -1,4 +1,5 @@
-import { getChainAdapter } from '@/services/chains'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
@@ -35,6 +36,7 @@ import {
 } from '@/services/chains/near/near-wallet-client'
 import {
   prepareNearIncognitoSend,
+  requireNearIncognitoTransfer,
   type NearPrivateSendReview
 } from '@/services/send/near-private-send-preparation'
 import type { NearPrivateSendAccount } from '@/services/send/near-send-routing'
@@ -101,6 +103,7 @@ export function NearPrivateSendForm({
     readonly scope: ActiveAccountIdentity | null
     readonly status: 'loading' | 'ready' | 'error'
     readonly account: NearPrivateSendAccount | null
+    readonly activeAccount: AccountNetworksView | null | undefined
   }
   readonly initialRecipient?: string
   readonly initialAmount?: string
@@ -217,13 +220,17 @@ export function NearPrivateSendForm({
   const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? availableRaw
   const estimateFee = useCallback(async () => {
     if (!parsedRecipient || !amountRaw) throw new Error('Incomplete NEAR transfer')
-    const { fee, debit } = await nearAdapter.transaction.estimateFee(
+    const { fee, debit } = await requireAccountTransfer(
+      'near',
+      chain.chain.id,
+      accountState.activeAccount
+    ).estimateFee(
       { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
       { stationPaysGas: true }
     )
     lastNearDebit.current = debit
     return typeof fee === 'string' ? fee : fee.amountRaw
-  }, [amountRaw, asset.asset.id, parsedRecipient])
+  }, [amountRaw, asset.asset.id, parsedRecipient, chain.chain.id, accountState.activeAccount])
   const feePreview = useTransferFeePreview({
     enabled:
       source === 'main' &&
@@ -337,6 +344,7 @@ export function NearPrivateSendForm({
     try {
       const result = await prepareNearIncognitoSend({
         chainId: chain.chain.id,
+        activeAccount: accountState.activeAccount,
         assetId: asset.asset.id,
         amountRaw,
         recipient: parsedRecipient,
@@ -377,7 +385,10 @@ export function NearPrivateSendForm({
     setApproving(true)
     setError(null)
     try {
-      const submission = await nearAdapter.transaction.sendTransaction(review.prepared)
+      const submission = await requireNearIncognitoTransfer(
+        chain.chain.id,
+        accountState.activeAccount
+      ).sendTransaction(review.prepared)
       setReview(null)
       onSubmitted(submission)
     } catch (caught) {

@@ -1,6 +1,9 @@
 import { formatInsufficientBalance } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
-import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
+import type {
+  EvmTransferPrepareOptions,
+  EvmTransferReview
+} from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
 import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
 
@@ -61,7 +64,7 @@ export async function estimateRepricedEvmMaximum(input: {
   readonly recipient: string
   readonly availableRaw: string
   readonly nativeSymbol?: string
-  readonly options: Parameters<typeof evmAdapter.transaction.buildTransaction>[1]
+  readonly options: EvmTransferPrepareOptions
 }) {
   const half = BigInt(input.availableRaw) / 2n
   return evmAdapter.transaction.probe(
