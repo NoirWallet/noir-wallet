@@ -1,9 +1,7 @@
-import { readRecord } from '@/lib/record'
+import { hasExactKeys, readRecord } from '@/lib/record'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import type { AdditionalReceiveTarget } from '@/core/chains/contracts/address'
-import { addressAdapters } from '@/core/chains/registry/addresses'
-import { isAdapterFamily } from '@/config/multichain-feature-flags'
-import { parseBitcoinAddressType } from '@/infrastructure/chains/bitcoin'
+import type { AdditionalReceiveTarget } from '@/core/chains/contracts/receive-target'
+import { decodeReceiveTarget } from '@/core/chains/receive-targets'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -45,10 +43,7 @@ function assertExactKeys(
   keys: readonly string[],
   label: string
 ): void {
-  if (
-    Object.keys(value).length !== keys.length ||
-    keys.some(key => !Object.prototype.hasOwnProperty.call(value, key))
-  ) {
+  if (!hasExactKeys(value, keys)) {
     throw new Error(`${label} has invalid fields`)
   }
 }
@@ -58,27 +53,11 @@ function parseTarget(
   chains: AddressGatedChainRegistry
 ): AdditionalReceiveTargetView {
   const target = readRecord(value, 'Receive target')
-  if (typeof target.chainId !== 'string' || typeof target.address !== 'string') {
+  if (typeof target.chainId !== 'string') {
     throw new Error('Receive target has invalid values')
   }
   const chain = chains.resolve(target.chainId)
-  if (chain.family !== target.kind) throw new Error('Invalid receive target chain')
-  if (target.kind === 'bitcoin') {
-    assertExactKeys(target, ['chainId', 'kind', 'address', 'addressType'], 'Receive target')
-    const addressType = parseBitcoinAddressType(target.addressType)
-    const address = addressAdapters.bitcoin.validateAddress(
-      target.address,
-      chain,
-      `bitcoin-${addressType}`
-    )
-    return Object.freeze({ chain, kind: 'bitcoin', addressType, address })
-  }
-  if (isAdapterFamily(target.kind) && target.kind !== 'zcash' && target.kind !== 'bitcoin') {
-    assertExactKeys(target, ['chainId', 'kind', 'address'], 'Receive target')
-    const address = addressAdapters[target.kind].validateAddress(target.address, chain)
-    return Object.freeze({ chain, kind: target.kind, address })
-  }
-  throw new Error('Unsupported receive target kind')
+  return Object.freeze({ chain, ...decodeReceiveTarget(chain, target) })
 }
 
 function parseResponse(
