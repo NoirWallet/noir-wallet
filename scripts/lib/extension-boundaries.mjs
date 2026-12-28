@@ -16,6 +16,33 @@ const restrictedLayers = new Map([
   ['ports', runtimes]
 ])
 const nonReactLayers = new Set(['core', 'services', 'infrastructure'])
+const genericChainFlows = new Set([
+  'background/bootstrap/startup',
+  'background/bootstrap/lifecycle-listeners',
+  'background/bootstrap/network-mode',
+  'background/messaging/router',
+  'core/chains/chain-adapter',
+  'popup/components/transaction/NetworkSendForm',
+  'popup/hooks/useSwapFormNetworkFee',
+  'popup/pages/send/send-asset-form',
+  'services/portfolio/unified-portfolio-coordinator'
+])
+
+function isFamilySelector(node, sourceCode) {
+  if (!node) return false
+  if (node.type === 'ChainExpression' || node.type === 'TSAsExpression') {
+    return isFamilySelector(node.expression, sourceCode)
+  }
+  const name =
+    node.type === 'MemberExpression'
+      ? node.computed
+        ? staticString(node.property, sourceCode)
+        : node.property.name
+      : node.type === 'Identifier'
+        ? node.name
+        : undefined
+  return /^(?:family|\w+Family)$/.test(name ?? '')
+}
 const restrictedServiceDomains = new Map([
   ['swap', ['shield', 'workflows']],
   ['shield', ['swap', 'workflows']]
@@ -85,6 +112,7 @@ function forbidden(layer, target) {
 function boundaryVisitors(context, collect) {
   const filename = context.physicalFilename
   const file = sourcePath(filename)
+  const generic = genericChainFlows.has(file.replace(/\.[cm]?[jt]sx?$/, ''))
   const [layer, ...directories] = sourcePath(dirname(filename)).split('/')
   const references = collect && new Set()
   collect?.set(file, references)
@@ -156,6 +184,31 @@ function boundaryVisitors(context, collect) {
   }
 
   return {
+    'BinaryExpression, SwitchCase'(node) {
+      if (!generic) return
+      const pairs =
+        node.type === 'SwitchCase'
+          ? [[node.parent.discriminant, node.test]]
+          : ['===', '!==', '==', '!='].includes(node.operator)
+            ? [
+                [node.left, node.right],
+                [node.right, node.left]
+              ]
+            : []
+      if (
+        pairs.some(
+          ([selector, value]) =>
+            isFamilySelector(selector, context.sourceCode) &&
+            staticString(value, context.sourceCode) !== undefined
+        )
+      ) {
+        context.report({
+          node,
+          message:
+            'Dispatch through a registered capability instead of branching on a chain family in a shared workflow.'
+        })
+      }
+    },
     Program(node) {
       if (['core', ...runtimes].includes(layer) && directories.includes('services')) {
         context.report({

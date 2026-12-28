@@ -70,6 +70,30 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
   }
 })
 
+test('shared workflows dispatch by capability but can still verify account and chain identity', async () => {
+  for (const [file, source] of [
+    [
+      'popup/hooks/useSwapFormNetworkFee.ts',
+      "const next = 'newchain'; if (source?.family === next) submit()"
+    ],
+    ['background/bootstrap/startup.ts', "switch (family) { case 'newchain': start(); break }"],
+    [
+      'services/portfolio/unified-portfolio-coordinator.ts',
+      "if ('newchain' !== scope['chainFamily']) read()"
+    ]
+  ]) {
+    assert.ok((await rules(file, source)).includes(boundary))
+    assert.deepEqual(
+      await rules(file, 'if (scope.family === account.family) adapters[scope.family].read()'),
+      []
+    )
+  }
+  assert.deepEqual(
+    await rules('core/chains/newchain/validate.ts', "if (scope.family !== 'newchain') reject()"),
+    []
+  )
+})
+
 test('network, browser storage and hardware signing restrictions compose with architecture rules', async () => {
   for (const [source, rule] of [
     ['fetch(url)', 'no-restricted-globals'],
