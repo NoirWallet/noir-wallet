@@ -1,7 +1,8 @@
 import { mergeActivityHistoryItems, type ActivityScope } from '@/core/activity'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
-import type { HistoryReader } from '@/core/chains/contracts/history'
+import type { HistoryProvider, HistoryReader } from '@/core/chains/contracts/history'
 import type { TransactionGraph } from '@/core/transactions/domain'
+import type { configureBitcoinHistory } from '@/infrastructure/activity/configured-history-sources'
 import {
   BITCOIN_ACTIVITY_HISTORY_LIMITS,
   IndexedDbBitcoinDiscoveryRepository,
@@ -13,11 +14,7 @@ import {
 import { formatLogError, logger } from '@/lib/logger'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT } from '../../activity/activity-history-cache'
-import type {
-  ConfiguredHistorySources,
-  HistoryFactory,
-  HistoryReaderContext
-} from '../../activity/history-bindings'
+import type { HistoryReaderContext } from '../../activity/history-bindings'
 import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 
 function bitcoinActivityCachePartition(addressType: BitcoinSupportedAddressType): string {
@@ -47,10 +44,7 @@ export function filterLocalGraphsForActiveBitcoinAddress(
 }
 
 export function createBitcoinActivityReader(
-  {
-    bitcoinNetwork,
-    bitcoinHistory
-  }: Pick<ConfiguredHistorySources, 'bitcoinNetwork' | 'bitcoinHistory'>,
+  { bitcoinNetwork, bitcoinHistory }: ReturnType<typeof configureBitcoinHistory>,
   { storageRepository, onHistoryRead }: HistoryReaderContext
 ) {
   const accountPreferences = getBitcoinAccountPreferences()
@@ -63,7 +57,9 @@ export function createBitcoinActivityReader(
   const reader: HistoryReader = {
     refresh: async ({ scope, fallback: fallbackItems, partition }) => {
       const addressType = await addressTypeFor(scope)
-      if (bitcoinActivityCachePartition(addressType) !== partition) return fallbackItems
+      if (!partition.split('.').includes(bitcoinActivityCachePartition(addressType))) {
+        return fallbackItems
+      }
       if (!bitcoinDiscovery || !bitcoinHistory) return Object.freeze([])
       try {
         const context = await loadActiveBitcoinDiscoveryContext(
@@ -113,7 +109,7 @@ export function createBitcoinActivityReader(
     }
   }
 
-  const factory: HistoryFactory = chain =>
+  const createReader: HistoryProvider['createReader'] = chain =>
     bitcoinHistory && chain.id === bitcoinNetwork.chainId ? reader : undefined
 
   async function filterLocalGraphs(
@@ -154,5 +150,5 @@ export function createBitcoinActivityReader(
     return filterLocalGraphsForActiveBitcoinAddress(graphs, bitcoinNetwork.chainId, ownedAddresses)
   }
 
-  return { factory, readPartition, filterLocalGraphs }
+  return { createReader, readPartition, filterLocalGraphs }
 }

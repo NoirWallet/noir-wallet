@@ -164,7 +164,7 @@ test('persists bounded RPC Activity across Popup and Service Worker reconstructi
   })
 })
 
-test('partitions Activity by network and removes both projections with the Account', async () => {
+test('isolates Activity partitions by network and removes all projections with the Account', async () => {
   const memory = memoryStorage()
   const database = memoryRepository()
   const mainnet = new ActivityHistoryCache('mainnet', memory.storage, database.repository)
@@ -173,14 +173,18 @@ test('partitions Activity by network and removes both projections with the Accou
 
   await mainnet.write(scope, { [chainId]: 2_000 }, [item], 'p2wpkh')
   await mainnet.write(scope, { [chainId]: 3_000 }, [item], 'p2tr')
+  await mainnet.write(scope, { [chainId]: 4_000 }, [item], 'p2tr.secondary-partition')
   await testnet.write(scope, { [testnetChainId]: 2_000 }, [bitcoinActivityItem(testnetChainId)])
-  expect(database.values.size).toBe(3)
+  expect(database.values.size).toBe(4)
   expect(memory.values.size).toBe(0)
   await expect(mainnet.read(scope, 'p2wpkh')).resolves.toMatchObject({
     refreshedAtByChainId: { [chainId]: 2_000 }
   })
   await expect(mainnet.read(scope, 'p2tr')).resolves.toMatchObject({
     refreshedAtByChainId: { [chainId]: 3_000 }
+  })
+  await expect(mainnet.read(scope, 'p2tr.secondary-partition')).resolves.toMatchObject({
+    refreshedAtByChainId: { [chainId]: 4_000 }
   })
 
   await mainnet.deleteByScope(scope)
@@ -240,14 +244,18 @@ test('registered readers preserve cache ownership and pagination across a gated 
     }
   }
   const registrations = registerHistoryReaders(chains, {
-    bitcoin: () => ({ refresh: async () => [btc] }),
-    evm: () => external,
-    near: () => {
-      throw new Error('Disabled history source was constructed')
+    bitcoin: { createReader: () => ({ refresh: async () => [btc] }) },
+    evm: { createReader: () => external },
+    near: {
+      createReader: () => {
+        throw new Error('Disabled history source was constructed')
+      }
     }
   })
-  expect(registerHistoryReaders(chains, { evm: () => undefined })).toEqual([])
-  expect(() => registerHistoryReaders(chains, { bitcoin: () => external })).toThrow(/cache ownership/)
+  expect(registerHistoryReaders(chains, { evm: { createReader: () => undefined } })).toEqual([])
+  expect(() =>
+    registerHistoryReaders(chains, { bitcoin: { createReader: () => external } })
+  ).toThrow(/cache ownership/)
   const sources = await readHistorySources(registrations, scope, 'private', {
     items: [btc, foreign],
     refreshedAtByChainId: { [chainId]: 1000 }

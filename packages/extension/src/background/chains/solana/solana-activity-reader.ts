@@ -1,13 +1,9 @@
 import { mergeActivityHistoryItems, type ActivityItem } from '@/core/activity'
-import type { HistoryReader } from '@/core/chains/contracts/history'
+import type { HistoryProvider, HistoryReader } from '@/core/chains/contracts/history'
+import type { configureSolanaHistory } from '@/infrastructure/activity/configured-history-sources'
 import { formatLogError, logger } from '@/lib/logger'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT } from '../../activity/activity-history-cache'
-import {
-  resolveChainAddress,
-  type ConfiguredHistorySources,
-  type HistoryFactory,
-  type HistoryReaderContext
-} from '../../activity/history-bindings'
+import { resolveChainAddress, type HistoryReaderContext } from '../../activity/history-bindings'
 
 function solanaSignature(item: ActivityItem): string | null {
   const prefix = 'rpc:solana:'
@@ -15,12 +11,9 @@ function solanaSignature(item: ActivityItem): string | null {
 }
 
 export function createSolanaActivityReader(
-  {
-    solanaNetwork,
-    solanaHistory
-  }: Pick<ConfiguredHistorySources, 'solanaNetwork' | 'solanaHistory'>,
+  { solanaNetwork, solanaHistory }: ReturnType<typeof configureSolanaHistory>,
   { storageRepository, onHistoryRead }: HistoryReaderContext
-): HistoryFactory {
+): HistoryProvider {
   const refresh: HistoryReader['refresh'] = async ({ scope, fallback: fallbackItems }) => {
     if (!solanaHistory) return Object.freeze([])
     const address = await resolveChainAddress(
@@ -56,5 +49,8 @@ export function createSolanaActivityReader(
   }
 
   const reader: HistoryReader = { refresh }
-  return chain => (solanaHistory && chain.id === solanaNetwork.chainId ? reader : undefined)
+  return {
+    createReader: chain =>
+      solanaHistory && chain.id === solanaNetwork.chainId ? reader : undefined
+  }
 }

@@ -1,7 +1,3 @@
-import {
-  createAddressGatedChainRegistry,
-  createInitialProductChainRegistry
-} from '@/core/chains/registry'
 import { getBitcoinNetworkConfig, getEvmNetworkConfigs } from '@/config/networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
@@ -24,49 +20,53 @@ import {
   createSolanaActivityHistorySource
 } from '../chains/solana'
 
-export function createConfiguredActivityHistorySources(input: {
+interface HistorySourceConfig {
   readonly network: Network
-  readonly enabledChainFeatureFlags: readonly string[]
-  readonly bitcoinCustomRpcUrl?: string
+  readonly chainIds: ReadonlySet<string>
   readonly endpointSettings?: ChainEndpointSettings
-}) {
-  const product = createInitialProductChainRegistry(input.network)
-  const chains = createAddressGatedChainRegistry(
-    product,
-    product
-      .list()
-      .filter(chain => input.enabledChainFeatureFlags.includes(chain.featureFlag))
-      .map(chain => chain.featureFlag)
-  )
-  const supported = new Set<string>(chains.list().map(chain => chain.id))
-  const bitcoinNetwork = getBitcoinNetworkConfig(input.network)
-  const evmNetworks = getEvmNetworkConfigs(input.network).filter(config =>
-    supported.has(config.chainId)
-  )
-  const base = evmNetworks.find(network => network.chainId === BASE_ACROSS_CHAIN_ID)
-  const solanaNetwork = resolveSolanaRuntimeNetworkConfig(input.network, input.endpointSettings)
-  const nearNetwork = resolveNearRuntimeNetworkConfig(input.network, input.endpointSettings)
+}
 
-  return Object.freeze({
-    chains,
+export function configureBitcoinHistory(
+  { network, chainIds }: HistorySourceConfig,
+  customRpcUrl?: string
+) {
+  const bitcoinNetwork = getBitcoinNetworkConfig(network)
+  return {
     bitcoinNetwork,
-    bitcoinHistory: supported.has(bitcoinNetwork.chainId)
+    bitcoinHistory: chainIds.has(bitcoinNetwork.chainId)
       ? createBitcoinActivityHistorySource({
           chainId: bitcoinNetwork.chainId,
           assetId: `${bitcoinNetwork.chainId}/slip44:0`,
           requiredConfirmations: bitcoinNetwork.requiredConfirmations,
-          rpc: createConfiguredBitcoinEsploraClient(input.network, input.bitcoinCustomRpcUrl)
+          rpc: createConfiguredBitcoinEsploraClient(network, customRpcUrl)
         })
-      : undefined,
+      : undefined
+  }
+}
+
+export function configureEvmHistory({ network, chainIds }: HistorySourceConfig) {
+  const evmNetworks = getEvmNetworkConfigs(network).filter(config => chainIds.has(config.chainId))
+  const base = evmNetworks.find(config => config.chainId === BASE_ACROSS_CHAIN_ID)
+  return {
     evmHistory: createEvmHistoryRoutes(evmNetworks),
     baseAcrossHistory: base
       ? createBaseAcrossReceiptHistory({
           nativeAssetId: `${base.chainId}/slip44:${base.nativeCurrency.slip44Reference}`,
-          rpc: createConfiguredEvmRpcClient(input.network, base)
+          rpc: createConfiguredEvmRpcClient(network, base)
         })
-      : undefined,
+      : undefined
+  }
+}
+
+export function configureSolanaHistory({
+  network,
+  chainIds,
+  endpointSettings
+}: HistorySourceConfig) {
+  const solanaNetwork = resolveSolanaRuntimeNetworkConfig(network, endpointSettings)
+  return {
     solanaNetwork,
-    solanaHistory: supported.has(solanaNetwork.chainId)
+    solanaHistory: chainIds.has(solanaNetwork.chainId)
       ? createSolanaActivityHistorySource({
           chainId: solanaNetwork.chainId,
           rpc: createConfiguredSolanaRpcClient({
@@ -74,11 +74,17 @@ export function createConfiguredActivityHistorySources(input: {
             rpcUrl: solanaNetwork.rpcUrl
           })
         })
-      : undefined,
+      : undefined
+  }
+}
+
+export function configureNearHistory({ network, chainIds, endpointSettings }: HistorySourceConfig) {
+  const nearNetwork = resolveNearRuntimeNetworkConfig(network, endpointSettings)
+  return {
     nearNetwork,
     nearHistory:
-      supported.has(nearNetwork.chainId) && input.network === 'mainnet'
+      chainIds.has(nearNetwork.chainId) && network === 'mainnet'
         ? createNearActivityHistorySource({ chainId: nearNetwork.chainId })
         : undefined
-  })
+  }
 }

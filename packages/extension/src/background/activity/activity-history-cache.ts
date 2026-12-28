@@ -191,7 +191,7 @@ interface ActivityHistoryCacheRecord {
 }
 
 function storageKey(network: Network, scope: ActivityScope, partition = 'default'): string {
-  if (!/^[a-z0-9-]{1,64}$/.test(partition)) {
+  if (!/^[a-z0-9-]{1,64}(?:\.[a-z0-9-]{1,64})*$/.test(partition)) {
     throw new Error('Invalid Activity history cache partition')
   }
   return `${STORAGE_KEY_PREFIX}${network}:${scope.keyDomainId}:${scope.accountId}:${partition}`

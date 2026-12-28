@@ -1,6 +1,6 @@
 import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
 import type { BalanceReader } from '@/core/chains/contracts/balance'
-import type { HistoryFactories, HistoryRegistration } from '@/core/chains/contracts/history'
+import type { HistoryProviders, HistoryRegistration } from '@/core/chains/contracts/history'
 import {
   createInitialProductChainRegistry,
   parseChainId,
@@ -18,7 +18,7 @@ import { bitcoinBalanceReader } from './bitcoin/balance-reader'
 import { evmBalanceReaders, type EvmBalanceContext } from './evm/balance-readers'
 import { zcashBalanceReader } from './zcash/balance-reader'
 
-interface BalanceContext extends EvmBalanceContext {
+export interface BalanceReaderContext extends EvmBalanceContext {
   readonly bitcoin: () => Parameters<typeof bitcoinBalanceReader>[0]
   readonly zcash: Parameters<typeof zcashBalanceReader>[1]
   readonly invalidateLocal?: BalanceReader['invalidateLocal']
@@ -31,7 +31,10 @@ interface BalanceContext extends EvmBalanceContext {
 }
 
 interface ReadOperations {
-  readonly balance: (chain: ChainDefinition, context: BalanceContext) => readonly BalanceReader[]
+  readonly balance: (
+    chain: ChainDefinition,
+    context: BalanceReaderContext
+  ) => readonly BalanceReader[]
   readonly supplementalCache: 'shared' | 'external' | null
 }
 
@@ -62,7 +65,7 @@ const readers = defineChainCapabilities('read', {
   near: singleChain
 } satisfies Record<AdapterFamily, ReadOperations>)
 
-export function registerBalanceReaders(context: BalanceContext) {
+export function registerBalanceReaders(context: BalanceReaderContext) {
   return context.common.chains.list().flatMap(chain => {
     if (!isAdapterFamily(chain.family)) return []
     return readers[chain.family]
@@ -73,13 +76,13 @@ export function registerBalanceReaders(context: BalanceContext) {
 
 export function registerHistoryReaders(
   chains: AddressGatedChainRegistry,
-  factories: HistoryFactories
+  providers: HistoryProviders
 ): readonly HistoryRegistration[] {
   return chains.list().flatMap(chain => {
     if (!isAdapterFamily(chain.family)) return []
     const cache = readers[chain.family].supplementalCache
     if (cache === null) return []
-    const reader = factories[chain.family]?.(chain)
+    const reader = providers[chain.family]?.createReader(chain)
     if (!reader) return []
     if (typeof reader.refresh !== 'function') throw new Error('Invalid activity history reader')
     if (

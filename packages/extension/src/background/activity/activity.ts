@@ -26,9 +26,11 @@ import type { TransactionGraph } from '@/core/transactions/domain'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import { getZcashChainId } from '@/core/chains/registry/product-chain-definitions'
 import {
-  ActivityCoordinator,
-  createConfiguredActivityHistorySources
-} from '@/infrastructure/activity'
+  createAddressGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '@/core/chains/registry'
+import type { HistoryProvider } from '@/core/chains/contracts/history'
+import { ActivityCoordinator } from '@/infrastructure/activity'
 import { gasStationFundingIncomingHashes } from '@/core/gas-station/funding-task'
 import { readGasStationFundingTasks } from '../gas-station/gas-station-funding-task'
 import {
@@ -37,10 +39,7 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { loadTransactions } from '@/lib/indexed-db'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT, ActivityHistoryCache } from './activity-history-cache'
-import { createBitcoinActivityReader } from '../chains/bitcoin/bitcoin-activity-reader'
-import { createEvmActivityReader } from '../chains/evm/evm-activity-reader'
-import { createNearActivityReader } from '../chains/near/near-activity-reader'
-import { createSolanaActivityReader } from '../chains/solana/solana-activity-reader'
+import { createActivityReaders } from './activity-readers'
 import {
   loadMempoolActivity,
   type LocalReceiptContext
@@ -67,41 +66,51 @@ export function createBackgroundActivityCoordinator(
 ) {
   const storageRepository = new IndexedDbStorageV2Repository()
   const historyCache = new ActivityHistoryCache(DEFAULT_NETWORK)
-  const history = createConfiguredActivityHistorySources({
-    network: DEFAULT_NETWORK,
-    enabledChainFeatureFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+  const product = createInitialProductChainRegistry(DEFAULT_NETWORK)
+  const chains = createAddressGatedChainRegistry(
+    product,
+    product
+      .list()
+      .flatMap(chain =>
+        __ENABLED_CHAIN_FEATURE_FLAGS__.includes(chain.featureFlag) ? [chain.featureFlag] : []
+      )
+  )
+  const { providers, refreshSwapReceipt } = createActivityReaders({
+    chains,
     bitcoinCustomRpcUrl,
-    endpointSettings
-  })
-  const { chains } = history
-  const context = { storageRepository, onHistoryRead }
-  const bitcoin = createBitcoinActivityReader(history, context)
-  const evm = createEvmActivityReader(history, {
-    ...context,
+    endpointSettings,
+    storageRepository,
+    onHistoryRead,
     onSwapReceiptObserved,
     onTokenReceipts,
     isHistoryActive: async (scope, chainId) =>
-      (await activeHistory(scope)).some(entry => entry.chain.id === chainId)
+      (await activeHistory(scope)).some(entry => entry.chain.id === chainId),
+    readNearPrivateExecutionAddress
   })
-  const near = createNearActivityReader(history, { ...context, readNearPrivateExecutionAddress })
-  const registrations = registerHistoryReaders(chains, {
-    bitcoin: bitcoin.factory,
-    evm: evm.factory,
-    near: near.factory,
-    solana: createSolanaActivityReader(history, context)
-  })
-  const readPartition = bitcoin.readPartition
-  const loadPrivateExecutionAddresses =
-    evm.readPrivateAddress || near.readPrivateAddress
-      ? async (scope: ActivityScope, localGraphs: readonly TransactionGraph[]) => {
-          const nearAddress = await near.readPrivateAddress?.(scope)
-          const evmAddress = await evm.readPrivateAddress?.(scope, localGraphs)
-          return Object.freeze([
-            ...(evmAddress ? [evmAddress] : []),
-            ...(nearAddress ? [nearAddress] : [])
-          ])
-        }
-      : undefined
+  const registrations = registerHistoryReaders(chains, providers)
+  const historyProviders: readonly HistoryProvider[] = Object.values(providers)
+
+  async function readPartition(scope: ActivityScope) {
+    const parts = await Promise.all(
+      historyProviders.flatMap(provider =>
+        provider.readPartition ? [provider.readPartition(scope)] : []
+      )
+    )
+    return parts.join('.') || 'default'
+  }
+
+  async function loadPrivateExecutionAddresses(
+    scope: ActivityScope,
+    graphs: readonly TransactionGraph[]
+  ) {
+    const addresses: string[] = []
+    for (const provider of historyProviders) {
+      if (!provider.readPrivateAddress) continue
+      const address = await provider.readPrivateAddress(scope, graphs)
+      if (address) addresses.push(address)
+    }
+    return Object.freeze(addresses)
+  }
 
   async function activeHistory(scope: ActivityScope) {
     const snapshot = await readActiveStorageV2Snapshot(storageRepository)
@@ -347,7 +356,13 @@ export function createBackgroundActivityCoordinator(
             )
       projectedGraphs.push(projectConfidentialAppFeeRejection(routed, plan, DEFAULT_NETWORK))
     }
-    return bitcoin.filterLocalGraphs(scope, projectedGraphs)
+    let visibleGraphs: readonly TransactionGraph[] = projectedGraphs
+    for (const provider of historyProviders) {
+      if (provider.filterLocalGraphs) {
+        visibleGraphs = await provider.filterLocalGraphs(scope, visibleGraphs)
+      }
+    }
+    return visibleGraphs
   }
 
   const coordinator = new ActivityCoordinator({
@@ -379,5 +394,5 @@ export function createBackgroundActivityCoordinator(
     loadHiddenIncomingHashes: async scope =>
       gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope)
   })
-  return Object.assign(coordinator, { refreshSwapReceipt: evm.refreshSwapReceipt })
+  return Object.assign(coordinator, { refreshSwapReceipt })
 }

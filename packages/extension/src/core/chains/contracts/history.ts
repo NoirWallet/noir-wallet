@@ -1,5 +1,6 @@
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import type { ChainDefinition } from '@/core/chains/registry'
+import type { TransactionGraph } from '@/core/transactions/domain'
 
 export interface ActivityReadOptions {
   readonly forDisplay?: boolean
@@ -36,9 +37,20 @@ export interface HistoryReader {
   }) => Promise<readonly ActivityItem[]>
 }
 
-export type HistoryFactories = Partial<
-  Record<ChainDefinition['family'], (chain: ChainDefinition) => HistoryReader | undefined>
->
+export interface HistoryProvider {
+  readonly createReader: (chain: ChainDefinition) => HistoryReader | undefined
+  readonly readPartition?: (scope: ActivityScope) => Promise<string>
+  readonly filterLocalGraphs?: (
+    scope: ActivityScope,
+    graphs: readonly TransactionGraph[]
+  ) => Promise<readonly TransactionGraph[]>
+  readonly readPrivateAddress?: (
+    scope: ActivityScope,
+    localGraphs: readonly TransactionGraph[]
+  ) => Promise<string | null>
+}
+
+export type HistoryProviders = Partial<Record<ChainDefinition['family'], HistoryProvider>>
 
 export interface HistoryRegistration {
   readonly chain: ChainDefinition

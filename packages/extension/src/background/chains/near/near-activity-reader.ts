@@ -1,13 +1,9 @@
 import { mergeActivityHistoryItems, type ActivityItem, type ActivityScope } from '@/core/activity'
-import type { HistoryReader } from '@/core/chains/contracts/history'
+import type { HistoryProvider, HistoryReader } from '@/core/chains/contracts/history'
+import type { configureNearHistory } from '@/infrastructure/activity/configured-history-sources'
 import { formatLogError, logger } from '@/lib/logger'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT } from '../../activity/activity-history-cache'
-import {
-  resolveChainAddress,
-  type ConfiguredHistorySources,
-  type HistoryFactory,
-  type HistoryReaderContext
-} from '../../activity/history-bindings'
+import { resolveChainAddress, type HistoryReaderContext } from '../../activity/history-bindings'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 function isNearRpcHistoryItem(item: ActivityItem): boolean {
@@ -66,7 +62,7 @@ interface NearHistoryOptions extends HistoryReaderContext {
 }
 
 export function createNearActivityReader(
-  { nearNetwork, nearHistory }: Pick<ConfiguredHistorySources, 'nearNetwork' | 'nearHistory'>,
+  { nearNetwork, nearHistory }: ReturnType<typeof configureNearHistory>,
   { storageRepository, onHistoryRead, readNearPrivateExecutionAddress }: NearHistoryOptions
 ) {
   const requestPrivateAddress = readNearPrivateExecutionAddress
@@ -118,7 +114,7 @@ export function createNearActivityReader(
   }
 
   const reader: HistoryReader = { refresh }
-  const factory: HistoryFactory = chain =>
+  const createReader: HistoryProvider['createReader'] = chain =>
     nearHistory && chain.id === nearNetwork.chainId ? reader : undefined
 
   const readPrivateAddress = requestPrivateAddress
@@ -133,5 +129,5 @@ export function createNearActivityReader(
         })
     : undefined
 
-  return { factory, readPrivateAddress }
+  return { createReader, readPrivateAddress }
 }

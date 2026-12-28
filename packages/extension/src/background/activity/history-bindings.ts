@@ -1,12 +1,8 @@
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
 import type { ActivityScope } from '@/core/activity'
-import type { HistoryFactories } from '@/core/chains/contracts/history'
 import type { ChainFamily } from '@/core/chains/registry'
-import type { createConfiguredActivityHistorySources } from '@/infrastructure/activity'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 
-export type ConfiguredHistorySources = ReturnType<typeof createConfiguredActivityHistorySources>
-export type HistoryFactory = NonNullable<HistoryFactories[ChainFamily]>
 export type ActivityStorageRepository = Pick<
   StorageV2ReadRepository,
   'getActivePointer' | 'getSnapshot'

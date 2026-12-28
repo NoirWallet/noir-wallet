@@ -4,7 +4,12 @@ import {
   type ActivityItem,
   type ActivityScope
 } from '@/core/activity'
-import type { HistoryReader, HistorySnapshot } from '@/core/chains/contracts/history'
+import type {
+  HistoryProvider,
+  HistoryReader,
+  HistorySnapshot
+} from '@/core/chains/contracts/history'
+import type { configureEvmHistory } from '@/infrastructure/activity/configured-history-sources'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import {
@@ -27,8 +32,6 @@ import {
 import { accountIdentityReaders } from '../../account/account-networks'
 import type {
   ActivityStorageRepository,
-  ConfiguredHistorySources,
-  HistoryFactory,
   HistoryReaderContext
 } from '../../activity/history-bindings'
 import { credentialSession } from '../../wallet/credential-session'
@@ -105,10 +108,7 @@ interface EvmHistoryOptions extends HistoryReaderContext {
 }
 
 export function createEvmActivityReader(
-  {
-    evmHistory,
-    baseAcrossHistory
-  }: Pick<ConfiguredHistorySources, 'evmHistory' | 'baseAcrossHistory'>,
+  { evmHistory, baseAcrossHistory }: ReturnType<typeof configureEvmHistory>,
   {
     storageRepository,
     isHistoryActive,
@@ -408,7 +408,8 @@ export function createEvmActivityReader(
   }
 
   const reader: HistoryReader = { readCache: loadCachedEvmItems, refresh }
-  const factory: HistoryFactory = chain => (evmHistory.chainIds.has(chain.id) ? reader : undefined)
+  const createReader: HistoryProvider['createReader'] = chain =>
+    evmHistory.chainIds.has(chain.id) ? reader : undefined
 
   const readPrivateAddress =
     evmHistory.chainIds.size > 0
@@ -425,5 +426,5 @@ export function createEvmActivityReader(
         }
       : undefined
 
-  return { factory, readPrivateAddress, refreshSwapReceipt }
+  return { createReader, readPrivateAddress, refreshSwapReceipt }
 }

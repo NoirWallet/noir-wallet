@@ -28,19 +28,9 @@ import {
   IndexedDbPortfolioCacheRepository,
   IndexedDbStorageV2Repository
 } from '@/infrastructure/persistence/repositories'
-import { formatLogError, logger } from '@/lib/logger'
-import {
-  createEvmBalanceRpc,
-  createNearBalanceSource,
-  createSolanaBalanceSource
-} from '@/services/balance/rpc-sources'
-import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
-import { createBackgroundBitcoinPortfolioCoordinator } from '../chains/bitcoin/bitcoin-transfer'
-import { accountIdentityReaders } from '../account/account-networks'
-import { markWalletNeedsCatchUp } from '../transactions/tx-sync'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import { createPortfolioReaderContext } from './portfolio-readers'
 import {
   isStoredAccountNetworkEnabled,
   withUndeletedWalletAccountMetadata
@@ -100,65 +90,21 @@ export function createBackgroundPortfolioCoordinator(
       family,
       chainId
     )
-  const readers = registerBalanceReaders({
-    common: {
-      storageRepository,
-      cacheRepository,
-      chains,
-      assets,
-      isNetworkEnabled,
-      canCommit: () => runtimeActive
-    },
-    evmNetworks,
-    evmRpc: (config, chainId) => createEvmBalanceRpc(DEFAULT_NETWORK, config, chainId),
-    identityReaders: accountIdentityReaders,
-    invalidateLocal: async scope => {
-      await markWalletNeedsCatchUp(scope.keyDomainId, scope.accountId)
-      backgroundZcashWalletRuntime.requestSync()
-    },
-    bitcoin: () => ({
-      portfolio: createBackgroundBitcoinPortfolioCoordinator(),
-      onError: error => {
-        const { currentWalletId, currentAccountId } = useWalletStore.getState()
-        logger.warn(
-          `Bitcoin portfolio refresh failed: ${formatLogError(error)}`,
-          currentWalletId ?? undefined,
-          currentAccountId ?? undefined
-        )
+  const readers = registerBalanceReaders(
+    createPortfolioReaderContext(
+      {
+        storageRepository,
+        cacheRepository,
+        chains,
+        assets,
+        isNetworkEnabled,
+        canCommit: () => runtimeActive
       },
-      onSettled: source => {
-        if (source) void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
-      }
-    }),
-    sources: {
-      solana: () => createSolanaBalanceSource(DEFAULT_NETWORK, endpointSettings),
-      near: () => createNearBalanceSource(DEFAULT_NETWORK, endpointSettings, nearPortfolioOptions)
-    },
-    zcash: scope => {
-      const wallet = useWalletStore.getState()
-      if (
-        wallet.currentWalletId !== scope.keyDomainId ||
-        wallet.currentAccountId !== scope.accountId ||
-        wallet.currentNetwork !== DEFAULT_NETWORK
-      ) {
-        return { balance: null, status: 'loading', updatedAt: 0 }
-      }
-      const accountData = useAccountDataStore.getState()
-      const balance = accountData.getBalance(DEFAULT_NETWORK, scope.keyDomainId, scope.accountId)
-      const sync = accountData.getWalletSyncState(DEFAULT_NETWORK, scope.keyDomainId)
-      const updatedAt = sync.lastSyncTime ?? 0
-      if (sync.syncReason === 'network_error') {
-        return { balance, status: 'error', errorCode: 'network-unavailable', updatedAt }
-      }
-      if (sync.syncReason === 'sync_stall') {
-        return { balance, status: 'error', errorCode: 'unknown', updatedAt }
-      }
-      if (sync.isSyncing || sync.lastSyncTime === null || balance === null) {
-        return { balance, status: 'loading', updatedAt }
-      }
-      return { balance, status: 'ready', updatedAt }
-    }
-  })
+      evmNetworks,
+      endpointSettings,
+      nearPortfolioOptions
+    )
+  )
   const coordinator = new UnifiedPortfolioCoordinator({
     storageRepository,
     chains,
