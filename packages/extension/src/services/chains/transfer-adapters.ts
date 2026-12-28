@@ -1,64 +1,142 @@
 import { defineChainCapabilities, type TransactionAdapter } from '@/core/chains/chain-adapter'
-import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import {
   estimateSolanaFee,
   nearTokenRegistrationDepositRaw
 } from '@/services/send/send-transfer-model'
-import { bitcoinWalletClient } from './bitcoin/bitcoin-wallet-client'
-import { evmWalletClient } from './evm/evm-wallet-client'
-import { nearWalletClient } from './near/near-wallet-client'
-import { solanaWalletClient } from './solana/solana-wallet-client'
+import { bitcoinWalletClient, type BitcoinWalletClient } from './bitcoin/bitcoin-wallet-client'
 import {
-  sendTransaction,
-  type TransferReview,
-  type TransferSubmission
-} from './wallet-runtime-client'
+  evmWalletClient,
+  type EvmWalletClient,
+  type EvmTransferReview
+} from './evm/evm-wallet-client'
+import {
+  nearWalletClient,
+  type NearWalletClient,
+  type NearTransferReview
+} from './near/near-wallet-client'
+import {
+  solanaWalletClient,
+  type SolanaWalletClient,
+  type SolanaTransferReview
+} from './solana/solana-wallet-client'
+import { reviewedTransfer } from './wallet-runtime-client'
 import { buildZcashTransaction, sendZcashTransaction } from './zcash/zcash-transfer'
 import { zcashWalletRuntimeClient } from './zcash/zcash-wallet-runtime-client'
 
-function reviewedTransfer<
-  Build extends unknown[],
-  Review extends TransferReview,
-  Submission,
-  Estimate extends unknown[],
-  Fee
->(
-  client: {
-    readonly prepareTransfer: (...args: Build) => Promise<Review>
-    readonly approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Submission>
-    readonly rejectTransfer: (id: TransactionId) => Promise<TransactionGraph>
-    readonly resumeTransfer: (id: TransactionId) => Promise<TransferSubmission>
-  },
-  estimateFee: (...args: Estimate) => Promise<Fee>
+type ReviewedClient<
+  Client extends { prepareTransfer: unknown; approveTransfer: unknown; rejectTransfer: unknown }
+> = Pick<Client, 'prepareTransfer' | 'approveTransfer' | 'rejectTransfer'>
+
+export interface ReviewedTransferClients {
+  readonly evm: ReviewedClient<EvmWalletClient> &
+    Pick<EvmWalletClient, 'estimateTransferFee' | 'estimateContractCallFee' | 'prepareContractCall'>
+  readonly bitcoin: ReviewedClient<BitcoinWalletClient>
+  readonly solana: ReviewedClient<SolanaWalletClient>
+  readonly near: ReviewedClient<NearWalletClient>
+}
+
+export function evmTransferOperations(
+  client: Pick<
+    EvmWalletClient,
+    'prepareTransfer' | 'estimateTransferFee' | 'estimateContractCallFee' | 'prepareContractCall'
+  >
 ) {
   return {
     buildTransaction: client.prepareTransfer,
-    estimateFee,
-    sendTransaction: (review: Review) => sendTransaction(client, review),
-    reject: client.rejectTransfer,
-    resumeBroadcast: client.resumeTransfer
-  } satisfies TransactionAdapter<Build, Review, Estimate, Fee, Submission> & {
-    reject: typeof client.rejectTransfer
-    resumeBroadcast: typeof client.resumeTransfer
+    estimateFee: client.estimateTransferFee,
+    estimateContractCallFee: client.estimateContractCallFee,
+    prepareContractCall: client.prepareContractCall
   }
 }
 
-async function probeFee<Review extends TransferReview, Fee>(
-  pending: Promise<Review>,
-  reject: (id: TransactionId) => Promise<TransactionGraph>,
-  readFee: (review: Review) => Fee
-) {
-  const review = await pending
-  try {
-    return readFee(review)
-  } finally {
-    await reject(review.graph.root.id).catch(() => {})
+export const reviewedTransferFactories = {
+  evm(client: ReviewedTransferClients['evm']) {
+    const evm = reviewedTransfer(client)
+    return {
+      ...evm,
+      ...evmTransferOperations(client),
+      reviewFee: (review: EvmTransferReview) => {
+        const summary = review.review.summary
+        if (summary.schema !== 'evm.transaction.v1') return undefined
+        const { maximumFeeWei, valueWei } = summary.fields
+        return {
+          amountRaw: maximumFeeWei,
+          requiredNativeRaw: BigInt(valueWei) + BigInt(maximumFeeWei)
+        }
+      }
+    }
+  },
+  bitcoin(client: ReviewedTransferClients['bitcoin']) {
+    const bitcoin = reviewedTransfer(client)
+    return {
+      ...bitcoin,
+      estimateFee: (...args: Parameters<typeof bitcoin.buildTransaction>) =>
+        bitcoin.probe(
+          args,
+          review => {
+            const feeLimit = review.graph.root.intent?.feeLimit
+            if (!feeLimit || !/^(?:0|[1-9][0-9]*)$/.test(feeLimit.amountRaw)) {
+              throw new Error('Invalid Bitcoin fee estimate')
+            }
+            return feeLimit.amountRaw
+          },
+          true
+        ),
+      reviewFee: (review: Awaited<ReturnType<typeof bitcoin.buildTransaction>>) => {
+        const summary = review.review.summary
+        return summary.schema === 'bitcoin.psbt.v1'
+          ? { amountRaw: summary.fields.feeSats }
+          : undefined
+      }
+    }
+  },
+  solana(client: ReviewedTransferClients['solana']) {
+    const solana = reviewedTransfer(client)
+    return {
+      ...solana,
+      estimateFee: (intent: Parameters<typeof solana.buildTransaction>[0], chainId: string) =>
+        solana.probe(
+          [intent],
+          review => ({ fee: estimateSolanaFee(review, chainId), debit: null }),
+          true
+        ),
+      reviewFee: (review: SolanaTransferReview) => review.graph.root.intent?.feeLimit
+    }
+  },
+  near(client: ReviewedTransferClients['near']) {
+    const near = reviewedTransfer(client)
+    return {
+      ...near,
+      estimateFee: (...args: Parameters<typeof near.buildTransaction>) =>
+        near.probe(
+          args,
+          review => {
+            const amountRaw =
+              review.graph.root.intent?.networkFee?.amountRaw ?? review.debit.maximumFeeRaw
+            const registrationDepositRaw = nearTokenRegistrationDepositRaw(review)
+            return {
+              fee:
+                registrationDepositRaw === null
+                  ? amountRaw
+                  : { amountRaw, details: { registrationDepositRaw } },
+              debit: review.debit
+            }
+          },
+          true
+        ),
+      reviewFee: (review: NearTransferReview) => {
+        const intent = review.graph.root.intent
+        return intent?.networkFee ?? intent?.feeLimit
+      }
+    }
   }
 }
 
 export const transferAdapters = defineChainCapabilities({
   evm: {
-    ...reviewedTransfer(evmWalletClient, evmWalletClient.estimateTransferFee),
+    ...reviewedTransferFactories.evm(evmWalletClient),
+    getTokenAllowance: evmWalletClient.getTokenAllowance,
+    resumeBroadcast: evmWalletClient.resumeTransfer,
     getConfirmationEstimate: evmWalletClient.getConfirmationEstimate,
     getExternalSigningRequest: evmWalletClient.getExternalSigningRequest,
     getNonceRecovery: evmWalletClient.getNonceRecovery,
@@ -67,53 +145,18 @@ export const transferAdapters = defineChainCapabilities({
     prepareCancel: evmWalletClient.prepareCancel,
     prepareSpeedUp: evmWalletClient.prepareSpeedUp
   },
-  bitcoin: reviewedTransfer(
-    bitcoinWalletClient,
-    (...args: Parameters<typeof bitcoinWalletClient.prepareTransfer>) =>
-      probeFee(
-        bitcoinWalletClient.prepareTransfer(...args),
-        bitcoinWalletClient.rejectTransfer,
-        value => {
-          const feeLimit = value.graph.root.intent?.feeLimit
-          if (!feeLimit || !/^(?:0|[1-9][0-9]*)$/.test(feeLimit.amountRaw)) {
-            throw new Error('Invalid Bitcoin fee estimate')
-          }
-          return feeLimit.amountRaw
-        }
-      )
-  ),
-  solana: reviewedTransfer(
-    solanaWalletClient,
-    (intent: Parameters<typeof solanaWalletClient.prepareTransfer>[0], chainId: string) =>
-      probeFee(
-        solanaWalletClient.prepareTransfer(intent),
-        solanaWalletClient.rejectTransfer,
-        value => ({
-          fee: estimateSolanaFee(value, chainId),
-          debit: null
-        })
-      )
-  ),
-  near: reviewedTransfer(
-    nearWalletClient,
-    (...args: Parameters<typeof nearWalletClient.prepareTransfer>) =>
-      probeFee(
-        nearWalletClient.prepareTransfer(...args),
-        nearWalletClient.rejectTransfer,
-        value => {
-          const amountRaw =
-            value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw
-          const registrationDepositRaw = nearTokenRegistrationDepositRaw(value)
-          return {
-            fee:
-              registrationDepositRaw === null
-                ? amountRaw
-                : { amountRaw, details: { registrationDepositRaw } },
-            debit: value.debit
-          }
-        }
-      )
-  ),
+  bitcoin: {
+    ...reviewedTransferFactories.bitcoin(bitcoinWalletClient),
+    resumeBroadcast: bitcoinWalletClient.resumeTransfer
+  },
+  solana: {
+    ...reviewedTransferFactories.solana(solanaWalletClient),
+    resumeBroadcast: solanaWalletClient.resumeTransfer
+  },
+  near: {
+    ...reviewedTransferFactories.near(nearWalletClient),
+    resumeBroadcast: nearWalletClient.resumeTransfer
+  },
   zcash: {
     buildTransaction: buildZcashTransaction,
     estimateFee: zcashWalletRuntimeClient.estimateTransferFee,

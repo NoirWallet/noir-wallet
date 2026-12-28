@@ -37,6 +37,7 @@ import {
 import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 
 import {
+  getQuoteDepositReviewFee,
   resolvePrivateQuoteAddress,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
@@ -375,48 +376,21 @@ export function getPreparedSwapNetworkFee(
   prepared: PreparedQuoteDepositTransfer | null
 ): { readonly amount: string; readonly symbol: string } | null {
   if (!prepared) return null
-  const summary = prepared.review.review.summary
-  if (prepared.family === 'evm' && summary.schema === 'evm.transaction.v1') {
-    return Object.freeze({
-      amount: formatBaseUnitAmount(
-        summary.fields.maximumFeeWei,
-        prepared.source.networkFeeAsset.metadata.decimals
-      ),
-      symbol: prepared.source.networkFeeAsset.metadata.symbol
-    })
-  }
-  if (prepared.family === 'bitcoin' && summary.schema === 'bitcoin.psbt.v1') {
-    return Object.freeze({
-      amount: formatBaseUnitAmount(
-        summary.fields.feeSats,
-        prepared.source.networkFeeAsset.metadata.decimals
-      ),
-      symbol: prepared.source.networkFeeAsset.metadata.symbol
-    })
-  }
-  if (prepared.family === 'solana' || prepared.family === 'near') {
-    const intent = prepared.review.graph.root.intent
-    const amountRaw =
-      prepared.family === 'near'
-        ? (intent?.networkFee?.amountRaw ?? intent?.feeLimit?.amountRaw)
-        : intent?.feeLimit?.amountRaw
-    if (amountRaw === undefined) return null
-    return Object.freeze({
-      amount: formatBaseUnitAmount(amountRaw, prepared.source.networkFeeAsset.metadata.decimals),
-      symbol: prepared.source.networkFeeAsset.metadata.symbol
-    })
-  }
-  return null
+  const fee = getQuoteDepositReviewFee(prepared)
+  if (!fee) return null
+  const { decimals, symbol } = prepared.source.networkFeeAsset.metadata
+  return Object.freeze({ amount: formatBaseUnitAmount(fee.amountRaw, decimals), symbol })
 }
 
 export function isPreparedSwapFeeUnaffordable(
   prepared: PreparedQuoteDepositTransfer | null
 ): boolean {
-  if (prepared?.family !== 'evm') return false
-  const summary = prepared.review.review.summary
-  if (summary.schema !== 'evm.transaction.v1') return false
-  const requiredRaw = BigInt(summary.fields.valueWei) + BigInt(summary.fields.maximumFeeWei)
-  return requiredRaw > BigInt(prepared.source.networkFeeAsset.balance.availableRaw)
+  if (!prepared) return false
+  const requiredRaw = getQuoteDepositReviewFee(prepared)?.requiredNativeRaw
+  return (
+    requiredRaw !== undefined &&
+    requiredRaw > BigInt(prepared.source.networkFeeAsset.balance.availableRaw)
+  )
 }
 
 function formatSwapTokenPortfolioBalance(

@@ -336,7 +336,7 @@ test.describe('quote deposit transfer client', () => {
   test('requires the native balance to cover the prepared EVM value and maximum network fee', () => {
     const prepared = {
       family: 'evm',
-      source: { networkFeeAsset: { balance: { availableRaw: '100' } } },
+      source: { family: 'evm', networkFeeAsset: { balance: { availableRaw: '100' } } },
       review: {
         review: {
           summary: {
@@ -473,13 +473,7 @@ test.describe('quote deposit transfer client', () => {
     ])
     expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets)).toEqual([eth])
     expect(
-      filterConfidentialFundingSourceTokens(
-        [eth, near],
-        model,
-        receiveTargets,
-        '56',
-        NEAR_ASSET_ID
-      )
+      filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, '56', NEAR_ASSET_ID)
     ).toEqual([near])
     expect(
       filterConfidentialFundingSourceTokens(
@@ -2063,6 +2057,44 @@ test.describe('quote deposit transfer client', () => {
       ],
       ['approve', 'transaction:bitcoin:quote', 'b'.repeat(64)]
     ])
+  })
+
+  test('rejects unsupported and mismatched quote routes before invoking a wallet', async () => {
+    const calls = []
+    const wallet = {
+      prepareTransfer: async () => calls.push('prepare'),
+      approveTransfer: async () => calls.push('approve'),
+      rejectTransfer: async () => calls.push('reject')
+    }
+    const client = createQuoteDepositTransferClient({ bitcoin: wallet, evm: wallet })
+    const source = resolveWalletOwnedQuoteAsset(
+      token('nep141:eth.omft.near', 'eth', 18),
+      portfolio(),
+      receiveTargets,
+      mappings
+    )
+    const depositAddress = '0x2222222222222222222222222222222222222222'
+    const input = { source, depositAddress, amountRaw: '1' }
+    const binding = nearIntentsBinding(source, depositAddress, '1')
+    for (const family of ['zcash', 'unknown', 'constructor', 'bitcoin']) {
+      const invalid = { ...input, source: { ...source, family } }
+      await expect(client.estimateMaximum(invalid)).rejects.toThrow(/unavailable/)
+      await expect(client.prepare({ ...invalid, nearIntentsBinding: binding })).rejects.toThrow(
+        /unavailable/
+      )
+      const prepared = { family, source, review: review('transaction:evm:quote') }
+      await expect(client.approve(prepared)).rejects.toThrow(/unavailable/)
+      await expect(client.reject(prepared)).rejects.toThrow(/unavailable/)
+    }
+    const mismatched = { family: 'evm', source, review: review('transaction:evm:quote') }
+    mismatched.review.review.chainId = 'eip155:10'
+    await expect(client.approve(mismatched)).rejects.toThrow(/unavailable/)
+    await expect(client.reject(mismatched)).rejects.toThrow(/unavailable/)
+    await expect(client.prepare({ ...input, rheaSwapBinding: {} })).rejects.toThrow(/unavailable/)
+    await expect(
+      client.prepare({ ...input, nearIntentsBinding: binding, rheaSwapBinding: {} })
+    ).rejects.toThrow(/exactly one/)
+    expect(calls).toEqual([])
   })
 
   test('rejects zero, signed, fractional, and oversized base-unit amounts before routing', async () => {

@@ -29,6 +29,31 @@ export function sendTransaction<Submission>(
   return client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex)
 }
 
+export function reviewedTransfer<
+  Build extends unknown[],
+  Review extends TransferReview,
+  Submission
+>(client: {
+  readonly prepareTransfer: (...args: Build) => Promise<Review>
+  readonly approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Submission>
+  readonly rejectTransfer: (id: TransactionId) => Promise<TransactionGraph>
+}) {
+  return {
+    buildTransaction: client.prepareTransfer,
+    sendTransaction: (review: Review) => sendTransaction(client, review),
+    reject: client.rejectTransfer,
+    async probe<Result>(args: Build, read: (review: Review) => Result, bestEffort = false) {
+      const review = await client.prepareTransfer(...args)
+      try {
+        return read(review)
+      } finally {
+        const cleanup = client.rejectTransfer(review.graph.root.id)
+        await (bestEffort ? cleanup.catch(() => {}) : cleanup)
+      }
+    }
+  }
+}
+
 const transferFingerprintPattern = /^[0-9a-f]{64}$/
 
 export interface TransferSubmission {

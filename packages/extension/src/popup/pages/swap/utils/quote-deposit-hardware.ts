@@ -5,6 +5,7 @@ import {
 } from '@/services/hardware/wallet-signing'
 import {
   openQuoteDepositInteraction,
+  quoteDepositSigningRequest,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositExecutionMode,
   type QuoteDepositTransferSubmission
@@ -45,22 +46,18 @@ export async function finishQuoteDepositSubmission(input: {
   let submission = input.submission
   let result = submission.value
   if (result.status === 'external-signature-required' && input.hostedSigning) {
-    const family = submission.family === 'bitcoin' ? 'bitcoin' : 'evm'
-    try {
-      const outcome = await completeHardwareExternalSignature({
-        family,
-        transactionId: result.transactionId,
-        title: input.pendingApproval ? 'Approve' : 'Swap',
-        network: input.networkName
-      })
-      if (outcome !== 'signed') {
-        window.close()
-        return { kind: 'closed' }
-      }
-    } catch (handoffError) {
-      throw handoffError
+    const { family, transactionId } = quoteDepositSigningRequest(submission)
+    const outcome = await completeHardwareExternalSignature({
+      family,
+      transactionId,
+      title: input.pendingApproval ? 'Approve' : 'Swap',
+      network: input.networkName
+    })
+    if (outcome !== 'signed') {
+      window.close()
+      return { kind: 'closed' }
     }
-    result = await resumeHardwareExternalSignature(family, result.transactionId)
+    result = await resumeHardwareExternalSignature(family, transactionId)
     submission = { ...submission, value: result } as QuoteDepositTransferSubmission
   }
   if (result.status === 'external-signature-required') {

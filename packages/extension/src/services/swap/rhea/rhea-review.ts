@@ -8,7 +8,8 @@ import {
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
-import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import type { EvmWalletClient } from '@/services/chains/evm/evm-wallet-client'
+import { evmTransferOperations, transferAdapters } from '@/services/chains/transfer-adapters'
 import {
   quoteDepositTransferClient,
   type PreparedQuoteDepositTransfer,
@@ -89,7 +90,7 @@ function approvalFeeFields(action: ReviewedAction) {
 type ReviewClients = {
   rhea: Pick<typeof rheaSwapClient, 'getEvmTransactionPlan' | 'getEvmSignaturePlan'>
   wallet: Pick<
-    typeof evmWalletClient,
+    EvmWalletClient,
     | 'getTokenAllowance'
     | 'prepareContractCall'
     | 'prepareTransfer'
@@ -120,12 +121,11 @@ function reviewEvm(
 async function reviewEvm(
   mode: 'prepare' | 'estimate',
   input: EstimateInput,
-  { rhea, wallet, reject }: ReviewClients = {
-    rhea: rheaSwapClient,
-    wallet: evmWalletClient,
-    reject: quoteDepositTransferClient.reject
-  }
+  clients?: ReviewClients
 ): Promise<RheaEvmReviewResult | EstimateResult> {
+  const rhea = clients?.rhea ?? rheaSwapClient
+  const wallet = clients ? evmTransferOperations(clients.wallet) : transferAdapters.evm
+  const reject = clients?.reject ?? quoteDepositTransferClient.reject
   const { source, execution, binding, executionMode, debugRequestId, measure, measureRead } = input
   const { quoteHandle } = binding
   const chainId = source.chain.chain.id
@@ -149,7 +149,7 @@ async function reviewEvm(
       chainId,
       owner: source.refundAddress,
       executionMode,
-      getTokenAllowance: wallet.getTokenAllowance
+      getTokenAllowance: clients?.wallet.getTokenAllowance ?? transferAdapters.evm.getTokenAllowance
     })
   )
   if (!input.isCurrent()) return { kind: 'cancelled' }
@@ -203,7 +203,7 @@ async function reviewEvm(
       ...(stationPaysGas ? { stationPaysGas: true } : {})
     }
     return nativeTransfer
-      ? wallet.estimateTransferFee(transferIntent(), options)
+      ? wallet.estimateFee(transferIntent(), options)
       : wallet.estimateContractCallFee(callIntent(), options)
   }
   const prepare = () => {
@@ -223,7 +223,7 @@ async function reviewEvm(
       debugRequestId
     }
     return nativeTransfer
-      ? measure('evm-prepare-transfer', () => wallet.prepareTransfer(transferIntent(), options))
+      ? measure('evm-prepare-transfer', () => wallet.buildTransaction(transferIntent(), options))
       : measure('evm-prepare-contract-call', () =>
           wallet.prepareContractCall(callIntent(), options)
         )
