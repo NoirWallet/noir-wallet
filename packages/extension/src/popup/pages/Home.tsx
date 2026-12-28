@@ -1034,7 +1034,7 @@ export function Home({
             />
           ) : null}
 
-          <HomeAdBanner />
+          <HomeAdBanner walletId={effectiveWalletId} accountId={effectiveAccountId} />
 
           {/* Tabs */}
           <Tabs

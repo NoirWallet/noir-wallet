@@ -21,6 +21,7 @@ import {
   type AccountNetworkView
 } from '../../services/account-networks-client'
 import {
+  defaultPrivateKeyExportChainId,
   getPrivateKeyExportErrorMessage,
   isValidPrivateKeyExport,
   privateKeyFooterAction,
@@ -83,6 +84,7 @@ export function ExportPrivateKey() {
   const [searchParams] = useSearchParams()
   const walletId = searchParams.get('walletId') ?? ''
   const accountId = searchParams.get('accountId') ?? ''
+  const requestedChain = searchParams.get('chain')
   const [networks, setNetworks] = useState<readonly AccountNetworkView[]>([])
   const [hardware, setHardware] = useState(false)
   const [chainId, setChainId] = useState('')
@@ -130,7 +132,7 @@ export function ExportPrivateKey() {
         setChainId(current =>
           visible.some(network => network.chain.id === current)
             ? current
-            : (visible[0]?.chain.id ?? '')
+            : defaultPrivateKeyExportChainId(visible, requestedChain)
         )
       })
       .catch(reason => {
@@ -145,7 +147,7 @@ export function ExportPrivateKey() {
     return () => {
       cancelled = true
     }
-  }, [accountId, walletId, loadAttempt])
+  }, [accountId, walletId, loadAttempt, requestedChain])
 
   const networkGroups = useMemo(() => groupAccountNetworksForDisplay(networks), [networks])
   const selectedGroup = useMemo(
