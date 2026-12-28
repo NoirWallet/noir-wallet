@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
-import { classifyError, getResponseErrorMessage } from '@/lib/errors'
-import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
-import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash-transaction-completion'
-import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { readShieldDepositFee } from '@/services/dapp/dapp-approval-request'
+import { classifyError } from '@/lib/errors'
+import { readShieldDepositFee, requirePendingApproval } from '@/services/dapp/dapp-approval-request'
+import {
+  approvePendingRequest,
+  rejectPendingApproval,
+  subscribeToApprovalTransactionResult
+} from '@/services/dapp/approval-submit'
 import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
 import { MULTI_ACCOUNT_CONNECT_ACTIONS, type ApprovalActionFlags } from '../utils/actions'
 import type { useFees } from './use-fees'
@@ -24,14 +26,11 @@ export function useDecision(
   const [showResult, setShowResult] = useState(false)
   const [inlineSigningActive, setInlineSigningActive] = useState(false)
   const decisionInFlight = useRef(false)
-  const resultListenerRef = useRef<
-    Parameters<typeof chrome.runtime.onMessage.addListener>[0] | null
-  >(null)
+  const unsubscribeResult = useRef<(() => void) | null>(null)
 
   useEffect(
     () => () => {
-      if (resultListenerRef.current)
-        chrome.runtime.onMessage.removeListener(resultListenerRef.current)
+      unsubscribeResult.current?.()
     },
     []
   )
@@ -63,11 +62,7 @@ export function useDecision(
     if (!approved) {
       input.setIsLoading(true)
       try {
-        await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
-          requestId: input.requestId,
-          success: false
-        })
+        await rejectPendingApproval(input.requestId)
       } catch (err) {
         console.error('Failed to send rejection:', err)
       }
@@ -77,22 +72,19 @@ export function useDecision(
 
     input.setIsLoading(true)
     try {
+      const requestId = input.requestId
+      if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
       if (flags.requiresZcashAccountReady) {
-        const response = await chrome.runtime.sendMessage({
-          type: 'GET_PENDING_REQUEST',
-          requestId: input.requestId
-        })
-        if (response?.error || !response?.request) {
-          throw new Error(getResponseErrorMessage(response) || 'Request not found or expired')
-        }
+        const request = await requirePendingApproval(requestId)
         if (
           fees.isBonsai &&
-          (response.request.action !== input.action ||
-            response.request.data?.fundingSource !== 'bonsai' ||
-            response.request.data.bonsaiFeeZats !== input.data.bonsaiFeeZats ||
-            response.request.data.sourceAddress !== input.data.sourceAddress ||
-            response.request.data.to !== input.data.to ||
-            response.request.data.amount !== input.data.amount)
+          (request.action !== input.action ||
+            request.action === 'exportViewingKey' ||
+            request.data.fundingSource !== 'bonsai' ||
+            request.data.bonsaiFeeZats !== input.data.bonsaiFeeZats ||
+            request.data.sourceAddress !== input.data.sourceAddress ||
+            request.data.to !== input.data.to ||
+            request.data.amount !== input.data.amount)
         ) {
           throw new Error(t('dapp.invalidFeeReview'))
         }
@@ -120,59 +112,39 @@ export function useDecision(
         )
         setShowResult(true)
 
-        const resultListener = (msg: any, sender: chrome.runtime.MessageSender) => {
-          if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-          if (msg.type === 'DAPP_TX_RESULT' && msg.requestId === input.requestId) {
-            chrome.runtime.onMessage.removeListener(resultListener)
-            if (resultListenerRef.current === resultListener) resultListenerRef.current = null
-            if (msg.success) {
-              updateStep('submitted', { txHash: msg.txHash })
-            } else if (msg.completionPending === true) {
-              updateStep('pending', { error: TRANSACTION_PENDING_MESSAGE })
-            } else {
-              updateStep('failed', { error: getZcashTransactionFailureMessage(msg.error) })
-            }
+        const unsubscribe = subscribeToApprovalTransactionResult(
+          requestId,
+          ({ step, ...result }) => {
+            if (unsubscribeResult.current === unsubscribe) unsubscribeResult.current = null
+            updateStep(step, result)
           }
-        }
-        resultListenerRef.current = resultListener
-        chrome.runtime.onMessage.addListener(resultListener)
-        const response = await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
-          requestId: input.requestId,
-          success: true,
-          ...approvalFee
-        })
-        if (response?.success !== true)
-          throw new Error(
-            getResponseErrorMessage(response) || 'The approval could not be completed'
-          )
+        )
+        unsubscribeResult.current = unsubscribe
+        await approvePendingRequest(requestId, approvalFee)
         return true
       } else {
-        const response = (await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
-          requestId: input.requestId,
-          success: true,
-          ...(options?.inlineSigning ? { inlineSigning: true } : {}),
-          ...(fees.hasShieldDepositFee
-            ? { feeZats: readShieldDepositFee(input.data).feeZats }
-            : {}),
-          ...(privacy.privacyTransferEligible
-            ? { transferPrivacyRevision: input.data.transferPrivacyRevision }
-            : {}),
-          ...(MULTI_ACCOUNT_CONNECT_ACTIONS.has(input.action) &&
-          (input.data.accounts?.length ?? 0) > 0
-            ? { selectedIds: input.selectedIds }
-            : {}),
-          ...(flags.isMultichainConnect ? { selectedScopes: input.selectedScopes } : {})
-        })) as { success?: boolean; error?: string; review?: unknown } | undefined
+        const response = await approvePendingRequest(
+          requestId,
+          {
+            ...(options?.inlineSigning ? { inlineSigning: true } : {}),
+            ...(fees.hasShieldDepositFee
+              ? { feeZats: readShieldDepositFee(input.data).feeZats }
+              : {}),
+            ...(privacy.privacyTransferEligible
+              ? { transferPrivacyRevision: input.data.transferPrivacyRevision }
+              : {}),
+            ...(MULTI_ACCOUNT_CONNECT_ACTIONS.has(input.action) &&
+            (input.data.accounts?.length ?? 0) > 0
+              ? { selectedIds: input.selectedIds }
+              : {}),
+            ...(flags.isMultichainConnect ? { selectedScopes: input.selectedScopes } : {})
+          },
+          fees.hasShieldDepositFee
+        )
         if (fees.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
           return false
-        if (fees.hasShieldDepositFee && response?.review !== undefined) {
-          fees.applyShieldFee(readShieldDepositFee(response.review))
-        } else if (response?.success !== true) {
-          throw new Error(
-            getResponseErrorMessage(response) || 'The approval could not be completed'
-          )
+        if (response.status === 'shield-fee-review') {
+          fees.applyShieldFee(response.fee)
         } else if (options?.inlineSigning) {
           input.setIsLoading(false)
           decisionInFlight.current = false
@@ -185,10 +157,8 @@ export function useDecision(
     } catch (err) {
       if (fees.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
         return false
-      if (resultListenerRef.current) {
-        chrome.runtime.onMessage.removeListener(resultListenerRef.current)
-        resultListenerRef.current = null
-      }
+      unsubscribeResult.current?.()
+      unsubscribeResult.current = null
       if (input.action === 'exportViewingKey') {
         input.setError({ key: 'dapp.shareKeyFailed' })
       } else if (fees.hasShieldDepositFee) {

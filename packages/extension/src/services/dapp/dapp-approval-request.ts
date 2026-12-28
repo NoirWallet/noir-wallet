@@ -1,9 +1,11 @@
 import { isRecord } from '@/lib/record'
-import { classifyError } from '@/lib/errors'
+import { classifyError, getResponseErrorMessage } from '@/lib/errors'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { Network } from '@/types'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import type { NetworkFeeTier } from '@/core/transactions/domain'
 import { presentDAppSite } from './dapp-site'
 
 export function canRetryPendingApprovalLoad(error: string): boolean {
@@ -75,6 +77,56 @@ export type DAppApprovalRequest = DAppApprovalRequestBase &
 export type PendingApprovalResponse =
   | { readonly status: 'ready'; readonly request: DAppApprovalRequest }
   | { readonly status: 'error'; readonly error: string }
+
+type PendingApprovalLoad =
+  | Extract<PendingApprovalResponse, { status: 'ready' }>
+  | { readonly status: 'error'; readonly error: string; readonly retryable: boolean }
+  | { readonly status: 'transport-error' }
+
+type ApprovalReviewUpdate =
+  | { type: 'DAPP_NETWORK_FEE_TIER_CHANGE'; feeTier: NetworkFeeTier }
+  | { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE'; amountRaw: string }
+  | { type: 'DAPP_EVM_FEE_SELECTION_CHANGE'; feeSelection: EvmFeeSelection }
+  | { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE'; enabled: boolean }
+
+function requestPendingApproval(requestId: string): Promise<unknown> {
+  return chrome.runtime.sendMessage({ type: 'GET_PENDING_REQUEST', requestId })
+}
+
+export async function loadPendingApproval(requestId: string): Promise<PendingApprovalLoad> {
+  let response: unknown
+  try {
+    response = await requestPendingApproval(requestId)
+  } catch {
+    return { status: 'transport-error' }
+  }
+  const parsed = parsePendingApprovalResponse(response, requestId)
+  return parsed.status === 'error'
+    ? { ...parsed, retryable: canRetryPendingApprovalLoad(parsed.error) }
+    : parsed
+}
+
+export async function requirePendingApproval(requestId: string): Promise<DAppApprovalRequest> {
+  const response = await requestPendingApproval(requestId)
+  if (!isRecord(response) || response.error || !response.request) {
+    throw new Error(getResponseErrorMessage(response) || 'Request not found or expired')
+  }
+  const parsed = parsePendingApprovalResponse(response, requestId)
+  if (parsed.status === 'error') throw new Error(parsed.error)
+  return parsed.request
+}
+
+export async function updateApprovalReview(
+  requestId: string,
+  update: ApprovalReviewUpdate,
+  messages: Readonly<{ failed: string; invalid: string }>
+): Promise<Record<string, unknown>> {
+  const response: unknown = await chrome.runtime.sendMessage({ ...update, requestId })
+  if (!isRecord(response)) throw new Error(messages.failed)
+  if (typeof response.error === 'string') throw new Error(response.error)
+  if (!isRecord(response.data)) throw new Error(messages.invalid)
+  return response.data
+}
 
 export function readBonsaiApprovalFee(value: unknown) {
   if (typeof value !== 'string' || !/^[1-9]\d{0,15}$/.test(value)) return null
