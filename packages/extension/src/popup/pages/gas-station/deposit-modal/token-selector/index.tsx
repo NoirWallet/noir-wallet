@@ -3,6 +3,7 @@ import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { useDepositTokenSelector, type DepositTokenRow } from './use-deposit-token-selector'
 
 interface GasStationDepositTokenSelectorProps {
@@ -105,7 +106,12 @@ export function GasStationDepositTokenSelector({
                     size={32}
                   />
                   <div className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{token.symbol}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm font-medium">{token.symbol}</span>
+                      {token.asset.fundingSource ? (
+                        <ZcashFundingBadge source={token.asset.fundingSource} />
+                      ) : null}
+                    </span>
                     <span className="block truncate text-xs text-muted">{token.network}</span>
                   </div>
                   <div className="min-w-0 max-w-[45%] text-right">

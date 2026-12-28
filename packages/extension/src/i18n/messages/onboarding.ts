@@ -290,6 +290,7 @@ export const onboardingMessages = {
     '現有錢包資料仍保存在這部裝置上。Noir Wallet 不會開啟尚未完成升級的錢包。'
   ],
   nearAccountKindLabel: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  nearSkip: ['Skip', '건너뛰기', '略過'],
   nearAccountKindNamed: [
     'A readable name like alice.near',
     'alice.near처럼 읽기 쉬운 이름',

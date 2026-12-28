@@ -9,7 +9,12 @@ import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runti
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
 import { credentialSession } from '../wallet/credential-session'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
+import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
+import {
+  isAccountNetworkEnabled,
+  parseSelectedNetworkFamilies,
+  type AccountNetworkFamily
+} from '@/core/wallet/account-network-selection'
 import { retainedWalletSwitchRoute } from '@/core/wallet/retained-wallet-switch-route'
 import { inspectZcashTransparentAccountHistory } from '@/services/chains/zcash/zcash-account-history'
 import { softwareAccountPreviewIndexes } from '@/core/wallet/account-index'
@@ -185,8 +190,21 @@ export async function handleAddWalletAccount(
   options: {
     readonly birthdayHeight?: number
     readonly expectedDerivationIndex?: number
+    readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
   } = {}
 ): Promise<{ accountId: string; credentialStatus: string; nearNamedAccount: boolean }> {
+  const selectedNetworkFamilies =
+    options.selectedNetworkFamilies === undefined
+      ? undefined
+      : parseSelectedNetworkFamilies(options.selectedNetworkFamilies)
+  if (
+    selectedNetworkFamilies &&
+    !selectedNetworkFamilies.every(family =>
+      isNewWalletFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__)
+    )
+  ) {
+    throw new Error('Selected network is unavailable')
+  }
   syncScheduler.pauseForTx()
   try {
     const idle = await syncScheduler.quiesceWalletForMutation(walletId)
@@ -202,7 +220,7 @@ export async function handleAddWalletAccount(
       accountId = await backgroundZcashWalletRuntime.addNewAccountAuthoritatively(
         walletId,
         accountName,
-        options
+        selectedNetworkFamilies ? { ...options, selectedNetworkFamilies } : options
       )
     } finally {
       credentialSession.releaseDescriptorRemoval()

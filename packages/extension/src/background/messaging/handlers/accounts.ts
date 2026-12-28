@@ -106,7 +106,12 @@ const handleAddAccount: RuntimeHandler = (message, _sender, sendResponse) => {
         ...(message.birthdayHeight === undefined ? {} : { birthdayHeight: message.birthdayHeight }),
         ...(message.expectedDerivationIndex === undefined
           ? {}
-          : { expectedDerivationIndex: message.expectedDerivationIndex })
+          : { expectedDerivationIndex: message.expectedDerivationIndex }),
+        ...(message.selectedNetworkFamilies === undefined
+          ? {}
+          : {
+              selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
+            })
       })
     )
     .then(result => {

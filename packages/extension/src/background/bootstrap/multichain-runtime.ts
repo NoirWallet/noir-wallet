@@ -59,6 +59,7 @@ import { createRheaSwapActions } from '../swap/rhea/rhea-swap-actions'
 import { createBackgroundWorkbenchDAppHandler } from '../dapp/workbench/workbench-dapp'
 import { taskFeaturesEnabled } from '@/services/task/task-features'
 import { createBackgroundTaskFundingLoopService } from '../task/task-funding'
+import { backgroundSwapTokenCatalog } from '../swap/swap-token-catalog'
 import { BackgroundMultichainSessionDAppHandler } from '../dapp/multichain-session-dapp-handler'
 import { openNetworkManager, openTokenManager } from '../surface/wallet-surface'
 import {
@@ -365,7 +366,7 @@ export async function reloadMultichainRuntime(
           ? createBackgroundTaskFundingLoopService({
               endpointSettings: settings,
               getShield: () => backgroundState.confidentialFundingCoordinator,
-              getProtocolTokens: () => backgroundState.intentsFullCatalogTokens,
+              readProtocolTokens: () => backgroundSwapTokenCatalog.read(),
               refreshProtocolAssets: refreshIntentsProtocolAssets,
               zcash: taskZcashFundingPort
             })

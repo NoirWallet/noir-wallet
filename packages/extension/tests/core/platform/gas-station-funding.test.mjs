@@ -839,6 +839,55 @@ test('Gas Station deposit binds refund addresses from the signing wallet only', 
   }
 })
 
+test('Gas Station ZEC binding queries the lowercase compressed identity pubkey', async () => {
+  const address = '02' + 'AB'.repeat(32)
+  const normalized = address.toLowerCase()
+  const scope = 'mainnet:wallet-1:account-1'
+  const store = useGasStationBindingStore.getState()
+  try {
+    store.clearVerifiedBindings()
+    let queried = ''
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      scope,
+      family: 'zec',
+      address,
+      api: {
+        bindings: async keys => {
+          queried = keys[0]
+          return {
+            supported_families: ['zec'],
+            items: [{ chain_family: 'zec', address: normalized, bound: true }]
+          }
+        }
+      },
+      bindAddress: async () => {
+        throw new Error('unexpected bind')
+      }
+    })
+    assert.equal(queried, `zec:${normalized}`)
+    assert.equal(store.hasVerifiedBinding(scope, 'zec', normalized), true)
+    await assert.rejects(
+      ensureGasStationDepositRefundBound({
+        mainKeyDomainId: 'wallet-1',
+        keyDomainId: 'wallet-1',
+        scope,
+        family: 'zec',
+        address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+        api: {
+          bindings: async () => {
+            throw new Error('unexpected lookup')
+          }
+        }
+      }),
+      /ZEC Gas Station address unavailable/
+    )
+  } finally {
+    store.clearVerifiedBindings()
+  }
+})
+
 async function verifyGasStationFundingContinuation(failWriteAt) {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
@@ -848,13 +897,19 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
   const stored = new Map()
   const { initialStatus, failedWriteStatus, expectedWriteFailures } = {
     'initial-settlement': {
-      initialStatus: 'SETTLED', failedWriteStatus: 'SETTLED', expectedWriteFailures: 2
+      initialStatus: 'SETTLED',
+      failedWriteStatus: 'SETTLED',
+      expectedWriteFailures: 2
     },
     'polled-progress': {
-      initialStatus: 'PENDING', failedWriteStatus: 'SENT', expectedWriteFailures: 1
+      initialStatus: 'PENDING',
+      failedWriteStatus: 'SENT',
+      expectedWriteFailures: 1
     },
     'polled-settlement': {
-      initialStatus: 'SENT', failedWriteStatus: 'SETTLED', expectedWriteFailures: 1
+      initialStatus: 'SENT',
+      failedWriteStatus: 'SETTLED',
+      expectedWriteFailures: 1
     }
   }[failWriteAt] ?? { initialStatus: 'SETTLED', expectedWriteFailures: 0 }
   let writeFailures = 0

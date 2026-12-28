@@ -1351,7 +1351,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     optional: {
       accountName: isShortString,
       birthdayHeight: isPositiveBirthdayHeight,
-      expectedDerivationIndex: isSelectableAccountIndex
+      expectedDerivationIndex: isSelectableAccountIndex,
+      selectedNetworkFamilies: isSelectedNetworkFamilies
     }
   },
   SET_ACCOUNT_NETWORK_SELECTION: {

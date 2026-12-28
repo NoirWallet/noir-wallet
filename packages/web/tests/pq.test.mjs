@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
+import {
+  ADAPTER_FAMILIES,
+  CHAIN_FAMILY_POLICY,
+  DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS
+} from '../../extension/src/config/multichain-feature-flags.ts'
+import { BUILTIN_EVM_NETWORKS } from '../../extension/src/config/networks.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../extension/src/core/swap/rhea-swap-request.ts'
 import { fetchMarket } from '../src/home/privacy/market.ts'
 import {
@@ -85,26 +91,16 @@ test('the RPC registry is read every fifteen minutes; a failure keeps the last f
 })
 
 test('the chains in Noir and coming soon match the extension', () => {
-  const read = path => readFileSync(new URL(`../../extension/src/${path}`, import.meta.url), 'utf8')
-  // The default build: Zcash and the EVM networks; Bitcoin, Solana and NEAR are flagged off
-  const flags = read('config/multichain-feature-flags.ts')
-  const defaults = flags.match(
-    /DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object\.freeze\(\[([^\]]*)\]/
-  )[1]
-  assert.deepEqual(
-    [...defaults.matchAll(/([A-Z]+)_CHAIN_FEATURE_FLAG/g)].map(match => match[1]),
-    ['ZCASH', 'EVM']
-  )
-  for (const flag of ['BITCOIN', 'SOLANA', 'NEAR']) {
-    assert.match(flags, new RegExp(`${flag}_CHAIN_FEATURE_FLAG = 'chain\\.`))
+  assert.deepEqual(DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS, ['chain.zcash', 'chain.evm', 'chain.near'])
+  for (const family of ADAPTER_FAMILIES) {
+    assert.equal(CHAIN_FAMILY_POLICY[family].flag, `chain.${family}`)
   }
-  assert.deepEqual([...COMING_SOON].sort(), ['bitcoin', 'near', 'solana'])
-  // The built-in EVM mainnets, by chain ID
-  const networks = read('config/networks.ts')
-  const mainnets = networks.slice(
-    networks.indexOf('export const BUILTIN_EVM_NETWORKS'),
-    networks.indexOf('testnet:', networks.indexOf('export const BUILTIN_EVM_NETWORKS'))
-  )
+  const upcoming = ADAPTER_FAMILIES.filter(
+    family => !CHAIN_FAMILY_POLICY[family].defaultEnabled
+  ).sort()
+  assert.deepEqual([...COMING_SOON].sort(), upcoming)
+  assert.deepEqual(upcoming, ['bitcoin', 'solana'])
+  assert.ok(NOIR_CHAINS.includes('near'))
   const CHAIN_IDS = {
     1: 'ethereum',
     56: 'bnb-chain',
@@ -112,10 +108,7 @@ test('the chains in Noir and coming soon match the extension', () => {
     42161: 'arbitrum',
     137: 'polygon'
   }
-  const ids = [...mainnets.matchAll(/numericChainId: ([\d_]+)/g)].map(
-    // Long IDs are written with separators, such as 42_161
-    match => CHAIN_IDS[match[1].replaceAll('_', '')]
-  )
+  const ids = BUILTIN_EVM_NETWORKS.mainnet.map(network => CHAIN_IDS[network.numericChainId])
   assert.ok(!ids.includes(undefined), 'a built-in EVM network the dashboard does not list')
   assert.deepEqual([...ids].sort(), [...NOIR_EVM_CHAINS].sort())
   assert.ok(NOIR_CHAINS.includes('zcash'))

@@ -1,10 +1,21 @@
 import type { QuoteResult } from '@/services/clients/near-intents/one-click/intents-api'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
+import type { FeeTier } from '@/config/fee'
 import type { Network } from '@/types'
+import type { QuoteBinding } from '@/types/wallet'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import type {
+  SendTransactionParams,
+  TransactionResult
+} from '@/services/chains/zcash/zcash-transaction-types'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { createOneClickOrder } from '@/core/transactions/one-click-order'
 import {
   createNearIntentsSwapBinding,
   quoteDepositTransferClient,
+  submitZcashQuoteDeposit,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositTransferClient,
   type QuoteDepositTransferSubmission,
@@ -15,7 +26,8 @@ import {
   isGasStationBindFamily,
   type GasStationBindFamily
 } from '@/core/gas-station/supported-chains'
-import { resolveGasStationDepositPair } from './deposit-quote'
+import { resolveGasStationDepositPair, type GasStationZcashDepositSource } from './deposit-quote'
+import type { DepositEstimate } from '@/core/zcash/fee-policy'
 
 type DepositTransfer = PreparedQuoteDepositTransfer<GasStationBindFamily>
 
@@ -25,6 +37,7 @@ function isGasStationDepositTransfer(
   return isGasStationBindFamily(prepared.family)
 }
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
+export type GasStationDepositSource = WalletOwnedQuoteAsset | GasStationZcashDepositSource
 
 export interface DepositSendContext {
   readonly network: Network
@@ -37,6 +50,8 @@ export interface DepositSendContext {
   readonly boundRefundAddress: string
   /** Recheck the active wallet, account and network immediately before signing. */
   readonly isActive: () => boolean
+  readonly account?: AccountNetworksView | null
+  readonly feeTier?: FeeTier
 }
 
 export interface DepositSendRequest {
@@ -44,10 +59,30 @@ export interface DepositSendRequest {
   readonly assetId: string
   readonly amountRaw: string
   readonly quote: QuoteResult
-  readonly source: WalletOwnedQuoteAsset
+  readonly source: GasStationDepositSource
 }
 
-export interface PreparedDepositSend {
+export interface PreparedZcashDepositSend {
+  readonly family: 'zcash'
+  readonly source: GasStationZcashDepositSource
+  readonly amountZec: string
+  readonly feeZats: string
+  readonly fee: string
+  readonly payment: Pick<
+    SendTransactionParams,
+    'marginalFeeZats' | 'feeQuoteId' | 'feeTier' | 'nu8'
+  >
+  readonly quoteBinding: QuoteBinding
+  readonly quote: DepositQuote
+  readonly recipient: string
+  readonly context: DepositSendContext
+  readonly assetId: string
+  readonly amountRaw: string
+  readonly request: DepositSendRequest
+}
+
+export interface PreparedMultichainDepositSend {
+  readonly family: GasStationBindFamily
   readonly prepared: DepositTransfer
   readonly quote: DepositQuote
   readonly recipient: string
@@ -55,6 +90,29 @@ export interface PreparedDepositSend {
   readonly assetId: string
   readonly amountRaw: string
   readonly request: DepositSendRequest
+}
+
+export type PreparedDepositSend = PreparedMultichainDepositSend | PreparedZcashDepositSend
+
+export type GasStationDepositSubmission =
+  | QuoteDepositTransferSubmission
+  | Readonly<{
+      family: 'zcash'
+      value: Awaited<ReturnType<typeof submitZcashQuoteDeposit>>
+    }>
+
+export interface ZcashDepositSendDependencies {
+  readonly estimateDeposit?: (input: {
+    sourceAddress: string
+    fundingSource: GasStationZcashDepositSource['fundingSource']
+    to: string
+    amount: string
+    feeTier: FeeTier
+  }) => Promise<DepositEstimate>
+  readonly submit?: typeof submitZcashQuoteDeposit
+  readonly sendTransaction?: (
+    input: SendTransactionParams
+  ) => Promise<TransactionResult | { step: 'sync-required' }>
 }
 
 function validate(input: DepositSendRequest): {
@@ -82,7 +140,8 @@ function validate(input: DepositSendRequest): {
     network: context.network,
     portfolio: context.portfolio,
     catalog: context.catalog,
-    target: context.target
+    target: context.target,
+    requireFresh: false
   })
   const held = context.portfolio.assets.filter(asset => asset.asset.id === input.assetId)
   const quote = input.quote.quoteStatus === 'success' ? input.quote.quoteSuccessResult?.quote : null
@@ -116,7 +175,7 @@ export function matchesGasStationDepositReview({
   prepared,
   quote,
   recipient
-}: Pick<PreparedDepositSend, 'prepared' | 'quote' | 'recipient'>): boolean {
+}: Pick<PreparedMultichainDepositSend, 'prepared' | 'quote' | 'recipient'>): boolean {
   const intent = prepared.review.graph.root.intent
   const binding = intent?.protocol
   const { source } = prepared
@@ -143,7 +202,65 @@ export function matchesGasStationDepositReview({
   )
 }
 
-function validatePrepared(send: PreparedDepositSend): void {
+function validateZcash(input: DepositSendRequest): {
+  pair: NonNullable<ReturnType<typeof resolveGasStationDepositPair>>
+  quote: DepositQuote
+  source: GasStationZcashDepositSource
+} {
+  const { context, source } = input
+  if (source.family !== 'zcash')
+    throw new Error('Gas Station deposit account or source has changed')
+  if (
+    context.network !== 'mainnet' ||
+    !context.walletId ||
+    !context.accountId ||
+    context.portfolio.scope.keyDomainId !== context.walletId ||
+    context.portfolio.scope.accountId !== context.accountId ||
+    !context.isActive() ||
+    !context.boundRefundAddress ||
+    source.refundAddress !== context.boundRefundAddress ||
+    source.sourceAddress !== source.refundAddress ||
+    source.asset.asset.id !== input.assetId ||
+    source.chain.chain.id !== source.asset.asset.chainId ||
+    (source.fundingSource !== 'transparent' && source.fundingSource !== 'shielded') ||
+    !/^[1-9]\d{0,77}$/.test(input.amountRaw) ||
+    !/^\d+$/.test(source.availableRaw) ||
+    BigInt(input.amountRaw) > BigInt(source.availableRaw)
+  )
+    throw new Error('Gas Station deposit account or source has changed')
+  // Zcash sync can mark the portfolio stale after a successful quote; spend the reviewed source.
+  const pair = resolveGasStationDepositPair({
+    assetId: input.assetId,
+    network: context.network,
+    portfolio: context.portfolio,
+    catalog: context.catalog,
+    target: context.target,
+    requireFresh: false
+  })
+  const held = context.portfolio.assets.filter(asset => asset.asset.id === input.assetId)
+  const quote = input.quote.quoteStatus === 'success' ? input.quote.quoteSuccessResult?.quote : null
+  if (
+    !pair ||
+    source.sourceAssetId !== pair.origin.assetId ||
+    held.length !== 1 ||
+    held[0].asset.id !== source.asset.asset.id ||
+    held[0].asset.chainId !== source.asset.asset.chainId ||
+    held[0].metadata.decimals !== source.asset.metadata.decimals ||
+    !quote ||
+    quote.amountIn !== input.amountRaw ||
+    !/^[1-9]\d{0,77}$/.test(quote.amountOut) ||
+    !/^[1-9]\d{0,77}$/.test(quote.minAmountOut) ||
+    BigInt(quote.minAmountOut) > BigInt(quote.amountOut) ||
+    !quote.depositAddress ||
+    quote.depositMemo ||
+    !Number.isSafeInteger(Date.parse(quote.deadline)) ||
+    Date.parse(quote.deadline) <= Date.now()
+  )
+    throw new Error('Gas Station deposit quote is invalid or expired')
+  return { pair, quote, source }
+}
+
+function validatePrepared(send: PreparedMultichainDepositSend): void {
   const { prepared, quote, recipient, context } = send
   const current = validate(send.request)
   if (
@@ -174,14 +291,127 @@ function validatePrepared(send: PreparedDepositSend): void {
     throw new Error('Gas Station deposit review no longer matches the quote or account')
 }
 
+function paymentFromEstimate(
+  estimate: DepositEstimate,
+  feeTier: FeeTier
+): PreparedZcashDepositSend['payment'] {
+  if ('feeQuote' in estimate) {
+    return {
+      feeQuoteId: estimate.feeQuote.id,
+      marginalFeeZats: Number(estimate.marginalFeeZats),
+      feeTier
+    }
+  }
+  return { nu8: estimate.nu8, feeTier }
+}
+
+function sameZcashPayment(reviewed: PreparedZcashDepositSend, estimate: DepositEstimate): boolean {
+  if (estimate.feeZats !== reviewed.feeZats) return false
+  if ('feeQuote' in estimate) {
+    return (
+      reviewed.payment.feeQuoteId === estimate.feeQuote.id &&
+      String(reviewed.payment.marginalFeeZats) === estimate.marginalFeeZats
+    )
+  }
+  return reviewed.payment.nu8?.quoteId === estimate.nu8.quoteId
+}
+
+function createZcashQuoteBinding(
+  source: GasStationZcashDepositSource,
+  pair: NonNullable<ReturnType<typeof resolveGasStationDepositPair>>,
+  quote: DepositQuote
+): QuoteBinding {
+  const viewer = {
+    chainFamily: 'zcash' as const,
+    walletAddress: source.viewerAddress,
+    signingMode:
+      source.fundingSource === 'shielded' ? ('derived' as const) : ('transparent' as const)
+  }
+  return Object.freeze({
+    provider: 'near-intents',
+    userAction: 'swap',
+    isCrossChain: true,
+    destinationChain: 'near',
+    depositAddress: quote.depositAddress,
+    oneClickOrder: createOneClickOrder(quote.depositAddress, undefined, viewer),
+    originAsset: pair.origin.assetId,
+    destinationAsset: pair.destination.assetId,
+    expectedAmountOut: quote.amountOut,
+    minAmountOut: quote.minAmountOut,
+    recipient: pair.recipient,
+    fundingSource: source.fundingSource,
+    sourceAddress: source.sourceAddress,
+    refundTo: source.refundAddress,
+    deadline: Date.parse(quote.deadline)
+  })
+}
+
+async function prepareZcashDepositSend(
+  input: DepositSendRequest,
+  dependencies: ZcashDepositSendDependencies
+): Promise<PreparedZcashDepositSend> {
+  const { pair, quote, source } = validateZcash(input)
+  const feeTier = input.context.feeTier ?? 'standard'
+  const amountZec = formatBaseUnitDecimalAmount(input.amountRaw, source.asset.metadata.decimals)
+  const estimate = await (dependencies.estimateDeposit ?? zcashWalletRuntimeClient.estimateDeposit)(
+    {
+      sourceAddress: source.sourceAddress,
+      fundingSource: source.fundingSource,
+      to: quote.depositAddress,
+      amount: amountZec,
+      feeTier
+    }
+  )
+  if (
+    !/^[1-9]\d*$/.test(estimate.feeZats) ||
+    BigInt(input.amountRaw) + BigInt(estimate.feeZats) > BigInt(source.availableRaw)
+  )
+    throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
+  return Object.freeze({
+    family: 'zcash',
+    source,
+    amountZec,
+    feeZats: estimate.feeZats,
+    fee: formatBaseUnitDecimalAmount(estimate.feeZats, source.asset.metadata.decimals),
+    payment: paymentFromEstimate(estimate, feeTier),
+    quoteBinding: createZcashQuoteBinding(source, pair, quote),
+    quote,
+    recipient: pair.recipient,
+    context: input.context,
+    assetId: input.assetId,
+    amountRaw: input.amountRaw,
+    request: input
+  })
+}
+
+function validatePreparedZcash(send: PreparedZcashDepositSend): void {
+  const current = validateZcash(send.request)
+  if (
+    current.quote !== send.quote ||
+    current.pair.recipient !== send.recipient ||
+    send.request.source !== send.source ||
+    send.quoteBinding.depositAddress !== send.quote.depositAddress ||
+    send.quoteBinding.refundTo !== send.context.boundRefundAddress ||
+    send.quoteBinding.expectedAmountOut !== send.quote.amountOut ||
+    send.quoteBinding.minAmountOut !== send.quote.minAmountOut ||
+    send.quoteBinding.fundingSource !== send.source.fundingSource ||
+    send.amountZec !==
+      formatBaseUnitDecimalAmount(send.amountRaw, send.source.asset.metadata.decimals) ||
+    Date.parse(send.quote.deadline) <= Date.now()
+  )
+    throw new Error('Gas Station deposit review no longer matches the quote or account')
+}
+
 /** Caller must supply an owned source and a freshly verified active account. */
 export async function prepareGasStationDepositSend(
   input: DepositSendRequest,
   client: Pick<
     QuoteDepositTransferClient,
     'prepare' | 'approve' | 'reject'
-  > = quoteDepositTransferClient
+  > = quoteDepositTransferClient,
+  zcash: ZcashDepositSendDependencies = {}
 ): Promise<PreparedDepositSend> {
+  if (input.source.family === 'zcash') return prepareZcashDepositSend(input, zcash)
   const { pair, quote } = validate(input)
   const binding = createNearIntentsSwapBinding({
     source: { ...input.source, sourceAssetId: pair.origin.assetId },
@@ -203,7 +433,8 @@ export async function prepareGasStationDepositSend(
     })
     if (!isGasStationDepositTransfer(prepared))
       throw new Error('Gas Station deposit route is unsupported')
-    const send: PreparedDepositSend = {
+    const send: PreparedMultichainDepositSend = {
+      family: prepared.family,
       prepared,
       quote,
       recipient: pair.recipient,
@@ -223,8 +454,54 @@ export async function prepareGasStationDepositSend(
 /** Fail closed before approval; discard the prepared transaction on invalidation or rejection. */
 export async function approveGasStationDepositSend(
   send: PreparedDepositSend,
-  client: Pick<QuoteDepositTransferClient, 'approve' | 'reject'> = quoteDepositTransferClient
-): Promise<QuoteDepositTransferSubmission> {
+  client: Pick<QuoteDepositTransferClient, 'approve' | 'reject'> = quoteDepositTransferClient,
+  zcash: ZcashDepositSendDependencies = {}
+): Promise<GasStationDepositSubmission> {
+  if (send.family === 'zcash') {
+    validatePreparedZcash(send)
+    const feeTier = send.context.feeTier ?? 'standard'
+    const estimate = await (zcash.estimateDeposit ?? zcashWalletRuntimeClient.estimateDeposit)({
+      sourceAddress: send.source.sourceAddress,
+      fundingSource: send.source.fundingSource,
+      to: send.quote.depositAddress,
+      amount: send.amountZec,
+      feeTier
+    })
+    if (!sameZcashPayment(send, estimate)) {
+      throw new Error('Network fee changed. Review again.')
+    }
+    validatePreparedZcash(send)
+    if (!zcash.sendTransaction) throw new Error('Zcash deposit send is unavailable')
+    const value = await (zcash.submit ?? submitZcashQuoteDeposit)(
+      {
+        network: send.context.network,
+        walletId: send.context.walletId,
+        accountId: send.context.accountId,
+        account: send.context.account
+      },
+      {
+        to: send.quote.depositAddress,
+        amount: send.amountZec,
+        from: send.source.sourceAddress,
+        fromType: send.source.fundingSource,
+        displayTo: send.recipient,
+        quoteBinding: send.quoteBinding,
+        monitorParams: {
+          depositAddress: send.quote.depositAddress,
+          tokenInSymbol: 'ZEC',
+          tokenOutSymbol: 'USDC',
+          amountOut: formatBaseUnitDecimalAmount(send.quote.amountOut, 6),
+          actionName: 'Swap',
+          originChain: 'zcash',
+          destinationChain: 'near'
+        },
+        fee: send.fee,
+        ...send.payment
+      },
+      zcash.sendTransaction
+    )
+    return Object.freeze({ family: 'zcash' as const, value })
+  }
   try {
     validatePrepared(send)
   } catch (error) {
@@ -238,5 +515,17 @@ export async function rejectGasStationDepositSend(
   send: PreparedDepositSend,
   client: Pick<QuoteDepositTransferClient, 'reject'> = quoteDepositTransferClient
 ): Promise<void> {
+  if (send.family === 'zcash') return
   await client.reject(send.prepared)
+}
+
+export function isBroadcastGasStationDeposit(submission: GasStationDepositSubmission): boolean {
+  if (submission.family === 'zcash') {
+    return (
+      submission.value.step === 'success' ||
+      submission.value.step === 'pending' ||
+      Boolean('txHash' in submission.value && submission.value.txHash)
+    )
+  }
+  return submission.value.status === 'broadcast'
 }

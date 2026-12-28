@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import { AccountNetworksCoordinator } from '../../../src/background/account/account-networks.ts'
 import {
+  defaultAddAccountNetworkFamilies,
   getDefaultImportNetworkFamilies,
   isAccountChainEnabled,
   isAccountNetworkEnabled,
@@ -195,6 +196,45 @@ test.describe('Account networks coordinator', () => {
       'bitcoin'
     ])
     expect(getDefaultImportNetworkFamilies(12, ['zcash'])).toEqual([])
+    expect(
+      defaultAddAccountNetworkFamilies({
+        accounts: [
+          {
+            derivationIndex: 0,
+            networkSelections: { mainnet: ['zcash', 'near'], testnet: ['evm'] }
+          },
+          {
+            derivationIndex: 1,
+            networkSelections: { mainnet: ['evm'], testnet: ['zcash'] }
+          }
+        ],
+        network: 'mainnet',
+        availableFamilies: ['zcash', 'evm', 'near']
+      })
+    ).toEqual(['zcash', 'near'])
+    expect(
+      defaultAddAccountNetworkFamilies({
+        accounts: [
+          {
+            derivationIndex: 2,
+            networkSelections: { mainnet: ['evm', 'near'], testnet: ['zcash'] }
+          },
+          {
+            derivationIndex: 4,
+            networkSelections: { mainnet: ['zcash'], testnet: ['evm'] }
+          }
+        ],
+        network: 'mainnet',
+        availableFamilies: ['zcash', 'evm', 'bitcoin', 'near']
+      })
+    ).toEqual(['evm', 'near'])
+    expect(
+      defaultAddAccountNetworkFamilies({
+        accounts: [],
+        network: 'mainnet',
+        availableFamilies: ['zcash', 'evm', 'near']
+      })
+    ).toEqual(['zcash', 'evm'])
     expect(() => parseSelectedNetworkFamilies(['evm', 'evm'])).toThrow()
     const account = { networkSelections: { testnet: defaults } }
     expect(isAccountNetworkEnabled(account, 'testnet', 'zcash')).toBe(false)

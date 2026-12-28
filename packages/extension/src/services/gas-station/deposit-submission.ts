@@ -1,4 +1,5 @@
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
+import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
 import {
   isGasStationBindFamily,
   normalizeGasStationBindingAddress
@@ -12,11 +13,17 @@ import { readGasStationAccountContext } from './account-scope'
 import { gasStationApi } from './api/popup-client'
 import {
   approveGasStationDepositSend,
+  isBroadcastGasStationDeposit,
   prepareGasStationDepositSend,
   type DepositSendRequest,
-  type PreparedDepositSend
+  type PreparedDepositSend,
+  type ZcashDepositSendDependencies
 } from './deposit-client'
-import { ensureGasStationDepositRefundBound } from './ensure-binding'
+import { resolveGasStationDepositGasCredit } from './deposit-quote'
+import {
+  ensureGasStationDepositRefundBound,
+  resolveGasStationZecBindingAddress
+} from './ensure-binding'
 
 function isActiveDepositAccount(
   context: Pick<DepositSendRequest['context'], 'network' | 'walletId' | 'accountId'>
@@ -45,22 +52,47 @@ export function resolveGasStationDepositSource(
 export async function prepareGasStationDeposit(
   input: Omit<DepositSendRequest, 'context'> & {
     readonly context: Omit<DepositSendRequest['context'], 'boundRefundAddress' | 'isActive'>
-    readonly accountCatalog: Parameters<typeof resolveGasStationPrimaryAccountFromCatalog>[0]
+    readonly accountCatalog: AccountNetworksCatalogView | null
+    readonly creditAccount: NonNullable<ReturnType<typeof resolveGasStationDepositGasCredit>>
     readonly isCurrent: () => boolean
   }
 ): Promise<PreparedDepositSend | null> {
   const { context, source, isCurrent } = input
-  if (!isGasStationBindFamily(source.family))
+  if (source.family !== 'zcash' && !isGasStationBindFamily(source.family))
     throw new Error('Gas Station deposit route is unsupported')
-  await ensureGasStationDepositRefundBound({
-    mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)?.walletId,
-    keyDomainId: context.walletId,
-    scope: gasStationBalanceScope(context.network, context.walletId, context.accountId),
-    family: source.family,
-    address: source.refundAddress,
-    api: gasStationApi,
-    isCurrent
-  })
+  const mainKeyDomainId = resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)?.walletId
+  const credit = resolveGasStationDepositGasCredit(
+    input.accountCatalog,
+    source.family,
+    source.chain.chain.id
+  )
+  if (
+    !credit ||
+    credit.chainFamily !== input.creditAccount.chainFamily ||
+    credit.address !==
+      normalizeGasStationBindingAddress(credit.chainFamily, input.creditAccount.address)
+  ) {
+    throw new Error('Gas Station deposit credit account has changed')
+  }
+  if (!isCurrent() || !isActiveDepositAccount(context)) return null
+  const binding =
+    source.family === 'zcash'
+      ? mainKeyDomainId === context.walletId && context.account?.walletSource.kind === 'software'
+        ? { family: 'zec' as const, address: await resolveGasStationZecBindingAddress() }
+        : null
+      : { family: source.family, address: source.refundAddress }
+  for (const identity of [binding, { family: credit.chainFamily, address: credit.address }]) {
+    if (!isCurrent() || !isActiveDepositAccount(context)) return null
+    if (!identity) continue
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId,
+      keyDomainId: context.walletId,
+      scope: gasStationBalanceScope(context.network, context.walletId, context.accountId),
+      ...identity,
+      api: gasStationApi,
+      isCurrent: () => isCurrent() && isActiveDepositAccount(context)
+    })
+  }
   if (!isCurrent()) return null
 
   return prepareGasStationDepositSend({
@@ -79,11 +111,15 @@ export async function prepareGasStationDeposit(
 export async function submitGasStationDeposit(
   send: PreparedDepositSend,
   scope: string | null,
-  onBroadcast: () => void
+  onBroadcast: () => void,
+  zcash?: ZcashDepositSendDependencies
 ): Promise<string | null> {
   try {
-    const submission = await approveGasStationDepositSend(send)
-    if (submission.value.status !== 'broadcast') {
+    const submission = await approveGasStationDepositSend(send, undefined, zcash)
+    if (submission.family === 'zcash' && submission.value.step === 'failed') {
+      return submission.value.error || 'Zcash deposit failed. Check activity before retrying.'
+    }
+    if (!isBroadcastGasStationDeposit(submission)) {
       return 'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
     }
 

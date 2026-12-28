@@ -9,13 +9,14 @@ import type { GasStationChain } from './catalog-types'
 
 const bindingFamilies = ['evm', 'near', 'solana'] as const
 export type GasStationBindFamily = (typeof bindingFamilies)[number]
+export type GasStationBindingFamily = GasStationBindFamily | 'zec'
 
 export function isGasStationBindFamily(family: string): family is GasStationBindFamily {
   return bindingFamilies.some(candidate => candidate === family)
 }
 
 export function normalizeGasStationBindingAddress(family: string, address: string): string {
-  return family === 'evm' || family === 'near' ? address.toLowerCase() : address
+  return family === 'evm' || family === 'near' || family === 'zec' ? address.toLowerCase() : address
 }
 
 export function supportsGasStationFunding(family: string): family is 'evm' | 'near' {

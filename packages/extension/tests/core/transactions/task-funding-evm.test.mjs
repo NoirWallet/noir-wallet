@@ -195,8 +195,8 @@ function fakeBsc() {
   }
   const port = {
     chainId: BSC,
-    nativeAsset: () => BNB,
-    shieldZecAsset: () => SHIELD_ZEC,
+    nativeAsset: async () => BNB,
+    shieldZecAsset: async () => SHIELD_ZEC,
     getBalance: async (address, block) =>
       (block === undefined
         ? (state.balances.get(address) ?? 0n)
@@ -3867,6 +3867,24 @@ test('only a fresh one-address task is funded from Zcash, and only a build with 
   await expect(
     without.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
   ).rejects.toThrow('Funding a task from Zcash is unavailable in this wallet build')
+
+  // Without the token list there is nothing to swap into: refused in words the page can show.
+  for (const missing of ['nativeAsset', 'shieldZecAsset']) {
+    const unlisted = service({
+      tasks: evmTasks(1),
+      bsc: { ...bsc, port: { ...bsc.port, [missing]: async () => null } },
+      now,
+      shield: bscShield(now).shield,
+      zcash: zcash.port
+    })
+    await expect(
+      unlisted.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+    ).rejects.toMatchObject({
+      name: 'TaskRefusedError',
+      message: 'Token list is temporarily unavailable. Please try again shortly.'
+    })
+  }
+  expect(zcash.quotes.size).toBe(0)
 })
 
 test('a task address that trades is topped up from Zcash, withdraws to Shield and keeps trading', async () => {
