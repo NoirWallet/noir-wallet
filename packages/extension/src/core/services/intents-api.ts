@@ -29,7 +29,7 @@ export interface QuoteParams {
   amount: string
   refundTo: string
   recipient: string
-  gasDepositsChainFamily?: 'evm' | 'solana' | 'near'
+  gasDepositsChainFamily?: 'evm' | 'solana' | 'near' | 'zcash'
   gasDepositsAddress?: string
   slippageTolerance?: number
   validateQuoteRequest?: boolean

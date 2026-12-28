@@ -31,11 +31,10 @@ export const gasStationMessages = {
   benefitAllTransactions: ['Use for all transactions', '모든 거래에 사용', '可用於所有交易'],
   depositNow: ['Deposit Now', '지금 입금', '立即存入'],
   gasBalance: ['Gas Balance', '가스 잔액', 'Gas 餘額'],
-  mergeBalance: ['{amount} available to merge', '{amount} 병합 가능', '{amount} 可合併'],
-  mergeToMainAccount: [
-    'Merge this balance into the main account',
-    '이 잔액을 메인 계정으로 병합',
-    '將此餘額合併到主帳戶'
+  mergeBalance: [
+    'Migrate {amount} gas to your main account.',
+    '{amount} 가스를 메인 계정으로 이전하세요.',
+    '將 {amount} Gas 遷移至主帳戶。'
   ],
   confirmMerge: ['Merge Balance', '잔액 병합', '合併餘額'],
   confirmMergeDetail: [

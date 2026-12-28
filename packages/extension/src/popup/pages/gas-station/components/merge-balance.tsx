@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
-import { Tooltip } from '@/popup/components/ui/tooltip'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { useGasStationMerge } from '../hooks/use-merge'
 
@@ -11,6 +10,7 @@ export function GasStationMergeBalance({ onMerged }: { onMerged?: () => void }) 
   const [confirmOpen, setConfirmOpen] = useState(false)
   if (!mergeState.balance) return null
   const amount = formatFiatAmount(mergeState.balance, { showSign: true })
+  const [mergePrefix, mergeSuffix] = t('gasStation.mergeBalance').split('{amount}')
   const errorMessage =
     mergeState.errorCode === 600010
       ? t('gasStation.mergeFrozen')
@@ -22,22 +22,17 @@ export function GasStationMergeBalance({ onMerged }: { onMerged?: () => void }) 
 
   return (
     <>
-      <Tooltip
-        content={t('gasStation.mergeToMainAccount')}
-        side="bottom"
-        sideOffset={8}
-        className="rounded-md bg-[#313141] px-2 py-1.5 text-xs font-normal leading-[18px] text-white"
+      <button
+        type="button"
+        className="mt-2 max-w-full rounded-lg px-2 py-1 text-center text-sm font-medium leading-[18px] text-[#A7A9AF] hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        aria-label={t('gasStation.mergeBalance', { amount })}
+        disabled={mergeState.merging}
+        onClick={() => setConfirmOpen(true)}
       >
-        <button
-          type="button"
-          className="mt-3 rounded-lg px-2 py-1 text-sm font-medium leading-[18px] text-[#00D18A] hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          aria-label={t('gasStation.mergeBalance', { amount })}
-          disabled={mergeState.merging}
-          onClick={() => setConfirmOpen(true)}
-        >
-          {amount}
-        </button>
-      </Tooltip>
+        {mergePrefix}
+        <strong className="font-bold">{amount}</strong>
+        {mergeSuffix}
+      </button>
       <Dialog
         open={confirmOpen}
         onOpenChange={open => {

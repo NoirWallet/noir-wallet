@@ -2,7 +2,7 @@ import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-elig
 import { useGasStationBindingStore } from '@/store/gas-station-store'
 import type { ChainFamily, GasStationApi } from './api/endpoints'
 
-export type GasStationBindFamily = Exclude<ChainFamily, 'zec'>
+export type GasStationBindFamily = ChainFamily
 
 export class GasStationBindingError extends Error {
   constructor(message: string) {
@@ -16,6 +16,35 @@ export function normalizeGasStationBindingAddress(
   address: string
 ): string {
   return family === 'solana' ? address : address.toLowerCase()
+}
+
+function isGasStationZecBindingAddress(address: string): boolean {
+  return /^[0-9a-f]{66}$/.test(address)
+}
+
+/** Resolve the index-0 compressed ZEC pubkey used as the Gas Station bind identity. */
+export async function resolveGasStationZecBindingAddress(): Promise<string> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'GAS_STATION_ZEC_ADDRESS'
+  })
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    !('result' in response) ||
+    !response.result ||
+    typeof response.result !== 'object' ||
+    !('family' in response.result) ||
+    response.result.family !== 'zec' ||
+    !('address' in response.result) ||
+    typeof response.result.address !== 'string'
+  ) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
+  const address = normalizeGasStationBindingAddress('zec', response.result.address)
+  if (!isGasStationZecBindingAddress(address)) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
+  return address
 }
 
 function isBoundAddress(
@@ -70,6 +99,9 @@ export async function ensureGasStationAddressBound(input: {
 }): Promise<string> {
   const address = normalizeGasStationBindingAddress(input.family, input.address)
   if (!address) throw new GasStationBindingError('Gas Station address is unavailable')
+  if (input.family === 'zec' && !isGasStationZecBindingAddress(address)) {
+    throw new GasStationBindingError('ZEC Gas Station address unavailable')
+  }
   const failureMessage =
     input.bindFailureMessage ??
     'Unable to bind this address. Verify the active account and try again.'

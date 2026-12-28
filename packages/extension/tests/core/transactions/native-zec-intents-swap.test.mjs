@@ -1,7 +1,13 @@
 import { after, test } from 'node:test'
+import { strict as assert } from 'node:assert'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
-import { zatsToZec, zecToZats } from '../../../src/core/services/native-zec-intents-swap.ts'
+import {
+  isNativeZecIntentsSwapBinding,
+  readNearIntentsZcashDepositDeadline,
+  zatsToZec,
+  zecToZats
+} from '../../../src/core/services/native-zec-intents-swap.ts'
 
 globalThis.location = {
   href: 'chrome-extension://test/src/background/index.js',
@@ -865,4 +871,26 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     if (originalLocks === undefined) delete globalThis.navigator.locks
     else Object.defineProperty(globalThis.navigator, 'locks', originalLocks)
   }
+})
+
+test('1Click ZEC deposits keep a deadline without a native Intents quote handle', () => {
+  const depositAddress = `t1${'B'.repeat(33)}`
+  const refundTo = `t1${'A'.repeat(33)}`
+  const deadline = Date.now() + 60_000
+  const binding = {
+    provider: 'near-intents',
+    depositAddress,
+    refundTo,
+    deadline,
+    oneClickOrder: { depositAddress }
+  }
+  assert.equal(isNativeZecIntentsSwapBinding(binding), false)
+  assert.equal(readNearIntentsZcashDepositDeadline(binding, depositAddress), deadline)
+  assert.equal(isNativeZecIntentsSwapBinding({ ...binding, quoteHandle: 'quote-one' }), true)
+  assert.throws(
+    () =>
+      readNearIntentsZcashDepositDeadline({ ...binding, quoteHandle: 'quote-one' }, depositAddress),
+    /quote changed/
+  )
+  assert.throws(() => readNearIntentsZcashDepositDeadline(binding, refundTo), /quote changed/)
 })

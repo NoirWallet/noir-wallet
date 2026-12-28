@@ -386,9 +386,13 @@ export function Home({
   )
   const hardwareNetworksPending =
     !storageV2Account && interactionRequired && (accountNetworksLoading || accountContextChanging)
+  // Hardware wallets cannot sign Gas Station identity, bind, withdraw, or complete deposit signing.
+  const currentAccountIsHardware = storageV2Account
+    ? storageV2Account.walletSource.kind === 'hardware'
+    : interactionRequired
   const currentAccountShowsGasStation = storageV2Account
-    ? !catalogZcashOnlyAccount
-    : !localZcashOnlyAccount && !hardwareNetworksPending
+    ? !catalogZcashOnlyAccount && !currentAccountIsHardware
+    : !localZcashOnlyAccount && !hardwareNetworksPending && !currentAccountIsHardware
   const showGasStationEntry = accountCatalog
     ? Boolean(resolveGasStationPrimaryAccountFromCatalog(accountCatalog)) &&
       currentAccountShowsGasStation

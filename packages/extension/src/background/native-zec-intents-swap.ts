@@ -884,6 +884,11 @@ export class NativeZecIntentsSwapCoordinator {
     })
   }
 
+  async hasDepositAddress(depositAddress: string): Promise<boolean> {
+    if (!depositAddress) return false
+    return (await this.list()).some(record => record.depositAddress === depositAddress)
+  }
+
   async get(quoteId: string): Promise<NativeZecIntentsSwapReview> {
     await this.assertUnlocked()
     const record = await this.read(quoteId)
