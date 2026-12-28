@@ -5,6 +5,7 @@ import {
   readFourMemeStatus,
   writeFourMemeStatus
 } from '../../../src/background/dapp/four-meme/store.ts'
+import { reportFourMemeOmniTrade } from '../../../src/services/dapp/four-meme/order-status.ts'
 
 function withChromeStorage(run) {
   const originalChrome = globalThis.chrome
@@ -156,5 +157,38 @@ test('status records keep the Omni Trade report id', async () => {
     assert.equal(stored?.depositAddress, 't1fc2ms67Pzw4V5eVdTQbrX1DfnZdTXJ8s6')
     assert.equal(stored?.amount, '0.002')
     assert.equal(stored?.estimatedOut, '1800000000000000')
+  })
+})
+
+test('recovery finds a lost Omni Trade response or reports the original quote', async context => {
+  globalThis.__RHEA_SEND_ACCESS_TOKEN__ = ''
+  globalThis.__RHEA_SWAP_ACCESS_TOKEN__ = 'test-token'
+  const reports = []
+  context.mock.method(globalThis, 'fetch', async (url, init) => {
+    const path = new URL(url).pathname
+    if (path === '/api/swap/history') {
+      return Response.json({ data: { record_list: [{ from_hash: '0xABC', id: '123' }] } })
+    }
+    if (path === '/crosschain/swap/report') {
+      reports.push(JSON.parse(init.body))
+      return Response.json({ data: { id: '456' } })
+    }
+    return Response.json({ result: { result: [...new TextEncoder().encode('null')] } })
+  })
+  await withChromeStorage(async () => {
+    const scope = ['mainnet', 'wallet-1', 'account-1', 'shield']
+    for (const [hash, expected] of [['abc', '123'], ['def', '456']]) {
+      await writeFourMemeStatus(...scope, {
+        status: 'confirming', referenceId: 'order', requestId: hash,
+        transactionHash: hash, quoteId: `quote-${hash}`
+      })
+      const stored = await readFourMemeStatus(...scope, 'order', hash)
+      const id = await reportFourMemeOmniTrade({
+        direction: 'shield', receiving: `0x${'1'.repeat(40)}`, shielded: 'test-recipient',
+        sourceHash: stored.transactionHash, quoteId: stored.quoteId, recovering: true
+      })
+      assert.equal(id, expected)
+    }
+    assert.deepEqual(reports.map(body => [body.from_hash, body.swapId]), [['def', 'quote-def']])
   })
 })

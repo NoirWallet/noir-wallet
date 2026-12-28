@@ -275,6 +275,7 @@ async function refreshFourMemeStatus(input: {
   const reportRecordId =
     input.stored.reportRecordId ??
     (await reportStoredFourMemeOmniTrade({
+      recovering: true,
       origin: input.origin,
       scope: input.scope,
       direction: input.direction,
@@ -302,7 +303,7 @@ async function refreshFourMemeStatus(input: {
 }
 
 interface FourMemeReportContext {
-  readonly quoteId?: string
+  readonly recovering: boolean
   readonly origin: string
   readonly scope: FourMemeScope
   readonly direction: FourMemeDirection
@@ -345,7 +346,8 @@ async function submitFourMemeReport(input: FourMemeReportContext): Promise<strin
       sourceHash: input.stored.transactionHash,
       ...(input.stored.depositAddress ? { depositAddress: input.stored.depositAddress } : {}),
       ...(input.stored.estimatedOut ? { estimatedOut: input.stored.estimatedOut } : {}),
-      quoteId: input.quoteId
+      quoteId: input.stored.quoteId,
+      recovering: input.recovering
     })
     if (reportRecordId) {
       await persistStatus(
@@ -798,6 +800,7 @@ export async function executeFourMemeShield(input: {
     const estimatedOut = fourMemeEstimatedOutRaw(input.direction, review.estimatedReceived)
     const submitted = {
       status,
+      quoteId: build.quoteId,
       referenceId: input.params.referenceId,
       requestId: input.requestId,
       amount: input.amount,
@@ -807,7 +810,7 @@ export async function executeFourMemeShield(input: {
     } as const
     await persistStatus(input.scope, input.direction, submitted)
     if (executed.transactionHash) {
-      await reportStoredFourMemeOmniTrade({ ...input, stored: submitted, quoteId: build.quoteId })
+      await reportStoredFourMemeOmniTrade({ ...input, stored: submitted, recovering: false })
     }
     return Object.freeze({
       id: `${input.direction}:${input.params.referenceId}:${input.requestId}`,

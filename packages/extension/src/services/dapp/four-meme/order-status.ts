@@ -123,9 +123,17 @@ export async function reportFourMemeOmniTrade(
   input: Omit<FourMemeOmniTradeReportInput, 'sender' | 'recipient' | 'mcaAccountId'> & {
     receiving: string
     shielded: string
+    recovering: boolean
   }
 ): Promise<string | undefined> {
   const participants = fourMemeParticipants(input.direction, input.receiving, input.shielded)
+  if (input.recovering) {
+    const previous = await readFourMemeOmniTradeHistoryRecordIdBySender(
+      participants.sender,
+      input.sourceHash
+    )
+    if (previous) return previous
+  }
   const mcaAccountId = await readFourMemeMcaAccountId(input.receiving).catch(() => null)
   const data = await postFourMemeRheaJson(
     REPORT_URL,
