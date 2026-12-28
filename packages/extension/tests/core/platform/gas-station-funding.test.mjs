@@ -941,8 +941,9 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
     },
     activity: stationActivity
   }
-  const started = await coordinator.start(input)
-  const duplicate = await coordinator.start(input)
+  const [started, duplicate] = failWriteAt
+    ? [await coordinator.start(input), await coordinator.start(input)]
+    : await Promise.all([coordinator.start(input), coordinator.start(input)])
   assert.equal(duplicate.id, started.id)
   const graphs = await repository.list({ scope: activityScope })
   assert.equal(graphs.length, 1)
@@ -969,7 +970,7 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
   assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
 }
 
-test('Request gas creates one Activity record and continues after the popup is gone', async () => {
+test('Concurrent gas requests for one intent create one Activity record and continue after the popup is gone', async () => {
   await verifyGasStationFundingContinuation()
 })
 
