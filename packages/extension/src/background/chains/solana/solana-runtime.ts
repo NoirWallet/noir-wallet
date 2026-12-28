@@ -4,6 +4,11 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { networkSwitchSolanaPending } from '../../bootstrap/context'
 import { areSolanaOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
+import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
+import {
+  createDAppSessionScope,
+  SOLANA_SESSION_METHODS
+} from '../../dapp/dapp-session-capabilities'
 import { createBackgroundSolanaDAppHandler } from '../../dapp/solana/solana-dapp'
 import { solanaTransferHandlers } from '../../messaging/handlers/transfers/solana'
 import {
@@ -13,7 +18,7 @@ import {
 import type { FamilyRuntime } from '../runtime-bindings'
 import { createBackgroundSolanaTransferController } from './solana-transfer'
 
-export const solanaRuntime: FamilyRuntime<'solana'> = {
+export const solanaRuntime: FamilyRuntime = {
   enabled: areSolanaOperationsEnabled(),
   handlers: solanaTransferHandlers,
   controller: () => backgroundState.solanaTransferController,
@@ -39,18 +44,23 @@ export const solanaRuntime: FamilyRuntime<'solana'> = {
       : null
     backgroundState.solanaTransferController = controller
     return () => {
-      backgroundState.solanaDAppHandler = controller
-        ? createBackgroundSolanaDAppHandler(settings)
-        : null
-      const scope = controller
-        ? resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
-        : undefined
-      return {
-        solana: backgroundState.solanaDAppHandler,
-        ...(scope && {
-          solanaScope: { chainId: scope.chainId, chainName: scope.displayName, iconChain: 'solana' }
-        })
-      }
+      const handler = controller ? createBackgroundSolanaDAppHandler(settings) : null
+      backgroundState.solanaDAppHandler = handler
+      if (!handler) return
+      const scope = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+      return [
+        createDAppSessionScope(
+          {
+            family: 'solana',
+            chainId: scope.chainId,
+            chainName: scope.displayName,
+            iconChain: 'solana',
+            methods: SOLANA_SESSION_METHODS,
+            invoke: dispatchDAppChainRequest.bind(null, 'solana')
+          },
+          handler
+        )
+      ]
     }
   }
 }

@@ -1,4 +1,5 @@
-import type { SigningCapability, ZcashMessageSignature } from '@/core/chains/contracts/signing'
+import type { MessageSigning, ZcashMessageSignature } from '@/core/chains/contracts/signing'
+import type { IdentitySigningMode } from '@/core/wallet/identity-cache'
 
 interface ZcashSigningContext {
   readonly core: {
@@ -28,4 +29,11 @@ export const zcashDAppSigning = {
     const signed = await core.signMessage(message, approvedAccountIndex)
     return { ...signed, signingMode: 'current' as const }
   }
-} satisfies SigningCapability<'zcash', ZcashSigningContext>
+} satisfies MessageSigning<
+  ZcashSigningContext,
+  { readonly message: string; readonly mode?: IdentitySigningMode },
+  ZcashMessageSignature & {
+    readonly signingMode: IdentitySigningMode
+    readonly originAddress?: string
+  }
+>

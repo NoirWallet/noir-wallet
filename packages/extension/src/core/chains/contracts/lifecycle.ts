@@ -6,13 +6,13 @@ interface ChainMonitor {
   handleAlarm(): Promise<unknown>
 }
 
-export interface ChainLifecycle<Context, Session, PreparationContext> {
+export interface ChainLifecycle<Context, PreparationContext, Binding> {
   readonly prepare?: (context: PreparationContext) => Promise<void>
   readonly dispose?: () => void
   readonly reload?: (context: Context, cancel: boolean) => Promise<void>
   readonly resume?: () => void
   readonly cancelWork?: () => void
-  readonly monitor: {
+  readonly monitor?: {
     readonly phase: ChainMonitorPhase
     readonly alarm: string
     readonly current: () => ChainMonitor | null
@@ -21,5 +21,5 @@ export interface ChainLifecycle<Context, Session, PreparationContext> {
   }
   readonly mountBefore?: ChainMountBoundary
   readonly bindAfterTasks?: boolean
-  readonly mount: (context: Context) => () => Session
+  readonly mount?: (context: Context) => void | (() => Binding | undefined)
 }

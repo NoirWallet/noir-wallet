@@ -1,5 +1,4 @@
-import type { EvmNetworkConfig } from '@/config/networks'
-import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { parseChainId } from '@/core/chains/registry'
 import {
   Caip25ProviderError,
   parseCaip25CreateSessionRequest,
@@ -11,29 +10,14 @@ import {
   type Caip25Session,
   type Caip25StoredScope
 } from '@/core/dapp/caip25'
-import { BITCOIN_DAPP_RUNTIME_METHODS } from '@/core/dapp/bitcoin-provider'
-import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
-import {
-  NEAR_DAPP_RUNTIME_METHODS,
-  SOLANA_DAPP_RUNTIME_METHODS
-} from '@/core/dapp/native-transfer-provider'
 import type { AccountRef, DAppChainAuthorization, DAppManager } from '@/core/dapp/dapp-manager'
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
 import { canAutoAuthorize, storedSitePolicy } from '@/core/dapp/access-policy'
 import { DedupPromise } from '@/lib/async-utils'
-import type { Network } from '@/types'
-import { ZCASH_DAPP_RUNTIME_METHODS } from '@/lib/runtime-message-security'
-import type { BackgroundBitcoinDAppHandler } from './bitcoin/bitcoin-dapp-handler'
 import { dappApprovalMetadata, type DAppTabInfo as MultichainSessionTabInfo } from './dapp-document'
 import type { DAppHandler } from './dapp-handler'
-import {
-  selectDAppSessionAccounts,
-  type DAppSessionAccountProposal,
-  type DAppSessionAccountSelection
-} from './dapp-session-accounts'
-import type { BackgroundEvmDAppHandler } from './evm/evm-dapp-handler'
-import type { BackgroundNearDAppHandler } from './near/near-dapp-handler'
-import type { BackgroundSolanaDAppHandler } from './solana/solana-dapp-handler'
+import type { DAppSessionAccountProposal } from './dapp-session-accounts'
+import type { DAppSessionScope } from './dapp-session-capabilities'
 import type { FirstPartyDAppSessionSnapshot } from './first-party-dapp-session'
 
 export interface MultichainSessionRequest {
@@ -41,19 +25,8 @@ export interface MultichainSessionRequest {
   readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
 }
 
-type ChainFamily = 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near'
-
-interface SupportedScope {
-  readonly family: ChainFamily
-  readonly chainId: string
-  readonly chainName: string
-  readonly iconChain: string
-  readonly methods: ReadonlySet<string>
-  readonly notifications: ReadonlySet<string>
-}
-
 interface PreparedScope {
-  readonly supported: SupportedScope
+  readonly supported: DAppSessionScope
   readonly request: Caip25ScopeRequest
   readonly proposal: DAppSessionAccountProposal
   readonly fromCatalog: boolean
@@ -122,11 +95,6 @@ function evmApprovalProposal(
   })
 }
 
-type SessionHandler = Pick<
-  BackgroundBitcoinDAppHandler,
-  'prepareSessionAccountSelection' | 'resolveSessionAccountSelection' | 'getSessionAccounts'
->
-
 export interface BackgroundMultichainSessionDAppHandlerOptions {
   readonly readTokenList?: (scope: {
     readonly keyDomainId: string
@@ -144,8 +112,7 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
   >
   readonly openTokenManager?: (windowId?: number) => Promise<void>
   readonly openNetworkManager?: (account: AccountRef, windowId?: number) => Promise<void>
-  readonly network: Network
-  readonly evmNetworks: readonly EvmNetworkConfig[]
+  readonly scopes: readonly DAppSessionScope[]
   readonly manager: Pick<
     DAppManager,
     | 'getAllConnections'
@@ -158,97 +125,12 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
   readonly readFirstPartySnapshot?: () => Promise<FirstPartyDAppSessionSnapshot | null>
   readonly approval: Pick<
     DAppHandler,
-    'requestExternalApproval' | 'broadcastProviderEvent' | 'cancelPendingApprovals'
-  >
-  readonly zcash: Pick<
-    DAppHandler,
-    | 'prepareSessionAccountSelection'
-    | 'getSessionAccountAddresses'
-    | 'resolveSessionAccountSelection'
-    | 'getSessionAccounts'
+    | 'requestExternalApproval'
+    | 'broadcastProviderEvent'
+    | 'cancelPendingApprovals'
     | 'revokeAllPermissions'
   >
-  readonly evm: Pick<
-    BackgroundEvmDAppHandler,
-    | 'prepareSessionAccountSelection'
-    | 'resolveSessionAccountSelection'
-    | 'getSessionAccounts'
-    | 'getCaip2ChainId'
-  >
-  readonly getActiveEvmChainId?: (origin: string) => Promise<string>
-  readonly bitcoin: SessionHandler
-  readonly bitcoinEnabled?: boolean
-  readonly solana: Pick<
-    BackgroundSolanaDAppHandler,
-    'prepareSessionAccountSelection' | 'resolveSessionAccountSelection' | 'getSessionAccounts'
-  > | null
-  readonly near: Pick<
-    BackgroundNearDAppHandler,
-    'prepareSessionAccountSelection' | 'resolveSessionAccountSelection' | 'getSessionAccounts'
-  > | null
-  readonly solanaScope?: {
-    readonly chainId: string
-    readonly chainName: string
-    readonly iconChain: string
-  }
-  readonly nearScope?: {
-    readonly chainId: string
-    readonly chainName: string
-    readonly iconChain: string
-  }
-  readonly dispatch: (
-    family: ChainFamily,
-    request: {
-      readonly method: string
-      readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
-    },
-    origin: string,
-    tabInfo: MultichainSessionTabInfo,
-    expectedChainId?: string
-  ) => Promise<unknown>
 }
-
-const SESSION_NOTIFICATIONS = Object.freeze(
-  new Set(['wallet_sessionChanged', 'accountsChanged', 'chainChanged', 'networkChanged'])
-)
-
-function invocableMethods(
-  methods: readonly string[],
-  excluded: readonly string[]
-): ReadonlySet<string> {
-  const excludedSet = new Set(excluded)
-  return Object.freeze(new Set(methods.filter(method => !excludedSet.has(method))))
-}
-
-const ZCASH_SESSION_METHODS = invocableMethods(ZCASH_DAPP_RUNTIME_METHODS, [
-  'zcash_requestAccounts',
-  'zcash_disconnect',
-  'zcash_switchNetwork'
-])
-const EVM_SESSION_METHODS = invocableMethods(EVM_DAPP_RUNTIME_METHODS, [
-  'eth_requestAccounts',
-  'wallet_requestPermissions',
-  'wallet_revokePermissions',
-  'wallet_switchEthereumChain',
-  'wallet_addEthereumChain'
-])
-const BITCOIN_SESSION_METHODS = invocableMethods(BITCOIN_DAPP_RUNTIME_METHODS, [
-  'connect',
-  'requestAccounts',
-  'disconnect',
-  'switchNetwork',
-  'switchChain'
-])
-const SOLANA_SESSION_METHODS = invocableMethods(SOLANA_DAPP_RUNTIME_METHODS, [
-  'connect',
-  'requestAccounts',
-  'disconnect'
-])
-const NEAR_SESSION_METHODS = invocableMethods(NEAR_DAPP_RUNTIME_METHODS, [
-  'connect',
-  'requestAccounts',
-  'disconnect'
-])
 
 function formatCaip10Account(chainId: string, address: string): string {
   return `${chainId}:${address}`
@@ -292,7 +174,7 @@ function filterRequestedAccounts(
   })
 }
 
-function assertScopeCapabilities(scope: SupportedScope, request: Caip25ScopeRequest): void {
+function assertScopeCapabilities(scope: DAppSessionScope, request: Caip25ScopeRequest): void {
   const unsupportedMethod = request.methods.find(method => !scope.methods.has(method))
   if (unsupportedMethod) {
     throw new Caip25ProviderError(
@@ -333,7 +215,7 @@ export function toCaip25ErrorShape(error: unknown): {
 }
 
 export class BackgroundMultichainSessionDAppHandler {
-  private readonly supportedScopes: ReadonlyMap<string, SupportedScope>
+  private readonly supportedScopes: ReadonlyMap<string, DAppSessionScope>
   private readonly firstPartyReads = new Map<
     string,
     DedupPromise<Caip25Session | null | undefined>
@@ -341,57 +223,9 @@ export class BackgroundMultichainSessionDAppHandler {
   private readonly firstPartyIdentities = new Map<string, string>()
 
   constructor(private readonly options: BackgroundMultichainSessionDAppHandlerOptions) {
-    const scopes: SupportedScope[] = [
-      {
-        family: 'zcash',
-        chainId: getZcashChainId(options.network),
-        chainName: options.network === 'mainnet' ? 'Zcash' : 'Zcash Testnet',
-        iconChain: 'zec',
-        methods: ZCASH_SESSION_METHODS,
-        notifications: SESSION_NOTIFICATIONS
-      },
-      ...options.evmNetworks.map(network => ({
-        family: 'evm' as const,
-        chainId: network.chainId,
-        chainName: network.displayName,
-        iconChain: network.iconChain,
-        methods: EVM_SESSION_METHODS,
-        notifications: SESSION_NOTIFICATIONS
-      })),
-      ...(options.bitcoinEnabled !== false
-        ? [
-            {
-              family: 'bitcoin' as const,
-              chainId: getBitcoinChainId(options.network),
-              chainName: options.network === 'mainnet' ? 'Bitcoin' : 'Bitcoin Testnet',
-              iconChain: 'btc',
-              methods: BITCOIN_SESSION_METHODS,
-              notifications: SESSION_NOTIFICATIONS
-            }
-          ]
-        : []),
-      ...(options.solana && options.solanaScope
-        ? [
-            {
-              family: 'solana' as const,
-              ...options.solanaScope,
-              methods: SOLANA_SESSION_METHODS,
-              notifications: SESSION_NOTIFICATIONS
-            }
-          ]
-        : []),
-      ...(options.near && options.nearScope
-        ? [
-            {
-              family: 'near' as const,
-              ...options.nearScope,
-              methods: NEAR_SESSION_METHODS,
-              notifications: SESSION_NOTIFICATIONS
-            }
-          ]
-        : [])
-    ]
-    this.supportedScopes = new Map(scopes.map(scope => [scope.chainId, Object.freeze(scope)]))
+    this.supportedScopes = new Map(
+      options.scopes.map(scope => [scope.chainId, Object.freeze(scope)])
+    )
   }
 
   async request(
@@ -412,7 +246,7 @@ export class BackgroundMultichainSessionDAppHandler {
         return this.handleWalletAccess(origin, request.method, tabInfo)
       case 'wallet_revokeSession':
         parseCaip25NoParams(request.params)
-        await this.options.zcash.revokeAllPermissions(origin, 'site')
+        await this.options.approval.revokeAllPermissions(origin, 'site')
         await this.notifySessionChanged(origin, { request: tabInfo })
         return null
       case 'wallet_invokeMethod':
@@ -514,7 +348,7 @@ export class BackgroundMultichainSessionDAppHandler {
       .catch(() => {})
   }
 
-  private getSupportedScope(chainIdValue: string): SupportedScope {
+  private getSupportedScope(chainIdValue: string): DAppSessionScope {
     const chainId = parseChainId(chainIdValue).id
     const scope = this.supportedScopes.get(chainId)
     if (!scope) throw new Caip25ProviderError(5100, `Chain ${chainId} is not supported.`)
@@ -538,20 +372,23 @@ export class BackgroundMultichainSessionDAppHandler {
       const existing = active
         ? await this.options.manager.getChainAuthorization(origin, chainId, 'main')
         : null
+      const { chainName, iconChain, getCatalogAccountAddresses } = supported
       const accounts = await Promise.all(
         catalogAccounts.map(async ({ reference, address, label }) => ({
           id: JSON.stringify([reference.walletId, reference.accountId]),
           reference,
           address,
-          ...(supported.family === 'zcash' && {
-            addresses: await this.options.zcash.getSessionAccountAddresses(reference)
+          ...(getCatalogAccountAddresses && {
+            addresses: await getCatalogAccountAddresses(reference)
           }),
           label,
           required: active !== undefined && sameAccount(reference, active.reference)
         }))
       )
       proposal = {
-        ...supported,
+        chainId,
+        chainName,
+        iconChain,
         ...(supported.family === 'evm' ? { executionMode: 'main' as const } : {}),
         accounts,
         preselectedIds: accounts
@@ -564,58 +401,15 @@ export class BackgroundMultichainSessionDAppHandler {
         activeReference: active?.reference ?? null,
         activeAddress: active?.address ?? null
       }
-    } else
-      switch (supported.family) {
-        case 'zcash':
-          proposal = await this.options.zcash.prepareSessionAccountSelection(origin)
-          break
-        case 'evm':
-          proposal = await this.options.evm.prepareSessionAccountSelection(origin, supported)
-          break
-        case 'bitcoin':
-          if (this.options.bitcoinEnabled === false)
-            throw new Caip25ProviderError(5100, 'Bitcoin is unavailable.')
-          proposal = await this.options.bitcoin.prepareSessionAccountSelection(origin)
-          break
-        case 'solana':
-          if (!this.options.solana) throw new Caip25ProviderError(5100, 'Solana is unavailable.')
-          proposal = await this.options.solana.prepareSessionAccountSelection(origin)
-          break
-        case 'near':
-          if (!this.options.near) throw new Caip25ProviderError(5100, 'NEAR is unavailable.')
-          proposal = await this.options.near.prepareSessionAccountSelection(origin)
-          break
-      }
+    } else {
+      proposal = await supported.prepareAccounts(origin)
+    }
     return Object.freeze({
       supported,
       request,
       fromCatalog: catalogAccounts !== undefined,
       proposal: filterRequestedAccounts({ ...proposal, chainId: supported.chainId }, request)
     })
-  }
-
-  private async resolveScopeSelection(
-    prepared: PreparedScope,
-    selectedIds: readonly string[]
-  ): Promise<DAppSessionAccountSelection> {
-    if (prepared.supported.family === 'zcash')
-      return this.options.zcash.resolveSessionAccountSelection(prepared.proposal, selectedIds)
-    if (prepared.fromCatalog || !prepared.proposal.activeReference)
-      return selectDAppSessionAccounts(prepared.proposal, selectedIds)
-    switch (prepared.supported.family) {
-      case 'evm':
-        return this.options.evm.resolveSessionAccountSelection(prepared.proposal, selectedIds)
-      case 'bitcoin':
-        if (this.options.bitcoinEnabled === false)
-          throw new Caip25ProviderError(5100, 'Bitcoin is unavailable.')
-        return this.options.bitcoin.resolveSessionAccountSelection(prepared.proposal, selectedIds)
-      case 'solana':
-        if (!this.options.solana) throw new Caip25ProviderError(5100, 'Solana is unavailable.')
-        return this.options.solana.resolveSessionAccountSelection(prepared.proposal, selectedIds)
-      case 'near':
-        if (!this.options.near) throw new Caip25ProviderError(5100, 'NEAR is unavailable.')
-        return this.options.near.resolveSessionAccountSelection(prepared.proposal, selectedIds)
-    }
   }
 
   private async createSession(
@@ -783,7 +577,11 @@ export class BackgroundMultichainSessionDAppHandler {
     const approvedScopes = prepared.filter(item => selectedScopes[approvalKey(item)]?.length)
     const selections = await Promise.all(
       approvedScopes.map(item =>
-        this.resolveScopeSelection(item, selectedScopes[approvalKey(item)]!)
+        item.supported.resolveAccounts(
+          item.proposal,
+          selectedScopes[approvalKey(item)]!,
+          item.fromCatalog
+        )
       )
     )
     const authorizations: DAppChainAuthorization[] = selections.map(
@@ -893,9 +691,7 @@ export class BackgroundMultichainSessionDAppHandler {
         this.firstPartyIdentities.get(origin) !== snapshot.identity ||
         JSON.stringify(stored) !== JSON.stringify(session)
       ) {
-        const zcash = authorizations.find(
-          item => item.chainId === getZcashChainId(this.options.network)
-        )
+        const zcash = authorizations[supported.findIndex(scope => scope.family === 'zcash')]
         await this.options.manager.setCaip25Session(
           origin,
           tabInfo,
@@ -909,14 +705,14 @@ export class BackgroundMultichainSessionDAppHandler {
       }
 
       const evm = supported.find(scope => scope.family === 'evm')
-      const executionAccounts = evm ? await this.getScopeAccounts(origin, evm) : []
+      const executionAccounts = evm ? await evm.listAccounts(origin) : []
       const scopes: Record<string, Caip25Session['scopes'][string]> = Object.create(null)
       for (const scope of supported) {
         const available = snapshot.accounts[scope.chainId] ?? []
         let addresses = [
           ...new Set(
             scope.family === 'zcash'
-              ? await this.getScopeAccounts(origin, scope)
+              ? await scope.listAccounts(origin)
               : available.map(account => account.address)
           )
         ]
@@ -935,7 +731,7 @@ export class BackgroundMultichainSessionDAppHandler {
               : []
         }
         if (scope.family === 'near' && snapshot.executionMode === 'private') {
-          const nearAccounts = await this.getScopeAccounts(origin, scope)
+          const nearAccounts = await scope.listAccounts(origin)
           addresses =
             nearAccounts.length === 1 && /^[0-9a-f]{64}$/.test(nearAccounts[0])
               ? [...nearAccounts]
@@ -1013,7 +809,7 @@ export class BackgroundMultichainSessionDAppHandler {
           usedCatalog = true
         }
       }
-      addresses ??= await this.getScopeAccounts(origin, supported)
+      addresses ??= await supported.listAccounts(origin)
       scopes[scope.chainId] = Object.freeze({
         accounts: Object.freeze(
           addresses.map(address => formatCaip10Account(scope.chainId, address))
@@ -1032,26 +828,6 @@ export class BackgroundMultichainSessionDAppHandler {
       scopes: Object.freeze(scopes),
       ...(stored.properties === undefined ? {} : { properties: stored.properties })
     })
-  }
-
-  private async getScopeAccounts(
-    origin: string,
-    scope: SupportedScope
-  ): Promise<readonly string[]> {
-    switch (scope.family) {
-      case 'zcash':
-        return this.options.zcash.getSessionAccounts(origin)
-      case 'evm':
-        return this.options.evm.getSessionAccounts(origin, scope.chainId)
-      case 'bitcoin':
-        return this.options.bitcoinEnabled === false
-          ? Object.freeze([])
-          : this.options.bitcoin.getSessionAccounts(origin)
-      case 'solana':
-        return this.options.solana?.getSessionAccounts(origin) ?? Object.freeze([])
-      case 'near':
-        return this.options.near?.getSessionAccounts(origin) ?? Object.freeze([])
-    }
   }
 
   private async invokeMethod(
@@ -1079,23 +855,17 @@ export class BackgroundMultichainSessionDAppHandler {
             parsed.scope,
             snapshot.executionMode
           ))
-        : (await this.getScopeAccounts(origin, supported)).length > 0
+        : (await supported.listAccounts(origin)).length > 0
       if (!authorized)
         throw new Caip25ProviderError(4100, 'Reconnect the EVM account to use this scope.')
     }
-    if (
-      supported.family === 'evm' &&
-      (this.options.getActiveEvmChainId
-        ? await this.options.getActiveEvmChainId(origin)
-        : this.options.evm.getCaip2ChainId()) !== parsed.scope
-    ) {
+    if (supported.getActiveChainId && (await supported.getActiveChainId(origin)) !== parsed.scope) {
       throw new Caip25ProviderError(
         4901,
         `Switch Noir Wallet to ${supported.chainName} before invoking this scope.`
       )
     }
-    return this.options.dispatch(
-      supported.family,
+    return supported.invoke(
       {
         method: parsed.request.method,
         ...(parsed.request.params === undefined ? {} : { params: parsed.request.params })

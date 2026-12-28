@@ -4,6 +4,8 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { networkSwitchNearPending } from '../../bootstrap/context'
 import { areNearOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
+import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
+import { createDAppSessionScope, NEAR_SESSION_METHODS } from '../../dapp/dapp-session-capabilities'
 import { createBackgroundNearDAppHandler } from '../../dapp/near/near-dapp'
 import {
   handleNearAccessKeyRuntimeMessage,
@@ -19,7 +21,7 @@ import { cancelNearAccessKeyWork, resumeNearAccessKeyWork } from './near-access-
 import { resumeNearAccountCreation } from './near-account-messages'
 import { createBackgroundNearTransferController } from './near-transfer'
 
-export const nearRuntime: FamilyRuntime<'near'> = {
+export const nearRuntime: FamilyRuntime = {
   enabled: areNearOperationsEnabled(),
   handlers: nearTransferHandlers,
   accountHandlers: nearAccountHandlers,
@@ -50,18 +52,23 @@ export const nearRuntime: FamilyRuntime<'near'> = {
       ? createBackgroundNativeTransactionMonitor('near', controller)
       : null
     return () => {
-      backgroundState.nearDAppHandler = controller
-        ? createBackgroundNearDAppHandler(settings)
-        : null
-      const scope = controller
-        ? resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
-        : undefined
-      return {
-        near: backgroundState.nearDAppHandler,
-        ...(scope && {
-          nearScope: { chainId: scope.chainId, chainName: scope.displayName, iconChain: 'near' }
-        })
-      }
+      const handler = controller ? createBackgroundNearDAppHandler(settings) : null
+      backgroundState.nearDAppHandler = handler
+      if (!handler) return
+      const scope = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+      return [
+        createDAppSessionScope(
+          {
+            family: 'near',
+            chainId: scope.chainId,
+            chainName: scope.displayName,
+            iconChain: 'near',
+            methods: NEAR_SESSION_METHODS,
+            invoke: dispatchDAppChainRequest.bind(null, 'near')
+          },
+          handler
+        )
+      ]
     }
   }
 }

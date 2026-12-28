@@ -1,4 +1,4 @@
-import type { SigningCapability } from '@/core/chains/contracts/signing'
+import type { MessageSigning, TransactionSigning } from '@/core/chains/contracts/signing'
 import {
   confirmNativeDAppSigning,
   type AuthorizedNativeAccount,
@@ -62,4 +62,13 @@ export const solanaDAppSigning = {
     }
     return signed.payload.value
   }
-} satisfies SigningCapability<'solana', SolanaSigningContext>
+} satisfies MessageSigning<
+  SolanaSigningContext,
+  Uint8Array,
+  {
+    readonly address: string
+    readonly publicKey: string
+    readonly signature: string
+  }
+> &
+  TransactionSigning<SolanaSigningContext, string>

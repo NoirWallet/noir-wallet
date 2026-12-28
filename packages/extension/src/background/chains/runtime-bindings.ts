@@ -1,4 +1,3 @@
-import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { ChainLifecycle } from '@/core/chains/contracts/lifecycle'
 import type {
@@ -9,13 +8,8 @@ import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { ChainRef } from '@/core/swap/rhea-swap-request'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
 import type { handleEvmDAppNetworkRequest } from '../dapp/dapp-network'
-import type { BackgroundMultichainSessionDAppHandlerOptions } from '../dapp/multichain-session-dapp-handler'
+import type { DAppSessionScope } from '../dapp/dapp-session-capabilities'
 import type { RuntimeHandler, RuntimeHandlerMap } from '../messaging/types'
-
-export type SessionBindings = Pick<
-  BackgroundMultichainSessionDAppHandlerOptions,
-  AdapterFamily | 'bitcoinEnabled' | 'getActiveEvmChainId' | 'solanaScope' | 'nearScope'
->
 
 interface ApprovalController {
   cancelAllAwaitingApprovals(): Promise<number>
@@ -32,10 +26,10 @@ export interface RuntimeContext {
   updateSettings: Parameters<typeof handleEvmDAppNetworkRequest>[0]
 }
 
-export interface FamilyRuntime<Family extends AdapterFamily> extends ChainLifecycle<
+export interface FamilyRuntime extends ChainLifecycle<
   RuntimeContext,
-  Pick<SessionBindings, Family> & Partial<SessionBindings>,
-  Pick<RuntimeContext, 'catalog' | 'activeEvm'>
+  Pick<RuntimeContext, 'catalog' | 'activeEvm'>,
+  readonly DAppSessionScope[]
 > {
   readonly enabled: boolean
   readonly handlers?: RuntimeHandlerMap

@@ -3,8 +3,12 @@ import {
   nearDAppTransactionSigningKind,
   type NearDAppExecutionIdentity
 } from '@/core/accounts/execution-identity'
-import type { SigningCapability } from '@/core/chains/contracts/signing'
-import { encodeNearSigningActions } from '@/core/chains/near/near-dapp-codecs'
+import type { MessageSigning, TransactionSigning } from '@/core/chains/contracts/signing'
+import {
+  encodeNearSigningActions,
+  type NearMessageRequest,
+  type NearTransactionRequest
+} from '@/core/chains/near/near-dapp-codecs'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
 import {
   confirmNativeDAppSigning,
@@ -92,4 +96,21 @@ export const nearDAppSigning = {
     }
     return result.payload.value
   }
-} satisfies SigningCapability<'near', NearSigningContext>
+} satisfies MessageSigning<
+  NearSigningContext,
+  NearMessageRequest,
+  {
+    readonly accountId: string
+    readonly publicKey: string
+    readonly signature: string
+    readonly state?: string
+  }
+> &
+  TransactionSigning<
+    NearSigningContext,
+    {
+      readonly request: NearTransactionRequest
+      readonly nonce: string
+      readonly blockHash: string
+    }
+  >

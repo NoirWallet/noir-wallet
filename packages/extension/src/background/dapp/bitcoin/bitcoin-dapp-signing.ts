@@ -1,4 +1,8 @@
-import type { SigningCapability } from '@/core/chains/contracts/signing'
+import type { MessageSigning } from '@/core/chains/contracts/signing'
+import type {
+  ParsedBitcoinMessageRequest,
+  ParsedBitcoinPsbtRequest
+} from '@/core/dapp/bitcoin-provider'
 import type { SigningResult } from '@/core/keyring/ports'
 import type {
   BitcoinAccountSigner,
@@ -36,4 +40,9 @@ export const bitcoinDAppSigning = {
     }
     return result.payload.value
   }
-} satisfies SigningCapability<'bitcoin', BitcoinSigningContext>
+} satisfies MessageSigning<BitcoinSigningContext, ParsedBitcoinMessageRequest, string> & {
+  readonly signPsbt: (
+    context: BitcoinSigningContext,
+    request: ParsedBitcoinPsbtRequest
+  ) => Promise<string>
+}

@@ -1,5 +1,9 @@
-import type { SigningCapability } from '@/core/chains/contracts/signing'
-import { Eip1193ProviderError } from '@/core/dapp/eip1193'
+import type { MessageSigning } from '@/core/chains/contracts/signing'
+import {
+  Eip1193ProviderError,
+  type ParsedPersonalSignRequest,
+  type ParsedTypedDataRequest
+} from '@/core/dapp/eip1193'
 import type { EvmMessageRequest } from '@/infrastructure/keyring/evm-message-signing'
 import type { DAppHandler } from '../dapp-handler'
 import type { BackgroundEvmDAppHandlerOptions } from './evm-dapp-handler'
@@ -64,4 +68,9 @@ async function signEvm(
 export const evmDAppSigning = {
   signMessage: (context, { message }) => signEvm(context, { message }),
   signTypedData: (context, { typedDataJson }) => signEvm(context, { typedDataJson })
-} satisfies SigningCapability<'evm', EvmSigningContext>
+} satisfies MessageSigning<EvmSigningContext, ParsedPersonalSignRequest, string> & {
+  readonly signTypedData: (
+    context: EvmSigningContext,
+    request: ParsedTypedDataRequest
+  ) => Promise<string>
+}

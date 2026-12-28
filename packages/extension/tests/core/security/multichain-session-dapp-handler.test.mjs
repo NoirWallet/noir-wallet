@@ -3,8 +3,16 @@ import { expect } from '@playwright/test'
 
 import { BackgroundMultichainSessionDAppHandler } from '../../../src/background/dapp/multichain-session-dapp-handler.ts'
 import { selectDAppSessionAccounts } from '../../../src/background/dapp/dapp-session-accounts.ts'
+import {
+  BITCOIN_SESSION_METHODS,
+  createDAppSessionScope,
+  EVM_SESSION_METHODS,
+  NEAR_SESSION_METHODS,
+  ZCASH_SESSION_METHODS
+} from '../../../src/background/dapp/dapp-session-capabilities.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 import { resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
+import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 
 const ethereum = 'eip155:1'
 const custom = 'eip155:4663'
@@ -50,28 +58,68 @@ function createHandler({
   const approvals = []
   const events = []
   const invocations = []
+  const bindScope = (family, scope, methods, accountHandler, getActiveChainId) =>
+    createDAppSessionScope(
+      {
+        family,
+        ...scope,
+        methods,
+        getActiveChainId,
+        invoke: async (...args) => {
+          invocations.push([family, ...args])
+          return 'invoked'
+        }
+      },
+      {
+        prepareSessionAccountSelection: async (_origin, identity) => proposal(identity),
+        resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
+        getSessionAccounts: async () => [],
+        ...accountHandler
+      },
+      { revalidateAllSelections: family === 'zcash' }
+    )
   const handler = new BackgroundMultichainSessionDAppHandler({
-    network: 'mainnet',
     readTokenList,
     openTokenManager,
     openNetworkManager,
     ...(readFirstPartySnapshot === undefined ? {} : { readFirstPartySnapshot }),
-    evmNetworks: [ethereum, custom].map(chainId => ({
-      networkMode: 'mainnet',
-      chainId,
-      numericChainId: Number(chainId.split(':')[1]),
-      networkName: 'mainnet',
-      displayName: 'Ethereum',
-      iconChain: 'eth',
-      nativeCurrency: {
-        name: 'Ether',
-        symbol: 'ETH',
-        decimals: 18,
-        slip44Reference: '60'
-      },
-      rpcUrl: 'https://rpc.example',
-      explorerUrl: 'https://explorer.example'
-    })),
+    scopes: [
+      bindScope(
+        'zcash',
+        { chainId: getZcashChainId('mainnet'), chainName: 'Zcash', iconChain: 'zec' },
+        ZCASH_SESSION_METHODS,
+        {
+          getSessionAccountAddresses: async () => ({
+            transparent: 't-other',
+            shielded: 'other-address',
+            bonsai: 'pq-other'
+          }),
+          getSessionAccounts: readZcashAccounts
+        }
+      ),
+      ...[ethereum, custom].map(chainId =>
+        bindScope(
+          'evm',
+          { chainId, chainName: 'Ethereum', iconChain: 'eth' },
+          EVM_SESSION_METHODS,
+          {
+            prepareSessionAccountSelection: async (_origin, scope) => prepareProposal(scope),
+            getSessionAccounts: async () => executionAccounts
+          },
+          () => ethereum
+        )
+      ),
+      bindScope(
+        'bitcoin',
+        {
+          chainId: getBitcoinChainId('mainnet'),
+          chainName: 'Bitcoin',
+          iconChain: 'btc'
+        },
+        BITCOIN_SESSION_METHODS
+      ),
+      ...(near && nearScope ? [bindScope('near', nearScope, NEAR_SESSION_METHODS, near)] : [])
+    ],
     manager: manager ?? {
       canAutoConnectSession: async () => false,
       getAllConnections: async () => [],
@@ -105,38 +153,10 @@ function createHandler({
       broadcastProviderEvent: async (...args) => {
         events.push(args)
       },
-      cancelPendingApprovals: () => 0
-    },
-    zcash: {
-      getSessionAccountAddresses: async () => ({
-        transparent: 't-other',
-        shielded: 'other-address',
-        bonsai: 'pq-other'
-      }),
-      prepareSessionAccountSelection: async () => proposal(),
-      resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
-      getSessionAccounts: readZcashAccounts,
+      cancelPendingApprovals: () => 0,
       revokeAllPermissions: async () => {
         stored = null
       }
-    },
-    evm: {
-      prepareSessionAccountSelection: async (_origin, scope) => prepareProposal(scope),
-      resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
-      getSessionAccounts: async () => executionAccounts,
-      getCaip2ChainId: () => ethereum
-    },
-    bitcoin: {
-      prepareSessionAccountSelection: async () => proposal(),
-      resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
-      getSessionAccounts: async () => []
-    },
-    solana: null,
-    near,
-    ...(nearScope === undefined ? {} : { nearScope }),
-    dispatch: async (...args) => {
-      invocations.push(args)
-      return 'invoked'
     }
   })
   return {
@@ -367,6 +387,18 @@ test('creates one shared EVM approval while preserving atomic chain scopes and m
   ).resolves.toBe('invoked')
   expect(invocations).toHaveLength(1)
   expect(invocations[0][4]).toBe(ethereum)
+
+  await expect(
+    handler.request(
+      {
+        method: 'wallet_invokeMethod',
+        params: { scope: custom, request: { method: 'eth_accounts' } }
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({ code: 4901 })
+  expect(invocations).toHaveLength(1)
 
   await expect(
     handler.request(
@@ -882,9 +914,7 @@ test('first-party sessions retain the current Private NEAR identity without a pu
       access: resolveDappAccess(origin)
     })
     expect(session.scopes[near].accounts).toEqual(
-      nearExecutionAccounts[0] === nearIncognitoAddress
-        ? [`${near}:${nearIncognitoAddress}`]
-        : []
+      nearExecutionAccounts[0] === nearIncognitoAddress ? [`${near}:${nearIncognitoAddress}`] : []
     )
   }
 })

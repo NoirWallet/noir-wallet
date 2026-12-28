@@ -1,10 +1,17 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { getBitcoinChainId } from '@/core/chains/registry'
 import { formatLogError, logger } from '@/lib/logger'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import { networkSwitchBitcoinPending } from '../../bootstrap/context'
 import { bitcoinFeatureRuntimePolicy } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { createBackgroundBitcoinDAppHandler } from '../../dapp/bitcoin/bitcoin-dapp'
+import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
+import {
+  BITCOIN_SESSION_METHODS,
+  createDAppSessionScope
+} from '../../dapp/dapp-session-capabilities'
 import { bitcoinTransferHandlers } from '../../messaging/handlers/transfers/bitcoin'
 import type { FamilyRuntime } from '../runtime-bindings'
 import {
@@ -17,7 +24,7 @@ import {
   reloadBackgroundBitcoinRuntime
 } from './bitcoin-transfer'
 
-export const bitcoinRuntime: FamilyRuntime<'bitcoin'> = {
+export const bitcoinRuntime: FamilyRuntime = {
   enabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
   handlers: bitcoinTransferHandlers,
   controller: () => backgroundState.bitcoinTransferController,
@@ -53,10 +60,20 @@ export const bitcoinRuntime: FamilyRuntime<'bitcoin'> = {
         backgroundState.bitcoinTransferController,
         bitcoinRpcUrl
       )
-      return {
-        bitcoin: backgroundState.bitcoinDAppHandler,
-        bitcoinEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled
-      }
+      if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) return
+      return [
+        createDAppSessionScope(
+          {
+            family: 'bitcoin',
+            chainId: getBitcoinChainId(DEFAULT_NETWORK),
+            chainName: DEFAULT_NETWORK === 'mainnet' ? 'Bitcoin' : 'Bitcoin Testnet',
+            iconChain: 'btc',
+            methods: BITCOIN_SESSION_METHODS,
+            invoke: dispatchDAppChainRequest.bind(null, 'bitcoin')
+          },
+          backgroundState.bitcoinDAppHandler
+        )
+      ]
     }
   }
 }

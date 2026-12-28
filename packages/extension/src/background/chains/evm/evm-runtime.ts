@@ -4,8 +4,9 @@ import { networkSwitchEvmPending } from '../../bootstrap/context'
 import { evmFeatureRuntimePolicy } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
-import { handleEvmDAppNetworkRequest } from '../../dapp/dapp-network'
+import { dispatchDAppChainRequest, handleEvmDAppNetworkRequest } from '../../dapp/dapp-network'
 import { dappManager } from '../../dapp/dapp-runtime'
+import { createDAppSessionScope, EVM_SESSION_METHODS } from '../../dapp/dapp-session-capabilities'
 import { createBackgroundEvmDAppHandler } from '../../dapp/evm/evm-dapp'
 import { EvmDAppOriginRuntime } from '../../dapp/evm/evm-dapp-origin-runtime'
 import { initializeEvmSiteNetworks } from '../../dapp/wallet-dapp-evm-networks'
@@ -21,7 +22,7 @@ import {
   hasBackgroundEvmTransferCapability
 } from './evm-transfer'
 
-export const evmRuntime: FamilyRuntime<'evm'> = {
+export const evmRuntime: FamilyRuntime = {
   enabled: evmFeatureRuntimePolicy.newOperationsEnabled,
   handlers: evmTransferHandlers,
   controller: () => backgroundState.evmTransferRouter,
@@ -87,10 +88,8 @@ export const evmRuntime: FamilyRuntime<'evm'> = {
               }
             : undefined
         )
-      backgroundState.evmDAppHandler = createHandler(
-        activeEvm,
-        backgroundState.evmTransferController
-      )
+      const handler = createHandler(activeEvm, backgroundState.evmTransferController)
+      backgroundState.evmDAppHandler = handler
       backgroundState.evmDAppOrigins = new EvmDAppOriginRuntime({
         readChainId: async origin =>
           (await dappManager.getEvmNetworkState(origin))?.activeChainId ?? activeEvm.chainId,
@@ -108,11 +107,21 @@ export const evmRuntime: FamilyRuntime<'evm'> = {
           return createHandler(network, runtime?.controllers.get(chainId) ?? null)
         }
       })
-      return {
-        evm: backgroundState.evmDAppHandler,
-        getActiveEvmChainId: async origin =>
-          (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
-      }
+      return catalog.map(network =>
+        createDAppSessionScope(
+          {
+            family: 'evm',
+            chainId: network.chainId,
+            chainName: network.displayName,
+            iconChain: network.iconChain,
+            methods: EVM_SESSION_METHODS,
+            getActiveChainId: async origin =>
+              (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId(),
+            invoke: dispatchDAppChainRequest.bind(null, 'evm')
+          },
+          handler
+        )
+      )
     }
   }
 }
