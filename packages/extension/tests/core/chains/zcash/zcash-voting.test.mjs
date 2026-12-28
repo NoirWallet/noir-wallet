@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db.ts'
+import { advanceVotingBallot } from '../../../../src/services/chains/zcash/voting-submission.ts'
 import {
-  advanceVotingBallot,
   buildVotingBallot,
   getVotingDisplayStatus,
   getVotingErrorCode,
@@ -15,7 +15,7 @@ import {
   toggleVotingChoice,
   validateVotingDecisions,
   votingErrorKey
-} from '../../../../src/lib/voting.ts'
+} from '../../../../src/core/zcash/voting.ts'
 
 const round = { endsAt: '2099-01-01T00:00:00.000Z' }
 const draft = {

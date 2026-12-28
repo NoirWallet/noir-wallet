@@ -1,5 +1,5 @@
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
-import { parseVotingProgress, validateVotingDecisions } from '../../lib/voting'
+import { parseVotingProgress, validateVotingDecisions } from '../../core/zcash/voting'
 import {
   mnemonic_to_seed_fingerprint,
   mnemonic_to_spending_key,

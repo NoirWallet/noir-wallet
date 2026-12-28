@@ -15,7 +15,7 @@ import {
   parseVotingDate,
   parseVotingRoundStatus,
   votingErrorKey
-} from '@/lib/voting'
+} from '@/core/zcash/voting'
 import type { VotingDiscovery } from '@/core/worker/types'
 
 type PollStatus = ReturnType<typeof getVotingDisplayStatus> | 'tallying'

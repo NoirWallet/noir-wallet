@@ -2,7 +2,7 @@ import type { VotingDiscovery } from '@/core/worker/types'
 import { InFlightRequests } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { isRuntimeRecord } from '@/lib/runtime-message-security'
-import { parseVotingDate, parseVotingDiscovery } from '@/lib/voting'
+import { parseVotingDate, parseVotingDiscovery } from '@/core/zcash/voting'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 const cacheKey = `voting_catalog:${DEFAULT_NETWORK}`
