@@ -19,15 +19,12 @@ export const DEFERRED_CHAIN_CHOICES = Object.freeze(
   }))
 )
 
-const swapAliases: ReadonlyMap<string, AdapterFamily> = new Map([
-  ['zec', 'zcash'],
-  ['zcash', 'zcash'],
-  ['btc', 'bitcoin'],
-  ['bitcoin', 'bitcoin'],
-  ['sol', 'solana'],
-  ['solana', 'solana'],
-  ['near', 'near']
-])
+const swapAliases = new Map<string, AdapterFamily>()
+for (const { blockchain, walletFamily } of RHEA_SWAP_CHAIN_CATALOG) {
+  if (!walletFamily) continue
+  swapAliases.set(blockchain, walletFamily)
+  if (walletFamily !== 'evm') swapAliases.set(walletFamily, walletFamily)
+}
 
 export function selectableChainOptions<T extends { readonly family: string }>(
   options: readonly T[],
@@ -51,9 +48,6 @@ export function isSelectableSwapBlockchain(
   if (family) return isSelectableChainFamily(family, enabledFlags)
   return (
     isSelectableChainFamily('evm', enabledFlags) &&
-    (RHEA_SWAP_CHAIN_CATALOG.some(
-      chain => chain.walletFamily === 'evm' && chain.blockchain === normalized
-    ) ||
-      resolveIntentsEvmChainId(normalized, getEvmNetworkConfigs('mainnet')) !== null)
+    resolveIntentsEvmChainId(normalized, getEvmNetworkConfigs('mainnet')) !== null
   )
 }

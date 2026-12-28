@@ -21,6 +21,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   evm: {
     flag: EVM_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'EVM',
     namespace: 'eip155',
     rpcProtocol: 'evm-json-rpc',
@@ -35,6 +36,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   bitcoin: {
     flag: BITCOIN_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'Bitcoin',
     fallbackReserveUsd: '1.50',
     namespace: 'bip122',
@@ -49,6 +51,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   solana: {
     flag: SOLANA_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'Solana',
     namespace: 'solana',
     rpcProtocol: 'solana-json-rpc',
@@ -76,11 +79,12 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   near: {
     flag: NEAR_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'NEAR',
     namespace: 'near',
     rpcProtocol: 'near-json-rpc',
     fastRecheck: 'global',
-    portfolio: { model: 'embedded', swap: false },
+    portfolio: { model: 'embedded', swap: true },
     privateKey: 'near',
     defaultEnabled: true,
     deferred: true,

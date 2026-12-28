@@ -4,7 +4,6 @@ import type {
   WalletOwnedQuoteAsset
 } from '@/core/chains/contracts/quote-deposit'
 import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
-import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
@@ -65,7 +64,7 @@ import type {
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
 import { getChainAdapter, type AccountTransfer } from '@/services/chains'
-import { quoteTransferAdapters } from '@/services/chains/quote-transfers'
+import { isQuoteTransferFamily, quoteTransferAdapters } from '@/services/chains/quote-transfers'
 import type { QuoteSubmissionScope } from './quote-payment'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
@@ -215,8 +214,8 @@ export function quoteDepositSigningRequest(submission: QuoteDepositTransferSubmi
   return { family: submission.family, transactionId: submission.value.transactionId } as const
 }
 
-type DepositFamily = WalletOwnedQuoteAsset['family']
-type ReviewedAdapters = Pick<typeof quoteTransferAdapters, DepositFamily>
+type ReviewedAdapters = typeof quoteTransferAdapters
+type DepositFamily = keyof ReviewedAdapters
 type ReviewedTransferClients = {
   [Family in DepositFamily]: Parameters<ReviewedAdapters[Family]['withClient']>[0]
 }
@@ -501,7 +500,7 @@ function resolveMappedPortfolioAsset(
   const chain = portfolio.chains.find(candidate => candidate.chain.id === asset.asset.chainId)
   if (
     !chain ||
-    !getDepositAdapter(chain.chain.family) ||
+    !isQuoteTransferFamily(chain.chain.family) ||
     chain.chain.capabilities.transaction.status !== 'available'
   ) {
     return null
@@ -533,7 +532,7 @@ export function resolveWalletOwnedQuoteAsset(
   if (
     !receiveTarget ||
     receiveTarget.kind !== resolved.chain.chain.family ||
-    !isDepositFamily(receiveTarget.kind)
+    !isQuoteTransferFamily(receiveTarget.kind)
   )
     return null
   if (receiveTarget.kind === 'bitcoin') {
@@ -568,12 +567,12 @@ export function selectWalletOwnedQuoteAssetExecution(
   privateAddresses?: ReadonlyMap<string, string>,
   publicOnly = false
 ): WalletOwnedQuoteAsset | null {
-  const privateExecutionAddress = privateAddresses?.get(source.chain.chain.id)
-  const adapter = getDepositAdapter(source.family)
-  if (!adapter) return null
-  const { selectExecution } = adapter.quote
+  if (!isQuoteTransferFamily(source.family)) return null
+  const { chain } = source.chain
+  if (chain.family !== undefined && chain.family !== source.family) return null
+  const { selectExecution } = depositAdapters[source.family].quote
   if (!selectExecution) return mode === 'main' ? source : null
-  return selectExecution(source, mode, privateExecutionAddress, publicOnly)
+  return selectExecution(source, mode, privateAddresses?.get(chain.id), publicOnly)
 }
 
 export function resolveWalletQuoteReceiveTarget(
@@ -750,10 +749,6 @@ type DepositCapabilities = {
   }
 }
 
-function isDepositFamily(value: unknown): value is DepositFamily {
-  return getDepositAdapter(value) !== undefined
-}
-
 type DepositAdapters = {
   readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
     readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
@@ -762,32 +757,22 @@ type DepositAdapters = {
 
 const depositAdapters: DepositAdapters = quoteTransferAdapters
 
-function getDepositAdapter<Family extends DepositFamily>(
-  family: Family
-): DepositAdapters[Family] | undefined
-function getDepositAdapter(family: unknown): DepositAdapters[DepositFamily] | undefined
-function getDepositAdapter(family: unknown) {
-  return isAdapterFamily(family) && Object.prototype.hasOwnProperty.call(depositAdapters, family)
-    ? depositAdapters[family as DepositFamily]
-    : undefined
-}
-
 function capability<Family extends DepositFamily>(
   family: Family,
   source: WalletOwnedQuoteAsset,
   reviewedChainId?: string,
   clients?: Partial<ReviewedTransferClients>
 ): DepositCapabilities[Family] {
-  const adapter = getDepositAdapter(family)
   const chain = source.chain?.chain
   if (
-    !adapter ||
+    !isQuoteTransferFamily(family) ||
     family !== source.family ||
     (chain?.family !== undefined && chain.family !== family) ||
     (reviewedChainId !== undefined && chain?.id !== reviewedChainId)
   ) {
     throw new Error('This transfer route is unavailable. Get a new quote.')
   }
+  const adapter = depositAdapters[family]
   if (!clients) return adapter
   const client = clients[family]
   if (!client) throw new Error('This transfer route is unavailable. Get a new quote.')

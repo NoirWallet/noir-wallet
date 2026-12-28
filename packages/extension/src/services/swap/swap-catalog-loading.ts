@@ -1,12 +1,15 @@
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { getRheaSwapTokenRouteAddress, type RheaSwapToken } from '@/services/swap/rhea'
-import type { ChainDefinition } from '@/core/chains/registry'
+import {
+  getBundledInitialProductAssetDefinitions,
+  getInitialProductChainDefinitions,
+  type ChainDefinition
+} from '@/core/chains/registry'
 import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { getChainFromAssetId } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/logger'
 import { resolveEvmChainIconAlias } from '@/config/icons'
-import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import {
   ASSET_PRICE_SOURCE_ASSETS,
@@ -15,6 +18,7 @@ import {
 } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import type { Network } from '@/types'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapChainDescriptor
@@ -36,6 +40,29 @@ const testnetDisplayChains: readonly RheaSwapChainDescriptor[] = [
 export function getSwapChainCatalog(network = DEFAULT_NETWORK) {
   return network === 'testnet' ? testnetDisplayChains : RHEA_SWAP_CHAIN_CATALOG
 }
+
+const productChains = new Map<Network, ReturnType<typeof getInitialProductChainDefinitions>>()
+
+export function getSwapWalletChainId(
+  descriptor: RheaSwapChainDescriptor,
+  network = DEFAULT_NETWORK
+) {
+  if (descriptor.walletFamily === 'evm') return getSwapEvmChainId(descriptor.apiChainId) ?? null
+  if (!descriptor.walletFamily) return null
+  let chains = productChains.get(network)
+  if (!chains) {
+    chains = getInitialProductChainDefinitions(network)
+    productChains.set(network, chains)
+  }
+  const [first, second] = chains.filter(chain => chain.family === descriptor.walletFamily)
+  return first && !second ? first.id : null
+}
+
+export function getSwapEvmChainId(apiChainId: string): string | undefined {
+  return /^\d+$/.test(apiChainId) ? `eip155:${apiChainId}` : undefined
+}
+
+const nativeProtocolAssets = new Map(Object.entries(ASSET_PRICE_SOURCE_ASSETS))
 
 export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonly RheaSwapToken[] {
   const supported = new Set(chainIds)
@@ -64,7 +91,7 @@ export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonl
   const builtIn = getEvmNetworkConfigs(DEFAULT_NETWORK).flatMap(network => {
     if (!supported.has(network.numericChainId)) return []
     const descriptor = getSwapChainCatalog().find(
-      chain => chain.apiChainId === String(network.numericChainId) && chain.walletFamily === 'evm'
+      chain => getSwapWalletChainId(chain) === network.chainId
     )
     if (!descriptor) return []
     const nativeAssetId =
@@ -105,55 +132,29 @@ export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonl
         : [])
     ]
   })
-  const otherNative = [
-    {
-      chainId: 900010,
-      apiChainId: 'zcash',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.zec,
-      symbol: 'ZEC',
-      decimals: 8
-    },
-    {
-      chainId: 900002,
-      apiChainId: 'btc',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.btc,
-      symbol: 'BTC',
-      decimals: 8
-    },
-    {
-      chainId: 501,
-      apiChainId: 'solana',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.sol,
-      symbol: 'SOL',
-      decimals: 9
-    },
-    {
-      chainId: 900001,
-      apiChainId: 'near',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.near,
-      symbol: 'NEAR',
-      decimals: 24
-    }
-  ].flatMap(native => {
-    if (!supported.has(native.chainId)) return []
-    const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(
-      chain => chain.tokenListChainId === native.chainId && chain.apiChainId === native.apiChainId
+  const otherDescriptors = RHEA_SWAP_CHAIN_CATALOG.filter(
+    chain => chain.walletFamily !== 'evm' && supported.has(chain.tokenListChainId)
+  )
+  const otherNative = getBundledInitialProductAssetDefinitions('mainnet').flatMap(native => {
+    if (native.kind !== 'native') return []
+    const descriptor = otherDescriptors.find(
+      chain => getSwapWalletChainId(chain, 'mainnet') === native.chainId
     )
-    return descriptor
-      ? [
-          seed({
-            assetId: native.assetId,
-            blockchain: descriptor.blockchain,
-            contractAddress: null,
-            decimals: native.decimals,
-            symbol: native.symbol,
-            rheaChainId: descriptor.apiChainId,
-            tokenListChainId: descriptor.tokenListChainId,
-            rheaAddress: native.assetId,
-            isNative: true
-          })
-        ]
-      : []
+    const assetId = descriptor && nativeProtocolAssets.get(descriptor.blockchain)
+    if (!descriptor || !assetId) return []
+    return [
+      seed({
+        assetId,
+        blockchain: descriptor.blockchain,
+        contractAddress: null,
+        decimals: native.metadata.decimals,
+        symbol: native.metadata.symbol,
+        rheaChainId: descriptor.apiChainId,
+        tokenListChainId: descriptor.tokenListChainId,
+        rheaAddress: assetId,
+        isNative: true
+      })
+    ]
   })
   return Object.freeze([...otherNative, ...builtIn])
 }
@@ -187,10 +188,9 @@ export function getSwapDisplayChains(enabledChains: readonly ChainDefinition[] =
   const seen = new Set<number>()
   return enabledChains.flatMap(chain => {
     if (chain.network.kind !== DEFAULT_NETWORK) return []
-    const match = getSwapChainCatalog().find(candidate =>
-      chain.family === 'evm'
-        ? chain.id === `eip155:${candidate.apiChainId}` && candidate.walletFamily === 'evm'
-        : candidate.walletFamily === chain.family
+    const match = getSwapChainCatalog().find(
+      candidate =>
+        candidate.walletFamily === chain.family && getSwapWalletChainId(candidate) === chain.id
     )
     if (!match || seen.has(match.tokenListChainId)) return []
     seen.add(match.tokenListChainId)
@@ -200,12 +200,12 @@ export function getSwapDisplayChains(enabledChains: readonly ChainDefinition[] =
 
 export function getUnavailableSwapNetworks(enabledChains: readonly ChainDefinition[] = []) {
   const supportedIds = new Set(
-    getSwapDisplayChains(enabledChains).map(chain => `eip155:${chain.apiChainId}`)
+    getSwapDisplayChains(enabledChains).map(chain => getSwapWalletChainId(chain))
   )
   return enabledChains.flatMap(chain => {
     if (chain.family !== 'evm' || supportedIds.has(chain.id)) return []
     const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(
-      candidate => chain.id === `eip155:${candidate.apiChainId}`
+      candidate => chain.id === getSwapEvmChainId(candidate.apiChainId)
     )
     return [
       {
@@ -307,22 +307,14 @@ export function getSwapCatalogChainForAsset(assetId?: string | null) {
   const numericChain =
     /^nep245:[^:]+:([0-9]+)_/.exec(assetId)?.[1] ?? /^eip155:([0-9]+)(?:\/|$)/.exec(assetId)?.[1]
   if (numericChain) return getSwapChainCatalog().find(chain => chain.apiChainId === numericChain)
-  if (assetId.startsWith('bip122:')) {
-    const chainId = assetId.split('/')[0]
-    const blockchain =
-      chainId === ZCASH_CHAIN_IDS[DEFAULT_NETWORK]
-        ? 'zec'
-        : chainId === BITCOIN_CHAIN_IDS[DEFAULT_NETWORK]
-          ? 'btc'
-          : undefined
-    return RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.blockchain === blockchain)
+  const chainId = assetId.split('/')[0]
+  const registered = getSwapChainCatalog().find(chain => getSwapWalletChainId(chain) === chainId)
+  if (registered || assetId.startsWith('bip122:')) {
+    return registered
   }
   const blockchain = getChainFromAssetId(assetId)
   const aliases: Readonly<Record<string, string>> = {
     ethereum: 'eth',
-    zcash: 'zec',
-    bitcoin: 'btc',
-    solana: 'sol',
     polygon: 'pol',
     optimism: 'op',
     avalanche: 'avax',
@@ -330,7 +322,9 @@ export function getSwapCatalogChainForAsset(assetId?: string | null) {
     berachain: 'bera'
   }
   return RHEA_SWAP_CHAIN_CATALOG.find(
-    chain => chain.blockchain === (aliases[blockchain] ?? blockchain)
+    chain =>
+      chain.blockchain === (aliases[blockchain] ?? blockchain) ||
+      (chain.walletFamily !== 'evm' && chain.walletFamily === blockchain)
   )
 }
 

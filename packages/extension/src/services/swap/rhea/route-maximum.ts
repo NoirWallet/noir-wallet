@@ -1,5 +1,6 @@
 import type { RheaSwapToken } from './rhea-swap-model'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import { isQuoteTransferFamily, matchesRheaQuoteSource } from '@/services/chains/quote-transfers'
 import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transfer-client'
 import { rheaSwapClient } from './rhea-swap-client'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
@@ -27,6 +28,9 @@ export async function estimateRheaRouteMaximum(
     readonly transfer: Pick<typeof quoteDepositTransferClient, 'estimateMaximum'>
   } = { rhea: rheaSwapClient, transfer: quoteDepositTransferClient }
 ) {
+  if (!isQuoteTransferFamily(input.source.family)) {
+    throw new Error('The source wallet does not support this swap route.')
+  }
   let probe = BigInt(input.source.asset.balance.availableRaw) / 2n
   if (probe <= 0n) throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
   const assetRef = (token: RheaSwapToken) => ({
@@ -54,6 +58,9 @@ export async function estimateRheaRouteMaximum(
     )
     try {
       const review = await dependencies.rhea.prepare(quote.quoteHandle)
+      if (!matchesRheaQuoteSource(input.source, review.execution.kind)) {
+        throw new Error('The source wallet does not support this swap route.')
+      }
       if (review.execution.kind === 'evm-signature') {
         return {
           amountRaw: input.source.asset.balance.availableRaw,
@@ -64,7 +71,7 @@ export async function estimateRheaRouteMaximum(
       }
       if (!review.execution.target) throw new Error('The route has no origin transaction target')
       const plan =
-        input.source.family === 'evm' && review.execution.kind === 'evm-transaction'
+        review.execution.kind === 'evm-transaction'
           ? await dependencies.rhea.getEvmTransactionPlan(quote.quoteHandle)
           : null
       if (plan?.approval) throw new Error('A native transfer cannot require a token approval')

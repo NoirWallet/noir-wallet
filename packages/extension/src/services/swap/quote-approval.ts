@@ -1,15 +1,15 @@
-import { parseAccountId } from '@/core/accounts/domain'
 import type { GasStationFundingResult } from '@/core/gas-station/funding-task'
-import { parseKeyDomainId } from '@/core/keyring/domain'
-import { parseTransactionId, type TransactionGraph } from '@/core/transactions/domain'
-import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
+import type { TransactionGraph } from '@/core/transactions/domain'
 import type {
   PreparedQuoteDepositTransfer,
   QuoteDepositTransferSubmission
 } from './quote-deposit-transfer-client'
 import type { QuoteSubmissionRoute, QuoteSubmissionScope } from './quote-payment'
 import type { PendingRheaEvmAfterApproval } from './rhea/rhea-review'
-import { swapApprovalContinuationClient } from './swap-approval-continuation-client'
+import {
+  readApprovalGraph,
+  swapApprovalContinuationClient
+} from './swap-approval-continuation-client'
 
 export function startCombinedQuoteApproval(
   transfer: PreparedQuoteDepositTransfer,
@@ -78,10 +78,7 @@ export async function recoverFundedQuoteApproval(
   if (!pending || !walletId || !accountId) {
     throw new Error('Swap approval context changed. Review the Swap again.')
   }
-  const graph = await new IndexedDbTransactionRepository().get(
-    { keyDomainId: parseKeyDomainId(walletId), accountId: parseAccountId(accountId) },
-    parseTransactionId(transactionId)
-  )
+  const graph = await readApprovalGraph({ walletId, accountId, transactionId })
   if (!graph) throw new Error('Swap approval is unavailable. Review the Swap again.')
   return { approval: submittedApproval(graph, owner, executionMode, pending) }
 }

@@ -120,16 +120,3 @@ export function resolveShowV1NetworkGuide(
 ): boolean {
   return isRetainedV1ZcashOnlyAccount(currentWallet, currentAccount, currentNetwork)
 }
-
-export function resolveHomeSupportsSwap(
-  storageV2Account: AccountNetworksView | null,
-  currentAccount: AccountData | null,
-  accountNetworksLoading: boolean
-): boolean {
-  return (
-    storageV2Account?.networks.some(network =>
-      ['zcash', 'evm', 'bitcoin', 'near'].includes(network.chain.family)
-    ) ??
-    (Boolean(currentAccount) || accountNetworksLoading)
-  )
-}

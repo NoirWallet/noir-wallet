@@ -6,6 +6,7 @@ import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
+  prepareRheaBitcoinDeposit,
   type PendingRheaEvmAfterApproval
 } from '@/services/swap/rhea/rhea-review'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
@@ -205,35 +206,20 @@ export async function prepareSwapFormBitcoinFee(input: {
   readonly executionMode: QuoteDepositExecutionMode
   readonly isCurrent: () => boolean
 }): Promise<SwapFormBitcoinFeePreview | null> {
-  if (
-    input.review.execution.kind !== 'bitcoin-transfer' ||
-    !input.review.execution.target ||
-    input.review.execution.amountRaw !== input.review.amountIn
-  ) {
-    throw new Error('Bitcoin transaction amount differs from the quote. Get a new quote.')
+  const prepared = await prepareRheaBitcoinDeposit(input)
+  let retained = false
+  try {
+    if (!input.isCurrent()) return null
+    if (prepared.family !== 'bitcoin') {
+      throw new Error('The source wallet does not support this swap route.')
+    }
+    const fee = getPreparedSwapNetworkFee(prepared)
+    if (!fee) throw new Error('Could not estimate the Bitcoin network fee.')
+    retained = true
+    return { amount: fee.amount, symbol: fee.symbol, prepared }
+  } finally {
+    if (!retained) await quoteDepositTransferClient.reject(prepared).catch(() => {})
   }
-  const prepared = await quoteDepositTransferClient.prepare({
-    source: input.source,
-    depositAddress: input.review.execution.target,
-    amountRaw: input.review.amountIn,
-    rheaSwapBinding: input.binding,
-    feeTier: input.feeTier,
-    executionMode: input.executionMode
-  })
-  if (!input.isCurrent()) {
-    await quoteDepositTransferClient.reject(prepared).catch(() => {})
-    return null
-  }
-  if (prepared.family !== 'bitcoin') {
-    await quoteDepositTransferClient.reject(prepared).catch(() => {})
-    throw new Error('The source wallet does not support this swap route.')
-  }
-  const fee = getPreparedSwapNetworkFee(prepared)
-  if (!fee) {
-    await quoteDepositTransferClient.reject(prepared).catch(() => {})
-    throw new Error('Could not estimate the Bitcoin network fee.')
-  }
-  return { amount: fee.amount, symbol: fee.symbol, prepared }
 }
 
 export function previewSwapFormEvmTier(

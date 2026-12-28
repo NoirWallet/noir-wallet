@@ -4,6 +4,8 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import { nearQuoteCatalogProtocolAssetId } from '@/core/chains/near/near-incognito-move'
 import type { PortfolioReadModel } from '@/core/portfolio'
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
+import type { ChainFamily } from '@/core/chains/registry'
 import type { RheaSwapToken } from '@/services/swap/rhea'
 import { readNearSwapBalanceRaw } from '@/core/chains/near/quote-asset-execution'
 import type { ManagedTokenRow } from '@/services/tokens/managed-token-list'
@@ -19,6 +21,25 @@ import {
 import { toWalletNearQuoteToken } from '@/services/tokens/token-address-discovery'
 import { resolveAccountAvailableRaw } from '@/services/send/transfer-availability'
 
+interface WalletSwapTokenCapability {
+  readonly fromHolding: typeof toWalletEvmQuoteToken
+  readonly preferListed: typeof preferWalletEvmQuoteToken
+  readonly fromManaged: (row: ManagedTokenRow) => RheaSwapToken | null
+}
+
+const walletSwapTokens: Partial<Record<ChainFamily, WalletSwapTokenCapability>> = {
+  evm: {
+    fromHolding: toWalletEvmQuoteToken,
+    preferListed: preferWalletEvmQuoteToken,
+    fromManaged: toManagedEvmSwapToken
+  }
+}
+
+function walletSwapTokenCapability(chainId: string) {
+  const family = chainFamilyForId(chainId)
+  return family && walletSwapTokens[family]
+}
+
 export interface SwapTokenSelectorCatalog {
   readonly tokens: readonly RheaSwapToken[]
   readonly defaultRoutes: ReadonlySet<string>
@@ -32,12 +53,14 @@ export function resolveSavedWalletSwapToken(
     readonly hiddenAssetIds: ReadonlySet<string>
   }
 ) {
-  if (!assetId?.startsWith('eip155:') || managed.hiddenAssetIds.has(assetId)) return null
+  if (!assetId || managed.hiddenAssetIds.has(assetId)) return null
+  const capability = walletSwapTokenCapability(assetId.split('/')[0])
+  if (!capability) return null
   const owned = portfolio?.assets.find(asset => asset.asset.id === assetId)
-  const walletToken = owned && toWalletEvmQuoteToken(owned)
+  const walletToken = owned && capability.fromHolding(owned)
   if (walletToken) return walletToken
   const row = managed.rows.find(asset => asset.assetId === assetId)
-  return row ? toManagedEvmSwapToken(row) : null
+  return row ? capability.fromManaged(row) : null
 }
 
 function swapTokenAssetRoute(token: RheaSwapToken): string {
@@ -109,17 +132,18 @@ export function buildSwapTokenSelectorCatalog(input: {
         byRoute.set(route, walletToken)
         continue
       }
-      if (!asset.asset.chainId.startsWith('eip155:')) continue
+      const capability = walletSwapTokenCapability(asset.asset.chainId)
+      if (!capability) continue
       try {
         if (BigInt(resolveAccountAvailableRaw(asset.balance, input.balanceMode)) <= 0n) continue
       } catch {
         continue
       }
-      const walletToken = toWalletEvmQuoteToken(asset)
+      const walletToken = capability.fromHolding(asset)
       if (!walletToken || !configured.has(walletToken.tokenListChainId)) continue
       const route = swapTokenAssetRoute(walletToken)
       defaultRoutes.add(route)
-      const preferred = preferWalletEvmQuoteToken(asset, byRoute.get(route))
+      const preferred = capability.preferListed(asset, byRoute.get(route))
       if (!preferred || byRoute.get(route) === preferred) continue
       held.push(preferred)
       byRoute.set(route, preferred)
@@ -134,7 +158,7 @@ export function buildSwapTokenSelectorCatalog(input: {
       return []
     }
     const token =
-      toManagedEvmSwapToken(asset) ??
+      walletSwapTokenCapability(asset.chainId)?.fromManaged(asset) ??
       toWalletNearQuoteToken({
         chainId: asset.chainId,
         reference: asset.reference,
