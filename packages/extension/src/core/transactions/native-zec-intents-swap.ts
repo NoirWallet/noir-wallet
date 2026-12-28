@@ -67,6 +67,38 @@ export function isBonsaiNativeZecIntentsSwap(binding: QuoteBinding): boolean {
   )
 }
 
+function sameNativeZecDestination(
+  left: NativeZecIntentsSwapReview['destination'],
+  right: NativeZecIntentsSwapReview['destination']
+): boolean {
+  return (
+    left.chainId === right.chainId &&
+    left.assetId === right.assetId &&
+    left.protocolAssetId === right.protocolAssetId &&
+    left.recipient === right.recipient
+  )
+}
+
+export function matchesNativeZecSwapReview(
+  current: NativeZecIntentsSwapReview,
+  reviewed: NativeZecIntentsSwapReview,
+  scope: Pick<NativeZecIntentsSwapReview, 'network' | 'walletId' | 'accountId'>
+): boolean {
+  return (
+    current.quoteId === reviewed.quoteId &&
+    current.network === scope.network &&
+    reviewed.network === scope.network &&
+    current.walletId === scope.walletId &&
+    reviewed.walletId === scope.walletId &&
+    current.accountId === scope.accountId &&
+    reviewed.accountId === scope.accountId &&
+    current.amountZats === reviewed.amountZats &&
+    current.depositAddress === reviewed.depositAddress &&
+    sameNativeZecDestination(current.destination, reviewed.destination) &&
+    sameNativeZecQuoteBinding(current.quoteBinding, reviewed.quoteBinding)
+  )
+}
+
 export function sameNativeZecQuoteBinding(left: QuoteBinding, right: QuoteBinding): boolean {
   return (
     Boolean(left && right) &&

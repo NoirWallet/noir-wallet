@@ -22,11 +22,8 @@ import {
   rheaSwapClient,
   getSwapSubmissionErrorMessage
 } from '@/services/swap/rhea/rhea-swap-client'
-import {
-  getNativeZecIntentsSwap,
-  type NativeZecIntentsSwapReview
-} from '@/services/swap/intents/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding } from '@/core/transactions/native-zec-intents-swap'
+import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
+import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
 import { canOpenShieldActivity } from '@/services/shield/transfer'
 import {
@@ -42,7 +39,7 @@ import {
   matchesSwapApprovalRecipient,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
-import { nearGasStationReviewDraft } from '@/popup/pages/gas-station/gas-panel'
+import { buildConfidentialSwapPayment } from '@/services/workflows/confidential-funding-review'
 import { parseShieldSwapZecSourceParam } from '@/services/shield/swap-zec-sources'
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
@@ -56,18 +53,6 @@ type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type PrivateSwap = ReturnType<typeof usePrivateSwap>
 type QuoteReview = ReturnType<typeof useSwapQuoteReview>
 type GasPayment = ReturnType<typeof useGasStationPayment>
-
-function sameNativeZecDestination(
-  left: NativeZecIntentsSwapReview['destination'],
-  right: NativeZecIntentsSwapReview['destination']
-): boolean {
-  return (
-    left.chainId === right.chainId &&
-    left.assetId === right.assetId &&
-    left.protocolAssetId === right.protocolAssetId &&
-    left.recipient === right.recipient
-  )
-}
 
 function isDepositResult(
   result: Awaited<ReturnType<typeof submitZcashQuoteDeposit>>
@@ -196,52 +181,13 @@ export function useSwapSubmit(
           gas.payer === 'station' &&
           state.confidentialStationPayment
         ) {
-          const payment = state.confidentialStationPayment
-          const intentKey = JSON.stringify(payment.request)
-          const feeKey = `${intentKey}:${payment.feeRaw}`
-          const draft = {
-            intentKey,
-            sourceAddress: payment.sourceAddress,
-            nativeBalance: payment.nativeBalanceRaw,
-            nativePrincipal: payment.nativePrincipal,
-            maximumNetworkFee: payment.feeRaw,
-            scope: JSON.stringify([
-              currentNetwork,
-              walletId,
-              accountId,
-              payment.chainId,
-              payment.sourceAddress
-            ]),
-            chainId: payment.chainId,
-            feeKey
-          }
           const funded = await gas.confirm({
-            feeKey,
-            draft:
-              payment.family === 'near'
-                ? nearGasStationReviewDraft({
-                    ...draft,
-                    storageReserve: payment.storageReserveRaw,
-                    attachedDeposits: payment.attachedDepositsRaw
-                  })
-                : { ...draft, l1FeeWei: payment.l1FeeWei },
+            ...buildConfidentialSwapPayment(state.confidentialStationPayment, {
+              network: currentNetwork,
+              walletId,
+              accountId
+            }),
             describeError: getSwapSubmissionErrorMessage,
-            expiresAt: payment.expiresAt,
-            continuation: {
-              kind: 'confidential',
-              request: payment.request,
-              planId: crypto.randomUUID()
-            },
-            activity: {
-              kind: 'swap',
-              senderAddress: payment.sourceAddress,
-              recipientAddress: payment.sourceAddress,
-              recipientChainId: payment.recipientChainId,
-              assetId: payment.assetId,
-              amountRaw: payment.request.source.amountRaw,
-              feeAssetId: payment.nativeFeeAssetId,
-              feeLimitRaw: payment.feeRaw
-            },
             continue: async task => {
               if (task?.result?.kind !== 'confidential') return
               const plan = await confidentialFundingClient.get(task.result.planId)
@@ -311,13 +257,11 @@ export function useSwapSubmit(
           return
         const current = await getNativeZecIntentsSwap(nativeReview.quoteId)
         if (
-          current.quoteId !== nativeReview.quoteId ||
-          current.walletId !== walletId ||
-          current.accountId !== accountId ||
-          current.amountZats !== nativeReview.amountZats ||
-          current.depositAddress !== nativeReview.depositAddress ||
-          !sameNativeZecDestination(current.destination, nativeReview.destination) ||
-          !sameNativeZecQuoteBinding(current.quoteBinding, nativeReview.quoteBinding)
+          !matchesNativeZecSwapReview(current, nativeReview, {
+            network: currentNetwork,
+            walletId,
+            accountId
+          })
         ) {
           throw new Error('Intents Swap quote changed. Review again.')
         }

@@ -24,8 +24,8 @@ import {
 export function buildConfidentialGasStationDraft(input: {
   intentKey: string
   network: PrepareConfidentialFundingRequest['network']
-  walletId: string | undefined
-  accountId: string | undefined
+  walletId: string | null | undefined
+  accountId: string | null | undefined
   chainId: string | undefined
   sourceAddress: string
   nativeBalance: string
@@ -67,6 +67,7 @@ export function buildConfidentialGasStationSubmission(input: {
   request: PrepareConfidentialFundingRequest
   expiresAt: number
   activity: Omit<GasStationFundingActivityIntent, 'kind' | 'senderAddress' | 'feeLimitRaw'>
+  swap?: boolean
 }) {
   const { draft, request, expiresAt, activity } = input
   return {
@@ -81,15 +82,69 @@ export function buildConfidentialGasStationSubmission(input: {
     activity: {
       ...activity,
       kind:
-        request.operation === 'deposit'
-          ? 'shield'
-          : request.operation === 'swap'
-            ? 'swap'
+        input.swap || request.operation === 'swap'
+          ? 'swap'
+          : request.operation === 'deposit'
+            ? 'shield'
             : 'withdraw',
       senderAddress: draft.sourceAddress,
       feeLimitRaw: draft.maximumNetworkFee
     } satisfies GasStationFundingActivityIntent
   }
+}
+
+export interface ConfidentialSwapPayment {
+  readonly request: PrepareConfidentialFundingRequest
+  readonly feeRaw: string
+  readonly storageReserveRaw: string
+  readonly attachedDepositsRaw: string
+  readonly l1FeeWei: string | null
+  readonly sourceAddress: string
+  readonly nativeBalanceRaw: string
+  readonly nativeFeeAssetId: string
+  readonly nativePrincipal: string
+  readonly expiresAt: number
+  readonly chainId: string
+  readonly family: 'evm' | 'near'
+  readonly assetId: string
+  readonly recipientChainId: string
+}
+
+export function buildConfidentialSwapPayment(
+  payment: ConfidentialSwapPayment,
+  scope: {
+    network: PrepareConfidentialFundingRequest['network']
+    walletId: string | null
+    accountId: string | null
+  }
+) {
+  const draft = buildConfidentialGasStationDraft({
+    ...scope,
+    intentKey: JSON.stringify(payment.request),
+    sourceAddress: payment.sourceAddress,
+    nativeBalance: payment.nativeBalanceRaw,
+    nativePrincipal: payment.nativePrincipal,
+    chainId: payment.chainId,
+    fee: {
+      raw: payment.feeRaw,
+      storageReserveRaw: payment.storageReserveRaw,
+      attachedDepositsRaw: payment.attachedDepositsRaw,
+      l1FeeWei: payment.l1FeeWei ?? undefined
+    }
+  })
+  return buildConfidentialGasStationSubmission({
+    draft,
+    request: payment.request,
+    expiresAt: payment.expiresAt,
+    swap: true,
+    activity: {
+      recipientAddress: payment.sourceAddress,
+      recipientChainId: payment.recipientChainId,
+      assetId: payment.assetId,
+      amountRaw: payment.request.source.amountRaw,
+      feeAssetId: payment.nativeFeeAssetId
+    }
+  })
 }
 
 export function acceptConfidentialFundingReview(

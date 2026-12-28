@@ -22,6 +22,7 @@ import {
 import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
 import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
+import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
 import {
   isCurrentRheaSwapQuote,
@@ -390,10 +391,14 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       const current = await getNativeZecIntentsSwap(review.quoteId)
       if (sequence !== privateSwap.sequence.current) return
       if (
-        current.quoteId !== review.quoteId ||
+        !walletId ||
+        !accountId ||
         current.expiresAt <= Date.now() + 5_000 ||
-        current.walletId !== walletId ||
-        current.accountId !== accountId
+        !matchesNativeZecSwapReview(current, review, {
+          network: currentNetwork,
+          walletId,
+          accountId
+        })
       ) {
         throw new Error('Intents Swap quote changed. Review again.')
       }
@@ -414,7 +419,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         patch({ preparing: false })
       }
     }
-  }, [patch, privateSwap, quoteReview, accountId, walletId])
+  }, [patch, privateSwap, quoteReview, accountId, currentNetwork, walletId])
 
   const inspectConfidential = useCallback(
     async (planId: string, failure?: { cause: unknown }) => {

@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
-import { zatsToZec, zecToZats } from '../../../src/core/transactions/native-zec-intents-swap.ts'
+import { matchesNativeZecSwapReview, zatsToZec, zecToZats } from '../../../src/core/transactions/native-zec-intents-swap.ts'
 
 globalThis.location = {
   href: 'chrome-extension://test/src/background/index.js',
@@ -86,6 +86,13 @@ test('native ZEC Intents spend binds the approved quote and survives coordinator
     slippageBps: 50,
     createdAt: Date.now()
   }
+  const scope = { walletId, accountId, network: 'mainnet' }
+  expect(matchesNativeZecSwapReview(structuredClone(record), record, scope)).toBe(true)
+  expect(matchesNativeZecSwapReview(record, record, { ...scope, accountId: 'other' })).toBe(false)
+  expect(matchesNativeZecSwapReview({ ...record, amountZats: '1' }, record, scope)).toBe(false)
+  expect(matchesNativeZecSwapReview({
+    ...record, destination: { ...destination, recipient: 'other' }
+  }, record, scope)).toBe(false)
   expect(readNativeZecIntentsStatusViewer(quoteBinding, 'mainnet')).toEqual({
     chainFamily: 'zcash',
     walletAddress: refundAddress,
