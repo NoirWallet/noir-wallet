@@ -4,7 +4,7 @@ import { encodeAbiParameters } from 'viem'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -34,7 +34,7 @@ import {
 import { createEvmRpcClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 
 const chainId = parseChainId('eip155:1').id
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
 const address = '0x1111111111111111111111111111111111111111'
 const peaAddress = '0x33ff992c39043a03d207f2c3f4bbb6ef790fbed6'

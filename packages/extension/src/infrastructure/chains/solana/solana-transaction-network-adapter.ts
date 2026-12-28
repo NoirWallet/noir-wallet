@@ -1,7 +1,7 @@
 import type {
   SignedBase64Transaction,
   TransactionNetworkAdapter
-} from '@/core/chains/transaction-network-adapter'
+} from '@/core/chains/contracts/network'
 import { broadcastBase64Transaction } from '../base64-transaction-adapter'
 import type { SolanaBroadcastRpc, SolanaReadRpc, SolanaSignatureStatus } from './solana-rpc-types'
 

@@ -90,8 +90,7 @@ export function executionCapabilities(
   if (evm && !evm.transaction) return unavailable
   const personalSign = signing.messageFormats.includes('eip191') && (evm?.personalSign ?? true)
   const typedData = signing.messageFormats.includes('eip712') && (evm?.typedData ?? true)
-  // NEAR messageFormats is empty, so typedData cannot stand in for dApp signing.
-  const nearPrivateDapp = chain.family === 'near' && mode === 'private'
+  const nearPrivateDapp = signing.messageFormats.includes('nep413') && mode === 'private'
   return Object.freeze({
     transaction: true,
     personalSign,

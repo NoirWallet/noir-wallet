@@ -3,12 +3,12 @@ import { expect } from '@playwright/test'
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import { EvmPortfolioCoordinator } from '../../../../src/infrastructure/chains/evm/index.ts'
 
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(
   chains,
   getBundledEvmAssetDefinitions('mainnet').filter(

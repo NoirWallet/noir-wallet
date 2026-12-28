@@ -4,7 +4,7 @@ import { networks } from 'bitcoinjs-lib'
 import { privateKeyToAddress } from 'viem/accounts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../src/core/chains/registry'
@@ -1645,7 +1645,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     expect(signedPeaTransaction.transactionId).toMatch(/^0x[0-9a-f]{64}$/)
 
     const evmChainId = parseChainId('eip155:1').id
-    const evmChains = createEvmBitcoinChainRegistry('mainnet')
+    const evmChains = createInitialProductChainRegistry('mainnet')
     const evmAssets = createAssetRegistry(evmChains, getBundledEvmAssetDefinitions('mainnet'))
     const transactionRpc = {
       assertExpectedChain: async () => {},

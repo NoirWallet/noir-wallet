@@ -10,7 +10,7 @@ import {
 
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
@@ -20,7 +20,7 @@ import {
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 
 const chainId = parseChainId('eip155:1').id
-const chains = createEvmBitcoinChainRegistry('mainnet')
+const chains = createInitialProductChainRegistry('mainnet')
 const assets = createAssetRegistry(
   chains,
   getBundledEvmAssetDefinitions('mainnet').filter(

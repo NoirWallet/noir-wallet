@@ -1,4 +1,4 @@
-import type { TransactionNetworkAdapter } from '@/core/chains/transaction-network-adapter'
+import type { TransactionNetworkAdapter } from '@/core/chains/contracts/network'
 import type { EvmBroadcastRpc } from './evm-rpc-client'
 import {
   broadcastSignedEvmTransaction,

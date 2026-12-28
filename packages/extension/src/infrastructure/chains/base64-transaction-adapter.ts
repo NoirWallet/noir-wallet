@@ -1,4 +1,4 @@
-import type { SignedBase64Transaction } from '@/core/chains/transaction-network-adapter'
+import type { SignedBase64Transaction } from '@/core/chains/contracts/network'
 
 interface Base64BroadcastRpc {
   readonly broadcastSignedTransaction: (payload: string, signal?: AbortSignal) => Promise<string>

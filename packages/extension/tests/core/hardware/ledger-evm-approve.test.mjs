@@ -6,7 +6,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { BackgroundEvmTransferController } from '../../../src/background/chains/evm/evm-transfer-controller.ts'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
@@ -142,7 +142,7 @@ async function fixture() {
     },
     rpc,
     assets: createAssetRegistry(
-      createEvmBitcoinChainRegistry('mainnet'),
+      createInitialProductChainRegistry('mainnet'),
       getBundledEvmAssetDefinitions('mainnet')
     ),
     now: () => 1_000,

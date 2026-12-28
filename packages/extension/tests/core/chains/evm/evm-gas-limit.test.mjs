@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import {
   createAssetRegistry,
-  createEvmBitcoinChainRegistry,
+  createInitialProductChainRegistry,
   getBundledEvmAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
@@ -22,7 +22,7 @@ const gateway = '0xd01607c3c5ecaba394d8be377a08590149325722'
 const pool = '0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2'
 const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const assets = createAssetRegistry(
-  createEvmBitcoinChainRegistry('mainnet'),
+  createInitialProductChainRegistry('mainnet'),
   getBundledEvmAssetDefinitions('mainnet')
 )
 const chainAccount = {
