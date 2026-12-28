@@ -1453,7 +1453,7 @@ test('reads and refreshes Shield operations only for the owning site and active 
   })
 
   const status = (id, key = origin) =>
-    coordinator.readShieldDappStatus({ origin: key, scope, operationId: id })
+    coordinator.shieldDapp.readShieldDappStatus({ origin: key, scope, operationId: id })
   const otherHost = dappSiteKey(frame, 'https://other.example')
   for (const [id, key] of [
     [operationId, frame],

@@ -73,6 +73,10 @@ export function quoteDeadline(quote: ConfidentialQuote): number {
   return value
 }
 
+function quoteRequestDeadline(quote: ConfidentialQuote): number {
+  return Date.parse(String(quote.quoteRequest.deadline ?? ''))
+}
+
 function minimumAmountError(error: unknown): error is ConfidentialFundingApiError {
   return (
     error instanceof ConfidentialFundingApiError &&
@@ -479,6 +483,21 @@ export class ConfidentialFundingQuotes {
     return { quotes, formalExpectedRaw, formalMinimumRaw }
   }
 
+  assertFrozenDirectSpendQuote(plan: ConfidentialFundingPlan): void {
+    const quote = plan.swapQuote
+    if (!quote) throw new Error('Shield quote is unavailable')
+    if (quoteRequestDeadline(quote) <= this.now()) {
+      throw new Error('Shield quote has expired')
+    }
+    this.assertQuoteBinding(quote, this.directSpendQuoteBinding(plan, quote))
+    if (
+      quote.quoteRequest.swapType === 'EXACT_OUTPUT' &&
+      plan.source.amountRaw !== quote.quote.amountIn
+    ) {
+      throw new Error('Shield quote input does not match the prepared transfer')
+    }
+  }
+
   async quoteApprovedDirectSpend(plan: ConfidentialFundingPlan, viewer: OneClickViewer) {
     const frozenQuote =
       keepsFrozenConfidentialQuote(plan) && plan.swapQuote?.quoteRequest.dry === false
@@ -496,29 +515,7 @@ export class ConfidentialFundingQuotes {
     if (!confidentialOwnerOrderMatches(quote, viewer)) {
       throw new Error('Cluster withdraw quote is missing its owner-scoped status order')
     }
-    this.assertQuoteBinding(
-      quote,
-      {
-        originAsset: plan.source.protocolAssetId,
-        destinationAsset: plan.destination.protocolAssetId,
-        amountRaw:
-          frozenQuote?.quoteRequest.swapType === 'EXACT_OUTPUT'
-            ? String(frozenQuote.quoteRequest.amount)
-            : plan.source.amountRaw,
-        signerId: plan.signerId,
-        recipient: plan.destination.address,
-        depositType: 'CONFIDENTIAL_INTENTS',
-        refundType: 'CONFIDENTIAL_INTENTS',
-        recipientType: directConfidentialRecipientType(
-          plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
-        ),
-        slippageBps: plan.slippageBps,
-        ...(frozenQuote?.quoteRequest.swapType === 'EXACT_OUTPUT'
-          ? { swapType: 'EXACT_OUTPUT' as const }
-          : {})
-      },
-      this.now()
-    )
+    this.assertQuoteBinding(quote, this.directSpendQuoteBinding(plan, frozenQuote))
     if (!(await directSpendFeesMatch(plan, quote))) {
       throw new Error(
         plan.operation === 'withdraw'
@@ -627,12 +624,12 @@ export class ConfidentialFundingQuotes {
     }
   }
 
-  directSpendQuoteInput(plan: ConfidentialFundingPlan, viewer: OneClickViewer) {
+  private directSpendQuoteBinding(plan: ConfidentialFundingPlan, frozenQuote?: ConfidentialQuote) {
+    const exactOutput = frozenQuote?.quoteRequest.swapType === 'EXACT_OUTPUT'
     return {
-      referral: withdrawalReferral(plan),
       originAsset: plan.source.protocolAssetId,
       destinationAsset: plan.destination.protocolAssetId,
-      amountRaw: plan.source.amountRaw,
+      amountRaw: exactOutput ? String(frozenQuote.quoteRequest.amount) : plan.source.amountRaw,
       signerId: plan.signerId,
       recipient: plan.destination.address,
       depositType: 'CONFIDENTIAL_INTENTS' as const,
@@ -641,6 +638,14 @@ export class ConfidentialFundingQuotes {
         plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
       ),
       slippageBps: plan.slippageBps,
+      ...(exactOutput ? { swapType: 'EXACT_OUTPUT' as const } : {})
+    }
+  }
+
+  directSpendQuoteInput(plan: ConfidentialFundingPlan, viewer: OneClickViewer) {
+    return {
+      ...this.directSpendQuoteBinding(plan),
+      referral: withdrawalReferral(plan),
       dry: false as const,
       viewer
     }
@@ -721,7 +726,7 @@ export function projectDirectFundingPreview(
   quote: ConfidentialQuote,
   now: number
 ): ConfidentialFundingPreview {
-  const requestDeadline = Date.parse(String(quote.quoteRequest.deadline ?? ''))
+  const requestDeadline = quoteRequestDeadline(quote)
   const expiresAt = Number.isSafeInteger(requestDeadline)
     ? Math.min(quoteDeadline(quote), requestDeadline)
     : quoteDeadline(quote)

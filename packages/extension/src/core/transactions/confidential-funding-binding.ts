@@ -227,7 +227,7 @@ export function assertConfidentialQuoteBinding(
   quote: ConfidentialQuotePayload,
   expected: ConfidentialQuoteBinding,
   now = Date.now()
-): void {
+): number {
   const request = quote.quoteRequest
   const deadline = Date.parse(quote.quote.deadline)
   const swapType = expected.swapType ?? 'EXACT_INPUT'
@@ -253,6 +253,7 @@ export function assertConfidentialQuoteBinding(
   ) {
     throw new Error('Confidential quote does not match the requested funding route')
   }
+  return deadline
 }
 
 export function assertFlexibleExternalDepositQuoteBinding(

@@ -375,13 +375,16 @@ export async function handleShieldDAppRequest(input: {
   }
   if (input.method === 'shield_getQuote') {
     const { scope } = await requireConnectedShieldSite(site)
-    return input.coordinator.quoteShieldDapp({ scope, ...readShieldQuoteRequest(input.params) })
+    return input.coordinator.shieldDapp.quoteShieldDapp({
+      scope,
+      ...readShieldQuoteRequest(input.params)
+    })
   }
   if (input.method === 'shield_refreshBalances') {
     requireBalanceRefreshParams(input.params)
     const { scope } = await requireConnectedShieldSite(site)
     // Connect no longer creates the confidential session, so the first balance read does.
-    const balances = await input.coordinator.refreshShieldDappBalances(scope)
+    const balances = await input.coordinator.shieldDapp.refreshShieldDappBalances(scope)
     return Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, balances })
   }
   if (
@@ -389,14 +392,14 @@ export async function handleShieldDAppRequest(input: {
     input.method === 'shield_getSupportedTokens'
   ) {
     requireCatalogQuery(input.params)
-    const catalog = input.coordinator.listShieldDappCatalog()
+    const catalog = input.coordinator.shieldDapp.listShieldDappCatalog()
     return input.method === 'shield_getSupportedChains'
       ? Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, chains: catalog.chains })
       : Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, tokens: catalog.tokens })
   }
   if (input.method === 'shield_getTransactionStatus') {
     const { origin, scope } = await requireConnectedShieldSite(site)
-    return input.coordinator.readShieldDappStatus({
+    return input.coordinator.shieldDapp.readShieldDappStatus({
       origin,
       scope,
       operationId: readShieldOperationId(input.params)
@@ -438,7 +441,7 @@ async function approveShieldPlan(
   prepared: Readonly<{ planId: string; payloadFingerprint: string; phase: string }>
 ): Promise<ShieldDappOperationReport> {
   if (prepared.phase !== 'prepared' && prepared.phase !== 'needs-auth') {
-    return input.coordinator.reportStoredShieldDappPlan(
+    return input.coordinator.shieldDapp.reportStoredShieldDappPlan(
       await input.coordinator.getPlan(prepared.planId)
     )
   }
@@ -468,7 +471,7 @@ async function approveShieldPlan(
     throw error
   }
   const plan = await input.coordinator.confirm(prepared.planId, prepared.payloadFingerprint)
-  return input.coordinator.reportStoredShieldDappPlan(plan)
+  return input.coordinator.shieldDapp.reportStoredShieldDappPlan(plan)
 }
 
 async function approveExternalShieldReceive(
@@ -540,7 +543,7 @@ async function approveExternalShieldReceive(
 }
 
 async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappOperationReport> {
-  const prepared = await input.coordinator.prepareShieldDappReceive({
+  const prepared = await input.coordinator.shieldDapp.prepareShieldDappReceive({
     origin: input.origin,
     scope: input.scope,
     ...readShieldReceiveRequest(input.params)
@@ -554,7 +557,7 @@ async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappO
     prepared.phase === 'refunded' ||
     prepared.phase === 'failed'
   ) {
-    return input.coordinator.readShieldDappStatus({
+    return input.coordinator.shieldDapp.readShieldDappStatus({
       origin: input.origin,
       scope: input.scope,
       operationId: prepared.planId
@@ -564,7 +567,7 @@ async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappO
 }
 
 async function transferShield(input: ShieldOperationRequest): Promise<ShieldDappOperationReport> {
-  const prepared = await input.coordinator.prepareShieldDappTransfer({
+  const prepared = await input.coordinator.shieldDapp.prepareShieldDappTransfer({
     origin: input.origin,
     scope: input.scope,
     ...readShieldTransferRequest(input.params)

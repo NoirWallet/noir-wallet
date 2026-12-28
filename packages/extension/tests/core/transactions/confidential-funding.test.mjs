@@ -22,10 +22,7 @@ import {
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { readNativeZecActiveAccountSnapshot } from '../../../src/background/chains/zcash/native-zec-active-account.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'
-import {
-  createBackgroundConfidentialFundingApi,
-  createBackgroundConfidentialFundingCoordinator
-} from '../../../src/background/confidential/confidential-funding.ts'
+import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
@@ -3104,7 +3101,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = createBackgroundConfidentialFundingApi(
+      const api = new ConfidentialFundingApi(
         apiConfig,
         'https://near.example.test',
         quoteTokens
