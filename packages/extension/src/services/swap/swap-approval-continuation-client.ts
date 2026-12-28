@@ -103,6 +103,34 @@ export const swapApprovalContinuationClient = {
     request<void>('CLEAR_SWAP_APPROVAL_CONTINUATION', { transactionId })
 }
 
+export async function handoffSwapApprovalWithContinuation<T>(
+  input: Omit<SwapApprovalContinuationInput, 'walletId' | 'accountId'> & {
+    readonly walletId: string | null
+    readonly accountId: string | null
+    readonly family: string
+  },
+  openSigner: () => Promise<T>
+): Promise<T> {
+  const { family, walletId, accountId, quoteHandle, quoteRequestKey, purpose, ...record } = input
+  try {
+    if (family !== 'evm' || !walletId || !accountId || !record.recipientAddress) {
+      throw new Error('Swap approval context changed. Review the Swap again.')
+    }
+    await swapApprovalContinuationClient.save({
+      ...record,
+      walletId,
+      accountId,
+      ...(quoteHandle ? { quoteHandle } : {}),
+      ...(quoteRequestKey ? { quoteRequestKey } : {}),
+      ...(purpose ? { purpose } : {})
+    })
+    return await openSigner()
+  } catch (error) {
+    await swapApprovalContinuationClient.clear(record.transactionId).catch(() => undefined)
+    throw error
+  }
+}
+
 export function getSubmittedSwapApprovalChainId(approval: SubmittedSwapApproval | null) {
   const origin = approval?.graph.segments.find(segment => segment.role === 'origin')
   return origin?.target.kind === 'onchain' ? origin.target.chainId : null
