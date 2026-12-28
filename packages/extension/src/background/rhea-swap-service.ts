@@ -239,6 +239,7 @@ export class RheaSwapService {
   >()
   private readonly now: () => number
   private readonly createHandle: () => string
+  private readonly enableOmniTrade: boolean
   private readonly catalogs = new Map<string, RheaSwapCatalogResult>()
   private readonly catalogRequests = new Map<string, Promise<RheaSwapCatalogResult>>()
   private portfolioTokens: readonly RheaSwapToken[] = Object.freeze([])
@@ -250,10 +251,15 @@ export class RheaSwapService {
   constructor(
     private readonly client: RheaSwapProtocolClient,
     private readonly sessions: RheaSwapQuoteSessionStore,
-    options: { readonly now?: () => number; readonly createHandle?: () => string } = {}
+    options: {
+      readonly now?: () => number
+      readonly createHandle?: () => string
+      readonly enableOmniTrade?: boolean
+    } = {}
   ) {
     this.now = options.now ?? Date.now
     this.createHandle = options.createHandle ?? (() => crypto.randomUUID())
+    this.enableOmniTrade = options.enableOmniTrade ?? false
   }
 
   async listTokens(input: {
@@ -305,10 +311,13 @@ export class RheaSwapService {
     }
     const base = toRheaSwapProtocolRequest(parsed, purpose)
     const request: QuoteRequest =
-      purpose === 'wallet-swap' &&
-      !base.confidentiality &&
-      (base.fromChain === 'near' || (canSignMca && resolveMcaWallet(base)))
-        ? { ...base, enableOmniTrade: true }
+      purpose === 'wallet-swap' && !base.confidentiality
+        ? {
+            ...base,
+            enableOmniTrade:
+              this.enableOmniTrade &&
+              (base.fromChain === 'near' || (canSignMca && Boolean(resolveMcaWallet(base))))
+          }
         : base
     if (
       !isRheaQuoteFundingScopeValid(
