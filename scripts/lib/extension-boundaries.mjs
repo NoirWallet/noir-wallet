@@ -96,6 +96,10 @@ const genericChainFlows = new Set([
   publicChainEntry,
   transferAdapters,
   'services/send/transfer-maximum',
+  'popup/components/transaction/ConfiguredSendTransfer',
+  'popup/pages/home/utils/home-action-availability',
+  'popup/hooks/useSendTransfer',
+  'background/messaging/handlers/transfers/operation',
   sendFamilyEntry,
   'services/chains/account-transfer',
   'services/chains/chain-reads',
@@ -604,7 +608,8 @@ function boundaryVisitors(context, collect) {
       if (dispatches) reportChainDispatch(node)
     },
     'CallExpression[callee.type="MemberExpression"]'(node) {
-      if (!inTransactionFlow(node)) return
+      const transaction = inTransactionFlow(node)
+      if (!generic && !transaction) return
       const {
         callee,
         arguments: [argument]
@@ -612,16 +617,18 @@ function boundaryVisitors(context, collect) {
       const method = propertyName(callee, sourceCode)
       const receiver = unwrapExpression(callee.object)
       if (
-        (method === 'startsWith' &&
+        (transaction &&
+          method === 'startsWith' &&
           (matchesSelector(receiver, chainIdSelector, sourceCode) ||
             matchesSelector(receiver, namespaceSelector, sourceCode)) &&
           chainNamespaceLiteral.test(staticString(argument, sourceCode))) ||
         (method === 'includes' &&
-          ((matchesSelector(receiver, familyChainIds, sourceCode) &&
+          ((transaction &&
+            matchesSelector(receiver, familyChainIds, sourceCode) &&
             matchesSelector(argument, chainIdSelector, sourceCode)) ||
             (receiver.type === 'ArrayExpression' &&
               (matchesSelector(argument, familySelector, sourceCode) ||
-                matchesSelector(argument, namespaceSelector, sourceCode)) &&
+                (transaction && matchesSelector(argument, namespaceSelector, sourceCode))) &&
               receiver.elements.some(element => staticString(element, sourceCode) !== undefined))))
       ) {
         reportChainDispatch(node)
