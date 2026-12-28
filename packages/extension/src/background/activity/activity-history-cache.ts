@@ -5,8 +5,7 @@ import {
   type ActivityItem,
   type ActivityScope
 } from '@/core/activity'
-import { getBitcoinChainId } from '@/core/chains/registry/product-chain-definitions'
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
+import { sharedHistoryChainIds } from '@/infrastructure/chains/chain-adapters'
 import type { Network } from '@/types'
 
 const LEGACY_STORAGE_KEY_PREFIX = 'activity_history_cache_v2:'
@@ -233,7 +232,7 @@ function hasLegacyEvmData(value: unknown): boolean {
 function parseRecord(
   value: unknown,
   scope: ActivityScope,
-  network: Network
+  allowedChains: ReadonlySet<string>
 ): ActivityHistoryCacheRecord | null {
   if (
     !isRecord(value) ||
@@ -252,11 +251,6 @@ function parseRecord(
       ).length
     })
     if (model.items.some(item => item.source !== 'rpc' || isEvmItem(item))) return null
-    const allowedChains = new Set([
-      getBitcoinChainId(network),
-      getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId,
-      getNearNetworkConfig(network).chainId
-    ])
     const refreshedAtByChainId = Object.fromEntries(
       Object.entries(value.refreshedAtByChainId).filter(
         (entry): entry is [string, number] =>
@@ -301,7 +295,8 @@ export class ActivityHistoryCache {
   constructor(
     private readonly network: Network,
     private readonly storage: PersistentStorageArea = chrome.storage.local,
-    private readonly repository: ActivityHistoryStore = indexedDbActivityHistoryStore
+    private readonly repository: ActivityHistoryStore = indexedDbActivityHistoryStore,
+    private readonly allowedChains = sharedHistoryChainIds(network)
   ) {}
 
   private async removeLegacyChromeRecords(): Promise<void> {
@@ -329,7 +324,7 @@ export class ActivityHistoryCache {
   async read(scope: ActivityScope, partition?: string): Promise<ActivityHistoryCacheRecord | null> {
     await this.removeLegacyChromeRecords()
     const key = storageKey(this.network, scope, partition)
-    return parseRecord(await this.repository.read(key), scope, this.network)
+    return parseRecord(await this.repository.read(key), scope, this.allowedChains)
   }
 
   async write(
@@ -351,7 +346,7 @@ export class ActivityHistoryCache {
         )
       },
       scope,
-      this.network
+      this.allowedChains
     )
     if (!parsed) throw new Error('Invalid Activity history cache record')
     const key = storageKey(this.network, scope, partition)

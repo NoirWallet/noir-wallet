@@ -970,6 +970,8 @@ function serviceModel(scope, refreshed = new Set()) {
   }
 }
 
+const remoteReader = () => ({ refreshActiveSource: async () => null })
+
 const emptyInvalidations = {
   readInvalidations: async () => [],
   acknowledgeInvalidations: async () => {}
@@ -987,6 +989,7 @@ test('background Portfolio joins overlapping chain refreshes and leaves fresh au
   const requests = []
   const published = []
   const coordinator = {
+    readerFor: remoteReader,
     readCachedActive: async () => serviceModel(scope, refreshed),
     refreshActive: chainIds =>
       new Promise(resolve =>
@@ -1033,6 +1036,7 @@ test(
     })
     const service = new BackgroundPortfolioService({
       coordinator: {
+        readerFor: remoteReader,
         readCachedActive: async () => serviceModel(scope, refreshed),
         refreshActive: (chainIds, { claimChainRefresh, onChainRefreshed }) =>
           new Promise(resolve => {
@@ -1090,6 +1094,7 @@ test('background Portfolio discards a refresh after the active account changes',
   const published = []
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => serviceModel(oldScope),
       refreshActive: async () =>
         new Promise(resolve => {
@@ -1118,6 +1123,7 @@ test('disposing the background Portfolio rejects a pending refresh and disables 
   const published = []
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => serviceModel(scope),
       refreshActive: async () =>
         new Promise(resolve => {
@@ -1154,6 +1160,7 @@ test('schedules exact chain deadlines, prioritizes detail, and stops confirmatio
   const requests = []
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => cached,
       refreshActive: async (ids, options) => {
         requests.push(ids)
@@ -1212,6 +1219,7 @@ test('background Portfolio retains cached balances and backs off after a failed 
   let published = 0
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => cached,
       refreshActive: async () => {
         requests += 1
@@ -1253,6 +1261,7 @@ test('background Portfolio rechecks confirmed-empty chains after the automatic T
   let requests = 0
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => empty,
       refreshActive: async () => {
         requests += 1
@@ -1282,6 +1291,7 @@ test('background Portfolio refreshes again when an invalidation arrives during a
   let marker = null
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => serviceModel(scope, refreshed),
       refreshActive: chainIds =>
         new Promise(resolve =>
@@ -1346,6 +1356,7 @@ test('background Portfolio requires a new Bitcoin scan before acknowledging its 
   })
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: () => bitcoinBalanceReader({ portfolio: {} }),
       readCachedActive: async () => model(),
       refreshActive: async (chainIds, options) => {
         requests.push({ chainIds, options })
@@ -1365,7 +1376,7 @@ test('background Portfolio requires a new Bitcoin scan before acknowledging its 
   expect(requests).toMatchObject([
     {
       chainIds: [chainId],
-      options: { awaitBitcoin: true, requireNewBitcoinScan: true }
+      options: { invalidatedChainIds: new Set([chainId]) }
     }
   ])
   expect(acknowledged).toEqual([marker])
@@ -1396,6 +1407,7 @@ test('background Portfolio retains a chain marker after a partial refresh', asyn
   })
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => model(),
       refreshActive: async () => {
         requests += 1
@@ -1438,6 +1450,7 @@ test('targeted Confidential invalidation refreshes its projection through an exi
   let networkRefreshes = 0
   const service = new BackgroundPortfolioService({
     coordinator: {
+      readerFor: remoteReader,
       readCachedActive: async () => model,
       refreshActive: async () => {
         networkRefreshes += 1

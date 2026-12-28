@@ -1,9 +1,8 @@
 import {
-  BITCOIN_CHAIN_FEATURE_FLAG,
-  EVM_CHAIN_FEATURE_FLAG,
-  NEAR_CHAIN_FEATURE_FLAG,
-  SOLANA_CHAIN_FEATURE_FLAG
-} from '@/config/multichain-feature-flags'
+  createAddressGatedChainRegistry,
+  createInitialProductChainRegistry
+} from '@/core/chains/registry'
+import { createChainAdapters } from '../chains/chain-adapters'
 import { getBitcoinNetworkConfig, getEvmNetworkConfigs } from '@/config/networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
@@ -32,16 +31,33 @@ export function createConfiguredActivityHistorySources(input: {
   readonly bitcoinCustomRpcUrl?: string
   readonly endpointSettings?: ChainEndpointSettings
 }) {
-  const enabled = new Set(input.enabledChainFeatureFlags)
+  const product = createInitialProductChainRegistry(input.network)
+  const chains = createAddressGatedChainRegistry(
+    product,
+    product
+      .list()
+      .filter(chain => input.enabledChainFeatureFlags.includes(chain.featureFlag))
+      .map(chain => chain.featureFlag)
+  )
+  const registry = createChainAdapters(input.network, chains)
+  const supported = new Set<string>(
+    registry
+      .registrations()
+      .filter(({ adapter }) => adapter.supplementalHistory)
+      .map(({ chain }) => chain.id)
+  )
   const bitcoinNetwork = getBitcoinNetworkConfig(input.network)
-  const evmNetworks = enabled.has(EVM_CHAIN_FEATURE_FLAG) ? getEvmNetworkConfigs(input.network) : []
+  const evmNetworks = getEvmNetworkConfigs(input.network).filter(config =>
+    supported.has(config.chainId)
+  )
   const base = evmNetworks.find(network => network.chainId === BASE_ACROSS_CHAIN_ID)
   const solanaNetwork = resolveSolanaRuntimeNetworkConfig(input.network, input.endpointSettings)
   const nearNetwork = resolveNearRuntimeNetworkConfig(input.network, input.endpointSettings)
 
   return Object.freeze({
+    registry,
     bitcoinNetwork,
-    bitcoinHistory: enabled.has(BITCOIN_CHAIN_FEATURE_FLAG)
+    bitcoinHistory: supported.has(bitcoinNetwork.chainId)
       ? createBitcoinActivityHistorySource({
           chainId: bitcoinNetwork.chainId,
           assetId: `${bitcoinNetwork.chainId}/slip44:0`,
@@ -57,7 +73,7 @@ export function createConfiguredActivityHistorySources(input: {
         })
       : undefined,
     solanaNetwork,
-    solanaHistory: enabled.has(SOLANA_CHAIN_FEATURE_FLAG)
+    solanaHistory: supported.has(solanaNetwork.chainId)
       ? createSolanaActivityHistorySource({
           chainId: solanaNetwork.chainId,
           rpc: createConfiguredSolanaRpcClient({
@@ -68,7 +84,7 @@ export function createConfiguredActivityHistorySources(input: {
       : undefined,
     nearNetwork,
     nearHistory:
-      enabled.has(NEAR_CHAIN_FEATURE_FLAG) && input.network === 'mainnet'
+      supported.has(nearNetwork.chainId) && input.network === 'mainnet'
         ? createNearActivityHistorySource({ chainId: nearNetwork.chainId })
         : undefined
   })
