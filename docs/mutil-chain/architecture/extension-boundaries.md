@@ -32,6 +32,15 @@ Arrows show the main import directions, not message flow. Runtime entry points c
 
 Keep shared contracts with their domain. Use `types` and `ports` for shared shapes and interfaces, not to re-export a runtime implementation. Do not create a `services` directory anywhere under `core`, `popup`, or `background`.
 
+### Chain adapters
+
+Use the [family contracts](../../../packages/extension/src/core/chains/chain-adapter.ts) to define capabilities for Bitcoin, EVM, NEAR, Solana and Zcash. Registration does not enable a chain or authorize an operation. Resolve the network, product flags, account, execution mode and device capabilities before use. Keep the following entry points separate so a page that estimates fees never loads a signer:
+
+- [Address adapters](../../../packages/extension/src/core/chains/address-adapter.ts) select and validate addresses. [Account adapters](../../../packages/extension/src/infrastructure/chains/chain-adapters.ts) register balance readers and supported history, rotation and resync operations.
+- [Transfer adapters](../../../packages/extension/src/services/chains/transfer-adapters.ts) expose `estimateFee`, `buildTransaction` and `sendTransaction`. Pass the complete reviewed transfer to submission so its transaction ID and payload fingerprint travel together. Zcash uses an account-scoped request and keeps proving, signing and submission in the existing trusted flow.
+- [Signing contracts](../../../packages/extension/src/core/chains/signing-adapter.ts) distinguish `signMessage`, EVM `signTypedData`, Bitcoin `signPsbt` and standalone NEAR or Solana `signTransaction`. Background supplies authorization, approval and signer access. A message signature never authorizes a transfer.
+- [Network adapters](../../../packages/extension/src/core/chains/transaction-network-adapter.ts) keep broadcast and status handling chain-specific. Preserve expected-hash checks for reviewed transfers, provider confirmation options and recovery semantics. Zcash exposes status lookup here, not a second broadcast path.
+
 ### Example: changing a funded transfer
 
 1. In `core`, define the amount, fee and reviewed-payload checks once. Reuse them during review and before submission.
@@ -43,6 +52,8 @@ Keep shared contracts with their domain. Use `types` and `ports` for shared shap
 ## Enforced boundaries
 
 The [shared policy](../../../scripts/lib/extension-boundaries.mjs) defines forbidden layer dependencies. Both direct and indirect references count, including type imports and re-exports. For example, `services -> config -> background` is invalid even if the middle module exports only types. Move the contract to Core or pass a narrow capability into the service from the trusted runtime.
+
+Popup must not reach transaction signers, transfer orchestrators or transaction network adapters through shared modules. For reviewed transfers, import the transfer adapters instead of raw wallet clients. Direct imports of client types and error classes are allowed.
 
 Additional direct checks apply at the importing file:
 

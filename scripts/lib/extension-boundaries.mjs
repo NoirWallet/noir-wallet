@@ -71,6 +71,13 @@ function referencePath(specifier, filename) {
 
 function forbidden(layer, target) {
   if (target === 'react') return nonReactLayers.has(layer)
+  if (
+    layer === 'popup' &&
+    /^(?:services\/chains\/(?:transaction-signing|[\w-]+\/[\w-]+-transfer-orchestrator)|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))(?:\.[cm]?[jt]s)?$/.test(
+      target
+    )
+  )
+    return true
   if (layer === 'core' && /^lib\/fetch(?:\/index)?(?:\.[cm]?[jt]sx?)?$/.test(target)) return true
   return restrictedLayers.get(layer)?.includes(target.split('/')[0])
 }
@@ -99,6 +106,30 @@ function boundaryVisitors(context, collect) {
       context.report({ node, message: `The ${layer} layer must not reference ${target}.` })
     }
     if (layer === 'popup') {
+      if (
+        /^services\/chains\/(?:[\w-]+\/[\w-]+-wallet-client|wallet-runtime-client)(?:\.[cm]?[jt]s)?$/.test(
+          target
+        )
+      ) {
+        const declaration = node.parent
+        const allowed =
+          declaration.type === 'TSImportType' ||
+          declaration.importKind === 'type' ||
+          declaration.exportKind === 'type' ||
+          (declaration.type === 'ImportDeclaration' &&
+            declaration.specifiers.length > 0 &&
+            declaration.specifiers.every(
+              specifier =>
+                specifier.importKind === 'type' ||
+                (specifier.type === 'ImportSpecifier' &&
+                  specifier.imported.name?.endsWith('WalletClientError'))
+            ))
+        if (!allowed)
+          context.report({
+            node,
+            message: 'Use @/services/chains/transfer-adapters for wallet transfers in Popup.'
+          })
+      }
       if (
         /^(lib\/fetch(?:\/index)?|services\/api\/noir-api-client)(?:\.[cm]?[jt]sx?)?$/.test(target)
       ) {
