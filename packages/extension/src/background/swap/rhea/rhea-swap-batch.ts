@@ -81,7 +81,7 @@ import {
   encodeNearDAppFunctionArgs,
   parseNearDAppTransactionBatch,
   type NearTransactionRequest
-} from '../../dapp/near/near-dapp-codecs'
+} from '@/core/chains/near/near-dapp-codecs'
 import {
   loadActiveNearTransferContext,
   type ActiveNearTransferContext

@@ -1,4 +1,4 @@
-import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
+import type { FourMemeDirection, FourMemeScope } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 import { readRheaSwapReportRecordId } from '@/services/clients/crosschain-dex/protocol'
 
@@ -274,9 +274,7 @@ export async function readFourMemeStatus(
 }
 
 export async function writeFourMemeStatus(
-  network: Network,
-  keyDomainId: string,
-  accountId: string,
+  { network, keyDomainId, accountId }: FourMemeScope,
   direction: FourMemeDirection,
   record: Omit<FourMemeStatusRecord, 'updatedAt'>,
   observation = false

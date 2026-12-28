@@ -1,7 +1,6 @@
-import { parseNearAccountId } from '@/core/chains/near'
 import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provider'
-import { encodeNearFunctionArgs } from '@/infrastructure/chains/near/near-rpc-codecs'
 import { bytesToBase64 } from '@/lib/bytes'
+import { parseNearAccountId } from './identifiers'
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
@@ -58,7 +57,7 @@ export function encodeNearDAppFunctionArgs(
 ): string {
   return isNearFunctionCallByteArray(args)
     ? bytesToBase64(Uint8Array.from(args))
-    : encodeNearFunctionArgs(args)
+    : bytesToBase64(new TextEncoder().encode(JSON.stringify(args)))
 }
 
 function readRecord(value: unknown, label: string): Record<string, unknown> {

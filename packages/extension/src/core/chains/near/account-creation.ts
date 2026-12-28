@@ -2,6 +2,31 @@ import type { NearAccessKeySigner } from './access-keys'
 
 export type NearAccountCreationKind = 'named' | 'implicit'
 
+export type NearCreationAccessObservation =
+  | 'missing-account'
+  | 'full-access'
+  | 'present'
+  | 'unknown'
+
+export type NearCreationAccountPresence = Exclude<NearCreationAccessObservation, 'full-access'>
+
+export type NearCreationTransactionState =
+  | 'unknown'
+  | 'confirming'
+  | 'failed'
+  | 'final'
+  | 'unavailable'
+
+export function combineNearCreationObservations(
+  observations: readonly NearCreationAccessObservation[]
+): NearCreationAccessObservation {
+  if (observations.length === 0 || observations.some(item => item === 'unknown')) return 'unknown'
+  if (observations.every(item => item === 'full-access')) return 'full-access'
+  if (observations.every(item => item === 'missing-account')) return 'missing-account'
+  if (observations.some(item => item === 'missing-account')) return 'unknown'
+  return 'present'
+}
+
 export type NearAccountCreationRejectionReason =
   | 'evm-address'
   | 'private-execution-address'

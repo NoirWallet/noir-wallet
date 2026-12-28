@@ -13,6 +13,10 @@ import {
   parseExtensionUpdateState,
   selectExtensionUpdateNotes
 } from '../../../src/core/extension-update/policy.ts'
+import {
+  requestExtensionUpdateApply,
+  requestExtensionUpdateCheck
+} from '../../../src/services/extension-update/client.ts'
 
 const packageJson = JSON.parse(
   readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')
@@ -148,6 +152,7 @@ function setupUpdates(context) {
     new Promise(resolve => {
       assert.equal(handleExtensionUpdateMessage(message, sender, resolve, canRestart), true)
     })
+  globalThis.chrome.runtime.sendMessage = message => send(message)
   return {
     listeners,
     storage,
@@ -159,8 +164,8 @@ function setupUpdates(context) {
     reload,
     send,
     refresh: () => send({ type: 'REFRESH_EXTENSION_UPDATE' }),
-    check: () => send({ type: 'CHECK_EXTENSION_UPDATE' }),
-    apply: version => send({ type: 'APPLY_EXTENSION_UPDATE', version })
+    check: requestExtensionUpdateCheck,
+    apply: requestExtensionUpdateApply
   }
 }
 

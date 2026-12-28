@@ -5,7 +5,6 @@ import {
   getAddAccountZcashHistoryDefaults,
   getImportZcashHistoryDefaults,
   getZcashHistoryRecoverySuggestion,
-  resolveZcashHistorySelection,
   ZcashHistoryValidationError,
   type ZcashHistorySelection,
   type ZcashHistoryMode,
@@ -16,7 +15,7 @@ import dayjs from '@/lib/dayjs'
 import { classifyError } from '@/lib/errors'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { recoverZcashBirthday } from '@/services/birthday-registry/client'
-import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
+import { resolveZcashHistorySelection } from '@/services/wallet/zcash-history-selection'
 
 type HistorySource =
   | {
@@ -150,8 +149,7 @@ export function useZcashHistorySelection(source: HistorySource, onConfirm: Confi
     try {
       const selection = await resolveZcashHistorySelection(
         { ...fields, exactHeight: recovered?.height ?? savedDateHeight },
-        recoveryFloor,
-        timestamp => zcashWalletRuntimeClient.getBlockByTime(timestamp)
+        recoveryFloor
       )
       if (!isCurrent()) return
       lookupAttempts.current.invalidate()

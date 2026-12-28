@@ -7,14 +7,16 @@ import {
   incognitoPresentation,
   receivingAddresses
 } from '../../../../src/services/account/account-network-presentation.ts'
-import { describeNearPrivateSendRoute } from '../../../../src/services/send/near-send-routing.ts'
+import {
+  buildNearPrivateSendRouteInput,
+  describeNearPrivateSendRoute,
+  nearPrivatePreparationMatches
+} from '../../../../src/services/send/near-send-routing.ts'
 import {
   NEAR_PRIVATE_SEND_TOGGLE_MESSAGE,
-  buildNearPrivateSendRouteInput,
   decideNearSendPage,
   guardNearPublicPrepare,
   isNearPrivateSendAsset,
-  nearPrivatePreparationMatches,
   readNearSendAccount,
   selectNearSendCatalogAccount
 } from '../../../../src/popup/components/transaction/near-send-receive-page.ts'

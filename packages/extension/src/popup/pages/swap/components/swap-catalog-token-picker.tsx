@@ -16,7 +16,7 @@ import {
   rankTokenSearchFields,
   type TokenSearchFields
 } from '@/core/tokens/search'
-import { swapSearchChainIds } from '@/core/tokens/swap-search'
+import { swapSearchChainIds } from '@/services/tokens/swap-search'
 import { useSwapTokenSearch, type SwapSearchScope } from '@/popup/hooks/useSwapTokenSearch'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { TokenBalanceDisplay } from '@/popup/components/tokens/TokenBalanceDisplay'

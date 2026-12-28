@@ -1,16 +1,9 @@
 import { FOUR_MEME_BSC_ZEC } from '@/core/dapp/four-meme/origin'
 import { RHEA_API_URL } from '@/config/intents'
-import { FourMemeRheaError, postFourMemeRheaJson } from '@/services/dapp/four-meme/rhea'
-import {
-  readFinalizedFourMemeExecution,
-  type FourMemeFinalizedExecution
-} from '@/services/dapp/four-meme/finalize-parse'
-import { writeFourMemeExecutionDiagnostic } from './store'
+import { FourMemeRheaError, postFourMemeRheaJson } from './rhea'
+import { readFinalizedFourMemeExecution, type FourMemeFinalizedExecution } from './finalize-parse'
 
 const OMNI_TRADE_FINALIZE_URL = `${RHEA_API_URL}/crosschain/swap/omnitrade/finalize`
-
-export type { FourMemeFinalizedExecution }
-export { readFinalizedFourMemeExecution }
 
 /**
  * Omni Trade Privacy Mode builds return a message to sign, not a broadcastable
@@ -20,10 +13,16 @@ export async function finalizeFourMemeOmniTrade(input: {
   readonly signature: string
   readonly messageToSign: string
   readonly amount: string
+  readonly onFailure: (diagnostic: {
+    stage: 'signature' | 'finalize-http' | 'finalize-parse'
+    message: string
+    httpStatus?: number
+    envelopeCode?: number | null
+  }) => Promise<void>
 }): Promise<FourMemeFinalizedExecution> {
   const signature = input.signature.replace(/^0x/i, '')
   if (!/^[a-f\d]{130}$/i.test(signature)) {
-    await writeFourMemeExecutionDiagnostic({
+    await input.onFailure({
       stage: 'signature',
       message: 'Privacy Mode signature is invalid.'
     })
@@ -41,7 +40,7 @@ export async function finalizeFourMemeOmniTrade(input: {
     )
   } catch (error) {
     const rhea = error instanceof FourMemeRheaError ? error : null
-    await writeFourMemeExecutionDiagnostic({
+    await input.onFailure({
       stage: 'finalize-http',
       message: 'Privacy Mode finalize failed.',
       ...(rhea
@@ -60,7 +59,7 @@ export async function finalizeFourMemeOmniTrade(input: {
     }
     return finalized
   } catch (error) {
-    await writeFourMemeExecutionDiagnostic({
+    await input.onFailure({
       stage: 'finalize-parse',
       message: 'Privacy Mode finalize failed.'
     })

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
-import { parseNearDAppTransactionBatch } from '../../../src/background/dapp/near/near-dapp-codecs.ts'
+import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/near-dapp-codecs.ts'
 import { OneClickSwapProvider } from '../../../src/services/swap/providers/one-click/provider.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import {

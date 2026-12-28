@@ -7,6 +7,8 @@ import {
 } from '../../../src/background/dapp/four-meme/store.ts'
 import { reportFourMemeOmniTrade } from '../../../src/services/dapp/four-meme/order-status.ts'
 
+const account = { network: 'mainnet', keyDomainId: 'wallet-1', accountId: 'account-1' }
+
 function withChromeStorage(run) {
   const originalChrome = globalThis.chrome
   const stored = new Map()
@@ -40,7 +42,7 @@ function withChromeStorage(run) {
 
 test('deleting a Gas Station wait clears the Shield request record', async () => {
   await withChromeStorage(async () => {
-    await writeFourMemeStatus('mainnet', 'wallet-1', 'account-1', 'shield', {
+    await writeFourMemeStatus(account, 'shield', {
       status: 'awaiting-gas',
       referenceId: 'order-1',
       requestId: 'shield-1'
@@ -78,12 +80,12 @@ test('deleting a Gas Station wait clears the Shield request record', async () =>
 
 test('deleting one Shield request leaves a later request record in place', async () => {
   await withChromeStorage(async () => {
-    await writeFourMemeStatus('mainnet', 'wallet-1', 'account-1', 'shield', {
+    await writeFourMemeStatus(account, 'shield', {
       status: 'awaiting-gas',
       referenceId: 'order-1',
       requestId: 'shield-1'
     })
-    await writeFourMemeStatus('mainnet', 'wallet-1', 'account-1', 'shield', {
+    await writeFourMemeStatus(account, 'shield', {
       status: 'bridging',
       referenceId: 'order-1',
       requestId: 'shield-2'
@@ -120,14 +122,14 @@ test('late order observations preserve the latest request and terminal delivery'
   await withChromeStorage(async () => {
     const scope = ['mainnet', 'wallet-1', 'account-1', 'shield']
     const first = { referenceId: 'order-1', requestId: 'shield-1', transactionHash: 'source-1' }
-    await writeFourMemeStatus(...scope, { ...first, status: 'confirming' })
-    await writeFourMemeStatus(...scope, {
+    await writeFourMemeStatus(account, 'shield', { ...first, status: 'confirming' })
+    await writeFourMemeStatus(account, 'shield', {
       referenceId: 'order-1',
       requestId: 'shield-2',
       status: 'bridging'
     })
-    await writeFourMemeStatus(...scope, { ...first, status: 'completed' }, true)
-    await writeFourMemeStatus(...scope, { ...first, status: 'confirming' }, true)
+    await writeFourMemeStatus(account, 'shield', { ...first, status: 'completed' }, true)
+    await writeFourMemeStatus(account, 'shield', { ...first, status: 'confirming' }, true)
     assert.equal((await readFourMemeStatus(...scope, 'order-1')).requestId, 'shield-2')
     assert.equal((await readFourMemeStatus(...scope, 'order-1', 'shield-1')).status, 'completed')
   })
@@ -135,7 +137,7 @@ test('late order observations preserve the latest request and terminal delivery'
 
 test('status records keep the Omni Trade report id', async () => {
   await withChromeStorage(async () => {
-    await writeFourMemeStatus('mainnet', 'wallet-1', 'account-1', 'unshield', {
+    await writeFourMemeStatus(account, 'unshield', {
       status: 'confirming',
       referenceId: 'order-1',
       requestId: 'unshield-1',
@@ -178,7 +180,7 @@ test('recovery finds a lost Omni Trade response or reports the original quote', 
   await withChromeStorage(async () => {
     const scope = ['mainnet', 'wallet-1', 'account-1', 'shield']
     for (const [hash, expected] of [['abc', '123'], ['def', '456']]) {
-      await writeFourMemeStatus(...scope, {
+      await writeFourMemeStatus(account, 'shield', {
         status: 'confirming', referenceId: 'order', requestId: hash,
         transactionHash: hash, quoteId: `quote-${hash}`
       })

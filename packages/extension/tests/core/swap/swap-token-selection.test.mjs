@@ -2,11 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { resolveSavedWalletSwapToken } from '../../../src/services/swap/swap-token-selector-catalog.ts'
 import { filterTokenPickerRows, mergeTokenSearchRows } from '../../../src/core/tokens/search.ts'
-import {
-  parseSwapSearchResults,
-  resolveSwapSearchResults,
-  tokenNameQuery
-} from '../../../src/core/tokens/swap-search.ts'
+import { resolveSwapSearchResults, tokenNameQuery } from '../../../src/core/tokens/swap-search.ts'
+import { parseSwapSearchResults } from '../../../src/services/tokens/swap-search.ts'
 import {
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,

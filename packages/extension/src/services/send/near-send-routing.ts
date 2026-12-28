@@ -13,6 +13,8 @@ export const NEAR_PRIVATE_SEND_QUOTE_ASSET_ID = 'nep141:wrap.near'
 export const NEAR_PRIVATE_SEND_CHAIN_ASSET_ID = 'near:mainnet/nep141:wrap.near'
 export const NEAR_PRIVATE_SEND_DEPOSIT_MODE = 'SIMPLE'
 
+const NEAR_PRIVATE_SEND_SLIPPAGE_BPS = 50
+const PRIVATE_SEND_DEADLINE_MS = 60 * 60 * 1000
 const NEAR_MAINNET_CHAIN_ID = 'near:mainnet'
 /** Wallet native NEAR is accepted as input and quoted as wNEAR. */
 const NATIVE_NEAR_WALLET_ASSET_ID = 'near:mainnet/slip44:397'
@@ -39,6 +41,32 @@ export interface NearPrivateSendRouteInput {
   readonly deadline: string
   readonly account: NearPrivateSendAccount
   readonly quote?: unknown
+}
+
+export function buildNearPrivateSendRouteInput(input: {
+  readonly chainId: string
+  readonly source: NearPrivateSendSource
+  readonly assetId: string
+  readonly amountRaw: string
+  readonly recipient: string
+  readonly account: NearPrivateSendAccount
+  readonly now: number
+  readonly quote?: unknown
+}): NearPrivateSendRouteInput | null {
+  if (!Number.isFinite(input.now)) return null
+  const deadline = new Date(input.now + PRIVATE_SEND_DEADLINE_MS).toISOString()
+  if (Number.isNaN(Date.parse(deadline))) return null
+  return Object.freeze({
+    chainId: input.chainId,
+    source: input.source,
+    assetId: input.assetId,
+    amountRaw: input.amountRaw,
+    recipient: input.recipient,
+    slippageTolerance: NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
+    deadline,
+    account: input.account,
+    ...(input.quote === undefined ? {} : { quote: input.quote })
+  })
 }
 
 export interface NearPrivateSendQuoteRequest {
@@ -98,6 +126,28 @@ export interface NearPrivateSendQuoteRoute extends NearPrivateSendRouteBase {
 export interface NearPrivateSendDepositRoute extends NearPrivateSendRouteBase {
   readonly phase: 'intents-deposit'
   readonly intentsDeposit: NearPrivateIntentsDeposit
+}
+
+export function nearPrivatePreparationMatches(
+  prepared: {
+    readonly assetId: string
+    readonly recipient: string
+    readonly amountRaw: string
+    readonly signerId: string
+  },
+  route: NearPrivateSendDepositRoute
+): boolean {
+  const deposit = route.intentsDeposit
+  return (
+    deposit.transactionCount === 1 &&
+    deposit.kind === 'intents-deposit' &&
+    prepared.assetId === deposit.assetId &&
+    prepared.recipient === deposit.depositAddress &&
+    prepared.amountRaw === deposit.amountRaw &&
+    prepared.signerId === deposit.signerId &&
+    prepared.recipient !== route.quoteRequest.recipient &&
+    prepared.recipient !== route.quoteRequest.refundTo
+  )
 }
 
 export type NearPrivateSendRoute = NearPrivateSendQuoteRoute | NearPrivateSendDepositRoute

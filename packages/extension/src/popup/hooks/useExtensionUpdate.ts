@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { parseExtensionUpdateState } from '@/core/extension-update/policy'
-import {
-  EXTENSION_UPDATE_STORAGE_KEY,
-  type ExtensionUpdateMessage,
-  type ExtensionUpdateCheckResult,
-  type ExtensionUpdateApplyResult,
-  type ExtensionUpdateState
+import type {
+  ExtensionUpdateCheckResult,
+  ExtensionUpdateApplyResult,
+  ExtensionUpdateState
 } from '@/core/extension-update/types'
+import {
+  readExtensionUpdateState,
+  refreshExtensionUpdateNotice,
+  requestExtensionUpdateApply,
+  requestExtensionUpdateCheck,
+  subscribeToExtensionUpdateState
+} from '@/services/extension-update/client'
 
 export function useExtensionUpdate(mode: 'automatic' | 'manual' | 'notice') {
   const [state, setState] = useState<ExtensionUpdateState | null>()
@@ -17,61 +21,31 @@ export function useExtensionUpdate(mode: 'automatic' | 'manual' | 'notice') {
   const manual = __EXTENSION_UPDATES_ENABLED__ && mode === 'manual'
 
   useEffect(() => {
-    const installedVersion = chrome.runtime.getManifest().version
     let active = true
-
-    const handleStorageChanged = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string
-    ) => {
-      if (areaName !== 'local') return
-      const change = changes[EXTENSION_UPDATE_STORAGE_KEY]
-      if (!change || !active) return
-      setState(parseExtensionUpdateState(change.newValue, installedVersion))
-    }
-
-    chrome.storage.onChanged.addListener(handleStorageChanged)
-
-    chrome.storage.local
-      .get(EXTENSION_UPDATE_STORAGE_KEY)
-      .then(stored =>
-        parseExtensionUpdateState(stored[EXTENSION_UPDATE_STORAGE_KEY], installedVersion)
-      )
-      .catch(error => {
-        console.warn('[Update] Failed to read extension update state:', error)
-        return null
-      })
-      .then(initial => {
-        if (active) setState(current => (current === undefined ? initial : current))
-      })
+    const unsubscribe = subscribeToExtensionUpdateState(next => {
+      if (active) setState(next)
+    })
+    void readExtensionUpdateState().then(initial => {
+      if (active) setState(current => (current === undefined ? initial : current))
+    })
 
     return () => {
       active = false
-      chrome.storage.onChanged.removeListener(handleStorageChanged)
+      unsubscribe()
     }
   }, [])
 
   useEffect(() => {
     if (!__EXTENSION_UPDATES_ENABLED__ || mode !== 'automatic') return
-    void chrome.runtime
-      .sendMessage({ type: 'REFRESH_EXTENSION_UPDATE' } satisfies ExtensionUpdateMessage)
-      .catch(error => {
-        console.warn('[Update] Failed to request update notice refresh:', error)
-      })
+    void refreshExtensionUpdateNotice()
   }, [mode])
 
   const checkUpdate = useCallback(async () => {
     if (!manual || state !== null || checkStatus === 'checking') return
     setApplyStatus(null)
     setCheckStatus('checking')
-    try {
-      const result: ExtensionUpdateCheckResult = await chrome.runtime.sendMessage({
-        type: 'CHECK_EXTENSION_UPDATE'
-      } satisfies ExtensionUpdateMessage)
-      setCheckStatus(result.status)
-    } catch {
-      setCheckStatus('failed')
-    }
+    const result = await requestExtensionUpdateCheck()
+    setCheckStatus(result.status)
   }, [manual, state, checkStatus])
 
   useEffect(() => {
@@ -82,15 +56,8 @@ export function useExtensionUpdate(mode: 'automatic' | 'manual' | 'notice') {
   const applyUpdate = async () => {
     if (!__EXTENSION_UPDATES_ENABLED__ || !state || isSubmitting) return
     setApplyStatus('restarting')
-    try {
-      const result: ExtensionUpdateApplyResult = await chrome.runtime.sendMessage({
-        type: 'APPLY_EXTENSION_UPDATE',
-        version: state.version
-      } satisfies ExtensionUpdateMessage)
-      setApplyStatus(result.status)
-    } catch {
-      setApplyStatus('failed')
-    }
+    const result = await requestExtensionUpdateApply(state.version)
+    setApplyStatus(result.status)
   }
 
   return {

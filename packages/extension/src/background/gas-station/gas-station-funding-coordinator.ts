@@ -6,8 +6,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
-  GAS_REQUEST_TERMINAL,
-  gasRequestPollDelay,
+  waitForGasSettlement,
   gasStationErrorMessage,
   GasRequestStopped
 } from '@/services/gas-station/request-gas'
@@ -275,32 +274,21 @@ export class GasStationFundingCoordinator {
         updatedAt: this.now()
       })
     }
-    const startedAt = task.createdAt
-    while (!GAS_REQUEST_TERMINAL.has(status)) {
-      await wait(gasRequestPollDelay(startedAt, this.now()))
-      if (!(await this.options.isUnlocked())) return task
-      try {
-        const detail = await api.gasRequest(gasRequestId)
-        status = detail.status
+    const settlement = await waitForGasSettlement({
+      api,
+      request: { id: gasRequestId, status },
+      startedAt: task.createdAt,
+      now: this.now,
+      canPoll: () => this.options.isUnlocked(),
+      onUpdate: async detail => {
         task = await this.updateTask(task.id, {
-          gasStatus: status,
+          gasStatus: detail.status,
           ...(detail.tx_hash ? { gasTxHash: detail.tx_hash } : {}),
           updatedAt: this.now()
         })
-        if ((status === 'REJECTED' || status === 'FAILED') && detail.error) {
-          throw new GasRequestStopped(detail.error)
-        }
-      } catch (cause) {
-        if (cause instanceof GasRequestStopped) throw cause
       }
-    }
-    if (status !== 'SETTLED') {
-      throw new GasRequestStopped(
-        status === 'RELEASED'
-          ? 'The gas request was not completed and the reserved balance was released.'
-          : 'The gas request was not completed.'
-      )
-    }
+    })
+    if (settlement === 'paused') return task
     let gasTxHash = task.gasTxHash
     if (!gasTxHash && gasRequestId) {
       try {
@@ -366,10 +354,6 @@ export class GasStationFundingCoordinator {
     if (!updated) throw new Error('Gas Station funding task is unavailable')
     return updated
   }
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, milliseconds))
 }
 
 function parseStartInput(value: GasStationFundingStartInput): GasStationFundingStartInput {

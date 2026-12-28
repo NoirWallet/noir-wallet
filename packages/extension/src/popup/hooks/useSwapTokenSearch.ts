@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { RheaSwapToken } from '@/core/swap/rhea-swap-request'
 import {
+  findVerifiedSwapSearchToken,
   resolveSwapSearchResults,
-  swapContractKey,
   tokenNameQuery
 } from '@/core/tokens/swap-search'
 import { searchSwapTokens, verifySwapSearchToken } from '@/services/tokens/swap-search'
@@ -79,12 +79,7 @@ export function useSwapTokenSearch(
     try {
       await verifySwapSearchToken(token, controller.signal)
       if (controller.signal.aborted) return
-      selected = currentTokens.current.find(
-        candidate =>
-          swapContractKey(candidate) === swapContractKey(token) &&
-          candidate.decimals === token.decimals &&
-          candidate.symbol.toLowerCase() === token.symbol.toLowerCase()
-      )
+      selected = findVerifiedSwapSearchToken(currentTokens.current, token)
       if (!selected) throw new Error('Search result is no longer available')
     } catch {
       if (!controller.signal.aborted) toast.error(t('common.tokenUnverified'))

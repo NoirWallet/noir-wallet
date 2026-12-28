@@ -9,12 +9,11 @@ import {
   type SubmitNearAccountCreationInput
 } from '@/infrastructure/chains/near/account-creation'
 import { parseNearAccountId, parseNearBase58 } from '@/core/chains/near/identifiers'
-
+import type { NearCreationAccessObservation } from '@/core/chains/near/account-creation'
 import {
   pollNearAccountCreation,
-  readNearCreationObservation,
-  type NearCreationAccessObservation
-} from './near-account-creation-poll'
+  readNearCreationObservation
+} from '@/services/chains/near/near-account-creation-poll'
 import {
   NEAR_ACCOUNT_CREATION_CONFIRM_WINDOW_MS,
   NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS,

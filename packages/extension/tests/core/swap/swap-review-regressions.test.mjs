@@ -76,7 +76,10 @@ import {
 import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
-import { reconcileSwapApproval } from '../../../src/services/swap/swap-approval-continuation-client.ts'
+import {
+  handoffSwapApprovalWithContinuation,
+  reconcileSwapApproval
+} from '../../../src/services/swap/swap-approval-continuation-client.ts'
 import {
   resolveSwapBalanceDomain,
   swapSearchWithDomain
@@ -91,6 +94,59 @@ import {
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
 } from '../../../src/services/workflows/send-privately.ts'
+
+it('clears the saved Swap continuation if the signer does not open', async t => {
+  const previousChrome = globalThis.chrome
+  const records = new Map()
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async request => {
+        if (request.type === 'SAVE_SWAP_APPROVAL_CONTINUATION') {
+          records.set(request.input.transactionId, request.input)
+          return { result: request.input }
+        }
+        if (request.type === 'CLEAR_SWAP_APPROVAL_CONTINUATION') {
+          records.delete(request.transactionId)
+          return { result: undefined }
+        }
+        assert.fail(`Unexpected message ${request.type}`)
+      }
+    }
+  }
+  t.after(() => {
+    globalThis.chrome = previousChrome
+  })
+  const record = {
+    transactionId: 'transaction:evm:approval',
+    network: 'mainnet',
+    walletId: 'wallet:approval',
+    accountId: 'account:approval',
+    chainId: 'eip155:1',
+    token: `0x${'11'.repeat(20)}`,
+    spender: `0x${'22'.repeat(20)}`,
+    owner: `0x${'33'.repeat(20)}`,
+    amountRaw: '1000',
+    sourceAssetId: 'source',
+    destinationAssetId: 'destination',
+    amountIn: '1',
+    recipientAddress: `0x${'44'.repeat(20)}`,
+    sourceMode: 'private',
+    destinationMode: 'main',
+    customRecipient: true,
+    quoteHandle: 'rhea-quote:approval',
+    quoteRequestKey: 'approval-request'
+  }
+  const failure = new Error('Signer window unavailable')
+
+  await assert.rejects(
+    handoffSwapApprovalWithContinuation({ ...record, family: 'evm' }, async () => {
+      assert.deepEqual(records.get(record.transactionId), record)
+      throw failure
+    }),
+    error => error === failure
+  )
+  assert.equal(records.has(record.transactionId), false)
+})
 
 it('preserves a Swap approval that is submitted before cancellation takes effect', async () => {
   for (const status of ['signed', 'broadcast', 'confirming', 'final']) {
