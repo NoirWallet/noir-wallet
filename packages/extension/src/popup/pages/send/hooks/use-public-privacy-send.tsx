@@ -17,7 +17,7 @@ import {
 } from '@/services/workflows/send-privately'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
-import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'
+import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 
@@ -162,26 +162,16 @@ export function usePublicPrivacySend() {
   } = flow.state
   const { formFee, feeTier, formFeeEdit, selectFormFee, sourceNetworkFee, formAppFee } =
     usePublicSendFee(flow, route ? 'public-private-send' : null, 'basic', carried.feeSelection)
-  const previewFormNearFundingAmount =
-    formFee.near && flow.walletOwnedSource?.family === 'near'
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: flow.walletOwnedSource.networkFeeAsset.balance.availableRaw,
-          nativePrincipal:
-            flow.walletOwnedSource.asset.asset.kind === 'native' ? (review?.amountIn ?? '0') : '0',
-          maximumNetworkFee: formFee.near.maximumNetworkFee,
-          storageReserve: formFee.near.storageReserve,
-          attachedDeposits: formFee.near.attachedDeposits
-        })
-      : null
+  const previewFormNearFundingAmount = formFee.near?.fundingAmountRaw ?? null
   const stationFeeAmountRaw =
     flow.walletOwnedSource?.family === 'near'
       ? (previewFormNearFundingAmount ??
         (signingReview?.kind === 'batch' ? signingReview.review.networkFeeYocto : null))
       : (formFee.evm?.amountRaw ??
-        (preparedTransfer?.family === 'evm' &&
-        preparedTransfer.review.review.summary.schema === 'evm.transaction.v1'
-          ? preparedTransfer.review.review.summary.fields.maximumFeeWei
-          : null))
+        (preparedTransfer?.family === 'evm'
+          ? getQuoteDepositReviewFee(preparedTransfer)?.amountRaw
+          : null) ??
+        null)
   const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
     flow,
     formFee.loading,

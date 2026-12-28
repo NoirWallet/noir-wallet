@@ -1,8 +1,64 @@
 import type { BitcoinPsbtSummary } from '@/core/keyring/domain'
+import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
+import type { BitcoinTransferReview } from '@/services/chains/bitcoin/bitcoin-wallet-client'
+import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
+import { formatSendReviewAmounts } from './send-transfer-model'
 import { formatInsufficientBalance } from '@/lib/format'
 import { BitcoinWalletClientError } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 
 type BitcoinSigningInput = BitcoinPsbtSummary['fields']['inputs'][number]
+
+export function readBitcoinSendReview(
+  summary: BitcoinTransferReview['review']['summary'],
+  intent: BitcoinTransferIntent
+) {
+  if (summary.schema !== 'bitcoin.psbt.v1') return null
+  const { outputs, feeSats, signer, inputs } = summary.fields
+  const recipients = outputs.filter(output => output.classification === 'recipient')
+  const recipient = recipients[0]
+  if (
+    recipients.length !== 1 ||
+    recipient.address !== intent.recipient ||
+    !/^[1-9][0-9]*$/.test(recipient.amountSats) ||
+    !/^(0|[1-9][0-9]*)$/.test(feeSats) ||
+    (intent.amount.mode === 'exact' && recipient.amountSats !== intent.amount.valueSats)
+  )
+    return null
+  return {
+    recipient: intent.recipient,
+    sender: signer,
+    ...formatSendReviewAmounts(recipient.amountSats, feeSats, 8, 8, true),
+    inputCount: inputs.length,
+    inputAddressType: formatBitcoinInputAddressType(inputs)
+  }
+}
+
+export function createBitcoinSendIntent(input: {
+  readonly recipient: string | null
+  readonly amountRaw: string | null
+  readonly sendMaximum: boolean
+  readonly maximumPending: boolean
+  readonly availableRaw: string
+  readonly maximumRaw: string | null
+  readonly balanceKnown: boolean
+}): BitcoinTransferIntent | null {
+  if (!input.recipient || input.amountRaw === null) return null
+  if (input.sendMaximum) {
+    return !input.maximumPending && isTransferAmountSpendable(input.amountRaw, input.availableRaw)
+      ? { recipient: input.recipient, amount: { mode: 'max' } }
+      : null
+  }
+  if (
+    !isBitcoinSendAmountValid({
+      sendMaximum: false,
+      amountRaw: input.amountRaw,
+      availableRaw: input.maximumRaw ?? '0',
+      balanceKnown: input.balanceKnown && input.maximumRaw !== null
+    })
+  )
+    return null
+  return { recipient: input.recipient, amount: { mode: 'exact', valueSats: input.amountRaw } }
+}
 
 export function getBitcoinSendPrepareError(error: unknown): string {
   if (!(error instanceof BitcoinWalletClientError)) {

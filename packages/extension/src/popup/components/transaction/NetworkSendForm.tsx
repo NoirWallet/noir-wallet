@@ -4,12 +4,20 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { collectNearDirectoryIncognitoAccountIds } from '@/core/accounts/near-address-role'
-import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
+import type { SendAsset } from '@/services/send/send-asset-order'
+import { isSendFamily, type SendFamily } from '@/services/send/send-family'
+import type { useSendAssetFlow } from '@/popup/pages/send/hooks/use-send-asset-flow'
+import { availableUsdPrice } from '@/popup/pages/send/utils/available-usd-price'
+import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'
+import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
+import { ListSkeleton } from '@/popup/components/ui/skeleton'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import type { ComponentType } from 'react'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { bitcoinAccountTypeDescription } from '@/popup/components/bitcoin/BitcoinAccountTypeSelector'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { EvmSendAdapter, type EvmSendAdapterProps } from '../evm/EvmSendAdapter'
+import { EvmSendAdapter } from '../evm/EvmSendAdapter'
 import { NearPrivateSendForm } from '@/popup/components/transaction/NearPrivateSendForm'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { SendTransferView } from '@/popup/components/transaction/SendTransferView'
@@ -17,9 +25,6 @@ import { useBitcoinSendTransfer } from '@/popup/hooks/useBitcoinSendTransfer'
 import { useSendTransfer, type SendTransferConfig } from '@/popup/hooks/useSendTransfer'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { approveWalletTransfer, usesWalletSigning } from '@/services/hardware/wallet-signing'
-import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'
-import type { BitcoinTransferSubmission } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { projectNearPublicSendAsset } from '@/services/swap/near-quote-asset-execution'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import {
@@ -46,130 +51,201 @@ import {
   guardNearPublicPrepare,
   isNearPrivateSendAsset,
   selectNearSendCatalogAccount
-} from '@/popup/components/transaction/near-send-receive-page'
+} from '@/services/send/near-send-policy'
 import {
   getSolanaSendApprovalError,
   getSolanaSendPrepareError
 } from '@/services/send/solana-send-validation'
 
-export type SendTransferSubmission =
-  | { readonly family: 'bitcoin'; readonly value: BitcoinTransferSubmission }
-  | { readonly family: 'solana'; readonly value: SolanaTransferSubmission }
-  | { readonly family: 'near'; readonly value: NearTransferSubmission }
-
+type SendFlow = ReturnType<typeof useSendAssetFlow>
+type Draft = Readonly<{ recipient: string; amount: string }>
 interface NetworkSendFormProps {
-  readonly family: SendTransferSubmission['family']
-  readonly accountContext: {
-    readonly scope: ActiveAccountIdentity | null
-    readonly catalog: AccountNetworksCatalogView | null
-    readonly loading: boolean
-  }
+  readonly flow: SendFlow
+  readonly selection: SendAsset
+}
+interface RegisteredFormProps extends NetworkSendFormProps {
   readonly active: boolean
-  readonly selection: { readonly asset: PortfolioAssetView; readonly chain: PortfolioChainView }
-  readonly initialRecipient?: string
-  readonly initialAmount?: string
-  readonly initialSendPrivately?: boolean
-  readonly destinationNetworks?: readonly ChainSelectorOption[]
-  readonly onSelectDestinationNetwork?: (
-    chainId: string,
-    draft: Readonly<{ recipient: string; amount: string }>
-  ) => void
-  readonly onSelectAsset?: (draft: Readonly<{ recipient: string; amount: string }>) => void
-  readonly onSubmitted: (submission: SendTransferSubmission) => void
+  readonly onSelectAsset: (draft: Draft) => void
 }
 
-export function NetworkSendForm(
-  props: NetworkSendFormProps | (EvmSendAdapterProps & { readonly family: 'evm' })
-) {
+const forms = {
+  evm: EvmTransfer,
+  bitcoin: BitcoinTransfer,
+  solana: SolanaTransfer,
+  near: NearSendBranch
+} satisfies Record<SendFamily, ComponentType<RegisteredFormProps>>
+
+export function NetworkSendForm({ flow, selection }: NetworkSendFormProps) {
+  const family = selection.chain.chain.family
+  if (!isSendFamily(family)) return null
+  const Form = forms[family]
+  return (
+    <Form
+      flow={flow}
+      selection={selection}
+      active={!flow.shieldActive && !flow.assetPickerOpen}
+      onSelectAsset={draft =>
+        flow.setAssetPickerState({
+          key: flow.sendEntryKey,
+          open: true,
+          draft: {
+            ...draft,
+            destinationAssetId: selection.asset.asset.id,
+            destinationChainId: selection.chain.chain.id
+          }
+        })
+      }
+    />
+  )
+}
+
+const crossChainCapabilities = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
+
+function destinationNetworks(flow: SendFlow, selection: SendAsset) {
+  return flow.destinationNetworks.map(({ chainId, switchesAsset, ...option }) => {
+    if (switchesAsset) return { ...option, id: chainId }
+    const support = readEvmSendDestinationSupport({
+      sourceAssetId: selection.asset.asset.id,
+      destinationChainId: chainId,
+      capabilities: crossChainCapabilities
+    })
+    return {
+      ...option,
+      id: chainId,
+      disabled: chainId !== selection.chain.chain.id && support.status === 'unavailable',
+      note: chainId === selection.chain.chain.id ? undefined : support.disabledReason
+    }
+  })
+}
+
+function EvmTransfer({ flow, selection, active, onSelectAsset }: RegisteredFormProps) {
+  if (!flow.visibleModel) return null
+  return flow.requestedSourceMode === 'private' ? null : flow.formCatalogAccount ? (
+    <EvmSendAdapter
+      active={active}
+      walletMode="public"
+      catalogAccount={flow.formCatalogAccount}
+      catalog={flow.accountCatalog}
+      onSelectAsset={onSelectAsset}
+      onSelectShield={(recipient, amount) =>
+        flow.switchSource(
+          'shield',
+          selection.asset.asset.id,
+          recipient,
+          selection.chain.chain.id,
+          amount
+        )
+      }
+      shieldModeRequest={flow.shieldModeRequest}
+      onOpenDestinationNetworks={() => flow.requestDestinationCache(attempt => attempt + 1)}
+      destinationNetworks={flow.destinationNetworks}
+      onSelectDestinationNetwork={flow.selectDestinationNetwork}
+      selection={selection}
+      portfolio={flow.visibleModel}
+      priceUsd={availableUsdPrice(selection.asset, flow.assetPrices)}
+      sourceMode="main"
+      onFundPrivate={
+        flow.canFundPrivate
+          ? () =>
+              flow.navigate(
+                `/transfer?${new URLSearchParams({
+                  assetId: selection.asset.asset.id,
+                  from: 'public',
+                  to: 'private',
+                  intent: 'deposit',
+                  mode: 'public'
+                })}`
+              )
+          : undefined
+      }
+      initialRecipient={
+        flow.returnDraft?.recipient ??
+        (/^0x[0-9a-fA-F]{40}$/.test(flow.currentSession.publicRecipient)
+          ? flow.currentSession.publicRecipient
+          : undefined)
+      }
+      initialAmount={flow.returnDraft?.amount ?? flow.currentSession.publicAmount}
+      initialDraft={flow.publicPrivateDraft ?? undefined}
+      onSubmitted={value => flow.setSubmission({ family: 'evm', value })}
+    />
+  ) : (
+    <div className="px-4 py-6">
+      {flow.accountCatalogLoading ? (
+        <ListSkeleton rows={1} label={flow.t('portfolio.loadingAccount')} />
+      ) : (
+        <TransactionNotice
+          message={flow.t('portfolio.accountLoadFailed')}
+          onRetry={() => void flow.refreshAccountCatalog()}
+        />
+      )}
+    </div>
+  )
+}
+
+function SolanaTransfer({ flow, selection, active }: RegisteredFormProps) {
   const { t } = useTranslation()
   const { activeAccount } = useActiveAccountNetworks()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
-  if (props.family === 'evm') return <EvmSendAdapter {...props} />
+  const initialRecipient = flow.returnDraft?.recipient ?? flow.publicPrivateDraft?.recipient
+  const initialAmount = flow.returnDraft?.amount ?? flow.publicPrivateDraft?.amount
 
-  const { family, selection, initialRecipient, initialAmount, onSubmitted } = props
-
-  switch (family) {
-    case 'bitcoin':
-      return <BitcoinTransfer selection={selection} onSubmitted={onSubmitted} />
-    case 'solana':
-      return (
-        <ConfiguredTransfer
-          key="solana"
-          shareForm={props.active}
-          destinationNetworks={props.destinationNetworks}
-          onSelectDestinationNetwork={props.onSelectDestinationNetwork}
-          config={{
-            family,
-            selection,
-            initialRecipient,
-            initialAmount,
-            onSubmitted: value => onSubmitted({ family, value }),
-            parseRecipient: value =>
-              transferAdapters.solana.address.validateAddress(value, selection.chain.chain),
-            recipientPlaceholder: t('onboarding.networkAddress', {
-              network: formatPortfolioNetworkName(selection.chain)
-            }),
-            invalidRecipientMessage: t('send.validAddress', { network: 'Solana' }),
-            reviewDescription: t('transaction.reviewSolana'),
-            reviewMismatchMessage: t('transaction.reviewMismatch', { network: 'Solana' }),
-            feeDecimals: 9,
-            feeSymbol: 'SOL',
-            totalLabel: t('portfolio.total'),
-            prepare: intent => transferAdapters.solana.buildTransaction(intent),
-            approve: review =>
-              approveWalletTransfer(hostedSigning, () =>
-                transferAdapters.solana.sendTransaction(review)
-              ),
-            reject: transferAdapters.solana.reject,
-            estimateFee: intent =>
-              transferAdapters.solana.estimateFee(intent, selection.chain.chain.id),
-            matchesReview: matchesSolanaReview,
-            reviewSender: value => value.review.summary.fields.feePayer,
-            prepareError: getSolanaSendPrepareError,
-            approvalError: getSolanaSendApprovalError
-          }}
-        />
-      )
-    case 'near':
-      return (
-        <NearSendBranch
-          accountContext={props.accountContext}
-          selection={selection}
-          initialRecipient={initialRecipient}
-          initialAmount={initialAmount}
-          initialSendPrivately={props.initialSendPrivately}
-          destinationNetworks={props.destinationNetworks}
-          onSelectDestinationNetwork={props.onSelectDestinationNetwork}
-          onSelectAsset={props.onSelectAsset}
-          onSubmitted={value => onSubmitted({ family: 'near', value })}
-        />
-      )
-  }
+  return (
+    <ConfiguredTransfer
+      key="solana"
+      shareForm={active}
+      destinationNetworks={destinationNetworks(flow, selection)}
+      onSelectDestinationNetwork={flow.selectDestinationNetwork}
+      config={{
+        family: 'solana',
+        nativeChain: 'solana',
+        allowMaximumFallback: true,
+        selection,
+        initialRecipient,
+        initialAmount,
+        onSubmitted: value => flow.setSubmission({ family: 'solana', value }),
+        parseRecipient: value =>
+          transferAdapters.solana.address.validateAddress(value, selection.chain.chain),
+        recipientPlaceholder: t('onboarding.networkAddress', {
+          network: formatPortfolioNetworkName(selection.chain)
+        }),
+        invalidRecipientMessage: t('send.validAddress', { network: 'Solana' }),
+        reviewDescription: t('transaction.reviewSolana'),
+        reviewMismatchMessage: t('transaction.reviewMismatch', { network: 'Solana' }),
+        feeDecimals: 9,
+        feeSymbol: 'SOL',
+        totalLabel: t('portfolio.total'),
+        prepare: transferAdapters.solana.buildTransaction,
+        approve: review =>
+          approveWalletTransfer(hostedSigning, () =>
+            transferAdapters.solana.sendTransaction(review)
+          ),
+        reject: transferAdapters.solana.reject,
+        estimateFee: intent =>
+          transferAdapters.solana.estimateFee(intent, selection.chain.chain.id),
+        matchesReview: matchesSolanaReview,
+        reviewFee: transferAdapters.solana.reviewFee,
+        reviewSender: value => value.review.summary.fields.feePayer,
+        prepareError: getSolanaSendPrepareError,
+        approvalError: getSolanaSendApprovalError
+      }}
+    />
+  )
 }
 
-function NearSendBranch({
-  accountContext,
-  selection,
-  initialRecipient,
-  initialAmount,
-  initialSendPrivately = false,
-  destinationNetworks = [],
-  onSelectDestinationNetwork,
-  onSelectAsset,
-  onSubmitted
-}: Pick<
-  NetworkSendFormProps,
-  | 'accountContext'
-  | 'selection'
-  | 'initialRecipient'
-  | 'initialAmount'
-  | 'initialSendPrivately'
-  | 'destinationNetworks'
-  | 'onSelectDestinationNetwork'
-  | 'onSelectAsset'
-> & {
-  readonly onSubmitted: (submission: NearTransferSubmission) => void
-}) {
+function NearSendBranch({ flow, selection, onSelectAsset }: RegisteredFormProps) {
+  const initialRecipient = flow.returnDraft?.recipient ?? flow.publicPrivateDraft?.recipient
+  const initialAmount = flow.returnDraft?.amount ?? flow.publicPrivateDraft?.amount
+  const initialSendPrivately =
+    flow.publicPrivateDraft?.sendPrivately ??
+    (flow.entryScopeValid &&
+      !flow.currentReturnedDraft &&
+      flow.requestedAssetId === selection.asset.asset.id &&
+      flow.searchParamsMode === 'private')
+  const onSelectDestinationNetwork = flow.selectDestinationNetwork
+  const onSubmitted = (value: NearTransferSubmission) =>
+    flow.setSubmission({ family: 'near', value })
   const [params] = useSearchParams()
   const { t } = useTranslation()
   const { navigate } = useNavigate()
@@ -183,7 +259,9 @@ function NearSendBranch({
   })
   const chainId = selection.chain.chain.id
   const assetId = selection.asset.asset.id
-  const { scope, catalog, loading } = accountContext
+  const scope = flow.assetSelectionProps.accountScope
+  const catalog = flow.accountCatalog
+  const loading = flow.accountLoading
   const accounts = catalog?.accounts ?? []
   const account = scope ? selectNearSendCatalogAccount({ accounts, ...scope, chainId }) : null
   const accountStatus = account ? 'ready' : loading ? 'loading' : 'error'
@@ -198,7 +276,7 @@ function NearSendBranch({
     []
   )
   const mainnetPrivateAsset = isNearPrivateSendAsset(selection.asset.asset, catalogAssetIds)
-  const publicNetworks = source === 'incognito' ? [] : destinationNetworks
+  const publicNetworks = source === 'incognito' ? [] : destinationNetworks(flow, selection)
   const selectPublicNetwork = source === 'incognito' ? undefined : onSelectDestinationNetwork
   if (source === 'incognito' || (sendPrivately && mainnetPrivateAsset)) {
     return (
@@ -225,6 +303,12 @@ function NearSendBranch({
       routeInfo={{ time: estimateNearSendTime() }}
       config={{
         family: 'near',
+        nativeChain: 'near',
+        gasStation: {
+          prepare: intent =>
+            transferAdapters.near.buildTransaction(intent, { stationPaysGas: true }),
+          debit: review => review.debit
+        },
         selection: {
           ...selection,
           asset: projectNearPublicSendAsset(selection.asset)
@@ -252,6 +336,7 @@ function NearSendBranch({
         estimateFee: transferAdapters.near.estimateFee,
         registrationDepositRaw: nearTokenRegistrationDepositRaw,
         matchesReview: matchesNearReview,
+        reviewFee: transferAdapters.near.reviewFee,
         reviewSender: value => value.review.summary.fields.signerId,
         prepareError: (prepareFailure, networkName) => {
           const notice = describeNearSendPrepareError(prepareFailure, networkName)
@@ -304,7 +389,9 @@ function ConfiguredTransfer<
   destinationNetworks = [],
   onSelectDestinationNetwork,
   routeInfo
-}: Pick<NetworkSendFormProps, 'destinationNetworks' | 'onSelectDestinationNetwork'> & {
+}: {
+  readonly destinationNetworks?: readonly ChainSelectorOption[]
+  readonly onSelectDestinationNetwork?: (chainId: string, draft: Draft) => void
   readonly config: SendTransferConfig<R, S>
   readonly shareForm?: boolean
   readonly routeInfo?: { readonly time: string }
@@ -354,10 +441,7 @@ function ConfiguredTransfer<
   )
 }
 
-function BitcoinTransfer({
-  selection,
-  onSubmitted
-}: Pick<NetworkSendFormProps, 'selection' | 'onSubmitted'>) {
+function BitcoinTransfer({ selection, flow }: RegisteredFormProps) {
   const { t } = useTranslation()
   const {
     input,
@@ -369,7 +453,7 @@ function BitcoinTransfer({
     changeReviewFeeTier
   } = useBitcoinSendTransfer({
     selection,
-    onSubmitted: value => onSubmitted({ family: 'bitcoin', value })
+    onSubmitted: value => flow.setSubmission({ family: 'bitcoin', value })
   })
 
   return (

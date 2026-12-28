@@ -6,8 +6,10 @@ import {
 } from '@/core/chains/near/near-incognito-move'
 import { decodeNearContractId } from '@/core/chains/near/near-portfolio-assets'
 import { resolveNearAddressRole } from '@/core/accounts/near-address-role'
-import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import {
+  resolveEffectiveAccountNetworks,
+  type AccountNetworksView
+} from '@/services/account/account-networks-client'
 import {
   buildNearPrivateSendRouteInput,
   describeNearPrivateSendRoute,

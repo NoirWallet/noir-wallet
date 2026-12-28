@@ -34,7 +34,7 @@ import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
 import { resolveSendAssetSelection, type SendAsset } from '@/services/send/send-asset-order'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
-import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { isSendFamily } from '@/services/send/send-family'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -49,6 +49,7 @@ import {
 import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import {
   resolvePublicSendNetworkAction,
+  supportsNativeSendSwitch,
   type PublicSendNetworkChain
 } from '@/services/send/public-send-networks'
 import {
@@ -492,7 +493,7 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       const chain = chainById.get(asset.asset.chainId)
       return chain &&
         isSelectableChainFamily(chain.chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) &&
-        CHAIN_FAMILY_POLICY[chain.chain.family].multichainSend &&
+        isSendFamily(chain.chain.family) &&
         (mainSendChainIds.has(chain.chain.id) ||
           (privateSource &&
             incognito.transactionNetworks.some(item => item.chain.id === chain.chain.id)))
@@ -656,11 +657,12 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
 
   const selectNativePublicNetwork = async (chainId: string) => {
     const network = storageV2Account?.networks.find(item => item.chain.id === chainId)
-    const family = network?.chain.family
+    const sourceFamily = currentSession.publicZcash ? 'zcash' : selection?.chain.chain.family
     if (
       !network ||
-      (family !== 'evm' && family !== 'solana' && family !== 'near') ||
-      !isSelectableChainFamily(family, __ENABLED_CHAIN_FEATURE_FLAGS__) ||
+      !sourceFamily ||
+      !supportsNativeSendSwitch(sourceFamily, network.chain.family) ||
+      !isSelectableChainFamily(network.chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) ||
       !mainSendChainIds.has(network.chain.id)
     )
       return

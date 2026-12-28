@@ -2,6 +2,7 @@ import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
+import type { SendFamily } from './send-family'
 
 export interface PublicSendNetworkChain {
   readonly id: string
@@ -19,7 +20,20 @@ export interface PublicSendNetworkOption {
 
 export type PublicSendNetworkAction = 'ignore' | 'zcash' | 'native' | 'cross-chain'
 
-const BRIDGED_FAMILIES = new Set(['evm', 'solana', 'near'])
+const publicRoutes = {
+  evm: { bridge: true, switchTo: ['near'] },
+  solana: { bridge: true, switchTo: ['near'] },
+  near: { bridge: true, switchTo: ['evm', 'solana', 'near'] },
+  bitcoin: { bridge: false, switchTo: [] },
+  zcash: { bridge: false, switchTo: ['evm', 'solana', 'near'] }
+} satisfies Record<SendFamily | 'zcash', { bridge: boolean; switchTo: readonly SendFamily[] }>
+
+const routes: Partial<Record<string, { bridge: boolean; switchTo: readonly string[] }>> =
+  publicRoutes
+
+export function supportsNativeSendSwitch(source: string, destination: string) {
+  return routes[source]?.switchTo?.includes(destination) === true
+}
 
 function canSwitchTo(
   chain: PublicSendNetworkChain,
@@ -64,40 +78,24 @@ export function buildPublicSendDestinationNetworks(input: {
           switchesAsset: false
         }
       : toOption(input.source, false)
-  const bridged = BRIDGED_FAMILIES.has(sourceFamily)
+  const bridged = routes[sourceFamily]?.bridge
     ? input.crossChainChains
-        .filter(chain => chain.id !== input.source.id && BRIDGED_FAMILIES.has(chain.family))
+        .filter(chain => chain.id !== input.source.id && routes[chain.family]?.bridge)
         .map(chain => toOption(chain, false))
     : []
   const switches: PublicSendNetworkOption[] = []
-  if (
-    input.zcash &&
-    input.zcash.chainId !== input.source.id &&
-    (sourceFamily === 'evm' || sourceFamily === 'solana' || sourceFamily === 'near')
-  ) {
+  if (input.zcash && input.zcash.chainId !== input.source.id && routes[sourceFamily]?.bridge) {
     switches.push({ ...input.zcash, switchesAsset: true })
   }
-  if (sourceFamily === 'evm' || sourceFamily === 'solana' || sourceFamily === 'zcash') {
-    switches.push(
-      ...input.accountChains
-        .filter(
-          chain =>
-            chain.family === 'near' && canSwitchTo(chain, input.source.id, input.enabledFlags)
-        )
-        .map(chain => toOption(chain, true))
-    )
-  }
-  if (sourceFamily === 'near' || sourceFamily === 'zcash') {
-    switches.push(
-      ...input.accountChains
-        .filter(
-          chain =>
-            BRIDGED_FAMILIES.has(chain.family) &&
-            canSwitchTo(chain, input.source.id, input.enabledFlags)
-        )
-        .map(chain => toOption(chain, true))
-    )
-  }
+  switches.push(
+    ...input.accountChains
+      .filter(
+        chain =>
+          supportsNativeSendSwitch(sourceFamily, chain.family) &&
+          canSwitchTo(chain, input.source.id, input.enabledFlags)
+      )
+      .map(chain => toOption(chain, true))
+  )
   const seen = new Set<string>()
   const unique = [sourceOption, ...bridged, ...switches].filter(option => {
     if (seen.has(option.chainId)) return false

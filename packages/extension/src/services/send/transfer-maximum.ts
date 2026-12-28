@@ -10,6 +10,24 @@ import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
 import { InsufficientBalanceError } from '@/lib/errors'
 import type { RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
+import { isSendFamily, type SendFamily } from './send-family'
+
+type NativeSourceBase = Omit<WalletOwnedQuoteAsset, 'family'>
+const nativeSources = {
+  evm: base => ({ ...base, family: 'evm' }),
+  solana: base => ({ ...base, family: 'solana' }),
+  near: base => ({ ...base, family: 'near' }),
+  bitcoin: (base, bitcoinAddressType = 'p2wpkh') => ({
+    ...base,
+    family: 'bitcoin',
+    bitcoinAddressType
+  })
+} satisfies {
+  [Family in SendFamily]: (
+    base: NativeSourceBase,
+    addressType?: BitcoinSupportedAddressType
+  ) => Extract<WalletOwnedQuoteAsset, { family: Family }>
+}
 
 export function createNativeTransferSource(input: {
   readonly asset: PortfolioAssetView
@@ -30,10 +48,8 @@ export function createNativeTransferSource(input: {
     sourceAssetId: asset.asset.id
   }
   const family = input.chain.chain.family
-  if (family === 'bitcoin')
-    return { ...base, family, bitcoinAddressType: input.bitcoinAddressType ?? 'p2wpkh' }
-  if (family === 'evm' || family === 'solana' || family === 'near') return { ...base, family }
-  throw new Error('Unsupported transfer source')
+  if (!isSendFamily(family)) throw new Error('Unsupported transfer source')
+  return nativeSources[family](base, input.bitcoinAddressType)
 }
 
 export async function estimateNativeTransferMaximum(

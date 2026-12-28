@@ -38,6 +38,8 @@ import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import { MARKET_ASSETS } from '@/config/asset-market-assets'
+import type { SendAsset } from './send-asset-order'
 
 export { getCrossChainSendAssetGroup, getCrossChainSendDestinationAssetId }
 export type { CrossChainSendAssetGroup }
@@ -57,14 +59,33 @@ export function createCrossChainSendCapabilities(
   }
 }
 
+const bridgeSources = {
+  evm: () => true,
+  solana: (asset, capabilities) =>
+    capabilities.solana && getCrossChainSendAssetGroup(asset) === MARKET_ASSETS.usdc,
+  near: (_, capabilities) => capabilities.near === true
+} satisfies Record<
+  keyof CrossChainSendCapabilities,
+  (asset: SendAsset['asset']['asset'], capabilities: CrossChainSendCapabilities) => boolean
+>
+
+function isBridgeFamily(family: string | undefined): family is keyof CrossChainSendCapabilities {
+  return family !== undefined && Object.prototype.hasOwnProperty.call(bridgeSources, family)
+}
+
+export function supportsCrossChainSendSource(
+  selection: SendAsset,
+  capabilities: CrossChainSendCapabilities
+) {
+  const family = selection.chain.chain.family
+  return isBridgeFamily(family) && bridgeSources[family](selection.asset.asset, capabilities)
+}
+
 function crossChainFamilyEnabled(
   family: string | undefined,
   capabilities: CrossChainSendCapabilities
 ): boolean {
-  if (family === 'evm') return capabilities.evm
-  if (family === 'solana') return capabilities.solana
-  if (family === 'near') return capabilities.near === true
-  return false
+  return isBridgeFamily(family) && capabilities[family] === true
 }
 
 export function findRheaSwapDescriptorForWalletChain(chainId: string) {
@@ -478,7 +499,7 @@ export function isCrossChainSendRecipientValid(
   const family = RHEA_SWAP_CHAIN_CATALOG.find(
     chain => chain.apiChainId === destination.rheaChainId
   )?.walletFamily
-  if (family !== 'evm' && family !== 'solana' && family !== 'near') return false
+  if (!isBridgeFamily(family)) return false
   try {
     return addressAdapters[family].validateAddress(address) === address
   } catch {
