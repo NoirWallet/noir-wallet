@@ -50,7 +50,6 @@ export function reconcileStoredAvailability({
       consecutiveOutages: 0,
       incidentOpen: false,
       outageSince: undefined,
-      degradedSince: undefined,
       nextRetryAt: undefined,
       lastSuccessAt: Math.max(state.lastFailureAt ?? 0, state.lastSuccessAt ?? 0),
       lastFailureAt: undefined,

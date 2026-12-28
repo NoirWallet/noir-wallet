@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test'
-import {
-  advanceMonitorState,
-  createEmptySnapshot,
-  markNotificationSent,
-  REMINDER_INTERVAL_MS
-} from '../src/alert-state'
+import { advanceMonitorState, createEmptySnapshot, markNotificationSent } from '../src/alert-state'
 import { getMonitorTargets } from '../src/registry'
 import { resultKey, type ProbeResult } from '../src/types'
 
@@ -29,94 +24,90 @@ const minute = 60_000
 test('counts distinct nodes per network and groups interfaces without counting latency or retries', () => {
   const observations: ProbeResult[] = [
     ...testnet,
-    ...mainnet.slice(0, 3),
+    mainnet[0],
     { ...mainnet[0], check: 'GetAddressUtxos' },
     { ...mainnet[0], check: 'GetMempoolStream' },
     { ...mainnet[4], outcome: 'success', attempts: 1, elapsedMs: 3000 },
     { ...mainnet[5], outcome: 'success', attempts: 2, elapsedMs: 100 }
   ]
   const first = advanceMonitorState(createEmptySnapshot(), observations, 1)
-  const second = advanceMonitorState(first.snapshot, observations, 2)
-  expect(second.notifications).toEqual([])
-  const additional: ProbeResult = { ...mainnet[3], check: 'GetTaddressTransactions' }
-  const third = advanceMonitorState(second.snapshot, [additional], 3)
-  expect(third.notifications).toEqual([])
-  const confirmed = advanceMonitorState(third.snapshot, [additional], 4)
-  expect(confirmed.notifications).toMatchObject([
+  expect(first.notifications).toMatchObject([
+    { chainId: 'zcash-testnet', kind: 'opened', level: 'CRITICAL', failed: 1 },
     {
       chainId: 'zcash-mainnet',
       kind: 'opened',
       level: 'WARN',
-      failed: 4,
-      counts: { rpc: 3, bonsai: 2, mempool: 1 }
+      failed: 1,
+      counts: { rpc: 1, bonsai: 1, mempool: 1 }
     }
   ])
 })
 
-test('retries unsent alerts, escalates immediately and reminds hourly until confirmed recovery', () => {
+test('retries unsent alerts, escalates immediately and reminds every minute until recovery', () => {
   const outage = mainnet.slice(0, 4)
   const initial = advanceMonitorState(createEmptySnapshot(), outage, 0)
-  const opened = advanceMonitorState(initial.snapshot, outage, 1)
-  const retry = advanceMonitorState(opened.snapshot, outage, 2)
+  const retry = advanceMonitorState(initial.snapshot, outage, 2)
   expect(retry.notifications[0].kind).toBe('opened')
   let snapshot = markNotificationSent(retry.snapshot, retry.notifications[0], 2)
   const escalation = advanceMonitorState(snapshot, mainnet.slice(4, 6), 3)
   expect(escalation.notifications).toMatchObject([{ kind: 'escalated', level: 'ERROR', failed: 6 }])
   snapshot = markNotificationSent(escalation.snapshot, escalation.notifications[0], 3)
-  expect(advanceMonitorState(snapshot, outage, REMINDER_INTERVAL_MS + 2).notifications).toEqual([])
-  const reminder = advanceMonitorState(snapshot, outage, REMINDER_INTERVAL_MS + 3)
+  const early = advanceMonitorState(snapshot, outage, minute + 2)
+  expect(early.notifications).toEqual([])
+  const reminder = advanceMonitorState(early.snapshot, outage, minute + 3)
   expect(reminder.notifications[0].kind).toBe('reminder')
-  snapshot = markNotificationSent(
-    reminder.snapshot,
-    reminder.notifications[0],
-    REMINDER_INTERVAL_MS + 3
-  )
+  snapshot = markNotificationSent(reminder.snapshot, reminder.notifications[0], minute + 3)
   const healthy = mainnet
-    .slice(3, 6)
+    .slice(0, 6)
     .map(item => ({ ...item, outcome: 'success' as const, attempts: 1, elapsedMs: 100 }))
-  const once = advanceMonitorState(snapshot, healthy, REMINDER_INTERVAL_MS + 4)
+  const partial = advanceMonitorState(snapshot, healthy.slice(1), 2 * minute + 3)
+  expect(partial.notifications).toMatchObject([{ kind: 'reminder', failed: 1 }])
+  const once = advanceMonitorState(partial.snapshot, healthy, 3 * minute)
   expect(once.notifications).toEqual([])
-  const unrelated = advanceMonitorState(once.snapshot, [mainnet[0]], REMINDER_INTERVAL_MS + 5)
+  const unrelated = advanceMonitorState(once.snapshot, [healthy[1]], 3 * minute + 5)
   expect(unrelated.notifications).toEqual([])
-  const recovered = advanceMonitorState(unrelated.snapshot, healthy, REMINDER_INTERVAL_MS + 6)
-  expect(recovered.notifications).toMatchObject([{ kind: 'recovery', failed: 3 }])
-  snapshot = markNotificationSent(
-    recovered.snapshot,
-    recovered.notifications[0],
-    REMINDER_INTERVAL_MS + 6
-  )
-  expect(advanceMonitorState(snapshot, healthy, REMINDER_INTERVAL_MS + 7).notifications).toEqual([])
+  const recovered = advanceMonitorState(unrelated.snapshot, [healthy[0]], 4 * minute)
+  expect(recovered.notifications).toMatchObject([{ kind: 'recovery', failed: 0 }])
+  snapshot = markNotificationSent(recovered.snapshot, recovered.notifications[0], 4 * minute)
+  expect(advanceMonitorState(snapshot, healthy, 5 * minute).notifications).toEqual([])
 })
 
 test('alerts on a total outage without waiting for a second round', () => {
-  const { notifications } = advanceMonitorState(createEmptySnapshot(), failures, 1)
+  const { notifications } = advanceMonitorState(createEmptySnapshot(), mainnet, 1)
   expect(notifications).toMatchObject([
     { kind: 'opened', level: 'CRITICAL', failed: mainnet.length }
   ])
 })
 
-test('backs off repeat failures and requires fresh evidence to stop checking a recovered interface', () => {
+test('keeps the retry deadline when a full check starts before the next reminder', () => {
+  const outage = [mainnet[0]]
+  const initial = advanceMonitorState(createEmptySnapshot(), outage, 20_000, undefined, 0)
+  const snapshot = markNotificationSent(initial.snapshot, initial.notifications[0], 0)
+  const early = advanceMonitorState(snapshot, outage, 59_000, undefined, 50_000)
+  expect(early.notifications).toEqual([])
+  expect(early.snapshot.checks[resultKey(mainnet[0])].nextRetryAt).toBe(minute)
+  const due = advanceMonitorState(early.snapshot, outage, 61_000, undefined, minute)
+  expect(due.notifications).toMatchObject([{ kind: 'reminder', failed: 1 }])
+  expect(due.snapshot.checks[resultKey(mainnet[0])].nextRetryAt).toBe(2 * minute)
+})
+
+test('rechecks failures every minute and requires fresh evidence to stop checking', () => {
   const failure = mainnet[0]
   const key = resultKey(failure)
   let snapshot = createEmptySnapshot()
-  for (const [time, next] of [
-    [0, 2],
-    [2, 4],
-    [10, 15],
-    [60, 75]
-  ]) {
+  for (const time of [0, 1, 10, 60]) {
     snapshot = advanceMonitorState(snapshot, [failure], time * minute).snapshot
-    expect(snapshot.checks[key].nextRetryAt).toBe(next * minute)
+    expect(snapshot.checks[key].nextRetryAt).toBe((time + 1) * minute)
   }
   const healthy = { ...failure, outcome: 'success' as const, attempts: 1, elapsedMs: 100 }
-  snapshot = advanceMonitorState(snapshot, [healthy], 75 * minute).snapshot
-  expect(snapshot.checks[key].nextRetryAt).toBe(77 * minute)
+  snapshot = advanceMonitorState(snapshot, [healthy], 61 * minute).snapshot
+  expect(snapshot.checks[key].nextRetryAt).toBe(62 * minute)
   snapshot = advanceMonitorState(
     snapshot,
     [{ ...failure, outcome: 'skipped' }],
-    77 * minute
+    62 * minute
   ).snapshot
-  expect(snapshot.checks[key].nextRetryAt).toBe(79 * minute)
-  snapshot = advanceMonitorState(snapshot, [healthy], 79 * minute).snapshot
+  expect(snapshot.checks[key].nextRetryAt).toBe(63 * minute)
+  snapshot = advanceMonitorState(snapshot, [healthy], 63 * minute).snapshot
   expect(snapshot.checks[key].nextRetryAt).toBeUndefined()
 })

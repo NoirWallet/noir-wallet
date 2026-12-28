@@ -12,7 +12,7 @@ import {
 
 export const RECOVERY_THRESHOLD = 2
 export const DELIST_DELAY_MS = 10 * 60_000
-export const REMINDER_INTERVAL_MS = 60 * 60 * 1_000
+export const RETRY_INTERVAL_MS = 60_000
 const TARGETS = getMonitorTargets()
 
 const SLOW_AFTER_MS: Record<CheckName, number> = {
@@ -47,7 +47,6 @@ export interface CheckState {
   consecutiveSuccesses: number
   incidentOpen: boolean
   outageSince?: number
-  degradedSince?: number
   nextRetryAt?: number
   lastSuccessAt?: number
   lastFailureAt?: number
@@ -108,9 +107,11 @@ export function advanceMonitorState(
   previous: MonitorSnapshot,
   results: ProbeResult[],
   now: number,
-  configured: RpcTarget[] = TARGETS
+  configured: RpcTarget[] = TARGETS,
+  startedAt = now
 ): StateTransition {
   const snapshot = cloneSnapshot(previous)
+  const nextRoundAt = startedAt + RETRY_INTERVAL_MS
 
   for (const result of results) {
     const key = resultKey(result)
@@ -124,9 +125,13 @@ export function advanceMonitorState(
     state.check = result.check
     state.pool = result.pool
     state.fullHistory = result.fullHistory
+    const nextRetryAt =
+      state.nextRetryAt !== undefined && state.nextRetryAt > startedAt
+        ? Math.min(state.nextRetryAt, nextRoundAt)
+        : nextRoundAt
     if (result.outcome === 'skipped') {
       state.lastSkippedAt = now
-      if (state.nextRetryAt !== undefined) state.nextRetryAt = nextRetry(state, now)
+      if (state.nextRetryAt !== undefined) state.nextRetryAt = nextRetryAt
       continue
     }
     state.lastSkippedAt = undefined
@@ -144,7 +149,6 @@ export function advanceMonitorState(
       state.outageSince = undefined
     }
     if (!issue) {
-      state.degradedSince = undefined
       state.consecutiveFailures = 0
       state.consecutiveOutages = 0
       state.consecutiveSuccesses += 1
@@ -154,7 +158,7 @@ export function advanceMonitorState(
         state.lastError = undefined
         state.lastIssueReason = undefined
       }
-      state.nextRetryAt = state.incidentOpen ? nextRetry(state, now) : undefined
+      state.nextRetryAt = state.incidentOpen ? nextRoundAt : undefined
     } else {
       state.lastFailureAt = now
       state.lastIssueReason = issue.reason
@@ -169,25 +173,16 @@ export function advanceMonitorState(
       if (result.outcome === 'failure') {
         if (state.consecutiveOutages === 1 || state.outageSince === undefined)
           state.outageSince = now
-        state.degradedSince = undefined
         state.incidentOpen = true
-      } else {
-        state.degradedSince ??= now
       }
-      state.nextRetryAt = nextRetry(state, now)
+      state.nextRetryAt = nextRetryAt
     }
   }
 
   return {
     snapshot,
-    notifications: planNotifications(snapshot, results, now, configured)
+    notifications: planNotifications(snapshot, results, startedAt, configured)
   }
-}
-
-function nextRetry(state: CheckState, now: number): number {
-  const elapsed = now - (state.outageSince ?? state.degradedSince ?? now)
-  const minutes = elapsed >= REMINDER_INTERVAL_MS ? 15 : elapsed >= DELIST_DELAY_MS ? 5 : 2
-  return now + minutes * 60_000
 }
 
 export function getProbeIssue(
@@ -221,11 +216,11 @@ export function getProbeIssue(
 export function markNotificationSent(
   previous: MonitorSnapshot,
   notification: PlannedNotification,
-  sentAt: number
+  startedAt: number
 ): MonitorSnapshot {
   const pools = { ...previous.pools }
   if (notification.kind === 'recovery') delete pools[notification.chainId]
-  else pools[notification.chainId] = { level: notification.level, lastAlertAt: sentAt }
+  else pools[notification.chainId] = { level: notification.level, lastAlertAt: startedAt }
   return { ...previous, pools }
 }
 
@@ -251,29 +246,17 @@ function planNotifications(
     const failed = distinctNodes(items)
     const previous = snapshot.pools?.[chainId]
     const privateOrigin = chainId === PRIVATE_MAINNET
-    const tolerated = privateOrigin ? 0 : 3
     const level =
       !privateOrigin && failed === targets.size ? 'CRITICAL' : failed >= 6 ? 'ERROR' : 'WARN'
     let kind: NotificationKind
-    if (failed <= tolerated) {
-      if (
-        !previous ||
-        distinctNodes(states.filter(state => state.incidentOpen || isCheckUnavailable(state))) >
-          tolerated
-      )
-        continue
+    if (failed === 0) {
+      if (!previous || states.some(state => state.incidentOpen)) continue
       kind = 'recovery'
     } else if (!previous) {
-      if (
-        !privateOrigin &&
-        level !== 'CRITICAL' &&
-        distinctNodes(items.filter(item => (item.consecutiveOutages ?? 0) >= 2)) <= tolerated
-      )
-        continue
       kind = 'opened'
     } else if (LEVELS.indexOf(level) > LEVELS.indexOf(previous.level)) {
       kind = 'escalated'
-    } else if (now - previous.lastAlertAt >= REMINDER_INTERVAL_MS) {
+    } else if (now - previous.lastAlertAt >= RETRY_INTERVAL_MS) {
       kind = 'reminder'
     } else continue
     const counts = {
