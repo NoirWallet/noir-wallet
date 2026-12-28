@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import {
   createNearIntentsSwapBinding,
@@ -110,11 +111,16 @@ test('ZEC deposits bind the reviewed account and never fall back from PCZT to lo
     quoteBinding: { provider: 'rhea-cross-chain-dex', depositAddress: 'deposit' }
   }
   const sent = []
-  const submit = (account, overrides = {}) =>
-    submitZcashQuoteDeposit({ ...scope, account }, { ...payment, ...overrides }, async input => {
-      sent.push(input)
-      return { step: 'success' }
-    })
+  const submit = (account, overrides = {}, interact = () => assert.fail('Unexpected signer')) =>
+    submitZcashQuoteDeposit(
+      { ...scope, account },
+      { ...payment, ...overrides },
+      async input => {
+        sent.push(input)
+        return { step: 'success' }
+      },
+      interact
+    )
   const hardware = depositAccount({
     kind: 'hardware',
     hardware: { vendor: 'keystone', capabilities: ['zcash'] }
@@ -124,6 +130,19 @@ test('ZEC deposits bind the reviewed account and never fall back from PCZT to lo
     zcash: { supported: true, messageSigning: false, restrictedDestinations: false }
   })
   await expect(submit(hardware)).resolves.toEqual({ step: 'refresh-fee' })
+  await expect(
+    submit(hardware, { feeQuoteId: 'fee-quote', marginalFeeZats: 10000 }, async request => {
+      expect(request).toMatchObject({
+        kind: 'swap',
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        to: payment.to,
+        quoteBinding: payment.quoteBinding,
+        feeQuoteId: 'fee-quote'
+      })
+      return { status: 'success', txHash: 'tx-hash', accountKey: 'mainnet_wallet_other' }
+    })
+  ).rejects.toThrow(/account changed/)
   await expect(submit(hardware, { fromType: 'transparent' })).rejects.toThrow(/Transparent/)
   await expect(
     submit(hardware, {

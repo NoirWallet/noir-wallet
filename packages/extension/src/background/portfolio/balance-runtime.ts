@@ -17,9 +17,9 @@ import {
 } from '@/services/portfolio/portfolio-request'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { VisibleRecovery } from '@/store/visible-recovery'
+import { RetryScheduler } from '@/lib/retry-scheduler'
 import {
   balanceRetryDelay,
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
@@ -112,11 +112,11 @@ export class BalanceStore {
   private readonly ports = new Map<chrome.runtime.Port, BalanceDemand>()
   private wakeTimer?: ReturnType<typeof setTimeout>
   private wakeTime = Infinity
-  private readonly portfolioRecovery = new VisibleRecovery(
+  private readonly portfolioRecovery = new RetryScheduler(
     () => this.refreshVisiblePortfolio(),
     balanceRetryDelay
   )
-  private readonly confidentialRecovery = new VisibleRecovery(
+  private readonly confidentialRecovery = new RetryScheduler(
     () => this.refreshVisibleConfidential(),
     () => CONFIDENTIAL_RECOVERY_DELAY_MS
   )

@@ -55,7 +55,7 @@ import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/N
 import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
+import { needsHardwareWalletTab, needsShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   acceptConfidentialFundingReview,
@@ -118,6 +118,7 @@ import {
   confidentialFundingClient,
   previewClusterFeeTier,
   previewReviewedConfidentialDepositFeeTiers,
+  previewStationShieldMove,
   type ClusterNetworkFee,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
@@ -143,7 +144,6 @@ import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-cli
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import {
-  buildShieldTransferRequest,
   formatShieldQuoteTime,
   getZcashTokenPickerChain,
   getShieldTransferChainIds,
@@ -214,7 +214,7 @@ import {
   quoteMigration
 } from '@/popup/pages/transactions/quantum-safe/utils/quantum-safe-migration'
 import {
-  buildFixedShieldFundsRequest,
+  buildShieldMoveRequest,
   fixedShieldFundsDomains,
   matchesFixedShieldFundsRecipient,
   selectShieldFundsAsset,
@@ -2347,6 +2347,18 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       setHardwareReviewNeedsAuthorization(false)
     }
   }
+  const shieldMoveRequestRoute =
+    confidentialMoveRoute && shieldAmountState?.amountRaw
+      ? ({
+          ...confidentialMoveRoute,
+          amountRaw: shieldAmountState.amountRaw,
+          method: clusterSelected ? 'cluster' : 'directly',
+          destination: destination ?? undefined,
+          fixedDirection,
+          ownTransparentAddress: fixedNearZecWithdraw ? zcashPublicAddress : undefined,
+          ownSolanaAddress: fixedSolanaWithdraw ? targetAddress : undefined
+        } as const)
+      : null
   const prepareShield = async (
     feeSelection: EvmFeeSelection = evmMoveFee,
     replacingReview = false
@@ -2355,9 +2367,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       preparingShieldRef.current ||
       (!replacingReview && !canReviewShield) ||
       !selected ||
-      !managedAsset ||
-      !effective ||
-      !shieldAmountState?.amountRaw ||
+      !shieldMoveRequestRoute ||
       !scopeStillCurrent()
     )
       return false
@@ -2370,34 +2380,10 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     setPreparingShield(true)
     setShieldError(null)
     try {
-      const commonRequest = {
-        network: currentNetwork,
-        keyDomainId: effective.walletId,
-        accountId: effective.accountId,
-        amountRaw: shieldAmountState.amountRaw,
-        asset: selected.asset,
-        chain: selected.chain,
-        managed: managedAsset,
-        slippageBps,
-        ...(from === 'shield' ? {} : { feeSelection }),
-        dedupKey
-      }
-      const request = fixedDirection
-        ? buildFixedShieldFundsRequest({
-            ...commonRequest,
-            direction: fixedDirection,
-            accountDomain:
-              (fixedDirection === 'shield' ? from : to) === 'private' ? 'private' : 'public',
-            ownTransparentAddress: fixedNearZecWithdraw ? zcashPublicAddress : undefined,
-            ownSolanaAddress: fixedSolanaWithdraw ? targetAddress : undefined
-          })
-        : buildShieldTransferRequest({
-            ...commonRequest,
-            from,
-            to,
-            method: clusterSelected ? 'cluster' : 'directly',
-            ...(from === 'shield' && destination ? { destination } : {})
-          })
+      const request = buildShieldMoveRequest(
+        { ...shieldMoveRequestRoute, feeSelection },
+        { kind: 'review', dedupKey }
+      )
       const result = acceptConfidentialFundingReview(
         await confidentialFundingClient.prepare(request),
         scopeStillCurrent() && latestShieldReviewKey.current === expectedKey,
@@ -2536,9 +2522,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       !gasStationSupported ||
       !canReviewShield ||
       !selected ||
-      !managedAsset ||
-      !effective ||
-      !shieldAmountState?.amountRaw ||
+      !shieldMoveRequestRoute ||
       !shieldAccountAddress ||
       !nativeFeeAsset ||
       nativeFeeRaw === null
@@ -2548,74 +2532,34 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     setPreparingShield(true)
     setShieldError(null)
     try {
-      const commonRequest = {
-        network: currentNetwork,
-        keyDomainId: effective.walletId,
-        accountId: effective.accountId,
-        amountRaw: shieldAmountState.amountRaw,
-        asset: selected.asset,
-        chain: selected.chain,
-        managed: managedAsset,
-        slippageBps,
-        feeSelection
-      }
-      const request = fixedDirection
-        ? buildFixedShieldFundsRequest({
-            ...commonRequest,
-            direction: fixedDirection,
-            accountDomain:
-              (fixedDirection === 'shield' ? from : to) === 'private' ? 'private' : 'public',
-            ownTransparentAddress: fixedNearZecWithdraw ? zcashPublicAddress : undefined,
-            ownSolanaAddress: fixedSolanaWithdraw ? targetAddress : undefined
-          })
-        : buildShieldTransferRequest({
-            ...commonRequest,
-            from,
-            to,
-            method: clusterSelected ? 'cluster' : 'directly'
-          })
-      const fee = await confidentialFundingClient.previewSourceNetworkFee({
-        ...request,
-        ...(gasStationSupported ? { stationPaysGas: true } : {})
-      })
-      if (!scopeStillCurrent() || latestShieldReviewKey.current !== key) return
-      const estimate = clusterSelected
-        ? clusterEstimate.value
-        : depositSelected
-          ? depositEstimate.value
-          : directEstimate.value
-      if (!fee || !estimate) {
+      const request = buildShieldMoveRequest(
+        { ...shieldMoveRequestRoute, feeSelection },
+        { kind: 'station-preview' }
+      )
+      const isCurrent = () => scopeStillCurrent() && latestShieldReviewKey.current === key
+      const preview = await previewStationShieldMove(
+        request,
+        {
+          selected: clusterSelected ? 'cluster' : depositSelected ? 'deposit' : 'direct',
+          cluster: clusterEstimate.value,
+          deposit: depositEstimate.value,
+          direct: directEstimate.value
+        },
+        isCurrent
+      )
+      if (!isCurrent()) return
+      if (!preview) {
         setShieldError('Network fee unavailable.')
         return
       }
-      let expectedOutputRaw = shieldAmountState.amountRaw
-      let minimumOutputRaw = shieldAmountState.amountRaw
-      let expiresAt = estimate.expiresAt
-      let quoteTimeEstimateSeconds: number | undefined
-      let quoteAppFeeBps: number | undefined
-      if (request.operation !== 'deposit') {
-        const preview = await confidentialFundingClient.preview(request)
-        if (!scopeStillCurrent() || latestShieldReviewKey.current !== key) return
-        expectedOutputRaw = preview.amountOutRaw
-        minimumOutputRaw = preview.minimumOutputRaw
-        expiresAt = preview.expiresAt
-        quoteTimeEstimateSeconds = preview.timeEstimateSeconds
-        quoteAppFeeBps = preview.appFeeBps
-      } else if (depositEstimate.value) {
-        expectedOutputRaw = shieldAmountState.amountRaw
-        minimumOutputRaw = shieldAmountState.amountRaw
-        expiresAt = depositEstimate.value.expiresAt
-      }
-      if (!scopeStillCurrent() || latestShieldReviewKey.current !== key) return
       const opened = gas.openReview(
         buildConfidentialGasStationDraft({
           intentKey: key,
           chainId: selected.chain.chain.id,
           sourceAddress: gasStationFundingAddress,
           nativeBalance: nativeFeeRaw,
-          nativePrincipal:
-            selected.asset.asset.kind === 'native' ? shieldAmountState.amountRaw : '0',
-          fee
+          nativePrincipal: selected.asset.asset.kind === 'native' ? preview.sourceAmountRaw : '0',
+          fee: preview.sourceNetworkFee
         })
       )
       if (!opened.ok) {
@@ -2623,17 +2567,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         return
       }
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
-      setStationShieldDraft({
-        key,
-        sourceAmountRaw: shieldAmountState.amountRaw,
-        expectedOutputRaw,
-        minimumOutputRaw,
-        sourceNetworkFee: fee,
-        expiresAt,
-        request,
-        ...(quoteTimeEstimateSeconds === undefined ? {} : { quoteTimeEstimateSeconds }),
-        ...(quoteAppFeeBps === undefined ? {} : { quoteAppFeeBps })
-      })
+      setStationShieldDraft({ key, request, ...preview })
     } catch (error) {
       if (scopeStillCurrent() && latestShieldReviewKey.current === key)
         setShieldError(getSwapQuoteFailureMessage(error))

@@ -5,7 +5,7 @@ import {
   buildActivityReadModel,
   inferPrivateExecutionAddressFromLocalGraphs
 } from '../../../src/core/activity/index.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
+import { ActivityCoordinator } from '../../../src/services/activity/activity-coordinator.ts'
 import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/chains/evm/evm-activity-reader.ts'
 import { retainedAfterNearRpcRefresh } from '../../../src/background/chains/near/near-activity-reader.ts'
 import { recoverRheaWithdrawActivity } from '../../../src/background/swap/rhea/rhea-swap.ts'

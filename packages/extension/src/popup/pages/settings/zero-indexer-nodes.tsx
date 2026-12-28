@@ -7,7 +7,7 @@ import {
   ZERO_INDEXER_RUNTIME_STORAGE_KEY
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerEndpoint, ZeroIndexerNodeStatus } from '@/core/zcash/zero-indexer'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { cn } from '@/lib/utils'
 import {
   EndpointLatencyBadge,

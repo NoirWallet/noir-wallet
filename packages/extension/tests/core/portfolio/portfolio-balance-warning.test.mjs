@@ -1,8 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getRecoveryDelayMs, VisibleRecovery } from '../../../src/store/visible-recovery.ts'
-import { hasPortfolioBalanceRefreshIssue } from '../../../src/core/portfolio/recovery.ts'
+import { RetryScheduler } from '../../../src/lib/retry-scheduler.ts'
+import {
+  getRecoveryDelayMs,
+  hasPortfolioBalanceRefreshIssue
+} from '../../../src/core/portfolio/recovery.ts'
 
 function chain(displayName, status, errorCodes = [], assets = []) {
   return { chain: { displayName, family: 'evm' }, status, errorCodes, assets }
@@ -48,12 +51,12 @@ test.describe('Portfolio automatic recovery', () => {
     context.mock.timers.enable({ apis: ['setTimeout'] })
     let started = 0
     let complete
-    const recovery = new VisibleRecovery(async () => {
+    const recovery = new RetryScheduler(async () => {
       started++
       return new Promise(resolve => {
         complete = resolve
       })
-    })
+    }, getRecoveryDelayMs)
     recovery.schedule()
     recovery.schedule()
     context.mock.timers.tick(1_000)

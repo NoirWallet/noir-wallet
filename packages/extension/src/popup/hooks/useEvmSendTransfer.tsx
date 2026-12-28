@@ -16,11 +16,10 @@ import {
   parseDisplayUnitAmount
 } from '@/lib/number-format'
 import {
-  completeHardwareExternalSignature,
-  handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
 } from '@/services/hardware/wallet-signing'
+import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'

@@ -1,6 +1,6 @@
 import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {
   bitcoinDiscoveryAddressTypeComplete,

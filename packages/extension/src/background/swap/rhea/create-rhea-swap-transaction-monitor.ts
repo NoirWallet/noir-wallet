@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import { revealSettledSwapDestinationAsset } from '../../bootstrap/multichain-runtime'
 import { backgroundState } from '../../bootstrap/runtime-state'

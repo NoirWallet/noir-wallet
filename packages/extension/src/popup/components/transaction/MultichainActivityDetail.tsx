@@ -24,12 +24,9 @@ import {
   currentWalletRoute,
   needsShieldHardwareTab,
   openShieldHardwareTab
-} from '@/services/hardware/wallet-tab'
-import {
-  usesWalletSigning,
-  runWalletConfirm,
-  authorizeWalletOrderStatus
-} from '@/services/hardware/wallet-signing'
+} from '@/popup/lib/wallet-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { authorizeWalletOrderStatus } from '@/popup/lib/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId

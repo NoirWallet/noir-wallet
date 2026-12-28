@@ -32,17 +32,13 @@ import {
   getAssetProtocolSourceMappings,
   type AssetProtocolSourceMapping
 } from '@/core/prices/asset-market-mappings'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
-import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { signWalletPczt, usesWalletSigning } from '@/services/hardware/wallet-signing'
-import {
-  openHardwareSignAndWait,
-  openHardwareSignTab,
-  openMultichainHardwareSignTab
-} from '@/lib/hardware-tab'
+import type { HardwareSignRequest } from '@/lib/hardware-tab'
+import type { HardwareSignSuccessResult } from '@/lib/hardware-sign-result'
 import type {
   SendTransactionParams,
   TransactionResult
@@ -126,7 +122,13 @@ export async function submitZcashQuoteDeposit(
     account: AccountNetworksView | null | undefined
   },
   payment: SendTransactionParams,
-  send: (input: SendTransactionParams) => Promise<TransactionResult | { step: 'sync-required' }>
+  send: (input: SendTransactionParams) => Promise<TransactionResult | { step: 'sync-required' }>,
+  interact?: (
+    request: Omit<HardwareSignRequest, 'createdAt' | 'reportToOrigin'>
+  ) => Promise<
+    | Pick<HardwareSignSuccessResult, 'status' | 'accountKey' | 'txHash' | 'transactionId'>
+    | { status: 'interaction-required' | 'cancelled' | 'timeout' }
+  >
 ): Promise<DepositOutcome> {
   const { network, walletId, accountId, account } = scope
   if (!account?.active || account.walletId !== walletId || account.accountId !== accountId) {
@@ -189,11 +191,8 @@ export async function submitZcashQuoteDeposit(
     })
     return { step: 'success', txHash, accountKey: expectedAccountKey, monitored: true }
   }
-  if (!isSidePanelSurface(window.location.search)) {
-    await openHardwareSignTab(request)
-    return { step: 'interaction-required' }
-  }
-  const result = await openHardwareSignAndWait(request)
+  if (!interact) throw new Error('Swap signing interaction is unavailable')
+  const result = await interact(request)
   if (result.status !== 'success') return { step: result.status }
   if (result.accountKey !== expectedAccountKey)
     throw new Error('Swap account changed. Review again.')
@@ -214,14 +213,6 @@ export function quoteDepositSigningRequest(submission: QuoteDepositTransferSubmi
     throw new Error('Swap signing request is unavailable')
   }
   return { family: submission.family, transactionId: submission.value.transactionId } as const
-}
-
-export async function openQuoteDepositInteraction(
-  submission: QuoteDepositTransferSubmission,
-  fromSidePanel = false
-) {
-  const { family, transactionId } = quoteDepositSigningRequest(submission)
-  return openMultichainHardwareSignTab(transactionId, family, fromSidePanel)
 }
 
 type DepositFamily = WalletOwnedQuoteAsset['family']

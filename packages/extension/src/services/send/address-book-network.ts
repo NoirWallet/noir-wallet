@@ -1,7 +1,7 @@
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseZcashAddress } from '@/core/address-book/address-book'

@@ -8,7 +8,7 @@ import { getOffscreenClient } from './client'
 
 const zcashWorkerClient = getOffscreenClient()
 import { WALLET_CONFIG, type MnemonicWordCount } from '@/config/wallet'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { Network } from '@/types'
 
 export class MnemonicGenerator {

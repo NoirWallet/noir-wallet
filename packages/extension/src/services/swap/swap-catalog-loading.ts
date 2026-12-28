@@ -14,7 +14,7 @@ import {
   getEvmNativeProtocolAssetId
 } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapChainDescriptor

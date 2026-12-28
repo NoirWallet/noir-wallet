@@ -31,7 +31,7 @@ import {
   resolveIdentity,
   type EvmIdentityContext
 } from '@/infrastructure/chains/evm/evm-account-identity'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed-data-copy'
 import type { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { sha256, utf8Bytes } from '@/infrastructure/keyring/multichain/signing-adapter-common'

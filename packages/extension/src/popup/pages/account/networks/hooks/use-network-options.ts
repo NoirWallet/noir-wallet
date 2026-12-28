@@ -8,7 +8,7 @@ import {
   isAccountNetworkEnabled,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { manageableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { useSettingsStore } from '@/store/settings-store'
 import type { AccountData } from '@/types'

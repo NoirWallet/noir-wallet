@@ -1,11 +1,5 @@
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
-import {
-  currentWalletRoute,
-  needsHardwareWalletTab,
-  openHardwareWalletTab,
-  walletRouteWithQuery
-} from '@/services/hardware/wallet-tab'
 import { dappExecutionModeClient } from '@/services/dapp/dapp-execution-mode-client'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { subscribePortfolioUpdates } from '@/services/balance'
@@ -14,8 +8,6 @@ import {
   useIncognitoSetupStore,
   type SetupStatus
 } from '@/store/incognito-setup-store'
-
-export const INCOGNITO_SETUP_QUERY = 'incognitoSetup'
 
 interface SetupWatch {
   readonly scope: DAppExecutionModeScope
@@ -94,17 +86,6 @@ export function clearIncognitoSetup(): void {
   useIncognitoSetupStore.getState().clear()
 }
 
-class IncognitoSetupHandoff extends Error {
-  constructor() {
-    super('Continue Incognito setup in the hardware wallet tab.')
-    this.name = 'IncognitoSetupHandoff'
-  }
-}
-
-export function isIncognitoSetupHandoff(error: unknown): boolean {
-  return error instanceof IncognitoSetupHandoff
-}
-
 async function scopedAccountUsesWalletSigning(scope: DAppExecutionModeScope): Promise<boolean> {
   const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
   const account = catalog?.accounts.find(
@@ -113,14 +94,12 @@ async function scopedAccountUsesWalletSigning(scope: DAppExecutionModeScope): Pr
   return usesWalletSigning(account?.walletSource)
 }
 
-export async function completeIncognitoSetup(scope: DAppExecutionModeScope): Promise<boolean> {
+export async function completeIncognitoSetup(
+  scope: DAppExecutionModeScope,
+  beforeConfirm: (hostedSigning: boolean) => Promise<void>
+): Promise<boolean> {
   const hostedSigning = await scopedAccountUsesWalletSigning(scope)
-  if (needsHardwareWalletTab(hostedSigning)) {
-    await openHardwareWalletTab(
-      walletRouteWithQuery(currentWalletRoute(), INCOGNITO_SETUP_QUERY, '1')
-    )
-    throw new IncognitoSetupHandoff()
-  }
+  await beforeConfirm(hostedSigning)
   return runWalletConfirm(hostedSigning, async () => {
     const revision = sessionRevision
     await dappExecutionModeClient.completePrivateSetup(scope)
@@ -130,17 +109,4 @@ export async function completeIncognitoSetup(scope: DAppExecutionModeScope): Pro
     useIncognitoSetupStore.getState().update(key, 'complete')
     return true
   })
-}
-
-export function incognitoSetupRequested(search: string): boolean {
-  const query = search.startsWith('?') ? search.slice(1) : search
-  return new URLSearchParams(query).get(INCOGNITO_SETUP_QUERY) === '1'
-}
-
-export function stripIncognitoSetupQuery(pathname: string, search: string): string {
-  const query = search.startsWith('?') ? search.slice(1) : search
-  const params = new URLSearchParams(query)
-  params.delete(INCOGNITO_SETUP_QUERY)
-  const next = params.toString()
-  return next ? `${pathname}?${next}` : pathname
 }

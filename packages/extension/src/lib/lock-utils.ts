@@ -1,6 +1,9 @@
 import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { WALLET_CONFIG } from '@/config/wallet'
-import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  resolvePersistedAutoLockMs
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { hasAttestedCredentialSession } from '@/infrastructure/keyring/credential-session-client'
 
 /**

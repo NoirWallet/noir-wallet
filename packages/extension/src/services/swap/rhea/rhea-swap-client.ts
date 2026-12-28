@@ -7,7 +7,6 @@ import {
   parseRheaSwapEvmTransactionPlan,
   parseRheaSwapQuoteView,
   parseRheaSwapReviewView,
-  parseRheaSwapSubmissionView,
   parseRheaSwapSignedOrderResult,
   parseRheaSwapSolanaTransactionReview,
   parseRheaSwapNearTransactionBatchReview,
@@ -18,8 +17,7 @@ import {
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
   type RheaSwapSolanaTransactionReview,
-  type RheaSwapNearTransactionBatchReview,
-  type RheaSwapSubmissionView
+  type RheaSwapNearTransactionBatchReview
 } from '@/services/swap/rhea'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { ActivityItem } from '@/core/activity'
@@ -583,30 +581,6 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       kind: 'direct-wrap' | 'direct-unwrap'
     ): Promise<string> =>
       request({ type: 'READ_NEAR_WRAP_EXCHANGE_SPENDABLE', sender, kind }, parseNearWrapSpendable),
-    recordTransactionSubmission: async (
-      quoteHandle: string,
-      sourceHash: string
-    ): Promise<RheaSwapSubmissionView> =>
-      request(
-        { type: 'RECORD_RHEA_SWAP_SUBMISSION', quoteHandle, sourceHash },
-        parseRheaSwapSubmissionView
-      ),
-    reportSubmission: async (quoteHandle: string): Promise<RheaSwapSubmissionView> =>
-      request({ type: 'REPORT_RHEA_SWAP_SUBMISSION', quoteHandle }, parseRheaSwapSubmissionView),
-    startMonitoring: async (transaction: {
-      readonly quoteHandle: string
-      readonly accountKey: string
-      readonly walletId: string
-      readonly accountId: string
-      readonly transactionId: string
-      readonly isCrossChain: boolean
-      readonly destinationAsset?: string
-      readonly destinationChain?: string
-    }): Promise<void> =>
-      requireSuccess(
-        { type: 'START_RHEA_SWAP_MONITOR', transaction },
-        'Could not start tracking the swap.'
-      ),
     getOrderAuthorization: (transactionId: string) =>
       request({ type: 'GET_RHEA_ORDER_AUTHORIZATION', transactionId }, parseAuthorization),
     authorizeOrderStatus: (transactionId: string) =>

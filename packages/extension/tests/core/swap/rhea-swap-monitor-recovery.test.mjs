@@ -618,10 +618,11 @@ it('settles an external Zcash private send when catch-up marker storage is unava
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
 })
 
-it('settles the original Zcash record and retries reporting without polling a terminal order', async () => {
+it('recovers Zcash registration after restart and retries reporting without polling a terminal order', async () => {
   const values = storage()
   const tx = transaction()
   const calls = []
+  let registrationAvailable = false
   let reportAvailable = false
   const service = {
     async canRecoverTransactionSubmission() {
@@ -631,6 +632,7 @@ it('settles the original Zcash record and retries reporting without polling a te
       return false
     },
     async recordTransactionSubmission(handle, hash) {
+      if (!registrationAvailable) throw new Error('registration unavailable')
       calls.push(`record:${handle}:${hash}`)
     },
     async reportSubmission() {
@@ -646,6 +648,7 @@ it('settles the original Zcash record and retries reporting without polling a te
     }
   }
   const options = {
+    loadZcashAccountScopes: () => [scope],
     loadZcashTransactions: async () => [tx],
     revealDestinationAsset: async assetId => calls.push(`reveal:${assetId}`),
     updateZcashTransaction: async (_key, id, updates) => {
@@ -653,10 +656,23 @@ it('settles the original Zcash record and retries reporting without polling a te
       Object.assign(tx, updates)
     }
   }
-  const monitor = new RheaSwapTransactionMonitor(service, options)
-  await monitor.restorePendingZcashSwaps([scope])
-  const pending = values.get('rhea_swap_pending_transactions')[0]
-  await monitor.check(pending)
+  const restart = () => {
+    const monitor = new RheaSwapTransactionMonitor(service, options)
+    monitor.storageRepository = {
+      async getActivePointer() {
+        return null
+      }
+    }
+    return monitor
+  }
+  await restart().handleAlarm()
+  assert.equal(tx.status, 'pending')
+  assert.equal(values.get('rhea_swap_pending_transactions')[0].transactionId, tx.id)
+  assert.equal(calls.includes('report'), false)
+
+  registrationAvailable = true
+  await restart().handleAlarm()
+  assert.ok(calls.includes(`record:${tx.quoteBinding.quoteHandle}:${tx.txHash}`))
   assert.equal(tx.status, 'success')
   assert.equal(tx.destinationTxHash, '0x' + 'b'.repeat(64))
   assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
@@ -664,13 +680,7 @@ it('settles the original Zcash record and retries reporting without polling a te
   assert.equal(calls.includes('discard'), false)
 
   reportAvailable = true
-  const resumed = new RheaSwapTransactionMonitor(service, options)
-  resumed.storageRepository = {
-    async getActivePointer() {
-      return null
-    }
-  }
-  await resumed.recheckNow()
+  await restart().recheckNow()
   assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
   assert.equal(calls.filter(call => call === 'status').length, 1)

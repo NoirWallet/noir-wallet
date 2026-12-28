@@ -23,11 +23,8 @@ import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/services/swap/swap-q
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
-import {
-  handoffWalletConfirm,
-  signWalletPczt,
-  usesWalletSigning
-} from '@/services/hardware/wallet-signing'
+import { signWalletPczt, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { classifyError } from '@/lib/errors'
 import { useWalletStore } from '@/store/wallet-store'

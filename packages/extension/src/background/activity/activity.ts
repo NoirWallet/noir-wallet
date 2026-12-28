@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coordinator'
 import {
   hasExternalShieldDepositFunding,
@@ -30,7 +30,7 @@ import {
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
 import type { HistoryProvider } from '@/core/chains/contracts/history'
-import { ActivityCoordinator } from '@/infrastructure/activity'
+import { ActivityCoordinator } from '@/services/activity/activity-coordinator'
 import { gasStationFundingIncomingHashes } from '@/core/gas-station/funding-task'
 import { readGasStationFundingTasks } from '../gas-station/gas-station-funding-task'
 import {

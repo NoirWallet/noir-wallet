@@ -20,7 +20,7 @@ import {
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
 import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/transparent-history.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
+import { ActivityCoordinator } from '../../../src/services/activity/activity-coordinator.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
 import { filterActivityItems } from '../../../src/services/activity/activity-list-model.ts'
@@ -106,7 +106,8 @@ async function mempoolActivity(context, network = 'mainnet', addresses, siblingS
     },
     runtime: { sendMessage: async message => messages.push(message) }
   }
-  const { acceptMempoolHits } = await import('../../../src/background/chains/zcash/zcash-mempool.ts')
+  const { acceptMempoolHits } =
+    await import('../../../src/background/chains/zcash/zcash-mempool.ts')
   const history = []
   const local = addresses && {
     account: { id: scope.accountId, networkAddresses: { [network]: addresses } },
@@ -148,7 +149,8 @@ async function receiptMonitor(context) {
   const activity = await mempoolActivity(context)
   globalThis.location = new URL('chrome-extension://test/index.html')
   context.after(() => delete globalThis.location)
-  const { ZcashTxMonitor } = await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+  const { ZcashTxMonitor } =
+    await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
   const { network, walletId } = activity.target.subscription
@@ -937,6 +939,9 @@ test.describe('Activity coordinator', () => {
       'zcash-v1:activity',
       'transaction:evm:activity'
     ])
+    await expect(coordinator.readActive({ historyPageCount: 2 })).rejects.toThrow(
+      'History source unavailable'
+    )
   })
 
   test('retains local transactions when refresh, cache, and private address derivation fail', async () => {

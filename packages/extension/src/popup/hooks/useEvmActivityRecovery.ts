@@ -7,11 +7,10 @@ import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
-  completeHardwareExternalSignature,
-  handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
 } from '@/services/hardware/wallet-signing'
+import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import {
   readEvmActivityRecoveryReview,
   wasEvmActivityBroadcast,

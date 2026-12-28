@@ -61,7 +61,7 @@ import {
 } from '@/infrastructure/keyring/active-hardware-credential-inventory'
 import type { EncryptedCredentialEnvelopeRecord } from '@/core/keyring/ports/credential-repository-types'
 import { getEvmNetworkConfig, getNearNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   getBitcoinChainId,
   getZcashChainId,
@@ -71,14 +71,12 @@ import {
 import { OffscreenCompatibilityWorkerPort } from '../chains/zcash/offscreen-compatibility-worker'
 import { EvmNetworkMetadataCoordinator } from '@/infrastructure/keyring/evm-network-metadata-coordinator'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import {
-  resolveEvmNetworkCatalog,
-  resolvePersistedEvmNetworkChainIds
-} from '@/core/chains/evm-runtime-config'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import { resolvePersistedEvmNetworkChainIds } from '@/infrastructure/chains/persisted-evm-networks'
 import {
   SETTINGS_STORAGE_KEY,
-  resolvePersistedNetworkChainEndpointSettings
-} from '@/lib/wallet-settings-storage'
+  decodePersistedChainEndpointSettings
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import {
   NetworkAccountMetadataCoordinator,
   networkMetadataInventory
@@ -1183,7 +1181,7 @@ export class CredentialLifecycleCoordinator {
     const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
     return resolveEvmNetworkCatalog(
       DEFAULT_NETWORK,
-      resolvePersistedNetworkChainEndpointSettings(stored[SETTINGS_STORAGE_KEY], DEFAULT_NETWORK)
+      decodePersistedChainEndpointSettings(stored[SETTINGS_STORAGE_KEY], DEFAULT_NETWORK)
     ).map(network => network.chainId)
   }
 }

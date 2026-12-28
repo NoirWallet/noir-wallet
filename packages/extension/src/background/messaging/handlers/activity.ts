@@ -1,6 +1,6 @@
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { chainEndpointSettingsCoordinator } from '../../bootstrap/context'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { resolveActiveEvmNetworkConfig } from '@/core/chains/evm-runtime-config'
 import { credentialSession } from '../../wallet/credential-session'
 import { readZcashTransparentDiscoveries } from '../../chains/zcash/zcash-receive-confirmations'

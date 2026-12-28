@@ -45,6 +45,7 @@ import {
 } from '../../../src/services/shield/transfer.ts'
 import {
   buildFixedShieldFundsRequest,
+  buildShieldMoveRequest,
   matchesFixedShieldFundsRecipient
 } from '../../../src/services/shield/funds-route.ts'
 import {
@@ -1920,8 +1921,14 @@ test('binds a Shield ETH Move to the selected EVM destination asset', () => {
     slippageBps: 125
   }
   expect(
-    buildShieldTransferRequest({ ...input, destination, dedupKey: 'move:attempt-1' })
+    buildShieldMoveRequest(
+      { ...input, destination },
+      { kind: 'review', dedupKey: 'move:attempt-1' }
+    )
   ).toMatchObject({
+    network: input.network,
+    keyDomainId: input.keyDomainId,
+    accountId: input.accountId,
     operation: 'withdraw',
     dedupKey: 'move:attempt-1',
     slippageBps: 125,
@@ -1985,17 +1992,29 @@ test('binds a Shield ETH Move to the selected EVM destination asset', () => {
       incognitoAddress
     )
   ).toBe(false)
-  const incognitoShield = buildFixedShieldFundsRequest({
+  const incognitoShieldInput = {
     ...input,
-    direction: 'shield',
-    accountDomain: 'private',
-    slippageBps: 1
+    from: 'private',
+    to: 'shield',
+    fixedDirection: 'shield',
+    slippageBps: 1,
+    feeSelection: { kind: 'tier', tier: 'fast' }
+  }
+  const incognitoShield = buildShieldMoveRequest(incognitoShieldInput, {
+    kind: 'review',
+    dedupKey: 'move:incognito'
   })
   expect(incognitoShield).toMatchObject({
     sourceDomain: 'private',
     destinationDomain: 'shield',
-    slippageBps: 1
+    slippageBps: 1,
+    feeSelection: incognitoShieldInput.feeSelection
   })
+  const { dedupKey, ...previewRequest } = incognitoShield
+  expect(dedupKey).toBe('move:incognito')
+  expect(buildShieldMoveRequest(incognitoShieldInput, { kind: 'station-preview' })).toEqual(
+    previewRequest
+  )
   expect(
     matchesFixedShieldFundsRecipient(
       { sourceAddress: publicAddress },

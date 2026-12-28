@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import {
   supportsNearPrivateExecution,
@@ -9,7 +9,10 @@ import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
-import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import {
+  decodePersistedWalletSettings,
+  SETTINGS_STORAGE_KEY
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import {
   DAPP_EXECUTION_MODE_STORAGE_KEY,
   DAppExecutionModeCoordinator,

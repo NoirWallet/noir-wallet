@@ -2,15 +2,9 @@ import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { readActiveWalletScope } from '../../account/active-scope'
 import { walletStorageRepository } from '../../bootstrap/context'
-import { dispatchDAppChainRequest, notifyEvmSiteChainChanged } from '../../dapp/dapp-network'
+import { getDAppProviderBinding, prepareDAppProvider } from '../../dapp/dapp-network'
 import { ensureDAppHandlerReady, promptUnlock } from '../../dapp/dapp-entry'
 import { assertViewingKeyExportAvailable } from '../../settings/zero-indexer-runtime'
-import {
-  areNearOperationsEnabled,
-  areSolanaOperationsEnabled,
-  bitcoinFeatureRuntimePolicy,
-  evmFeatureRuntimePolicy
-} from '../../bootstrap/feature-flags'
 import {
   bindDappDocument,
   getDappSender,
@@ -18,9 +12,7 @@ import {
   type DappDocument
 } from '../../dapp/dapp-document'
 import { dappHandler } from '../../dapp/dapp-handler'
-import { handleShieldDappChainRequest } from '../../dapp/shield/shield-runtime'
-import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { needsUnlock } from '@/lib/lock-utils'
 import { credentialSession } from '../../wallet/credential-session'
 import { handleNoirAccountTokenMessage } from '../../wallet/noir-account-token'
@@ -39,12 +31,6 @@ import { isRuntimeRecord, parseDAppRuntimeRequestMessage } from '@/lib/runtime-m
 import { getZcashChainId } from '@/core/chains/registry'
 import { selectGasStationWithdrawAddresses } from '@/core/gas-station/withdrawal-addresses'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
-import { toEip1193ErrorShape } from '@/core/dapp/eip1193'
-import { toBitcoinProviderErrorShape } from '@/core/dapp/bitcoin-provider'
-import { toNativeTransferProviderErrorShape } from '@/core/dapp/native-transfer-provider'
-import { toCaip25ErrorShape } from '../../dapp/multichain-session-dapp-handler'
-import { Caip25ProviderError, type Caip25RuntimeMethod } from '@/core/dapp/caip25'
-import { isWorkbenchRuntimeMethod } from '@/core/dapp/workbench'
 import { isExplicitMultichainConnectRequest } from '../../dapp/dapp-unlock-policy'
 import { dappManager } from '../../dapp/dapp-runtime'
 
@@ -166,6 +152,7 @@ const handleDappRequest: RuntimeHandler = (runtimeMessage, sender, sendResponse)
   }
 
   let sourceDocument: DappDocument | undefined
+  const binding = getDAppProviderBinding(parsedMessage.chainId)
   const handling = backgroundServices.trustedStorageAccessReady.then(async storageRestricted => {
     if (!storageRestricted) {
       respond({ error: 'Wallet security initialization failed' })
@@ -188,50 +175,9 @@ const handleDappRequest: RuntimeHandler = (runtimeMessage, sender, sendResponse)
         return
       }
       const { chainId, request } = parsedMessage
-      if (
-        chainId === 'evm' ||
-        chainId === 'bitcoin' ||
-        chainId === 'solana' ||
-        chainId === 'near' ||
-        chainId === 'multichain'
-      ) {
-        await backgroundServices.multichainStartupReady
-        await backgroundState.multichainRuntimeReady
-      }
-      if (chainId === 'evm' && !evmFeatureRuntimePolicy.newOperationsEnabled) {
-        respond({
-          error: {
-            code: 4200,
-            message: 'The EVM provider is unavailable in this wallet build.'
-          }
-        })
-        return
-      }
-      if (chainId === 'bitcoin' && !bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
-        respond({
-          error: {
-            code: 4200,
-            message: 'The Bitcoin provider is unavailable in this wallet build.'
-          }
-        })
-        return
-      }
-      if (chainId === 'solana' && !areSolanaOperationsEnabled()) {
-        respond({
-          error: {
-            code: 4200,
-            message: 'The Solana provider is unavailable in this wallet build.'
-          }
-        })
-        return
-      }
-      if (chainId === 'near' && !areNearOperationsEnabled()) {
-        respond({
-          error: {
-            code: 4200,
-            message: 'The NEAR provider is unavailable in this wallet build.'
-          }
-        })
+      const unavailable = await prepareDAppProvider(binding)
+      if (unavailable) {
+        respond({ error: unavailable })
         return
       }
       const isConnect = isExplicitMultichainConnectRequest(parsedMessage)
@@ -280,85 +226,22 @@ const handleDappRequest: RuntimeHandler = (runtimeMessage, sender, sendResponse)
           ? { sourceDocument, pageUrl: sender.url, favIconUrl: declaredFaviconUrl }
           : { title: sender.tab?.title, favIconUrl: tabFaviconUrl, pageUrl: sender.tab?.url })
       }
-      let result: unknown
-      if (chainId === 'shield') {
-        result = await handleShieldDappChainRequest({
-          checkDocument: sourceDocument?.check,
-          method: request.method,
-          params: request.params,
-          origin,
-          getCoordinator: () => backgroundState.confidentialFundingCoordinator,
-          promptUnlock: () => promptUnlock({ sourceWindowId: sender.tab?.windowId }),
-          readActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
-          requestExternalApproval: (approvalOrigin, action, summary, options) =>
-            dappHandler.requestExternalApproval(approvalOrigin, action, summary, {
-              ...options,
-              sourceDocument
-            })
-        })
-      } else if (chainId === 'multichain' && isWorkbenchRuntimeMethod(request.method)) {
-        if (!access.allowWorkbench || !backgroundState.workbenchDAppHandler) {
-          throw new Caip25ProviderError(
-            4200,
-            'The Noir workbench methods are unavailable in this wallet build.'
-          )
-        }
-        result = await backgroundState.workbenchDAppHandler.request(
-          {
-            method: request.method,
-            ...(request.params === undefined ? {} : { params: request.params })
-          },
-          origin
-        )
-      } else if (chainId === 'multichain') {
-        if (!backgroundState.multichainSessionDAppHandler) {
-          throw new Error('Multichain session runtime is unavailable')
-        }
-        const previousChainId =
-          request.method === 'wallet_createSession'
-            ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
-            : null
-        result = await backgroundState.multichainSessionDAppHandler.request(
-          {
-            method: request.method as Caip25RuntimeMethod,
-            ...(request.params === undefined ? {} : { params: request.params })
-          },
-          origin,
-          tabInfo
-        )
-        if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
-      } else {
-        result = await dispatchDAppChainRequest(chainId, request, origin, tabInfo)
-        if (
-          isConnect ||
+      const result = await binding.dispatch(request, origin, tabInfo)
+      if (
+        binding.notifySessionChanges &&
+        (isConnect ||
           request.method === 'zcash_requestAccounts' ||
           request.method === 'zcash_disconnect' ||
           request.method === 'disconnect' ||
-          request.method === 'wallet_revokePermissions'
-        ) {
-          await backgroundState.multichainSessionDAppHandler?.notifySessionChanged(origin, {
-            request: tabInfo
-          })
-        }
+          request.method === 'wallet_revokePermissions')
+      ) {
+        await backgroundState.multichainSessionDAppHandler?.notifySessionChanged(origin, {
+          request: tabInfo
+        })
       }
       respond({ result })
     } catch (error) {
-      respond({
-        error:
-          parsedMessage.chainId === 'multichain'
-            ? toCaip25ErrorShape(error)
-            : parsedMessage.chainId === 'evm'
-              ? toEip1193ErrorShape(error)
-              : parsedMessage.chainId === 'bitcoin'
-                ? toBitcoinProviderErrorShape(error)
-                : parsedMessage.chainId === 'solana' || parsedMessage.chainId === 'near'
-                  ? toNativeTransferProviderErrorShape(error)
-                  : parsedMessage.chainId === 'shield'
-                    ? toShieldProviderErrorShape(error)
-                    : error instanceof Error
-                      ? error.message
-                      : 'dApp request failed'
-      })
+      respond({ error: binding.toError(error) })
     }
   })
   void handling.finally(() => {

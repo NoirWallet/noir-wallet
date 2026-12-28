@@ -6,7 +6,11 @@ import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { MempoolSubscription } from '@/infrastructure/worker/mempool-observer'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { bytesToHex } from '@/lib/bytes'
-import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
+import {
+  DEFAULT_NETWORK,
+  getNetworkConfig,
+  getZcashRpcPoolKey
+} from '@/infrastructure/chains/runtime-network'
 import { isRuntimeRecord } from '@/lib/runtime-message-security'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { useWalletStore, waitForHydration } from '@/store/wallet-store'

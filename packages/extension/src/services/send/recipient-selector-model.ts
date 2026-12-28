@@ -1,7 +1,7 @@
 import type { AddressBookContact } from '@/core/address-book/address-book'
 import { selectAddressBookContactsForChain } from '@/core/address-book/address-book'
 import type { Network, WalletItem } from '@/types'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
 import { getAccountAddress } from '@/core/chains/registry/addresses'
 import { receivingAddresses } from '@/services/account/account-network-presentation'

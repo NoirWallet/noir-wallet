@@ -31,7 +31,7 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundedTransfer } from '@/services/gas-station/funding-client'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { approveWalletTransfer, isWalletPopupHandoff } from '@/services/hardware/wallet-signing'
+import { approveWalletTransfer, isWalletPopupHandoff } from '@/popup/lib/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import {

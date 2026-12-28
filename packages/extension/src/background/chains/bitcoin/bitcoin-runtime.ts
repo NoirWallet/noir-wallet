@@ -1,7 +1,7 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { getBitcoinChainId } from '@/core/chains/registry'
 import { formatLogError, logger } from '@/lib/logger'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import { networkSwitchBitcoinPending } from '../../bootstrap/context'
 import { bitcoinFeatureRuntimePolicy } from '../../bootstrap/feature-flags'

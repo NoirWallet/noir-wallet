@@ -1,7 +1,5 @@
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { resolveNearRpcEndpointOptions } from '../managed-rpc-endpoints'
 import { createJsonRpcFailoverFetch } from '../json-rpc-failover-fetch'

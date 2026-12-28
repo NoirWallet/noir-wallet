@@ -1,6 +1,9 @@
 import type { Network } from '@/types'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
-import { SETTINGS_STORAGE_KEY, resolvePersistedNetworkMode } from './wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  resolvePersistedNetworkMode
+} from '@/infrastructure/persistence/wallet-settings-storage'
 
 /** The active network is fixed for the lifetime of an extension context. */
 export let DEFAULT_NETWORK: Network = BUILD_DEFAULT_NETWORK

@@ -1,6 +1,6 @@
 import { getSolanaNetworkConfig } from '@/config/networks'
 import { english, type Translator } from '@/i18n/translator'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { resolveShieldSolanaAsset } from '@/services/tokens/intents-wallet-assets'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
@@ -16,7 +16,7 @@ import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappi
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveManagedIntentsCatalogAsset } from '@/services/tokens/intents-asset-manager-client'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import {

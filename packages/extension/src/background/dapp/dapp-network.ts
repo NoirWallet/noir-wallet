@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -40,23 +40,50 @@ import {
 } from '@/core/dapp/dapp-execution-mode'
 import { dappExecutionModeCoordinator, dappExecutionModeRequestGate } from './dapp-execution-mode'
 import {
+  EVM_DAPP_RUNTIME_METHODS,
   Eip1193ProviderError,
+  toEip1193ErrorShape,
   type EvmDAppRuntimeMethod,
   type ParsedEip1193ChainRequest
 } from '@/core/dapp/eip1193'
-import { BitcoinProviderError, type BitcoinDAppRuntimeMethod } from '@/core/dapp/bitcoin-provider'
 import {
+  BITCOIN_DAPP_RUNTIME_METHODS,
+  BitcoinProviderError,
+  toBitcoinProviderErrorShape
+} from '@/core/dapp/bitcoin-provider'
+import {
+  NEAR_DAPP_RUNTIME_METHODS,
+  SOLANA_DAPP_RUNTIME_METHODS,
   NativeTransferProviderError,
-  type NearDAppRuntimeMethod,
-  type SolanaDAppRuntimeMethod
+  toNativeTransferProviderErrorShape
 } from '@/core/dapp/native-transfer-provider'
-import { caip25SessionAllowsMethod } from '@/core/dapp/caip25'
+import {
+  CAIP25_RUNTIME_METHODS,
+  Caip25ProviderError,
+  caip25SessionAllowsMethod
+} from '@/core/dapp/caip25'
+import { WORKBENCH_RUNTIME_METHODS, isWorkbenchRuntimeMethod } from '@/core/dapp/workbench'
+import {
+  SHIELD_DAPP_RUNTIME_METHODS,
+  ShieldProviderError,
+  toShieldProviderErrorShape
+} from '@/core/dapp/shield-provider'
+import type { ProviderChain } from '@/core/dapp/provider-events'
+import { ZCASH_DAPP_RUNTIME_METHODS } from '@/lib/runtime-message-security'
 import {
   resolveNearRuntimeNetworkConfig,
   resolveSolanaRuntimeNetworkConfig
 } from '@/core/chains/solana-near-runtime-config'
-import { handleDAppRequest } from './dapp-entry'
+import { handleDAppRequest, promptUnlock } from './dapp-entry'
 import { handleDAppDisconnect } from '../wallet/session-transitions'
+import {
+  areNearOperationsEnabled,
+  areSolanaOperationsEnabled,
+  bitcoinFeatureRuntimePolicy,
+  evmFeatureRuntimePolicy
+} from '../bootstrap/feature-flags'
+import { toCaip25ErrorShape } from './multichain-session-dapp-handler'
+import { handleShieldDappChainRequest } from './shield/shield-runtime'
 
 export async function readEvmDAppNetworkActor(): Promise<EvmDAppNetworkActor | null> {
   const active = await backgroundState.accountNetworksCoordinator.readActiveAccount()
@@ -224,81 +251,275 @@ export const dappExecutionModeTransitionCoordinator = new DAppExecutionModeTrans
   dappExecutionModeRequestGate
 )
 
-export async function dispatchDAppChainRequest(
-  chainId: 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near',
-  request: {
-    readonly method: string
-    readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
+type ChainProvider = Exclude<ProviderChain, 'multichain' | 'shield'>
+type ProviderRequest<Method extends string = string> = {
+  readonly method: Method
+  readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
+}
+type ProviderError = string | { readonly code: number; readonly message: string }
+type ScopedPermissionError = (message: string) => Error
+
+interface ProviderBinding {
+  readonly waitsForMultichain: boolean
+  readonly releaseGate?: { readonly name: string; readonly enabled: () => boolean }
+  readonly notifySessionChanges?: true
+  readonly toError: (error: unknown) => ProviderError
+  readonly dispatch: (
+    request: ProviderRequest,
+    origin: string,
+    tabInfo: DAppTabInfo,
+    expectedChainId?: string
+  ) => Promise<unknown>
+}
+
+function bindProvider<Method extends string>(
+  methods: readonly Method[],
+  policy: Omit<ProviderBinding, 'dispatch'> & {
+    readonly unsupported: (message: string) => Error
+    readonly permission?: {
+      readonly chainId: () => string
+      readonly error: ScopedPermissionError
+    }
   },
+  dispatch: (
+    request: ProviderRequest<NoInfer<Method>>,
+    origin: string,
+    tabInfo: DAppTabInfo,
+    expectedChainId?: string
+  ) => Promise<unknown>
+): ProviderBinding {
+  const allowed = new Map(methods.map(method => [method as string, method]))
+  return {
+    ...policy,
+    async dispatch(request, origin, tabInfo, expectedChainId) {
+      const method = allowed.get(request.method)
+      if (method === undefined) throw policy.unsupported('Unsupported dApp method.')
+      if (policy.permission) {
+        await assertCaip25MethodPermission(
+          policy.permission.chainId(),
+          method,
+          origin,
+          policy.permission.error
+        )
+      }
+      return dispatch({ ...request, method }, origin, tabInfo, expectedChainId)
+    }
+  }
+}
+
+function arrayRequest<Method extends string>({ method, params }: ProviderRequest<Method>) {
+  return { method, ...(Array.isArray(params) ? { params } : {}) }
+}
+
+async function dispatchEvmRequest(
+  request: ProviderRequest<EvmDAppRuntimeMethod>,
   origin: string,
   tabInfo: DAppTabInfo,
   expectedChainId?: string
 ): Promise<unknown> {
-  if (chainId === 'evm') {
-    const isConnect =
-      request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
-    const previousChainId = isConnect
-      ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
-      : null
-    const result = await backgroundState.evmDAppOrigins.request(
-      {
-        method: request.method as EvmDAppRuntimeMethod,
-        ...(request.params === undefined ? {} : { params: request.params })
+  const isConnect =
+    request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
+  const previousChainId = isConnect
+    ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
+    : null
+  const result = await backgroundState.evmDAppOrigins.request(
+    request,
+    origin,
+    tabInfo,
+    async activeChainId => {
+      if (expectedChainId && expectedChainId !== activeChainId) {
+        throw new Eip1193ProviderError(4901, 'The site network changed. Review the request again.')
+      }
+      await assertCaip25MethodPermission(
+        activeChainId,
+        request.method,
+        origin,
+        message => new Eip1193ProviderError(4100, message)
+      )
+    }
+  )
+  if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
+  if (request.method === 'wallet_revokePermissions')
+    backgroundState.evmDAppOrigins.invalidate(origin)
+  return result
+}
+
+const nativeTransferPolicy = {
+  waitsForMultichain: true,
+  notifySessionChanges: true,
+  toError: toNativeTransferProviderErrorShape,
+  unsupported: (message: string) => new NativeTransferProviderError(4200, message)
+} as const
+
+const providerBindings = {
+  zcash: bindProvider(
+    ZCASH_DAPP_RUNTIME_METHODS.filter(method => method !== 'zcash_exportViewingKey'),
+    {
+      waitsForMultichain: false,
+      notifySessionChanges: true,
+      toError: error => (error instanceof Error ? error.message : 'dApp request failed'),
+      unsupported: message => new Error(message),
+      permission: {
+        chainId: () => getZcashChainId(DEFAULT_NETWORK),
+        error: message => new Error(message)
+      }
+    },
+    (request, origin, tabInfo) =>
+      request.method === 'zcash_disconnect'
+        ? handleDAppDisconnect(origin)
+        : handleDAppRequest(request, origin, tabInfo)
+  ),
+  evm: bindProvider(
+    EVM_DAPP_RUNTIME_METHODS,
+    {
+      waitsForMultichain: true,
+      notifySessionChanges: true,
+      toError: toEip1193ErrorShape,
+      unsupported: message => new Eip1193ProviderError(4200, message),
+      releaseGate: { name: 'EVM', enabled: () => evmFeatureRuntimePolicy.newOperationsEnabled }
+    },
+    dispatchEvmRequest
+  ),
+  bitcoin: bindProvider(
+    BITCOIN_DAPP_RUNTIME_METHODS,
+    {
+      waitsForMultichain: true,
+      notifySessionChanges: true,
+      toError: toBitcoinProviderErrorShape,
+      unsupported: message => new BitcoinProviderError(4200, message),
+      releaseGate: {
+        name: 'Bitcoin',
+        enabled: () => bitcoinFeatureRuntimePolicy.newOperationsEnabled
       },
-      origin,
-      tabInfo,
-      async activeChainId => {
-        if (expectedChainId && expectedChainId !== activeChainId) {
-          throw new Eip1193ProviderError(
-            4901,
-            'The site network changed. Review the request again.'
+      permission: {
+        chainId: () => getBitcoinChainId(DEFAULT_NETWORK),
+        error: message => new BitcoinProviderError(4100, message)
+      }
+    },
+    (request, origin, tabInfo) =>
+      backgroundState.bitcoinDAppHandler.request(arrayRequest(request), origin, tabInfo)
+  ),
+  solana: bindProvider(
+    SOLANA_DAPP_RUNTIME_METHODS,
+    {
+      ...nativeTransferPolicy,
+      releaseGate: { name: 'Solana', enabled: areSolanaOperationsEnabled },
+      permission: {
+        chainId: () => resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
+        error: message => new NativeTransferProviderError(4100, message)
+      }
+    },
+    async (request, origin, tabInfo) => {
+      const handler = backgroundState.solanaDAppHandler
+      if (!handler) throw new Error('Solana dApp runtime is unavailable')
+      return handler.request(arrayRequest(request), origin, tabInfo)
+    }
+  ),
+  near: bindProvider(
+    NEAR_DAPP_RUNTIME_METHODS,
+    {
+      ...nativeTransferPolicy,
+      releaseGate: { name: 'NEAR', enabled: areNearOperationsEnabled },
+      permission: {
+        chainId: () => resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
+        error: message => new NativeTransferProviderError(4100, message)
+      }
+    },
+    async (request, origin, tabInfo) => {
+      const handler = backgroundState.nearDAppHandler
+      if (!handler) throw new Error('NEAR dApp runtime is unavailable')
+      return handler.request(arrayRequest(request), origin, tabInfo)
+    }
+  ),
+  multichain: bindProvider(
+    [...CAIP25_RUNTIME_METHODS, ...WORKBENCH_RUNTIME_METHODS],
+    {
+      waitsForMultichain: true,
+      toError: toCaip25ErrorShape,
+      unsupported: message => new Caip25ProviderError(4200, message)
+    },
+    async (request, origin, tabInfo) => {
+      const { method } = request
+      if (isWorkbenchRuntimeMethod(method)) {
+        const handler = backgroundState.workbenchDAppHandler
+        if (!tabInfo.access?.allowWorkbench || !handler) {
+          throw new Caip25ProviderError(
+            4200,
+            'The Noir workbench methods are unavailable in this wallet build.'
           )
         }
-        await assertCaip25MethodPermission(chainId, request.method, origin, activeChainId)
+        return handler.request({ ...request, method }, origin)
       }
-    )
-    if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
-    if (request.method === 'wallet_revokePermissions')
-      backgroundState.evmDAppOrigins.invalidate(origin)
-    return result
+      const handler = backgroundState.multichainSessionDAppHandler
+      if (!handler) throw new Error('Multichain session runtime is unavailable')
+      const previousChainId =
+        method === 'wallet_createSession'
+          ? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId()
+          : null
+      const result = await handler.request({ ...request, method }, origin, tabInfo)
+      if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
+      return result
+    }
+  ),
+  shield: bindProvider(
+    SHIELD_DAPP_RUNTIME_METHODS,
+    {
+      waitsForMultichain: false,
+      toError: toShieldProviderErrorShape,
+      unsupported: message => new ShieldProviderError(4200, message)
+    },
+    (request, origin, tabInfo) => {
+      const { sourceDocument } = tabInfo
+      return handleShieldDappChainRequest({
+        checkDocument: sourceDocument?.check,
+        method: request.method,
+        params: request.params,
+        origin,
+        getCoordinator: () => backgroundState.confidentialFundingCoordinator,
+        promptUnlock: () => promptUnlock({ sourceWindowId: tabInfo.windowId }),
+        readActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
+        requestExternalApproval: (approvalOrigin, action, summary, options) =>
+          dappHandler.requestExternalApproval(approvalOrigin, action, summary, {
+            ...options,
+            sourceDocument
+          })
+      })
+    }
+  )
+} satisfies Record<ProviderChain, ProviderBinding>
+
+export function getDAppProviderBinding(chain: ProviderChain): ProviderBinding {
+  if (!Object.prototype.hasOwnProperty.call(providerBindings, chain)) {
+    throw new Error('Unsupported dApp provider.')
   }
-  await assertCaip25MethodPermission(chainId, request.method, origin)
-  const params = Array.isArray(request.params) ? request.params : undefined
-  if (chainId === 'bitcoin') {
-    return backgroundState.bitcoinDAppHandler.request(
-      {
-        method: request.method as BitcoinDAppRuntimeMethod,
-        ...(params === undefined ? {} : { params })
-      },
-      origin,
-      tabInfo
-    )
+  return providerBindings[chain]
+}
+
+export async function prepareDAppProvider(
+  binding: ProviderBinding
+): Promise<ProviderError | undefined> {
+  if (binding.waitsForMultichain) {
+    await backgroundServices.multichainStartupReady
+    await backgroundState.multichainRuntimeReady
   }
-  if (chainId === 'solana') {
-    if (!backgroundState.solanaDAppHandler) throw new Error('Solana dApp runtime is unavailable')
-    return backgroundState.solanaDAppHandler.request(
-      {
-        method: request.method as SolanaDAppRuntimeMethod,
-        ...(params === undefined ? {} : { params })
-      },
-      origin,
-      tabInfo
-    )
+  if (binding.releaseGate && !binding.releaseGate.enabled()) {
+    return {
+      code: 4200,
+      message: `The ${binding.releaseGate.name} provider is unavailable in this wallet build.`
+    }
   }
-  if (chainId === 'near') {
-    if (!backgroundState.nearDAppHandler) throw new Error('NEAR dApp runtime is unavailable')
-    return backgroundState.nearDAppHandler.request(
-      {
-        method: request.method as NearDAppRuntimeMethod,
-        ...(params === undefined ? {} : { params })
-      },
-      origin,
-      tabInfo
-    )
-  }
-  return request.method === 'zcash_disconnect'
-    ? handleDAppDisconnect(origin)
-    : handleDAppRequest(request, origin, tabInfo)
+}
+
+export async function dispatchDAppChainRequest(
+  chain: ChainProvider,
+  request: ProviderRequest,
+  origin: string,
+  tabInfo: DAppTabInfo,
+  expectedChainId?: string
+): Promise<unknown> {
+  const binding = getDAppProviderBinding(chain)
+  if (!binding.notifySessionChanges) throw new Error('Unsupported dApp session provider.')
+  return binding.dispatch(request, origin, tabInfo, expectedChainId)
 }
 
 const CAIP25_CONNECTION_METHODS = new Set([
@@ -316,33 +537,17 @@ const CAIP25_CONNECTION_METHODS = new Set([
   'switchChain'
 ])
 
-export async function assertCaip25MethodPermission(
-  family: 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near',
+async function assertCaip25MethodPermission(
+  chainId: string,
   method: string,
   origin: string,
-  activeEvmChainId?: string
+  permissionError: ScopedPermissionError
 ): Promise<void> {
   if (CAIP25_CONNECTION_METHODS.has(method)) return
-  const chainId =
-    family === 'zcash'
-      ? getZcashChainId(DEFAULT_NETWORK)
-      : family === 'evm'
-        ? (activeEvmChainId ?? (await backgroundState.evmDAppOrigins.get(origin)).getCaip2ChainId())
-        : family === 'bitcoin'
-          ? getBitcoinChainId(DEFAULT_NETWORK)
-          : family === 'solana'
-            ? resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
-            : resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
   const session = await dappManager.getCaip25Session(origin)
   const scope = session?.scopes.find(candidate => candidate.chainId === chainId)
   if (!scope || caip25SessionAllowsMethod(session, chainId, method)) return
-  const message = `${method} is not authorized for CAIP-25 scope ${chainId}.`
-  if (family === 'evm') throw new Eip1193ProviderError(4100, message)
-  if (family === 'bitcoin') throw new BitcoinProviderError(4100, message)
-  if (family === 'solana' || family === 'near') {
-    throw new NativeTransferProviderError(4100, message)
-  }
-  throw new Error(message)
+  throw permissionError(`${method} is not authorized for CAIP-25 scope ${chainId}.`)
 }
 
 export async function handleEvmDAppNetworkRequest(

@@ -10,7 +10,7 @@ import { Switch } from '@/popup/components/ui/switch'
 import { TransportSettings } from '@/popup/components/settings/TransportSettings'
 import { ZcashBroadcastHelp } from '@/popup/components/zcash/ZcashBroadcastHelp'
 import { toast } from '@/store/toast-store'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { sendZeroIndexerNodeMessage } from '@/services/chains/zcash/zero-indexer-node-client'
 import { selectedZeroIndexerNodeLabel } from '@/services/chains/zcash/zero-indexer-node-model'
 import {

@@ -2,7 +2,7 @@ import { resolveKeyDomain } from '@/core/accounts/application'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isStoredAccountNetworkEnabledForSource } from '@/lib/wallet-metadata-storage'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 

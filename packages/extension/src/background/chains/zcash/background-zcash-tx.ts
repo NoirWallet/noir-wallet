@@ -13,10 +13,10 @@ import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { credentialSession } from '../../wallet/credential-session'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
-import { buildAccountKey } from '@/core/wallet/account-scope'
+import { buildAccountKey, type AccountScope } from '@/core/wallet/account-scope'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
-import { readHardwareSignRequest } from '@/lib/hardware-tab'
+import { readHardwareSignRequest, type HardwareSignRequest } from '@/lib/hardware-tab'
 import { loadTransactions } from '@/lib/indexed-db'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { buildHardwarePczt, type PcztBuildInput } from '@/infrastructure/keyring/hardware-pczt'
@@ -178,20 +178,49 @@ export async function assertCurrentZcashNetworkEnabled(): Promise<void> {
   )
 }
 
-export async function ensurePendingHardwareTransactionRecord(
+export async function requirePendingHardwareTransaction(
   walletId: string,
   accountId: string,
   transactionId: unknown
-): Promise<void> {
+) {
   if (typeof transactionId !== 'string' || !transactionId.trim()) {
     throw new Error('Missing transaction record')
   }
   const accountKey = buildAccountKey(useWalletStore.getState().currentNetwork, walletId, accountId)
-  const transaction = (await loadTransactions(accountKey)).find(
-    record => record.id === transactionId
-  )
-  if (!transaction || transaction.status !== 'pending' || transaction.txHash) {
-    throw new Error('Transaction record is unavailable or already submitted')
+  const transaction = await transactionRecorder.requirePendingTransaction(accountKey, transactionId)
+  return { accountKey, walletId, accountId, transactionId, amount: transaction.amount }
+}
+
+async function scheduleRheaSwapRecovery(scope: AccountScope) {
+  const monitor = backgroundServices.rheaSwapTransactionMonitor
+  if (!monitor) return
+  await monitor
+    .restorePendingZcashSwaps([scope])
+    .catch(() => logger.warn('RHEA swap recovery deferred'))
+  await chrome.alarms
+    .create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
+    .catch(() => logger.warn('RHEA swap recovery scheduling deferred'))
+}
+
+export async function recordHardwareBroadcast(
+  request: HardwareSignRequest,
+  pending: Awaited<ReturnType<typeof requirePendingHardwareTransaction>>,
+  txHash: string
+): Promise<void> {
+  const { amount, ...scope } = pending
+  const { monitorParams, kind } = request
+  await transactionRecorder
+    .updateTransaction(scope.accountKey, scope.transactionId, {
+      txHash,
+      ...(monitorParams?.depositAddress ? { depositAddress: monitorParams.depositAddress } : {})
+    })
+    .catch(() => logger.warn('Hardware broadcast record update deferred'))
+  if (request.quoteBinding?.provider === 'rhea-cross-chain-dex')
+    await scheduleRheaSwapRecovery(scope)
+  if (kind === 'swap' && monitorParams) {
+    await transactionMonitor.addTransaction({ ...monitorParams, ...scope, amountIn: amount })
+  } else {
+    await zcashTxMonitor.addTransaction({ ...scope, txHash, amount, type: kind })
   }
 }
 
@@ -665,6 +694,10 @@ export async function handleBackgroundZcashTx(params: {
         logger.warn(`${actionLabel} post-broadcast relay monitoring deferred`, walletId, accountId)
       }
 
+      if (monitorRheaSwap) {
+        await scheduleRheaSwapRecovery({ accountKey, walletId, accountId })
+        monitorRheaSwap = false
+      }
       transactionRecorder.publishCompletion(accountKey, transactionId, { txHash: txid })
 
       const statusMessage: TransactionStatusUpdatedMessage = {
@@ -767,11 +800,8 @@ export async function handleBackgroundZcashTx(params: {
 
     transactionRecorder.publishCompletion(accountKey, transactionId, { error: userMessage })
   } finally {
-    if (monitorRheaSwap && broadcastTxHash && backgroundServices.rheaSwapTransactionMonitor) {
-      void chrome.alarms
-        .create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
-        .catch(() => {})
-    }
+    if (monitorRheaSwap && broadcastTxHash)
+      await scheduleRheaSwapRecovery({ accountKey, walletId, accountId })
     if (sendKey) activeBackgroundZcashSends.delete(sendKey)
   }
 }

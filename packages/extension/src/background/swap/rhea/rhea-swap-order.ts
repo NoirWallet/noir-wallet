@@ -6,7 +6,7 @@ import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capabil
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import type { EvmIdentityContext } from '@/infrastructure/chains/evm/evm-account-identity'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   createRheaSwapSignedOrderGraph,
   parseTransactionId,

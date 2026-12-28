@@ -24,9 +24,12 @@ import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { homeActivityPath, type ActivityRoute } from '@/lib/wallet-entry'
 import { InFlightRequests } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
+import {
+  decodePersistedWalletSettings,
+  SETTINGS_STORAGE_KEY
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import {
   IndexedDbStorageV2Repository,

@@ -7,7 +7,7 @@ import {
   configureNearHistory,
   configureSolanaHistory
 } from '@/infrastructure/activity/configured-history-sources'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createBitcoinActivityReader } from '../chains/bitcoin/bitcoin-activity-reader'
 import { createEvmActivityReader } from '../chains/evm/evm-activity-reader'
 import { createNearActivityReader } from '../chains/near/near-activity-reader'

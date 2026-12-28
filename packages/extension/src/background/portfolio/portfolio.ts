@@ -1,5 +1,5 @@
 import type { EvmNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
   createAssetRegistry,

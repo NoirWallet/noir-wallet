@@ -26,7 +26,12 @@ import {
   isGasStationBindFamily,
   type GasStationBindFamily
 } from '@/core/gas-station/supported-chains'
-import { resolveGasStationDepositPair, type GasStationZcashDepositSource } from './deposit-quote'
+import {
+  resolveGasStationDepositPair,
+  validateGasStationDepositQuoteTerms,
+  type DepositQuote,
+  type GasStationZcashDepositSource
+} from './deposit-quote'
 import type { DepositEstimate } from '@/core/zcash/fee-policy'
 import {
   estimateGasStationZcashDepositMaximum,
@@ -40,7 +45,6 @@ function isGasStationDepositTransfer(
 ): prepared is DepositTransfer {
   return isGasStationBindFamily(prepared.family)
 }
-type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
 export type GasStationDepositSource = WalletOwnedQuoteAsset | GasStationZcashDepositSource
 
 export interface DepositSendContext {
@@ -120,6 +124,7 @@ export interface ZcashDepositSendDependencies {
     feeTier: FeeTier
   }) => Promise<GasStationZcashDepositMaximum>
   readonly submit?: typeof submitZcashQuoteDeposit
+  readonly interact?: Parameters<typeof submitZcashQuoteDeposit>[3]
   readonly sendTransaction?: (
     input: SendTransactionParams
   ) => Promise<TransactionResult | { step: 'sync-required' }>
@@ -155,7 +160,7 @@ function validate(input: DepositSendRequest): {
     requireFresh: false
   })
   const held = context.portfolio.assets.filter(asset => asset.asset.id === input.assetId)
-  const quote = input.quote.quoteStatus === 'success' ? input.quote.quoteSuccessResult?.quote : null
+  const quote = validateGasStationDepositQuoteTerms(input.quote, input.amountRaw)
   if (
     !pair ||
     (source.sourceAssetId !== pair.origin.assetId && source.sourceAssetId !== input.assetId) ||
@@ -167,15 +172,7 @@ function validate(input: DepositSendRequest): {
     BigInt(input.amountRaw) > BigInt(held[0].balance.availableRaw) ||
     !/^\d+$/.test(source.asset.balance.availableRaw) ||
     BigInt(input.amountRaw) > BigInt(source.asset.balance.availableRaw) ||
-    !quote ||
-    quote.amountIn !== input.amountRaw ||
-    !/^[1-9]\d{0,77}$/.test(quote.amountOut) ||
-    !/^[1-9]\d{0,77}$/.test(quote.minAmountOut) ||
-    BigInt(quote.minAmountOut) > BigInt(quote.amountOut) ||
-    !quote.depositAddress ||
-    quote.depositMemo ||
-    !Number.isSafeInteger(Date.parse(quote.deadline)) ||
-    Date.parse(quote.deadline) <= Date.now()
+    !quote
   )
     throw new Error('Gas Station deposit quote is invalid or expired')
   return { pair, quote }
@@ -248,7 +245,7 @@ function validateZcash(input: DepositSendRequest): {
     requireFresh: false
   })
   const held = context.portfolio.assets.filter(asset => asset.asset.id === input.assetId)
-  const quote = input.quote.quoteStatus === 'success' ? input.quote.quoteSuccessResult?.quote : null
+  const quote = validateGasStationDepositQuoteTerms(input.quote, input.amountRaw)
   if (
     !pair ||
     source.sourceAssetId !== pair.origin.assetId ||
@@ -256,15 +253,7 @@ function validateZcash(input: DepositSendRequest): {
     held[0].asset.id !== source.asset.asset.id ||
     held[0].asset.chainId !== source.asset.asset.chainId ||
     held[0].metadata.decimals !== source.asset.metadata.decimals ||
-    !quote ||
-    quote.amountIn !== input.amountRaw ||
-    !/^[1-9]\d{0,77}$/.test(quote.amountOut) ||
-    !/^[1-9]\d{0,77}$/.test(quote.minAmountOut) ||
-    BigInt(quote.minAmountOut) > BigInt(quote.amountOut) ||
-    !quote.depositAddress ||
-    quote.depositMemo ||
-    !Number.isSafeInteger(Date.parse(quote.deadline)) ||
-    Date.parse(quote.deadline) <= Date.now()
+    !quote
   )
     throw new Error('Gas Station deposit quote is invalid or expired')
   return { pair, quote, source }
@@ -521,7 +510,8 @@ export async function approveGasStationDepositSend(
         fee: send.fee,
         ...send.payment
       },
-      zcash.sendTransaction
+      zcash.sendTransaction,
+      zcash.interact
     )
     return Object.freeze({ family: 'zcash' as const, value })
   }

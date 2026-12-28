@@ -252,10 +252,32 @@ test('registered readers preserve cache ownership and pagination across a gated 
       }
     }
   })
-  expect(registerHistoryReaders(chains, { evm: { createReader: () => undefined } })).toEqual([])
+  expect(() => registerHistoryReaders(chains, {})).toThrow(/Missing activity history reader/)
   expect(() =>
-    registerHistoryReaders(chains, { bitcoin: { createReader: () => external } })
+    registerHistoryReaders(chains, {
+      bitcoin: { createReader: () => ({ refresh: async () => [btc] }) },
+      evm: { createReader: () => undefined }
+    })
+  ).toThrow(/Missing activity history reader for eip155:/)
+  expect(() =>
+    registerHistoryReaders(chains, {
+      bitcoin: { createReader: () => external },
+      evm: { createReader: () => external }
+    })
   ).toThrow(/cache ownership/)
+  const testnetNear = createAddressGatedChainRegistry(
+    createInitialProductChainRegistry('testnet'),
+    ['chain.near']
+  )
+  expect(
+    registerHistoryReaders(testnetNear, {
+      near: {
+        createReader: () => {
+          throw new Error('NEAR testnet has no supplemental source')
+        }
+      }
+    })
+  ).toEqual([])
   const sources = await readHistorySources(registrations, scope, 'private', {
     items: [btc, foreign],
     refreshedAtByChainId: { [chainId]: 1000 }

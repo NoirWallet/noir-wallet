@@ -57,6 +57,42 @@ export function retryableFundingError(error: unknown): boolean {
   )
 }
 
+export function isExplicitAppFeeRejection(error: unknown): boolean {
+  return (
+    error instanceof ConfidentialFundingApiError &&
+    !error.ambiguous &&
+    error.status === 200 &&
+    error.businessCode === 2002
+  )
+}
+
+export function definitiveHistoryAuthRejection(error: unknown): boolean {
+  return (
+    error instanceof ConfidentialFundingApiError &&
+    !error.ambiguous &&
+    error.status !== null &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![401, 403, 408, 409, 425, 429].includes(error.status)
+  )
+}
+
+export function isIntentQuoteExpiry(error: unknown): boolean {
+  return (
+    error instanceof ConfidentialFundingApiError &&
+    !retryableFundingError(error) &&
+    /^quote has expired\.?$/i.test(error.message.trim())
+  )
+}
+
+const REFUND_STATUS_CHECK_INTERVAL_MS = 60_000
+
+export function refundStatusCheckInterval(createdAt: number, now: number, refresh = false): number {
+  if (refresh) return REFUND_STATUS_CHECK_INTERVAL_MS
+  const days = Math.max(0, Math.floor((now - createdAt) / 86_400_000))
+  return Math.min(3_600_000, REFUND_STATUS_CHECK_INTERVAL_MS * 2 ** Math.min(days, 6))
+}
+
 export async function resolveExternalShieldOrderViewer({
   isZcash,
   isSolana,

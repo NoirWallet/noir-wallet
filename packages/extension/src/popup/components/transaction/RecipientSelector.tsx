@@ -4,7 +4,7 @@ import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { resolveNearDirectoryAddressRole } from '@/core/accounts/near-address-role'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView

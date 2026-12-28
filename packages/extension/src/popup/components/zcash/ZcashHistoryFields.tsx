@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { DatePicker } from '../ui/date-picker'
 import { Input } from '../ui/input'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
 import type { ZcashHistoryMode, ZcashRestoreMethod } from '@/core/wallet/zcash-history-selection'
 import { cn } from '@/lib/utils'

@@ -5,7 +5,7 @@ import {
 } from '@/core/wallet/birthday-height'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type dayjs from '@/lib/dayjs'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useTranslation } from '@/i18n'
 import {
   nearAccountChoicePath,

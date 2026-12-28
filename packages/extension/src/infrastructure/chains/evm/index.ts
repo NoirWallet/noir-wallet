@@ -6,10 +6,8 @@ import {
 import type { RpcEndpointOption } from '@/config/rpc-endpoints'
 import { getEvmRpcEndpointOptions } from '../managed-rpc-endpoints'
 import type { Network } from '@/types'
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   type EvmBalanceRpc,
   type EvmBroadcastRpc,

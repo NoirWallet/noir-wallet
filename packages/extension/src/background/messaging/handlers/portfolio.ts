@@ -7,7 +7,7 @@ import {
   refreshMultichainRuntimeForUserAssets
 } from '../../bootstrap/multichain-runtime'
 import { lookupTokenContractIcon } from '../../portfolio/token-contract-icon'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { credentialSession } from '../../wallet/credential-session'
 import { parseAssetId } from '@/core/chains/registry'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm'

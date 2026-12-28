@@ -3,7 +3,7 @@ import { matchesAccountSearch } from '@/lib/account-search'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/core/wallet/account-scope'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import type { AccountData, WalletItem, ZcashBalance } from '@/types'
 import type {

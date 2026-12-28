@@ -24,7 +24,7 @@ import { accountCanCompleteIncognitoSetup } from '@/core/dapp/dapp-execution-mod
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import type { HardwareCredentialMetadata } from '@/core/keyring/domain'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'

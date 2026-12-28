@@ -8,7 +8,7 @@ import {
   type NamedAccountRecovery
 } from '@/core/chains/near/mnemonic-create'
 import { readNearAccountCreationIntents } from '@/infrastructure/persistence/near-account-creation-intent-reader'
-import { initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { initializeRuntimeNetwork } from '@/infrastructure/chains/runtime-network'
 
 export interface NearNamedAccountCreateMessage extends NearAccountScope {
   readonly type: 'NEAR_NAMED_ACCOUNT_CREATE'

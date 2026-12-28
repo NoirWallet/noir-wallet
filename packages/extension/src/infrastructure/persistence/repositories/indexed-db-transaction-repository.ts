@@ -15,7 +15,7 @@ import type {
   TransactionMutationResult,
   TransactionRepository
 } from '@/core/transactions/transaction-repository'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainId } from '@/core/chains/domain'
 import {
   TRANSACTION_V2_DATABASE,

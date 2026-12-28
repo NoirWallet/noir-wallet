@@ -24,7 +24,7 @@ import { readNativeZecActiveAccountSnapshot } from '../../../src/background/chai
 import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'
 import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
-import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { getActiveChainEndpointSettings } from '../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/services/tokens/intents-wallet-assets.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -3087,11 +3087,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(
-        apiConfig,
-        'https://near.example.test',
-        quoteTokens
-      )
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const cluster = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',

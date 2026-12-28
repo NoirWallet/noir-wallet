@@ -1,5 +1,5 @@
 import { SEND_QUEUE_NOTIFICATION_ID } from '../../activity/activity-notifications'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
 import {
   createConfiguredEvmRpcClient,

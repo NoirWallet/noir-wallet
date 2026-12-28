@@ -12,7 +12,7 @@ import {
   type BitcoinDiscoveryState
 } from '@/infrastructure/chains/bitcoin'
 import { formatLogError, logger } from '@/lib/logger'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT } from '../../activity/activity-history-cache'
 import type { HistoryReaderContext } from '../../activity/history-bindings'
 import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'

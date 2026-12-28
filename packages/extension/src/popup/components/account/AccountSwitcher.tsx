@@ -10,7 +10,7 @@ import {
 import { Icon } from '@iconify/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
-import { completeIncognitoSetup } from '@/services/wallet/incognito-setup'
+import { completeIncognitoSetup } from '@/popup/lib/incognito-setup'
 import { useWalletStore } from '@/store/wallet-store'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { getAccountAddress } from '@/core/chains/registry/addresses'

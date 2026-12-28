@@ -1,4 +1,8 @@
-import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
+import {
+  DEFAULT_NETWORK,
+  getNetworkConfig,
+  getZcashRpcPoolKey
+} from '@/infrastructure/chains/runtime-network'
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
 import { getTrustedChainAdapter } from '../chains/index'
 import { backgroundServices } from './services'
@@ -20,10 +24,8 @@ import {
 import { WALLET_CONFIG } from '@/config/wallet'
 import { computePassiveSyncDelayMinutes } from '../sync/passive-sync-policy'
 import { syncScheduler } from '../sync/sync-scheduler'
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { getZcashChainId } from '@/core/chains/registry'
 import { transactionMonitor } from '../transactions/transaction-monitor'
 import { zcashTxMonitor } from '../chains/zcash/zcash-tx-monitor'
@@ -31,7 +33,7 @@ import {
   recoverSignedRheaSwaps,
   scheduleRheaSwapTransactionMonitorRetry
 } from '../swap/rhea/rhea-swap-transaction-monitor'
-import { removeLegacyNymPreferences } from '@/lib/wallet-settings-storage'
+import { removeLegacyNymPreferences } from '@/infrastructure/persistence/wallet-settings-storage'
 import {
   enqueueExtensionDisplayModeUpdate,
   initializeExtensionDisplayMode

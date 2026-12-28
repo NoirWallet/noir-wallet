@@ -3,7 +3,7 @@ import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/com
 import type { KeyDomainId } from '@/core/keyring/domain'
 import { parseChainId } from '@/core/chains/registry'
 import { getNearNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import {
   type KeyringCommandBinding,

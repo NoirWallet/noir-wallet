@@ -1,4 +1,8 @@
 import { WALLET_CONFIG, type TaskPauseAfterMs } from '@/config/wallet'
+import {
+  parseChainEndpointSettings,
+  type ChainEndpointSettings
+} from '@/core/chains/chain-endpoint-settings'
 
 export const SETTINGS_STORAGE_KEY = 'wallet_settings'
 const SETTINGS_LOCK_NAME = 'noir-wallet-settings'
@@ -92,6 +96,13 @@ export function resolvePersistedNetworkChainEndpointSettings(
   const byNetwork = state?.chainEndpointSettingsByNetwork
   if (isRecord(byNetwork)) return byNetwork[network]
   return state?.chainEndpointSettings
+}
+
+export function decodePersistedChainEndpointSettings(
+  raw: unknown,
+  network: PersistedNetworkMode
+): ChainEndpointSettings {
+  return parseChainEndpointSettings(resolvePersistedNetworkChainEndpointSettings(raw, network))
 }
 
 export function resolvePersistedNetworkMode(

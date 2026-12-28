@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from './software-network-metadata'

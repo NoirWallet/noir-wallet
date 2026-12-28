@@ -291,20 +291,57 @@ test('rotation and resync bind the operation to the active account and recovery 
 })
 
 test('balance reads use only registered sources for the enabled chain and matching network', async () => {
-  const registry = createAddressGatedChainRegistry(product, ['chain.bitcoin', 'chain.near'])
-  const readers = registerBalanceReaders({
-    common: { chains: registry },
+  const nearId = 'near:mainnet'
+  const context = {
+    network,
+    common: { chains: createAddressGatedChainRegistry(product, ['chain.bitcoin']) },
     bitcoin: () => ({ portfolio: { readCachedActiveSource: async () => null } }),
     sources: {
       solana: () => assert.fail('Disabled balance source was constructed'),
-      near: () => ({ chainId: 'near:testnet', readSource: () => assert.fail('Wrong network') })
+      near: () => assert.fail('Disabled balance source was constructed')
     }
-  })
+  }
+  const readers = registerBalanceReaders(context)
   assert.deepEqual(
     readers.map(item => item.chainId),
     [product.list().find(chain => chain.family === 'bitcoin').id]
   )
   assert.equal(await readers[0].reader.readCachedActiveSource(), null)
+
+  const nearContext = {
+    ...context,
+    common: {
+      chains: createAddressGatedChainRegistry(product, ['chain.near']),
+      assets: { list: () => [{ id: `${nearId}/slip44:397` }] }
+    }
+  }
+  for (const sources of [
+    {},
+    { near: () => ({ chainId: 'near:testnet', readSource: () => assert.fail('Wrong network') }) }
+  ]) {
+    assert.throws(
+      () => registerBalanceReaders({ ...nearContext, sources }),
+      /Missing matching balance source for near:mainnet/
+    )
+  }
+  assert.deepEqual(
+    registerBalanceReaders({
+      ...nearContext,
+      sources: { near: () => ({ chainId: nearId, readSource: async () => null }) }
+    }).map(item => item.chainId),
+    [nearId]
+  )
+
+  assert.throws(
+    () =>
+      registerBalanceReaders({
+        ...context,
+        common: { chains: createAddressGatedChainRegistry(product, ['chain.evm']) },
+        evmNetworks: [],
+        evmRpc: () => assert.fail('An unmatched EVM RPC was constructed')
+      }),
+    /Missing matching balance source for eip155:/
+  )
 })
 
 test('family dispatch respects chain identity, account keys and private execution binding', () => {

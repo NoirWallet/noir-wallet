@@ -4,7 +4,10 @@ import {
   EXTENSION_DISPLAY_MODE_STORAGE_KEY,
   readStoredExtensionDisplayMode
 } from '@/lib/extension-display-mode'
-import { SETTINGS_STORAGE_KEY, decodePersistedWalletSettings } from '@/lib/wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  decodePersistedWalletSettings
+} from '@/infrastructure/persistence/wallet-settings-storage'
 
 interface SidePanelApi {
   setOptions(options: { enabled: boolean; path: string }): Promise<void>

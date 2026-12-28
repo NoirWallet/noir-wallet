@@ -2,6 +2,13 @@ import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
 import { isAddress } from 'viem'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
+import { isConfidentialEvmSigner } from '@/core/transactions/confidential-balance'
+import {
+  chooseConfidentialOneClickViewer,
+  confidentialOneClickViewerError,
+  NEAR_ML_DSA_VIEWER_UNAVAILABLE,
+  type ConfidentialOneClickViewerChoice
+} from '@/services/clients/crosschain-dex/protocol'
 import { parseChainId, type AssetRegistry } from '@/core/chains/registry'
 import {
   CONFIDENTIAL_WITHDRAW_DEFAULT_COUNT,
@@ -40,6 +47,48 @@ import {
 const CLUSTER_DEPOSIT_PREFETCH_MS = 60_000
 
 const MAX_CLUSTER_DEPOSIT_PREFETCHES = 32
+
+export async function resolveShieldDepositQuoteViewer(
+  loadChoice: (input: {
+    readonly walletId: string
+    readonly accountId: string
+    readonly nearAccountId: string | null
+  }) => Promise<ConfidentialOneClickViewerChoice>,
+  scope: { readonly keyDomainId: string; readonly accountId: string },
+  identity: { readonly kind: 'evm' | 'near'; readonly address: string },
+  nearCluster?: { readonly refundTo: string; readonly sourceNearAccountId: string | null }
+): Promise<OneClickViewer> {
+  const kind =
+    identity.kind === 'near' || identity.kind === 'evm'
+      ? identity.kind
+      : isConfidentialEvmSigner(identity.address)
+        ? 'evm'
+        : 'near'
+  const principal: OneClickViewer =
+    kind === 'evm'
+      ? { chainFamily: 'evm', walletAddress: identity.address, signingMode: 'public' }
+      : { chainFamily: 'near', walletAddress: identity.address }
+  const choiceFor = (nearAccountId: string | null) =>
+    loadChoice({ walletId: scope.keyDomainId, accountId: scope.accountId, nearAccountId }).catch(
+      () => null
+    )
+
+  if (nearCluster) {
+    if (
+      principal.chainFamily === 'evm' &&
+      (await choiceFor(nearCluster.sourceNearAccountId))?.blocked
+    )
+      return principal
+    return { chainFamily: 'near', walletAddress: nearCluster.refundTo }
+  }
+  if (principal.chainFamily !== 'near') return principal
+  const choice = await choiceFor(principal.walletAddress)
+  const viewer = chooseConfidentialOneClickViewer(principal, choice)
+  if (viewer) return viewer
+  throw new Error(
+    confidentialOneClickViewerError(principal, choice) ?? NEAR_ML_DSA_VIEWER_UNAVAILABLE
+  )
+}
 
 export function clusterDepositBinding(
   input: PrepareConfidentialFundingInput,

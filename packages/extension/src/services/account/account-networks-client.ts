@@ -28,10 +28,10 @@ import {
   type HardwareCredentialMetadata
 } from '@/core/keyring/domain'
 import type { ActiveWalletPresence } from '@/core/wallet/session-end-destination'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getZcashAccountIndexFromPath } from '@/lib/zcash-derivation'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
 import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'

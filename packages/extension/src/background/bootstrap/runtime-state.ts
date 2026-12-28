@@ -30,7 +30,7 @@ import type { createBackgroundBitcoinDAppHandler } from '../dapp/bitcoin/bitcoin
 import type { createBackgroundWorkbenchDAppHandler } from '../dapp/workbench/workbench-dapp'
 import type { BackgroundMultichainSessionDAppHandler } from '../dapp/multichain-session-dapp-handler'
 import type { TaskFundingLoopService } from '../task/task-funding-loop'
-import { initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { initializeRuntimeNetwork } from '@/infrastructure/chains/runtime-network'
 
 type NativeTransactionMonitor = ReturnType<typeof createBackgroundNativeTransactionMonitor>
 

@@ -43,9 +43,9 @@ import { keySourceSupportsChainFamily } from '@/core/accounts/application'
 import type { ChainAccount } from '@/core/accounts/domain'
 import {
   findChainEndpointOverride,
-  getActiveChainEndpointSettings,
   getChainEndpointRuntimeKey
 } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   resolveEvmFeatureRuntimePolicy,
@@ -90,7 +90,10 @@ import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { assertMainnetProtocolFeature, DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  assertMainnetProtocolFeature,
+  DEFAULT_NETWORK
+} from '@/infrastructure/chains/runtime-network'
 import type { OmniPaymentContext, OmniWalletContext } from '@/services/swap/omni-trade/account'
 import { fundingAssets, units } from '@/services/swap/omni-trade/funding'
 import { credentialSession } from '../../wallet/credential-session'

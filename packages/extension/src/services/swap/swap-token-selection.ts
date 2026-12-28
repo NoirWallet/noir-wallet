@@ -1,6 +1,6 @@
 import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'

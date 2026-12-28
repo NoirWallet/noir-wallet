@@ -7,7 +7,7 @@ import {
   importedAccountFlags,
   importedAccountPreferenceKeys
 } from '@/core/wallet/imported-account-preferences'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { DropdownMenuItem } from '../ui/dropdown-menu'
 

@@ -18,7 +18,7 @@ import {
 import { readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 import { credentialSession } from './credential-session'
 

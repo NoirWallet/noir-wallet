@@ -80,10 +80,10 @@ import {
 } from '@/lib/runtime-message-security'
 import { credentialSession } from '../wallet/credential-session'
 import { accountContextTransition } from '../account/account-context-transition'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { Caip25ProviderError } from '@/core/dapp/caip25'
 import {

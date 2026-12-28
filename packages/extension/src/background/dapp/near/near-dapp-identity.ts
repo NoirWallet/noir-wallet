@@ -5,7 +5,7 @@ import {
 import { parseNearAccountId } from '@/core/chains/near'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { PrivateExecutionUnavailableError } from '@/core/dapp/dapp-execution-mode'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ActiveNearTransferContext } from '../../chains/near/near-transfer-controller'
 import { dappExecutionModeCoordinator, dappExecutionModeRequestGate } from '../dapp-execution-mode'
 

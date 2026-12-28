@@ -6,10 +6,14 @@ import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-sess
 import { RPC_REGISTRY_CACHE_KEY } from '@/infrastructure/chains/rpc-endpoints'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
+import {
+  DEFAULT_NETWORK,
+  getNetworkConfig,
+  getZcashRpcPoolKey
+} from '@/infrastructure/chains/runtime-network'
 import { hasWalletDb } from '@/lib/indexed-db'
 import { syncJobStore } from '@/lib/sync-job-store'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { WALLET_STATE_KEY } from '@/lib/wallet-metadata-storage'
 import { invalidateVotingDrafts } from '@/infrastructure/persistence/voting-draft'
 import { useAccountDataStore, waitForAccountDataHydration } from '@/store/account-data-store'

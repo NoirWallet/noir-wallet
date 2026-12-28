@@ -1,6 +1,6 @@
 import { readRecord } from '@/lib/record'
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import {

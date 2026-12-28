@@ -48,7 +48,7 @@ import {
   parseRawEncryptedVault,
   parseRawNearMlDsaAccessKey
 } from '@/core/keyring/protocol/raw-wallet-engine'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 import type { MatchingSoftwareWallet } from '@/core/wallet/software-wallet-preview'
 import { backgroundZcashWalletRuntime } from '@/background/chains/zcash/zcash-wallet-runtime'

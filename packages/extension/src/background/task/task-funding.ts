@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
@@ -22,7 +22,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   resolvePersistedTaskPauseAfterMs,
   SETTINGS_STORAGE_KEY
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import type {
   ConfidentialFundingCoordinator,
   PrepareConfidentialFundingInput

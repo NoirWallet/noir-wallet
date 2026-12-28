@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { DatePicker } from '@/popup/components/ui/date-picker'
 import { Input } from '@/popup/components/ui/input'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import dayjs from '@/lib/dayjs'
 import type { ZcashHistory } from '../utils/zcash-history'
 

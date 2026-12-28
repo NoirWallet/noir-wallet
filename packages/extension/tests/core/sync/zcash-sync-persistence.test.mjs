@@ -12,7 +12,10 @@ import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 const { outputText } = typescript.transpileModule(
-  readFileSync(new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
+    'utf8'
+  ),
   {
     compilerOptions: {
       module: typescript.ModuleKind.CommonJS,
@@ -124,7 +127,7 @@ function createSync({
         })
       }
     },
-    '@/lib/runtime-network': {
+    '@/infrastructure/chains/runtime-network': {
       DEFAULT_NETWORK: 'mainnet',
       getNetworkConfig: () => ({ compactBlockCdn: cdn ? { baseUrl: 'https://cdn.test' } : null })
     },

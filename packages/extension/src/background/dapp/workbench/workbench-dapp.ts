@@ -1,5 +1,5 @@
 import { UI_CONFIG } from '@/config/extension'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isDevelopmentBuild } from '@/config/build-channel'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { parseChainId } from '@/core/chains/registry'

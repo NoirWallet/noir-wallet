@@ -2,7 +2,7 @@ import Big from 'big.js'
 import { RHEA_ONE_CLICK_QUOTE_URL } from '@/config/intents'
 import type { QuoteBinding } from '@/types/wallet'
 import { request } from '@/lib/fetch'
-import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
+import { assertMainnetProtocolFeature } from '@/infrastructure/chains/runtime-network'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import type { SwapStatus } from '@/core/swap/swap-progress'
 

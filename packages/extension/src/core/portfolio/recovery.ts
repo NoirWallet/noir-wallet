@@ -1,6 +1,13 @@
 import { portfolioChainRefreshAt } from './refresh-policy'
 import type { PortfolioChainView, PortfolioReadModel } from './portfolio-types'
 
+export function getRecoveryDelayMs(attempt: number): number {
+  if (!Number.isSafeInteger(attempt) || attempt < 0) {
+    throw new Error('Invalid Portfolio recovery attempt')
+  }
+  return Math.min(1_000 * 2 ** attempt, 30_000)
+}
+
 export function hasPortfolioBalanceRefreshIssue(chains: readonly PortfolioChainView[]): boolean {
   return chains.some(
     chain =>

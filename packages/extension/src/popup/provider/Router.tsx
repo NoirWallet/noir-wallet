@@ -24,10 +24,7 @@ import {
 import type { ReactNode } from 'react'
 import type { NavigateOptions } from 'react-router-dom'
 import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
-import {
-  isPersistentHardwareWalletSurface,
-  isShieldHardwareTab
-} from '@/services/hardware/wallet-tab'
+import { isPersistentHardwareWalletSurface, isShieldHardwareTab } from '@/popup/lib/wallet-tab'
 
 export { useLocation }
 

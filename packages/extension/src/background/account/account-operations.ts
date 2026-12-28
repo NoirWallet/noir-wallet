@@ -1,5 +1,5 @@
 import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../wallet/software-network-metadata'
 import { walletStorageRepository } from '../bootstrap/context'

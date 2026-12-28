@@ -6,7 +6,7 @@ import {
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { isSoftwareAccountPathFamily } from '@/core/wallet/software-account-path'
 import { getResponseErrorMessage } from '@/lib/errors'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 export function availableSoftwareAccountFamilies(): readonly AccountNetworkFamily[] {
   const available = new Set(

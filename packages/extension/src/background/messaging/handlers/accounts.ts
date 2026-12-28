@@ -21,7 +21,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { pendingRequestsManager } from '../../surface/pending-requests'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { waitForAccountDataHydration } from '@/store/account-data-store'

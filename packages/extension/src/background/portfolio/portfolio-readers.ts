@@ -3,7 +3,7 @@ import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-setting
 import type { BalanceReaderContext } from '@/infrastructure/chains/readers'
 import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { formatLogError, logger } from '@/lib/logger'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createNearBalanceSource, createSolanaBalanceSource } from '@/services/balance/rpc-sources'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
@@ -21,6 +21,7 @@ export function createPortfolioReaderContext(
 ): BalanceReaderContext {
   return {
     common,
+    network: DEFAULT_NETWORK,
     evmNetworks,
     evmRpc: config => createConfiguredEvmRpcClient(DEFAULT_NETWORK, config),
     identityReaders: accountIdentityReaders,

@@ -1,4 +1,4 @@
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   detectedEvmAssetToDefinition,
@@ -22,7 +22,7 @@ import {
   excludeDeprecatedConfidentialAssets,
   type ConfidentialBalanceErrorCode
 } from '@/core/portfolio/confidential-balances'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { EvmWalletClientError, parseRuntimeError } from '@/core/chains/evm/runtime-response'
 import {
   createWalletRuntimeClient,

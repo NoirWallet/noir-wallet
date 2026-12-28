@@ -4,7 +4,7 @@ import {
   resolveSolanaRuntimeNetworkConfig
 } from '@/core/chains/solana-near-runtime-config'
 import { dappManager, getCurrentTabDAppForWallet } from './dapp-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from '../account/account-context-transition'
 import { backgroundState } from '../bootstrap/runtime-state'

@@ -28,7 +28,7 @@ import {
 import { executionCapabilities } from '../../../src/core/accounts/execution-identity.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
-import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
+import { SETTINGS_STORAGE_KEY } from '../../../src/infrastructure/persistence/wallet-settings-storage.ts'
 import {
   IndexedDbPortfolioCacheRepository,
   IndexedDbStorageV2Repository

@@ -15,9 +15,8 @@ import {
 import type { FundingSource, QuoteBinding } from '@/types'
 import type { FeeTier } from '@/config/fee'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
-import type { TransactionId } from '@/core/transactions/domain'
 import { isSupportedTransferFundingSource } from '@/core/zcash/address'
-import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
+import { launchHardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
 import { createOneClickOrder, parseOneClickViewer } from '@/core/transactions/one-click-order'
@@ -591,20 +590,6 @@ export async function consumePreparedHardwareSignRequest(
   }
   await chrome.storage.session.remove([requestKey, key])
   return prepared
-}
-
-export async function openMultichainHardwareSignTab(
-  transactionId: TransactionId,
-  family: 'evm' | 'bitcoin',
-  fromSidePanel = false
-): Promise<chrome.tabs.Tab & HardwareSignSurface & { readonly canResumeInteraction: boolean }> {
-  const response = await chrome.runtime.sendMessage({
-    type: 'GET_HARDWARE_TRANSFER_VENDOR',
-    transactionId,
-    family
-  })
-  if (typeof response?.error === 'string') throw new Error(response.error)
-  return launchMultichainHardwareSignTab(transactionId, family, response?.result, fromSidePanel)
 }
 
 export async function launchMultichainHardwareSignTab(

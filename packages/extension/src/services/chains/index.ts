@@ -5,7 +5,7 @@ import {
 } from '@/config/multichain-feature-flags'
 import { privateIdentityPolicy, type ExecutionMode } from '@/core/accounts/execution-identity'
 import { addressAdapters } from '@/core/chains/registry/addresses'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   accountNetworksClient,
   getNetworkExecutionCapabilities,

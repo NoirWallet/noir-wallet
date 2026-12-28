@@ -1,5 +1,5 @@
 import { createBackgroundPortfolioCoordinator } from '../portfolio/portfolio'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
 import {
@@ -27,9 +27,9 @@ import { dappManager } from '../dapp/dapp-runtime'
 import { accountContextTransition } from '../account/account-context-transition'
 import {
   getChainEndpointRuntimeKey,
-  getActiveChainEndpointSettings,
   type ChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog

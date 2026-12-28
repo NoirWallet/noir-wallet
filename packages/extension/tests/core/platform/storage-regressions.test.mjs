@@ -13,7 +13,7 @@ import {
   resolvePersistedNetworkMode,
   resolvePersistedTaskPauseAfterMs,
   updatePersistedWalletSettings
-} from '../../../src/lib/wallet-settings-storage.ts'
+} from '../../../src/infrastructure/persistence/wallet-settings-storage.ts'
 import { syncActiveRpcEndpointPreferencesFromStorage } from '../../../src/infrastructure/chains/rpc-endpoints.ts'
 import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints.ts'
 import { inspectWalletDbEntry } from '../../../src/lib/indexed-db.ts'

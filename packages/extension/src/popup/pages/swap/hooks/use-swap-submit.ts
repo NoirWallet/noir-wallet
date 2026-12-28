@@ -18,19 +18,13 @@ import {
 } from '@/services/swap/quote-payment'
 import { submitPreparedQuote } from '@/popup/hooks/quote-submission'
 import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
-import {
-  rheaSwapClient,
-  getSwapSubmissionErrorMessage
-} from '@/services/swap/rhea/rhea-swap-client'
+import { getSwapSubmissionErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
 import { canOpenShieldActivity } from '@/services/shield/transfer'
-import {
-  runWalletConfirm,
-  usesWalletSigning,
-  handoffWalletConfirm
-} from '@/services/hardware/wallet-signing'
+import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { handoffWalletConfirm, interactWithZcashQuoteSigner } from '@/popup/lib/wallet-signing'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
@@ -299,7 +293,8 @@ export function useSwapSubmit(
             },
             ...payment
           },
-          sendTransaction
+          sendTransaction,
+          interactWithZcashQuoteSigner
         )
         if (result.step === 'sync-required') {
           recoverZcashSyncRequired({ code: 'ZCASH_SYNC_REQUIRED' }, () =>
@@ -385,7 +380,8 @@ export function useSwapSubmit(
             fromType: publicSwap.fundingSource,
             ...payment
           },
-          sendTransaction
+          sendTransaction,
+          interactWithZcashQuoteSigner
         )
         if (result.step === 'sync-required') {
           recoverZcashSyncRequired({ code: 'ZCASH_SYNC_REQUIRED' }, () =>
@@ -395,9 +391,6 @@ export function useSwapSubmit(
         }
         if (result.step === 'refresh-fee') return publicSwap.refreshQuote()
         if (isDepositResult(result) && result.step === 'success') {
-          if (result.txHash) {
-            await rheaSwapClient.recordTransactionSubmission(state.quote.quoteHandle, result.txHash)
-          }
           navigateToSwapResult(result.txHash, 'zcash', result.transactionId)
         } else if (isDepositResult(result) && result.error) {
           patch({ preparationError: result.error })

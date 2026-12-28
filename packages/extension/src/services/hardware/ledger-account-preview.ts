@@ -1,10 +1,8 @@
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import type { LedgerPublicAccount } from '@/core/wallet/hardware-wallet-data'
-import {
-  setActiveChainEndpointSettings,
-  findChainEndpointOverride
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog,

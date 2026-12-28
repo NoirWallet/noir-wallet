@@ -5,7 +5,7 @@
  */
 
 import { ZcashWorkerClient, getWorkerClient } from '../worker/client'
-import { getNetworkConfig } from '@/lib/runtime-network'
+import { getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { safeBig } from '@/lib/big'
 import { logger } from '@/lib/logger'

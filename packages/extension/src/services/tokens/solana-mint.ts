@@ -1,7 +1,5 @@
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana/solana-configured-rpc-client'
 import { parseSolanaPublicKey } from '@/infrastructure/chains/solana/solana-rpc-client'

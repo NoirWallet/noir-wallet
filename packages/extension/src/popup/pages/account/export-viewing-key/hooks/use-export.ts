@@ -2,7 +2,10 @@ import { useTranslation } from '@/i18n'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
-import { resolvePersistedNetworkMode, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import {
+  resolvePersistedNetworkMode,
+  SETTINGS_STORAGE_KEY
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'

@@ -82,7 +82,7 @@ import {
   legacyZcashHardwareWalletData,
   parseStoredHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
-import { getNetworkConfig } from '@/lib/runtime-network'
+import { getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import {
   CredentialCapsuleWorkerHost,
   CredentialSessionHost,

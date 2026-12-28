@@ -1,5 +1,5 @@
 import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { parseChainId } from '@/core/chains/registry'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {

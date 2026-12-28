@@ -1,6 +1,6 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { getEvmNetworkConfigs, type EvmNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'

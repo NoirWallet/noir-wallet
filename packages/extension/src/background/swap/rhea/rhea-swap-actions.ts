@@ -9,7 +9,7 @@ import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createEvmMessageExecution } from '../../chains/evm/evm-signing'
 import { createSolanaSigner } from '../../chains/native/native-signing'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from '../../chains/native/native-transaction-monitor'

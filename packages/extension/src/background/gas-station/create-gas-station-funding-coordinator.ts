@@ -1,6 +1,6 @@
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { launchMultichainHardwareSignTab } from '@/lib/hardware-tab'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'

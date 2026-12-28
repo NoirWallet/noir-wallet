@@ -1,5 +1,5 @@
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import {
   BITCOIN_WALLET_RUNTIME_ERROR_CODES,

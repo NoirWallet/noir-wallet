@@ -16,9 +16,9 @@ import {
 } from '@/config/networks'
 import {
   findChainEndpointOverride,
-  getActiveChainEndpointSettings,
   type CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   getBitcoinChainId,
@@ -27,7 +27,7 @@ import {
 } from '@/core/chains/registry'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
 import { assetChainMap } from './format'
-import { DEFAULT_NETWORK, getNetworkConfig } from './runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import type { Network } from '@/types'
 
 type ExplorerTarget = Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'> & {

@@ -17,24 +17,25 @@ export interface EvmBalanceContext {
   >
 }
 
-export function evmBalanceReaders(
+export function evmBalanceReader(
   chain: ChainDefinition,
   context: EvmBalanceContext
-): readonly BalanceReader[] {
-  return context.evmNetworks
-    .filter(config => parseChainId(config.chainId).id === chain.id)
-    .map(config => {
-      const portfolio = new EvmPortfolioCoordinator({
-        ...context.common,
-        chainId: chain.id,
-        rpc: context.evmRpc(config),
-        ...context.identityReaders
-      })
-      return {
-        supportsTokenDiscovery: true,
-        readCachedActiveSource: () => portfolio.readCachedActiveSource(),
-        refreshActiveSource: options =>
-          portfolio.refreshActiveSource(options.trackBlockHeight?.(chain.id))
-      }
-    })
+): BalanceReader {
+  const [config, duplicate] = context.evmNetworks.filter(
+    config => parseChainId(config.chainId).id === chain.id
+  )
+  if (!config) throw new Error(`Missing matching balance source for ${chain.id}`)
+  if (duplicate) throw new Error(`Duplicate balance sources for ${chain.id}`)
+  const portfolio = new EvmPortfolioCoordinator({
+    ...context.common,
+    chainId: chain.id,
+    rpc: context.evmRpc(config),
+    ...context.identityReaders
+  })
+  return {
+    supportsTokenDiscovery: true,
+    readCachedActiveSource: () => portfolio.readCachedActiveSource(),
+    refreshActiveSource: options =>
+      portfolio.refreshActiveSource(options.trackBlockHeight?.(chain.id))
+  }
 }

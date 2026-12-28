@@ -21,7 +21,7 @@ import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-s
 import { buildExplorerChainOptions } from '@/services/account/chain-settings-options'
 import { subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   buildCustomExplorer,
   buildExplorerSelectionSettings,

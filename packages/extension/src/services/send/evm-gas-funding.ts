@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatInsufficientBalance } from '@/lib/format'
 import type { PortfolioReadModel } from '@/core/portfolio'

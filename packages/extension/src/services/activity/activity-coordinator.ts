@@ -9,7 +9,7 @@ import type { ActivityReadOptions } from '@/core/chains/contracts/history'
 import type { Transaction } from '@/types'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
-import { projectZcashV1Activity } from './zcash-v1-activity-source'
+import { projectZcashV1Activity } from '@/infrastructure/activity/zcash-v1-activity-source'
 
 type ActivityStorageRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
 

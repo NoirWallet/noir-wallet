@@ -130,6 +130,40 @@ export function buildFixedShieldFundsRequest(
   })
 }
 
+export function buildShieldMoveRequest(
+  input: Omit<Parameters<typeof buildShieldTransferRequest>[0], 'dedupKey'> & {
+    readonly fixedDirection?: ShieldFundsDirection
+    readonly ownTransparentAddress?: string
+    readonly ownSolanaAddress?: string
+  },
+  mode:
+    | { readonly kind: 'review'; readonly dedupKey: string }
+    | { readonly kind: 'station-preview' }
+): PrepareConfidentialFundingRequest {
+  const { fixedDirection, ownTransparentAddress, ownSolanaAddress, destination, ...route } = input
+  const request = {
+    ...route,
+    feeSelection:
+      mode.kind === 'review' && route.from === 'shield' ? undefined : route.feeSelection,
+    ...(mode.kind === 'review' ? { dedupKey: mode.dedupKey } : {})
+  }
+  return fixedDirection
+    ? buildFixedShieldFundsRequest({
+        ...request,
+        direction: fixedDirection,
+        accountDomain:
+          (fixedDirection === 'shield' ? route.from : route.to) === 'private'
+            ? 'private'
+            : 'public',
+        ownTransparentAddress,
+        ownSolanaAddress
+      })
+    : buildShieldTransferRequest({
+        ...request,
+        ...(mode.kind === 'review' && route.from === 'shield' && destination ? { destination } : {})
+      })
+}
+
 export function matchesFixedShieldFundsRecipient(
   review: ConfidentialFundingReview,
   request: PrepareConfidentialFundingRequest,

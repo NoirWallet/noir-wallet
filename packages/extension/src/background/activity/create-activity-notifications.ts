@@ -6,7 +6,7 @@ import {
   createInitialProductChainRegistry,
   getZcashChainId
 } from '@/core/chains/registry'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'

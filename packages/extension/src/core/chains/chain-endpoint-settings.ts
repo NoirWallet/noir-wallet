@@ -61,17 +61,6 @@ export const DEFAULT_CHAIN_ENDPOINT_SETTINGS: ChainEndpointSettings = Object.fre
   overrides: Object.freeze([])
 })
 
-let activeChainEndpointSettings: ChainEndpointSettings = DEFAULT_CHAIN_ENDPOINT_SETTINGS
-
-export function setActiveChainEndpointSettings(value?: unknown): ChainEndpointSettings {
-  activeChainEndpointSettings = parseChainEndpointSettings(value)
-  return activeChainEndpointSettings
-}
-
-export function getActiveChainEndpointSettings(): ChainEndpointSettings {
-  return activeChainEndpointSettings
-}
-
 export function getChainEndpointRuntimeKey(settings: ChainEndpointSettings): string {
   return JSON.stringify({
     activeEvmChainId: settings.activeEvmChainId ?? null,

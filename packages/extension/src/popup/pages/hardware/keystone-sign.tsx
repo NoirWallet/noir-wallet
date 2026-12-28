@@ -34,7 +34,6 @@ import {
   type HardwareSignRequest
 } from '@/lib/hardware-tab'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
-import { trackHardwareBroadcast } from '@/services/workflows/hardware-broadcast'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
@@ -402,8 +401,6 @@ export function KeystoneSign() {
       }
       const hash = submission.txHash
       broadcastHash = hash
-
-      await trackHardwareBroadcast(request, accountKey, transactionId, hash, sentAmount)
 
       let originResultPublished = false
       if (request.reportToOrigin) {

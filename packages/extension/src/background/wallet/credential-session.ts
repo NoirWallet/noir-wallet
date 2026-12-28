@@ -7,7 +7,10 @@ import {
 import { WALLET_CONFIG } from '@/config/wallet'
 import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { RPCSchema } from '@/core/worker/types'
-import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  resolvePersistedAutoLockMs
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { credentialLifecycle } from './credential-lifecycle'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'

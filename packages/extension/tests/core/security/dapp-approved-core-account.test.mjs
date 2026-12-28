@@ -21,7 +21,9 @@ function loadWalletCore(client) {
   const module = { exports: {} }
   const dependencies = {
     '../worker/client': { getWorkerClient: () => client },
-    '@/lib/runtime-network': { getNetworkConfig: () => ({ rpcUrl: 'http://localhost' }) },
+    '@/infrastructure/chains/runtime-network': {
+      getNetworkConfig: () => ({ rpcUrl: 'http://localhost' })
+    },
     '@/lib/big': {
       safeBig: value => ({
         times: multiplier => ({ toFixed: () => String(Number(value) * multiplier) }),

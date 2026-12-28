@@ -16,7 +16,7 @@ import {
 } from '@/popup/components/ui/dialog'
 import { Input } from '@/popup/components/ui/input'
 import { useAddressBookStore } from '@/store/address-book-store'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { cn } from '@/lib/utils'
 import {
   ALL_EVM_NETWORKS_CHOICE,

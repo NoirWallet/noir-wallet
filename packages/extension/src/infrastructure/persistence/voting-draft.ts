@@ -8,10 +8,13 @@ import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import type { VotingProposal } from '@/core/worker/types'
 import { isRuntimeRecord } from '@/lib/runtime-message-security'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import type { VotingChoices } from '@/core/zcash/voting'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
-import { resolvePersistedNetworkMode, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import {
+  resolvePersistedNetworkMode,
+  SETTINGS_STORAGE_KEY
+} from '@/infrastructure/persistence/wallet-settings-storage'
 
 interface VotingDraftScope extends WalletAccountContext {
   roundId: string

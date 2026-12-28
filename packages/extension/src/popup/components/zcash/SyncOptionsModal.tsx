@@ -5,7 +5,7 @@ import { Button } from '../ui/button'
 import { DatePicker } from '../ui/date-picker'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import dayjs from '@/lib/dayjs'
 
 export type SyncStart =

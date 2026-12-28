@@ -13,7 +13,7 @@ import {
   withWalletSettingsLock,
   updatePersistedWalletSettings,
   SETTINGS_STORAGE_KEY
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 
 const TRANSPORT_PRIVATE_BROADCAST_SETTING = 'privateTransportEnabled'
 /** The request groups the user routes through the private network once the main switch is on. */

@@ -20,7 +20,7 @@ import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
-import { DEFAULT_NETWORK } from '../../../src/lib/runtime-network-mode.ts'
+import { DEFAULT_NETWORK } from '../../../src/infrastructure/chains/runtime-network-mode.ts'
 import {
   filterActivityItems,
   groupActivityItemsByDate

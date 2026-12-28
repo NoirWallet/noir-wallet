@@ -9,17 +9,14 @@ import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { openModal } from '@/popup/provider/ModalManager'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/hardware/wallet-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { offerSaveRecipient } from '@/popup/components/address-book/save-recipient-prompt'
 import { resyncZcashWallet } from '@/services/chains/zcash/zcash-settings-client'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
-import {
-  usesWalletSigning,
-  runWalletConfirm,
-  authorizeWalletOrderStatus
-} from '@/services/hardware/wallet-signing'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { authorizeWalletOrderStatus } from '@/popup/lib/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'

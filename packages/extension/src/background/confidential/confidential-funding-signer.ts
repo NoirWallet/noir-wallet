@@ -21,7 +21,7 @@ import type {
 import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type {
   EvmMessageExecution,
   EvmMessageRequest

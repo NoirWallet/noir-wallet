@@ -3,7 +3,7 @@ import {
   isAccountNetworkEnabled,
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { AccountData, WalletItem } from '@/types'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 

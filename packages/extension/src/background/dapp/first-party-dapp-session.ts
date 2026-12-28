@@ -2,7 +2,7 @@ import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin'
 import type { AccountRef } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { formatWalletNameAtIndex } from '@/lib/format'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   type AccountNetworkSummary,
   type AccountNetworksCoordinator

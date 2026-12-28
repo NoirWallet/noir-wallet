@@ -6,7 +6,7 @@ import {
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveEvmChainIconAlias } from '@/config/icons'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { Eip1193ProviderError, type ParsedEip1193ChainRequest } from '@/core/dapp/eip1193'
 
 export interface EvmDAppNetworkSwitchOptions {

@@ -14,7 +14,7 @@ import {
   type AddressGatedChainRegistry
 } from '@/core/chains/registry'
 import type { KeyDomainId } from '@/core/keyring/domain'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
