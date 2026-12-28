@@ -112,10 +112,22 @@ async function readFourMemeOmniTradeHistoryRecordIdBySender(
 ): Promise<string | undefined> {
   const url = new URL(HISTORY_URL)
   url.searchParams.set('sender', sender)
-  url.searchParams.set('page_number', '1')
-  url.searchParams.set('page_size', '20')
-  const data = await getFourMemeRheaJson(url.toString(), 'Privacy Mode status is unavailable.')
-  return readFourMemeOmniTradeHistoryRecordId(data, sourceHash)
+  const pageSize = 20
+  url.searchParams.set('page_size', String(pageSize))
+  const unavailable = 'Privacy Mode status is unavailable.'
+  const seen = new Set<string>()
+  for (let page = 1; page <= 50; page++) {
+    url.searchParams.set('page_number', String(page))
+    const data = await getFourMemeRheaJson(url.toString(), unavailable)
+    const records = asRecord(data)?.record_list
+    if (!Array.isArray(records)) throw new Error(unavailable)
+    const recordId = readFourMemeOmniTradeHistoryRecordId(data, sourceHash)
+    if (recordId || records.length < pageSize) return recordId
+    const lastId = readRheaSwapReportRecordId(asRecord(records.at(-1))?.id)
+    if (!lastId || seen.has(lastId)) throw new Error(unavailable)
+    seen.add(lastId)
+  }
+  throw new Error(unavailable)
 }
 
 /** Register the source transaction so Omni Trade can track delivery. */
