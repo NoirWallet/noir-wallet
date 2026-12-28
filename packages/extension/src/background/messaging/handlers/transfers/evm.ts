@@ -1,4 +1,5 @@
 import { backgroundState } from '../../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../../chains/index'
 import { evmFeatureRuntimePolicy } from '../../../bootstrap/feature-flags'
 import { isBoundPrivateMove } from '../../../hardware/private-account'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
@@ -149,7 +150,12 @@ export const evmTransferHandlers: RuntimeHandlerMap = {
     router.getPendingApproval(message.transactionId)
   ),
   APPROVE_EVM_TRANSFER: transfer(
-    (router, message) => router.approve(message.transactionId, message.payloadFingerprint),
+    (router, message) =>
+      getTrustedChainAdapter({
+        family: 'evm',
+        capability: 'transaction',
+        scope: router
+      }).transaction.approve(message.transactionId, message.payloadFingerprint),
     { monitor: true }
   ),
   GET_KEYSTONE_EVM_SIGNING_REQUEST: transfer(
@@ -167,7 +173,12 @@ export const evmTransferHandlers: RuntimeHandlerMap = {
   ),
   REJECT_EVM_TRANSFER: transfer((router, message) => router.reject(message.transactionId)),
   RESUME_EVM_TRANSFER: transfer(
-    (router, message) => router.resumeBroadcast(message.transactionId),
+    (router, message) =>
+      getTrustedChainAdapter({
+        family: 'evm',
+        capability: 'transaction',
+        scope: router
+      }).transaction.resume(message.transactionId),
     { monitor: true }
   ),
   GET_EVM_CONFIRMATION_ESTIMATE: (message, _sender, sendResponse) => {

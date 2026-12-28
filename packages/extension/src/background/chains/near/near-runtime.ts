@@ -1,6 +1,11 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { getNearNetworkConfig } from '@/config/networks'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { NearTransactionMonitor } from '@/services/chains/near/near-transaction-monitor'
+import { getTrustedChainAdapter } from '../index'
 import { networkSwitchNearPending } from '../../bootstrap/context'
 import { areNearOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
@@ -48,8 +53,24 @@ export const nearRuntime: FamilyRuntime = {
       ? createBackgroundNearTransferController(backgroundState.intentsProtocolAssets, settings)
       : null
     backgroundState.nearTransferController = controller
+    const { chainId, rpcUrl } = getNearNetworkConfig(DEFAULT_NETWORK)
     backgroundState.nearTransactionMonitor = controller
-      ? createBackgroundNativeTransactionMonitor('near', controller)
+      ? createBackgroundNativeTransactionMonitor({
+          family: 'near',
+          chainId,
+          alarm: NEAR_TRANSACTION_MONITOR_ALARM,
+          label: CHAIN_FAMILY_POLICY.near.label,
+          controller: getTrustedChainAdapter({
+            family: 'near',
+            capability: 'recovery',
+            scope: controller
+          }).recovery,
+          monitor: new NearTransactionMonitor({
+            repository: new IndexedDbTransactionRepository(),
+            chainId,
+            rpc: createConfiguredNearRpcClient({ chainId, rpcUrl })
+          })
+        })
       : null
     return () => {
       const handler = controller ? createBackgroundNearDAppHandler(settings) : null

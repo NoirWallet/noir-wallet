@@ -1,8 +1,13 @@
 import { formatInsufficientBalance } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
-import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import type {
+  EvmTransferPrepareOptions,
+  EvmTransferReview
+} from '@/services/chains/evm/evm-wallet-client'
+import { getChainAdapter } from '@/services/chains'
 import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
+
+const evmAdapter = getChainAdapter('evm')
 
 export type EvmSendSourceMode = 'main' | 'private'
 
@@ -12,7 +17,7 @@ export function getEvmSendReviewError(
   balance: Omit<Parameters<typeof getEvmTransferBalanceError>[0], 'maximumFeeRaw'>
 ): { kind: 'review' | 'balance'; message: string } | null {
   const summary = review.review.summary
-  const fee = transferAdapters.evm.reviewFee(review)
+  const fee = evmAdapter.transaction.reviewFee(review)
   if (
     !fee ||
     summary.schema !== 'evm.transaction.v1' ||
@@ -59,10 +64,10 @@ export async function estimateRepricedEvmMaximum(input: {
   readonly recipient: string
   readonly availableRaw: string
   readonly nativeSymbol?: string
-  readonly options: Parameters<typeof transferAdapters.evm.buildTransaction>[1]
+  readonly options: EvmTransferPrepareOptions
 }) {
   const half = BigInt(input.availableRaw) / 2n
-  return transferAdapters.evm.probe(
+  return evmAdapter.transaction.probe(
     [
       {
         assetId: input.assetId,
@@ -72,7 +77,7 @@ export async function estimateRepricedEvmMaximum(input: {
       input.options
     ],
     review => {
-      const fee = transferAdapters.evm.reviewFee(review)
+      const fee = evmAdapter.transaction.reviewFee(review)
       if (!fee) throw new Error('The wallet returned an invalid EVM review.')
       return resolveEvmNativeMaximumAmount(input.availableRaw, fee.amountRaw, input.nativeSymbol)
     },

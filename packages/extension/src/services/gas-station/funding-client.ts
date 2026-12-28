@@ -2,6 +2,17 @@ import type {
   GasStationFundingStartInput,
   GasStationFundingTask
 } from '@/core/gas-station/funding-task'
+import { parseTransactionGraph } from '@/core/transactions/domain'
+import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
+
+export function getFundedTransfer(task?: GasStationFundingTask | null): TransferSubmission | null {
+  const result = task?.result
+  if (result?.kind !== 'public-send' || !result.graph) return null
+  return {
+    status: result.status === 'signed-pending-broadcast' ? result.status : 'broadcast',
+    graph: parseTransactionGraph(result.graph)
+  }
+}
 
 async function sendFundingMessage(message: Record<string, unknown>): Promise<unknown> {
   const response: unknown = await chrome.runtime.sendMessage(message)

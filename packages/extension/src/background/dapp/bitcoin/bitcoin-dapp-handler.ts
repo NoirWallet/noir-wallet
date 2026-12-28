@@ -20,7 +20,7 @@ import {
   type BitcoinSigningOptions
 } from '../../chains/bitcoin/bitcoin-signing'
 import type { DAppHandler } from '../dapp-handler'
-import { dappSigningAdapters } from '../signing-adapters'
+import { getTrustedChainAdapter, type TrustedSigningScope } from '../../chains/index'
 import type {
   ActiveBitcoinDiscoveryContext,
   ActiveBitcoinPortfolioSource
@@ -630,7 +630,7 @@ export class BackgroundBitcoinDAppHandler {
     operation: 'message' | 'transaction',
     origin: string,
     tabInfo: BitcoinDAppTabInfo
-  ): Parameters<typeof dappSigningAdapters.bitcoin.signMessage>[0] {
+  ): TrustedSigningScope<'bitcoin'> {
     return {
       active,
       signer: bitcoinAccountSigner(active, this.options, operation),
@@ -645,10 +645,11 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinMessageRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    return dappSigningAdapters.bitcoin.signMessage(
-      this.signingContext(active, 'message', origin, tabInfo),
-      parsed
-    )
+    return getTrustedChainAdapter({
+      family: 'bitcoin',
+      capability: 'signing',
+      scope: this.signingContext(active, 'message', origin, tabInfo)
+    }).signing.signMessage(parsed)
   }
 
   private async signPsbt(
@@ -658,10 +659,11 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinPsbtRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    const signedPsbt = await dappSigningAdapters.bitcoin.signPsbt(
-      this.signingContext(active, 'transaction', origin, tabInfo),
-      parsed
-    )
+    const signedPsbt = await getTrustedChainAdapter({
+      family: 'bitcoin',
+      capability: 'signing',
+      scope: this.signingContext(active, 'transaction', origin, tabInfo)
+    }).signing.signPsbt(parsed)
     const signedPsbtHex = bytesToHex(base64ToBytes(signedPsbt))
     if (!parsed.autoFinalized) return signedPsbtHex
     try {

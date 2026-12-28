@@ -9,7 +9,7 @@ import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transact
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmWalletClient } from '@/services/chains/evm/evm-wallet-client'
-import { evmTransferOperations, transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import {
   quoteDepositTransferClient,
   type PreparedQuoteDepositTransfer,
@@ -124,7 +124,8 @@ async function reviewEvm(
   clients?: ReviewClients
 ): Promise<RheaEvmReviewResult | EstimateResult> {
   const rhea = clients?.rhea ?? rheaSwapClient
-  const wallet = clients ? evmTransferOperations(clients.wallet) : transferAdapters.evm
+  const { transaction: evm } = getChainAdapter('evm')
+  const wallet = clients ? evm.withFeeClient(clients.wallet) : evm
   const reject = clients?.reject ?? quoteDepositTransferClient.reject
   const { source, execution, binding, executionMode, debugRequestId, measure, measureRead } = input
   const { quoteHandle } = binding
@@ -149,7 +150,7 @@ async function reviewEvm(
       chainId,
       owner: source.refundAddress,
       executionMode,
-      getTokenAllowance: clients?.wallet.getTokenAllowance ?? transferAdapters.evm.getTokenAllowance
+      getTokenAllowance: clients?.wallet.getTokenAllowance ?? evm.getTokenAllowance
     })
   )
   if (!input.isCurrent()) return { kind: 'cancelled' }
@@ -223,7 +224,7 @@ async function reviewEvm(
       debugRequestId
     }
     return nativeTransfer
-      ? measure('evm-prepare-transfer', () => wallet.buildTransaction(transferIntent(), options))
+      ? measure('evm-prepare-transfer', () => wallet.prepareRheaTransfer(transferIntent(), options))
       : measure('evm-prepare-contract-call', () =>
           wallet.prepareContractCall(callIntent(), options)
         )

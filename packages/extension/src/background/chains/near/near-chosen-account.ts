@@ -84,7 +84,6 @@ export async function writeChosenNearChainAccount(input: {
     keyDomainId: input.walletId,
     accountIndex: account.derivationIndex,
     network: target,
-    solanaEnabled: false,
     nearEnabled: true,
     nearIdentity: { address: input.identity, implicitAddress: input.implicitAddress }
   })

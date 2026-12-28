@@ -1,9 +1,7 @@
-import { addressAdapters } from '@/core/chains/registry/addresses'
 import { useTranslation } from '@/i18n'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import type { SolanaTransferSubmission } from '@/services/chains/solana/solana-wallet-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
-import { approveWalletTransfer, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import { matchesSolanaReview } from '@/services/send/send-transfer-model'
 import {
@@ -16,12 +14,16 @@ import {
   type RegisteredNetworkSendFormProps
 } from '../transaction/network-send-form-shared'
 
+const solanaAdapter = getChainAdapter('solana')
+
 export function SolanaNetworkSendForm({ flow, selection, active }: RegisteredNetworkSendFormProps) {
   const { t } = useTranslation()
   const { activeAccount } = useActiveAccountNetworks()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const initialRecipient = flow.returnDraft?.recipient ?? flow.publicPrivateDraft?.recipient
   const initialAmount = flow.returnDraft?.amount ?? flow.publicPrivateDraft?.amount
+  const transaction = () =>
+    requireAccountTransfer('solana', selection.chain.chain.id, activeAccount)
 
   return (
     <ConfiguredSendTransfer
@@ -36,10 +38,9 @@ export function SolanaNetworkSendForm({ flow, selection, active }: RegisteredNet
         selection,
         initialRecipient,
         initialAmount,
-        onSubmitted: (value: SolanaTransferSubmission) =>
-          flow.setSubmission({ family: 'solana', value }),
+        onSubmitted: value => flow.setSubmission({ family: 'solana', value }),
         parseRecipient: value =>
-          addressAdapters.solana.validateAddress(value, selection.chain.chain),
+          solanaAdapter.address.validateAddress(value, selection.chain.chain),
         recipientPlaceholder: t('onboarding.networkAddress', {
           network: formatPortfolioNetworkName(selection.chain)
         }),
@@ -49,16 +50,12 @@ export function SolanaNetworkSendForm({ flow, selection, active }: RegisteredNet
         feeDecimals: 9,
         feeSymbol: 'SOL',
         totalLabel: t('portfolio.total'),
-        prepare: transferAdapters.solana.buildTransaction,
-        approve: review =>
-          approveWalletTransfer(hostedSigning, () =>
-            transferAdapters.solana.sendTransaction(review)
-          ),
-        reject: transferAdapters.solana.reject,
-        estimateFee: intent =>
-          transferAdapters.solana.estimateFee(intent, selection.chain.chain.id),
+        transaction,
+        hostedSigning,
+        reject: solanaAdapter.transaction.reject,
+        estimateFee: intent => transaction().estimateFee(intent),
         matchesReview: matchesSolanaReview,
-        reviewFee: transferAdapters.solana.reviewFee,
+        reviewFee: solanaAdapter.transaction.reviewFee,
         reviewSender: value => value.review.summary.fields.feePayer,
         prepareError: getSolanaSendPrepareError,
         approvalError: getSolanaSendApprovalError

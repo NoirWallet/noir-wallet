@@ -1,9 +1,10 @@
 import { estimateSolanaFee } from '@/services/send/send-transfer-model'
+import { scopedTransfer, type TransferScope } from '../account-transfer'
 import {
   balanceMaximum,
   maximumProbeIntent,
   type TransferMaximumInput
-} from '@/services/send/transfer-maximum-model'
+} from '@/services/send/transfer-maximum'
 import {
   nearIntentsDepositIntent,
   reviewedTransfer,
@@ -38,8 +39,15 @@ function createSolanaTransferCapability(client: ReviewedTransferClient<SolanaWal
   }
 }
 
+const transfer = createSolanaTransferCapability(solanaWalletClient)
+
 export const solanaTransferCapability = {
-  ...createSolanaTransferCapability(solanaWalletClient),
+  ...transfer,
+  forAccount: (scope: TransferScope) =>
+    scopedTransfer(scope, transfer, transfer.buildTransaction, intent =>
+      transfer.estimateFee(intent, scope.chainId)
+    ),
   withClient: createSolanaTransferCapability,
+  getTransferActivity: solanaWalletClient.getTransferActivity,
   resumeBroadcast: solanaWalletClient.resumeTransfer
 }

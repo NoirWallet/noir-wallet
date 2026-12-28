@@ -15,6 +15,7 @@ import type {
   SolanaReadRpc
 } from '@/infrastructure/chains/solana/solana-rpc-types'
 import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
+import { getTrustedChainAdapter } from '../../chains/index'
 import type { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import type { TransactionRepository } from '@/ports/repositories'
 import type { ActiveSolanaTransferContext } from '../../chains/solana/solana-transfer'
@@ -257,7 +258,11 @@ export function createTransactionExecution(options: TransactionOptions) {
 
       return submitRheaTransactions(options, pending, recovering, validate, {
         sourceHash,
-        status: () => solanaTransactionNetworkAdapter.getTransactionStatus(options.rpc, sourceHash),
+        status: () =>
+          getTrustedChainAdapter({ family: 'solana', capability: 'monitor' }).monitor.getStatus(
+            options.rpc,
+            sourceHash
+          ),
         beforeBroadcast: async () => {
           if (
             pending.recentBlockhash &&

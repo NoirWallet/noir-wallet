@@ -21,6 +21,7 @@ import {
 import { EvmTransactionError } from '@/infrastructure/chains/evm'
 import type { EvmTransferApprovalResult } from '@/services/chains/evm/evm-transfer-orchestrator'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
+import { getTrustedChainAdapter } from '../chains/index'
 import type { EvmTransferExecutionMode } from '../chains/evm/evm-transfer-controller'
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
@@ -317,6 +318,11 @@ export class CombinedEvmSwap {
     const router = this.options.router()
     const quote = this.options.quote
     if (!router || !quote) return record
+    const { transaction } = getTrustedChainAdapter({
+      family: 'evm',
+      capability: 'transaction',
+      scope: router
+    })
     const { input, scope } = record
     const readReviewed = async (id: string, fingerprint: string) => {
       const persisted = await this.options.readGraph(scope, id)
@@ -407,9 +413,9 @@ export class CombinedEvmSwap {
       if (canSign) {
         try {
           if (origin(approval)?.status === 'signed' && !record.approvalBroadcast) {
-            submission = await router.resumeBroadcast(input.approvalId)
+            submission = await transaction.resume(input.approvalId)
           } else if (preparedUntil !== undefined && !approvalHash) {
-            submission = await router.approve(
+            submission = await transaction.approve(
               input.approvalId,
               input.approvalFingerprint,
               authorize
@@ -452,7 +458,7 @@ export class CombinedEvmSwap {
     if (record.swap && swapPreparedUntil === undefined) {
       const { id } = record.swap
       if (swapHash && swapOrigin?.status === 'signed' && canSign && !expired) {
-        return this.submitSwap(record, base, id, () => router.resumeBroadcast(id))
+        return this.submitSwap(record, base, id, () => transaction.resume(id))
       }
       if (expired && approvalHash !== record.progress.approvalHash) {
         return this.update(record, { ...base, status: 'submitting' })
@@ -497,7 +503,7 @@ export class CombinedEvmSwap {
         record,
         base,
         id,
-        () => router.approve(id, fingerprint, authorize),
+        () => transaction.approve(id, fingerprint, authorize),
         swapPreparedUntil
       )
     }

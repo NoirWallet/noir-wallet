@@ -1,4 +1,5 @@
 import { backgroundState } from '../../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../../chains/index'
 import { NEAR_TRANSACTION_MONITOR_ALARM } from '../../../chains/native/native-transaction-monitor'
 import { createNearWalletRuntimeError } from '@/core/chains/near'
 import { mapNearWalletRuntimeError } from '../../../chains/near/near-wallet-runtime-error'
@@ -28,7 +29,11 @@ export const nearTransferHandlers: RuntimeHandlerMap = {
   APPROVE_NEAR_TRANSFER: transfer(
     (nearController, message, sender) =>
       runWithSigningHost(sender, () =>
-        nearController.approve(message.transactionId, message.payloadFingerprint)
+        getTrustedChainAdapter({
+          family: 'near',
+          capability: 'transaction',
+          scope: nearController
+        }).transaction.approve(message.transactionId, message.payloadFingerprint)
       ),
     { monitor: true }
   ),
@@ -36,7 +41,12 @@ export const nearTransferHandlers: RuntimeHandlerMap = {
     nearController.reject(message.transactionId)
   ),
   RESUME_NEAR_TRANSFER: transfer(
-    (nearController, message) => nearController.resumeBroadcast(message.transactionId),
+    (nearController, message) =>
+      getTrustedChainAdapter({
+        family: 'near',
+        capability: 'transaction',
+        scope: nearController
+      }).transaction.resume(message.transactionId),
     { monitor: true }
   )
 }

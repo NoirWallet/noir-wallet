@@ -1,5 +1,6 @@
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
 import { backgroundState, runtimeNetworkReady } from './runtime-state'
+import { getTrustedChainAdapter } from '../chains/index'
 import { backgroundServices } from './services'
 import { mountNetworkBackgroundServices } from './compose'
 import { initializeChainMonitors } from './chain-runtime'
@@ -160,7 +161,11 @@ export async function restoreStuckWithdrawMonitors(): Promise<void> {
       DEFAULT_NETWORK === 'mainnet'
         ? transactionMonitor.restorePendingWithdrawals(accountScopes)
         : Promise.resolve(),
-      zcashTxMonitor.restoreStuckWithdrawals(accountScopes),
+      getTrustedChainAdapter({
+        family: 'zcash',
+        capability: 'recovery',
+        scope: zcashTxMonitor
+      }).recovery.restoreStuckWithdrawals(accountScopes),
       backgroundServices.backgroundNetworkServicesReady.then(() =>
         backgroundServices.rheaSwapTransactionMonitor?.restorePendingZcashSwaps(accountScopes)
       )

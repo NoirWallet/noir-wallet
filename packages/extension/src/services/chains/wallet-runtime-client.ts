@@ -21,7 +21,10 @@ export type WalletRuntimeMessenger = (
 
 export interface TransferReview {
   readonly graph: TransactionGraph
-  readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
+  readonly review: {
+    readonly chainId: string
+    readonly payloadFingerprint: { readonly digestHex: string }
+  }
 }
 
 export type ReviewedTransferClient<
@@ -39,7 +42,7 @@ export function reviewedTransfer<
 }) {
   return {
     buildTransaction: client.prepareTransfer,
-    sendTransaction: (review: Review) =>
+    sendTransaction: (review: TransferReview) =>
       client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex),
     reject: client.rejectTransfer,
     async probe<Result>(args: Build, read: (review: Review) => Result, bestEffort = false) {

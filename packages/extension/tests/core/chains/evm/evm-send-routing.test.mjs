@@ -18,12 +18,10 @@ import {
   readEvmSendDestinationSupport
 } from '../../../../src/services/send/evm-send-catalog.ts'
 import { createRheaSwapClient } from '../../../../src/services/swap/rhea/rhea-swap-client.ts'
-import {
-  createNativeTransferSource,
-  estimateNativeTransferMaximum
-} from '../../../../src/services/send/transfer-maximum.ts'
+import { createNativeTransferSource } from '../../../../src/services/send/transfer-maximum.ts'
 import { estimateRheaRouteMaximum } from '../../../../src/services/swap/rhea/route-maximum.ts'
-import { transferAdapters } from '../../../../src/services/chains/transfer-adapters.ts'
+import { requireAccountTransfer } from '../../../../src/services/chains/index.ts'
+import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapSessionCoordinator
@@ -464,41 +462,70 @@ it('reads Send network support from existing single-chain caches without fetchin
   assert.deepEqual(reads, [])
 })
 
-it('prepares native and ERC-20 direct Max probes from PEA without a privacy quote or approval', async () => {
+it('prepares native and ERC-20 direct Max probes from PEA without a privacy quote or approval', async context => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  context.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+  const network = createInitialProductChainRegistry('mainnet').resolve(chain.id)
+  const transaction = requireAccountTransfer(
+    'evm',
+    chain.id,
+    {
+      walletId: 'wallet:1',
+      accountId: 'account:1',
+      accountIndex: 0,
+      active: true,
+      walletSource: { kind: 'software' },
+      networks: [{ chain: network, addresses: [{ value: main }], privateExecutionAddress: pea }]
+    },
+    'private'
+  )
   for (const definition of [native, erc20]) {
     const calls = []
     const asset = {
       asset: definition,
       metadata: { decimals: 18, symbol: 'TEST' },
-      balance: { availableRaw: '99999', mainRaw: '2000', privateOnchainRaw: '1000' }
+      balance: { availableRaw: '999999', mainRaw: '200000', privateOnchainRaw: '100000' }
     }
     const source = createNativeTransferSource({
       asset,
       chain: { chain },
       availableRaw: resolveEvmSendAvailableRaw(asset.balance, 'private')
     })
-    const adapters = {
-      evm: transferAdapters.evm.withClient({
-        estimateTransferFee: async (intent, options) => {
-          calls.push({ intent, options })
+    globalThis.chrome = {
+      runtime: {
+        sendMessage: async message => {
+          calls.push(message)
           return {
-            maximumFeeWei: '100',
-            ...(definition.kind === 'native' ? { amountIndependent: true } : {})
+            result: {
+              chainId: chain.id,
+              maximumFeeWei: '21000',
+              gasLimit: '21000',
+              maxFeePerGasWei: '1',
+              maxPriorityFeePerGasWei: '1',
+              amountIndependent: definition.kind === 'native'
+            }
           }
-        },
-        rejectTransfer: async id => calls.push({ rejected: id }),
-        approveTransfer: async () => assert.fail('Max cannot submit')
-      })
+        }
+      }
     }
-    const result = await estimateNativeTransferMaximum(
-      { source, recipient, executionMode: 'private' },
-      adapters
-    )
-    assert.equal(calls[0].options.executionMode, 'private')
-    assert.equal(calls[0].intent.assetId, definition.id)
-    assert.equal(calls[0].intent.recipient, recipient)
-    assert.equal(result.amountRaw, definition.kind === 'native' ? '875' : '1000')
-    assert.equal(calls.length, 1)
+    const result = await transaction.estimateMax({ source, recipient })
+    assert.deepEqual(calls, [
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        executionMode: 'private',
+        intent: {
+          assetId: definition.id,
+          recipient,
+          amountRaw: definition.kind === 'native' ? '1' : '100000'
+        }
+      }
+    ])
+    assert.equal(result.amountRaw, definition.kind === 'native' ? '73750' : '100000')
   }
 })
 

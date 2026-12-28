@@ -185,6 +185,11 @@ test.describe('Account networks coordinator', () => {
       removed: new Set(['zcash']),
       needsSoftwareMetadataSync: true
     })
+    expect(resolveNetworkChanges(account, 'mainnet', ['evm', 'near', 'solana'])).toEqual({
+      added: new Set(['solana']),
+      removed: new Set(),
+      needsSoftwareMetadataSync: true
+    })
   })
 
   test('uses 12-word defaults and hides unselected Zcash from catalog and dApp chains', async () => {

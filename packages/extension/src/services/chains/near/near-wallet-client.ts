@@ -1,3 +1,4 @@
+import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import {
   NEAR_WALLET_RUNTIME_ERROR_CODES,
   createNearWalletRuntimeError,
@@ -28,17 +29,8 @@ import {
   type WalletRuntimeMessenger
 } from '../wallet-runtime-client'
 
-export interface NearTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
-
-export interface NearPrivateSendIntent {
+export interface NearPrivateSendIntent extends TransferIntent {
   readonly source: 'main' | 'incognito'
-  readonly assetId: string
-  readonly amountRaw: string
-  readonly recipient: string
   readonly slippageTolerance: number
   readonly deadline: string
   readonly quote: unknown
@@ -81,7 +73,7 @@ export class NearWalletClientError extends Error {
 
 export interface NearWalletClient {
   readonly prepareTransfer: (
-    intent: NearTransferIntent,
+    intent: TransferIntent,
     options?: Readonly<{
       nearIntentsBinding?: NearIntentsTransactionBinding
       stationPaysGas?: boolean
@@ -151,7 +143,7 @@ function isPlainQuote(value: unknown): boolean {
   return prototype === Object.prototype || prototype === null
 }
 
-function parseIntent(value: NearTransferIntent): NearTransferIntent {
+function parseIntent(value: TransferIntent): TransferIntent {
   const record = readRecord(value, 'NEAR transfer intent')
   assertExactKeys(record, ['assetId', 'recipient', 'amountRaw'], 'NEAR transfer intent')
   if (
@@ -193,7 +185,7 @@ function storageDepositMatches(args: string, recipient: string | undefined): boo
 function parseReview(
   value: unknown,
   expectedTransactionId?: TransactionId,
-  expectedIntent?: NearTransferIntent
+  expectedIntent?: TransferIntent
 ): NearTransferReview {
   const record = readRecord(value, 'NEAR transfer review')
   assertExactKeys(record, ['graph', 'debit', 'review'], 'NEAR transfer review')
@@ -459,7 +451,7 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
 
   return Object.freeze({
     prepareTransfer: async (
-      intentValue: NearTransferIntent,
+      intentValue: TransferIntent,
       options?: Readonly<{
         nearIntentsBinding?: NearIntentsTransactionBinding
         stationPaysGas?: boolean

@@ -70,6 +70,7 @@ import {
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import type { NearCommitBroadcastRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near-transaction-network-adapter'
+import { getTrustedChainAdapter } from '../../chains/index'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
   IndexedDbStorageV2Repository,
@@ -806,10 +807,10 @@ export function createBatchExecution(options: BatchOptions) {
     validate: () => Promise<void>
   ) {
     const { sourceHash, transaction } = signed
-    const lookup = () => nearTransactionNetworkAdapter.getTransactionStatus(rpc, sourceHash, sender)
-    const readStatus = async () => (await lookup()).status
+    const { getStatus } = getTrustedChainAdapter({ family: 'near', capability: 'monitor' }).monitor
+    const lookup = () => getStatus(rpc, sourceHash, sender)
     if (recovering) {
-      const status = await readStatus()
+      const { status } = await lookup()
       if (status === 'failed')
         throw new NearSwapCommitError('RHEA Swap NEAR transaction failed on chain', 'reverted')
       if (status !== 'unknown') return status === 'executed' || status === 'final'

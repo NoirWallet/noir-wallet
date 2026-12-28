@@ -1,7 +1,8 @@
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
+import { scopedTransfer, type TransferScope } from '../account-transfer'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
-import type { TransferMaximumInput } from '@/services/send/transfer-maximum-model'
+import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
 import {
   assertQuoteDepositAmount,
   nearIntentsDepositIntent,
@@ -9,7 +10,12 @@ import {
   type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
-import { evmWalletClient, type EvmTransferReview, type EvmWalletClient } from './evm-wallet-client'
+import {
+  evmWalletClient,
+  type EvmTransferPrepareOptions,
+  type EvmTransferReview,
+  type EvmWalletClient
+} from './evm-wallet-client'
 
 type FeeClient = Pick<
   EvmWalletClient,
@@ -24,10 +30,15 @@ function evmFeeOperations(client: FeeClient) {
   }
 }
 
-export function evmTransferOperations(
-  client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>
-) {
-  return { buildTransaction: client.prepareTransfer, ...evmFeeOperations(client) }
+function evmTransferOperations(client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>) {
+  return {
+    ...evmFeeOperations(client),
+    prepareRheaTransfer: (
+      intent: Parameters<EvmWalletClient['prepareTransfer']>[0],
+      options: EvmTransferPrepareOptions &
+        Required<Pick<EvmTransferPrepareOptions, 'rheaSwapBinding'>>
+    ) => client.prepareTransfer(intent, options)
+  }
 }
 
 function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
@@ -133,7 +144,7 @@ async function calculateEvmMaximum(
 
 function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletClient> & FeeClient) {
   const transfer = reviewedTransfer(client)
-  const fees = evmFeeOperations(client)
+  const fees = evmTransferOperations(client)
   return {
     ...transfer,
     ...fees,
@@ -160,9 +171,23 @@ function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletCli
   }
 }
 
+const transfer = createEvmTransferCapability(evmWalletClient)
+
 export const evmTransferCapability = {
-  ...createEvmTransferCapability(evmWalletClient),
+  ...transfer,
+  forAccount: (scope: TransferScope) =>
+    scopedTransfer(
+      scope,
+      transfer,
+      (
+        intent,
+        options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
+      ) => transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
+      (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
+    ),
   withClient: createEvmTransferCapability,
+  getTransferActivity: evmWalletClient.getTransferActivity,
+  withFeeClient: evmTransferOperations,
   getTokenAllowance: evmWalletClient.getTokenAllowance,
   resumeBroadcast: evmWalletClient.resumeTransfer,
   getConfirmationEstimate: evmWalletClient.getConfirmationEstimate,

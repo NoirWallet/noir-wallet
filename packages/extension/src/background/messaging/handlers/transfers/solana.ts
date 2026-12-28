@@ -1,4 +1,5 @@
 import { backgroundState } from '../../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../../chains/index'
 import { createSolanaWalletRuntimeError } from '@/core/chains/solana'
 import { mapSolanaWalletRuntimeError } from '../../../chains/solana/solana-wallet-runtime-error'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from '../../../chains/native/native-transaction-monitor'
@@ -23,7 +24,11 @@ export const solanaTransferHandlers: RuntimeHandlerMap = {
   APPROVE_SOLANA_TRANSFER: transfer(
     (solanaController, message, sender) =>
       runWithSigningHost(sender, () =>
-        solanaController.approve(message.transactionId, message.payloadFingerprint)
+        getTrustedChainAdapter({
+          family: 'solana',
+          capability: 'transaction',
+          scope: solanaController
+        }).transaction.approve(message.transactionId, message.payloadFingerprint)
       ),
     { monitor: true }
   ),
@@ -31,7 +36,12 @@ export const solanaTransferHandlers: RuntimeHandlerMap = {
     solanaController.reject(message.transactionId)
   ),
   RESUME_SOLANA_TRANSFER: transfer(
-    (solanaController, message) => solanaController.resumeBroadcast(message.transactionId),
+    (solanaController, message) =>
+      getTrustedChainAdapter({
+        family: 'solana',
+        capability: 'transaction',
+        scope: solanaController
+      }).transaction.resume(message.transactionId),
     { monitor: true }
   )
 }

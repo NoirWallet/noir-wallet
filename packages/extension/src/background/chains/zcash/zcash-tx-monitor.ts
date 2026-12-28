@@ -7,7 +7,7 @@ import {
   type TxLookup,
   type ZcashConfirmationRpc
 } from '@/infrastructure/chains/zcash/zcash-node-rpc'
-import { zcashTransactionNetworkAdapter } from '@/infrastructure/zcash/transaction-network-adapter'
+import { getTrustedChainAdapter } from '../index'
 import {
   decideMonitorSignal,
   isExpiredAtTip,
@@ -452,6 +452,10 @@ export class ZcashTxMonitor {
       const record = records.find(candidate => candidate.id === tx.transactionId)
       if (!record) return
       const rpc = getNetworkConfig(DEFAULT_NETWORK)
+      const { getStatus } = getTrustedChainAdapter({
+        family: 'zcash',
+        capability: 'monitor'
+      }).monitor
       if (record.status === 'failed') {
         const recordHash = record.txHash?.trim().toLowerCase()
         const recoverable =
@@ -459,7 +463,7 @@ export class ZcashTxMonitor {
           (tx.type == null || record.type === tx.type) &&
           (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
         if (recoverable) {
-          const lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
+          const lookup = await getStatus(rpc, tx.txHash)
           if (lookup.status === 'confirmed') {
             if (lookup.confirmations >= ZCASH_CONFIRMATIONS) {
               await this.finalizeTx(
@@ -496,7 +500,7 @@ export class ZcashTxMonitor {
         await this.finalizeTx(tx, record.status, 'confirmed', record.confirmations, undefined, true)
         return
       }
-      let lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
+      let lookup = await getStatus(rpc, tx.txHash)
       let expired = false
       const origin = record.txHash?.trim().toLowerCase() === tx.txHash.trim().toLowerCase()
       const expiryHeight = origin ? (record.expiryHeight ?? tx.expiryHeight) : undefined
@@ -509,7 +513,7 @@ export class ZcashTxMonitor {
         const tip = await getBlockCount(rpc)
         expired = isExpiredAtTip(tip, expiryHeight, EXPIRY_BUFFER_BLOCKS)
         if (expired) {
-          lookup = await zcashTransactionNetworkAdapter.getTransactionStatus(rpc, tx.txHash)
+          lookup = await getStatus(rpc, tx.txHash)
         }
       }
 

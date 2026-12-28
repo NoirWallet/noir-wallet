@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { approvalContextMatches } from '../../../src/background/surface/approval-context-policy.ts'
-import { dappSigningAdapters } from '../../../src/background/dapp/signing-adapters.ts'
+import { getTrustedChainAdapter } from '../../../src/background/chains/index.ts'
 
 function approval(overrides = {}) {
   return {
@@ -71,8 +71,12 @@ test('all message signing modes bind their primary signature to the reviewed HD 
     }
   }
 
-  const context = { core, approvedAccountIndex: 3, derivedAccountIndex: 99 }
-  const current = await dappSigningAdapters.zcash.signMessage(context, {
+  const { signing } = getTrustedChainAdapter({
+    family: 'zcash',
+    capability: 'signing',
+    scope: { core, approvedAccountIndex: 3, derivedAccountIndex: 99 }
+  })
+  const current = await signing.signMessage({
     message: 'reviewed',
     mode: 'current'
   })
@@ -81,14 +85,14 @@ test('all message signing modes bind their primary signature to the reviewed HD 
     { message: 'reviewed', accountIndex: 3, addressIndex: undefined }
   ])
 
-  const legacy = await dappSigningAdapters.zcash.signMessage(context, {
+  const legacy = await signing.signMessage({
     message: 'reviewed',
     mode: 'legacy_index0'
   })
   assert.equal(legacy.signingMode, 'legacy_index0')
   assert.deepEqual(calls.splice(0), [{ message: 'reviewed', accountIndex: 3, addressIndex: 0 }])
 
-  const derived = await dappSigningAdapters.zcash.signMessage(context, {
+  const derived = await signing.signMessage({
     message: 'reviewed',
     mode: 'derived'
   })

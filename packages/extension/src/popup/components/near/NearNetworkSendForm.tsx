@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { collectNearDirectoryIncognitoAccountIds } from '@/core/accounts/near-address-role'
-import { addressAdapters } from '@/core/chains/registry/addresses'
 import { useTranslation } from '@/i18n'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useNavigate } from '@/popup/provider/Router'
 import type { NearTransferSubmission } from '@/services/chains/near/near-wallet-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
-import { approveWalletTransfer, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   guardNearPublicPrepare,
   isNearPrivateSendAsset,
@@ -31,6 +30,8 @@ import {
   destinationNetworks,
   type RegisteredNetworkSendFormProps
 } from '../transaction/network-send-form-shared'
+
+const nearAdapter = getChainAdapter('near')
 
 export function NearNetworkSendForm({
   flow,
@@ -60,6 +61,7 @@ export function NearNetworkSendForm({
     amount: initialAmount ?? ''
   })
   const chainId = selection.chain.chain.id
+  const transaction = () => requireAccountTransfer('near', chainId, activeAccount)
   const assetId = selection.asset.asset.id
   const scope = flow.assetSelectionProps.accountScope
   const catalog = flow.accountCatalog
@@ -85,7 +87,7 @@ export function NearNetworkSendForm({
       <NearPrivateSendForm
         selection={selection}
         source={source}
-        accountState={{ scope, account, status: accountStatus }}
+        accountState={{ scope, account, activeAccount, status: accountStatus }}
         initialRecipient={draft.recipient}
         initialAmount={draft.amount}
         destinationNetworks={publicNetworks}
@@ -107,8 +109,7 @@ export function NearNetworkSendForm({
         family: 'near',
         nativeChain: 'near',
         gasStation: {
-          prepare: intent =>
-            transferAdapters.near.buildTransaction(intent, { stationPaysGas: true }),
+          prepare: intent => transaction().buildTransaction(intent, { stationPaysGas: true }),
           debit: review => review.debit
         },
         selection: {
@@ -120,7 +121,7 @@ export function NearNetworkSendForm({
         onDraftChange: setDraft,
         onSelectAsset,
         onSubmitted,
-        parseRecipient: value => addressAdapters.near.validateAddress(value, selection.chain.chain),
+        parseRecipient: value => nearAdapter.address.validateAddress(value, selection.chain.chain),
         recipientPlaceholder: t('transaction.nearAccountExample', {
           example: selection.chain.chain.network.kind === 'testnet' ? 'alice.testnet' : 'alice.near'
         }),
@@ -130,14 +131,13 @@ export function NearNetworkSendForm({
         feeDecimals: 24,
         feeSymbol: 'NEAR',
         totalLabel: t('portfolio.total'),
-        prepare: transferAdapters.near.buildTransaction,
-        approve: review =>
-          approveWalletTransfer(hostedSigning, () => transferAdapters.near.sendTransaction(review)),
-        reject: transferAdapters.near.reject,
-        estimateFee: transferAdapters.near.estimateFee,
+        transaction,
+        hostedSigning,
+        reject: nearAdapter.transaction.reject,
+        estimateFee: (intent, options) => transaction().estimateFee(intent, options),
         registrationDepositRaw: nearTokenRegistrationDepositRaw,
         matchesReview: matchesNearReview,
-        reviewFee: transferAdapters.near.reviewFee,
+        reviewFee: nearAdapter.transaction.reviewFee,
         reviewSender: value => value.review.summary.fields.signerId,
         prepareError: (prepareFailure, networkName) => {
           const notice = describeNearSendPrepareError(prepareFailure, networkName)

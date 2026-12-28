@@ -16,6 +16,7 @@ import {
   swapFormStationPaysGas
 } from '../../../src/services/gas-station/dispatch.ts'
 import { previewGasFunding } from '../../../src/services/gas-station/funding.ts'
+import { getFundedTransfer } from '../../../src/services/gas-station/funding-client.ts'
 import {
   requestGas,
   waitForGasSettlement,
@@ -1022,6 +1023,7 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
   assert.deepEqual(continued, [['gas-1', started.idempotencyKey]])
   const completed = await coordinator.get(started.id)
   assert.equal(completed.status, 'completed')
+  assert.equal(getFundedTransfer(completed)?.graph.root.id, started.transactionId)
   assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
 }
 

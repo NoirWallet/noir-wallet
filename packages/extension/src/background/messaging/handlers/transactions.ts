@@ -1,4 +1,5 @@
 import { backgroundState } from '../../bootstrap/runtime-state'
+import { getTrustedChainAdapter } from '../../chains/index'
 import { backgroundServices } from '../../bootstrap/services'
 import { getZcashAccountScopes, rheaSignedRecoveryJobs } from '../../bootstrap/startup'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
@@ -33,8 +34,8 @@ const handleRecheckPendingTransactions: RuntimeHandler = (message, _sender, send
           .then(() => transactionMonitor.recheckNow())
       : transactionMonitor.recheckNow(),
     accountScope
-      ? zcashTxMonitor
-          .restoreStuckWithdrawals([accountScope])
+      ? getTrustedChainAdapter({ family: 'zcash', capability: 'recovery', scope: zcashTxMonitor })
+          .recovery.restoreStuckWithdrawals([accountScope])
           .then(() => zcashTxMonitor.recheckNow())
       : zcashTxMonitor.recheckNow(),
     Promise.all(rheaSignedRecoveryJobs().map(recover => recover())).then(

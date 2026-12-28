@@ -1,5 +1,4 @@
-import { getWalletActivity } from '@/services/activity/wallet-activity-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import { shareInFlight } from '@/lib/async-utils'
@@ -21,6 +20,8 @@ import {
   type EvmActivityRecoveryNetwork,
   type EvmActivityRecoveryTarget
 } from '@/services/activity/evm-activity-recovery'
+
+const evmAdapter = getChainAdapter('evm')
 
 const RECOVERY_RECHECK_MS = 15_000
 
@@ -48,7 +49,7 @@ export function useEvmRecoveryNetworks(
     const check = async (chainId: string, request: number) => {
       const key = `${scopeKey}:${chainId}`
       const recovery = await shareInFlight(`nonce-recovery:${key}`, () =>
-        transferAdapters.evm.getNonceRecovery(chainId, executionMode)
+        evmAdapter.transaction.getNonceRecovery(chainId, executionMode)
       ).catch(() => null)
       if (request !== generation || !isWalletPageActive()) return
       setIssues(current => {
@@ -96,7 +97,7 @@ type RecoveryReview = NonNullable<ReturnType<typeof readEvmActivityRecoveryRevie
 type QueueAction = 'check' | 'retry' | 'prepare' | 'approve'
 
 function rejectReview(review: EvmTransferReview) {
-  return transferAdapters.evm.reject(review.graph.root.id).catch(() => {})
+  return evmAdapter.transaction.reject(review.graph.root.id).catch(() => {})
 }
 
 export function useEvmActivityRecovery(
@@ -153,11 +154,20 @@ export function useEvmActivityRecovery(
     }
   }
 
-  const readQueue = () => transferAdapters.evm.getNonceRecovery(chainId, executionMode)
+  const readQueue = () => evmAdapter.transaction.getNonceRecovery(chainId, executionMode)
   const reportCompletedRetry = async (transactionId: string, isCurrent: () => boolean) => {
-    const model = await getWalletActivity('read', executionMode, { chainIds: [chainId] }).catch(
-      () => null
+    if (
+      activeAccount?.walletId !== target.scope.keyDomainId ||
+      activeAccount.accountId !== target.scope.accountId
     )
+      return false
+    const adapter = getChainAdapter({
+      family: 'evm',
+      chainId,
+      account: activeAccount,
+      mode: executionMode
+    })
+    const model = await adapter.activity.getHistory().catch(() => null)
     if (!isCurrent() || !model || !wasEvmActivityBroadcast(model.items, target, transactionId)) {
       return false
     }
@@ -193,7 +203,7 @@ export function useEvmActivityRecovery(
         }
         return
       }
-      const submission = await transferAdapters.evm
+      const submission = await evmAdapter.transaction
         .resumeBroadcast(transactionId)
         .catch(async error => {
           if (isCurrent() && (await reportCompletedRetry(transactionId, isCurrent))) return null
@@ -218,7 +228,7 @@ export function useEvmActivityRecovery(
         setError('The transaction queue changed. Check it again.')
         return
       }
-      const transfer = await transferAdapters.evm.prepareNonceRecovery(chainId, executionMode)
+      const transfer = await evmAdapter.transaction.prepareNonceRecovery(chainId, executionMode)
       const details = readEvmActivityRecoveryReview(transfer, target, recovery.pendingNonce)
       if (!isCurrent() || !details) {
         await rejectReview(transfer)
@@ -258,7 +268,12 @@ export function useEvmActivityRecovery(
           await rejectReview(transfer)
           return
         }
-        const submission = await transferAdapters.evm.sendTransaction(transfer)
+        const submission = await requireAccountTransfer(
+          'evm',
+          chainId,
+          activeAccount,
+          executionMode
+        ).sendTransaction(transfer)
         if (submission.status === 'external-signature-required') {
           if (!isCurrent()) {
             await rejectReview(transfer)

@@ -1,4 +1,5 @@
 import type { ChainId } from '@/core/chains/domain'
+import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import type { TransactionId } from '@/core/transactions/domain'
 
 export interface EvmNonceRecoveryState {
@@ -9,11 +10,7 @@ export interface EvmNonceRecoveryState {
   readonly transactionId?: TransactionId
 }
 
-export interface EvmTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
+export type EvmTransferIntent = TransferIntent
 
 export interface EvmContractCallIntent {
   readonly chainId: ChainId

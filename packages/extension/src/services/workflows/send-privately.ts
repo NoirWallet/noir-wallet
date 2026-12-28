@@ -18,7 +18,7 @@ import {
   resolveZcashPrivateSendFunding,
   type ZcashPrivateSendFunding
 } from '@/services/send/zcash-send-validation'
-import { assertRoutableAssetId } from '@/services/send/send-transfer-model'
+import { assertRoutableAssetId } from '@/services/send/asset-route'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'

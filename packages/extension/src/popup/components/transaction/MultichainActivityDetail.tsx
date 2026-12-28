@@ -1,5 +1,5 @@
 import { getWalletActivity } from '@/services/activity/wallet-activity-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
@@ -527,7 +527,7 @@ export function MultichainActivityDetail({
     try {
       const transactionId = parseTransactionId(visibleItem.id)
       const family = recoveryAction === 'retry-bitcoin-broadcast' ? 'bitcoin' : 'evm'
-      const submission = await transferAdapters[family].resumeBroadcast(transactionId)
+      const submission = await getChainAdapter(family).transaction.resumeBroadcast(transactionId)
       const nextItem = mapTransactionGraphToActivityItem(submission.graph)
       if (
         !isActivityRecoveryTransition(

@@ -21,6 +21,7 @@ import {
   type EvmPendingTransferStore
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferController } from '../../chains/evm/evm-transfer-controller'
+import { getTrustedChainAdapter } from '../../chains/index'
 import type { SigningInteraction } from '@/infrastructure/keyring/multichain/signing-adapter-common'
 import type { RheaOrderExecution } from '../../swap/rhea/rhea-swap-order'
 import { dappApprovalMetadata, type DAppTabInfo } from '../dapp-document'
@@ -676,7 +677,11 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
           executionStarted = true
           let submitted: Awaited<ReturnType<BackgroundEvmTransferController['approveForDApp']>>
           try {
-            submitted = await this.options.transferController.approveForDApp(
+            submitted = await getTrustedChainAdapter({
+              family: 'evm',
+              capability: 'dappTransaction',
+              scope: this.options.transferController
+            }).transaction.approve(
               transactionId,
               prepared.review.payloadFingerprint.digestHex,
               async () => {
@@ -1019,8 +1024,13 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
         throw new Eip1193ProviderError(4001, 'User rejected the Confidential transfer request.')
       }
       await input.ensureIdentity()
+      const { transaction } = getTrustedChainAdapter({
+        family: 'evm',
+        capability: 'dappTransaction',
+        scope: this.options.transferController
+      })
       if (approvalPrepared) {
-        await this.options.transferController.approveForDApp(
+        await transaction.approve(
           approvalPrepared.graph.root.id,
           approvalPrepared.review.payloadFingerprint.digestHex,
           input.ensureIdentity,
@@ -1074,7 +1084,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
         submission = result.submission
         signatureReview = null
       } else if (routePrepared) {
-        const result = await this.options.transferController.approveForDApp(
+        const result = await transaction.approve(
           routePrepared.graph.root.id,
           routePrepared.review.payloadFingerprint.digestHex,
           input.ensureIdentity,

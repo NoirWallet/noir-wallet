@@ -11,14 +11,19 @@ import { commitCredentialBoundStorageV2Pointer } from '@/core/keyring/applicatio
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import type { DerivedBitcoinAddress } from '@/core/chains/bitcoin'
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
+import { getNearNetworkConfig } from '@/config/networks'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearAccountId,
   parseNearPublicKey
 } from '@/core/chains/near'
 import { applyPinnedNearIdentity } from '@/infrastructure/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { softwareAccountPath } from '@/core/wallet/software-account-path'
+import {
+  hasSoftwareNetworkAccountPolicy,
+  softwareNetworkAccounts,
+  type SoftwareNetworkAccountFamily
+} from '@/core/wallet/software-network-accounts'
 import type { AccountAddresses, AccountData, Network } from '@/types'
 import {
   parseStorageV2GenerationId,
@@ -41,8 +46,16 @@ export interface NetworkAccountMetadataInput {
   readonly zcashChainId: string
   readonly zcashAddresses: AccountAddresses
   readonly bitcoin: DerivedBitcoinAddress
-  readonly solana?: DerivedEd25519NetworkAccount
+  readonly publicAccounts?: readonly DerivedSoftwareNetworkAccount[]
   readonly near?: DerivedEd25519NetworkAccount
+}
+
+export interface DerivedSoftwareNetworkAccount {
+  readonly family: SoftwareNetworkAccountFamily
+  readonly chainId: string
+  readonly address: string
+  readonly publicKey: string
+  readonly derivationPath: string
 }
 
 export interface DerivedEd25519NetworkAccount {
@@ -91,12 +104,22 @@ const MAX_COMMIT_ATTEMPTS = 3
 const NEAR_MAINNET_CHAIN_ID = getNearNetworkConfig('mainnet').chainId
 const TEXT_ENCODER = new TextEncoder()
 
-function ed25519Path(family: 'near' | 'solana', index: number) {
-  return family === 'solana' ? `m/44'/501'/${index}'/0'` : `m/44'/397'/${index}'`
-}
-
 function zcashPath(network: Network, index: number) {
   return `m/32'/${network === 'mainnet' ? 133 : 1}'/${index}'`
+}
+
+function matchesDerivedAddress(
+  address: Address,
+  value: string,
+  scheme: string,
+  derivation: ChainAccount['derivation']
+) {
+  return (
+    address.value === value &&
+    address.scheme === scheme &&
+    address.derivation?.scheme === derivation.scheme &&
+    address.derivation.path === derivation.path
+  )
 }
 
 export function networkMetadataInventory(snapshot: StorageV2Snapshot, network: Network) {
@@ -132,7 +155,8 @@ export function networkMetadataInventory(snapshot: StorageV2Snapshot, network: N
       scheme: string,
       path: string,
       addressScheme: string,
-      expected?: string
+      expected?: string,
+      namedIdentity = false
     ) {
       const chain = entries.find(entry => entry.scope.chainId === chainId)
       if (
@@ -147,17 +171,20 @@ export function networkMetadataInventory(snapshot: StorageV2Snapshot, network: N
       return (
         addresses
           .get(chain.id)
-          ?.some(
-            address =>
-              address.scheme === addressScheme &&
-              address.value === identity &&
-              (addressScheme === 'near'
-                ? address.preferredForReceive
-                : address.derivation?.scheme === scheme && address.derivation.path === path)
+          ?.some(address =>
+            namedIdentity
+              ? address.scheme === addressScheme &&
+                address.value === identity &&
+                address.preferredForReceive
+              : matchesDerivedAddress(address, identity, addressScheme, { scheme, path })
           ) === true
       )
     }
-    function complete(solana: boolean, near: boolean, pin: PinnedNearIdentitySource | null) {
+    function complete(
+      families: readonly SoftwareNetworkAccountFamily[],
+      near: boolean,
+      pin: PinnedNearIdentitySource | null
+    ) {
       const local = account.networkAddresses?.[network]
       if (
         !software.has(walletId) ||
@@ -196,23 +223,18 @@ export function networkMetadataInventory(snapshot: StorageV2Snapshot, network: N
         )
       )
         return false
-      if (
-        solana &&
-        !matches(
-          getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId,
-          'slip10',
-          ed25519Path('solana', index),
-          'solana'
-        )
-      )
-        return false
+      for (const family of families) {
+        const policy = softwareNetworkAccounts[family]
+        const { scheme, path } = policy.derivation(network, index)
+        if (!matches(policy.chainId(network), scheme, path, policy.addressScheme)) return false
+      }
       if (!near) return true
       const nearId = getNearNetworkConfig(network).chainId
       const chain = entries.find(entry => entry.scope.chainId === nearId)
-      const path = ed25519Path('near', index)
+      const path = softwareAccountPath('near', network, index)
       return (
         !!chain &&
-        matches(nearId, 'slip10', path, 'near', pin?.address) &&
+        matches(nearId, 'slip10', path, 'near', pin?.address, true) &&
         addresses
           .get(chain.id)
           ?.some(
@@ -247,6 +269,7 @@ interface NetworkChainAccountDefinition {
   readonly identity: string
   readonly addresses: readonly NetworkAddressDefinition[]
   readonly reconcileExisting?: boolean
+  readonly completeReceiveAddress?: boolean
   readonly preserveExistingOnDiscoveryFailure?: boolean
 }
 
@@ -259,6 +282,21 @@ function stableEntityId(kind: 'chain-account' | 'address', scope: string, role: 
   return `${kind}:network-account-v1:${encodeURIComponent(scope)}:${encodeURIComponent(role)}`
 }
 
+function materializeAddresses(
+  definition: NetworkChainAccountDefinition,
+  scope: string,
+  chainAccountId: ChainAccount['id']
+): readonly Address[] {
+  return definition.addresses.map(({ role, ...address }) =>
+    Object.freeze({
+      id: parseAddressId(stableEntityId('address', scope, `${definition.role}:${role}`)),
+      chainAccountId,
+      ...address,
+      ...(address.derivation === undefined ? {} : { derivation: Object.freeze(address.derivation) })
+    })
+  )
+}
+
 function assertAccountIndex(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0 || value >= 2 ** 31) {
     throw new Error('Invalid network Account index')
@@ -266,7 +304,11 @@ function assertAccountIndex(value: number): number {
   return value
 }
 
-function normalizeInput(value: NetworkAccountMetadataInput): NetworkAccountMetadataInput {
+type NormalizedInput = NetworkAccountMetadataInput & {
+  readonly publicDefinitions: readonly NetworkChainAccountDefinition[]
+}
+
+function normalizeInput(value: NetworkAccountMetadataInput): NormalizedInput {
   const keyDomainId = parseKeyDomainId(value.keyDomainId)
   const accountId = parseAccountId(value.accountId)
   const accountIndex = assertAccountIndex(value.accountIndex)
@@ -286,12 +328,18 @@ function normalizeInput(value: NetworkAccountMetadataInput): NetworkAccountMetad
   ) {
     throw new Error('Network Account metadata contains incomplete default receive addresses')
   }
-  const solana =
-    value.solana === undefined
-      ? undefined
-      : normalizeEd25519Account(value.solana, 'solana', accountIndex)
+  const publicDefinitions = (value.publicAccounts ?? []).map(account =>
+    defineSoftwarePublicAccount(account, value.zcashNetwork, accountIndex)
+  )
   const near =
-    value.near === undefined ? undefined : normalizeEd25519Account(value.near, 'near', accountIndex)
+    value.near === undefined
+      ? undefined
+      : normalizeNearAccount(value.near, value.zcashNetwork, accountIndex)
+  const chainIds = [zcashChainId, bitcoinChainId, ...publicDefinitions.map(item => item.chainId)]
+  if (near) chainIds.push(near.chainId)
+  if (new Set(chainIds).size !== chainIds.length) {
+    throw new Error('Duplicate network ChainAccount metadata input')
+  }
   return Object.freeze({
     ...value,
     keyDomainId,
@@ -299,31 +347,64 @@ function normalizeInput(value: NetworkAccountMetadataInput): NetworkAccountMetad
     accountIndex,
     zcashChainId,
     bitcoin: Object.freeze({ ...value.bitcoin, chainId: bitcoinChainId }),
-    ...(solana === undefined ? {} : { solana }),
+    publicDefinitions,
     ...(near === undefined ? {} : { near })
   })
 }
 
-function normalizeEd25519Account(
+function defineSoftwarePublicAccount(
+  value: DerivedSoftwareNetworkAccount,
+  network: Network,
+  accountIndex: number
+): NetworkChainAccountDefinition {
+  const { family } = value
+  if (!hasSoftwareNetworkAccountPolicy(family)) {
+    throw new Error('Unsupported software network Account metadata family')
+  }
+  const policy = softwareNetworkAccounts[family]
+  const chainId = parseChainId(value.chainId).id
+  if (chainId !== policy.chainId(network)) {
+    throw new Error(`Network Account metadata ${family} chain does not match the target network`)
+  }
+  const derivation = policy.derivation(network, accountIndex)
+  if (value.derivationPath !== derivation.path) {
+    throw new Error(`Network Account metadata ${family} derivation index mismatch`)
+  }
+  const identity = policy.validateIdentity(value.address, value.publicKey)
+  return {
+    chainId,
+    role: `${family}:${chainId}`,
+    derivation,
+    identity,
+    completeReceiveAddress: true,
+    addresses: [
+      {
+        role: 'receive-0',
+        value: identity,
+        scheme: policy.addressScheme,
+        purpose: 'receive',
+        derivation,
+        rotatable: false,
+        preferredForReceive: true,
+        privacy: 'transparent',
+        walletCompatibility: 'broad'
+      }
+    ]
+  }
+}
+
+function normalizeNearAccount(
   value: DerivedEd25519NetworkAccount,
-  family: 'solana' | 'near',
+  network: Network,
   accountIndex: number
 ): DerivedEd25519NetworkAccount {
   const chainId = parseChainId(value.chainId)
-  if (chainId.namespace !== family) {
-    throw new Error(`Network Account metadata requires a ${family} chain`)
+  if (chainId.namespace !== 'near') {
+    throw new Error('Network Account metadata requires a near chain')
   }
-  const expectedPath = ed25519Path(family, accountIndex)
+  const expectedPath = softwareAccountPath('near', network, accountIndex)
   if (value.derivationPath !== expectedPath) {
-    throw new Error(`Network Account metadata ${family} derivation index mismatch`)
-  }
-  if (family === 'solana') {
-    const address = parseSolanaPublicKey(value.address)
-    const publicKey = parseSolanaPublicKey(value.publicKey)
-    if (address !== publicKey) {
-      throw new Error('Network Account metadata Solana identity mismatch')
-    }
-    return Object.freeze({ chainId: chainId.id, address, publicKey, derivationPath: expectedPath })
+    throw new Error('Network Account metadata near derivation index mismatch')
   }
   const address = parseNearAccountId(value.address)
   const publicKey = parseNearPublicKey(value.publicKey)
@@ -527,29 +608,7 @@ export class NetworkAccountMetadataCoordinator {
               }
             ]
           },
-          ...(input.solana === undefined
-            ? []
-            : [
-                {
-                  chainId: input.solana.chainId,
-                  role: `solana:${input.solana.chainId}`,
-                  derivation: { scheme: 'slip10', path: input.solana.derivationPath },
-                  identity: input.solana.address,
-                  addresses: [
-                    {
-                      role: 'receive-0',
-                      value: input.solana.address,
-                      scheme: 'solana',
-                      purpose: 'receive' as const,
-                      derivation: { scheme: 'slip10', path: input.solana.derivationPath },
-                      rotatable: false,
-                      preferredForReceive: true,
-                      privacy: 'transparent' as const,
-                      walletCompatibility: 'broad' as const
-                    }
-                  ]
-                }
-              ]),
+          ...input.publicDefinitions,
           ...(near === undefined
             ? []
             : [
@@ -613,24 +672,7 @@ export class NetworkAccountMetadataCoordinator {
                   value: definition.identity
                 })
               })
-              const nextAddresses = definition.addresses.map(address =>
-                Object.freeze({
-                  id: parseAddressId(
-                    stableEntityId('address', scope, `${definition.role}:${address.role}`)
-                  ),
-                  chainAccountId: existing.id,
-                  value: address.value,
-                  scheme: address.scheme,
-                  purpose: address.purpose,
-                  ...(address.derivation === undefined
-                    ? {}
-                    : { derivation: Object.freeze(address.derivation) }),
-                  rotatable: address.rotatable,
-                  preferredForReceive: address.preferredForReceive,
-                  privacy: address.privacy,
-                  walletCompatibility: address.walletCompatibility
-                })
-              )
+              const nextAddresses = materializeAddresses(definition, scope, existing.id)
               const currentAddresses = source.addresses.filter(
                 address => address.chainAccountId === existing.id
               )
@@ -639,6 +681,29 @@ export class NetworkAccountMetadataCoordinator {
               }
               if (JSON.stringify(nextAddresses) !== JSON.stringify(currentAddresses)) {
                 replacementAddresses.set(existing.id, Object.freeze(nextAddresses))
+              }
+            } else if (definition.completeReceiveAddress) {
+              const [expected] = materializeAddresses(definition, scope, existing.id)
+              const current = source.addresses.filter(
+                address => address.chainAccountId === existing.id
+              )
+              if (
+                !current.some(address =>
+                  matchesDerivedAddress(
+                    address,
+                    expected.value,
+                    expected.scheme,
+                    definition.derivation
+                  )
+                )
+              ) {
+                replacementAddresses.set(
+                  existing.id,
+                  Object.freeze([
+                    ...current.filter(address => address.id !== expected.id),
+                    expected
+                  ])
+                )
               }
             }
             continue
@@ -662,26 +727,7 @@ export class NetworkAccountMetadataCoordinator {
               createdAt: account.createdAt
             })
           )
-          newAddresses.push(
-            ...definition.addresses.map(address =>
-              Object.freeze({
-                id: parseAddressId(
-                  stableEntityId('address', scope, `${definition.role}:${address.role}`)
-                ),
-                chainAccountId,
-                value: address.value,
-                scheme: address.scheme,
-                purpose: address.purpose,
-                ...('derivation' in address && address.derivation !== undefined
-                  ? { derivation: Object.freeze(address.derivation) }
-                  : {}),
-                rotatable: address.rotatable,
-                preferredForReceive: address.preferredForReceive,
-                privacy: address.privacy,
-                walletCompatibility: address.walletCompatibility
-              })
-            )
-          )
+          newAddresses.push(...materializeAddresses(definition, scope, chainAccountId))
           existingScopes.set(scopeKey, newChainAccounts[newChainAccounts.length - 1])
         }
       }

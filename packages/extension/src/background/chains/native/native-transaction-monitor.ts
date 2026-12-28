@@ -1,58 +1,36 @@
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
+import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { NearTransactionMonitor } from '@/services/chains/near/near-transaction-monitor'
-import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
-import { SolanaTransactionMonitor } from '@/services/chains/solana/solana-transaction-monitor'
-import {
-  IndexedDbStorageV2Repository,
-  IndexedDbTransactionRepository
-} from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
+import type { TransactionMonitorResult } from '@/services/chains/transaction-monitor'
 import type { NativeTransferRecoveryResult } from './native-transfer-controller'
 
 export const NEAR_TRANSACTION_MONITOR_ALARM = 'near-transaction-monitor-alarm'
 export const SOLANA_TRANSACTION_MONITOR_ALARM = 'solana-transaction-monitor-alarm'
 const POLL_DELAY_MINUTES = 0.5
 
-function createMonitorAdapter(family: 'near' | 'solana') {
-  const repository = new IndexedDbTransactionRepository()
-  if (family === 'near') {
-    const { chainId, rpcUrl } = getNearNetworkConfig(DEFAULT_NETWORK)
-    return {
-      chainId,
-      alarm: NEAR_TRANSACTION_MONITOR_ALARM,
-      label: 'NEAR',
-      monitor: new NearTransactionMonitor({
-        repository,
-        chainId,
-        rpc: createConfiguredNearRpcClient({ chainId, rpcUrl })
-      })
-    }
+interface NativeMonitorOptions {
+  family: AdapterFamily
+  chainId: string
+  alarm: string
+  label: string
+  monitor: {
+    poll(
+      scopes: ReturnType<typeof listKeySourceAllowedAccountScopes>
+    ): Promise<TransactionMonitorResult>
   }
-
-  const { chainId, rpcUrl } = getSolanaNetworkConfig(
-    DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet'
-  )
-  return {
-    chainId,
-    alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
-    label: 'Solana',
-    monitor: new SolanaTransactionMonitor({
-      repository,
-      chainId,
-      rpc: createConfiguredSolanaRpcClient({ chainId, rpcUrl })
-    })
-  }
+  controller: { recoverSignedTransfers(): Promise<NativeTransferRecoveryResult> }
 }
 
-export function createBackgroundNativeTransactionMonitor(
-  family: 'near' | 'solana',
-  controller: { recoverSignedTransfers(): Promise<NativeTransferRecoveryResult> }
-) {
+export function createBackgroundNativeTransactionMonitor({
+  family,
+  chainId,
+  alarm,
+  label,
+  monitor,
+  controller
+}: NativeMonitorOptions) {
   const storageRepository = new IndexedDbStorageV2Repository()
-  const { chainId, alarm, label, monitor } = createMonitorAdapter(family)
 
   async function poll() {
     const recovery = await controller.recoverSignedTransfers()

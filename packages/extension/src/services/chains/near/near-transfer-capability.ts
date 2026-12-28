@@ -1,10 +1,11 @@
 import { nearTokenRegistrationDepositRaw } from '@/services/send/send-transfer-model'
+import { scopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
 import { selectNearQuoteAssetExecution } from '@/services/swap/near-quote-asset-execution'
 import {
   balanceMaximum,
   maximumProbeIntent,
   type TransferMaximumInput
-} from '@/services/send/transfer-maximum-model'
+} from '@/services/send/transfer-maximum'
 import {
   nearIntentsDepositIntent,
   reviewedTransfer,
@@ -13,6 +14,7 @@ import {
 } from '../wallet-runtime-client'
 import {
   nearWalletClient,
+  type NearPrivateSendIntent,
   type NearTransferReview,
   type NearWalletClient
 } from './near-wallet-client'
@@ -77,8 +79,18 @@ function createNearTransferCapability(client: ReviewedTransferClient<NearWalletC
   }
 }
 
+const transfer = createNearTransferCapability(nearWalletClient)
+
 export const nearTransferCapability = {
-  ...createNearTransferCapability(nearWalletClient),
+  ...transfer,
+  forAccount: (scope: TransferScope) =>
+    scopedTransfer(scope, transfer, transfer.buildTransaction, transfer.estimateFee),
+  forIntent: (scope: TransferScope) =>
+    scopedReview(scope, transfer, (intent: NearPrivateSendIntent) => {
+      if (intent.source !== 'incognito') throw new Error('Invalid NEAR private send')
+      return nearWalletClient.preparePrivateSend(intent)
+    }),
   withClient: createNearTransferCapability,
+  getTransferActivity: nearWalletClient.getTransferActivity,
   resumeBroadcast: nearWalletClient.resumeTransfer
 }

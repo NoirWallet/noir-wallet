@@ -1,8 +1,7 @@
 import { postExactNearIntentsQuote } from '@/services/clients/near-intents/one-click/intents-api'
-import {
-  nearWalletClient,
-  type NearTransferReview
-} from '@/services/chains/near/near-wallet-client'
+import type { AccountNetworksView } from '@/services/account/account-networks-client'
+import { getChainAdapter } from '@/services/chains'
+import type { NearTransferReview } from '@/services/chains/near/near-wallet-client'
 import {
   buildNearPrivateSendRouteInput,
   describeNearPrivateSendRoute,
@@ -11,6 +10,15 @@ import {
 } from './near-send-routing'
 
 const PRIVATE_PREPARE_ERROR = 'The private transfer could not be prepared.'
+
+export function requireNearIncognitoTransfer(
+  chainId: string,
+  account: AccountNetworksView | null | undefined
+) {
+  const adapter = account && getChainAdapter({ chainId, family: 'near', account, mode: 'private' })
+  if (!adapter?.intentTransaction) throw new Error(PRIVATE_PREPARE_ERROR)
+  return adapter.intentTransaction
+}
 
 export interface NearPrivateSendReview {
   readonly prepared: NearTransferReview
@@ -25,12 +33,14 @@ export async function prepareNearIncognitoSend(input: {
   readonly amountRaw: string
   readonly recipient: string
   readonly account: NearPrivateSendAccount
+  readonly activeAccount: AccountNetworksView | null | undefined
   readonly signal: AbortSignal
 }): Promise<
   | { readonly status: 'stopped'; readonly message: string }
   | { readonly status: 'ready'; readonly review: NearPrivateSendReview }
 > {
   input.signal.throwIfAborted()
+  const transfer = requireNearIncognitoTransfer(input.chainId, input.activeAccount)
   const route = buildNearPrivateSendRouteInput({ ...input, source: 'incognito', now: Date.now() })
   if (!route) return { status: 'stopped', message: PRIVATE_PREPARE_ERROR }
   const quoted = describeNearPrivateSendRoute(route)
@@ -45,7 +55,7 @@ export async function prepareNearIncognitoSend(input: {
     return { status: 'stopped', message: PRIVATE_PREPARE_ERROR }
   }
 
-  const prepared = await nearWalletClient.preparePrivateSend({
+  const prepared = await transfer.buildTransaction({
     source: route.source,
     assetId: input.assetId,
     amountRaw: input.amountRaw,
@@ -65,7 +75,7 @@ export async function prepareNearIncognitoSend(input: {
     funded
   )
   if (input.signal.aborted || !matches) {
-    await nearWalletClient.rejectTransfer(prepared.graph.root.id).catch(() => undefined)
+    await transfer.reject(prepared.graph.root.id).catch(() => undefined)
     input.signal.throwIfAborted()
     return { status: 'stopped', message: PRIVATE_PREPARE_ERROR }
   }

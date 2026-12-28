@@ -9,6 +9,7 @@ import { classifyError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import type { FeeQuote, FeeTier } from '@/config/fee'
 import type { FundingSource } from '@/types'
+import { getChainAdapter } from '@/services/chains'
 import {
   zcashWalletRuntimeClient,
   type MaxTransferEstimate
@@ -86,7 +87,10 @@ export class MaxTransferEstimateCache {
   constructor(
     context: MaxTransferContext,
     private readonly onChange: () => void = () => {},
-    private readonly client: Client = zcashWalletRuntimeClient,
+    private readonly client: Client = {
+      getFeeQuote: zcashWalletRuntimeClient.getFeeQuote,
+      estimateMaxTransfer: getChainAdapter('zcash').transaction.estimateMax
+    },
     private readonly now: () => number = Date.now
   ) {
     this.context = context

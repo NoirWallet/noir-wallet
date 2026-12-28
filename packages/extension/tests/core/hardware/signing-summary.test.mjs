@@ -41,8 +41,24 @@ test.describe('Chain-specific signing summaries', () => {
     })
 
     expect(() =>
+      parseSigningSummary(
+        { ...summary, schema: 'evm.personal-message.v2' },
+        expectation(evmChainId, 'evm', 'message')
+      )
+    ).toThrow(/Unsupported signing summary schema/)
+    expect(() =>
       parseSigningSummary(summary, expectation(evmChainId, 'bitcoin', 'message'))
     ).toThrow(/family|operation/)
+    expect(() =>
+      parseSigningSummary(summary, expectation(evmChainId, 'evm', 'transaction'))
+    ).toThrow(/family or operation/)
+    const nearChainId = parseChainId('near:mainnet').id
+    expect(() =>
+      parseSigningSummary(
+        { ...summary, chainId: nearChainId },
+        expectation(nearChainId, 'evm', 'message')
+      )
+    ).toThrow(/namespace/)
     expect(() =>
       parseSigningSummary(summary, expectation(parseChainId('eip155:10').id, 'evm', 'message'))
     ).toThrow(/chainId/)

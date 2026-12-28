@@ -1,3 +1,4 @@
+import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
@@ -61,7 +62,8 @@ import type {
   AdditionalReceiveTargetView,
   AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter, type ChainAdapter, type AccountTransfer } from '@/services/chains'
+import type { QuoteSubmissionScope } from './quote-payment'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
   getEvmFeeTierPreviews,
@@ -77,7 +79,7 @@ import {
   type TransferMaximum,
   type TransferMaximumEstimator,
   type TransferMaximumInput
-} from '@/services/send/transfer-maximum-model'
+} from '@/services/send/transfer-maximum'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
 
@@ -236,16 +238,16 @@ export type WalletOwnedQuoteAsset = Readonly<
 >
 
 type DepositFamily = WalletOwnedQuoteAsset['family']
-type ReviewedAdapters = Pick<typeof transferAdapters, DepositFamily>
+type ReviewedAdapters = { [Family in DepositFamily]: ChainAdapter<Family>['transaction'] }
 type ReviewedTransferClients = {
   [Family in DepositFamily]: Parameters<ReviewedAdapters[Family]['withClient']>[0]
 }
 
 type DepositReview<Family extends DepositFamily> = Awaited<
-  ReturnType<ReviewedAdapters[Family]['buildTransaction']>
+  ReturnType<ReviewedAdapters[Family]['quote']['buildDeposit']>
 >
 type DepositResult<Family extends DepositFamily> = Awaited<
-  ReturnType<ReviewedAdapters[Family]['sendTransaction']>
+  ReturnType<AccountTransfer<Family>['sendTransaction']>
 >
 
 export type PreparedQuoteDepositTransfer<Family extends DepositFamily = DepositFamily> = {
@@ -277,7 +279,7 @@ export async function loadQuoteDepositEvmFeePreviews(
   }
   const estimate =
     transaction.input === '0x' && source.asset.asset.kind === 'native'
-      ? await transferAdapters.evm.estimateFee(
+      ? await getChainAdapter('evm').transaction.estimateFee(
           {
             assetId: source.asset.asset.id,
             recipient: transaction.to,
@@ -285,7 +287,7 @@ export async function loadQuoteDepositEvmFeePreviews(
           },
           options
         )
-      : await transferAdapters.evm.estimateContractCallFee(
+      : await getChainAdapter('evm').transaction.estimateContractCallFee(
           {
             chainId: source.chain.chain.id,
             contractAddress: transaction.to,
@@ -320,7 +322,9 @@ export interface QuoteDepositTransferClient {
   readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>
   readonly prepare: (input: QuoteDepositInput) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
-    prepared: PreparedQuoteDepositTransfer
+    prepared: PreparedQuoteDepositTransfer,
+    scope: QuoteSubmissionScope,
+    mode: QuoteDepositExecutionMode
   ) => Promise<QuoteDepositTransferSubmission>
   readonly reject: (prepared: PreparedQuoteDepositTransfer) => Promise<TransactionGraph>
 }
@@ -775,7 +779,6 @@ type DepositCapabilities = {
       ) => WalletOwnedQuoteAsset | null
       readonly buildDeposit: (input: QuoteDepositInput) => Promise<DepositReview<Family>>
     }
-    readonly sendTransaction: (review: DepositReview<Family>) => Promise<DepositResult<Family>>
     readonly reject: ReviewedAdapters[Family]['reject']
     readonly reviewFee: (
       review: DepositReview<Family>
@@ -783,27 +786,26 @@ type DepositCapabilities = {
   }
 }
 
-const depositAdapters: {
+type DepositAdapters = {
   readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
     readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
   }
-} = {
-  bitcoin: transferAdapters.bitcoin,
-  evm: transferAdapters.evm,
-  near: transferAdapters.near,
-  solana: transferAdapters.solana
 }
 
 function isDepositFamily(value: unknown): value is DepositFamily {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(depositAdapters, value)
+  return getDepositAdapter(value) !== undefined
 }
 
 function getDepositAdapter<Family extends DepositFamily>(
   family: Family
-): (typeof depositAdapters)[Family] | undefined
-function getDepositAdapter(family: unknown): (typeof depositAdapters)[DepositFamily] | undefined
+): DepositAdapters[Family] | undefined
+function getDepositAdapter(family: unknown): DepositAdapters[DepositFamily] | undefined
 function getDepositAdapter(family: unknown) {
-  return isDepositFamily(family) ? depositAdapters[family] : undefined
+  if (!isAdapterFamily(family)) return undefined
+  const adapter = getChainAdapter(family)
+  return 'transaction' in adapter && 'quote' in adapter.transaction
+    ? (adapter.transaction satisfies DepositAdapters[DepositFamily])
+    : undefined
 }
 
 function capability<Family extends DepositFamily>(
@@ -862,14 +864,27 @@ export function createQuoteDepositTransferClient(
         review
       }) as PreparedQuoteDepositTransfer
     },
-    async approve<Family extends DepositFamily>(prepared: PreparedQuoteDepositTransfer<Family>) {
+    async approve<Family extends DepositFamily>(
+      prepared: PreparedQuoteDepositTransfer<Family>,
+      scope: QuoteSubmissionScope,
+      mode: QuoteDepositExecutionMode
+    ) {
       const { family, source, review } = prepared
-      const value = await capability(
+      const chainId = review.review.chainId
+      capability(family, source, chainId, clients)
+      if (!scope.walletId || !scope.accountId || scope.network !== DEFAULT_NETWORK) {
+        throw new Error('This transfer route is unavailable. Get a new quote.')
+      }
+      const bound = await getChainAdapter({
         family,
-        source,
-        review.review.chainId,
-        clients
-      ).sendTransaction(review)
+        chainId,
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        mode
+      })
+      const transaction = bound.transaction ?? bound.intentTransaction
+      if (!transaction) throw new Error('This transfer route is unavailable. Get a new quote.')
+      const value = await transaction.sendTransaction(review)
       return Object.freeze({ family, value }) as QuoteDepositTransferSubmission<Family>
     },
     async reject(prepared: PreparedQuoteDepositTransfer) {

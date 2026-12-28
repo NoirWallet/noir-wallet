@@ -40,14 +40,14 @@ const source = parseStorageV2Snapshot({
   addresses: []
 })
 
-function repositories() {
+function repositories(snapshot = source) {
   let active = {
     schemaVersion: 2,
-    generationId: 'source',
-    sourceFingerprint: '1'.repeat(64),
+    generationId: snapshot.manifest.generationId,
+    sourceFingerprint: snapshot.manifest.sourceFingerprint,
     committedAt: 1
   }
-  const snapshots = new Map([['source', source]])
+  const snapshots = new Map([[snapshot.manifest.generationId, snapshot]])
   return {
     storage: {
       getActivePointer: async () => active,
@@ -88,12 +88,15 @@ const input = {
     publicKey: `0x02${'11'.repeat(32)}`,
     masterFingerprint: '0x12345678'
   },
-  solana: {
-    chainId: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
-    address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
-    publicKey: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
-    derivationPath: "m/44'/501'/0'/0'"
-  },
+  publicAccounts: [
+    {
+      family: 'solana',
+      chainId: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+      address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
+      publicKey: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
+      derivationPath: "m/44'/501'/0'/0'"
+    }
+  ],
   near: {
     chainId: 'near:testnet',
     address: 'alice.testnet',
@@ -130,15 +133,15 @@ test.describe('Network Account metadata coordinator', () => {
     }
     const check = networkMetadataInventory(active, 'testnet')
     const entry = check(input.keyDomainId, local)
-    expect(entry.complete(true, true, null)).toBe(true)
+    expect(entry.complete(['solana'], true, null)).toBe(true)
     expect(
-      entry.complete(true, true, {
+      entry.complete(['solana'], true, {
         address: 'other.testnet',
         implicitAddress: input.near.implicitAddress
       })
     ).toBe(false)
     expect(
-      check(input.keyDomainId, { ...local, derivationIndex: 1 }).complete(true, true, null)
+      check(input.keyDomainId, { ...local, derivationIndex: 1 }).complete(['solana'], true, null)
     ).toBe(false)
     const missingBitcoin = networkMetadataInventory(
       {
@@ -147,7 +150,7 @@ test.describe('Network Account metadata coordinator', () => {
       },
       'testnet'
     )
-    expect(missingBitcoin(input.keyDomainId, local).complete(true, true, null)).toBe(false)
+    expect(missingBitcoin(input.keyDomainId, local).complete(['solana'], true, null)).toBe(false)
     expect(active.chainAccounts.map(account => account.scope.chainId).sort()).toEqual([
       'bip122:000000000933ea01ad0ee984209779ba',
       'bip122:05a60a92d99d85997cce3b87616c089f',
@@ -160,7 +163,7 @@ test.describe('Network Account metadata coordinator', () => {
     ).toEqual([
       expect.objectContaining({
         scheme: 'solana',
-        value: input.solana.address,
+        value: input.publicAccounts[0].address,
         preferredForReceive: true
       }),
       expect.objectContaining({
@@ -178,6 +181,41 @@ test.describe('Network Account metadata coordinator', () => {
       status: 'already-synchronized',
       addedChainAccounts: 0
     })
+
+    const missingReceive = {
+      ...active,
+      addresses: active.addresses.filter(address => address.scheme !== 'solana')
+    }
+    expect(
+      networkMetadataInventory(missingReceive, 'testnet')(input.keyDomainId, local).complete(
+        ['solana'],
+        true,
+        null
+      )
+    ).toBe(false)
+    const partial = repositories(missingReceive)
+    const repair = new NetworkAccountMetadataCoordinator({
+      storageRepository: partial.storage,
+      credentialRepository: {},
+      commitPointer: async (storage, _credentials, pointer, expected) =>
+        storage.commit(pointer, expected)
+    })
+    await expect(repair.synchronize([input])).resolves.toMatchObject({
+      status: 'synchronized',
+      addedChainAccounts: 0
+    })
+    const repaired = partial.readActive()
+    expect(repaired.chainAccounts).toEqual(active.chainAccounts)
+    expect(repaired.addresses.find(address => address.scheme === 'solana')).toEqual(
+      active.addresses.find(address => address.scheme === 'solana')
+    )
+    expect(
+      networkMetadataInventory(repaired, 'testnet')(input.keyDomainId, local).complete(
+        ['solana'],
+        true,
+        null
+      )
+    ).toBe(true)
   })
 
   test('upgrades an existing implicit NEAR ChainAccount after automatic named-account discovery', async () => {
@@ -287,9 +325,17 @@ test.describe('Network Account metadata coordinator', () => {
     ).rejects.toThrow('incomplete default receive addresses')
     await expect(
       coordinator.synchronize([
-        { ...input, solana: { ...input.solana, derivationPath: "m/44'/501'/1'/0'" } }
+        {
+          ...input,
+          publicAccounts: [{ ...input.publicAccounts[0], derivationPath: "m/44'/501'/1'/0'" }]
+        }
       ])
     ).rejects.toThrow('solana derivation index mismatch')
+    await expect(
+      coordinator.synchronize([
+        { ...input, publicAccounts: [{ ...input.publicAccounts[0], chainId: 'solana:mainnet' }] }
+      ])
+    ).rejects.toThrow('solana chain does not match the target network')
   })
 
   test('keeps a pinned NEAR identity instead of the highest-balance named account', async () => {

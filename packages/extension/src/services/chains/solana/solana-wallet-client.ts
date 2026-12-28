@@ -1,3 +1,4 @@
+import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import {
   SOLANA_WALLET_RUNTIME_ERROR_CODES,
   createSolanaWalletRuntimeError,
@@ -20,12 +21,6 @@ import {
   type TransferSubmission,
   type WalletRuntimeMessenger
 } from '../wallet-runtime-client'
-
-export interface SolanaTransferIntent {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amountRaw: string
-}
 
 export interface SolanaTransferReview {
   readonly graph: TransactionGraph
@@ -57,7 +52,7 @@ export class SolanaWalletClientError extends Error {
 
 export interface SolanaWalletClient {
   readonly prepareTransfer: (
-    intent: SolanaTransferIntent,
+    intent: TransferIntent,
     options?: Readonly<{ nearIntentsBinding?: NearIntentsTransactionBinding }>
   ) => Promise<SolanaTransferReview>
   readonly getPendingTransfer: (
@@ -87,7 +82,7 @@ const {
   create: createSolanaWalletRuntimeError
 })
 
-function parseIntent(value: SolanaTransferIntent): SolanaTransferIntent {
+function parseIntent(value: TransferIntent): TransferIntent {
   const record = readRecord(value, 'Solana transfer intent')
   assertExactKeys(record, ['assetId', 'recipient', 'amountRaw'], 'Solana transfer intent')
   if (
@@ -116,7 +111,7 @@ function parseIntent(value: SolanaTransferIntent): SolanaTransferIntent {
 function parseReview(
   value: unknown,
   expectedTransactionId?: TransactionId,
-  expectedIntent?: SolanaTransferIntent
+  expectedIntent?: TransferIntent
 ): SolanaTransferReview {
   const record = readRecord(value, 'Solana transfer review')
   assertExactKeys(record, ['graph', 'review'], 'Solana transfer review')
@@ -213,7 +208,7 @@ export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): S
 
   return Object.freeze({
     prepareTransfer: async (
-      intentValue: SolanaTransferIntent,
+      intentValue: TransferIntent,
       options?: Readonly<{ nearIntentsBinding?: NearIntentsTransactionBinding }>
     ) => {
       const intent = parseClientInput(() => parseIntent(intentValue))

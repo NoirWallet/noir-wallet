@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { createChainReads } from '../../../src/services/chains/chain-reads.ts'
 
 import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
 import {
@@ -12,12 +13,13 @@ import {
   formatActivityNotification,
   resolveActivityNotification
 } from '../../../src/core/activity/activity-notification.ts'
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
+import { getZcashChainId, parseChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseKeyDomainId } from '../../../src/core/keyring/domain/index.ts'
 import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
+import { DEFAULT_NETWORK } from '../../../src/lib/runtime-network-mode.ts'
 import {
   filterActivityItems,
   groupActivityItemsByDate
@@ -208,6 +210,57 @@ function graph({
     ]
   }
 }
+
+test('chain Activity rejects a substituted scope and returns only exact IDs on the bound chain', async t => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+  t.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  const local = graph()
+  const other = graph({
+    id: 'transaction:other-chain',
+    chainId: arbitrumChainId,
+    assetId: `${arbitrumChainId}/slip44:60`
+  })
+  let model = buildActivityReadModel({ scope, localGraphs: [local, other] })
+  const messages = []
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        messages.push(message)
+        return { result: model }
+      }
+    }
+  }
+  const accountScope = { walletId: scope.keyDomainId, accountId: scope.accountId, mode: 'private' }
+  const { activity } = createChainReads({ ...accountScope, chainId: evmChainId })
+  const otherNetwork = DEFAULT_NETWORK === 'mainnet' ? 'testnet' : 'mainnet'
+  const unsupported = createChainReads({ ...accountScope, chainId: getZcashChainId(otherNetwork) })
+  await expect(unsupported.activity.getHistory()).resolves.toBeNull()
+  await expect(unsupported.balance.getBalance()).resolves.toBeNull()
+  expect(messages).toEqual([])
+  await expect(activity.getHistory()).resolves.toMatchObject({ items: [{ id: local.root.id }] })
+  expect(messages[0]).toEqual({
+    type: 'GET_ACTIVITY',
+    action: 'read',
+    executionMode: 'private',
+    chainIds: [evmChainId]
+  })
+  await expect(activity.getTransaction(local.root.id)).resolves.toMatchObject({ id: local.root.id })
+  await expect(activity.getTransaction(other.root.id)).resolves.toBeNull()
+  await expect(activity.getTransaction(evmHash)).resolves.toBeNull()
+
+  const foreignScope = { ...scope, keyDomainId: 'key-domain:other' }
+  model = buildActivityReadModel({
+    scope: foreignScope,
+    localGraphs: [{ ...local, root: { ...local.root, scope: foreignScope } }]
+  })
+  await expect(activity.getHistory()).resolves.toBeNull()
+  await expect(activity.getTransaction(local.root.id)).resolves.toBeNull()
+})
 
 function supplemental({
   id,

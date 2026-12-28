@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createBalanceTransport } from '../../../src/services/balance/transport.ts'
+import { createChainReads } from '../../../src/services/chains/chain-reads.ts'
 import { portfolioChainRefreshAt } from '../../../src/core/portfolio/refresh-policy.ts'
 import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import {
@@ -17,7 +18,7 @@ const from = '0x1111111111111111111111111111111111111111'
 const customContract = '0x3333333333333333333333333333333333333333'
 const customAssetId = `${chainId}/erc20:${customContract}`
 
-function customPortfolioEnvelope(accountId = 'account:evm') {
+function customPortfolioEnvelope(accountId = 'account:evm', includeNative = false) {
   const userAsset = Object.freeze({
     assetId: customAssetId,
     chainId,
@@ -51,7 +52,19 @@ function customPortfolioEnvelope(accountId = 'account:evm') {
             availableRaw: '1000000000000000000',
             pendingRaw: '0',
             updatedAt: 10
-          }
+          },
+          ...(includeNative
+            ? [
+                {
+                  assetId: `${chainId}/slip44:60`,
+                  totalRaw: '1',
+                  spendableRaw: '1',
+                  availableRaw: '1',
+                  pendingRaw: '0',
+                  updatedAt: 10
+                }
+              ]
+            : [])
         ]
       }
     ],
@@ -230,6 +243,48 @@ test('atomically validates protocol EVM Tokens with the Portfolio model', async 
 })
 
 const emptyStorage = { get: async () => ({}) }
+
+test('chain balance reads bind the request and exclude foreign accounts and chains', async t => {
+  const previousChrome = globalThis.chrome
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
+  t.after(() => {
+    globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  let response = customPortfolioEnvelope('account:evm', true)
+  const messages = []
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        messages.push(message)
+        return response
+      }
+    }
+  }
+  const scope = { chainId, walletId: 'key-domain:evm', accountId: 'account:evm', mode: 'main' }
+  const { balance } = createChainReads(scope)
+  expect(messages).toEqual([])
+  await expect(balance.getBalance()).resolves.toMatchObject({
+    assetId: `${chainId}/slip44:60`,
+    totalRaw: '1'
+  })
+  await expect(balance.getTokenBalances()).resolves.toMatchObject([{ assetId: customAssetId }])
+  expect(messages[0]).toEqual({
+    type: 'GET_PORTFOLIO',
+    action: 'read',
+    chainIds: [chainId],
+    expectedWalletId: scope.walletId,
+    expectedAccountId: scope.accountId
+  })
+
+  await expect(
+    createChainReads({ ...scope, chainId: 'eip155:42161' }).balance.getTokenBalances()
+  ).resolves.toEqual([])
+  response = customPortfolioEnvelope('account:other', true)
+  await expect(balance.getBalance()).resolves.toBeNull()
+  await expect(balance.getTokenBalances()).resolves.toEqual([])
+})
 
 test('isolates Zcash snapshot reads across account switches and keeps newer pushes', async t => {
   const previousChrome = globalThis.chrome

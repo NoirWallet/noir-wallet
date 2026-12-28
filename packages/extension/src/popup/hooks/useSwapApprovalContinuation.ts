@@ -1,4 +1,4 @@
-import { transferAdapters } from '@/services/chains/transfer-adapters'
+import { getChainAdapter } from '@/services/chains'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
@@ -26,6 +26,8 @@ import {
   restoreSwapApproval,
   swapApprovalContinuationClient
 } from '@/services/swap/swap-approval-continuation-client'
+
+const evmAdapter = getChainAdapter('evm')
 
 export interface SubmittedSwapApproval extends RecordedSwapApproval {
   readonly signer?: PendingHardwareSignSurface
@@ -171,9 +173,9 @@ export function useSwapApprovalContinuation({
             signerEnded: () => signerEnd !== undefined,
             signal: signerWait.signal,
             readGraph,
-            rejectTransfer: () => transferAdapters.evm.reject(transactionId),
+            rejectTransfer: () => evmAdapter.transaction.reject(transactionId),
             hasUnsignedRequest: async () =>
-              (await transferAdapters.evm.getExternalSigningRequest(transactionId)) !== null
+              (await evmAdapter.transaction.getExternalSigningRequest(transactionId)) !== null
           })
           if (!active) return
           if (state.kind === 'submitted') {

@@ -1,5 +1,5 @@
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
+import { getNearNetworkConfig } from '@/config/networks'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearAccountId,
@@ -7,7 +7,14 @@ import {
 } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { Network } from '@/types'
-import type { DerivedEd25519NetworkAccount } from '@/infrastructure/keyring/network-account-metadata-coordinator'
+import type {
+  DerivedEd25519NetworkAccount,
+  DerivedSoftwareNetworkAccount
+} from '@/infrastructure/keyring/network-account-metadata-coordinator'
+import {
+  softwareNetworkAccounts,
+  type SoftwareNetworkAccountFamily
+} from '@/core/wallet/software-network-accounts'
 import {
   applyNearNamedAccountDiscovery,
   applyPinnedNearIdentity,
@@ -28,7 +35,7 @@ import type { KeyringCommandPayload } from '@/core/keyring/ports'
 import { credentialSession } from './credential-session'
 
 export interface SoftwareEd25519NetworkMetadata {
-  readonly solana?: DerivedEd25519NetworkAccount
+  readonly publicAccounts?: readonly DerivedSoftwareNetworkAccount[]
   readonly near?: DerivedEd25519NetworkAccount
 }
 
@@ -36,7 +43,7 @@ export interface DeriveSoftwareEd25519MetadataInput {
   readonly keyDomainId: string
   readonly accountIndex: number
   readonly network: Network
-  readonly solanaEnabled: boolean
+  readonly publicFamilies?: readonly SoftwareNetworkAccountFamily[]
   readonly nearEnabled: boolean
   readonly nearAccountPresence?: SoftwareNearAccountPresence
   readonly nearIdentityPin?: PinnedNearIdentity | null
@@ -179,10 +186,36 @@ function parseDerivedEd25519PublicAccount(
   return toMetadata(chainId, { address: addressValue, publicKey, derivationPath })
 }
 
+type AccountDerivationClient = (request: {
+  payload: KeyringCommandPayload
+  parse: (value: unknown) => Omit<DerivedSoftwareNetworkAccount, 'family'>
+}) => Promise<Omit<DerivedSoftwareNetworkAccount, 'family'>>
+
+const accountDerivers = {
+  solana(input, execute) {
+    const chainId = softwareNetworkAccounts.solana.chainId(input.network)
+    return execute({
+      payload: {
+        family: 'solana',
+        chainId,
+        accountIndex: input.accountIndex
+      } as KeyringCommandPayload,
+      parse: value => parseDerivedEd25519PublicAccount(value, 'solana', chainId, input.accountIndex)
+    })
+  }
+} satisfies Record<
+  SoftwareNetworkAccountFamily,
+  (
+    input: DeriveSoftwareEd25519MetadataInput,
+    execute: AccountDerivationClient
+  ) => Promise<Omit<DerivedSoftwareNetworkAccount, 'family'>>
+>
+
 export async function deriveSoftwareEd25519NetworkMetadata(
   input: DeriveSoftwareEd25519MetadataInput
 ): Promise<SoftwareEd25519NetworkMetadata> {
-  if (!input.solanaEnabled && !input.nearEnabled) return Object.freeze({})
+  const families = input.publicFamilies ?? []
+  if (families.length === 0 && !input.nearEnabled) return Object.freeze({})
   if (
     !Number.isSafeInteger(input.accountIndex) ||
     input.accountIndex < 0 ||
@@ -195,35 +228,13 @@ export async function deriveSoftwareEd25519NetworkMetadata(
     defaultTimeoutMs: 60_000,
     maxTimeoutMs: 60_000
   })
-  let solana: DerivedEd25519NetworkAccount | undefined
+  const publicAccounts: DerivedSoftwareNetworkAccount[] = []
   let near: DerivedEd25519NetworkAccount | undefined
   try {
-    const solanaChainId = getSolanaNetworkConfig(
-      input.network === 'mainnet' ? 'mainnet' : 'devnet'
-    ).chainId
     const nearChainId = getNearNetworkConfig(input.network).chainId
-    const [solanaResult, nearResult] = await Promise.allSettled([
-      input.solanaEnabled
-        ? commandClient.execute(
-            {
-              operation: 'account.derive-public',
-              binding,
-              payload: {
-                family: 'solana',
-                chainId: solanaChainId,
-                accountIndex: input.accountIndex
-              } as KeyringCommandPayload
-            },
-            value => {
-              return parseDerivedEd25519PublicAccount(
-                value,
-                'solana',
-                solanaChainId,
-                input.accountIndex
-              )
-            }
-          )
-        : Promise.resolve(undefined),
+    const execute: AccountDerivationClient = ({ payload, parse }) =>
+      commandClient.execute({ operation: 'account.derive-public', binding, payload }, parse)
+    const [nearResult, ...publicResults] = await Promise.allSettled([
       input.nearEnabled
         ? commandClient.execute(
             {
@@ -244,11 +255,17 @@ export async function deriveSoftwareEd25519NetworkMetadata(
               )
             }
           )
-        : Promise.resolve(undefined)
-    ])
-    if (solanaResult.status === 'rejected') throw solanaResult.reason
+        : Promise.resolve(undefined),
+      ...families.map(async family => ({
+        ...(await accountDerivers[family](input, execute)),
+        family
+      }))
+    ] as const)
+    for (const result of publicResults) {
+      if (result.status === 'rejected') throw result.reason
+      publicAccounts.push(result.value)
+    }
     if (nearResult.status === 'rejected') throw nearResult.reason
-    solana = solanaResult.value
     near = nearResult.value
   } finally {
     await commandClient.destroy()
@@ -266,7 +283,7 @@ export async function deriveSoftwareEd25519NetworkMetadata(
         })
   }
   return Object.freeze({
-    ...(solana === undefined ? {} : { solana }),
+    ...(publicAccounts.length === 0 ? {} : { publicAccounts: Object.freeze(publicAccounts) }),
     ...(near === undefined ? {} : { near })
   })
 }
