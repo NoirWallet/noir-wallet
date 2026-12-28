@@ -2158,7 +2158,7 @@ function DepositWithdrawForm({
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
   }).value
-  const depositNetworkFee = useBalanceTransferEstimate({
+  const depositNetworkFeeEstimate = useBalanceTransferEstimate({
     enabled: depositQuoted && Boolean(estimateAmountRaw) && !preparingShield,
     requestKey: `${depositEstimateKey}:${evmMoveFee.kind === 'tier' ? 'tier' : JSON.stringify(evmMoveFee)}:${gasStationSupported}`,
     estimate: () =>
@@ -2167,7 +2167,8 @@ function DepositWithdrawForm({
         feeSelection: evmMoveFee.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : evmMoveFee,
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
-  }).value
+  })
+  const depositNetworkFee = depositNetworkFeeEstimate.value
   const tierSnapshot = clusterSelected
     ? clusterNetworkFee
     : depositSelected
@@ -3915,6 +3916,11 @@ function DepositWithdrawForm({
               disabled={fundingRoute ? !canReviewShield || preparingShield : !canReview}
               isLoading={
                 preparingShield ||
+                (!transferError &&
+                  depositSelected &&
+                  from === 'public' &&
+                  selected?.chain.chain.family === 'evm' &&
+                  (depositEstimate.loading || depositNetworkFeeEstimate.loading)) ||
                 (shieldPair &&
                   from === 'shield' &&
                   (shieldConnecting ||
