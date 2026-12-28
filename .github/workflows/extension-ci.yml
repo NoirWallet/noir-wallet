@@ -6,7 +6,7 @@ run-name: >-
 
 on:
   pull_request:
-    branches: [main, 'release/**']
+    branches: [main, 'release/**', 'prelease-*']
     types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - 'packages/extension/**'
@@ -17,6 +17,9 @@ on:
       - 'scripts/extract-changelog.mjs'
       - 'scripts/extension-preview-comment.mjs'
       - 'scripts/extension-preview-plan.mjs'
+      - 'scripts/check-extension-boundaries.mjs'
+      - 'scripts/lib/extension-boundaries.mjs'
+      - 'tests/extension-boundaries.test.mjs'
       - 'scripts/lib/extension-preview.mjs'
       - 'scripts/wasm-package.mjs'
       - 'scripts/lib/wasm-package-integrity.mjs'
@@ -70,6 +73,7 @@ jobs:
           persist-credentials: false
       - name: Plan missing previews for the tested merge commit
         id: plan
+        if: "!startsWith(github.base_ref, 'prelease-')"
         env:
           GH_TOKEN: ${{ github.token }}
           EVM_HISTORY_API_ORIGIN: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.EVM_HISTORY_API_ORIGIN || '' }}
@@ -81,18 +85,19 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/extension-preview-plan.mjs
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-        if: steps.plan.outputs.verify == 'true'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: steps.plan.outputs.verify == 'true'
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Verify extension
-        if: steps.plan.outputs.verify == 'true'
+      - name: Check extension boundaries
         run: |
           pnpm install --frozen-lockfile
           pnpm lint:eslint packages/extension/src
-          pnpm test
+          node --test tests/extension-boundaries.test.mjs
+          pnpm lint:architecture
+      - name: Verify extension
+        if: steps.plan.outputs.verify == 'true' || startsWith(github.base_ref, 'prelease-')
+        run: pnpm test
   build:
     name: Build ${{ matrix.service }}
     needs: check
