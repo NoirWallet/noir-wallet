@@ -8,14 +8,17 @@ import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-as
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
-import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import type { SwapStatus } from '@/core/swap/swap-progress'
-import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
+import { isNativeZecIntentsAmount } from '@/core/swap/native-zec-intents-quote'
 import { parseSwapStatusResponse } from '@/services/clients/near-intents/one-click/response'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
-import { assertConfidentialQuoteBinding, type ConfidentialQuote } from '@/services/shield'
+import {
+  requestNativeZecIntentsQuote,
+  type RequestNativeZecConfidentialQuote
+} from '@/services/swap/intents/native-zec-intents-quote'
 import { resolveManagedIntentsAsset } from '@/services/tokens/intents-managed-assets'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
@@ -37,7 +40,6 @@ import {
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
-import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/confidential/funding-api'
 import { credentialSession } from '../wallet/credential-session'
 import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click/one-click-status'
 import type { FundingSource, Network, QuoteBinding } from '@/types/wallet'
@@ -45,7 +47,6 @@ import type { FundingSource, Network, QuoteBinding } from '@/types/wallet'
 const PREFIX = 'native_zec_intents_swap:'
 const INDEX_KEY = `${PREFIX}index`
 const ID_PATTERN = /^[a-zA-Z0-9:_-]{1,160}$/
-const AMOUNT_PATTERN = /^[1-9][0-9]{0,77}$/
 const MAX_STORED_QUOTES = 128
 const EXPIRED_QUOTE_RETENTION_MS = 24 * 60 * 60_000
 
@@ -162,7 +163,7 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     record.network !== 'mainnet' ||
     !ID_PATTERN.test(record.walletId) ||
     !ID_PATTERN.test(record.accountId) ||
-    !AMOUNT_PATTERN.test(record.amountZats) ||
+    !isNativeZecIntentsAmount(record.amountZats) ||
     record.amountZec !== zatsToZec(record.amountZats) ||
     !record.destination ||
     typeof record.destination !== 'object' ||
@@ -187,8 +188,8 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     (record.terminalAt !== undefined && !Number.isSafeInteger(record.terminalAt)) ||
     (record.terminalStatus === undefined) !== (record.terminalAt === undefined) ||
     (record.terminalStatus !== undefined && !record.claimedTransactionId) ||
-    !AMOUNT_PATTERN.test(record.expectedOutputRaw) ||
-    !AMOUNT_PATTERN.test(record.minimumOutputRaw) ||
+    !isNativeZecIntentsAmount(record.expectedOutputRaw) ||
+    !isNativeZecIntentsAmount(record.minimumOutputRaw) ||
     BigInt(record.minimumOutputRaw) > BigInt(record.expectedOutputRaw) ||
     (record.appFeeBps !== undefined &&
       (!Number.isSafeInteger(record.appFeeBps) ||
@@ -396,18 +397,7 @@ export class NativeZecIntentsSwapCoordinator {
       resolveHardwareConfidentialViewer?: (
         scope: Readonly<{ walletId: string; accountId: string; recipient: string }>
       ) => Promise<OneClickViewer | undefined>
-      quoteConfidential?: (
-        input: Readonly<{
-          referral: typeof NOIR_SWAP_REFERRAL | typeof NOIR_RECEIVE_REFERRAL
-          originAsset: string
-          destinationAsset: string
-          amountRaw: string
-          signerId: string
-          refundTo: string
-          slippageBps: number
-          viewer: OneClickViewer | null
-        }>
-      ) => Promise<ConfidentialQuote>
+      quoteConfidential?: RequestNativeZecConfidentialQuote
     }>
   ) {}
 
@@ -514,7 +504,7 @@ export class NativeZecIntentsSwapCoordinator {
         input.network !== this.options.network ||
         !ID_PATTERN.test(input.walletId) ||
         !ID_PATTERN.test(input.accountId) ||
-        !AMOUNT_PATTERN.test(input.amountZats) ||
+        !isNativeZecIntentsAmount(input.amountZats) ||
         !Number.isSafeInteger(input.slippageBps) ||
         input.slippageBps < 0 ||
         input.slippageBps > 10_000 ||
@@ -708,76 +698,13 @@ export class NativeZecIntentsSwapCoordinator {
         throw new Error('Native ZEC Intents Bonsai refund owner is unavailable')
       }
       await assertActiveAccount()
-      const confidentialQuote = confidential
-        ? await this.options.quoteConfidential?.({
-            referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
-            originAsset: ZEC_ZCASH_ASSET,
-            destinationAsset: input.destination.protocolAssetId,
-            amountRaw: input.amountZats,
-            signerId: recipient,
-            refundTo: input.refundAddress,
-            slippageBps: input.slippageBps,
-            viewer: viewer ?? null
-          })
-        : undefined
-      if (confidential && !confidentialQuote)
-        throw new Error('Native ZEC Confidential quote is unavailable')
-      if (confidentialQuote)
-        assertConfidentialQuoteBinding(confidentialQuote, {
-          originAsset: ZEC_ZCASH_ASSET,
-          destinationAsset: input.destination.protocolAssetId,
-          amountRaw: input.amountZats,
-          signerId: recipient,
-          refundTo: input.refundAddress,
-          recipient,
-          depositType: 'ORIGIN_CHAIN',
-          refundType: 'ORIGIN_CHAIN',
-          recipientType: 'CONFIDENTIAL_INTENTS',
-          slippageBps: input.slippageBps
-        })
-      const result = confidential
-        ? null
-        : await fetchQuote({
-            originAsset: ZEC_ZCASH_ASSET,
-            destinationAsset: input.destination.protocolAssetId,
-            amount: input.amountZats,
-            refundTo: input.refundAddress,
-            recipient,
-            slippageTolerance: input.slippageBps,
-            validateQuoteRequest: true,
-            viewer: viewer ?? null
-          })
-      const quote = confidentialQuote?.quote ?? result?.quoteSuccessResult?.quote
-      if (!quote || (!confidential && result?.quoteStatus !== 'success')) {
-        throw new Error(result?.message ?? 'Native ZEC Intents quote is unavailable')
-      }
-      const appFeeBps = confidentialQuote
-        ? readConfidentialQuoteAppFees(confidentialQuote).reduce((total, fee) => total + fee.fee, 0)
-        : result?.quoteSuccessResult?.appFeeBps
-      const expiresAt = Date.parse(quote.deadline)
-      if (
-        quote.amountIn !== input.amountZats ||
-        !AMOUNT_PATTERN.test(quote.amountOut) ||
-        !AMOUNT_PATTERN.test(quote.minAmountOut) ||
-        !Number.isSafeInteger(expiresAt) ||
-        expiresAt <= Date.now()
-      ) {
-        throw new Error('Native ZEC Intents quote changed its amount or deadline')
-      }
-      const deposit = parseZcashAddress(quote.depositAddress, input.network)
-      if (bonsai && (quote.depositMemo !== undefined || quote.depositAddress === sourceAddress)) {
-        throw new Error('Native ZEC Intents Bonsai deposit is unsupported')
-      }
-      if (
-        confidential &&
-        input.fundingSource === 'transparent' &&
-        !deposit.scheme.startsWith('zcash-transparent-')
-      ) {
-        throw new Error('Native ZEC Confidential quote requires a transparent deposit address')
-      }
-      if (hardwareViewer && quote.depositMemo !== undefined) {
-        throw new Error('Confidential swap requires a deposit without a memo')
-      }
+      const { quote, appFeeBps, expiresAt } = await requestNativeZecIntentsQuote(
+        input,
+        recipient,
+        viewer ?? null,
+        Boolean(hardwareViewer),
+        this.options.quoteConfidential
+      )
       if ((await this.list()).some(record => record.depositAddress === quote.depositAddress)) {
         throw new Error('Native ZEC Intents deposit address was reused')
       }

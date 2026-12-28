@@ -23,14 +23,14 @@ import {
   type ConfidentialBalanceErrorCode
 } from '@/core/portfolio/confidential-balances'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { EvmWalletClientError, parseRuntimeError } from '@/core/chains/evm/runtime-response'
 import {
-  assertExactKeys,
-  EvmWalletClientError,
-  parseClientInput,
-  parseRuntimeResult,
-  readRecord,
-  type RuntimeMessenger
-} from '@/ports/runtime/evm-wallet-response'
+  createWalletRuntimeClient,
+  type WalletRuntimeMessenger
+} from '@/services/chains/wallet-runtime-client'
+
+const { assertExactKeys, parseClientInput, parseRuntimeResult, readRecord } =
+  createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
 
 export class ConfidentialBalanceError extends Error {
   constructor(
@@ -162,7 +162,7 @@ function parseProtocolAssetDefinitions(
   )
 }
 
-export function createBalanceTransport(sendMessage: RuntimeMessenger) {
+export function createBalanceTransport(sendMessage: WalletRuntimeMessenger) {
   return Object.freeze({
     getPortfolio: async (action: 'read' | 'refresh', options: PortfolioOptions = {}) => {
       const requestedChainIds = options.chainIds

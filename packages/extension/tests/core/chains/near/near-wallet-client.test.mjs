@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { mapTransactionGraphToActivityItem } from '../../../../src/core/activity/index.ts'
 
 import {
   createAssetRegistry,
@@ -215,34 +216,19 @@ test('rejects malformed input and non-canonical runtime errors before UI use', a
 
 test('accepts a finalized NEAR activity item with a canonical Base58 transaction hash', async () => {
   const transactionHash = '8y5sRDBzJd2UtsvgRgG3TsJgFx6rMoHzRyaDVhmqhF5g'
+  const updatedAt = graph.root.createdAt + 1
+  const item = mapTransactionGraphToActivityItem({
+    root: { ...graph.root, status: 'final', updatedAt },
+    segments: graph.segments.map(segment => ({
+      ...segment,
+      status: 'final',
+      updatedAt,
+      evidence: { transactionHash, confirmations: 1, requiredConfirmations: 1 }
+    }))
+  })
   const client = createNearWalletClient(async message => {
     expect(message).toEqual({ type: 'GET_ACTIVITY', action: 'read' })
-    return {
-      result: {
-        scope: graph.root.scope,
-        items: [
-          {
-            id: graph.root.id,
-            source: 'wallet-v2',
-            scope: graph.root.scope,
-            kind: graph.root.kind,
-            status: 'final',
-            snapshot: graph.root.intent,
-            segments: graph.segments.map(segment => ({
-              id: segment.id,
-              role: segment.role,
-              target: segment.target,
-              status: 'final',
-              evidence: { transactionHash, confirmations: 1, requiredConfirmations: 1 }
-            })),
-            completeness: 'complete',
-            createdAt: graph.root.createdAt,
-            updatedAt: graph.root.createdAt + 1
-          }
-        ],
-        partialItemCount: 0
-      }
-    }
+    return { result: { scope: item.scope, items: [item], partialItemCount: 0, hasMore: false } }
   })
 
   await expect(client.getTransferActivity(graph)).resolves.toEqual({

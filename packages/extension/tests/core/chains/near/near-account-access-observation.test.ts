@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import {
-  observeNearAccountAccess,
-  readNearCreationAccessKey
-} from '../../../../src/background/chains/near/near-account-access-observation.ts'
+import { readNearCreationAccessKey } from '../../../../src/background/chains/near/near-account-access-observation.ts'
 import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import type {
   NearAccessKeySnapshot,
@@ -44,116 +41,6 @@ function key(kind: NearAccessKeySnapshot['permission']['kind']): NearAccessKeySn
 }
 
 describe('NEAR account access observation', () => {
-  it('treats a missing key on an unknown account as missing', async () => {
-    let accounts = 0
-    const observation = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return null
-        },
-        async getAccount() {
-          accounts += 1
-          return null
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    assert.equal(observation, 'missing-account')
-    assert.equal(accounts, 1)
-  })
-
-  it('treats a missing key on an existing account as present', async () => {
-    const observation = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return null
-        },
-        async getAccount() {
-          return account
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    assert.equal(observation, 'present')
-  })
-
-  it('reads an existing key without a second account query', async () => {
-    let accounts = 0
-    const fullAccess = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return key('full-access')
-        },
-        async getAccount() {
-          accounts += 1
-          return account
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    const limited = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return key('function-call')
-        },
-        async getAccount() {
-          accounts += 1
-          return null
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    assert.equal(fullAccess, 'full-access')
-    assert.equal(limited, 'present')
-    assert.equal(accounts, 0)
-  })
-
-  it('keeps a structured missing account and hides other query failures', async () => {
-    const missing = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          throw new NearRpcError('account-not-found', 'NEAR account was not found')
-        },
-        async getAccount() {
-          throw new Error('account query should not run')
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    const unknownKey = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          throw new NearRpcError('network-unavailable', 'NEAR RPC endpoint is unavailable')
-        },
-        async getAccount() {
-          return null
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    const unknownAccount = await observeNearAccountAccess(
-      {
-        async getAccessKey() {
-          return null
-        },
-        async getAccount() {
-          throw new NearRpcError('timeout', 'NEAR RPC request timed out')
-        }
-      },
-      ACCOUNT_ID,
-      PUBLIC_KEY
-    )
-    assert.equal(missing, 'missing-account')
-    assert.equal(unknownKey, 'unknown')
-    assert.equal(unknownAccount, 'unknown')
-  })
-
   it('reads a creation key without a second account query', async () => {
     let accounts = 0
     const rpc = {

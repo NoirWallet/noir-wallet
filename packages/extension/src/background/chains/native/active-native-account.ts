@@ -1,6 +1,6 @@
 import { resolveKeyDomain } from '@/core/accounts/application'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 
 export type NativeAccountRepository = Pick<
   StorageV2ReadRepository,

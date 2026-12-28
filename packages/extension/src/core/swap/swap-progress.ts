@@ -2,7 +2,7 @@ import type { Network, Transaction } from '@/types'
 import type { ActivityItem } from '@/core/activity'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { getCrossChainCompletionStatus } from '@/lib/cross-chain-transaction'
+import { getCrossChainCompletionStatus } from '@/core/transactions/cross-chain-transaction'
 import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type {
   TransactionLifecycleStatus,
@@ -37,23 +37,6 @@ type ProgressSegment = Readonly<{
   evidence?: TransactionSegmentEvidence
 }>
 type TransactionHashes = NonNullable<SwapStatus['swapDetails']>['originChainTxHashes']
-
-export function getZcashRheaSwapProgress(
-  transaction: Transaction | undefined,
-  quoteHandle: string | undefined,
-  current: SwapStatus | null
-): SwapStatus | null {
-  const binding = transaction?.quoteBinding
-  if (
-    !quoteHandle ||
-    transaction?.type !== 'swap' ||
-    binding?.provider !== 'rhea-cross-chain-dex' ||
-    binding.quoteHandle !== quoteHandle
-  )
-    return null
-
-  return getRecordedSwapProgress(transaction, current)
-}
 
 function mergeHashes(current: TransactionHashes, incoming: TransactionHashes): TransactionHashes {
   if (!current && !incoming) return undefined

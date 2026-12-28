@@ -10,11 +10,12 @@ import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
+import { getRheaEvmQuoteOperations } from '@/services/chains/quote-transfers'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   quoteDepositTransferClient,
-  type PreparedQuoteDepositTransfer,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
+  type PreparedQuoteDepositTransfer
 } from '@/services/swap/quote-deposit-transfer-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
 import { rheaSwapClient, type RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
@@ -125,7 +126,7 @@ async function reviewEvm(
 ): Promise<RheaEvmReviewResult | EstimateResult> {
   const rhea = clients?.rhea ?? rheaSwapClient
   const { transaction: evm } = getChainAdapter('evm')
-  const wallet = clients ? evm.withFeeClient(clients.wallet) : evm
+  const wallet = getRheaEvmQuoteOperations(clients?.wallet)
   const reject = clients?.reject ?? quoteDepositTransferClient.reject
   const { source, execution, binding, executionMode, debugRequestId, measure, measureRead } = input
   const { quoteHandle } = binding

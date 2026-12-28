@@ -5,7 +5,7 @@ import {
   hasMergeableGasStationBalance,
   isGasStationMergeSourceWallet
 } from '@/core/gas-station/merge-eligibility'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { Network } from '@/types'
 import type { GasStationBalance } from '@/core/gas-station/catalog-types'
 import {

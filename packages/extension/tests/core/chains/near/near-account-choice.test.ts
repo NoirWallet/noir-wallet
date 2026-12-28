@@ -3,17 +3,15 @@ import { describe, it } from 'node:test'
 
 import { nearImportContinueIntent } from '../../../../src/core/chains/near/mnemonic-import.ts'
 import {
-  decideSoftwareAddAccount,
   executeNearAccountChoiceCommit,
   mergeNearAddAccountChoice,
   parseNearAddAccountChoice,
   parseNearChoiceQuery,
   planAccountNetworkFamilySave,
   planNearAccountChoiceCommit,
-  softwareMnemonicNearIsOn,
   type NearAccountChoiceCommitPlan,
   type NearAddAccountEntry,
-  type NearChoiceEntry
+  type NearEnableEntry
 } from '../../../../src/core/chains/near/near-choice-entry.ts'
 import {
   accountNetworkFamiliesIncludingNear,
@@ -66,17 +64,6 @@ describe('NEAR account choice', () => {
   })
 
   it('does not create an account before add-account confirm, then keeps the selected families', async () => {
-    assert.equal(
-      decideSoftwareAddAccount(
-        softwareMnemonicNearIsOn({
-          nearChainEnabled: true,
-          keySource: 'software',
-          network: 'mainnet',
-          accounts: [{ networkSelections: { mainnet: ['zcash', 'near'] } }]
-        })
-      ),
-      'choose-near-account'
-    )
     const wallet = memoryWallet([
       { id: 'account-0', derivationIndex: 0, families: ['zcash', 'near'] }
     ])
@@ -129,35 +116,7 @@ describe('NEAR account choice', () => {
     assert.equal(wallet.session, null)
   })
 
-  it('creates immediately and writes no NEAR account when NEAR is off', () => {
-    assert.equal(decideSoftwareAddAccount(false), 'create-now')
-    assert.equal(
-      softwareMnemonicNearIsOn({
-        nearChainEnabled: true,
-        keySource: 'software',
-        network: 'mainnet',
-        accounts: [{ networkSelections: { mainnet: ['zcash', 'evm'] } }]
-      }),
-      false
-    )
-    assert.equal(
-      softwareMnemonicNearIsOn({
-        nearChainEnabled: false,
-        keySource: 'software',
-        network: 'mainnet',
-        accounts: [{ networkSelections: { mainnet: ['near'] } }]
-      }),
-      false
-    )
-    assert.equal(
-      softwareMnemonicNearIsOn({
-        nearChainEnabled: true,
-        keySource: 'ledger',
-        network: 'mainnet',
-        accounts: [{ networkSelections: { mainnet: ['near'] } }]
-      }),
-      false
-    )
+  it('keeps NEAR opt-in and saves network families directly when disabling it', () => {
     assert.equal(
       isAccountNetworkEnabled({ networkSelections: undefined }, 'mainnet', 'near'),
       false
@@ -329,7 +288,7 @@ describe('NEAR account choice', () => {
 })
 
 function choicePlan(input: {
-  readonly entry: Exclude<NearChoiceEntry, { kind: 'onboarding' }>
+  readonly entry: NearEnableEntry | NearAddAccountEntry
   readonly accountIndex: number
   readonly selection: 'named' | 'implicit'
   readonly nearAccountId: string
@@ -351,7 +310,7 @@ function choicePlan(input: {
 }
 
 function planInput(
-  entry: Exclude<NearChoiceEntry, { kind: 'onboarding' }>,
+  entry: NearEnableEntry | NearAddAccountEntry,
   accountIndex: number,
   existingAccountId: string | null
 ) {

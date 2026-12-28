@@ -25,10 +25,6 @@ export function isExtensionPromptOpen(): boolean {
   return activePromptId !== null
 }
 
-function isPromptPath(path: string): boolean {
-  return isExtensionPromptPath(path)
-}
-
 function inSidePanelDocument(): boolean {
   return sidePanelConnected || isSidePanelSurface(window.location.search)
 }
@@ -37,10 +33,10 @@ function onPortMessage(message: unknown): void {
   if (!isRecord(message) || typeof message.promptId !== 'string') return
   if (message.type === 'SHOW_PROMPT' && typeof message.route === 'string' && navigateTo) {
     const currentPath = readPath?.() ?? returnPath
-    if (!isPromptPath(currentPath)) returnPath = currentPath
+    if (!isExtensionPromptPath(currentPath)) returnPath = currentPath
     activePromptId = message.promptId
     // Replace an in-flight prompt so Back cannot reopen a finished request.
-    if (isPromptPath(currentPath) && replaceTo) replaceTo(message.route)
+    if (isExtensionPromptPath(currentPath) && replaceTo) replaceTo(message.route)
     else navigateTo(message.route)
     // Report the requested route now. The router effect can still be on the previous page.
     activePort?.postMessage({ type: 'ROUTE', path: message.route })
@@ -189,7 +185,7 @@ export function finishExtensionPrompt(): void {
   }
   const path = returnPath || '/'
   activePromptId = null
-  const target = isPromptPath(path) ? '/' : path
+  const target = isExtensionPromptPath(path) ? '/' : path
   // Replace the prompt route so Gas Station Back does not reopen a completed request.
   if (replaceTo) replaceTo(target)
   else navigateTo(target)

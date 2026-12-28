@@ -3,7 +3,7 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
 import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
-import { startWalletRefresh } from '@/store/wallet-activity'
+import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
@@ -25,7 +25,7 @@ import { readRecoverableNamedAccount } from '@/services/chains/near/near-named-a
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
-} from '@/services/dapp/extension-prompt-surface'
+} from '@/popup/surface/extension-prompt-surface'
 import { isPersistentHardwareWalletSurface } from '@/services/hardware/wallet-tab'
 
 /**
@@ -194,7 +194,25 @@ export function useAppRouting() {
     !isDApp.current &&
     !keepTabRoute
   useEffect(() => {
-    if (refreshEnabled) return startWalletRefresh()
+    if (!refreshEnabled) return
+    let timer: ReturnType<typeof setInterval> | undefined
+    const refresh = () => {
+      if (isWalletPageActive()) {
+        void chrome.runtime.sendMessage({ type: 'REFRESH_ACTIVE_WALLET' }).catch(() => {})
+      }
+    }
+    const update = () => {
+      clearInterval(timer)
+      if (!isWalletPageActive()) return
+      refresh()
+      timer = setInterval(refresh, 5 * 60_000)
+    }
+    const stop = watchWalletActivity(update)
+    update()
+    return () => {
+      stop()
+      clearInterval(timer)
+    }
   }, [refreshEnabled, currentWalletId, currentAccountId])
 
   // Idle detection: lock after autoLockMs of no user interaction while popup is open

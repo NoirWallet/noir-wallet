@@ -9,6 +9,7 @@ import { type PreparedSigningCommand, type SigningCommandId } from '@/core/keyri
 import {
   hasDestinationSettlementEvidence,
   isKnownNonMinedEvmFailure,
+  isEvmSpeedUpReplacement,
   parseTransactionGraph,
   parseTransactionId,
   parseTransactionSegmentId,
@@ -25,7 +26,7 @@ import type {
 } from '@/core/transactions/domain'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
@@ -51,7 +52,6 @@ import {
   type PeaEvmExecutionAccount
 } from '@/infrastructure/chains/evm/evm-transaction-builder'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
-import { isEvmSpeedUpReplacement } from '@/infrastructure/chains/evm/evm-speed-up'
 import {
   type AwaitingApprovalEvmTransfer,
   type AwaitingExternalSignatureEvmTransfer,

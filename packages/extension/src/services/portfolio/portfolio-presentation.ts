@@ -6,7 +6,6 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { getPortfolioAssetUsdValue, LOW_VALUE_USD_THRESHOLD } from '@/core/portfolio/portfolio-fiat'
 import {
   addNearConfidentialZecFiat,
-  getNearConfidentialChainId,
   listStandaloneNearConfidentialHoldings,
   resolveNearConfidentialZecRow,
   sumNearConfidentialChainFiat,
@@ -49,33 +48,6 @@ export function resolvePortfolioChainSelection(
   ).map(({ chain }) => chain.id)
   const selected = persistedSelection?.filter(chainId => available.includes(chainId))
   return selected?.length === 1 ? selected : available
-}
-
-export function projectPortfolioForChains(
-  model: PortfolioReadModel | null,
-  selectedChainIds: readonly string[]
-): PortfolioReadModel | null {
-  if (!model) return null
-  const selected = new Set(selectedChainIds)
-  const chains = model.chains.filter(chain => selected.has(chain.chain.id))
-  if (chains.length === model.chains.length) return model
-  return {
-    ...model,
-    chains,
-    assets: chains.flatMap(chain => chain.assets),
-    ...(model.confidential
-      ? {
-          confidential: {
-            ...model.confidential,
-            assets: model.confidential.assets.filter(asset => {
-              const chainId = getNearConfidentialChainId(asset)
-              return chainId !== null && selected.has(chainId)
-            })
-          }
-        }
-      : {}),
-    status: chains.length === 0 ? 'empty' : chains.length === 1 ? chains[0]!.status : model.status
-  }
 }
 
 export interface PortfolioAssetGroupEntry {

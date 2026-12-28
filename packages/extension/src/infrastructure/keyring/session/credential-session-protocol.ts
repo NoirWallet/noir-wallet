@@ -1,9 +1,7 @@
 import {
   KEYRING_MAX_UNLOCKED_CREDENTIALS,
   parseCredentialGenerationId,
-  parseKeyringSessionDescriptor,
-  parseSessionKeyDomainId,
-  type KeyringSessionDescriptor
+  parseSessionKeyDomainId
 } from '@/core/keyring/ports'
 import { parseRawEncryptedVault, readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
@@ -37,10 +35,6 @@ export interface EncryptedCredentialCapsule {
   readonly credentialGenerationId: string
   readonly iv: Uint8Array
   readonly ciphertext: Uint8Array
-}
-
-export interface CredentialSessionAttestation {
-  readonly descriptor: KeyringSessionDescriptor
 }
 
 function assertExactKeys(
@@ -177,10 +171,4 @@ export function parseEncryptedCredentialCapsule(value: unknown): EncryptedCreden
     iv: parseBytes(record.iv, 'IV', { exact: 12 }),
     ciphertext: parseBytes(record.ciphertext, 'ciphertext', { maximum: 1_100_000 })
   })
-}
-
-export function parseCredentialSessionAttestation(value: unknown): CredentialSessionAttestation {
-  const record = readRecord(value, 'Credential session attestation')
-  assertExactKeys(record, ['descriptor'])
-  return Object.freeze({ descriptor: parseKeyringSessionDescriptor(record.descriptor) })
 }

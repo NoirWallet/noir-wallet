@@ -28,7 +28,7 @@ import {
   parseStorageV2Snapshot,
   parseStorageV2SourceFingerprint
 } from '@/infrastructure/persistence/schema'
-import type { ApplyTransactionSegmentEventInput } from '@/ports/repositories'
+import type { ApplyTransactionSegmentEventInput } from '@/core/transactions/transaction-repository'
 import { deleteTransactions, mutateTransactions } from '@/lib/indexed-db'
 
 const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'

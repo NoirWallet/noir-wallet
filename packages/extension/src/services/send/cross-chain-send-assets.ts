@@ -443,16 +443,6 @@ export function getCrossChainSendRouteCost(
   })
 }
 
-export function filterCrossChainSendDestinations(
-  source: RheaSwapToken | null,
-  destinations: readonly RheaSwapToken[],
-  capabilities: CrossChainSendCapabilities
-): readonly RheaSwapToken[] {
-  return destinations.filter(destination =>
-    isCrossChainSendDestination(source, destination, capabilities)
-  )
-}
-
 export function resolveCrossChainSendDestinationByWalletAssetId(
   source: RheaSwapToken | null,
   walletAssetId: string | null,

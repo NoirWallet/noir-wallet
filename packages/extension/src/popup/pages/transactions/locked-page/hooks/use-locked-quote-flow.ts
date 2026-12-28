@@ -14,7 +14,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   usePortfolioSnapshot,
   useZcashBalance,
@@ -1053,7 +1053,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             : null
         const feeRaw = nearReview?.networkFeeYocto ?? evmFeeRaw ?? '0'
         const payment = buildSwapStationPayment(
-          scope,
           route,
           {
             source,

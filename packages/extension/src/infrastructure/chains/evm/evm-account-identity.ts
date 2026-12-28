@@ -4,7 +4,7 @@ import type { ChainAccountIdentity } from '@/core/chains/domain'
 import { isPrivateEvmAddress, privateIdentityKind } from '@/core/chains/evm/execution-capability'
 import { parseKeyDomainId, type KeyDomainId, type KeyDomainSource } from '@/core/keyring/domain'
 import { assertEvmDerivationSource } from '@/infrastructure/keyring/hardware-evm-signing-context'
-import type { StorageV2GenerationId, StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2GenerationId, StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 
 export interface EvmIdentityContext {

@@ -22,7 +22,7 @@ import {
   readNearSendSpendableRaw,
   readNearSwapBalanceRaw,
   selectNearQuoteAssetExecution
-} from '../../../src/services/swap/near-quote-asset-execution.ts'
+} from '../../../src/core/chains/near/quote-asset-execution.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import {
   isConfidentialSwapDestinationSupported,

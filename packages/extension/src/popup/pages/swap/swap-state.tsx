@@ -9,7 +9,7 @@ import {
   useZcashBalance,
   useZcashFundingOptions
 } from '@/popup/hooks/usePortfolioSnapshot'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { createSwapTokenPreferenceScope } from '@/services/swap/swap-token-selection'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'

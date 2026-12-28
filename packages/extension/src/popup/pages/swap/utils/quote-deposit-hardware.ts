@@ -3,11 +3,11 @@ import {
   completeHardwareExternalSignature,
   resumeHardwareExternalSignature
 } from '@/services/hardware/wallet-signing'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   openQuoteDepositInteraction,
   quoteDepositSigningRequest,
   type PreparedQuoteDepositTransfer,
-  type QuoteDepositExecutionMode,
   type QuoteDepositTransferSubmission
 } from '@/services/swap/quote-deposit-transfer-client'
 import { handoffSwapApprovalWithContinuation } from '@/services/swap/swap-approval-continuation-client'

@@ -54,7 +54,7 @@ import { TimeoutError, withTimeout } from '@/lib/async-utils'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { safeBig } from '@/lib/big'
-import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
+import { isIntentsSettledTransaction } from '@/core/transactions/cross-chain-transaction'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { refreshAfterOnChainBroadcast } from '../../transactions/tx-sync'
 import {

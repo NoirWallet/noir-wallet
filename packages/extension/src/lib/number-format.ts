@@ -25,15 +25,6 @@ export function formatAmount(amount: string | number | undefined, decimals = ZEC
   }
 }
 
-export function parseAmount(amount: string | number | undefined, decimals = ZEC_DECIMALS) {
-  if (!amount) return ''
-  try {
-    return safeBig(amount).times(new Big(10).pow(decimals)).toFixed(0, Big.roundDown)
-  } catch {
-    return ''
-  }
-}
-
 function isAssetPrecision(decimals: number): boolean {
   return Number.isSafeInteger(decimals) && decimals >= 0 && decimals <= 255
 }

@@ -22,7 +22,7 @@ import {
   matchesNearReview,
   nearTokenRegistrationDepositRaw
 } from '@/services/send/send-transfer-model'
-import { projectNearPublicSendAsset } from '@/services/swap/near-quote-asset-execution'
+import { projectNearPublicSendAsset } from '@/core/chains/near/quote-asset-execution'
 import { swapTokenCatalogClient } from '@/services/tokens/swap-token-catalog-client'
 import { NearPrivateSendForm } from '../transaction/NearPrivateSendForm'
 import { ConfiguredSendTransfer } from '../transaction/ConfiguredSendTransfer'

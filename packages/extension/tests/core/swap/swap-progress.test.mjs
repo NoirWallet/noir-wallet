@@ -5,7 +5,6 @@ import {
   findSwapTransaction,
   getSwapResultProgress,
   getRheaSwapProgressStatus,
-  getZcashRheaSwapProgress,
   mergeSwapProgressStatus
 } from '../../../src/core/swap/swap-progress.ts'
 import { refreshSwapResult } from '../../../src/services/swap/settlement-refresh.ts'
@@ -253,6 +252,7 @@ test('pending RHEA rechecks stay account-scoped and stop on cancellation', async
 test('recovers Zcash RHEA transfer and swap settlement only from the bound order', () => {
   const transfer = {
     type: 'swap',
+    network: 'mainnet',
     fromType: 'transparent',
     confirmations: 15,
     status: 'confirming',
@@ -262,20 +262,27 @@ test('recovers Zcash RHEA transfer and swap settlement only from the bound order
       quoteHandle: 'reviewed'
     }
   }
-  assert.equal(getZcashRheaSwapProgress(transfer, 'reviewed', null).status, 'PENDING_DEPOSIT')
+  const result = { type: 'swap', rheaQuoteHandle: 'reviewed' }
+  const read = (record, data = result) => getSwapResultProgress(data, 'mainnet', null, record)
+  assert.equal(read(transfer).swapStatus.status, 'PENDING_DEPOSIT')
   const settled = { ...transfer, status: 'success', destinationTxHash: 'destination' }
-  assert.deepEqual(getZcashRheaSwapProgress(settled, 'reviewed', null), {
+  assert.deepEqual(read(settled).swapStatus, {
     status: 'SUCCESS',
     swapDetails: { destinationChainTxHashes: [{ hash: 'destination' }] }
   })
-  assert.equal(getZcashRheaSwapProgress(settled, 'other', null), null)
+  assert.equal(read(settled, { ...result, rheaQuoteHandle: 'other' }).settled, false)
+  assert.equal(
+    read({ ...settled, quoteBinding: { ...settled.quoteBinding, provider: 'near-intents' } })
+      .settled,
+    false
+  )
   const swap = {
     ...settled,
     fromType: 'shielded',
     quoteBinding: { ...settled.quoteBinding, userAction: 'swap' }
   }
   const processing = { status: 'PROCESSING', destinationAsset: 'eip155:56/slip44:714' }
-  const progress = getZcashRheaSwapProgress(swap, 'reviewed', processing)
+  const progress = read(swap, { ...result, status: processing }).swapStatus
   assert.equal(progress.status, 'SUCCESS')
   assert.equal(progress.destinationAsset, processing.destinationAsset)
   assert.deepEqual(progress.swapDetails.destinationChainTxHashes, [{ hash: 'destination' }])
@@ -383,14 +390,15 @@ test('persisted processing, failure and refund evidence recover result progress'
 
 test('pending public transfer opens explorer while interruption and completion retain their actions', () => {
   for (const status of ['broadcast', 'confirming']) {
-    assert.equal(getOnchainResultAction(status, 'https://etherscan.io/tx/hash'), 'explorer')
-    assert.equal(getOnchainResultAction(status, null), 'activity')
+    assert.equal(getOnchainResultAction(status, 'https://etherscan.io/tx/hash', false), 'explorer')
+    assert.equal(getOnchainResultAction(status, null, false), 'activity')
     assert.equal(getOnchainResultExitOutcome(status), 'pending')
   }
-  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash'), 'retry')
+  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash', true), 'retry')
+  assert.equal(getOnchainResultAction('signed', 'https://etherscan.io/tx/hash', false), 'activity')
   assert.equal(getOnchainResultExitOutcome('signed'), 'pending')
-  assert.equal(getOnchainResultAction('final', 'https://etherscan.io/tx/hash'), 'done')
+  assert.equal(getOnchainResultAction('final', 'https://etherscan.io/tx/hash', false), 'done')
   assert.equal(getOnchainResultExitOutcome('final'), 'final')
-  assert.equal(getOnchainResultAction('failed', 'https://etherscan.io/tx/hash'), 'done')
+  assert.equal(getOnchainResultAction('failed', 'https://etherscan.io/tx/hash', false), 'done')
   assert.equal(getOnchainResultExitOutcome('failed'), 'failed')
 })

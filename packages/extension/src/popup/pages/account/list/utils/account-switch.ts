@@ -1,10 +1,5 @@
 import type { ActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 
-export {
-  resolveEffectiveActiveAccountIdentity,
-  type ActiveAccountIdentity
-} from '@/core/accounts/active-account-identity'
-
 export function shouldSkipAccountListSwitch(input: {
   readonly currentWalletId: string | null
   readonly currentAccountId: string | null

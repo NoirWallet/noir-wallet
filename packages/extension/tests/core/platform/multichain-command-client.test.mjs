@@ -197,6 +197,7 @@ test.describe('multichain command client', () => {
     expect(error).toBeInstanceOf(KeyringError)
     expect(error).toMatchObject({ code: 'INTERNAL_ERROR', retry: 'never' })
     expect(error.message).not.toContain(secret)
+    expect(JSON.stringify(error)).not.toContain(secret)
   })
 
   test('rejects malformed public requests and command identifiers', async () => {

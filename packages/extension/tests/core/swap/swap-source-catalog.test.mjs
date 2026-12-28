@@ -12,7 +12,7 @@ import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog
 } from '../../../src/services/swap/swap-catalog-loading.ts'
-import { filterSwapDestinationTokens } from '../../../src/services/swap/swap-page-model.ts'
+import { isConfidentialSwapDestinationSupported } from '../../../src/services/swap/swap-page-model.ts'
 import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 
 function token(blockchain, chainId, symbol) {
@@ -168,10 +168,10 @@ it('retains Arbitrum ETH as a Private destination after merging native provider 
     sources: ['nearIntents']
   }
   const sources = mergeSelectedSwapSourceCatalog([ZEC], [...catalog.tokens, arbUsdc], arbUsdc)
-  const destinations = filterSwapDestinationTokens(
-    getSwapDestinationTokens(arbUsdc, sources, []),
-    'basic'
-  ).filter(candidate => candidate.assetId !== arbUsdc.assetId)
+  const destinations = getSwapDestinationTokens(arbUsdc, sources, []).filter(
+    candidate =>
+      candidate.assetId !== arbUsdc.assetId && isConfidentialSwapDestinationSupported(candidate)
+  )
 
   assert.equal(catalog.tokens.length, 1)
   assert.deepEqual(catalog.failedChainIds, [])

@@ -5,7 +5,6 @@ import {
   buildLiveSwapQuoteRequest,
   isSwapSourceAmountInsufficient,
   nearNativeSwapShortageMessage,
-  resolveSwapExecutionSourceMode,
   resolveSwapStatusPollingProvider,
   resolveWalletSwapSourceAvailableRaw
 } from '../../../src/services/swap/swap-page-model.ts'
@@ -148,27 +147,6 @@ test('keeps the canonical available balance for non-EVM swap sources', () => {
   }
 
   expect(resolveWalletSwapSourceAvailableRaw(source, 'private')).toBe('42')
-})
-
-test('keeps the requested funding identity instead of silently switching to Public', () => {
-  const input = {
-    requestedMode: 'private',
-    isPrivateFunding: false,
-    privateTransferRequested: false,
-    publicPrivacySendRequested: false
-  }
-  expect(resolveSwapExecutionSourceMode(input)).toBe('private')
-  expect(
-    resolveSwapExecutionSourceMode({
-      ...input,
-      requestedMode: 'main',
-      privateTransferRequested: true
-    })
-  ).toBe('private')
-  expect(resolveSwapExecutionSourceMode({ ...input, isPrivateFunding: true })).toBe('main')
-  expect(resolveSwapExecutionSourceMode({ ...input, publicPrivacySendRequested: true })).toBe(
-    'main'
-  )
 })
 
 test('binds Private execution confidentiality into the live quote identity', () => {

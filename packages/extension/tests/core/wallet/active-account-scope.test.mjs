@@ -1,10 +1,8 @@
 import {resolveEffectiveAccountNetworks} from '../../../src/services/account/account-networks-client.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  resolveEffectiveActiveAccountIdentity,
-  shouldSkipAccountListSwitch
-} from '../../../src/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '../../../src/core/accounts/active-account-identity'
+import { shouldSkipAccountListSwitch } from '../../../src/popup/pages/account/list/utils/account-switch'
 
 test('prefers the persisted wallet pointer while a native account catalog is stale', () => {
   assert.deepEqual(

@@ -27,9 +27,9 @@ import {
 
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
-import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import type { ActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { useNavigate } from '@/popup/provider/Router'
-import { readNearSendSpendableRaw } from '@/services/swap/near-quote-asset-execution'
+import { readNearSendSpendableRaw } from '@/core/chains/near/quote-asset-execution'
 import {
   type NearTransferReview,
   type NearTransferSubmission

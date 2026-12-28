@@ -13,7 +13,7 @@ import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit

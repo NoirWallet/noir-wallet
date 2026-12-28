@@ -30,15 +30,14 @@ import {
 } from '@/infrastructure/persistence/schema'
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
   type CredentialSetRecord,
   type CredentialTransactionJournal,
   type EncryptedCredentialEnvelopeRecord,
-  type StorageV2Repository,
-  type StorageV2Snapshot,
   type CredentialTransactionPhase
-} from '@/ports/repositories'
+} from '@/core/keyring/ports/credential-repository-types'
+import { STORAGE_V2_SCHEMA_VERSION, type StorageV2Snapshot } from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import { bytesToHex } from '@/lib/bytes'
 import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin'
 import { parseChainId } from '@/core/chains/registry'

@@ -1,12 +1,10 @@
 import Big from '@/lib/big'
 import { readNearMoveDomainRaw } from '@/core/chains/near/near-incognito-move'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import {
   chainIncludedInDomainProjection,
-  chainSupportsPortfolioAction,
-  chainSupportsPortfolioDomain,
   domainBalanceFamily,
   embeddedConfidentialRaw,
   portfolioUsesIndependentConfidentialValuation,
@@ -58,24 +56,6 @@ export function getAssetDomainRaw(asset: PortfolioAssetView, domain: AssetDomain
   }
   if (domain === 'public') return (BigInt(balance.transparentRaw!) + BigInt(bonsai)).toString()
   return balance.shieldedRaw ?? null
-}
-
-export function selectHomeActionSource(
-  model: PortfolioReadModel | null,
-  domain: 'public' | 'private',
-  action: 'send' | 'swap'
-): Readonly<{ asset: PortfolioAssetView; chain: PortfolioChainView }> | null {
-  if (!model) return null
-  const candidates = model.assets.flatMap(asset => {
-    const chain = model.chains.find(item => item.chain.id === asset.asset.chainId)
-    if (!chain || !chainSupportsPortfolioDomain(chain.chain.family, domain)) return []
-    if (chain.chain.capabilities.transaction.status !== 'available') return []
-    if (!chainSupportsPortfolioAction(chain.chain.family, action)) return []
-    const raw = getAssetDomainRaw(asset, domain)
-    return raw === null ? [] : [{ asset, chain, raw }]
-  })
-  const selected = candidates.find(item => BigInt(item.raw) > 0n) ?? candidates[0]
-  return selected ? { asset: selected.asset, chain: selected.chain } : null
 }
 
 export function projectDisplayAsset(

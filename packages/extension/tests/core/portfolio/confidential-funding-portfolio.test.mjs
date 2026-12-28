@@ -24,8 +24,8 @@ import {
   getBitcoinChainId,
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
-import { hidePortfolioAssets } from '../../../src/core/portfolio/portfolio-visibility.ts'
 import {
+  applyTokenDisplayPolicy,
   buildPortfolioReadModel,
   parsePortfolioReadModel
 } from '../../../src/core/portfolio/index.ts'
@@ -447,7 +447,11 @@ test('projects a Confidential-only EVM token as its registered portfolio asset',
     shield: holding.availableRaw,
     private: '0'
   })
-  const hidden = hidePortfolioAssets({ ...projected, confidential: model.confidential }, [assetId])
+  const hidden = applyTokenDisplayPolicy(projected, {
+    allowedAssetIds: new Set([assetId]),
+    visibleAssetIds: new Set(),
+    hiddenAssetIds: new Set([assetId])
+  })
   expect(hidden.assets.map(asset => asset.asset.id)).toEqual([nativeAssetId])
   expect(hidden.confidential.assets).toEqual([])
   expect(

@@ -30,7 +30,8 @@ import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
-import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import {
   isStoredAccountNetworkEnabled,

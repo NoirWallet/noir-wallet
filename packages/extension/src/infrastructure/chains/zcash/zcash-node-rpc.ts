@@ -128,21 +128,6 @@ export async function lookupTransaction(
 }
 
 /**
- * Returns confirmation count (0 while in mempool), or null when the node
- * does not know the transaction or the query fails
- */
-export async function getTransactionConfirmations(
-  rpc: ZcashConfirmationRpc,
-  txid: string,
-  signal?: AbortSignal
-): Promise<number | null> {
-  const lookup = await lookupTransaction(rpc, txid, signal)
-  if (lookup.status === 'confirmed') return lookup.confirmations
-  if (lookup.status === 'mempool') return 0
-  return null
-}
-
-/**
  * Returns the current chain tip height, or null when the query fails.
  */
 export async function getBlockCount(rpc: ZcashConfirmationRpc): Promise<number | null> {

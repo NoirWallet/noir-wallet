@@ -8,13 +8,11 @@ import {
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
   connectionHasEvmAuthorization,
-  connectionHasEvmAuthorizationForAccount,
   parseStoredDAppConnections,
   pruneDAppChainAuthorizations,
   pruneDAppAccountReferences,
   replaceDAppAuthorization,
-  replaceDAppChainAuthorization,
-  summarizeDAppPrivateExecutionSupport
+  replaceDAppChainAuthorization
 } from '../../../src/core/dapp/dapp-manager.ts'
 
 const connectedAt = 1_700_000_000_000
@@ -82,30 +80,6 @@ test.describe('dApp account reference cleanup', () => {
         active
       )
     ).toBe(false)
-  })
-
-  test('summarizes all connected dApps while limiting Private support to EVM origins', () => {
-    const active = { walletId: 'wallet-1', accountId: 'account-1' }
-    const another = { walletId: 'wallet-2', accountId: 'account-2' }
-    const evm = {
-      ...connection('https://evm.example', [], undefined),
-      chainAuthorizations: [
-        { chainId: 'eip155:1', accounts: [active], binding: active },
-        { chainId: 'bip122:000000000019d6689c085ae165831e93', accounts: [active], binding: active }
-      ]
-    }
-    const bitcoin = {
-      ...connection('https://bitcoin.example', [], undefined),
-      chainAuthorizations: [
-        { chainId: 'bip122:000000000019d6689c085ae165831e93', accounts: [active], binding: active }
-      ]
-    }
-    const zcash = connection('https://zcash.example', [active])
-    const otherAccount = connection('https://other.example', [another])
-
-    expect(
-      summarizeDAppPrivateExecutionSupport([evm, bitcoin, zcash, otherAccount], active)
-    ).toEqual({ connected: 3, privateCapable: 1, mainOnly: 2 })
   })
 
   test('replaces the Account selection and binding as one authorization record', () => {
@@ -546,17 +520,8 @@ test.describe('dApp account reference cleanup', () => {
     expect(connectionHasEvmAuthorization(evm)).toBe(true)
     expect(connectionHasEvmAuthorization(bitcoin)).toBe(false)
     expect(connectionHasEvmAuthorization({ ...evm, chainAuthorizations: [{}] })).toBe(false)
-    expect(connectionHasEvmAuthorizationForAccount(evm, account)).toBe(true)
-    expect(
-      connectionHasEvmAuthorizationForAccount(evm, {
-        walletId: 'wallet-1',
-        accountId: 'account-2'
-      })
-    ).toBe(false)
-    expect(connectionHasEvmAuthorizationForAccount(bitcoin, account)).toBe(false)
-    expect(
-      connectionHasEvmAuthorizationForAccount({ ...evm, chainAuthorizations: [{}] }, account)
-    ).toBe(false)
+    expect(getConnectionChainAuthorization(evm, 'eip155:1')?.accounts).toEqual([account])
+    expect(getConnectionChainAuthorization(bitcoin, 'eip155:1')).toBeNull()
   })
 
   test('serializes concurrent chain grants without losing either authorization', async () => {

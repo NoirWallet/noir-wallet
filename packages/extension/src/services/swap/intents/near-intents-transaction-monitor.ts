@@ -1,34 +1,26 @@
+import { mapWithConcurrency } from '@/lib/async-utils'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import {
   parseTransactionEventId,
   type NearIntentsTransactionBinding,
   type TransactionAccountScope,
-  type TransactionGraph,
-  type TransactionLifecycleStatus,
-  type TransactionSegment,
-  type TransactionSegmentEvent
+  type TransactionGraph
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import {
+  getNearIntentsSettlementBinding,
+  resolveNearIntentsDestinationSettlement,
+  resolveNearIntentsSettlement,
+  type NearIntentsDestinationObservation,
+  type NearIntentsSettlementUpdate,
+  type NearIntentsStatusObservation
+} from '@/core/transactions/near-intents-settlement'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
+import { parseConfidentialOneClickStatus } from '@/services/clients/near-intents/confidential/funding-api'
+import { parseSwapStatusResponse } from '@/services/clients/near-intents/one-click/response'
 
 const TERMINAL_PROTOCOL_STATUSES = Object.freeze(['SUCCESS', 'REFUNDED', 'FAILED'] as const)
 type TerminalProtocolStatus = (typeof TERMINAL_PROTOCOL_STATUSES)[number]
-
-export interface NearIntentsStatusObservation {
-  readonly status: TerminalProtocolStatus | 'PENDING'
-  readonly originAsset?: string
-  readonly destinationAsset?: string
-  readonly amountOutFormatted?: string
-  readonly amountOutRaw?: string
-  readonly originTransactionHashes: readonly string[]
-  readonly destinationTransactionHashes: readonly string[]
-}
-
-export interface NearIntentsDestinationObservation {
-  readonly status: 'broadcast' | 'confirming' | 'final'
-  readonly confirmations?: number
-  readonly requiredConfirmations?: number
-}
 
 export interface NearIntentsTransactionMonitorOptions {
   readonly repository: TransactionRepository
@@ -72,7 +64,7 @@ function parseHashList(value: unknown, label: string): readonly string[] {
   return Object.freeze(hashes)
 }
 
-export function parseNearIntentsStatusObservation(value: unknown): NearIntentsStatusObservation {
+function parseNearIntentsStatusObservation(value: unknown): NearIntentsStatusObservation {
   if (!isRecord(value)) throw new Error('Invalid Near Intents status observation')
   const allowed = new Set([
     'status',
@@ -133,53 +125,46 @@ export function parseNearIntentsStatusObservation(value: unknown): NearIntentsSt
   })
 }
 
-function protocolSegments(graph: TransactionGraph): {
-  readonly binding: NearIntentsTransactionBinding
-  readonly origin: TransactionSegment
-  readonly relay: TransactionSegment
-  readonly destination: TransactionSegment
-  readonly refund: TransactionSegment
-} | null {
-  const binding = graph.root.intent?.protocol
-  if (
-    !binding ||
-    binding.provider !== 'near-intents' ||
-    (graph.root.kind !== 'swap' &&
-      graph.root.kind !== 'supply' &&
-      !(graph.root.kind === 'transfer' && binding.userAction === 'transfer'))
-  ) {
-    return null
+export function parseNearIntentsSettlementStatus(
+  value: unknown,
+  binding: NearIntentsTransactionBinding
+): NearIntentsStatusObservation {
+  if (binding.userAction === 'transfer') {
+    const status = parseConfidentialOneClickStatus(
+      value,
+      binding.depositAddress,
+      binding.depositMemo
+    )
+    const normalized = status.status.toUpperCase()
+    return parseNearIntentsStatusObservation({
+      status:
+        normalized === 'SUCCESS' || normalized === 'COMPLETED'
+          ? 'SUCCESS'
+          : normalized === 'REFUNDED' || normalized === 'FAILED'
+            ? normalized
+            : 'PENDING',
+      ...(status.settledAmountOutRaw === undefined
+        ? {}
+        : { amountOutRaw: status.settledAmountOutRaw }),
+      originTransactionHashes: [],
+      destinationTransactionHashes: status.transactionHash ? [status.transactionHash] : []
+    })
   }
-  const origin = graph.segments.find(segment => segment.role === 'origin')
-  const relay = graph.segments.find(segment => segment.role === 'relay')
-  const destination = graph.segments.find(segment => segment.role === 'destination')
-  const refund = graph.segments.find(segment => segment.role === 'refund')
-  if (!origin || !relay || !destination || !refund) {
-    throw new Error('Near Intents transaction graph is incomplete')
-  }
-  return Object.freeze({ binding, origin, relay, destination, refund })
-}
-
-async function mapWithConcurrency<T, R>(
-  values: readonly T[],
-  concurrency: number,
-  operation: (value: T) => Promise<R>
-): Promise<PromiseSettledResult<R>[]> {
-  const results: PromiseSettledResult<R>[] = new Array(values.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(concurrency, values.length) }, async () => {
-    while (cursor < values.length) {
-      const index = cursor
-      cursor += 1
-      try {
-        results[index] = { status: 'fulfilled', value: await operation(values[index]) }
-      } catch (reason) {
-        results[index] = { status: 'rejected', reason }
-      }
-    }
+  const status = parseSwapStatusResponse(value)
+  return parseNearIntentsStatusObservation({
+    status: TERMINAL_PROTOCOL_STATUSES.includes(status.status as TerminalProtocolStatus)
+      ? status.status
+      : 'PENDING',
+    ...(status.originAsset === undefined ? {} : { originAsset: status.originAsset }),
+    ...(status.destinationAsset === undefined ? {} : { destinationAsset: status.destinationAsset }),
+    ...(status.swapDetails?.amountOutFormatted === undefined
+      ? {}
+      : { amountOutFormatted: status.swapDetails.amountOutFormatted }),
+    originTransactionHashes:
+      status.swapDetails?.originChainTxHashes?.map(transaction => transaction.hash) ?? [],
+    destinationTransactionHashes:
+      status.swapDetails?.destinationChainTxHashes?.map(transaction => transaction.hash) ?? []
   })
-  await Promise.all(workers)
-  return results
 }
 
 export class NearIntentsTransactionMonitor {
@@ -216,125 +201,55 @@ export class NearIntentsTransactionMonitor {
         )
       )
     ).flat()
-    const work = graphs.filter(graph => {
-      const segments = protocolSegments(graph)
-      return (
-        segments !== null &&
-        (segments.relay.status !== 'final' || segments.destination.status !== 'final')
-      )
+    const work = graphs.flatMap(graph => {
+      const binding = getNearIntentsSettlementBinding(graph)
+      return binding ? [{ graph, binding }] : []
     })
-    const settled = await mapWithConcurrency(work, this.concurrency, graph => this.observe(graph))
-    const applied = settled.filter(
-      result => result.status === 'fulfilled' && result.value === 'applied'
-    ).length
-    const unchanged = settled.filter(
-      result => result.status === 'fulfilled' && result.value === 'unchanged'
-    ).length
+    const settled = await mapWithConcurrency(work, this.concurrency, async ({ graph, binding }) => {
+      try {
+        return await this.observe(graph, binding)
+      } catch {
+        return 'error'
+      }
+    })
+    const applied = settled.filter(result => result === 'applied').length
+    const unchanged = settled.filter(result => result === 'unchanged').length
     return Object.freeze({
       checked: settled.length,
       applied,
       unchanged,
       pending: work.length - applied,
-      errors: settled.filter(result => result.status === 'rejected').length
+      errors: settled.filter(result => result === 'error').length
     })
   }
 
-  private async observe(graph: TransactionGraph): Promise<'applied' | 'unchanged'> {
-    const segments = protocolSegments(graph)
-    if (!segments) return 'unchanged'
+  private async observe(
+    graph: TransactionGraph,
+    binding: NearIntentsTransactionBinding
+  ): Promise<'applied' | 'unchanged'> {
+    const { scope, id } = graph.root
+    const status = await this.fetchStatus(binding.depositAddress, binding, scope)
+    const settlement = resolveNearIntentsSettlement(binding, status)
     let applied = false
-    const status = await this.fetchStatus(
-      segments.binding.depositAddress,
-      segments.binding,
-      graph.root.scope
-    )
-    if (!status || status.status === 'PENDING') return 'unchanged'
-    if (
-      (status.originAsset !== undefined &&
-        status.originAsset !== segments.binding.origin.protocolAssetId) ||
-      (status.destinationAsset !== undefined &&
-        status.destinationAsset !== segments.binding.destination.protocolAssetId)
-    ) {
-      throw new Error('Near Intents status does not match the persisted quote binding')
+    for (const update of settlement.updates) {
+      applied = (await this.applySegment(scope, id, update)) || applied
     }
-    if (
-      status.status === 'SUCCESS' &&
-      segments.binding.userAction === 'transfer' &&
-      status.amountOutRaw !== segments.binding.destination.expectedAmountRaw
-    ) {
-      throw new Error('Confidential settlement amount does not match the reviewed transfer')
+    if (settlement.destination) {
+      const { chainId, transactionHash } = settlement.destination
+      const observation = await this.observeDestination?.(chainId, transactionHash)
+      const update = resolveNearIntentsDestinationSettlement(transactionHash, observation)
+      applied = (await this.applySegment(scope, id, update)) || applied
     }
-
-    if (status.status === 'REFUNDED') {
-      applied =
-        (await this.applySegment(
-          graph.root.scope,
-          graph.root.id,
-          'refund',
-          'final',
-          status.originTransactionHashes.at(-1)
-            ? { transactionHash: status.originTransactionHashes.at(-1) }
-            : undefined
-        )) || applied
-      applied =
-        (await this.applySegment(graph.root.scope, graph.root.id, 'relay', 'failed', undefined, {
-          code: 'refunded',
-          occurredAt: this.now()
-        })) || applied
-      return applied ? 'applied' : 'unchanged'
-    }
-    if (status.status === 'FAILED') {
-      applied = await this.applySegment(
-        graph.root.scope,
-        graph.root.id,
-        'relay',
-        'failed',
-        undefined,
-        { code: 'relay-failed', occurredAt: this.now() }
-      )
-      return applied ? 'applied' : 'unchanged'
-    }
-
-    applied =
-      (await this.applySegment(graph.root.scope, graph.root.id, 'relay', 'final', {
-        externalReference: segments.binding.depositAddress
-      })) || applied
-    const destinationHash = status.destinationTransactionHashes[0]
-    if (!destinationHash && segments.binding.kind === 'supply') {
-      applied =
-        (await this.applySegment(graph.root.scope, graph.root.id, 'destination', 'final', {
-          externalReference: segments.binding.depositAddress
-        })) || applied
-      return applied ? 'applied' : 'unchanged'
-    }
-    if (!destinationHash) return applied ? 'applied' : 'unchanged'
-    const destinationObservation = await this.observeDestination?.(
-      segments.binding.destination.chainId,
-      destinationHash
-    )
-    const observation: NearIntentsDestinationObservation =
-      destinationObservation ?? Object.freeze({ status: 'final' as const })
-    applied =
-      (await this.applySegment(graph.root.scope, graph.root.id, 'destination', observation.status, {
-        transactionHash: destinationHash,
-        ...(observation.confirmations === undefined
-          ? {}
-          : { confirmations: observation.confirmations }),
-        ...(observation.requiredConfirmations === undefined
-          ? {}
-          : { requiredConfirmations: observation.requiredConfirmations })
-      })) || applied
     return applied ? 'applied' : 'unchanged'
   }
 
   private async applySegment(
     scope: TransactionAccountScope,
     transactionId: TransactionGraph['root']['id'],
-    role: TransactionSegment['role'],
-    status: TransactionLifecycleStatus,
-    evidence?: TransactionSegmentEvent['evidence'],
-    failure?: TransactionSegmentEvent['failure']
+    { role, status, evidence, failureCode }: NearIntentsSettlementUpdate
   ): Promise<boolean> {
+    const failure =
+      failureCode === undefined ? undefined : { code: failureCode, occurredAt: this.now() }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const graph = await this.repository.get(scope, transactionId)
       const segment = graph?.segments.find(candidate => candidate.role === role)

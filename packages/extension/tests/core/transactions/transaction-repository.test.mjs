@@ -1,6 +1,5 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 
 import {
   IndexedDbTransactionRepository,
@@ -466,18 +465,5 @@ test.describe('Transaction repository', () => {
     await expect(
       repository.list({ scope: scope(), protocolProvider: 'Confidential Intents', limit: 201 })
     ).resolves.toMatchObject([{ root: { id: older.root.id } }])
-  })
-
-  test('keeps repository ports independent from browser and V1 stores', () => {
-    const sourceCode = [
-      '../../../src/ports/repositories/transaction-repository.ts',
-      '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-    ]
-      .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
-      .join('\n')
-
-    expect(sourceCode).not.toMatch(
-      /chrome\.|zustand|account-data-store|indexed-db|zcash-wallet-runtime|wasm/i
-    )
   })
 })

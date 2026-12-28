@@ -1,7 +1,5 @@
 import dayjs from './dayjs'
 import { english, type Translator } from '@/i18n/translator'
-import type { AddressType } from '@/types/wallet'
-import { detectZcashAddressType } from './zcash-memo'
 
 export function formatTimestamp(timestamp: string | number | Date, template?: string) {
   if (!dayjs(timestamp).isValid()) return ''
@@ -175,8 +173,4 @@ export function formatWalletNameAtIndex(walletName: string, walletIndex: number)
 
 export function isGeneratedWalletTimestampName(walletName: string): boolean {
   return /^Wallet \d{13,}$/.test(walletName)
-}
-
-export function detectAddressType(address: string): AddressType {
-  return detectZcashAddressType(address)
 }

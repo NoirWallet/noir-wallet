@@ -20,10 +20,11 @@ import {
   quoteDepositTransferClient
 } from '@/services/swap/quote-deposit-transfer-client'
 import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
-import { EvmWalletClientError } from '@/ports/runtime/evm-wallet-response'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
-import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
+import { shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
+import { acceptConfidentialFundingReview } from '@/services/workflows/confidential-funding-review'
 import {
   isCurrentRheaSwapQuote,
   nativeZecQuoteTerms,
@@ -542,28 +543,16 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           return
         }
       }
-      const review = await confidentialFundingClient.prepare(request)
-      if (sequence !== privateSwap.sequence.current) {
-        if (review.phase === 'prepared') {
-          void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        }
-        return
-      }
+      const review = acceptConfidentialFundingReview(
+        await confidentialFundingClient.prepare(request),
+        sequence === privateSwap.sequence.current,
+        review =>
+          matchesShieldSwapReview(review, request) ? undefined : 'Swap review changed. Try again.',
+        candidate => quoteReview.stage(confidential.draftKey, candidate)
+      )
+      if (!review) return
       if (review.phase !== 'prepared') {
         patch({ confidentialActivityId: review.transactionId, viewStep: 'progress' })
-        return
-      }
-      if (!matchesShieldSwapReview(review, request)) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        throw new Error('Swap review changed. Try again.')
-      }
-      const staged = quoteReview.stage(confidential.draftKey, {
-        id: JSON.stringify([review.planId, review.payloadFingerprint]),
-        terms: confidentialQuoteTerms(review),
-        expiresAt: review.expiresAt
-      })
-      if (!staged) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
         return
       }
       patch({

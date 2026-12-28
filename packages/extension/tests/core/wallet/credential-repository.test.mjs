@@ -680,8 +680,8 @@ test.describe('Credential repository', () => {
 
   test('keeps credential persistence independent from browser, WASM, and secret inputs', () => {
     const source = [
-      '../../../src/ports/repositories/credential-repository-types.ts',
-      '../../../src/ports/repositories/credential-repository.ts',
+      '../../../src/core/keyring/ports/credential-repository-types.ts',
+      '../../../src/core/keyring/ports/credential-repository.ts',
       '../../../src/infrastructure/persistence/repositories/credential-repository-policy.ts',
       '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts',
       '../../../src/core/keyring/application/credential-bound-storage-v2.ts'

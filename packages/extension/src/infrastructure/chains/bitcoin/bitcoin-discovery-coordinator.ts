@@ -17,7 +17,8 @@ import {
 } from '@/core/chains/bitcoin'
 import { parseChainId } from '@/core/chains/registry'
 import { DedupPromise } from '@/lib/async-utils'
-import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { BitcoinDiscoveryRefresher } from './bitcoin-discovery-refresh'
 import type { BitcoinGapLimitScanner } from './bitcoin-gap-limit-scanner'
 import type {

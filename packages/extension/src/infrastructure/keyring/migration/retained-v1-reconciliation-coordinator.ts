@@ -1,5 +1,6 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import type { CredentialRepository, StorageV2Repository } from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import { reconcileActiveHardwareCredentials } from './hardware-credential-reconciliation'
 import {
   RetainedV1InventoryCoordinator,

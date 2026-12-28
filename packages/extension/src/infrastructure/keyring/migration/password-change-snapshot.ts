@@ -3,7 +3,7 @@ import type {
   StorageV2GenerationId,
   StorageV2Snapshot,
   StorageV2SourceFingerprint
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
 import { parseStorageV2Snapshot } from '@/infrastructure/persistence/schema'
 
 export function buildPasswordChangeSnapshot(

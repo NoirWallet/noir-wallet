@@ -1,4 +1,10 @@
-import { CHAIN_FAMILY_POLICY, type ChainFamily } from '@/config/multichain-feature-flags'
+import {
+  ADAPTER_FAMILIES,
+  CHAIN_FAMILY_POLICY,
+  isChainFamilyEnabled,
+  type ChainFamily,
+  type ChainFeatureFlagValue
+} from '@/config/multichain-feature-flags'
 import type { AccountTransfer } from '@/services/chains'
 import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
 
@@ -20,4 +26,10 @@ export type SendSubmission = {
 
 export function isSendFamily(family: ChainFamily): family is SendFamily {
   return CHAIN_FAMILY_POLICY[family].multichainSend
+}
+
+export function isMultichainSendEnabled(flags: readonly ChainFeatureFlagValue[]): boolean {
+  return ADAPTER_FAMILIES.some(
+    family => isSendFamily(family) && isChainFamilyEnabled(family, flags)
+  )
 }

@@ -4,7 +4,7 @@ import type { AccountData, Network, WalletItem } from '@/types'
 import {
   resolveEffectiveActiveAccountIdentity,
   type ActiveAccountIdentity
-} from '../../../lib/effective-active-account'
+} from '@/core/accounts/active-account-identity'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'

@@ -4,9 +4,7 @@ import { expect } from '@playwright/test'
 import {
   MAX_SELECTABLE_ACCOUNT_INDEX,
   planSoftwareAccountIndexes,
-  selectNextZcashAccountIndex,
-  softwareAccountPageForIndex,
-  softwareAccountPageIndexes
+  selectNextZcashAccountIndex
 } from '../../../src/core/wallet/account-index.ts'
 
 const SIGNING_ACCOUNT_INDEX = 0x7fffffff
@@ -70,15 +68,5 @@ test.describe('software account draft indexes', () => {
         wasmIndexes: [0, 1]
       })
     ).toEqual({ occupiedIndexes: [0, 1], derivationIndex: 2 })
-  })
-})
-
-test.describe('software account pages', () => {
-  test('clips the last page before the reserved signing index', () => {
-    expect(MAX_SELECTABLE_ACCOUNT_INDEX).toBe(2147483646)
-    expect(softwareAccountPageForIndex(0)).toBe(1)
-    expect(softwareAccountPageIndexes(1)).toEqual([0, 1, 2, 3, 4])
-    expect(softwareAccountPageForIndex(MAX_SELECTABLE_ACCOUNT_INDEX)).toBe(429496730)
-    expect(softwareAccountPageIndexes(429496730)).toEqual([2147483645, 2147483646])
   })
 })

@@ -41,7 +41,6 @@ export {
   type NearAddKeyBlockedReason,
   type NearAddKeyEd25519Option,
   type NearAddKeyMlDsaOption,
-  type NearAddKeyOption,
   type NearAddKeyOptionsInput,
   type NearAddKeyWalletKind
 } from './add-options'

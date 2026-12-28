@@ -1,4 +1,4 @@
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export const STORAGE_V2_DATABASE = Object.freeze({
   name: 'noir-wallet-storage-v2-db',

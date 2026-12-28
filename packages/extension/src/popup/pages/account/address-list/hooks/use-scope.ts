@@ -1,6 +1,6 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import type { ActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   publicZcashSchemes,
   publicZcashSource

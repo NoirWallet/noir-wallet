@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import {
   normalizeTxHash,
-  isMultiStepZcashSend,
   isTransparentReceive,
   localTxHashSet,
   isDuplicateWasmRow
@@ -37,27 +36,6 @@ test('isTransparentReceive only matches transparent receives', () => {
   assert.equal(isTransparentReceive(tx({ type: 'receive', fromType: 'transparent' })), true)
   assert.equal(isTransparentReceive(tx({ type: 'receive', fromType: 'shielded' })), false)
   assert.equal(isTransparentReceive(tx({ type: 'send', fromType: 'transparent' })), false)
-})
-
-test('isMultiStepZcashSend requires an ordered Zcash funding and payment chain', () => {
-  const multiStep = tx({
-    txHash: 'PAYMENT_HASH',
-    chainHashes: [
-      { chain: 'Zcash', hash: 'FUNDING_HASH' },
-      { chain: 'zcash', hash: 'payment_hash' }
-    ]
-  })
-
-  assert.equal(isMultiStepZcashSend(multiStep), true)
-  assert.equal(isMultiStepZcashSend({ ...multiStep, type: 'receive' }), false)
-  assert.equal(
-    isMultiStepZcashSend({
-      ...multiStep,
-      chainHashes: [...multiStep.chainHashes, { chain: 'Near', hash: 'near_hash' }]
-    }),
-    false
-  )
-  assert.equal(isMultiStepZcashSend({ ...multiStep, txHash: 'different_hash' }), false)
 })
 
 test('localTxHashSet collects lowercased hashes of local records only', () => {

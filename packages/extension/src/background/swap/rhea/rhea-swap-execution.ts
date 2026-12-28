@@ -13,7 +13,7 @@ import {
   type TransactionSegmentId
 } from '@/core/transactions/domain'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import type { RheaSwapPendingStore, StoredSwapReview } from './rhea-swap-pending-store'
 import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 

@@ -62,13 +62,10 @@ import {
   parseStorageV2Snapshot,
   parseStorageV2SourceFingerprint
 } from '@/infrastructure/persistence/schema'
-import {
-  CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
-  type StorageV2Repository,
-  type StorageV2Snapshot
-} from '@/ports/repositories'
+import { CREDENTIAL_REPOSITORY_SCHEMA_VERSION } from '@/core/keyring/ports/credential-repository-types'
+import { STORAGE_V2_SCHEMA_VERSION, type StorageV2Snapshot } from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 
 export interface LedgerHardwareProvisioningInput {
   readonly credential: LedgerMultichainHardwareCredential

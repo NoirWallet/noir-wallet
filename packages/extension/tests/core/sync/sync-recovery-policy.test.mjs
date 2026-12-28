@@ -5,7 +5,7 @@ import {
   runWithSpendabilityRecovery,
   SPENDABILITY_REPAIR_STARTED_MESSAGE,
   SPENDABILITY_RESTART_REQUIRED_MESSAGE
-} from '../../../src/core/wallet/spendability-recovery.ts'
+} from '../../../src/background/chains/zcash/spendability-recovery.ts'
 import {
   computePassiveSyncDelayMinutes,
   getPeriodicSyncGap,

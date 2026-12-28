@@ -25,6 +25,41 @@ interface SubmissionAdapter<Submission> {
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
 }
 
+function checkReviewScope(scope: TransferScope, { graph, review }: TransferReview) {
+  const { keyDomainId, accountId } = graph.root.scope
+  const origins = graph.segments.filter(segment => segment.role === 'origin')
+  const origin = origins[0]?.target
+  const sender = graph.root.intent?.sender?.address
+  const privateSender =
+    !!scope.privateAddress && sender?.toLowerCase() === scope.privateAddress.toLowerCase()
+  if (
+    privateSender !== (scope.mode === 'private') ||
+    keyDomainId !== scope.keyDomainId ||
+    accountId !== scope.accountId ||
+    origins.length !== 1 ||
+    origin?.kind !== 'onchain' ||
+    origin.chainId !== scope.chainId ||
+    review.chainId !== scope.chainId
+  ) {
+    throw new Error('Transfer review does not match the selected account and chain')
+  }
+}
+
+export async function prepareScopedReview<Review extends TransferReview>(
+  scope: TransferScope,
+  adapter: Pick<SubmissionAdapter<unknown>, 'reject'>,
+  prepare: () => Promise<Review>
+) {
+  const prepared = await prepare()
+  try {
+    checkReviewScope(scope, prepared)
+  } catch (error) {
+    await adapter.reject(prepared.graph.root.id).catch(() => {})
+    throw error
+  }
+  return prepared
+}
+
 export function scopedReview<
   Review extends TransferReview,
   Submission,
@@ -35,40 +70,13 @@ export function scopedReview<
   adapter: SubmissionAdapter<Submission>,
   build: (intent: Intent, options?: Options) => Promise<Review>
 ) {
-  function checkScope({ graph, review }: TransferReview) {
-    const { keyDomainId, accountId } = graph.root.scope
-    const origins = graph.segments.filter(segment => segment.role === 'origin')
-    const origin = origins[0]?.target
-    const sender = graph.root.intent?.sender?.address
-    const privateSender =
-      !!scope.privateAddress && sender?.toLowerCase() === scope.privateAddress.toLowerCase()
-    if (
-      privateSender !== (scope.mode === 'private') ||
-      keyDomainId !== scope.keyDomainId ||
-      accountId !== scope.accountId ||
-      origins.length !== 1 ||
-      origin?.kind !== 'onchain' ||
-      origin.chainId !== scope.chainId ||
-      review.chainId !== scope.chainId
-    ) {
-      throw new Error('Transfer review does not match the selected account and chain')
-    }
-  }
-
   return Object.freeze({
     async buildTransaction(intent: Intent, options?: Options) {
       checkAsset(scope, intent.assetId)
-      const prepared = await build(intent, options)
-      try {
-        checkScope(prepared)
-      } catch (error) {
-        await adapter.reject(prepared.graph.root.id).catch(() => {})
-        throw error
-      }
-      return prepared
+      return prepareScopedReview(scope, adapter, () => build(intent, options))
     },
     async sendTransaction(review: TransferReview) {
-      checkScope(review)
+      checkReviewScope(scope, review)
       return adapter.sendTransaction(review)
     },
     reject: adapter.reject

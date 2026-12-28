@@ -21,8 +21,6 @@ export const SHIELD_DAPP_RUNTIME_METHODS = Object.freeze([
   'shield_getFourMemeMcaSetupStatus'
 ] as const)
 
-export type ShieldDAppRuntimeMethod = (typeof SHIELD_DAPP_RUNTIME_METHODS)[number]
-
 export type ShieldProviderErrorCode = 4001 | 4100 | 4200 | 4900 | -32602 | -32603
 
 const GENERIC_SHIELD_MESSAGE = 'Noir Wallet could not complete the Shield request.'

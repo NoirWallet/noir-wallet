@@ -3,10 +3,14 @@ import test from 'node:test'
 import {
   canRetryPendingApprovalLoad,
   loadPendingApproval,
+  recheckTieredApprovalFee,
   requirePendingApproval,
   updateApprovalReview
 } from '../../../src/services/dapp/dapp-approval-request.ts'
-import { approvePendingRequest } from '../../../src/services/dapp/approval-submit.ts'
+import {
+  approvePendingRequest,
+  submitReviewedApproval
+} from '../../../src/services/dapp/approval-submit.ts'
 
 const requestId = 'approval-1'
 
@@ -83,17 +87,58 @@ test('preserves review errors and treats a renewed Shield fee as another review'
   await assert.rejects(
     updateApprovalReview(
       requestId,
-      { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE', enabled: true },
+      { kind: 'evm-transfer-privacy', enabled: true },
       { failed: 'Review failed', invalid: 'Invalid review' }
     ),
     /Approval already rejected/
   )
-  assert.deepEqual(await approvePendingRequest(requestId, { feeZats: 5_000 }, true), {
-    status: 'shield-fee-review',
-    fee: { networkFee: fee.networkFee, expiresAt: 1_800_000_000_000, feeZats: 10_000 }
-  })
+  assert.deepEqual(
+    await submitReviewedApproval(
+      requestId,
+      { ...fee, networkFee: '0.00005' },
+      {
+        hasShieldDepositFee: true,
+        privacyTransferEligible: false,
+        selectsAccounts: false,
+        selectedIds: [],
+        isMultichainConnect: false,
+        selectedScopes: {}
+      }
+    ),
+    {
+      status: 'shield-fee-review',
+      fee: { networkFee: fee.networkFee, expiresAt: 1_800_000_000_000, feeZats: 10_000 }
+    }
+  )
   await assert.rejects(
     approvePendingRequest(requestId, { feeZats: 5_000 }),
     /The approval could not be completed/
   )
+})
+
+test('a tiered approval can only submit the reviewed quote and amount', async context => {
+  const feeQuote = {
+    id: 'reviewed-quote',
+    standardMarginalFeeZats: 5_000,
+    expiresAt: 1_800_000_000_000
+  }
+  const review = { feeQuote, feeZats: 18_000, feeTier: 'standard' }
+  const confirmed = { fee: '18000', feeQuote, marginalFeeZats: '6000' }
+  const sendMessage = context.mock.fn(async () => confirmed)
+  mockApprovalRuntime(context, sendMessage)
+
+  assert.deepEqual(await recheckTieredApprovalFee(requestId, review), {
+    marginalFeeZats: 6_000,
+    feeQuoteId: feeQuote.id,
+    feeTier: 'standard',
+    feeZats: 18_000
+  })
+  for (const changed of [
+    { fee: '24000' },
+    { feeQuote: { ...feeQuote, id: 'new-quote' } },
+    { marginalFeeZats: '8000' }
+  ]) {
+    sendMessage.mock.mockImplementationOnce(async () => ({ ...confirmed, ...changed }))
+    assert.equal(await recheckTieredApprovalFee(requestId, review), null)
+  }
 })

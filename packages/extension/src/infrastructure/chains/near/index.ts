@@ -21,7 +21,6 @@ export {
   applyNearNamedAccountDiscovery,
   applyPinnedNearIdentity,
   discoverNearAccounts,
-  nearImportPreviewAddress,
   type DiscoverNearAccountsInput,
   type NearAccountDiscoveryResult
 } from './near-account-discovery'
@@ -78,7 +77,6 @@ export {
   parsePreparedNearConfidentialFungibleDeposit,
   parsePreparedNearIntentsDeposit,
   estimateNearConfidentialDepositDebit,
-  estimateNearConfidentialDepositNetworkFee,
   prepareNearConfidentialFungibleDeposit,
   prepareNearIntentsDeposit,
   type PreparedNearConfidentialDeposit,

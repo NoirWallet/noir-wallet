@@ -1,6 +1,6 @@
 # Transaction Lifecycle
 
-The V2 transaction model represents a product action as one `TransactionRoot` with ordered `TransactionSegment` records. The domain model and parsers live in `packages/extension/src/core/transactions/domain/`; the repository contract and production IndexedDB implementation live in `src/ports/repositories/` and `src/infrastructure/persistence/repositories/`, respectively. Zcash V1 transactions remain authoritative for Zcash; the shared Activity read model combines them with V2 graphs and supplemental history.
+The V2 transaction model represents a product action as one `TransactionRoot` with ordered `TransactionSegment` records. The domain model and parsers live in `packages/extension/src/core/transactions/domain/`; the repository contract and production IndexedDB implementation live in `src/core/transactions/transaction-repository.ts` and `src/infrastructure/persistence/repositories/`, respectively. Zcash V1 transactions remain authoritative for Zcash; the shared Activity read model combines them with V2 graphs and supplemental history.
 
 ## 1. Root and Segment
 

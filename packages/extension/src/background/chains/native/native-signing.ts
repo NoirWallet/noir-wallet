@@ -18,7 +18,7 @@ import {
 } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { credentialSession } from '../../wallet/credential-session'
 import { signingAdapter, type RegisteredDevice } from '../../hardware/registry'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 
 async function activeSnapshot() {
   if (!(await credentialSession.hasUnlockSession())) throw new Error('Wallet is locked')

@@ -25,7 +25,7 @@ export function useRequest(requestId: string | null) {
   const current = loaded?.request.id === requestId ? loaded : null
   const request = current?.request
   const site = presentDAppSite(request?.origin, request?.data)
-  const action = request?.action ?? 'unknown'
+  const action: DAppApprovalRequest['action'] | 'unknown' = request?.action ?? 'unknown'
   const viewingKeyReview = request?.action === 'exportViewingKey' ? request : null
   const approvalBinding =
     request?.walletId && request.accountId && isZcashBoundApprovalAction(action)

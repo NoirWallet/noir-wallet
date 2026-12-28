@@ -7,7 +7,8 @@ import {
   type ChainDefinition,
   type ReleaseGatedChainRegistry
 } from '@/core/chains/registry'
-import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { createWalletSetCatalog, type WalletSetCatalog } from './wallet-set-catalog'
 import {
   keySourceSupportsAddressFamily,

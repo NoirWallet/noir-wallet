@@ -8,6 +8,7 @@ import {
 const requiredMethods = {
   product: ['chains', 'assets'],
   address: ['getAddress', 'validateAddress'],
+  evidence: ['validateTransactionHash'],
   read: ['balance'],
   rpc: ['attest'],
   transfer: ['forAccount', 'buildTransaction', 'estimateFee', 'sendTransaction'],

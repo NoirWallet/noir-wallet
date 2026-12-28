@@ -17,6 +17,34 @@ const chains = createAddressGatedChainRegistry(product, ['chain.zcash', 'chain.e
 const activeAccount = { keyDomainId: 'wallet:1', accountId: 'account:1' }
 const pointer = { generationId: 'generation:1', sourceFingerprint: 'a'.repeat(64) }
 
+test('family adapters expose previews without exposing raw transfer or client wiring', () => {
+  for (const family of ['bitcoin', 'evm', 'near', 'solana', 'zcash']) {
+    const { transaction } = getChainAdapter(family)
+    assert.equal(typeof transaction.estimateFee, 'function', family)
+    for (const operation of [
+      'forAccount',
+      'forIntent',
+      'buildTransaction',
+      'sendTransaction',
+      'prepareCancel',
+      'prepareContractCall',
+      'prepareNonceRecovery',
+      'prepareRheaTransfer',
+      'prepareSpeedUp',
+      'probe',
+      'quote',
+      'withClient',
+      'withFeeClient'
+    ]) {
+      assert.equal(operation in transaction, false, `${family}.${operation}`)
+    }
+    if (family !== 'zcash') {
+      assert.equal(typeof transaction.reject, 'function', family)
+      assert.equal(typeof transaction.resumeBroadcast, 'function', family)
+    }
+  }
+})
+
 test('public transfer adapters reject a different wallet, account or origin before requesting approval', async context => {
   const flags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
   const chrome = globalThis.chrome
@@ -45,8 +73,6 @@ test('public transfer adapters reject a different wallet, account or origin befo
   const selection = { chainId: chain.id, account }
   const adapter = getChainAdapter(selection)
   assert.equal(adapter.signing, undefined)
-  assert.equal(getChainAdapter('solana').transaction.sendTransaction, undefined)
-  assert.equal(getChainAdapter('solana').transaction.buildTransaction, undefined)
   assert.equal(
     getChainAdapter({ ...selection, account: { ...account, active: false } }).transaction,
     undefined

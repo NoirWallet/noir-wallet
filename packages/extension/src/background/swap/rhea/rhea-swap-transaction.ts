@@ -17,7 +17,7 @@ import type {
 import { solanaTransactionNetworkAdapter } from '@/infrastructure/chains/solana/solana-transaction-network-adapter'
 import { getTrustedChainAdapter } from '../../chains/index'
 import type { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import type { ActiveSolanaTransferContext } from '../../chains/solana/solana-transfer'
 import {
   parseRheaReview,

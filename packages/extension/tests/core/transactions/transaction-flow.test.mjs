@@ -38,16 +38,8 @@ const txSyncSource = readFileSync(
   new URL('../../../src/background/transactions/tx-sync.ts', import.meta.url),
   'utf-8'
 )
-const transactionResultSource = readFileSync(
-  new URL('../../../src/core/transactions/transaction-result.ts', import.meta.url),
-  'utf-8'
-)
 const swapSubmitSource = readFileSync(
   new URL('../../../src/popup/pages/swap/hooks/use-swap-submit.ts', import.meta.url),
-  'utf-8'
-)
-const swapReviewSource = readFileSync(
-  new URL('../../../src/popup/pages/swap/components/swap-review-view.tsx', import.meta.url),
   'utf-8'
 )
 const dappHandlerSource = readFileSync(
@@ -100,19 +92,6 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     )
   })
 
-  it('keeps swap asset discovery scoped to the selected route', () => {
-    assert.doesNotMatch(
-      resultPageSource,
-      /forceDiscovery:\s*true/,
-      'Swap settlement must not use unrelated received-Token discovery'
-    )
-  })
-
-  it('keeps signing details out of the swap summary', () => {
-    assert.doesNotMatch(swapReviewSource, /Transaction details/)
-    assert.doesNotMatch(swapReviewSource, /<span>\{signingActionLabel\}<\/span>/)
-  })
-
   it('offers Speed Up directly when the confirmation monitor reports expiry', () => {
     assert.match(
       zcashMonitorSource,
@@ -136,11 +115,8 @@ describe('Cross-chain transaction lifecycle regressions', () => {
     )
   })
 
-  it('refreshes an open cross-chain result with its deposit address', () => {
-    assert.match(transactionResultSource, /depositAddress:\s*string/)
+  it('passes the reviewed deposit address from swap submission to the result', () => {
     assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
-    assert.match(resultPageSource, /setInterval\(refresh,\s*10_000\)/)
-    assert.match(resultPageSource, /RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000/)
   })
 })
 

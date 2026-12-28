@@ -3,10 +3,10 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
-import {
-  EvmWalletClientError,
-  type EvmTransferReview,
-  type EvmTransferSubmission
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type {
+  EvmTransferReview,
+  EvmTransferSubmission
 } from '@/services/chains/evm/evm-wallet-client'
 import {
   formatBaseUnitAmount,
@@ -34,7 +34,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { createNativeTransferSource } from '@/services/send/transfer-maximum'
 import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { getEvmSendPrepareError } from '@/popup/lib/evm-send-feedback'
+import { getEvmSendPrepareError } from '@/popup/components/transaction/evm-send-feedback'
 import {
   getEvmTransferBalanceError,
   getEvmSendReviewError,
@@ -66,7 +66,7 @@ import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   accountNetworksClient,
   getNetworkExecutionCapabilities,
@@ -1022,7 +1022,6 @@ export function useEvmSendTransfer({
           nativePrincipal: asset.asset.kind === 'native' ? amountRaw : '0',
           maximumNetworkFee: freshFee.amountRaw,
           l1FeeWei: freshFee.details.l1FeeWei,
-          scope: JSON.stringify([networkMode, walletId, accountId, chain.chain.id, sourceAddress]),
           chainId: chain.chain.id,
           feeKey: `${intentKey}:${JSON.stringify(feeSelection)}`
         })

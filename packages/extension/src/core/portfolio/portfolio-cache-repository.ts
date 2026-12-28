@@ -1,6 +1,6 @@
 import type { ChainAccount, ChainAccountId } from '@/core/accounts/domain'
 import type { PortfolioScope, PortfolioSourceSnapshot } from '@/core/portfolio'
-import type { StorageV2GenerationId } from './storage-v2-types'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export interface PortfolioCacheRecord {
   readonly generationId: StorageV2GenerationId

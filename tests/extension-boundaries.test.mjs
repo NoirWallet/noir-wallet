@@ -16,7 +16,8 @@ test('runtime and contract boundaries cover aliases, type references and static 
   for (const [file, source] of [
     ['core/test.ts', "import type { Quote } from '@/services/swap'"],
     ['types/test.d.ts', "export type Result = import('../background/index').Result"],
-    ['ports/test.ts', "export * from '@/popup/pages'"],
+    ['core/keyring/ports/test.ts', "export * from '@/popup/pages'"],
+    ['ports/test.ts', 'export interface Repository {}'],
     ['services/test.ts', "import '@/popup/pages'"],
     ['store/price/test.ts', "export { get } from '../../background/index'"],
     ['lib/test.mjs', "require.resolve('../services/' + 'api')"],
@@ -27,6 +28,11 @@ test('runtime and contract boundaries cover aliases, type references and static 
     ['core/test.ts', "import.meta.glob('../services/**/*.ts')"],
     ['popup/pages/services/test.ts', 'export {}'],
     ['services/shield/test.ts', "import '@/services/swap/router'"],
+    ['services/chains/test.ts', "export type { Quote } from '../swap/router'"],
+    ['services/swap/test.ts', 'window.close()'],
+    ['services/dapp/test.ts', 'document.activeElement'],
+    ['store/test.ts', 'setInterval(refresh, 1000)'],
+    ['store/test.ts', 'globalThis.setInterval(refresh, 1000)'],
     ['services/clients/test.ts', "import '@/services/workflows'"],
     ['core/test.ts', "import { request } from '../lib/fetch/index.ts'"],
     ['popup/test.ts', "import '@/services/api/noir-api-client'"],
@@ -57,13 +63,20 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
     ['background/test.ts', "import '@/background/chains'"],
     [
       'popup/test.ts',
-      "import { type EvmTransferReview, EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'"
+      "import { type NearTransferReview, NearWalletClientError } from '@/services/chains/near/near-wallet-client'"
     ],
     [
       'core/test.ts',
       "import '@/lib/fetch/errors'; const document = { version: 1 }; document.version"
     ],
     ['services/workflows/test.ts', "import '../swap'; import '../shield'; import '@/lib/fetch'"],
+    [
+      'services/chains/test.ts',
+      "import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'"
+    ],
+    ['services/test.ts', 'function read(document) { return document.body }'],
+    ['store/test.ts', 'document.addEventListener("visibilitychange", update)'],
+    ['popup/test.ts', 'setInterval(refresh, 1000); window.close()'],
     ['background/test.ts', "const name = 'wallet'; import(`@/services/${name}`)"],
     ['background/test.ts', "import.meta.glob('./wallet/v1-to-v2-migration.ts')"]
   ]) {
@@ -178,6 +191,143 @@ test('shared workflows dispatch by capability but can still verify account and c
   )
 })
 
+test('quote transfers are available only to internal chain and swap consumers', async () => {
+  const quoteTransfers = '@/services/chains/quote-transfers'
+  const importQuote = `import { prepareQuote } from '${quoteTransfers}'`
+  for (const [file, source] of [
+    ['popup/example.ts', importQuote],
+    ['popup/example.ts', `export type { Quote } from '${quoteTransfers}'`],
+    ['background/example.ts', `import('${quoteTransfers}')`],
+    ['services/send/example.ts', importQuote],
+    ['services/chains/index.ts', importQuote],
+    ['services/swap/index.ts', `export * from '${quoteTransfers}'`],
+    ['services/chains/bridge.ts', `${importQuote}; export { prepareQuote as prepare }`]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], `${file}: ${source}`)
+  }
+  for (const file of ['services/chains/internal.ts', 'services/swap/rhea/review.ts']) {
+    assert.deepEqual(await rules(file, `${importQuote}; prepareQuote()`), [])
+  }
+})
+
+test('send availability uses registered capabilities while EVM settings keep their own policy', async () => {
+  const app = 'popup/app.tsx'
+  const sendFamily = 'services/send/send-family.ts'
+  for (const [file, source] of [
+    [
+      app,
+      'const multichainSendEnabled = resolveNearFeatureRuntimePolicy(flags).newOperationsEnabled'
+    ],
+    [
+      app,
+      `import { resolveEvmFeatureRuntimePolicy as resolvePolicy } from '@/config/multichain-feature-flags'
+      const multichainSendEnabled = resolvePolicy(flags).newOperationsEnabled`
+    ],
+    [app, "const multichainSendEnabled = isChainFamilyEnabled('evm', flags)"],
+    [app, "const multichainSendEnabled = flags.includes('chain.near')"],
+    [app, 'const multichainSendEnabled = flags.includes(EVM_CHAIN_FEATURE_FLAG)'],
+    [
+      sendFamily,
+      "export function isMultichainSendEnabled(flags: string) { return ['near'].some(family => isChainFamilyEnabled(family, flags)) }"
+    ],
+    [
+      sendFamily,
+      "const isMultichainSendEnabled = () => ADAPTER_FAMILIES.some(family => family !== 'bitcoin')"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  assert.deepEqual(
+    await rules(
+      app,
+      `const multichainSendEnabled = isMultichainSendEnabled(flags)
+      const evmNetworkSettingsEnabled = resolveEvmFeatureRuntimePolicy(flags).networkSettingsEnabled`
+    ),
+    []
+  )
+  assert.deepEqual(
+    await rules(
+      sendFamily,
+      `export function isMultichainSendEnabled(flags: string) {
+        return ADAPTER_FAMILIES.some(family => isSendFamily(family) && isChainFamilyEnabled(family, flags))
+      }`
+    ),
+    []
+  )
+})
+
+test('shared Max, activity and result flows delegate chain-specific decisions', async () => {
+  const maximum = 'core/transactions/transfer-maximum.ts'
+  const evidence = 'services/activity/onchain-transfer-activity.ts'
+  const references = 'services/activity/activity-transaction-references.ts'
+  const result = 'services/activity/onchain-transaction-result.ts'
+  const view = 'popup/pages/transactions/onchain-result/utils/view.ts'
+  const presentation = 'services/activity/multichain-activity-presentation.ts'
+  const detail = 'popup/components/transaction/MultichainActivityDetail.tsx'
+  for (const [file, source] of [
+    [maximum, "const { family: kind } = input; const budget = kind === 'bitcoin' ? 1.5 : 1"],
+    [
+      maximum,
+      "function getReserve({ family: kind }: Input) { return kind === 'bitcoin' ? 1.5 : 1 }"
+    ],
+    [
+      evidence,
+      "function parseEvidence(chainId: string) { const id = chainId; return id?.startsWith('eip155:') }"
+    ],
+    [
+      evidence,
+      "function parseEvidence(target: Target) { const { chainNamespace: ns } = target; return ns === 'near' }"
+    ],
+    [references, "const acceptsReference = target.chainId.startsWith('eip155:')"],
+    [result, "switch (result.chainFamily) { case 'bitcoin': break }"],
+    [view, "const showConfirmations = ['eip155'].includes(chain.namespace)"],
+    [
+      presentation,
+      'function getActivityRecoveryAction(segment: Segment) { return evmChainIds.includes(segment.target.chainId) }'
+    ],
+    [
+      presentation,
+      'function isActivityRecoveryTransition(next: Segment) { return next.target.chainId === bitcoinChainId }'
+    ],
+    [
+      detail,
+      "const handleRetryBroadcast = async () => target.chainId['startsWith']('bip' + '122:')"
+    ],
+    [
+      detail,
+      "const action = recoveryAction; const retry = 'retry-bitcoin-broadcast'; const selected = retry === action"
+    ],
+    [
+      detail,
+      "const recoveryFamily = getAction(); switch (recoveryFamily) { case 'bitcoin': break }"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  for (const [file, source] of [
+    [maximum, 'if (input.family === account.family) returnBudget()'],
+    [references, 'const matchesReference = reference.chainId === target.chainId'],
+    [result, "const action = result.status === 'signed' ? 'retry' : 'done'"],
+    [view, 'const showConfirmations = resolveDisplayPolicy(chain.family).showConfirmations'],
+    [
+      evidence,
+      'function parseEvidence(chainId: string) { return validHash(chainId, hash) && assetId.startsWith(`${chainId}/`) }'
+    ],
+    [
+      presentation,
+      `function getPendingEvmActivityOrigin(segment: Segment) { return evmChainIds.includes(segment.target.chainId) }
+      function isActivityRecoveryTransition(next: Segment) { return next.target.chainId === source.target.chainId }`
+    ],
+    [
+      detail,
+      `const pendingSwap = protocol.origin.chainId.startsWith('eip155:')
+      const handleRetryBroadcast = () => recoveryFamily !== null && resumeBroadcast(recoveryFamily)`
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [], source)
+  }
+})
+
 test('retired adapter entry points cannot be recreated or referenced', async () => {
   for (const [file, source] of [
     ['core/chains/chain-adapter.ts', 'export type Adapter = object'],
@@ -224,6 +374,7 @@ test('capability registration follows ownership of the declared kind', async () 
   const registration = `import { defineChainCapabilities as register } from '@/core/chains/registry/operations'`
   for (const [file, kind] of [
     ['core/chains/registry/addresses.ts', 'address'],
+    ['core/chains/registry/transactions.ts', 'evidence'],
     ['core/chains/registry/product-chain-definitions.ts', 'product'],
     ['infrastructure/chains/readers.ts', 'read'],
     ['services/account/rpc-adapters.ts', 'rpc'],
@@ -379,5 +530,22 @@ test('a type re-export through a cycle cannot bridge services to Background', as
   }
   assert.deepEqual(indirectViolations(graph), [
     ['services/test.ts', 'config/index.ts', 'config/bridge.ts', 'background/private.ts']
+  ])
+})
+
+test('shared services cannot bridge chain or funding code to provider workflows', () => {
+  const graph = new Map([
+    ['services/shield/funding.ts', new Set(['services/chains/index.ts'])],
+    ['services/chains/index.ts', new Set(['services/send/fees.ts'])],
+    ['services/send/fees.ts', new Set(['services/swap/quote.ts'])]
+  ])
+  assert.deepEqual(indirectViolations(graph), [
+    ['services/chains/index.ts', 'services/send/fees.ts', 'services/swap/quote.ts'],
+    [
+      'services/shield/funding.ts',
+      'services/chains/index.ts',
+      'services/send/fees.ts',
+      'services/swap/quote.ts'
+    ]
   ])
 })

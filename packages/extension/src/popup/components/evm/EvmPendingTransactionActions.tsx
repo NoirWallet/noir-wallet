@@ -15,10 +15,8 @@ import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
-import {
-  EvmWalletClientError,
-  type EvmTransferReview
-} from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
+import type { EvmTransferReview } from '@/services/chains/evm/evm-wallet-client'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { toast } from '@/store/toast-store'
@@ -354,23 +352,14 @@ export function EvmPendingTransactionActions({
       )
     }
     setBusy(action)
-    let review: Awaited<ReturnType<typeof evmAdapter.transaction.prepareCancel>> | null = null
+    let review: EvmTransferReview | null = null
     try {
       const transactionId = parseTransactionId(item.id)
+      const transaction = requireAccountTransfer('evm', chainId, activeAccount, executionMode)
       const prepare = (feeSelection?: EvmFeeSelection) =>
         action === 'cancel'
-          ? evmAdapter.transaction.prepareCancel(
-              chainId,
-              transactionId,
-              executionMode,
-              feeSelection
-            )
-          : evmAdapter.transaction.prepareSpeedUp(
-              chainId,
-              transactionId,
-              executionMode,
-              feeSelection
-            )
+          ? transaction.prepareCancel(transactionId, feeSelection)
+          : transaction.prepareSpeedUp(transactionId, feeSelection)
       review = await prepare()
       const summary = review.review.summary
       if (summary.schema !== 'evm.transaction.v1')

@@ -77,7 +77,7 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import { createNearSigner } from '../../chains/native/native-signing'
 import {
   encodeNearDAppFunctionArgs,

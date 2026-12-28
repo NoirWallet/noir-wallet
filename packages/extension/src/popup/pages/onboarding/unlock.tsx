@@ -7,7 +7,7 @@ import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
 import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import { namedAccountRecoveryPath } from '@/popup/pages/near/near-named-account-view'
 import { readRecoverableNamedAccount } from '@/services/chains/near/near-named-account-client'
-import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
+import { finishExtensionPrompt } from '@/popup/surface/extension-prompt-surface'
 import type { UnlockTiming } from '@/services/wallet/unlock-timing'
 
 export function Unlock() {

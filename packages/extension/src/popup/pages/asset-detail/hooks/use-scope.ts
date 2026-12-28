@@ -28,7 +28,7 @@ import { getNativeZcashDetailFallback } from '@/services/portfolio/asset-detail-
 import { resolveHomeActionAvailability } from '@/popup/pages/home/utils/home-action-availability'
 import { getShieldTransferChainIds, isNearIncognitoCatalogAsset } from '@/services/shield/transfer'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { readAssetDetailRoute } from '../route'
 import { parseRequestedAsset, resolveInitialDomain } from '../utils/route'
 

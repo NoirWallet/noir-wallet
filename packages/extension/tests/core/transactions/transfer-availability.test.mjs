@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   resolveAccountAvailableRaw,
-  resolveEvmAccountAvailability,
   resolvePortfolioTransferAvailability,
   resolveZcashTransferAvailability
 } from '../../../src/services/send/transfer-availability.ts'
@@ -16,11 +15,6 @@ test('keeps the displayed account balance stable after a native Max estimate', (
   }
   expect(resolveAccountAvailableRaw(balance, 'main')).toBe('900000')
   expect(resolveAccountAvailableRaw(balance, 'private')).toBe('80000')
-  expect(resolveEvmAccountAvailability(balance, 6, '0xprivate')).toMatchObject({
-    mainDisplay: '0.9',
-    privateDisplay: '0.08',
-    privateSourceAvailable: true
-  })
 
   const beforeMax = resolvePortfolioTransferAvailability({
     balanceRaw: '900000',

@@ -148,16 +148,6 @@ export function resolveNearMnemonicImportChoice(input: {
   return { kind: 'skip' }
 }
 
-export function nearImportNeedsAccountChoice(input: {
-  readonly nearSelected: boolean
-  readonly candidateCount: number
-}): boolean {
-  // A selected NEAR import still chooses an account. The discovery page opens
-  // before the wallet exists when that choice is pending.
-  void input.candidateCount
-  return input.nearSelected
-}
-
 /**
  * Testnet with no named account and no other bound implicit account imports the
  * index 0 implicit account. Every other selected import still opens the chooser.
@@ -276,23 +266,6 @@ export function planNearImportAccountCommit(input: {
     pin: plan.pin,
     startImplicit: false
   })
-}
-
-export function nearImportInitialAccountKind(candidateCount: number): 'named' | 'implicit' {
-  return candidateCount === 0 ? 'implicit' : 'named'
-}
-
-export function nearImportDirectIntent(
-  candidates: readonly { readonly accountId: string; readonly mlDsaFullAccess: boolean }[]
-): NearImportIntent | null {
-  if (candidates.length > 1) return null
-  const candidate = candidates[0]
-  if (!candidate) return { type: 'implicit' }
-  return {
-    type: 'discovered',
-    accountId: candidate.accountId,
-    mlDsaFullAccess: candidate.mlDsaFullAccess
-  }
 }
 
 export function planNearMnemonicImportAfterChainOpen(

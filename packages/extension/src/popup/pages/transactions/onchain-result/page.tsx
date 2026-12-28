@@ -36,11 +36,12 @@ export function OnchainTransactionResult({
   const { client, feeDecimals, feeSymbol, feeLabel, totalLabel, showTotal } =
     getOnchainResultAdapter(family, chain, asset)
   const network = useWalletStore(state => state.currentNetwork)
-  const statusState = useStatus({ submission, client })
+  const statusState = useStatus({ submission, client, family, chainId: chain.chain.id })
   const view = buildOnchainResultView({
     asset,
     chain,
-    submission,
+    status: statusState.status,
+    retryEnabled: statusState.retryEnabled,
     graph: statusState.graph,
     activity: statusState.activity,
     feeDecimals,

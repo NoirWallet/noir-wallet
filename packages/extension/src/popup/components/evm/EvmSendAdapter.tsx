@@ -21,7 +21,7 @@ import {
   resolveGasPayerBalanceNotice,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
-import { resolveEvmSendNetworkFeeNotice } from '@/popup/lib/evm-send-feedback'
+import { resolveEvmSendNetworkFeeNotice } from '@/popup/components/transaction/evm-send-feedback'
 import { getEvmSendNativeFeeError } from '@/services/send/evm-send-validation'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {

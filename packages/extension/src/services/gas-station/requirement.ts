@@ -50,15 +50,6 @@ export function calculateNearGasFunding(input: NearGasFundingRequirement): strin
   return (inflateGasStationFunding(fee) + reserve + deposits).toString()
 }
 
-export function validateGasFundingRange(amount: string, minimum: string, maximum: string): boolean {
-  const value = BigInt(amount)
-  return (
-    value > 0n &&
-    (BigInt(minimum) === 0n || value >= BigInt(minimum)) &&
-    (BigInt(maximum) === 0n || value <= BigInt(maximum))
-  )
-}
-
 export function nearGasStationPreviewFundingAmount(input: {
   readonly nativeBalance: string
   readonly nativePrincipal: string

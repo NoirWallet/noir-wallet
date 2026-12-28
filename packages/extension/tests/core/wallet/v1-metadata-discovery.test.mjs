@@ -5,7 +5,6 @@ import {
   LEGACY_WALLET_DATA_KEY,
   LEGACY_WALLET_DATA_MIGRATION_KEY,
   V1_WALLET_STATE_KEY,
-  buildStorageV2MetadataStage,
   discoverV1Metadata,
   fingerprintV1Source,
   migrateLegacyWalletData
@@ -105,15 +104,15 @@ test.describe('V1 metadata discovery', () => {
     expect(discoverV1Metadata(local).status).toBe('quarantined')
   })
 
-  test('preserves display-name overrides and stages metadata only', () => {
+  test('discovers the selected account and preserves legacy display-name overrides and addresses', () => {
     const fixture = V1_MIGRATION_FIXTURES.find(item => item.id === 'software-multi-account')
     const discovery = discoverV1Metadata(fixture.local)
-    const stage = buildStorageV2MetadataStage(discovery, {
-      generationId: 'migration:test',
-      sourceFingerprint: 'a'.repeat(64),
-      createdAt: 1_700_000_000_001
+    expect(discovery).toMatchObject({
+      status: 'ready',
+      currentWalletId: 'wallet_with_underscores',
+      currentAccountId: 'account_multi_2'
     })
-
+    expect(discovery.wallets[0].credentialStorageKey).toBe('seed_wallet_with_underscores')
     expect(discovery.wallets[0].accounts[1].displayName).toBe('Savings')
     expect(discovery.wallets[0].accounts[1]).toMatchObject({
       birthdayHeight: 2_000_002,
@@ -123,31 +122,6 @@ test.describe('V1 metadata discovery', () => {
         fullUnified: 'u-full-fixture-rotated'
       }
     })
-    expect(stage.manifest.status).toBe('staged')
-    expect(stage.manifest.activeAccount).toEqual({
-      keyDomainId: 'wallet_with_underscores',
-      accountId: 'account_multi_2'
-    })
-    expect(stage.manifest.counts).toEqual({
-      keyDomains: 1,
-      accounts: 2,
-      chainAccounts: 0,
-      addresses: 0
-    })
-    expect(stage.keyDomains[0].credentialRef).toBe('v1-local:seed_wallet_with_underscores')
-    expect(stage.chainAccounts).toEqual([])
-    expect(stage.addresses).toEqual([])
-  })
-
-  test('rejects staging quarantined metadata', () => {
-    const fixture = V1_MIGRATION_FIXTURES.find(item => item.id === 'partially-corrupt-profile')
-    expect(() =>
-      buildStorageV2MetadataStage(discoverV1Metadata(fixture.local), {
-        generationId: 'migration:corrupt',
-        sourceFingerprint: 'b'.repeat(64),
-        createdAt: 1_700_000_000_001
-      })
-    ).toThrow(/not ready/i)
   })
 })
 

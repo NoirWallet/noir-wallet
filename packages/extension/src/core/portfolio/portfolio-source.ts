@@ -1,5 +1,5 @@
 import type { PortfolioSourceSnapshot } from '@/core/portfolio'
-import type { StorageV2GenerationId } from './repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export interface PortfolioSourceRefreshOptions {
   readonly awaitBitcoin?: boolean

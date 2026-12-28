@@ -10,7 +10,7 @@ import {
 import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/evm-review-metadata'
 import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { ApprovalActionFlags } from '../utils/actions'
-import { readSafeNativeCurrency } from '../utils/fees'
+import { readNativeCurrency } from '../utils/fees'
 import type { parseApprovalReview } from '../utils/review'
 import type { useDecision } from '../hooks/use-decision'
 import type { useFees } from '../hooks/use-fees'
@@ -125,7 +125,7 @@ export function renderSigningRequest({
   }
 
   if (flags.isEvmTransaction && review.evmTransactionSummary) {
-    const { decimals: nativeDecimals, symbol: nativeSymbol } = readSafeNativeCurrency(data)
+    const { decimals: nativeDecimals, symbol: nativeSymbol } = readNativeCurrency(data)
     const feeAmount = formatBaseUnitDecimalAmount(
       review.evmTransactionSummary.fields.maximumFeeWei,
       nativeDecimals

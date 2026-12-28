@@ -29,10 +29,9 @@ import type { Network } from '@/types'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
 import { withNearNativeCatalogToken } from '@/services/swap/rhea/rhea-swap-near-wrap'
-import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import {
   getSwapQuoteFailureMessage,
-  isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
   NO_SWAP_ROUTE_NOTICE,
   isSwapRouteUnavailable
@@ -155,22 +154,6 @@ export function getSwapSubmissionErrorMessage(error: unknown): string {
   return isRetryableSwapRead(error)
     ? 'Check Activity for the latest transaction status.'
     : classifyError(error).userMessage
-}
-
-export function getSwapPrepareRequoteMessage(stage: string, error: unknown): string | null {
-  if (
-    (stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval') &&
-    isMinimumReturnFailure(error)
-  )
-    return EVM_MINIMUM_RETURN_NOTICE
-  if (stage !== 'rhea-prepare') return null
-  if (isSwapQuotePriceMoved(error)) return getRheaSwapErrorMessage(error)
-  if (error instanceof Error && error.message === 'RHEA Swap quote session was not found') {
-    return 'Swap quote expired. Refresh it and try again.'
-  }
-  return error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)
-    ? 'Swap quote expired. Refresh it and try again.'
-    : null
 }
 
 export function getRheaSwapQuoteFailure(error: unknown): {

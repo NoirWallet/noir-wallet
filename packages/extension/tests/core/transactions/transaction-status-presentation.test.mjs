@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-status-presentation.ts'
+import { mapZcashV1TransactionToActivityItem } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import {
   getActivityProgressSteps,
   getActivityStatusPresentation
@@ -8,8 +9,7 @@ import {
 import { getOnchainTransactionStatusPresentation } from '../../../src/services/activity/onchain-transaction-result.ts'
 import {
   getIntentsStatusCopy,
-  getSubmittedTransactionResultCopy,
-  getTransactionStatusCopy
+  getSubmittedTransactionResultCopy
 } from '../../../src/core/transactions/transaction-status-copy.ts'
 import { getSwapResultProgressSteps } from '../../../src/services/swap/swap-status-model.ts'
 
@@ -287,10 +287,16 @@ test('legacy Zcash and Intents progress follow the same submitted and confirming
     id: 'zcash-transaction',
     type: 'send',
     status: 'pending',
+    amount: '1',
     txHash: 'tx-hash',
-    timestamp: 1_000
+    timestamp: 1_000,
+    network: 'mainnet'
   }
-  expect(getTransactionStatusCopy(transaction, 1_000)).toMatchObject({
+  const item = mapZcashV1TransactionToActivityItem(transaction, {
+    keyDomainId: 'wallet:history',
+    accountId: 'account:history'
+  })
+  expect(getActivityStatusPresentation(item)).toEqual({
     label: 'Submitted',
     tone: 'neutral'
   })

@@ -11,6 +11,10 @@ import {
   hasMergeableGasStationBalance,
   isGasStationMergeSourceWallet
 } from '../../../src/core/gas-station/merge-eligibility.ts'
+import {
+  canWithdrawGasStationAmount,
+  gasStationWithdrawalIntentAmountRaw
+} from '../../../src/core/gas-station/withdrawal-amount.ts'
 
 test('Gas Station verified refund bindings are scoped to network, wallet, account and family', () => {
   const first = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
@@ -49,6 +53,44 @@ test('Gas Station balance is in-memory and shared by wallets on the same network
   } finally {
     useGasStationBalanceStore.getState().clear(first)
   }
+})
+
+test('Gas Station withdrawal authorization requires exact amounts and balances', () => {
+  const longestWhole = '9'.repeat(73)
+  assert.equal(
+    gasStationWithdrawalIntentAmountRaw(`${longestWhole}.999999`),
+    `${longestWhole}999999`
+  )
+  for (const invalid of [1, '9'.repeat(74), '1.0000001', '1.', '-1', '0.000000']) {
+    assert.equal(gasStationWithdrawalIntentAmountRaw(invalid), null)
+  }
+
+  const amountRaw = gasStationWithdrawalIntentAmountRaw('9007199254740992.000001')
+  assert.equal(
+    canWithdrawGasStationAmount(
+      amountRaw,
+      { debt: '-0.000000', available: '9007199254740992.000001' },
+      'exact'
+    ),
+    true
+  )
+  assert.equal(
+    canWithdrawGasStationAmount(
+      amountRaw,
+      { debt: '0', available: '9007199254740992.000000' },
+      'exact'
+    ),
+    false
+  )
+  assert.throws(
+    () =>
+      canWithdrawGasStationAmount(
+        amountRaw,
+        { debt: '0.0000001', available: longestWhole },
+        'exact'
+      ),
+    { message: 'Invalid withdrawal amount' }
+  )
 })
 
 test('Gas Station merge is limited to signing wallets outside the main walletId', () => {

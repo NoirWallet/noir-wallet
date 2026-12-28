@@ -3,9 +3,14 @@ import { classifyError, getResponseErrorMessage } from '@/lib/errors'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
+import type { FeeQuote, FeeTier, QuotedFeeEstimate } from '@/config/fee'
+import { isFundingSource } from '@/core/zcash/address'
+import { marginalFeeForTier } from '@/core/zcash/fee-policy'
+import { hasEnoughTransparentBalanceToShield } from '@/core/zcash/shielding'
 import type { Network } from '@/types'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
+import { estimateNetworkFeeTierPreviews } from '@/services/send/network-fee-presentation'
 import { presentDAppSite } from './dapp-site'
 
 export function canRetryPendingApprovalLoad(error: string): boolean {
@@ -84,10 +89,17 @@ type PendingApprovalLoad =
   | { readonly status: 'transport-error' }
 
 type ApprovalReviewUpdate =
-  | { type: 'DAPP_NETWORK_FEE_TIER_CHANGE'; feeTier: NetworkFeeTier }
-  | { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE'; amountRaw: string }
-  | { type: 'DAPP_EVM_FEE_SELECTION_CHANGE'; feeSelection: EvmFeeSelection }
-  | { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE'; enabled: boolean }
+  | { kind: 'network-fee-tier'; feeTier: NetworkFeeTier }
+  | { kind: 'evm-approval-amount'; amountRaw: string }
+  | { kind: 'evm-fee-selection'; feeSelection: EvmFeeSelection }
+  | { kind: 'evm-transfer-privacy'; enabled: boolean }
+
+const approvalReviewMessageTypes = {
+  'network-fee-tier': 'DAPP_NETWORK_FEE_TIER_CHANGE',
+  'evm-approval-amount': 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE',
+  'evm-fee-selection': 'DAPP_EVM_FEE_SELECTION_CHANGE',
+  'evm-transfer-privacy': 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE'
+} as const
 
 function requestPendingApproval(requestId: string): Promise<unknown> {
   return chrome.runtime.sendMessage({ type: 'GET_PENDING_REQUEST', requestId })
@@ -121,11 +133,144 @@ export async function updateApprovalReview(
   update: ApprovalReviewUpdate,
   messages: Readonly<{ failed: string; invalid: string }>
 ): Promise<Record<string, unknown>> {
-  const response: unknown = await chrome.runtime.sendMessage({ ...update, requestId })
+  const { kind, ...fields } = update
+  const response: unknown = await chrome.runtime.sendMessage({
+    ...fields,
+    type: approvalReviewMessageTypes[kind],
+    requestId
+  })
   if (!isRecord(response)) throw new Error(messages.failed)
   if (typeof response.error === 'string') throw new Error(response.error)
   if (!isRecord(response.data)) throw new Error(messages.invalid)
   return response.data
+}
+
+export function readZcashApprovalFeePolicy(
+  data: Readonly<{
+    fundingSource?: unknown
+    bonsaiFeeZats?: unknown
+    amount?: string | number | null
+  }>,
+  { isSend, isShield }: Readonly<{ isSend: boolean; isShield: boolean }>
+) {
+  const fundingSource = isFundingSource(data.fundingSource) ? data.fundingSource : 'shielded'
+  const isBonsai = (isSend || isShield) && fundingSource === 'bonsai'
+  return {
+    fundingSource,
+    isBonsai,
+    bonsaiFee: isBonsai ? readBonsaiApprovalFee(data.bonsaiFeeZats) : null,
+    usesFeeTiers: (isSend || isShield) && !isBonsai,
+    hasEnoughShieldingBalance:
+      !isShield || isBonsai || hasEnoughTransparentBalanceToShield(data.amount)
+  }
+}
+
+export async function estimateApprovalFee(
+  requestId: string,
+  feeTier: FeeTier,
+  failureMessage: string
+): Promise<QuotedFeeEstimate> {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'ESTIMATE_APPROVAL_FEE',
+    requestId,
+    feeTier
+  })
+  if (!isRecord(response) || response.error) {
+    throw new Error(getResponseErrorMessage(response) || failureMessage)
+  }
+  const { fee, marginalFeeZats, feeQuote } = response
+  if (
+    typeof fee !== 'string' ||
+    typeof marginalFeeZats !== 'string' ||
+    !isRecord(feeQuote) ||
+    typeof feeQuote.id !== 'string' ||
+    typeof feeQuote.standardMarginalFeeZats !== 'number' ||
+    typeof feeQuote.expiresAt !== 'number'
+  ) {
+    throw new Error(getResponseErrorMessage(response) || failureMessage)
+  }
+  return {
+    feeZats: fee,
+    marginalFeeZats,
+    feeQuote: {
+      id: feeQuote.id,
+      standardMarginalFeeZats: feeQuote.standardMarginalFeeZats,
+      expiresAt: feeQuote.expiresAt
+    }
+  }
+}
+
+export async function recheckTieredApprovalFee(
+  requestId: string | null,
+  {
+    feeQuote,
+    feeZats,
+    feeTier
+  }: Readonly<{ feeQuote: FeeQuote; feeZats: number; feeTier: FeeTier }>
+) {
+  const feeQuoteId = feeQuote.id
+  const marginalFeeZats = marginalFeeForTier(feeTier, feeQuote.standardMarginalFeeZats)
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'ESTIMATE_APPROVAL_FEE',
+    requestId,
+    marginalFeeZats,
+    feeQuoteId
+  })
+  if (
+    !isRecord(response) ||
+    response.error ||
+    response.marginalFeeZats !== String(marginalFeeZats) ||
+    !isRecord(response.feeQuote) ||
+    response.feeQuote.id !== feeQuoteId ||
+    response.fee !== String(feeZats)
+  ) {
+    return null
+  }
+  return { marginalFeeZats, feeQuoteId, feeTier, feeZats }
+}
+
+export async function loadEvmApprovalFeeTierPreviews(
+  requestId: string,
+  currency: Readonly<{ symbol: string; decimals: number }>,
+  selection: EvmFeeSelection,
+  messages: Readonly<{ unavailable: string; invalid: string }>
+) {
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'DAPP_EVM_FEE_TIER_PREVIEWS',
+    requestId
+  })
+  if (!isRecord(response)) throw new Error(messages.unavailable)
+  if (typeof response.error === 'string') throw new Error(response.error)
+  const { previews } = response
+  if (!isRecord(previews)) throw new Error(messages.invalid)
+  return estimateNetworkFeeTierPreviews(
+    async tier => {
+      const raw = previews[tier]
+      return typeof raw === 'string' && /^(0|[1-9]\d{0,77})$/.test(raw) ? raw : null
+    },
+    currency,
+    selection.kind === 'tier' ? selection.tier : undefined
+  )
+}
+
+export async function requireBonsaiApprovalReview(
+  requestId: string,
+  action: DAppApprovalAction | 'unknown',
+  reviewed: Readonly<Record<string, unknown>>,
+  invalidMessage: string
+) {
+  const request = await requirePendingApproval(requestId)
+  if (
+    request.action !== action ||
+    request.action === 'exportViewingKey' ||
+    request.data.fundingSource !== 'bonsai' ||
+    request.data.bonsaiFeeZats !== reviewed.bonsaiFeeZats ||
+    request.data.sourceAddress !== reviewed.sourceAddress ||
+    request.data.to !== reviewed.to ||
+    request.data.amount !== reviewed.amount
+  ) {
+    throw new Error(invalidMessage)
+  }
 }
 
 export function readBonsaiApprovalFee(value: unknown) {
@@ -133,6 +278,14 @@ export function readBonsaiApprovalFee(value: unknown) {
   const feeZats = Number(value)
   if (!Number.isSafeInteger(feeZats)) return null
   return { feeZats, feeZec: formatBaseUnitDecimalAmount(value, ZEC_DECIMALS) }
+}
+
+export function readShieldDepositFeeDeadline(
+  request: DAppApprovalRequest | undefined,
+  data: Readonly<{ networkFeeExpiresAt?: unknown }>
+): number | null {
+  if (request?.action !== 'shieldReceive' || !('networkFeeExpiresAt' in request.data)) return null
+  return Number(data.networkFeeExpiresAt) || 0
 }
 
 export function readShieldDepositFee(value: unknown) {

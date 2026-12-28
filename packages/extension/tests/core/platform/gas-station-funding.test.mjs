@@ -1,14 +1,6 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import {
-  calculateGasFunding,
-  calculateNearGasFunding,
-  validateGasFundingRange
-} from '../../../src/services/gas-station/requirement.ts'
-import {
-  resolveGasStationFunding,
-  createGasStationOperation
-} from '../../../src/services/gas-station/operation.ts'
+import { calculateGasFunding, calculateNearGasFunding } from '../../../src/services/gas-station/requirement.ts'
 import {
   defaultGasPayer,
   resolveGasStationFamily,
@@ -249,44 +241,6 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       }),
     /principal/
   )
-  assert.equal(validateGasFundingRange('15', '10', '20'), true)
-  assert.equal(validateGasFundingRange('0', '0', '0'), false)
-  assert.equal(validateGasFundingRange('21', '10', '20'), false)
-  const chain = gasStationCatalog[0]
-  const operation = {
-    scope: 'wallet:account:eth',
-    chain: 'eth',
-    chainId: 'eip155:1',
-    sourceAddress: '0x123',
-    nativeBalance: '105',
-    nativePrincipal: '100',
-    maximumNetworkFee: '20',
-    feeLoading: false,
-    supported: true
-  }
-  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '24')
-  assert.equal(resolveGasStationFunding([chain], { ...operation, chainId: 'eip155:2' }), null)
-  assert.equal(
-    resolveGasStationFunding([chain], { ...operation, nativeBalance: '125' })?.amount,
-    '24'
-  )
-  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '7' }), null)
-  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '28' }), null)
-  const { chain: _chain, supported: _supported, ...input } = operation
-  assert.deepEqual(createGasStationOperation(input, gasStationCatalog), operation)
-  assert.equal(
-    createGasStationOperation({ ...input, chainId: 'eip155:8453' }, gasStationCatalog).supported,
-    true
-  )
-  assert.equal(
-    createGasStationOperation({ ...input, chainId: 'eip155:8453' }, gasStationCatalog).chain,
-    'base'
-  )
-  assert.equal(
-    createGasStationOperation({ ...input, chainId: 'eip155:10' }, gasStationCatalog).supported,
-    false
-  )
-  assert.equal(createGasStationOperation({ ...input, chainId: 'eip155:8453' }).supported, false)
   assert.equal(resolveGasStationFamily('eip155:1', gasStationCatalog), 'evm')
   assert.equal(resolveGasStationFamily('eip155:8453', gasStationCatalog), 'evm')
   assert.equal(resolveGasStationFamily('solana:mainnet', gasStationCatalog), null)
@@ -362,17 +316,17 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(swapFormStationPaysGas({ supported: true, payer: 'token' }), false)
   assert.equal(swapFormStationPaysGas({ supported: true, payer: 'station' }), true)
   assert.equal(swapFormStationPaysGas({ supported: false, payer: 'station' }), false)
-  const opened = openEvmGasStationReview({
+  const draft = {
     intentKey: 'send:1',
     sourceAddress: '0xabc',
     nativeBalance: '105',
     nativePrincipal: '100',
     maximumNetworkFee: '20',
-    scope: 'wallet:account:eth',
     chainId: 'eip155:1',
     feeKey: 'send:1:fast',
     chains: gasStationCatalog
-  })
+  }
+  const opened = openEvmGasStationReview(draft)
   assert.equal(opened.ok, true)
   if (opened.ok) {
     assert.deepEqual(opened.review, {
@@ -384,20 +338,14 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       feeKey: 'send:1:fast'
     })
   }
-  assert.equal(
-    openEvmGasStationReview({
-      intentKey: 'send:1',
-      sourceAddress: '0xabc',
-      nativeBalance: '99',
-      nativePrincipal: '100',
-      maximumNetworkFee: '20',
-      scope: 'wallet:account:eth',
-      chainId: 'eip155:1',
-      feeKey: 'send:1:fast',
-      chains: gasStationCatalog
-    }).ok,
-    false
-  )
+  for (const change of [
+    { nativeBalance: '99' },
+    { chainId: 'eip155:10' },
+    { chains: undefined },
+    { maximumNetworkFee: '0' }
+  ]) {
+    assert.equal(openEvmGasStationReview({ ...draft, ...change }).ok, false)
+  }
   const baseOpened = openEvmGasStationReview({
     intentKey: 'send:base',
     sourceAddress: '0xabc',
@@ -405,7 +353,6 @@ test('Gas Station funds the full network fee regardless of native balance and ne
     nativePrincipal: '100',
     maximumNetworkFee: '20',
     l1FeeWei: '3',
-    scope: 'wallet:account:base',
     chainId: 'eip155:8453',
     feeKey: 'send:base:fast',
     chains: gasStationCatalog

@@ -4,7 +4,7 @@ import type {
   CredentialTransactionJournal,
   CredentialTransition,
   EncryptedCredentialEnvelopeRecord
-} from '@/ports/repositories'
+} from '@/core/keyring/ports/credential-repository-types'
 
 export const CREDENTIAL_JOURNAL_PHASE_TRANSITIONS: Readonly<
   Record<CredentialTransactionJournal['phase'], ReadonlySet<CredentialTransactionJournal['phase']>>

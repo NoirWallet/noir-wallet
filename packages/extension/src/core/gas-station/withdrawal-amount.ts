@@ -11,7 +11,18 @@ export function gasStationWithdrawAmountRaw(amount: string): string | null {
   return amount.endsWith('.') ? null : parsePositiveDisplayUnitAmount(amount, WITHDRAW_USD_DECIMALS)
 }
 
-function usdUnits(value: string): bigint {
+export function gasStationWithdrawalIntentAmountRaw(amount: unknown): string | null {
+  if (typeof amount !== 'string' || !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(amount)) return null
+  return gasStationWithdrawAmountRaw(amount)
+}
+
+function usdUnits(value: string, precision: 'truncate' | 'exact' = 'truncate'): bigint {
+  if (
+    precision === 'exact' &&
+    (value.length > 80 || !/^-?(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(value))
+  ) {
+    throw new Error('Invalid withdrawal amount')
+  }
   const [whole, fraction = ''] = value.split('.')
   const negative = whole.startsWith('-')
   const magnitude =
@@ -22,13 +33,14 @@ function usdUnits(value: string): bigint {
 
 export function canWithdrawGasStationAmount(
   amountRaw: string | null,
-  balance: Pick<GasStationBalance, 'debt' | 'available'> | null
+  balance: Pick<GasStationBalance, 'debt' | 'available'> | null,
+  precision: 'truncate' | 'exact' = 'truncate'
 ): boolean {
   return (
     balance !== null &&
     amountRaw !== null &&
-    usdUnits(balance.debt) === 0n &&
-    BigInt(amountRaw) <= usdUnits(balance.available)
+    usdUnits(balance.debt, precision) === 0n &&
+    BigInt(amountRaw) <= usdUnits(balance.available, precision)
   )
 }
 

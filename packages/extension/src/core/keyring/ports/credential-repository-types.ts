@@ -1,10 +1,11 @@
 import type {
   CredentialEnvelopeAad,
   CredentialGenerationId,
-  CredentialSetManifest
+  CredentialRef,
+  CredentialSetManifest,
+  KeyDomainId
 } from '@/core/keyring/domain'
-import type { CredentialRef, KeyDomainId } from '@/core/keyring/domain'
-import type { StorageV2GenerationId } from './storage-v2-types'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export const CREDENTIAL_REPOSITORY_SCHEMA_VERSION = 1 as const
 

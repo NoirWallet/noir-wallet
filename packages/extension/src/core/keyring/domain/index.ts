@@ -30,11 +30,9 @@ export {
   type CredentialEnvelopeAad,
   type CredentialGenerationId,
   type CredentialSetManifest,
-  type CredentialSetSource,
   type EngineCredentialRef,
   type MnemonicWordCount,
   type PrivateKeyBitcoinNetwork,
-  type PrivateKeyChainFamily,
   type PrivateKeyCredentialScope,
   type VerificationAnchorRef,
   type ZcashSeedPolicy

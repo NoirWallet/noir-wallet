@@ -15,7 +15,6 @@ export {
   type ConfidentialNep413SignedPayload,
   type ConfidentialSignedPayload,
   type ConfidentialSwapType,
-  type ConfidentialSendSwapType,
   type ConfidentialQuoteBinding,
   scaleConfidentialBaseAmount,
   type ConfidentialWithdrawRequest,

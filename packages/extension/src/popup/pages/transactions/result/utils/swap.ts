@@ -4,7 +4,7 @@ import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type { Network, Transaction } from '@/types'
 import { getActivityOriginHash, getActivityOriginStatus } from '@/core/swap/transaction-progress'
-import { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
+import { getZcashIntentsOriginStatus } from '@/core/transactions/cross-chain-transaction'
 
 export function resolveScopedReviewDetails(input: {
   readonly data: Extract<TransactionResultData, { type: 'swap' }>

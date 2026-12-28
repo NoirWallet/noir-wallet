@@ -33,7 +33,7 @@ import { getZcashAccountIndexFromPath } from '@/lib/zcash-derivation'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 const ADDRESS_PRIVACY = new Set(['transparent', 'shielded', 'mixed'])

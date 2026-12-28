@@ -1,10 +1,7 @@
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { ZCASH_TRANSACTION_EXPIRED_MESSAGE } from '@/core/zcash/wallet-rpc-errors'
 import type { SwapStatusType } from '@/core/swap/swap-progress'
-import type { Transaction, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
-import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
-import { INTENTS_PROGRESS_STALE_MS } from '@/core/swap/intents-progress'
 import type { TransactionPresentationTone } from '@/lib/transaction-status-presentation'
 
 export type TransactionStatusTone = TransactionPresentationTone
@@ -166,131 +163,6 @@ export function getIntentsStatusCopy(
   }
 
   return INTENTS_STATUS_COPY[status]({ actionName, hasDestinationTxHash })
-}
-
-export type LocalTransactionStatusKey =
-  | 'replaced'
-  | 'refund_submitted'
-  | 'status_unavailable'
-  | 'preparing'
-  | 'waiting_confirmation'
-  | 'confirming'
-  | 'destination_sent'
-  | 'confirmed'
-  | 'failed'
-  | 'pending'
-
-const LOCAL_TRANSACTION_STATUS_COPY: Record<
-  Exclude<LocalTransactionStatusKey, 'confirming'>,
-  TransactionStatusCopy
-> = {
-  replaced: {
-    label: 'Replaced',
-    compactLabel: 'Replaced',
-    tone: 'neutral'
-  },
-  refund_submitted: {
-    label: 'Refund submitted',
-    compactLabel: 'Refund submitted',
-    tone: 'neutral'
-  },
-  status_unavailable: {
-    label: 'Status unavailable',
-    compactLabel: 'Status unavailable',
-    tone: 'warning'
-  },
-  preparing: {
-    label: 'Preparing',
-    compactLabel: 'Preparing',
-    description: 'Preparing and submitting the transaction.',
-    tone: 'neutral'
-  },
-  waiting_confirmation: {
-    label: 'Submitted',
-    compactLabel: 'Submitted',
-    description: 'The transaction was submitted and is waiting for confirmation.',
-    tone: 'neutral'
-  },
-  destination_sent: {
-    label: 'Submitted',
-    compactLabel: 'Submitted',
-    tone: 'neutral'
-  },
-  confirmed: {
-    label: 'Confirmed',
-    compactLabel: 'Confirmed',
-    tone: 'success'
-  },
-  failed: {
-    label: 'Failed',
-    compactLabel: 'Failed',
-    tone: 'error'
-  },
-  pending: {
-    label: 'Pending',
-    compactLabel: 'Pending',
-    description: 'Waiting for the transaction status to update.',
-    tone: 'neutral'
-  }
-}
-
-function getConfirmingStatusCopy(
-  type: TransactionType,
-  confirmations?: number,
-  requiredConfirmations?: number
-): TransactionStatusCopy {
-  const label =
-    confirmations != null &&
-    requiredConfirmations != null &&
-    requiredConfirmations > 0 &&
-    confirmations >= requiredConfirmations
-      ? `Finalizing · ${confirmations} confirmations`
-      : formatConfirmingStatus(type, confirmations, requiredConfirmations)
-  return { label, compactLabel: label, tone: 'neutral' }
-}
-
-export function formatConfirmingStatus(
-  _type: TransactionType,
-  confirmations?: number,
-  requiredConfirmations?: number
-): string {
-  if (confirmations == null || requiredConfirmations == null) return 'Confirming'
-  return `Confirming (${confirmations}/${requiredConfirmations})`
-}
-
-export function getTransactionStatusCopy(
-  tx: Transaction,
-  now = Date.now()
-): TransactionStatusCopy & { key: LocalTransactionStatusKey } {
-  const hasIntentsDeposit = !!(tx.depositAddress || tx.quoteBinding?.depositAddress)
-  let key: LocalTransactionStatusKey
-
-  if (tx.replacedByTransactionId) {
-    key = 'replaced'
-  } else if (tx.status === 'failed' && tx.memo === 'Refunded') {
-    key = 'refund_submitted'
-  } else if (tx.status === 'pending') {
-    key =
-      hasIntentsDeposit && now - tx.timestamp >= INTENTS_PROGRESS_STALE_MS
-        ? 'status_unavailable'
-        : tx.txHash
-          ? 'waiting_confirmation'
-          : 'preparing'
-  } else if (tx.status === 'confirming' || tx.status === 'relay_confirmed') {
-    return {
-      key: 'confirming',
-      ...getConfirmingStatusCopy(tx.type, tx.confirmations, tx.requiredConfirmations)
-    }
-  } else if (tx.status === 'success') {
-    key =
-      isIntentsSettledTransaction(tx.type) && !tx.destinationTxHash
-        ? 'destination_sent'
-        : 'confirmed'
-  } else {
-    key = 'failed'
-  }
-
-  return { key, ...LOCAL_TRANSACTION_STATUS_COPY[key] }
 }
 
 export function getStandardTransactionResultCopy(

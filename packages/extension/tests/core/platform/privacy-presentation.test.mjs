@@ -19,15 +19,13 @@ import {
   getAssetDomainRaw,
   publicZecRows,
   projectPortfolioForDomain,
-  selectHomeActionSource,
   summarizeAssetDomainsUsd,
   summarizeKnownShieldFiat
 } from '../../../src/services/portfolio/asset-domains.ts'
 import {
   buildPortfolioDisplay,
   getMergedZecProviderBalances,
-  getPortfolioChainSection,
-  projectPortfolioForChains
+  getPortfolioChainSection
 } from '../../../src/services/portfolio/portfolio-presentation.ts'
 import {
   getConfidentialWalletDetailAssetId,
@@ -107,49 +105,6 @@ test('Confidential chain badges follow asset identity instead of a token symbol'
       symbol: 'ZEC'
     })
   ).toBeNull()
-})
-
-test('Home action source follows the selected balance domain', () => {
-  const evm = {
-    asset: { id: 'eip155:1/slip44:60', chainId: 'eip155:1' },
-    balance: {
-      totalRaw: '100',
-      mainRaw: '0',
-      privateRaw: '100',
-      privateOnchainRaw: '80',
-      confidentialRaw: '20'
-    }
-  }
-  const zcash = {
-    asset: {
-      id: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
-      chainId: 'bip122:00040fe8ec8471911baa1db1266ea15d'
-    },
-    balance: { totalRaw: '10', transparentRaw: '4', shieldedRaw: '6' }
-  }
-  const model = {
-    assets: [evm, zcash],
-    chains: [
-      {
-        chain: {
-          id: evm.asset.chainId,
-          family: 'evm',
-          capabilities: { transaction: { status: 'available' } }
-        }
-      },
-      {
-        chain: {
-          id: zcash.asset.chainId,
-          family: 'zcash',
-          capabilities: { transaction: { status: 'available' } }
-        }
-      }
-    ]
-  }
-  expect(selectHomeActionSource(model, 'public', 'send')?.asset.asset.id).toBe(zcash.asset.id)
-  expect(selectHomeActionSource(model, 'public', 'swap')?.asset.asset.id).toBe(zcash.asset.id)
-  expect(selectHomeActionSource(model, 'private', 'swap')?.asset.asset.id).toBe(evm.asset.id)
-  expect(selectHomeActionSource({ ...model, assets: [zcash] }, 'private', 'swap')).toBeNull()
 })
 
 test('small incoming warning requires an unfamiliar full source and a known small value', () => {
@@ -1199,32 +1154,6 @@ test('home asset domains count each EVM and Zcash balance once', () => {
       )
     }
   }
-  expect(
-    projectPortfolioForChains(
-      chainScoped,
-      model.chains.map(chain => chain.chain.id)
-    )
-  ).toBe(chainScoped)
-  const ethereum = projectPortfolioForChains(chainScoped, [evmAsset.asset.chainId])
-  expect(summarizePortfolioFiat(ethereum, prices).totalUsd).toBe('200')
-  expect(summarizeAssetDomainsUsd(ethereum, prices)).toEqual({
-    publicUsd: '100',
-    publicUsdPartial: false,
-    shieldUsd: '40',
-    shieldUsdPartial: false,
-    privateUsd: '60',
-    privateUsdPartial: false
-  })
-  const zcash = projectPortfolioForChains(chainScoped, [zcashAsset.asset.chainId])
-  expect(summarizePortfolioFiat(zcash, prices).totalUsd).toBe('36')
-  expect(getHomeAssetBreakdown({ ...input, portfolio: zcash })).toEqual({
-    publicUsd: '12',
-    publicUsdPartial: false,
-    shieldUsd: '24',
-    shieldUsdPartial: false,
-    privateUsd: '0',
-    privateUsdPartial: false
-  })
   expect(summarizePortfolioFiat(chainScoped, prices).totalUsd).toBe('286')
   const independentUsdcId = catalogPriceAssetId('confidential', 'usdc')
   const staleCatalog = {
@@ -1578,8 +1507,8 @@ test('Activity details show the outgoing hash before destination settlement', ()
       ]
     })
   ).toEqual([{ id: 'relay', label: 'Transaction Hash', hash: outgoingHash, chainId: 'eip155:1' }])
-  const base58Hash = '3s'.repeat(32)
-  const differentlyCasedBase58Hash = '3S'.repeat(32)
+  const base58Hash = '3s'.repeat(44)
+  const differentlyCasedBase58Hash = '3S'.repeat(44)
   expect(
     getActivityTransactionReferences({
       segments: [

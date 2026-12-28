@@ -4,6 +4,7 @@ import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.
 import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
+import { rheaZcashDeposit } from '../../../src/services/swap/quote-payment.ts'
 import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   assessCombinedSwapFee,
@@ -17,9 +18,6 @@ import {
 } from '../../../src/services/workflows/shield-swap.ts'
 import {
   buildLiveSwapQuoteRequest,
-  resolveReviewedZcashDepositAmount,
-  resolveScopedSwapZcashRecipient,
-  resolveShieldDomainZecFundingSource,
   swapSessionReducer
 } from '../../../src/services/swap/swap-page-model.ts'
 import { resolveNativeShieldDestination } from '../../../src/services/swap/swap-token-selection.ts'
@@ -58,7 +56,6 @@ import { getTokenIconCandidates } from '../../../src/services/tokens/token-icon-
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
-  getSwapPrepareRequoteMessage,
   RheaSwapClientError
 } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import { createTranslator } from '../../../src/i18n/translator.ts'
@@ -208,28 +205,24 @@ it('does not reject a Swap approval after the initiating Swap stops watching it'
 })
 
 it('uses the prepared Zcash input, not the exact-output target, for the reviewed deposit', () => {
-  const review = {
+  const quote = {
     quoteHandle: 'rhea-quote:prepared',
+    amountIn: '200000',
+    receivedAt: 1_000,
+    expiresAt: 31_000
+  }
+  const review = {
+    ...quote,
     amountIn: '210000',
+    estimatedOut: '640000',
     execution: { kind: 'zcash-transfer', target: 'deposit', amountRaw: '210000' }
   }
-  const input = {
-    reviewing: true,
-    quoteHandle: review.quoteHandle,
-    review,
-    depositAddress: review.execution.target
-  }
-  assert.equal(resolveReviewedZcashDepositAmount(input), '0.0021')
-  assert.equal(resolveReviewedZcashDepositAmount({ ...input, reviewing: false }), null)
-  assert.equal(resolveReviewedZcashDepositAmount({ ...input, quoteHandle: 'other' }), null)
-  assert.equal(resolveReviewedZcashDepositAmount({ ...input, depositAddress: 'other' }), null)
-  assert.equal(
-    resolveReviewedZcashDepositAmount({
-      ...input,
-      review: { ...review, execution: { ...review.execution, amountRaw: '200000' } }
-    }),
-    null
+  const payment = rheaZcashDeposit(
+    { depositAddress: review.execution.target, tokenIn: null, tokenOut: null },
+    quote,
+    review
   )
+  assert.equal(payment.amount, '0.0021')
 })
 
 function combinedSwapFixture(t, executionMode) {
@@ -1335,27 +1328,6 @@ it('binds the Public to Private preview to its account, quote inputs and fee con
   )
 })
 
-it('accepts a Zcash recipient only for its selected account scope and network', () => {
-  const address = 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
-  assert.deepEqual(
-    resolveScopedSwapZcashRecipient({ scope: 'wallet-a', address }, 'wallet-a', 'mainnet'),
-    { address, error: null }
-  )
-  assert.deepEqual(
-    resolveScopedSwapZcashRecipient({ scope: 'wallet-a', address }, 'wallet-b', 'mainnet'),
-    { address: '', error: null }
-  )
-  assert.equal(
-    resolveScopedSwapZcashRecipient({ scope: 'wallet-a', address }, 'wallet-a', 'testnet').error,
-    'Enter a valid Zcash address.'
-  )
-  assert.equal(
-    resolveScopedSwapZcashRecipient({ scope: 'wallet-a', address: '0x123' }, 'wallet-a', 'mainnet')
-      .error,
-    'Enter a valid Zcash address.'
-  )
-})
-
 it('keeps actionable quote errors and omits nested provider metadata', () => {
   const error = new RheaSwapClientError(
     'No confidential route available: quote failed (400): {"message":"Temporary swap limits: minimum swap amount is $1,000","correlationId":"test-correlation","timestamp":"2026-01-01","path":"/v0/quote"}'
@@ -1424,11 +1396,10 @@ it('does not treat a missing quote session as a missing swap route', () => {
     getSwapQuoteFailureMessage(error),
     'No route found. Try a different amount or token.'
   )
-  assert.equal(
-    getSwapPrepareRequoteMessage('rhea-prepare', error),
-    'Swap quote expired. Refresh it and try again.'
-  )
-  assert.equal(getRheaSwapQuoteFailure(error).retryable, true)
+  assert.deepEqual(getRheaSwapQuoteFailure(error), {
+    message: 'Swap quote expired. Refresh it and try again.',
+    retryable: true
+  })
 })
 
 it('keeps a NEAR balance shortage instead of a missing route', () => {
@@ -1796,38 +1767,6 @@ it('identifies native gas insufficiency in Swap and Transfer without hiding unre
     assert.equal(classifyError(error).retryable, false)
   }
   assert.equal(getRheaSwapErrorMessage(new Error('Request timed out')), 'Request timed out.')
-})
-
-it('keeps public Send privately on its selected receiver type and private Swap on Shield', () => {
-  const source = {
-    isZecSource: true,
-    selectedFundingSource: 'bonsai'
-  }
-  assert.equal(
-    resolveShieldDomainZecFundingSource({ ...source, publicPrivacySendRequested: true }),
-    'bonsai'
-  )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ...source,
-      publicPrivacySendRequested: true,
-      publicPrivacyFundingSource: 'transparent'
-    }),
-    'transparent'
-  )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ...source,
-      selectedFundingSource: 'shielded',
-      publicPrivacySendRequested: true,
-      publicPrivacyFundingSource: 'bonsai'
-    }),
-    'bonsai'
-  )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({ ...source, privateSwapRequested: true }),
-    'shielded'
-  )
 })
 
 it('keeps private Swap approval amounts after a signer return and honors manual mode changes', () => {

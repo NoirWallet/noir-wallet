@@ -1,12 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 
 import { readActiveStorageV2Snapshot } from '../../../src/core/keyring/application/active-storage-v2-snapshot.ts'
 import {
-  STORAGE_V2_ACTIVE_POINTER_KEY,
-  buildStorageV2EntityKey,
-  buildStorageV2IndexKey,
   parseStorageV2ActivePointer,
   parseStorageV2Snapshot
 } from '../../../src/infrastructure/persistence/schema/index.ts'
@@ -92,7 +88,6 @@ test.describe('Storage V2 schema', () => {
   })
 
   test('uses an exact versioned active pointer', () => {
-    expect(STORAGE_V2_ACTIVE_POINTER_KEY).toBe('noir-wallet:v2:active')
     expect(
       parseStorageV2ActivePointer({
         schemaVersion: 2,
@@ -143,17 +138,6 @@ test.describe('Storage V2 schema', () => {
     }
   })
 
-  test('builds unambiguous entity and partition keys without parsing opaque IDs', () => {
-    expect(buildStorageV2EntityKey('generation:1', 'account', 'account/id:1')).toBe(
-      'noir-wallet:v2:generation:generation%3A1:entity:account:account%2Fid%3A1'
-    )
-    expect(
-      buildStorageV2IndexKey('generation:1', 'accounts-by-key-domain', ['wallet_with_underscores'])
-    ).toBe(
-      'noir-wallet:v2:generation:generation%3A1:index:accounts-by-key-domain:wallet_with_underscores'
-    )
-  })
-
   test('rejects count mismatches, unknown references and duplicate scoped indexes', () => {
     const countMismatch = createSnapshot()
     countMismatch.manifest.counts.accounts = 2
@@ -186,16 +170,5 @@ test.describe('Storage V2 schema', () => {
     const invalidAddress = createSnapshot()
     invalidAddress.addresses[0].privacy = 'private'
     expect(() => parseStorageV2Snapshot(invalidAddress)).toThrow(/classification/i)
-  })
-
-  test('keeps repository ports independent from Chrome and infrastructure adapters', () => {
-    const source = [
-      '../../../src/ports/repositories/storage-v2-types.ts',
-      '../../../src/ports/repositories/storage-v2-repository.ts'
-    ]
-      .map(path => readFileSync(new URL(path, import.meta.url), 'utf8'))
-      .join('\n')
-
-    expect(source).not.toMatch(/chrome\.|from ['"]@\/infrastructure/)
   })
 })

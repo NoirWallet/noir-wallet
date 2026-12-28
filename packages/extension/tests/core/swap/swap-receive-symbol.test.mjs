@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
-import {
-  collapseNearWrapReceiveTokens,
-  formatSwapReceiveSymbol,
-  presentSwapReceiveSymbol,
-  presentSwapReceiveTokens,
-  swapReceiveTokenSearchFields
-} from '../../../src/lib/swap-receive-symbol.ts'
+import { formatSwapReceiveSymbol } from '../../../src/lib/swap-receive-symbol.ts'
 import { getSwapDestinationTokens } from '../../../src/services/swap/swap-token-selection.ts'
 
 const wrappedNear = {
@@ -57,25 +50,7 @@ it('shows a NEAR-chain wrap.near receipt as NEAR and leaves the quote token unch
   assert.equal(wrappedNear.rheaAddress, 'wrap.near')
 })
 
-it('finds the receive row by NEAR or the catalog symbol wNEAR', () => {
-  for (const token of [wrappedNear, nativeNear]) {
-    const fields = swapReceiveTokenSearchFields(token)
-    assert.ok(rankTokenSearchFields(fields, 'NEAR') < 99)
-    assert.ok(rankTokenSearchFields(fields, 'wNEAR') < 99)
-  }
-  assert.equal(rankTokenSearchFields(swapReceiveTokenSearchFields(usdc), 'wNEAR'), 99)
-})
-
-it('keeps one NEAR receive row and leaves the From catalog pair intact', () => {
-  assert.deepEqual(collapseNearWrapReceiveTokens([nativeNear, wrappedNear, usdc]), [
-    wrappedNear,
-    usdc
-  ])
-  assert.deepEqual(collapseNearWrapReceiveTokens([wrappedNear, nativeNear], nativeNear), [
-    nativeNear
-  ])
-  const single = [usdc, wrappedNear]
-  assert.equal(collapseNearWrapReceiveTokens(single), single)
+it('keeps native NEAR and wNEAR as distinct quote destinations', () => {
   const nearSource = { ...usdc, blockchain: 'near', rheaChainId: 'near', symbol: 'USDC' }
   const destinations = getSwapDestinationTokens(
     nearSource,
@@ -86,13 +61,4 @@ it('keeps one NEAR receive row and leaves the From catalog pair intact', () => {
     destinations.filter(token => token.assetId === 'nep141:wrap.near').map(token => token.isNative),
     [true, false]
   )
-})
-
-it('keeps native NEAR and wNEAR as separate swap rows and leaves the wNEAR title', () => {
-  const rows = [nativeNear, wrappedNear, usdc]
-  assert.deepEqual(presentSwapReceiveTokens(rows, 'swap'), rows)
-  assert.equal(presentSwapReceiveSymbol(wrappedNear, 'swap'), 'wNEAR')
-  assert.equal(presentSwapReceiveSymbol(nativeNear, 'swap'), 'NEAR')
-  assert.deepEqual(presentSwapReceiveTokens(rows, 'cross-chain-receive'), [wrappedNear, usdc])
-  assert.equal(presentSwapReceiveSymbol(wrappedNear, 'cross-chain-receive'), 'NEAR')
 })

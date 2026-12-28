@@ -7,11 +7,9 @@ import {
   type PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import { DedupPromise } from '@/lib/async-utils'
-import type {
-  PortfolioCacheRepository,
-  StorageV2GenerationId,
-  StorageV2ReadRepository
-} from '@/ports/repositories'
+import type { PortfolioCacheRepository } from '@/core/portfolio/portfolio-cache-repository'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 
 type SingleChainPortfolioStorageRepository = Pick<
   StorageV2ReadRepository,

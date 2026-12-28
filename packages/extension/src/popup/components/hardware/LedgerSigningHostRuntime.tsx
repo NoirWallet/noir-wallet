@@ -1,4 +1,4 @@
-import { trackHardwareBroadcast } from '@/services/chains/zcash/zcash-transaction-completion'
+import { trackHardwareBroadcast } from '@/services/workflows/hardware-broadcast'
 import { zcashSubmissionFailure } from '@/core/zcash/wallet-rpc-errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'

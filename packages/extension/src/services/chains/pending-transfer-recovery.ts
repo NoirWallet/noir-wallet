@@ -3,7 +3,7 @@ import type {
   TransactionGraph,
   TransactionId
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import { hasReachedTransactionStatus } from './pending-transaction-persistence'
 
 export interface PendingBroadcastRecoveryResult {

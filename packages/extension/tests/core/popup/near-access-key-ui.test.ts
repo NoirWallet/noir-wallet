@@ -8,7 +8,6 @@ import { SecretReveal } from '@/popup/pages/near/access-keys/secret-reveal'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { displayNearActivityPublicKey } from '@/services/chains/near/display-near-access-key'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
 import {
   AddKeyChoices,
@@ -164,25 +163,6 @@ test('an on-device card shows secrets and a key that cannot be revoked stays qui
   )
   assert.match(notAdded, /Not added/)
   assert.equal(notAdded.includes('text-danger'), false)
-})
-
-test('security status renders one of the three labels', () => {
-  const labels = {
-    classical: 'Classical',
-    'quantum-ready': 'Quantum ready',
-    'post-quantum-protected': 'Post-quantum protected'
-  } as const
-  for (const [status, label] of Object.entries(labels)) {
-    const html = markup(
-      createElement(NearKeySecurityStatus, {
-        status: status as keyof typeof labels
-      })
-    )
-    assert.match(html, new RegExp(`>${label}<`))
-    for (const other of Object.values(labels)) {
-      if (other !== label) assert.equal(html.includes(other), false)
-    }
-  }
 })
 
 test('type selector defaults to ed25519 and keeps the radio after the label', () => {

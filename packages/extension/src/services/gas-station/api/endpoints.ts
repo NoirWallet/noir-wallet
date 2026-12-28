@@ -5,7 +5,7 @@ import type {
 } from '@/core/gas-station/catalog-types'
 import type { GasStationWithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
 import type { GasStationBindingFamily } from '@/core/gas-station/supported-chains'
-import { GasStationClient, type GasStationClientOptions } from './client'
+import { GasStationClient } from './client'
 
 export type ChainFamily = GasStationBindingFamily
 export interface Binding {
@@ -369,10 +369,6 @@ function requireNearProof(publicKey: unknown, nonce: unknown): void {
 
 /** Transport only: callers obtain credentials, review amounts and sign externally. */
 export class GasStationApi extends GasStationClient {
-  constructor(options: GasStationClientOptions = {}) {
-    super(options)
-  }
-
   chains(signal?: AbortSignal): Promise<GasStationChain[]> {
     return this.get('/v1/gas-station/chains', chainList, undefined, signal)
   }

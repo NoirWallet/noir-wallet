@@ -10,7 +10,7 @@ import {
 } from '@/core/accounts/task-authorization-list'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { ChromeTaskPeaStore, type TaskPeaStore } from './task-pea'
 
 /** The active account's task scope, or null when it cannot hold task addresses. */

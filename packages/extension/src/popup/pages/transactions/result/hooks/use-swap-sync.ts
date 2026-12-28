@@ -9,7 +9,7 @@ import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { Transaction } from '@/types'
 import { refreshSwapResult } from '@/services/swap/settlement-refresh'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { selectActivityObservation } from '@/services/activity/activity-observation'
 import {
   confidentialFundingClient,

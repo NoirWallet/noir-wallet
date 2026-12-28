@@ -5,7 +5,7 @@ import {
 import { nearQuoteCatalogProtocolAssetId } from '@/core/chains/near/near-incognito-move'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapToken } from '@/services/swap/rhea'
-import { readNearSwapBalanceRaw } from '@/services/swap/near-quote-asset-execution'
+import { readNearSwapBalanceRaw } from '@/core/chains/near/quote-asset-execution'
 import type { ManagedTokenRow } from '@/services/tokens/managed-token-list'
 import {
   getSwapCatalogDisplaySeeds,

@@ -6,6 +6,7 @@ import type {
 import { nearGasStationReviewDraft } from '@/services/gas-station/review'
 import { runWalletConfirm } from '@/services/hardware/wallet-signing'
 import type {
+  ConfidentialFundingPreview,
   ConfidentialFundingPlan,
   ConfidentialFundingReview
 } from '@/services/shield/funding/model'
@@ -18,38 +19,27 @@ import {
   canOpenShieldActivity,
   hasShieldTransferStarted,
   isUnsignedShieldTerminal,
-  matchesExternalShieldWithdrawReview
+  matchesExternalShieldWithdrawReview,
+  type ShieldFundingAsset
 } from '@/services/shield/transfer'
+import type { QuoteReviewCandidate, QuoteTerms } from '@/services/swap/quote-review'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 export function buildConfidentialGasStationDraft(input: {
   intentKey: string
-  network: PrepareConfidentialFundingRequest['network']
-  walletId: string | null | undefined
-  accountId: string | null | undefined
   chainId: string | undefined
   sourceAddress: string
   nativeBalance: string
   nativePrincipal: string
   fee: Pick<ClusterNetworkFee, 'raw' | 'storageReserveRaw' | 'attachedDepositsRaw' | 'l1FeeWei'>
 }) {
-  const {
-    intentKey,
-    network,
-    walletId,
-    accountId,
-    chainId,
-    sourceAddress,
-    nativeBalance,
-    nativePrincipal,
-    fee
-  } = input
+  const { intentKey, chainId, sourceAddress, nativeBalance, nativePrincipal, fee } = input
   const draft = {
     intentKey,
     sourceAddress,
     nativeBalance,
     nativePrincipal,
     maximumNetworkFee: fee.raw,
-    scope: JSON.stringify([network, walletId, accountId, chainId, sourceAddress]),
     chainId: chainId ?? '',
     feeKey: `${intentKey}:${fee.raw}`
   }
@@ -110,16 +100,8 @@ export interface ConfidentialSwapPayment {
   readonly recipientChainId: string
 }
 
-export function buildConfidentialSwapPayment(
-  payment: ConfidentialSwapPayment,
-  scope: {
-    network: PrepareConfidentialFundingRequest['network']
-    walletId: string | null
-    accountId: string | null
-  }
-) {
+export function buildConfidentialSwapPayment(payment: ConfidentialSwapPayment) {
   const draft = buildConfidentialGasStationDraft({
-    ...scope,
     intentKey: JSON.stringify(payment.request),
     sourceAddress: payment.sourceAddress,
     nativeBalance: payment.nativeBalanceRaw,
@@ -147,10 +129,28 @@ export function buildConfidentialSwapPayment(
   })
 }
 
+export function confidentialQuoteTerms(
+  quote: ConfidentialFundingPreview | ConfidentialFundingReview
+): QuoteTerms {
+  return 'planId' in quote
+    ? {
+        expected: quote.expectedOutputRaw,
+        minimum: quote.minimumOutputRaw,
+        appFeeBps: quote.quoteAppFeeBps,
+        withdrawFee: quote.quoteWithdrawFeeRaw
+      }
+    : {
+        expected: quote.amountOutRaw,
+        minimum: quote.minimumOutputRaw,
+        appFeeBps: quote.appFeeBps
+      }
+}
+
 export function acceptConfidentialFundingReview(
   review: ConfidentialFundingReview,
   isCurrent: boolean,
-  validate?: (review: ConfidentialFundingReview) => string | undefined
+  validate?: (review: ConfidentialFundingReview) => string | undefined,
+  stage?: (candidate: QuoteReviewCandidate) => boolean
 ) {
   if (!isCurrent) {
     if (review.phase === 'prepared')
@@ -163,8 +163,39 @@ export function acceptConfidentialFundingReview(
       void confidentialFundingClient.cancel(review.planId).catch(() => {})
       throw new Error(failure)
     }
+    if (
+      stage &&
+      !stage({
+        id: JSON.stringify([review.planId, review.payloadFingerprint]),
+        terms: confidentialQuoteTerms(review),
+        expiresAt: review.expiresAt
+      })
+    ) {
+      void confidentialFundingClient.cancel(review.planId).catch(() => {})
+      return
+    }
   }
   return review
+}
+
+export function buildConfidentialSendPending(
+  review: ConfidentialFundingReview,
+  draft: Readonly<{
+    request: PrepareConfidentialFundingRequest
+    source: ShieldFundingAsset
+    destination: ShieldFundingAsset
+    amount: string
+    sourcePriceUsd: string | undefined
+  }>
+) {
+  return {
+    ...draft,
+    review,
+    amount:
+      draft.request.swapType === 'EXACT_OUTPUT'
+        ? formatBaseUnitDecimalAmount(review.sourceAmountRaw, draft.source.asset.metadata.decimals)
+        : draft.amount
+  }
 }
 
 export function matchesConfidentialSendReview(

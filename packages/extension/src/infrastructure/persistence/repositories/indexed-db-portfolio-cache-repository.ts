@@ -15,9 +15,9 @@ import { parsePortfolioSourceState } from '@/core/portfolio'
 import type { PortfolioScope } from '@/core/portfolio'
 import type {
   PortfolioCacheRecord,
-  PortfolioCacheRepository,
-  StorageV2GenerationId
-} from '@/ports/repositories'
+  PortfolioCacheRepository
+} from '@/core/portfolio/portfolio-cache-repository'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import { parseStorageV2ChainAccount, parseStorageV2GenerationId } from '../schema'
 import type { Network } from '@/types/wallet'
 

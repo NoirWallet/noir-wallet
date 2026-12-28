@@ -32,7 +32,6 @@ import {
   ChromeSessionNearPendingTransferStore,
   computeNearTransactionFingerprint,
   estimateNearConfidentialDepositDebit,
-  estimateNearConfidentialDepositNetworkFee,
   parsePreparedNearConfidentialFungibleDeposit,
   parsePreparedNearTransfer,
   prepareNearConfidentialFungibleDeposit,
@@ -890,7 +889,7 @@ test('parses a prepared ZEC confidential deposit after a NEAR catalog origin pre
   expect(parsePreparedNearConfidentialFungibleDeposit(prepared)).toEqual(prepared)
 })
 
-test('previews the NEAR cluster network fee without an access key', async () => {
+test('quotes the NEAR cluster deposit debit without an access key', async () => {
   const amountRaw = (3n * oneNear).toString()
   const state = {
     calls: [],
@@ -912,29 +911,13 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     rpc: rpc(state)
   })
   state.calls = []
-  const fee = await estimateNearConfidentialDepositNetworkFee({
-    chainId,
-    assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
-    signerId,
-    depositAddress,
-    amountRaw,
-    rpc: rpc(state)
-  })
   const receiptGas = 108_059_500_000n
   const simpleExecutionGas = 1_000_000_000_000n
   const expectedSimpleFee = actionCount =>
     ((receiptGas * 2n + simpleExecutionGas * BigInt(actionCount)) * gasPrice).toString()
-  expect(fee).toBe(prepared.expectedFeeYocto)
-  expect(fee).toBe(expectedSimpleFee(2))
   expect(prepared.maximumFeeYocto).toBe(
     ((NEAR_WRAP_DEPOSIT_GAS + NEAR_FT_TRANSFER_GAS) * minimumGasPrice).toString()
   )
-  expect(BigInt(fee) < BigInt(prepared.maximumFeeYocto)).toBe(true)
-  expect(state.calls.some(call => call.startsWith('key:') || call.startsWith('account:'))).toBe(
-    false
-  )
-
-  state.calls = []
   const debit = await estimateNearConfidentialDepositDebit({
     chainId,
     assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
@@ -949,6 +932,8 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     storageReserveYocto: prepared.storageReserveYocto,
     attachedDepositsYocto: amountRaw
   })
+  expect(debit.expectedFeeYocto).toBe(expectedSimpleFee(2))
+  expect(BigInt(debit.expectedFeeYocto) < BigInt(debit.maximumFeeYocto)).toBe(true)
   expect(state.calls.some(call => call.startsWith('key:'))).toBe(false)
   expect(state.calls).toContain(`account:${signerId}`)
 
@@ -973,7 +958,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
   })
   wrappedState.calls = []
   await expect(
-    estimateNearConfidentialDepositNetworkFee({
+    estimateNearConfidentialDepositDebit({
       chainId,
       assetId: `${chainId}/nep141:wrap.near`,
       signerId,
@@ -981,7 +966,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
       amountRaw,
       rpc: rpc(wrappedState)
     })
-  ).resolves.toBe(wrappedPrepared.expectedFeeYocto)
+  ).resolves.toMatchObject({ expectedFeeYocto: wrappedPrepared.expectedFeeYocto })
   expect(wrappedPrepared.expectedFeeYocto).toBe(expectedSimpleFee(1))
   expect(wrappedPrepared.maximumFeeYocto).toBe((NEAR_FT_TRANSFER_GAS * minimumGasPrice).toString())
 
@@ -1002,7 +987,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     rpc: rpc(unregistered)
   })
   unregistered.calls = []
-  const unregisteredFee = await estimateNearConfidentialDepositNetworkFee({
+  const unregisteredDebit = await estimateNearConfidentialDepositDebit({
     chainId,
     assetId: usdtAssetId,
     signerId,
@@ -1010,8 +995,8 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     amountRaw: '100000',
     rpc: rpc(unregistered)
   })
-  expect(unregisteredFee).toBe(unregisteredPrepared.expectedFeeYocto)
-  expect(unregisteredFee).toBe(expectedSimpleFee(2))
+  expect(unregisteredDebit.expectedFeeYocto).toBe(unregisteredPrepared.expectedFeeYocto)
+  expect(unregisteredDebit.expectedFeeYocto).toBe(expectedSimpleFee(2))
   expect(unregisteredPrepared.maximumFeeYocto).toBe(
     ((NEAR_STORAGE_DEPOSIT_GAS + NEAR_FT_TRANSFER_GAS) * minimumGasPrice).toString()
   )
@@ -1024,7 +1009,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     wrapped: '100000',
     registered: new Map([[depositAddress, true]])
   }
-  const registeredFee = await estimateNearConfidentialDepositNetworkFee({
+  const registeredDebit = await estimateNearConfidentialDepositDebit({
     chainId,
     assetId: usdtAssetId,
     signerId,
@@ -1032,7 +1017,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     amountRaw: '100000',
     rpc: rpc(registeredRecipient)
   })
-  expect(registeredFee).toBe(expectedSimpleFee(1))
+  expect(registeredDebit.expectedFeeYocto).toBe(expectedSimpleFee(1))
 
   const heldWrapped = (5n * oneNear).toString()
   const shieldAmount = oneNear.toString()
@@ -1071,7 +1056,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     nativeShield.transaction.actions.find(action => action.methodName === 'near_deposit')
       ?.depositYocto
   ).toBe(shieldAmount)
-  const nativeFee = await estimateNearConfidentialDepositNetworkFee({
+  const nativeDebit = await estimateNearConfidentialDepositDebit({
     chainId,
     assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
     signerId,
@@ -1079,8 +1064,8 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     amountRaw: shieldAmount,
     rpc: rpc(heldState())
   })
-  expect(nativeFee).toBe(nativeShield.expectedFeeYocto)
-  expect(nativeFee).not.toBe(shortfall.expectedFeeYocto)
+  expect(nativeDebit.expectedFeeYocto).toBe(nativeShield.expectedFeeYocto)
+  expect(nativeDebit.expectedFeeYocto).not.toBe(shortfall.expectedFeeYocto)
   const wrappedShield = await prepareNearIntentsDeposit({
     chainId,
     accountIndex: 4,
@@ -1092,7 +1077,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     rpc: rpc(heldState())
   })
   expect(wrappedShield.transaction.actions.map(action => action.methodName)).toEqual(['ft_transfer'])
-  const wrappedFee = await estimateNearConfidentialDepositNetworkFee({
+  const wrappedDebit = await estimateNearConfidentialDepositDebit({
     chainId,
     assetId: `${chainId}/nep141:wrap.near`,
     signerId,
@@ -1100,7 +1085,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     amountRaw: shieldAmount,
     rpc: rpc(heldState())
   })
-  expect(wrappedFee).toBe(wrappedShield.expectedFeeYocto)
+  expect(wrappedDebit.expectedFeeYocto).toBe(wrappedShield.expectedFeeYocto)
   await expect(
     prepareNearIntentsDeposit({
       chainId,
@@ -1141,5 +1126,7 @@ test('previews the NEAR cluster network fee without an access key', async () => 
   expect(toppedUp.transaction.actions.some(action => action.methodName === 'near_deposit')).toBe(
     false
   )
-  expect(BigInt(registeredFee) < NEAR_FT_TRANSFER_GAS * minimumGasPrice).toBe(true)
+  expect(BigInt(registeredDebit.expectedFeeYocto) < NEAR_FT_TRANSFER_GAS * minimumGasPrice).toBe(
+    true
+  )
 })

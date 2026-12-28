@@ -14,12 +14,6 @@ export type SoftwareAccountIndexParseResult =
   | { readonly ok: true; readonly index: SoftwareAccountIndex }
   | { readonly ok: false; readonly message: typeof SOFTWARE_ACCOUNT_INDEX_ERROR }
 
-export interface SoftwareAccountPathEditor {
-  readonly prefix: string
-  readonly indexText: string
-  readonly suffix: string
-}
-
 type PathSegment =
   | { readonly kind: 'literal'; readonly text: string }
   | { readonly kind: 'primary'; readonly hardened: boolean }
@@ -68,27 +62,6 @@ export function parseSoftwareAccountIndex(value: string): SoftwareAccountIndexPa
     return { ok: false, message: SOFTWARE_ACCOUNT_INDEX_ERROR }
   }
   return { ok: true, index: parsed }
-}
-
-export function softwareAccountPathEditor(
-  family: SoftwareAccountPathFamily,
-  network: SoftwareAccountPathNetwork,
-  index: number
-): SoftwareAccountPathEditor {
-  const accountIndex = requireIndex(index)
-  const segments = TEMPLATES[family](network)
-  const primaryAt = segments.findIndex(segment => segment.kind === 'primary')
-  if (primaryAt < 0) throw new Error('Software account path is missing its index')
-  const prefix = segments
-    .slice(0, primaryAt)
-    .map(segment => renderSegment(segment, accountIndex))
-    .join('/')
-  const suffixSegments = segments.slice(primaryAt + 1)
-  const suffix =
-    suffixSegments.length === 0
-      ? ''
-      : `/${suffixSegments.map(segment => renderSegment(segment, accountIndex)).join('/')}`
-  return { prefix, indexText: String(accountIndex), suffix }
 }
 
 export function softwareAccountPath(

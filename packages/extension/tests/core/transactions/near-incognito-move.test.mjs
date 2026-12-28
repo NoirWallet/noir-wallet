@@ -21,7 +21,6 @@ import {
   nearWrappedClusterAsset,
   planNearIncognitoCluster,
   resolveNearIncognitoMove,
-  selectBalanceTransferMethod,
   NEAR_MOVE_CANNOT_SIGN,
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO,
@@ -106,16 +105,6 @@ test('a missing PEA stops and keeps the selected method', () => {
     expect(direct.method).toBe('directly')
     expect(direct.error).toBe(NEAR_MOVE_NO_PEA)
   }
-  expect(
-    selectBalanceTransferMethod({
-      family: 'near',
-      method: 'cluster',
-      clusterUnavailable: true,
-      directUnavailable: false,
-      clusterQuoted: false,
-      directQuoted: true
-    })
-  ).toBe('cluster')
 })
 
 test('directly rejects a memo and a non-64-hex deposit address', () => {
@@ -400,49 +389,6 @@ test('flag-off and testnet expose no NEAR Move', () => {
   expect(
     getNearMoveChainIds({ account: null, mainnet: true, enabledFlags: ['chain.near'] })
   ).toEqual([])
-})
-
-test('EVM cluster selection is unchanged', () => {
-  expect(
-    selectBalanceTransferMethod({
-      family: 'evm',
-      method: 'cluster',
-      clusterUnavailable: true,
-      directUnavailable: false,
-      clusterQuoted: false,
-      directQuoted: true
-    })
-  ).toBe('directly')
-  expect(
-    selectBalanceTransferMethod({
-      family: 'evm',
-      method: 'directly',
-      clusterUnavailable: false,
-      directUnavailable: true,
-      clusterQuoted: true,
-      directQuoted: false
-    })
-  ).toBe('cluster')
-  expect(
-    selectBalanceTransferMethod({
-      family: 'evm',
-      method: 'cluster',
-      clusterUnavailable: false,
-      directUnavailable: false,
-      clusterQuoted: true,
-      directQuoted: true
-    })
-  ).toBe('cluster')
-  expect(
-    selectBalanceTransferMethod({
-      family: 'near',
-      method: 'directly',
-      clusterUnavailable: false,
-      directUnavailable: true,
-      clusterQuoted: true,
-      directQuoted: false
-    })
-  ).toBe('directly')
 })
 
 test('private NEAR moves bind the signer index and enforce the imported key restriction', () => {

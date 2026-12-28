@@ -6,7 +6,7 @@ import {
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS,
   portfolioChainRefreshAt
 } from '@/core/portfolio/refresh-policy'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type {
   PortfolioInvalidationDomain,
   PortfolioInvalidationMarker

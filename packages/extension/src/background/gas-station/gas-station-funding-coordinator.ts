@@ -4,7 +4,7 @@ import { parseTransactionId } from '@/core/transactions/domain'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { Network } from '@/types'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   waitForGasSettlement,
   gasStationErrorMessage,

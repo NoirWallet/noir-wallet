@@ -3,7 +3,7 @@ import type {
   V1DiscoveredWallet,
   V1MetadataDiscovery
 } from '@/infrastructure/persistence/migrations'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import {
   findResultAccount,
   type SoftwareInventoryOptions,

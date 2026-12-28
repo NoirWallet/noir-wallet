@@ -26,7 +26,7 @@ import {
   connectExtensionPromptSurface,
   isExtensionPromptPath,
   reportExtensionPromptRoute
-} from '@/services/dapp/extension-prompt-surface'
+} from '@/popup/surface/extension-prompt-surface'
 import { resolveLegacyShieldFundsPath } from './pages/home/utils/home-navigation'
 import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 
@@ -117,12 +117,8 @@ import { VotingRound } from './pages/voting/voting-round'
 import { Update } from './pages/update'
 
 import { useOnboardingStore } from '@/store/onboarding-store'
-import {
-  resolveBitcoinFeatureRuntimePolicy,
-  resolveEvmFeatureRuntimePolicy,
-  resolveNearFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
+import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
+import { isMultichainSendEnabled } from '@/services/send/send-family'
 
 const HardwareIncognito = lazy(() => import('./pages/hardware/hardware-incognito'))
 const LedgerConnect = lazy(() =>
@@ -143,11 +139,7 @@ const NearLedgerAccessKey = lazy(() =>
 )
 import { useActiveAccountNetworks } from './hooks/useActiveAccountNetworks'
 
-const multichainSendEnabled =
-  resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled ||
-  resolveBitcoinFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled ||
-  resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled ||
-  resolveNearFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
+const multichainSendEnabled = isMultichainSendEnabled(__ENABLED_CHAIN_FEATURE_FLAGS__)
 const evmNetworkSettingsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
 ).newOperationsEnabled

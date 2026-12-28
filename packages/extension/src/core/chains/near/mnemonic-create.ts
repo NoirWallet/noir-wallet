@@ -181,10 +181,6 @@ export function readNearNamedAccountScope(
   return { walletId, accountId }
 }
 
-export function nearMnemonicCreatePath(route: NearMnemonicCreateRoute): string {
-  return route === 'near-named-account' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
-}
-
 export function nearMnemonicCreateRouteName(
   route: NearMnemonicCreateRoute
 ): NearMnemonicCreateRouteName {

@@ -1,4 +1,5 @@
-import type { StorageV2ReadRepository, StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 
 export async function readActiveStorageV2Snapshot(
   repository: Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>

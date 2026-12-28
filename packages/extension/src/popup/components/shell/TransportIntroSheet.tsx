@@ -3,7 +3,7 @@ import { defaultProvider } from '@/config/private-transport'
 import { readTransportRoutingFromBackground } from '@/infrastructure/transport/preferences'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '../../provider/Router'
-import { isExtensionPromptOpen } from '@/services/dapp/extension-prompt-surface'
+import { isExtensionPromptOpen } from '@/popup/surface/extension-prompt-surface'
 import { Button } from '../ui/button'
 import {
   Dialog,

@@ -12,7 +12,7 @@ export type PortfolioDomain = (typeof PORTFOLIO_DOMAINS)[number]
 export type HomeAssetDomain = Exclude<PortfolioDomain, 'all'>
 export type DomainBalanceFamily = ChainFamily | 'other'
 
-const publicOnly = { model: 'public', swap: false } as const
+const publicOnly = { model: 'public' } as const
 
 function portfolioPolicy(family: DomainBalanceFamily) {
   return family === 'other' ? publicOnly : CHAIN_FAMILY_POLICY[family].portfolio
@@ -205,20 +205,4 @@ export function readyChainCountsAsDomainBalance(
   return domain === 'shield'
     ? portfolioPolicy(family).model === 'shielded'
     : chainIncludedInDomainProjection(family, 'private')
-}
-
-export function chainSupportsPortfolioDomain(
-  family: ChainFamily,
-  domain: 'public' | 'private'
-): boolean {
-  return domain === 'public' || portfolioPolicy(family).model === 'independent'
-}
-
-export function chainSupportsPortfolioAction(
-  family: ChainFamily,
-  action: 'send' | 'swap'
-): boolean {
-  return action === 'send'
-    ? CHAIN_FAMILY_POLICY[family].multichainSend || portfolioPolicy(family).model === 'shielded'
-    : portfolioPolicy(family).swap
 }

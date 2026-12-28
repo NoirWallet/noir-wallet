@@ -32,11 +32,11 @@ import {
 } from '@/infrastructure/persistence/schema'
 import {
   STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
   type StorageV2GenerationId,
-  type StorageV2Snapshot,
-  type StorageV2Repository
-} from '@/ports/repositories'
+  type StorageV2Snapshot
+} from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 
 export interface NetworkAccountMetadataInput {
   readonly keyDomainId: KeyDomainId

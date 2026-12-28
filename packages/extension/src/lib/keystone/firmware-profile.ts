@@ -2,13 +2,6 @@ export type KeystoneChainSelection = 'zcash' | 'bitcoin' | 'evm' | 'solana' | 't
 
 export type KeystoneFirmwareProfile = 'cypherpunk' | 'multi-coin' | 'bitcoin-only'
 
-export const KEYSTONE_FIRMWARE_LABELS: Readonly<Record<KeystoneFirmwareProfile, string>> =
-  Object.freeze({
-    cypherpunk: 'Cypherpunk firmware',
-    'multi-coin': 'Multi-Coin firmware',
-    'bitcoin-only': 'Bitcoin-Only firmware'
-  })
-
 export const KEYSTONE_CHAIN_FIRMWARE_PROFILES = Object.freeze({
   zcash: Object.freeze(['cypherpunk'] as const),
   bitcoin: Object.freeze(['multi-coin', 'cypherpunk', 'bitcoin-only'] as const),

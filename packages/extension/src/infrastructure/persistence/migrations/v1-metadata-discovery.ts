@@ -1,13 +1,4 @@
 import { isRecord } from '@/lib/record'
-import { parseAccountId, parseAccountIndex } from '@/core/accounts/domain'
-import { parseCredentialRef, parseKeyDomainId } from '@/core/keyring/domain'
-import { parseStorageV2Snapshot } from '@/infrastructure/persistence/schema'
-import {
-  STORAGE_V2_SCHEMA_VERSION,
-  type StorageV2GenerationId,
-  type StorageV2Snapshot,
-  type StorageV2SourceFingerprint
-} from '@/ports/repositories'
 
 export const LEGACY_WALLET_DATA_KEY = 'walletData' as const
 export const LEGACY_WALLET_DATA_MIGRATION_KEY = 'legacy_wallet_data_migration_v1' as const
@@ -299,73 +290,6 @@ export function discoverV1Metadata(local: Readonly<Record<string, unknown>>): V1
     ...(reconnectWalletIds?.length ? { reconnectWalletIds } : {}),
     issues: Object.freeze(issueList)
   })
-}
-
-export function buildStorageV2MetadataStage(
-  discovery: V1MetadataDiscovery,
-  input: {
-    readonly generationId: StorageV2GenerationId
-    readonly sourceFingerprint: StorageV2SourceFingerprint
-    readonly createdAt: number
-  }
-): StorageV2Snapshot {
-  if (discovery.status !== 'ready') {
-    throw new Error(`V1 metadata is not ready to stage: ${discovery.status}`)
-  }
-
-  const keyDomains = discovery.wallets.map(wallet => ({
-    id: parseKeyDomainId(wallet.id),
-    credentialRef: parseCredentialRef(`v1-local:${wallet.credentialStorageKey}`),
-    source:
-      wallet.keySource !== 'software'
-        ? ({
-            kind: 'hardware',
-            vendor: wallet.keySource,
-            firmwareProfile: wallet.keySource === 'ledger' ? 'zcash' : 'cypherpunk',
-            capabilities: ['zcash']
-          } as const)
-        : ({ kind: 'software' } as const),
-    displayName: wallet.displayName,
-    createdAt: wallet.createdAt
-  }))
-  const accounts = discovery.wallets.flatMap(wallet =>
-    wallet.accounts.map(account => ({
-      id: parseAccountId(account.id),
-      keyDomainId: parseKeyDomainId(wallet.id),
-      accountIndex: parseAccountIndex(account.accountIndex),
-      displayName: account.displayName,
-      createdAt: account.createdAt
-    }))
-  )
-  const snapshot = {
-    manifest: {
-      schemaVersion: STORAGE_V2_SCHEMA_VERSION,
-      generationId: input.generationId,
-      status: 'staged' as const,
-      sourceFingerprint: input.sourceFingerprint,
-      mainKeyDomainId: keyDomains[0]?.id,
-      ...(discovery.currentWalletId && discovery.currentAccountId
-        ? {
-            activeAccount: {
-              keyDomainId: parseKeyDomainId(discovery.currentWalletId),
-              accountId: parseAccountId(discovery.currentAccountId)
-            }
-          }
-        : {}),
-      counts: {
-        keyDomains: keyDomains.length,
-        accounts: accounts.length,
-        chainAccounts: 0,
-        addresses: 0
-      },
-      createdAt: input.createdAt
-    },
-    keyDomains,
-    accounts,
-    chainAccounts: [],
-    addresses: []
-  }
-  return parseStorageV2Snapshot(snapshot)
 }
 
 export function createLegacyWalletStateEnvelope(

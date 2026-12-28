@@ -182,11 +182,7 @@ export function useSwapSubmit(
           state.confidentialStationPayment
         ) {
           const funded = await gas.confirm({
-            ...buildConfidentialSwapPayment(state.confidentialStationPayment, {
-              network: currentNetwork,
-              walletId,
-              accountId
-            }),
+            ...buildConfidentialSwapPayment(state.confidentialStationPayment),
             describeError: getSwapSubmissionErrorMessage,
             continue: async task => {
               if (task?.result?.kind !== 'confidential') return
@@ -450,7 +446,6 @@ export function useSwapSubmit(
         (nearReview || preparedTransfer || stationEstimateReady)
       ) {
         const payment = buildSwapStationPayment(
-          scope,
           route,
           {
             source: publicSwap.walletOwnedSource,

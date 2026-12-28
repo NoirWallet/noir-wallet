@@ -1289,20 +1289,6 @@ export async function getJournalManifest(
   }
 }
 
-export async function saveJournalManifest(manifest: JournalManifest): Promise<void> {
-  const db = await getConnection()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([JOURNAL_MANIFEST_STORE_NAME, WRITE_BLOCK_STORE_NAME], 'readwrite')
-    const store = tx.objectStore(JOURNAL_MANIFEST_STORE_NAME)
-    const guard = queueWalletWrite(tx, manifest.walletKey, () => {
-      store.put(manifest, manifest.walletKey)
-    })
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(guard.error ?? tx.error)
-    tx.onabort = () => reject(guard.error ?? tx.error ?? new Error('Journal save aborted'))
-  })
-}
-
 /**
  * Append a journal entry, assigning its seq from the manifest inside a single
  * transaction so concurrent appends can never reuse (and overwrite) a seq.
@@ -1507,61 +1493,6 @@ export async function clearJournalEntries(
   }
 }
 
-export interface WalletPersistenceQuarantineExport {
-  readonly record: WalletPersistenceQuarantineRecord
-  readonly snapshotEntry: unknown
-  readonly snapshotChunks: readonly unknown[]
-  readonly journalManifest: unknown
-  readonly journalEntries: readonly unknown[]
-}
-
-/**
- * Reads retained recovery data without making it active again.
- * The caller is responsible for serializing binary values to an export format.
- */
-export async function exportWalletPersistenceQuarantine(
-  key: string,
-  network: string,
-  walletId: string
-): Promise<WalletPersistenceQuarantineExport> {
-  const db = await getConnection()
-  const record = await readWalletPersistenceQuarantine(db, key)
-  if (!record) throw new Error(`Wallet persistence is not quarantined: ${key}`)
-  if (record.network !== network || record.walletId !== walletId) {
-    throw new Error('Quarantine scope does not match the requested wallet')
-  }
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(
-      [STORE_NAME, JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME],
-      'readonly'
-    )
-    const snapshotRequest = transaction.objectStore(STORE_NAME).get(key)
-    const chunksRequest = transaction.objectStore(STORE_NAME).getAll(walletDbChunkRange(key))
-    const journalStore = transaction.objectStore(JOURNAL_STORE_NAME)
-    const journalRequest = journalStore
-      .index('byWallet')
-      .getAll(IDBKeyRange.only(journalWalletKey(network, walletId)))
-    const manifestRequest = transaction
-      .objectStore(JOURNAL_MANIFEST_STORE_NAME)
-      .get(journalWalletKey(network, walletId))
-
-    transaction.oncomplete = () =>
-      resolve(
-        Object.freeze({
-          record,
-          snapshotEntry: snapshotRequest.result,
-          snapshotChunks: Object.freeze(chunksRequest.result),
-          journalManifest: manifestRequest.result,
-          journalEntries: Object.freeze(journalRequest.result)
-        })
-      )
-    transaction.onerror = () => reject(transaction.error)
-    transaction.onabort = () =>
-      reject(transaction.error || new Error('IndexedDB quarantine export transaction aborted'))
-  })
-}
-
 /**
  * Explicit recovery cleanup. Snapshot, dependent journal and quarantine marker
  * are removed in one IndexedDB transaction.
@@ -1722,28 +1653,6 @@ export async function deleteWalletRecords(network: string, walletId: string): Pr
     transaction.onerror = () => reject(transaction.error)
     transaction.onabort = () =>
       reject(transaction.error ?? new Error('Wallet records deletion aborted'))
-  })
-}
-
-export async function deleteVotingStatesForWallet(
-  network: string,
-  walletId: string
-): Promise<void> {
-  const db = await getConnection()
-  const prefix = `${network}_${walletId}_`
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(VOTING_DATA_STORE_NAME, 'readwrite')
-    const request = transaction.objectStore(VOTING_DATA_STORE_NAME).openCursor()
-    request.onsuccess = () => {
-      const cursor = request.result
-      if (!cursor) return
-      if (typeof cursor.key === 'string' && cursor.key.startsWith(prefix)) cursor.delete()
-      cursor.continue()
-    }
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () => reject(transaction.error)
-    transaction.onabort = () =>
-      reject(transaction.error || new Error('Voting state cleanup transaction aborted'))
   })
 }
 

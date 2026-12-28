@@ -3,13 +3,18 @@ import { useTranslation } from '@/i18n'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { classifyError } from '@/lib/errors'
-import { readShieldDepositFee, requirePendingApproval } from '@/services/dapp/dapp-approval-request'
+import {
+  requireBonsaiApprovalReview,
+  requirePendingApproval
+} from '@/services/dapp/dapp-approval-request'
 import {
   approvePendingRequest,
+  pendingZcashApprovalResult,
   rejectPendingApproval,
+  submitReviewedApproval,
   subscribeToApprovalTransactionResult
 } from '@/services/dapp/approval-submit'
-import { finishExtensionPrompt } from '@/services/dapp/extension-prompt-surface'
+import { finishExtensionPrompt } from '@/popup/surface/extension-prompt-surface'
 import { MULTI_ACCOUNT_CONNECT_ACTIONS, type ApprovalActionFlags } from '../utils/actions'
 import type { useFees } from './use-fees'
 import type { usePrivacy } from './use-privacy'
@@ -75,18 +80,15 @@ export function useDecision(
       const requestId = input.requestId
       if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
       if (flags.requiresZcashAccountReady) {
-        const request = await requirePendingApproval(requestId)
-        if (
-          fees.isBonsai &&
-          (request.action !== input.action ||
-            request.action === 'exportViewingKey' ||
-            request.data.fundingSource !== 'bonsai' ||
-            request.data.bonsaiFeeZats !== input.data.bonsaiFeeZats ||
-            request.data.sourceAddress !== input.data.sourceAddress ||
-            request.data.to !== input.data.to ||
-            request.data.amount !== input.data.amount)
-        ) {
-          throw new Error(t('dapp.invalidFeeReview'))
+        if (fees.isBonsai) {
+          await requireBonsaiApprovalReview(
+            requestId,
+            input.action,
+            input.data,
+            t('dapp.invalidFeeReview')
+          )
+        } else {
+          await requirePendingApproval(requestId)
         }
       }
 
@@ -100,16 +102,7 @@ export function useDecision(
           decisionInFlight.current = false
           return false
         }
-        setResult(
-          {
-            type: 'zcash',
-            step: 'pending',
-            amount: input.data.amount || '0',
-            toAddress: input.action === 'shieldFunds' ? 'Shielded Pool' : input.data.to,
-            showTo: input.action === 'sendTransaction'
-          },
-          '/'
-        )
+        setResult(pendingZcashApprovalResult(input.action, input.data), '/')
         setShowResult(true)
 
         const unsubscribe = subscribeToApprovalTransactionResult(
@@ -123,24 +116,15 @@ export function useDecision(
         await approvePendingRequest(requestId, approvalFee)
         return true
       } else {
-        const response = await approvePendingRequest(
-          requestId,
-          {
-            ...(options?.inlineSigning ? { inlineSigning: true } : {}),
-            ...(fees.hasShieldDepositFee
-              ? { feeZats: readShieldDepositFee(input.data).feeZats }
-              : {}),
-            ...(privacy.privacyTransferEligible
-              ? { transferPrivacyRevision: input.data.transferPrivacyRevision }
-              : {}),
-            ...(MULTI_ACCOUNT_CONNECT_ACTIONS.has(input.action) &&
-            (input.data.accounts?.length ?? 0) > 0
-              ? { selectedIds: input.selectedIds }
-              : {}),
-            ...(flags.isMultichainConnect ? { selectedScopes: input.selectedScopes } : {})
-          },
-          fees.hasShieldDepositFee
-        )
+        const response = await submitReviewedApproval(requestId, input.data, {
+          inlineSigning: options?.inlineSigning,
+          hasShieldDepositFee: fees.hasShieldDepositFee,
+          privacyTransferEligible: privacy.privacyTransferEligible,
+          selectsAccounts: MULTI_ACCOUNT_CONNECT_ACTIONS.has(input.action),
+          selectedIds: input.selectedIds,
+          isMultichainConnect: flags.isMultichainConnect,
+          selectedScopes: input.selectedScopes
+        })
         if (fees.hasShieldDepositFee && input.fetchedRequestId.current !== input.requestId)
           return false
         if (response.status === 'shield-fee-review') {

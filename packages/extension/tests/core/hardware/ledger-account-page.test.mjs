@@ -5,7 +5,6 @@ import {
   LEDGER_INDEX_ERROR_MESSAGE,
   LEDGER_PAGE_COUNT,
   LEDGER_PAGE_ERROR_MESSAGE,
-  LEDGER_PAGED_INDEX_COUNT,
   LEDGER_PAGED_INDEX_LIMIT,
   isLedgerDerivationIndex,
   isLedgerPageNumber,
@@ -19,7 +18,6 @@ import {
 it('pages five derivation indexes and keeps the last page partial', () => {
   assert.equal(LEDGER_ACCOUNT_PAGE_SIZE, 5)
   assert.equal(LEDGER_PAGED_INDEX_LIMIT, 2147483647)
-  assert.equal(LEDGER_PAGED_INDEX_COUNT, 2147483648)
   assert.equal(LEDGER_PAGE_COUNT, 429496730)
 
   const first = parseLedgerPageNumber('1')

@@ -38,7 +38,7 @@ import { isSelectableChainFamily } from '@/services/account/chain-selection-avai
 import { isSendFamily } from '@/services/send/send-family'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   createCrossChainSendCapabilities,
   getCrossChainSendAssetGroup,

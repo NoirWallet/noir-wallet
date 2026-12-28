@@ -21,10 +21,6 @@ export function getShieldableTransparentBalance(balance: ZcashBalance | null | u
   return confirmedFallback.gt(0) ? confirmedFallback.toFixed() : '0'
 }
 
-export function canShieldTransparentFunds(balance: ZcashBalance | null | undefined): boolean {
-  return hasEnoughTransparentBalanceToShield(getShieldableTransparentBalance(balance))
-}
-
 export function getShieldInputAmountFromHistory(
   entries: WasmTransactionEntry[],
   txid: string

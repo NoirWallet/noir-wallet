@@ -18,7 +18,7 @@ import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from '@/core/tokens/
 import type { ConfidentialFundingPreview } from '@/services/shield'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { EvmFeeEstimate } from '@/services/chains/evm/evm-wallet-client'
+import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { getChainAdapter } from '@/services/chains'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { requiredRheaEvmApproval } from '@/services/swap/rhea/rhea-evm-approval'

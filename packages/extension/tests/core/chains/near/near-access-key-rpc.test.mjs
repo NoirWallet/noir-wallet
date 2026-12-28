@@ -7,7 +7,7 @@ import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
 } from '../../../../src/core/chains/near/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/chains/near/near-account-access-observation.ts'
+import { readNearCreationAccessKey } from '../../../../src/background/chains/near/near-account-access-observation.ts'
 import { nearChainAccessKeysFromList } from '../../../../src/infrastructure/chains/near/access-keys/chain-snapshot.ts'
 import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs.ts'
 import {
@@ -79,7 +79,7 @@ describe('NEAR access key RPC', () => {
     assert.equal('public_key' in state.calls[0].params, false)
     assert.equal(JSON.stringify(state.calls[0].params).includes('ml-dsa-65:'), false)
     assert.equal(
-      await observeNearAccountAccess(state.client, 'alice.near', key.publicKey),
+      await readNearCreationAccessKey(state.client, 'alice.near', key.publicKey),
       'full-access'
     )
   })
@@ -91,7 +91,7 @@ describe('NEAR access key RPC', () => {
     assert.equal(snapshot.publicKey, key.publicKey)
     assert.equal(snapshot.permission.kind, 'full-access')
     assert.equal(
-      await observeNearAccountAccess(state.client, 'alice.near', key.publicKey),
+      await readNearCreationAccessKey(state.client, 'alice.near', key.publicKey),
       'full-access'
     )
   })

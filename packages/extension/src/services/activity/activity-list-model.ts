@@ -5,7 +5,7 @@ import {
   type ActivityReadModel,
   type ActivitySegment
 } from '@/core/activity'
-import { normalizeHexHash } from '@/core/activity/activity-read-model'
+import { normalizeTransactionHash } from '@/core/chains/registry/transactions'
 import { english, type Translator } from '@/i18n/translator'
 import type { WalletLocale } from '@/i18n/locale'
 import { parseAssetId } from '@/core/chains/registry'
@@ -98,7 +98,7 @@ function swapOutputKey(item: ActivityItem, segment: ActivitySegment, assetId: st
     item.scope.accountId,
     item.accountMode,
     assetId,
-    normalizeHexHash(segment.target.chainId, hash)
+    normalizeTransactionHash(segment.target.chainId, hash)
   ])
 }
 

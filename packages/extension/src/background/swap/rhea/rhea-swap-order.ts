@@ -15,7 +15,7 @@ import {
 } from '@/core/transactions/domain'
 import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/ports'
 import { type EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   parseRheaReview,
   type StoredSwapReview,

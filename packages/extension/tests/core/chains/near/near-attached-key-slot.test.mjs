@@ -16,7 +16,6 @@ import {
   openNearAttachedKeySlot,
   openNearAttachedRecoveryPhrase,
   parseNearAttachedKeySlotRecord,
-  readNearAttachedKeyPublicIndex,
   saveNearAttachedKeySlot
 } from '../../../../src/infrastructure/keyring/near-attached-keys/index.ts'
 import { bindMultichainVaultPassword } from '../../../../src/infrastructure/keyring/multichain/password-binding.ts'
@@ -291,13 +290,11 @@ test(
         publicKey: material.publicKey,
         vault: material.vault
       })
-      const publicIndex = readNearAttachedKeyPublicIndex(source)
-      expect(publicIndex.signer).toEqual({
-        kind: 'attached-key',
+      expect(source).toMatchObject({
+        accountId,
         attachmentId: 'generated-key',
         origin: 'generated'
       })
-      expect(Object.hasOwn(publicIndex, 'authenticatedVault')).toBe(false)
       expect(Object.hasOwn(source, 'words')).toBe(false)
 
       const signed = await signSlot(runtime, source, PASSWORD)

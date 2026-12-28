@@ -27,3 +27,51 @@ export const transferAdapters = defineChainCapabilities(
   'transfer',
   providers satisfies TransferContracts
 )
+
+const publicOperations = [
+  'estimateContractCallFee',
+  'estimateFee',
+  'estimateMax',
+  'estimateReplacementFee',
+  'estimateReviewedTransferFee',
+  'getConfirmationEstimate',
+  'getExternalSigningRequest',
+  'getNonceRecovery',
+  'getTokenAllowance',
+  'getTransferActivity',
+  'reject',
+  'resumeBroadcast',
+  'reviewFee'
+] as const
+
+export function selectTransferOperations<Provider extends object, Operation extends string>(
+  provider: Provider,
+  operations: readonly Operation[]
+) {
+  return Object.freeze(
+    Object.fromEntries(
+      operations.flatMap(operation =>
+        Object.prototype.hasOwnProperty.call(provider, operation)
+          ? [[operation, Reflect.get(provider, operation)]]
+          : []
+      )
+    )
+  ) as Readonly<Pick<Provider, Extract<keyof Provider, Operation>>>
+}
+
+type TransferAdapters = typeof transferAdapters
+export const publicTransactions = Object.freeze(
+  Object.fromEntries(
+    Object.entries(transferAdapters).map(([family, provider]) => [
+      family,
+      selectTransferOperations(provider, publicOperations)
+    ])
+  )
+) as {
+  readonly [Family in keyof TransferAdapters]: Readonly<
+    Pick<
+      TransferAdapters[Family],
+      Extract<keyof TransferAdapters[Family], (typeof publicOperations)[number]>
+    >
+  >
+}

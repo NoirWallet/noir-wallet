@@ -10,9 +10,3 @@ export function parseNetworkFeeTier(value: unknown): NetworkFeeTier {
   }
   return value
 }
-
-export function getNetworkFeeTierLabel(tier: NetworkFeeTier): string {
-  if (tier === 'low') return 'Low'
-  if (tier === 'fast') return 'Fast'
-  return 'Standard'
-}

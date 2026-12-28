@@ -1,7 +1,5 @@
 import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import {
-  CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
-  CREDENTIAL_SET_SCHEMA_VERSION,
   parseCredentialEnvelopeAad,
   parseCredentialGenerationId,
   parseCredentialRef,
@@ -20,11 +18,11 @@ import {
   type CredentialTransactionOperation,
   type CredentialTransactionPhase,
   type CredentialTransition,
-  type EncryptedCredentialEnvelopeRecord,
-  type StorageV2GenerationId
-} from '@/ports/repositories'
+  type EncryptedCredentialEnvelopeRecord
+} from '@/core/keyring/ports/credential-repository-types'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
-export const CREDENTIAL_REPOSITORY_LIMITS = Object.freeze({
+const CREDENTIAL_REPOSITORY_LIMITS = Object.freeze({
   encryptedPayloadBytes: 16 * 1024 * 1024,
   transitions: 100,
   artifactRefsPerTransition: 32
@@ -234,10 +232,6 @@ export function parseCredentialTransactionId(value: unknown): CredentialTransact
   return parseIdentifier<CredentialTransactionId>(value, 'CredentialTransactionId', 128)
 }
 
-export function parseCredentialRepositoryErrorCode(value: unknown): CredentialRepositoryErrorCode {
-  return parseErrorCode(value)
-}
-
 export function parseEncryptedCredentialEnvelopeRecord(
   value: unknown
 ): EncryptedCredentialEnvelopeRecord {
@@ -397,9 +391,3 @@ export function parseCredentialRetirementRecord(value: unknown): CredentialRetir
     retiredAt: parseTimestamp(value.retiredAt, 'credential retiredAt')
   })
 }
-
-export const CREDENTIAL_REPOSITORY_SCHEMA_DEPENDENCIES = Object.freeze({
-  repository: CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  credentialSet: CREDENTIAL_SET_SCHEMA_VERSION,
-  envelopeAad: CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION
-})

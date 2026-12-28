@@ -26,7 +26,7 @@ import {
   type ZcashConfirmation
 } from '@/lib/transaction-status'
 import type { Network, TransactionDetail, TransactionType } from '@/types'
-import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
+import { isIntentsSettledTransaction } from '@/core/transactions/cross-chain-transaction'
 import type { AccountScope } from '@/core/wallet/account-scope'
 import {
   buildAccountKey,

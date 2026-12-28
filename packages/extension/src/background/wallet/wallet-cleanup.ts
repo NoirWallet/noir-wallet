@@ -83,7 +83,7 @@ import {
   decideWalletRemoval,
   type WalletRemovalDecision
 } from '@/core/wallet/wallet-metadata-cleanup'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { pendingRequestsManager } from '../surface/pending-requests'
 import {
   getDetectedEvmAssetCatalogStorageKey,

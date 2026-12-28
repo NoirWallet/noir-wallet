@@ -47,10 +47,6 @@ export interface EvmWalletRuntimeError {
   readonly shortfallRaw?: string
 }
 
-export type EvmWalletRuntimeResponse<T> =
-  | { readonly result: T }
-  | { readonly error: EvmWalletRuntimeError }
-
 const ERROR_MESSAGES: Readonly<Record<EvmWalletRuntimeErrorCode, string>> = Object.freeze({
   unavailable: 'EVM wallet support is unavailable',
   'account-unavailable': 'The active Account has no EVM account',

@@ -1,10 +1,3 @@
-export type {
-  CredentialAccessPort,
-  CredentialAccessState,
-  CredentialUnlockInput,
-  MultichainVaultPort,
-  ZcashCredentialPort
-} from './credential'
 export {
   KEYRING_COMMAND_PROTOCOL_VERSION,
   KEYRING_COMMAND_PAYLOAD_LIMITS,
@@ -44,23 +37,13 @@ export {
   KEYRING_ERROR_PROTOCOL_VERSION,
   KeyringError,
   createKeyringErrorEnvelope,
-  isKeyringErrorEnvelope,
-  normalizeKeyringError,
   parseKeyringErrorEnvelope,
   type KeyringErrorCode,
   type KeyringErrorEnvelope,
   type KeyringRetryStrategy
 } from './keyring-error'
-export type {
-  DerivedPublicAccount,
-  DerivedPublicAddress,
-  MultichainDeriveAccountInput,
-  MultichainPrepareSigningInput,
-  MultichainSignerPort
-} from './multichain-signer'
 export {
   parseSigningCommandId,
-  type ConfirmSigningCommand,
   type EncodedPayload,
   type PreparedSigningCommand,
   type SigningCommandId,
@@ -71,9 +54,3 @@ export {
   type SigningSummary
 } from './signing'
 export type { KeyringTransport, KeyringTransportContext } from './keyring-transport'
-export type {
-  ZcashPrepareSigningInput,
-  ZcashPublicIdentityInput,
-  ZcashSignerPort,
-  ZcashSigningIntent
-} from './zcash-signer'
