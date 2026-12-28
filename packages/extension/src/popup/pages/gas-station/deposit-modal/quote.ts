@@ -13,10 +13,14 @@ import {
 } from '@/core/services/intents-evm-assets'
 import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intents-api'
-import type { PortfolioReadModel } from '@/core/portfolio'
-import type { Network } from '@/types'
+import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import type { FundingSource, Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type {
+  AccountNetworksCatalogView,
+  AccountNetworksView
+} from '@/popup/services/account-networks-client'
+import { parseZcashAddress } from '@/core/zcash/address'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { resolveProtocolAssetIdForWalletAsset } from '@/popup/services/portfolio-token-swap-icon'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
@@ -88,8 +92,6 @@ export function resolveGasStationDepositPair(input: {
   readonly target: GasStationDepositTarget | null
   readonly requireFresh?: boolean
 }): { origin: SwapToken; destination: SwapToken; recipient: string } | null {
-  // Quote and send still settle through EVM, Solana, or NEAR; keep ZEC listed separately.
-  if (input.assetId.startsWith(`${getZcashChainId('mainnet')}/`)) return null
   const origin = resolveGasStationDepositOrigin(input)
   const target = input.target
   if (!origin || !target) return null
@@ -105,12 +107,24 @@ export function resolveGasStationDepositPair(input: {
   return { origin, destination: destinations[0], recipient: target.recipient }
 }
 
+export type GasStationDepositCreditFamily = 'evm' | 'solana' | 'near'
+
+function parseGasStationDepositCreditAddress(
+  chainFamily: GasStationDepositCreditFamily,
+  value: string,
+  scheme: string
+): string | null {
+  if (scheme !== chainFamily) return null
+  if (chainFamily === 'evm') return /^0x[0-9a-fA-F]{40}$/.test(value) ? value.toLowerCase() : null
+  return chainFamily === 'solana' ? parseSolanaPublicKey(value) : parseNearAccountId(value)
+}
+
 /** Gas credit belongs to the Gas Station signing wallet's index-zero account. */
 export function resolveGasStationDepositCreditAccount(
   catalog: AccountNetworksCatalogView | null,
-  chainFamily: 'evm' | 'solana' | 'near',
+  chainFamily: GasStationDepositCreditFamily,
   sourceChainId: string
-): { chainFamily: 'evm' | 'solana' | 'near'; address: string } | null {
+): { chainFamily: GasStationDepositCreditFamily; address: string } | null {
   const primary = resolveGasStationPrimaryAccountFromCatalog(catalog)
   const mainAccounts =
     catalog?.accounts.filter(
@@ -129,17 +143,172 @@ export function resolveGasStationDepositCreditAccount(
   )
   if (preferred.length !== 1) return null
   const { value, scheme } = preferred[0]
-  if (scheme !== chainFamily) return null
   try {
-    const address =
-      chainFamily === 'evm'
-        ? /^0x[0-9a-fA-F]{40}$/.test(value)
-          ? value.toLowerCase()
-          : null
-        : chainFamily === 'solana'
-          ? parseSolanaPublicKey(value)
-          : parseNearAccountId(value)
+    const address = parseGasStationDepositCreditAddress(chainFamily, value, scheme)
     return address ? { chainFamily, address } : null
+  } catch {
+    return null
+  }
+}
+
+function creditFamilyRank(family: string): number {
+  return family === 'evm' ? 0 : family === 'solana' ? 1 : family === 'near' ? 2 : 3
+}
+
+/** gasDepositsAddress must be a bound EVM, Solana, or NEAR address, never ZEC. */
+export function resolveGasStationDepositGasCredit(
+  catalog: AccountNetworksCatalogView | null,
+  payerFamily: string,
+  sourceChainId: string
+): { chainFamily: GasStationDepositCreditFamily; address: string } | null {
+  if (payerFamily === 'evm' || payerFamily === 'solana' || payerFamily === 'near') {
+    return resolveGasStationDepositCreditAccount(catalog, payerFamily, sourceChainId)
+  }
+  if (payerFamily !== 'zcash') return null
+  const primary = resolveGasStationPrimaryAccountFromCatalog(catalog)
+  const mainAccounts =
+    catalog?.accounts.filter(
+      account => account.walletId === primary?.walletId && account.accountIndex === 0
+    ) ?? []
+  if (!primary || mainAccounts.length !== 1) return null
+  const networks = [...mainAccounts[0].networks]
+    .filter(
+      network =>
+        (network.chain.family === 'evm' ||
+          network.chain.family === 'solana' ||
+          network.chain.family === 'near') &&
+        network.chain.network.kind === 'mainnet'
+    )
+    .sort((left, right) => {
+      const familyDelta = creditFamilyRank(left.chain.family) - creditFamilyRank(right.chain.family)
+      if (familyDelta !== 0) return familyDelta
+      if (left.chain.id === 'eip155:1') return -1
+      if (right.chain.id === 'eip155:1') return 1
+      return left.chain.id.localeCompare(right.chain.id)
+    })
+  for (const network of networks) {
+    const credit = resolveGasStationDepositCreditAccount(
+      catalog,
+      network.chain.family as GasStationDepositCreditFamily,
+      network.chain.id
+    )
+    if (credit) return credit
+  }
+  return null
+}
+
+function zcashViewerMatchesRefund(
+  viewer: NonNullable<QuoteParams['viewer']>,
+  refundTo: string
+): boolean {
+  try {
+    const refund = parseZcashAddress(refundTo, 'mainnet')
+    const owner = parseZcashAddress(viewer.walletAddress, 'mainnet')
+    if (owner.scheme !== 'zcash-transparent-p2pkh') return false
+    if (viewer.signingMode === 'transparent') {
+      return refund.scheme === 'zcash-transparent-p2pkh' && owner.address === refund.address
+    }
+    return viewer.signingMode === 'derived' && refund.scheme === 'zcash-full-unified'
+  } catch {
+    return false
+  }
+}
+
+/** Refunds return to the selected Legacy or Shield address on the funding account. */
+export function resolveGasStationDepositZcashRefund(
+  account: AccountNetworksView | null,
+  network: Network,
+  source: FundingSource | undefined
+): string | null {
+  if (!account || (source !== 'transparent' && source !== 'shielded')) return null
+  const networks = account.networks.filter(
+    item => item.chain.family === 'zcash' && item.chain.id === getZcashChainId(network)
+  )
+  if (networks.length !== 1) return null
+  const scheme = source === 'transparent' ? 'zcash-transparent-p2pkh' : 'zcash-shielded-unified'
+  const matches = networks[0].addresses.filter(address => address.scheme === scheme)
+  const preferred = matches.filter(address => address.preferredForReceive)
+  const chosen = preferred.length === 1 ? preferred[0] : matches.length === 1 ? matches[0] : null
+  if (!chosen) return null
+  try {
+    return parseZcashAddress(chosen.value, network).address
+  } catch {
+    return null
+  }
+}
+
+export interface GasStationZcashDepositSource {
+  readonly family: 'zcash'
+  readonly sourceAssetId: string
+  readonly asset: PortfolioAssetView
+  readonly networkFeeAsset: PortfolioAssetView
+  readonly chain: PortfolioChainView
+  readonly refundAddress: string
+  readonly fundingSource: 'transparent' | 'shielded'
+  readonly sourceAddress: string
+  readonly viewerAddress: string
+  readonly availableRaw: string
+}
+
+/** Bind a ZEC deposit to the selected Legacy or Shield source and its refund address. */
+export function resolveGasStationZcashDepositSource(input: {
+  readonly assetId: string
+  readonly network: Network
+  readonly portfolio: PortfolioReadModel
+  readonly catalog: readonly SwapToken[]
+  readonly fundingSource: FundingSource | undefined
+  readonly refundAddress: string | null
+  readonly viewerAddress: string | null
+  readonly availableRaw: string | null
+}): GasStationZcashDepositSource | null {
+  if (
+    input.network !== 'mainnet' ||
+    (input.fundingSource !== 'transparent' && input.fundingSource !== 'shielded') ||
+    !input.refundAddress ||
+    !input.viewerAddress ||
+    !input.availableRaw ||
+    !/^\d+$/.test(input.availableRaw)
+  )
+    return null
+  const origin = resolveGasStationDepositOrigin({
+    assetId: input.assetId,
+    network: input.network,
+    portfolio: input.portfolio,
+    catalog: input.catalog,
+    requireFresh: false
+  })
+  const assets = input.portfolio.assets.filter(view => view.asset.id === input.assetId)
+  const chain = input.portfolio.chains.find(
+    item => item.chain.id === getZcashChainId(input.network)
+  )
+  if (
+    !origin ||
+    assets.length !== 1 ||
+    assets[0].asset.chainId !== getZcashChainId(input.network) ||
+    assets[0].asset.kind !== 'native' ||
+    !chain ||
+    chain.chain.family !== 'zcash'
+  )
+    return null
+  try {
+    const refund = parseZcashAddress(input.refundAddress, input.network)
+    const viewer = parseZcashAddress(input.viewerAddress, input.network)
+    const expectedScheme =
+      input.fundingSource === 'transparent' ? 'zcash-transparent-p2pkh' : 'zcash-full-unified'
+    if (refund.scheme !== expectedScheme || viewer.scheme !== 'zcash-transparent-p2pkh') return null
+    if (input.fundingSource === 'transparent' && viewer.address !== refund.address) return null
+    return Object.freeze({
+      family: 'zcash',
+      sourceAssetId: origin.assetId,
+      asset: assets[0],
+      networkFeeAsset: assets[0],
+      chain,
+      refundAddress: refund.address,
+      fundingSource: input.fundingSource,
+      sourceAddress: refund.address,
+      viewerAddress: viewer.address,
+      availableRaw: input.availableRaw
+    })
   } catch {
     return null
   }
@@ -153,35 +322,39 @@ export async function fetchGasStationDepositQuote(input: {
   readonly catalog: readonly SwapToken[]
   readonly target: GasStationDepositTarget | null
   readonly amount: string // base units
+  readonly availableRaw?: string
   readonly refundTo: string
   readonly viewer: QuoteParams['viewer']
   readonly creditAccount: {
-    readonly chainFamily: 'evm' | 'solana' | 'near'
+    readonly chainFamily: GasStationDepositCreditFamily
     readonly address: string
   }
   readonly accountCatalog: AccountNetworksCatalogView | null
   readonly signal?: AbortSignal
 }): Promise<QuoteResult> {
-  const pair = resolveGasStationDepositPair(input)
+  // Route matching can ignore freshness so a Zcash sync tick does not fail an in-flight quote.
+  const pair = resolveGasStationDepositPair({ ...input, requireFresh: false })
   const asset = input.portfolio.assets.find(view => view.asset.id === input.assetId)
   const creditAccount =
-    asset &&
-    input.viewer &&
-    (input.viewer.chainFamily === 'evm' ||
-      input.viewer.chainFamily === 'solana' ||
-      input.viewer.chainFamily === 'near')
-      ? resolveGasStationDepositCreditAccount(
+    asset && input.viewer
+      ? resolveGasStationDepositGasCredit(
           input.accountCatalog,
           input.viewer.chainFamily,
           asset.asset.chainId
         )
       : null
+  const spendableRaw = input.availableRaw ?? asset?.balance.availableRaw
+  const refundMatchesViewer =
+    input.viewer?.chainFamily === 'zcash'
+      ? zcashViewerMatchesRefund(input.viewer, input.refundTo)
+      : input.viewer?.walletAddress.toLowerCase() === input.refundTo.toLowerCase()
   if (
     !pair ||
     !asset ||
     !/^[1-9]\d*$/.test(input.amount) ||
-    !/^\d+$/.test(asset.balance.availableRaw) ||
-    new Big(input.amount).gt(asset.balance.availableRaw) ||
+    !spendableRaw ||
+    !/^\d+$/.test(spendableRaw) ||
+    new Big(input.amount).gt(spendableRaw) ||
     !input.refundTo ||
     !input.viewer ||
     !input.creditAccount?.address ||
@@ -191,9 +364,8 @@ export async function fetchGasStationDepositQuote(input: {
       (input.creditAccount.chainFamily === 'evm'
         ? input.creditAccount.address.toLowerCase()
         : input.creditAccount.address) ||
-    input.creditAccount.chainFamily !== input.viewer.chainFamily ||
-    input.viewer.walletAddress.toLowerCase() !== input.refundTo.toLowerCase() ||
-    !['evm', 'near', 'solana'].includes(input.viewer.chainFamily) ||
+    !refundMatchesViewer ||
+    !['evm', 'near', 'solana', 'zcash'].includes(input.viewer.chainFamily) ||
     input.signal?.aborted
   ) {
     throw new Error('Gas Station deposit quote is unavailable for this asset or amount')

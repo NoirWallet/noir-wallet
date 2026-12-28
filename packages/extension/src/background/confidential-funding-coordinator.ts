@@ -1342,6 +1342,10 @@ export class ConfidentialFundingCoordinator {
     return this.nativeZecIntents.get(quoteId)
   }
 
+  hasNativeZecIntentsDeposit(depositAddress: string) {
+    return this.nativeZecIntents.hasDepositAddress(depositAddress)
+  }
+
   cancelNativeZecIntentsSwap(quoteId: string) {
     return this.nativeZecIntents.cancel(quoteId)
   }

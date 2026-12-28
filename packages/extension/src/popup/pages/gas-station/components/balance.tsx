@@ -76,17 +76,13 @@ export function GasStationBalance({
       <div className="flex size-14 items-center justify-center rounded-full bg-[#00D18A]/20 text-[#00D18A]">
         <GasStationIcon />
       </div>
-      <div className="flex items-end">
-        <p className="mt-5 text-[32px] font-medium leading-[42px]">
-          {formatFiatAmount(available, { showSign: true })}
-        </p>
-        <div className="mb-1">
-          <GasStationMergeBalance onMerged={onMerged} />
-        </div>
-      </div>
+      <p className="mt-5 text-[32px] font-medium leading-[42px]">
+        {formatFiatAmount(available, { showSign: true })}
+      </p>
       <h2 className="text-sm font-medium leading-[18px] text-[#A7A9AF]">
         {t('gasStation.gasBalance')}
       </h2>
+      <GasStationMergeBalance onMerged={onMerged} />
       <div className="mt-5 flex items-center gap-1">
         <span className="text-xs leading-4">{t('gasStation.priorityUse')}</span>
         <PriorityUseHelp />

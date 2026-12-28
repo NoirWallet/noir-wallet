@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon } from '@iconify/react'
 import { findAssetPrice } from '@/core/prices'
 import { Tabs, TabsContent } from '../components/ui/tabs'
@@ -103,6 +103,7 @@ import {
   isRetainedV1ZcashOnlyAccount
 } from '@/core/wallet/account-network-selection'
 import { defaultProvider } from '@/config/private-transport'
+import { isNymRecommended, subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { useTranslation } from '@/i18n'
 import { taskWalletsEnabled, useTaskWallets } from '../hooks/useTaskWallets'
@@ -203,6 +204,7 @@ export function Home({
     ? getAccount(effectiveAccount.walletId, effectiveAccount.accountId)
     : null
   const currentWallet = effectiveWalletId ? getWallet(effectiveWalletId) : null
+  const recommendNym = useSyncExternalStore(subscribeRpcRegistry, isNymRecommended)
   const showV1NetworkGuide = isRetainedV1ZcashOnlyAccount(
     currentWallet,
     currentAccount,
@@ -386,9 +388,13 @@ export function Home({
   )
   const hardwareNetworksPending =
     !storageV2Account && interactionRequired && (accountNetworksLoading || accountContextChanging)
+  // Hardware wallets cannot sign Gas Station identity, bind, withdraw, or complete deposit signing.
+  const currentAccountIsHardware = storageV2Account
+    ? storageV2Account.walletSource.kind === 'hardware'
+    : interactionRequired
   const currentAccountShowsGasStation = storageV2Account
-    ? !catalogZcashOnlyAccount
-    : !localZcashOnlyAccount && !hardwareNetworksPending
+    ? !catalogZcashOnlyAccount && !currentAccountIsHardware
+    : !localZcashOnlyAccount && !hardwareNetworksPending && !currentAccountIsHardware
   const showGasStationEntry = accountCatalog
     ? Boolean(resolveGasStationPrimaryAccountFromCatalog(accountCatalog)) &&
       currentAccountShowsGasStation
@@ -829,7 +835,7 @@ export function Home({
 
   return (
     <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
-      {defaultProvider && <TransportIntroSheet eligible={Boolean(currentWallet)} />}
+      {defaultProvider?.id === 'nym' && recommendNym && currentWallet && <TransportIntroSheet />}
       <ExtensionUpdateBanner inert={Boolean(switchingTo)} />
       <Header
         scopeKey={modeScopeKey}

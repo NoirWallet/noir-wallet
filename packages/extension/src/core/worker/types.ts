@@ -657,6 +657,13 @@ export interface RPCSchema {
             from: readonly { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }[]
             to: { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }
           }
+        | {
+            kind: 'bind-address'
+            time: number
+            base: string
+            family: 'zec'
+            address: string
+          }
     }
     response: { address: string; signature: string }
   }

@@ -1,6 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { tokenToUsd, type DepositAsset } from './deposit-assets'
 
 interface GasStationDepositAmountProps {
@@ -73,7 +74,9 @@ export function GasStationDepositAmount({
         <button
           type="button"
           onClick={onSelectAsset}
-          className="flex h-9 min-w-[103px] shrink-0 items-center gap-2 rounded-full bg-white/[0.06] py-[5px] pl-1.5 pr-3 text-base font-medium leading-[21px] text-white focus-visible:outline-2 focus-visible:outline-[#00D18A]"
+          className={`flex h-9 shrink-0 items-center gap-2 rounded-full bg-white/[0.06] py-[5px] pl-1.5 pr-3 text-base font-medium leading-[21px] text-white focus-visible:outline-2 focus-visible:outline-[#00D18A] ${
+            asset?.fundingSource ? 'min-w-[148px]' : 'min-w-[103px]'
+          }`}
           aria-label={t('gasStation.selectDepositAsset')}
         >
           {asset ? (
@@ -86,6 +89,7 @@ export function GasStationDepositAmount({
             />
           ) : null}
           <span className="max-w-[65px] truncate">{asset?.symbol ?? t('gasStation.select')}</span>
+          {asset?.fundingSource ? <ZcashFundingBadge source={asset.fundingSource} /> : null}
           <svg
             aria-hidden="true"
             width="7.65079"

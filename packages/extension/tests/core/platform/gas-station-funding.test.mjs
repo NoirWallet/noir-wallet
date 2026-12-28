@@ -825,6 +825,55 @@ test('Gas Station deposit binds refund addresses from the signing wallet only', 
   }
 })
 
+test('Gas Station ZEC binding queries the lowercase compressed identity pubkey', async () => {
+  const address = '02' + 'AB'.repeat(32)
+  const normalized = address.toLowerCase()
+  const scope = 'mainnet:wallet-1:account-1'
+  const store = useGasStationBindingStore.getState()
+  try {
+    store.clearVerifiedBindings()
+    let queried = ''
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      scope,
+      family: 'zec',
+      address,
+      api: {
+        bindings: async keys => {
+          queried = keys[0]
+          return {
+            supported_families: ['zec'],
+            items: [{ chain_family: 'zec', address: normalized, bound: true }]
+          }
+        }
+      },
+      bindAddress: async () => {
+        throw new Error('unexpected bind')
+      }
+    })
+    assert.equal(queried, `zec:${normalized}`)
+    assert.equal(store.hasVerifiedBinding(scope, 'zec', normalized), true)
+    await assert.rejects(
+      ensureGasStationDepositRefundBound({
+        mainKeyDomainId: 'wallet-1',
+        keyDomainId: 'wallet-1',
+        scope,
+        family: 'zec',
+        address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+        api: {
+          bindings: async () => {
+            throw new Error('unexpected lookup')
+          }
+        }
+      }),
+      /ZEC Gas Station address unavailable/
+    )
+  } finally {
+    store.clearVerifiedBindings()
+  }
+})
+
 test('Request gas creates one Activity record and continues after the popup is gone', async () => {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')

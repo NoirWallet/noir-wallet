@@ -17,10 +17,11 @@ export const NOIR_CHAINS: readonly string[] = [
   'bnb-chain',
   'polygon',
   'base',
-  'arbitrum'
+  'arbitrum',
+  'near'
 ]
 /** Chains the wallet lists as Coming soon (docs/release-workflow.md) */
-export const COMING_SOON: readonly string[] = ['near', 'solana', 'bitcoin']
+export const COMING_SOON: readonly string[] = ['solana', 'bitcoin']
 /**
  * More chains users can choose in Noir Swap: the EVM chains of the extension's
  * RHEA_SWAP_CHAIN_CATALOG that are not built-in networks. The default build hides the catalog's
@@ -38,7 +39,9 @@ export const SWAP_CHAINS: readonly string[] = [
   'berachain'
 ]
 /** The EVM chains among NOIR_CHAINS, which Noir signs for with secp256k1 ECDSA */
-export const NOIR_EVM_CHAINS: readonly string[] = NOIR_CHAINS.filter(id => id !== 'zcash')
+export const NOIR_EVM_CHAINS: readonly string[] = NOIR_CHAINS.filter(
+  id => id !== 'zcash' && id !== 'near'
+)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
