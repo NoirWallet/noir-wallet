@@ -49,6 +49,12 @@ import {
   nearOpenPageDecision,
   type NearOpenPageDecisionInput
 } from '../../../../src/popup/pages/near/near-open-page-decision.ts'
+import {
+  familiesAfterSkippingNear,
+  nearOnboardingSkipVisible,
+  type NearOnboardingSkipEntry
+} from '../../../../src/core/chains/near/near-onboarding-skip.ts'
+import { parseSelectedNetworkFamilies } from '../../../../src/core/wallet/account-network-selection.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -529,6 +535,70 @@ describe('NEAR open page entry', () => {
         mayWrite: false,
         mayLeave: true
       }
+    )
+  })
+})
+
+describe('NEAR onboarding skip', () => {
+  const available = ['zcash', 'evm', 'bitcoin', 'near'] as const
+
+  it('shows Skip for mnemonic import and create onboarding entries', () => {
+    const visible: NearOnboardingSkipEntry[] = [
+      { kind: 'deferred-import' },
+      { kind: 'deferred-create' },
+      { kind: 'recovery-import' },
+      { kind: 'recovery-create' }
+    ]
+    for (const entry of visible) {
+      assert.equal(nearOnboardingSkipVisible(entry), true)
+    }
+  })
+
+  it('hides Skip for choice, pending, and private-key entries', () => {
+    const hidden: NearOnboardingSkipEntry[] = [
+      { kind: 'choice' },
+      { kind: 'pending' },
+      { kind: 'private-key' }
+    ]
+    for (const entry of hidden) {
+      assert.equal(nearOnboardingSkipVisible(entry), false)
+    }
+  })
+
+  it('falls back to non-NEAR default families when Skip drops a NEAR-only selection', () => {
+    assert.deepEqual(
+      familiesAfterSkippingNear({
+        selected: ['near'],
+        available,
+        wordCount: 24
+      }),
+      ['zcash', 'evm', 'bitcoin']
+    )
+    assert.deepEqual(
+      familiesAfterSkippingNear({
+        selected: ['near'],
+        available,
+        wordCount: 12
+      }),
+      ['evm', 'bitcoin']
+    )
+    assert.deepEqual(
+      parseSelectedNetworkFamilies(
+        familiesAfterSkippingNear({
+          selected: ['near'],
+          available,
+          wordCount: 24
+        })
+      ),
+      ['zcash', 'evm', 'bitcoin']
+    )
+    assert.deepEqual(
+      familiesAfterSkippingNear({
+        selected: ['evm', 'near'],
+        available,
+        wordCount: 24
+      }),
+      ['evm']
     )
   })
 })

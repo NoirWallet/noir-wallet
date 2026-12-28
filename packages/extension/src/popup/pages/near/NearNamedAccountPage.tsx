@@ -33,6 +33,12 @@ import { useWalletStore } from '@/store/wallet-store'
 import { NearImportAccountPage } from './NearImportAccountPage'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
 import {
+  nearOnboardingSkipDisabled,
+  nearOnboardingSkipVisible,
+  type NearOnboardingSkipEntry
+} from '@/core/chains/near/near-onboarding-skip'
+import { persistNearOnboardingSkip } from './near-onboarding-skip-persist'
+import {
   namedAccountCreationView,
   nearAccountNamePrefix,
   nearNamedAccountAbandonMessage,
@@ -100,9 +106,11 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const [chainCreated, setChainCreated] = useState(false)
   const [localWrite, setLocalWrite] = useState<NearOpenPageWrite>('idle')
   const [commitCreated, setCommitCreated] = useState(false)
+  const [skipping, setSkipping] = useState(false)
   const phraseInMemory = useOnboardingStore(state => state.seedPhrase.length > 0)
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const left = useRef(false)
+  const skippingRef = useRef(false)
   const fromAddAccount = useRef(false)
   const seededName = useRef(false)
   const [ready, setReady] = useReducer((_: boolean, next: boolean) => next, false)
@@ -307,13 +315,14 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const writeDeferredWallet = async (): Promise<boolean> => {
     const before = useWalletStore.getState().currentWalletId
     let persisted = false
+    if (left.current || skippingRef.current) return false
     setLocalWrite('writing')
     try {
       const store = useOnboardingStore.getState()
       await stageNearChainOpened()
       let path =
         store.flowMode === 'addWallet' ? await store.addWallet() : await store.createWallet()
-      if (left.current) return false
+      if (left.current || skippingRef.current) return false
       const after = useWalletStore.getState().currentWalletId
       const wrote = path !== null || (after !== null && after !== before)
       if (!wrote) {
@@ -327,7 +336,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         const retry = useOnboardingStore.getState()
         path = retry.flowMode === 'addWallet' ? await retry.addWallet() : await retry.createWallet()
       }
-      if (left.current) return false
+      if (left.current || skippingRef.current) return false
       setLocalWrite('written')
       if (rememberWalletScope() !== null) return true
       dispatch({ type: 'failure', error: 'unavailable' })
@@ -348,7 +357,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         kind: 'named',
         accountId: nearAccountId
       })
-      if (left.current) return
+      if (left.current || skippingRef.current) return
       if (opened.status !== 'created') {
         const view = namedAccountCreationView(opened)
         dispatch({
@@ -359,7 +368,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       }
       setChainCreated(true)
       const saved = await writeDeferredWallet()
-      if (!saved || left.current) return
+      if (!saved || left.current || skippingRef.current) return
       const nextScope = scope.current
       if (!nextScope) {
         dispatch({ type: 'failure', error: 'unavailable' })
@@ -433,7 +442,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           kind: 'implicit',
           accountId: address
         })
-        if (left.current) return
+        if (left.current || skippingRef.current) return
         if (opened.status !== 'created') {
           const view = namedAccountCreationView(opened)
           dispatch({
@@ -444,7 +453,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         }
         setChainCreated(true)
         const saved = await writeDeferredWallet()
-        if (!saved || left.current) return
+        if (!saved || left.current || skippingRef.current) return
         if (
           canLeave({
             chainCreated: true,
@@ -532,7 +541,15 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     })
   }
 
-  const busy = form.phase !== 'idle'
+  const addAccountScope = readNearNamedAccountScope(location.search)
+  const skipEntry: NearOnboardingSkipEntry = deferred
+    ? { kind: 'deferred-create' }
+    : addAccountScope
+      ? { kind: 'choice' }
+      : { kind: 'recovery-create' }
+  const skipVisible = nearOnboardingSkipVisible(skipEntry)
+  const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
+  const busy = skipping || form.phase !== 'idle'
   const errorView = nearNamedAccountErrorView(form.error, form.availability)
   const kindSelector = (
     <div className="mb-5">
@@ -552,6 +569,59 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         showBack={entry.showBack}
         backDisabled={entry.backDisabled}
         onBack={leavePage}
+        rightContent={
+          skipVisible ? (
+            <button
+              type="button"
+              className="text-sm text-primary disabled:pointer-events-none disabled:opacity-50"
+              disabled={skipDisabled}
+              onClick={() => {
+                if (
+                  left.current ||
+                  skippingRef.current ||
+                  nearOnboardingSkipDisabled({ write: localWrite, skipping: skippingRef.current })
+                ) {
+                  return
+                }
+                skippingRef.current = true
+                setSkipping(true)
+                void (async () => {
+                  try {
+                    const written = !deferred || localWrite === 'written'
+                    if (!written) {
+                      const skipped = await persistNearOnboardingSkip({
+                        status: 'unwritten',
+                        mode: 'create'
+                      })
+                      if (left.current || !skipped.path) return
+                      left.current = true
+                      replace(skipped.path)
+                      return
+                    }
+                    const seedLength = useOnboardingStore.getState().seedPhrase.length
+                    await persistNearOnboardingSkip({
+                      status: 'written',
+                      walletId: scope.current?.walletId,
+                      accountId: scope.current?.accountId,
+                      wordCount: seedLength === 12 || seedLength === 24 ? seedLength : null
+                    })
+                    if (!scope.current) rememberWalletScope()
+                    finish()
+                  } catch {
+                    skippingRef.current = false
+                    if (!left.current) {
+                      setSkipping(false)
+                      dispatch({ type: 'failure', error: 'unavailable' })
+                      setReady(true)
+                    }
+                  }
+                })()
+              }}
+            >
+              {t('onboarding.nearSkip')}
+            </button>
+          ) : undefined
+        }
       />
       {ready && kind === 'named' && (
         <NearNamedAccountForm
