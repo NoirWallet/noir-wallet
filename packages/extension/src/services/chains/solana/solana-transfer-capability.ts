@@ -2,10 +2,12 @@ import { estimateSolanaFee } from '@/services/send/send-transfer-model'
 import {
   balanceMaximum,
   maximumProbeIntent,
+  type TransferMaximumInput
+} from '@/services/send/transfer-maximum-model'
+import {
   nearIntentsDepositIntent,
   reviewedTransfer,
   type QuoteDepositInput,
-  type QuoteMaximumInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import {
@@ -22,12 +24,12 @@ function createSolanaTransferCapability(client: ReviewedTransferClient<SolanaWal
     estimateFee: (intent: Parameters<typeof transfer.buildTransaction>[0], chainId: string) =>
       probe([intent], review => ({ fee: estimateSolanaFee(review, chainId), debit: null }), true),
     reviewFee,
+    estimateMaximum: (input: TransferMaximumInput, availableRaw: bigint) =>
+      probe([maximumProbeIntent(input, availableRaw)], review => {
+        const feeRaw = reviewFee(review)?.amountRaw
+        return balanceMaximum(input, availableRaw, feeRaw, feeRaw)
+      }),
     quote: {
-      estimateMaximum: (input: QuoteMaximumInput, availableRaw: bigint) =>
-        probe([maximumProbeIntent(input, availableRaw)], review => {
-          const feeRaw = reviewFee(review)?.amountRaw
-          return balanceMaximum(input, availableRaw, feeRaw, feeRaw)
-        }),
       buildDeposit: (input: QuoteDepositInput) =>
         transfer.buildTransaction(nearIntentsDepositIntent(input), {
           nearIntentsBinding: input.nearIntentsBinding

@@ -34,6 +34,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
+import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin/address-policy'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
@@ -82,7 +83,8 @@ export function useBitcoinSendTransfer({
   const chain = selection.chain
   const network = useWalletStore(state => state.currentNetwork)
   const priceUsd = findAssetPrice(useAssetPrices(network), asset.asset.id)?.priceUsd
-  const bitcoinAddressType = addressCatalog?.activeAddressType ?? 'p2wpkh'
+  const bitcoinAddressType =
+    addressCatalog?.activeAddressType ?? BITCOIN_ADDRESS_POLICY.defaultCreate.addressType
   const selectedAvailableRaw = addressCatalog?.availableRaw ?? asset.balance.availableRaw
   const balanceKnown = Boolean(
     addressCatalog && isBitcoinBalanceKnown(addressCatalog.updatedAt || asset.updatedAt)
@@ -138,7 +140,6 @@ export function useBitcoinSendTransfer({
             asset,
             chain,
             availableRaw: selectedAvailableRaw,
-            sender: '',
             bitcoinAddressType
           }),
           priceUsd
@@ -149,7 +150,6 @@ export function useBitcoinSendTransfer({
             asset,
             chain,
             availableRaw: selectedAvailableRaw,
-            sender: '',
             bitcoinAddressType
           }),
           recipient: parsedRecipient ?? '',

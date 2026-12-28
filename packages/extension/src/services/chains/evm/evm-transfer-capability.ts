@@ -1,12 +1,12 @@
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
+import type { TransferMaximumInput } from '@/services/send/transfer-maximum-model'
 import {
   assertQuoteDepositAmount,
   nearIntentsDepositIntent,
   reviewedTransfer,
   type QuoteDepositInput,
-  type QuoteMaximumInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import { evmWalletClient, type EvmTransferReview, type EvmWalletClient } from './evm-wallet-client'
@@ -36,7 +36,7 @@ function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1Fe
 
 async function calculateEvmMaximum(
   evm: Pick<ReturnType<typeof evmFeeOperations>, 'estimateFee' | 'estimateContractCallFee'>,
-  input: QuoteMaximumInput,
+  input: TransferMaximumInput,
   availableRaw: bigint
 ) {
   const isNative = input.source.asset.asset.kind === 'native'
@@ -81,7 +81,7 @@ async function calculateEvmMaximum(
       : await evm.estimateFee(
           {
             assetId: input.source.asset.asset.id,
-            recipient: transaction?.to ?? input.depositAddress,
+            recipient: transaction?.to ?? input.recipient,
             amountRaw: transaction?.value ?? probeAmountRaw
           },
           prepareOptions
@@ -96,7 +96,7 @@ async function calculateEvmMaximum(
       const checked = await evm.estimateFee(
         {
           assetId: input.source.asset.asset.id,
-          recipient: input.depositAddress,
+          recipient: input.recipient,
           amountRaw: candidate.toString()
         },
         prepareOptions
@@ -146,10 +146,10 @@ function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletCli
         requiredNativeRaw: BigInt(valueWei) + BigInt(maximumFeeWei)
       }
     },
+    estimateMaximum: (input: TransferMaximumInput, availableRaw: bigint) =>
+      calculateEvmMaximum(fees, input, availableRaw),
     quote: {
       selectExecution: selectEvmQuoteAssetExecution,
-      estimateMaximum: (input: QuoteMaximumInput, availableRaw: bigint) =>
-        calculateEvmMaximum(fees, input, availableRaw),
       buildDeposit: (input: QuoteDepositInput) =>
         transfer.buildTransaction(nearIntentsDepositIntent(input), {
           nearIntentsBinding: input.nearIntentsBinding,

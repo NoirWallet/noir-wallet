@@ -1,7 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
 import {
   parseNearIntentsTransactionBinding,
@@ -14,7 +12,6 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
-  RheaSwapEvmCallView,
   RheaSwapReviewView,
   RheaSwapToken
 } from '@/services/swap/rhea'
@@ -75,6 +72,12 @@ import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { BITCOIN_ADDRESS_POLICY, type BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import {
+  estimateTransferMaximum,
+  type TransferMaximum,
+  type TransferMaximumEstimator,
+  type TransferMaximumInput
+} from '@/services/send/transfer-maximum-model'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
 
@@ -294,15 +297,6 @@ export async function loadQuoteDepositEvmFeePreviews(
   return getEvmFeeTierPreviews(estimate, source.networkFeeAsset.metadata, reviewedTier)
 }
 
-export interface QuoteDepositMaximum {
-  readonly amountRaw: string
-  readonly networkFeeRaw: string
-  readonly networkFeeSymbol: string
-  readonly networkFeeDecimals: number
-  readonly expiresAt?: number
-  readonly evmFeeEstimate?: EvmFeeEstimate
-}
-
 interface QuoteFundingInput {
   readonly source: WalletOwnedQuoteAsset
   readonly depositAddress: string
@@ -311,11 +305,10 @@ interface QuoteFundingInput {
   readonly stationPaysGas?: boolean
 }
 
-export interface QuoteMaximumInput extends QuoteFundingInput {
-  readonly feeSelection?: EvmFeeSelection
-  readonly evmTransaction?: RheaSwapEvmCallView
-  readonly quotedAmountRaw?: string
-}
+export interface QuoteMaximumInput
+  extends
+    QuoteFundingInput,
+    Pick<TransferMaximumInput, 'feeSelection' | 'evmTransaction' | 'quotedAmountRaw'> {}
 
 export interface QuoteDepositInput extends QuoteFundingInput {
   readonly amountRaw: string
@@ -324,7 +317,7 @@ export interface QuoteDepositInput extends QuoteFundingInput {
 }
 
 export interface QuoteDepositTransferClient {
-  readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<QuoteDepositMaximum>
+  readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>
   readonly prepare: (input: QuoteDepositInput) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
     prepared: PreparedQuoteDepositTransfer
@@ -569,7 +562,12 @@ export function resolveWalletOwnedQuoteAsset(
   const resolved = resolveMappedPortfolioAsset(token, portfolio, mappings)
   if (!resolved) return null
   const receiveTarget = resolveReceiveTarget(resolved.chain, receiveTargets)
-  if (!receiveTarget || receiveTarget.kind !== resolved.chain.chain.family) return null
+  if (
+    !receiveTarget ||
+    receiveTarget.kind !== resolved.chain.chain.family ||
+    !isDepositFamily(receiveTarget.kind)
+  )
+    return null
   if (receiveTarget.kind === 'bitcoin') {
     return Object.freeze({
       family: 'bitcoin',
@@ -766,7 +764,7 @@ export function createNearIntentsSwapBinding(input: {
 }
 
 type DepositCapabilities = {
-  [Family in DepositFamily]: {
+  [Family in DepositFamily]: TransferMaximumEstimator & {
     readonly quote: {
       readonly assertMode?: (mode: QuoteDepositExecutionMode | undefined) => void
       readonly selectExecution?: (
@@ -775,10 +773,6 @@ type DepositCapabilities = {
         privateExecutionAddress?: string,
         publicOnly?: boolean
       ) => WalletOwnedQuoteAsset | null
-      readonly estimateMaximum: (
-        input: QuoteMaximumInput,
-        availableRaw: bigint
-      ) => Promise<QuoteDepositMaximum>
       readonly buildDeposit: (input: QuoteDepositInput) => Promise<DepositReview<Family>>
     }
     readonly sendTransaction: (review: DepositReview<Family>) => Promise<DepositResult<Family>>
@@ -793,21 +787,23 @@ const depositAdapters: {
   readonly [Family in DepositFamily]: DepositCapabilities[Family] & {
     readonly withClient: (client: ReviewedTransferClients[Family]) => DepositCapabilities[Family]
   }
-} = transferAdapters
+} = {
+  bitcoin: transferAdapters.bitcoin,
+  evm: transferAdapters.evm,
+  near: transferAdapters.near,
+  solana: transferAdapters.solana
+}
+
+function isDepositFamily(value: unknown): value is DepositFamily {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(depositAdapters, value)
+}
 
 function getDepositAdapter<Family extends DepositFamily>(
   family: Family
 ): (typeof depositAdapters)[Family] | undefined
 function getDepositAdapter(family: unknown): (typeof depositAdapters)[DepositFamily] | undefined
 function getDepositAdapter(family: unknown) {
-  if (
-    typeof family !== 'string' ||
-    !Object.prototype.hasOwnProperty.call(depositAdapters, family)
-  ) {
-    return undefined
-  }
-  const adapter = depositAdapters[family as DepositFamily]
-  return 'quote' in adapter ? adapter : undefined
+  return isDepositFamily(family) ? depositAdapters[family] : undefined
 }
 
 function capability<Family extends DepositFamily>(
@@ -846,12 +842,10 @@ export function createQuoteDepositTransferClient(
   const clients = options && { ...options }
   return Object.freeze({
     async estimateMaximum(input: QuoteMaximumInput) {
-      const { family } = input.source
-      const { quote } = capability(family, input.source, undefined, clients)
-      quote.assertMode?.(input.executionMode)
-      const availableRaw = BigInt(input.source.asset.balance.availableRaw)
-      if (availableRaw <= 0n) throw new Error('The source wallet has no available balance')
-      return quote.estimateMaximum(input, availableRaw)
+      const { depositAddress, ...maximum } = input
+      const adapter = capability(input.source.family, input.source, undefined, clients)
+      adapter.quote.assertMode?.(input.executionMode)
+      return estimateTransferMaximum({ ...maximum, recipient: depositAddress }, adapter)
     },
     async prepare(input: QuoteDepositInput) {
       const { source } = input

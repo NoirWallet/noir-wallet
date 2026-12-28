@@ -14,6 +14,7 @@ import { useLendingMarketRate } from '@/popup/hooks/useLendingMarketRate'
 import { useZcashFundingLabels } from '@/popup/components/zcash/ZcashFundingBadge'
 import { selectAssetActions } from '@/services/shield/action-selection'
 import { canSwapNativeShieldZec } from '@/services/shield/swap-zec-sources'
+import { isSwapNetworkEnabled } from '@/services/swap/swap-catalog-loading'
 import type { AssetDomain } from '@/services/portfolio/asset-domains'
 import type { AssetDetailScope } from './use-scope'
 import { resolveDetailMode, visibleDetailModes } from '../utils/domain'
@@ -104,7 +105,9 @@ export function useBalances(scope: AssetDetailScope) {
     keySource: zcashKeySource,
     token: asset?.asset.kind === 'token'
   })
-  const canSwap = Boolean(asset && canSend)
+  const canSwap = Boolean(
+    asset && chain && canSend && isSwapNetworkEnabled(chain.chain, __ENABLED_CHAIN_FEATURE_FLAGS__)
+  )
   const canSwapPrivate =
     canSwap &&
     scope.moveAndSwapActions.canSwapPrivate &&

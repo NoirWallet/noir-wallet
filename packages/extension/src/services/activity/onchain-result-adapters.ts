@@ -1,10 +1,11 @@
-import type { PortfolioChainView } from '@/core/portfolio'
+import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { nearWalletClient } from '@/services/chains/near/near-wallet-client'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
 import { solanaWalletClient } from '@/services/chains/solana/solana-wallet-client'
+import type { SendFamily } from '@/services/send/send-family'
 
 export interface OnchainTransferSubmission {
   readonly status: 'broadcast' | 'signed-pending-broadcast'
@@ -22,11 +23,17 @@ interface OnchainResultAdapter {
   readonly feeSymbol: string
   readonly feeLabel?: string
   readonly totalLabel?: string
+  readonly showTotalForTokens?: boolean
   readonly resolveFeeSymbol?: (chain: PortfolioChainView) => string | undefined
 }
 
 const adapters = {
-  bitcoin: { client: bitcoinWalletClient, feeDecimals: 8, feeSymbol: 'BTC' },
+  bitcoin: {
+    client: bitcoinWalletClient,
+    feeDecimals: 8,
+    feeSymbol: 'BTC',
+    showTotalForTokens: true
+  },
   evm: {
     client: evmWalletClient,
     feeDecimals: 18,
@@ -43,17 +50,22 @@ const adapters = {
     totalLabel: 'Total'
   },
   solana: { client: solanaWalletClient, feeDecimals: 9, feeSymbol: 'SOL' }
-} satisfies Record<string, OnchainResultAdapter>
+} satisfies Record<SendFamily, OnchainResultAdapter>
 
 export type OnchainResultFamily = keyof typeof adapters
 
-export function getOnchainResultAdapter(family: OnchainResultFamily, chain: PortfolioChainView) {
+export function getOnchainResultAdapter(
+  family: OnchainResultFamily,
+  chain: PortfolioChainView,
+  asset: PortfolioAssetView
+) {
   const adapter: OnchainResultAdapter = adapters[family]
   return {
     client: adapter.client,
     feeDecimals: adapter.feeDecimals,
     feeSymbol: adapter.resolveFeeSymbol?.(chain) ?? adapter.feeSymbol,
     feeLabel: adapter.feeLabel ?? 'Network fee',
-    totalLabel: adapter.totalLabel ?? 'Total'
+    totalLabel: adapter.totalLabel ?? 'Total',
+    showTotal: asset.asset.kind === 'native' || adapter.showTotalForTokens === true
   }
 }

@@ -8,7 +8,6 @@ import {
 } from './bitcoin-transaction-observer'
 
 export const bitcoinTransactionNetworkAdapter: TransactionNetworkAdapter<
-  'bitcoin',
   BroadcastSignedBitcoinTransactionInput,
   Parameters<typeof observeBitcoinTransaction>,
   BitcoinTransactionObservation,

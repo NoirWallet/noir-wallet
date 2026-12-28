@@ -20,19 +20,17 @@ export interface PublicSendNetworkOption {
 
 export type PublicSendNetworkAction = 'ignore' | 'zcash' | 'native' | 'cross-chain'
 
-const publicRoutes = {
+const routes: Readonly<
+  Partial<Record<string, { bridge: boolean; switchTo: readonly SendFamily[] }>>
+> = {
   evm: { bridge: true, switchTo: ['near'] },
   solana: { bridge: true, switchTo: ['near'] },
   near: { bridge: true, switchTo: ['evm', 'solana', 'near'] },
-  bitcoin: { bridge: false, switchTo: [] },
   zcash: { bridge: false, switchTo: ['evm', 'solana', 'near'] }
-} satisfies Record<SendFamily | 'zcash', { bridge: boolean; switchTo: readonly SendFamily[] }>
-
-const routes: Partial<Record<string, { bridge: boolean; switchTo: readonly string[] }>> =
-  publicRoutes
+}
 
 export function supportsNativeSendSwitch(source: string, destination: string) {
-  return routes[source]?.switchTo?.includes(destination) === true
+  return routes[source]?.switchTo?.some(family => family === destination) === true
 }
 
 function canSwitchTo(

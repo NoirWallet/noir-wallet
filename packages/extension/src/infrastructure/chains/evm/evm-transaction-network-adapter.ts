@@ -8,7 +8,6 @@ import {
 } from './evm-transaction-observer'
 
 export const evmTransactionNetworkAdapter: TransactionNetworkAdapter<
-  'evm',
   BroadcastSignedEvmTransactionInput,
   Parameters<typeof observeEvmTransaction>,
   EvmTransactionObservation | null,

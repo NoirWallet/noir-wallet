@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   estimateNearNativeSwapMaximum,
   estimateRheaRouteMaximum
-} from '../../../src/services/send/transfer-maximum.ts'
+} from '../../../src/services/swap/rhea/route-maximum.ts'
 import {
   createMaximumSelection,
   fallbackTransferMaximum,

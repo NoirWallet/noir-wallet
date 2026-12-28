@@ -16,7 +16,6 @@ export const nearTransactionNetworkAdapter = {
   broadcastAndWait: (rpc, ...args) => rpc.broadcastSignedTransactionAndWait(...args),
   getTransactionStatus: (rpc, ...args) => rpc.getTransactionStatus(...args)
 } satisfies TransactionNetworkAdapter<
-  'near',
   SignedBase64Transaction<NearBroadcastRpc>,
   [
     rpc: Pick<NearReadRpc, 'getTransactionStatus'>,

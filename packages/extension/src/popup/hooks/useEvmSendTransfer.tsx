@@ -381,7 +381,7 @@ export function useEvmSendTransfer({
       requestKey: maximumRequestKey,
       fallback: () =>
         fallbackTransferMaximum(
-          createNativeTransferSource({ asset, chain, availableRaw, sender: sourceAddress ?? '' }),
+          createNativeTransferSource({ asset, chain, availableRaw }),
           priceUsd
         ),
       estimate: () =>
@@ -389,8 +389,7 @@ export function useEvmSendTransfer({
           source: createNativeTransferSource({
             asset,
             chain,
-            availableRaw,
-            sender: sourceAddress ?? ''
+            availableRaw
           }),
           recipient,
           feeSelection,

@@ -20,10 +20,10 @@ import {
 import { createRheaSwapClient } from '../../../../src/services/swap/rhea/rhea-swap-client.ts'
 import {
   createNativeTransferSource,
-  estimateNativeTransferMaximum,
-  estimateRheaRouteMaximum
+  estimateNativeTransferMaximum
 } from '../../../../src/services/send/transfer-maximum.ts'
-import { createQuoteDepositTransferClient } from '../../../../src/services/swap/quote-deposit-transfer-client.ts'
+import { estimateRheaRouteMaximum } from '../../../../src/services/swap/rhea/route-maximum.ts'
+import { transferAdapters } from '../../../../src/services/chains/transfer-adapters.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapSessionCoordinator
@@ -475,11 +475,10 @@ it('prepares native and ERC-20 direct Max probes from PEA without a privacy quot
     const source = createNativeTransferSource({
       asset,
       chain: { chain },
-      sender: pea,
       availableRaw: resolveEvmSendAvailableRaw(asset.balance, 'private')
     })
-    const client = createQuoteDepositTransferClient({
-      evm: {
+    const adapters = {
+      evm: transferAdapters.evm.withClient({
         estimateTransferFee: async (intent, options) => {
           calls.push({ intent, options })
           return {
@@ -489,13 +488,12 @@ it('prepares native and ERC-20 direct Max probes from PEA without a privacy quot
         },
         rejectTransfer: async id => calls.push({ rejected: id }),
         approveTransfer: async () => assert.fail('Max cannot submit')
-      }
-    })
+      })
+    }
     const result = await estimateNativeTransferMaximum(
       { source, recipient, executionMode: 'private' },
-      client
+      adapters
     )
-    assert.equal(source.refundAddress, pea)
     assert.equal(calls[0].options.executionMode, 'private')
     assert.equal(calls[0].intent.assetId, definition.id)
     assert.equal(calls[0].intent.recipient, recipient)
@@ -514,12 +512,14 @@ it('propagates a supported Confidential quote failure without preparing any dire
   await assert.rejects(
     estimateRheaRouteMaximum(
       {
-        source: createNativeTransferSource({
+        source: {
+          family: 'evm',
           asset,
+          networkFeeAsset: asset,
           chain: { chain },
-          sender: pea,
-          availableRaw: '1000'
-        }),
+          refundAddress: pea,
+          sourceAssetId: asset.asset.id
+        },
         tokenIn: token(),
         tokenOut: token(),
         recipient,

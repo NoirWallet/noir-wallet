@@ -1,4 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import type { AdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   getTransactionProtocolIntentKind,
@@ -9,14 +10,10 @@ import {
   type TransactionProtocolBinding
 } from '@/core/transactions/domain'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
-import { InsufficientBalanceError } from '@/lib/errors'
 import { parseOnchainTransferActivityResponse } from '@/services/activity/onchain-transfer-activity'
-import type {
-  QuoteDepositInput,
-  QuoteMaximumInput
-} from '@/services/swap/quote-deposit-transfer-client'
+import type { QuoteDepositInput } from '@/services/swap/quote-deposit-transfer-client'
 
-export type { QuoteDepositInput, QuoteMaximumInput }
+export type { QuoteDepositInput }
 
 export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>
@@ -75,43 +72,6 @@ export function nearIntentsDepositIntent(input: QuoteDepositInput) {
   }
 }
 
-export function maximumProbeIntent(input: QuoteMaximumInput, availableRaw: bigint) {
-  return {
-    assetId: input.source.asset.asset.id,
-    recipient: input.depositAddress,
-    amountRaw: input.source.asset.asset.kind === 'native' ? '1' : availableRaw.toString()
-  }
-}
-
-export function balanceMaximum(
-  input: QuoteMaximumInput,
-  availableRaw: bigint,
-  prepaidFeeRaw: string | undefined,
-  displayedFeeRaw: string | undefined,
-  reserveRaw = 0n
-) {
-  if (
-    prepaidFeeRaw === undefined ||
-    displayedFeeRaw === undefined ||
-    !/^(0|[1-9][0-9]*)$/.test(prepaidFeeRaw) ||
-    !/^(0|[1-9][0-9]*)$/.test(displayedFeeRaw)
-  ) {
-    throw new Error('The maximum estimate has no valid network fee')
-  }
-  const amountRaw =
-    input.source.asset.asset.kind === 'native'
-      ? availableRaw - BigInt(prepaidFeeRaw) - reserveRaw
-      : availableRaw
-  if (amountRaw <= 0n)
-    throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
-  return Object.freeze({
-    amountRaw: amountRaw.toString(),
-    networkFeeRaw: displayedFeeRaw,
-    networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-    networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
-  })
-}
-
 const transferFingerprintPattern = /^[0-9a-f]{64}$/
 
 export interface TransferSubmission {
@@ -131,7 +91,7 @@ export const sendWalletRuntimeMessage: WalletRuntimeMessenger = message =>
   chrome.runtime.sendMessage(message)
 
 export function createWalletRuntimeClient<Code extends string, ClientError extends Error>(
-  chain: 'Bitcoin' | 'EVM' | 'NEAR' | 'Solana',
+  chain: (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['label'],
   ClientError: new (
     code: Code | 'invalid-response' | 'invalid-request',
     message: string

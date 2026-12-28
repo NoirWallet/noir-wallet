@@ -33,11 +33,8 @@ export function OnchainTransactionResult({
   onViewActivity
 }: OnchainTransactionResultProps) {
   const { t } = useTranslation()
-  const { client, feeDecimals, feeSymbol, feeLabel, totalLabel } = getOnchainResultAdapter(
-    family,
-    chain
-  )
-  const showTotal = family === 'bitcoin' || asset.asset.kind === 'native'
+  const { client, feeDecimals, feeSymbol, feeLabel, totalLabel, showTotal } =
+    getOnchainResultAdapter(family, chain, asset)
   const network = useWalletStore(state => state.currentNetwork)
   const statusState = useStatus({ submission, client })
   const view = buildOnchainResultView({

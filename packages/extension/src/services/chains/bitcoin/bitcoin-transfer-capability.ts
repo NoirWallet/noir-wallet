@@ -1,18 +1,20 @@
-import type { QuoteDepositExecutionMode } from '@/services/swap/quote-deposit-transfer-client'
+import type { TransferMaximumInput } from '@/services/send/transfer-maximum-model'
 import {
   reviewedTransfer,
   type QuoteDepositInput,
-  type QuoteMaximumInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import { bitcoinWalletClient, type BitcoinWalletClient } from './bitcoin-wallet-client'
 
-function bitcoinOptions(input: QuoteMaximumInput) {
+function bitcoinOptions(input: Pick<TransferMaximumInput, 'source' | 'feeTier'>) {
   return {
-    bitcoinAddressType:
-      'bitcoinAddressType' in input.source ? input.source.bitcoinAddressType : undefined,
+    bitcoinAddressType: input.source.bitcoinAddressType,
     ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
   }
+}
+
+function assertMode(mode: TransferMaximumInput['executionMode']) {
+  if (mode === 'private') throw new Error('Bitcoin quote deposits require a public account')
 }
 
 function createBitcoinTransferCapability(client: ReviewedTransferClient<BitcoinWalletClient>) {
@@ -36,27 +38,27 @@ function createBitcoinTransferCapability(client: ReviewedTransferClient<BitcoinW
         true
       ),
     reviewFee,
-    quote: {
-      assertMode: (mode: QuoteDepositExecutionMode | undefined) => {
-        if (mode === 'private') throw new Error('Bitcoin quote deposits require a public account')
-      },
-      estimateMaximum: (input: QuoteMaximumInput) =>
-        probe(
-          [{ recipient: input.depositAddress, amount: { mode: 'max' } }, bitcoinOptions(input)],
-          review => {
-            const amountRaw = review.graph.root.intent?.primaryAmount?.amountRaw
-            const networkFeeRaw = reviewFee(review)?.amountRaw
-            if (networkFeeRaw === undefined || amountRaw === undefined || BigInt(amountRaw) <= 0n) {
-              throw new Error('The Bitcoin maximum estimate has an invalid signing summary')
-            }
-            return Object.freeze({
-              amountRaw,
-              networkFeeRaw,
-              networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-              networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
-            })
+    estimateMaximum: (input: TransferMaximumInput) => {
+      assertMode(input.executionMode)
+      return probe(
+        [{ recipient: input.recipient, amount: { mode: 'max' } }, bitcoinOptions(input)],
+        review => {
+          const amountRaw = review.graph.root.intent?.primaryAmount?.amountRaw
+          const networkFeeRaw = reviewFee(review)?.amountRaw
+          if (networkFeeRaw === undefined || amountRaw === undefined || BigInt(amountRaw) <= 0n) {
+            throw new Error('The Bitcoin maximum estimate has an invalid signing summary')
           }
-        ),
+          return Object.freeze({
+            amountRaw,
+            networkFeeRaw,
+            networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
+            networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
+          })
+        }
+      )
+    },
+    quote: {
+      assertMode,
       buildDeposit: (input: QuoteDepositInput) =>
         transfer.buildTransaction(
           {

@@ -1189,6 +1189,39 @@ test.describe('quote deposit transfer client', () => {
     ).toBeNull()
   })
 
+  test('keeps a mapped receive-only asset available as a destination without offering deposits', () => {
+    const readOnlyChain = {
+      id: 'tron:mainnet',
+      family: 'tron',
+      capabilities: { transaction: { status: 'unavailable' } }
+    }
+    const readOnlyAsset = {
+      asset: { id: 'tron:mainnet/slip44:195', chainId: readOnlyChain.id, kind: 'native' },
+      metadata: { symbol: 'TRX', decimals: 6 }
+    }
+    const readOnlyToken = token('nep141:trx.omft.near', 'tron', 6)
+    const readOnlyTarget = { chain: readOnlyChain, kind: 'tron', address: 'TTestAddress' }
+    const snapshot = portfolio()
+    const extendedPortfolio = {
+      ...snapshot,
+      chains: [...snapshot.chains, { chain: readOnlyChain }],
+      assets: [...snapshot.assets, readOnlyAsset]
+    }
+    const targets = { ...receiveTargets, targets: [...receiveTargets.targets, readOnlyTarget] }
+    const assetMappings = [
+      ...mappings,
+      { assetId: readOnlyAsset.asset.id, protocolAssetId: readOnlyToken.assetId }
+    ]
+
+    const resolve = candidate =>
+      resolveWalletOwnedQuoteAsset(candidate, extendedPortfolio, targets, assetMappings)
+    expect(resolve(readOnlyToken)).toBeNull()
+    expect(resolve(token('nep141:eth.omft.near', 'eth', 18))).toMatchObject({ family: 'evm' })
+    expect(
+      resolveWalletQuoteReceiveTarget(readOnlyToken, extendedPortfolio, targets, assetMappings)
+    ).toEqual(readOnlyTarget)
+  })
+
   test('selects an exact Main or Private EVM balance and binds the Private Execution Address', () => {
     const source = {
       family: 'evm',

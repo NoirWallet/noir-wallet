@@ -10,7 +10,6 @@ export const solanaTransactionNetworkAdapter = {
   submitSignedTransaction: (rpc, ...args) => rpc.broadcastSignedTransaction(...args),
   getTransactionStatus: (rpc, ...args) => rpc.getSignatureStatus(...args)
 } satisfies TransactionNetworkAdapter<
-  'solana',
   SignedBase64Transaction<SolanaBroadcastRpc>,
   [
     rpc: Pick<SolanaReadRpc, 'getSignatureStatus'>,

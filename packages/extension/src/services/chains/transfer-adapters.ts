@@ -1,4 +1,5 @@
 import { defineChainCapabilities } from '@/core/chains/registry/operations'
+import type { TransactionAdapter } from '@/core/chains/contracts/transaction'
 import { bitcoinTransferCapability } from './bitcoin/bitcoin-transfer-capability'
 import { evmTransferCapability } from './evm/evm-transfer-capability'
 import { nearTransferCapability } from './near/near-transfer-capability'
@@ -15,8 +16,16 @@ const providers = {
   zcash: zcashTransferCapability
 }
 
-export const transferAdapters: {
-  readonly [Family in keyof typeof providers]: Readonly<
-    (typeof providers)[Family] & { family: Family }
-  >
-} = defineChainCapabilities('transfer', providers)
+type Providers = typeof providers
+type TransferContracts = {
+  [Family in keyof Providers]: Providers[Family] extends {
+    buildTransaction: infer Build extends (...args: never[]) => unknown
+  }
+    ? TransactionAdapter<Build>
+    : never
+}
+
+export const transferAdapters = defineChainCapabilities(
+  'transfer',
+  providers satisfies TransferContracts
+)
