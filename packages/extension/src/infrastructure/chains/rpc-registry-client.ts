@@ -28,6 +28,7 @@ export interface RpcRegistryChain {
 export interface RpcRegistryDocument {
   version: 1
   updatedAt: string
+  nymRecommended?: boolean
   chains: RpcRegistryChain[]
 }
 
@@ -151,7 +152,12 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
     })
   }
 
-  return { version: 1, updatedAt: candidate.updatedAt, chains }
+  return {
+    version: 1,
+    updatedAt: candidate.updatedAt,
+    nymRecommended: candidate.nymRecommended === true,
+    chains
+  }
 }
 
 export async function fetchRpcRegistry(fetchFunction?: typeof fetch): Promise<RpcRegistryDocument> {

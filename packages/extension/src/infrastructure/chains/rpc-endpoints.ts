@@ -106,6 +106,7 @@ const RPC_REGISTRY_TIMING_KEY = 'rpc_registry_refresh_v1'
 const REGISTRY_TTL_MS = 30 * 60_000
 const CHROME_STORE_EXTENSION_ID = 'mfoghjbpfanobmnoemoepenjjcmfpmdn'
 let mainnetRollout: { successAt: number; enabled: boolean } | undefined
+let nymRecommendedAt: number | undefined
 let installChannel: 'chromeStore' | 'nonStore' | undefined
 const registryListeners = new Set<() => void>()
 
@@ -133,6 +134,10 @@ export function isBonsaiEnabled(network: Network): boolean {
   return (
     supportsBonsaiDiscovery(network) && (network === 'testnet' || mainnetRollout?.enabled === true)
   )
+}
+
+export function isNymRecommended(): boolean {
+  return recent(nymRecommendedAt, REGISTRY_TTL_MS)
 }
 
 export async function ensureBonsaiEnabled(network: Network): Promise<boolean> {
@@ -173,6 +178,8 @@ function applyRegistryGroups(
 ): void {
   ensureRuntimeRpcGroups()
   applyBonsaiRollout(registry, successAt)
+  nymRecommendedAt =
+    registry?.nymRecommended && recent(successAt, REGISTRY_TTL_MS) ? successAt : undefined
   if (registry) applyRegistryEndpoints(registry)
   for (const listener of registryListeners) listener()
 }
