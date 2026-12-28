@@ -18,61 +18,25 @@ import { createEvmWalletRuntimeError } from '@/core/chains/evm'
 import { mapEvmWalletRuntimeError } from '../../../chains/evm/evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
 import type { RuntimeHandlerMap } from '../../types'
-import { transferHandlers } from './operation'
+import { registerTransferHandlers } from './operation'
 
-const transfer = transferHandlers(
-  () => evmState.router,
-  createEvmWalletRuntimeError,
-  (error, message) => {
-    if (message.rheaSwapBinding || message.nearIntentsBinding) {
-      console.error(getErrorCause(error))
-    } else {
-      logger.warn(
-        `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
-      )
-      console.error('[EVM Transfer] Request failed', {
-        operation: message.type,
-        errorName: error instanceof Error ? error.name : 'UnknownError',
-        errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
-        ...(error instanceof EvmRpcError
-          ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
-          : {})
-      })
+const { handlers, transfer } = registerTransferHandlers({
+  family: 'evm',
+  current: () => evmState.router,
+  bindTransaction: (family, scope) =>
+    getTrustedChainAdapter({ family, capability: 'transaction', scope }).transaction,
+  prepare: (
+    router,
+    message: {
+      intent: unknown
+      nearIntentsBinding?: unknown
+      rheaSwapBinding?: unknown
+      feeTier?: unknown
+      feeSelection?: unknown
+      executionMode?: Parameters<typeof router.prepare>[3]
+      debugRequestId?: string
     }
-    return mapEvmWalletRuntimeError(error, message.type)
-  },
-  EVM_TRANSACTION_MONITOR_ALARM
-)
-
-async function timedPrepare(
-  requestId: unknown,
-  prepare: (debugRequestId?: string) => Promise<unknown>
-) {
-  const debugRequestId = typeof requestId === 'string' ? requestId : undefined
-  const startedAt = performance.now()
-  const result = await prepare(debugRequestId)
-  if (debugRequestId) logDebugTiming(debugRequestId, 'background-evm-prepare', startedAt)
-  return result
-}
-
-export const evmTransferHandlers = {
-  ESTIMATE_EVM_TRANSFER_FEE: transfer((router, message) =>
-    router.estimateTransferFee(
-      message.intent,
-      message.feeSelection,
-      message.executionMode,
-      message.stationPaysGas
-    )
-  ),
-  ESTIMATE_EVM_CONTRACT_CALL_FEE: transfer((router, message) =>
-    router.estimateContractCallFee(
-      message.intent,
-      message.feeSelection,
-      message.executionMode,
-      message.stationPaysGas
-    )
-  ),
-  PREPARE_EVM_TRANSFER: transfer((router, message) =>
+  ) =>
     timedPrepare(message.debugRequestId, async debugRequestId => {
       if (!message.nearIntentsBinding && !message.rheaSwapBinding) {
         const intent = parseEvmTransferIntent(message.intent)
@@ -94,7 +58,57 @@ export const evmTransferHandlers = {
         message.rheaSwapBinding,
         debugRequestId
       )
-    })
+    }),
+  createError: createEvmWalletRuntimeError,
+  mapError: (error, message) => {
+    if (message.rheaSwapBinding || message.nearIntentsBinding) {
+      console.error(getErrorCause(error))
+    } else {
+      logger.warn(
+        `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
+      )
+      console.error('[EVM Transfer] Request failed', {
+        operation: message.type,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+        errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
+        ...(error instanceof EvmRpcError
+          ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
+          : {})
+      })
+    }
+    return mapEvmWalletRuntimeError(error, message.type)
+  },
+  monitorAlarm: EVM_TRANSACTION_MONITOR_ALARM
+})
+
+async function timedPrepare(
+  requestId: unknown,
+  prepare: (debugRequestId?: string) => Promise<unknown>
+) {
+  const debugRequestId = typeof requestId === 'string' ? requestId : undefined
+  const startedAt = performance.now()
+  const result = await prepare(debugRequestId)
+  if (debugRequestId) logDebugTiming(debugRequestId, 'background-evm-prepare', startedAt)
+  return result
+}
+
+export const evmTransferHandlers = {
+  ...handlers,
+  ESTIMATE_EVM_TRANSFER_FEE: transfer((router, message) =>
+    router.estimateTransferFee(
+      message.intent,
+      message.feeSelection,
+      message.executionMode,
+      message.stationPaysGas
+    )
+  ),
+  ESTIMATE_EVM_CONTRACT_CALL_FEE: transfer((router, message) =>
+    router.estimateContractCallFee(
+      message.intent,
+      message.feeSelection,
+      message.executionMode,
+      message.stationPaysGas
+    )
   ),
   PREPARE_EVM_CONTRACT_CALL: transfer((router, message) =>
     timedPrepare(message.debugRequestId, debugRequestId =>
@@ -147,18 +161,6 @@ export const evmTransferHandlers = {
   PREPARE_EVM_NONCE_RECOVERY: transfer((router, message) =>
     router.prepareNonceRecovery(message.chainId, message.executionMode, message.feeSelection)
   ),
-  GET_PENDING_EVM_TRANSFER: transfer((router, message) =>
-    router.getPendingApproval(message.transactionId)
-  ),
-  APPROVE_EVM_TRANSFER: transfer(
-    (router, message) =>
-      getTrustedChainAdapter({
-        family: 'evm',
-        capability: 'transaction',
-        scope: router
-      }).transaction.approve(message.transactionId, message.payloadFingerprint),
-    { monitor: true }
-  ),
   GET_KEYSTONE_EVM_SIGNING_REQUEST: transfer(
     (router, message) => router.getExternalSigningRequest(message.transactionId),
     { signing: 'evm' }
@@ -171,16 +173,6 @@ export const evmTransferHandlers = {
         message.signatureCborBase64
       ),
     { monitor: true, signing: 'evm' }
-  ),
-  REJECT_EVM_TRANSFER: transfer((router, message) => router.reject(message.transactionId)),
-  RESUME_EVM_TRANSFER: transfer(
-    (router, message) =>
-      getTrustedChainAdapter({
-        family: 'evm',
-        capability: 'transaction',
-        scope: router
-      }).transaction.resume(message.transactionId),
-    { monitor: true }
   ),
   GET_EVM_CONFIRMATION_ESTIMATE: (message, _sender, sendResponse) => {
     const controller = new AbortController()

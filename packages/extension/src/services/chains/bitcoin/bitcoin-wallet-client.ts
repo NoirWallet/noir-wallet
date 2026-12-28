@@ -281,13 +281,11 @@ function parseWalletIdentity(value: unknown): BitcoinWalletIdentity {
 export function createBitcoinWalletClient(
   sendMessage: BitcoinRuntimeMessenger
 ): BitcoinWalletClient {
-  const { send, getTransferActivity, bindTransfer, bindExternalSigning } = bindMessenger(
-    sendMessage,
-    {
+  const { send, prepareType, getTransferActivity, bindTransfer, bindExternalSigning } =
+    bindMessenger(sendMessage, {
       type: 'GET_BITCOIN_ACTIVITY',
       errors: 'runtime'
-    }
-  )
+    })
 
   return Object.freeze({
     getActiveIdentity: () => send({ type: 'GET_BITCOIN_WALLET_IDENTITY' }, parseWalletIdentity),
@@ -306,7 +304,7 @@ export function createBitcoinWalletClient(
           : parseClientInput(() => parseBitcoinAddressType(options.bitcoinAddressType))
       return send(
         {
-          type: 'PREPARE_BITCOIN_TRANSFER',
+          type: prepareType,
           intent: parsedIntent,
           ...(options?.nearIntentsBinding === undefined
             ? {}

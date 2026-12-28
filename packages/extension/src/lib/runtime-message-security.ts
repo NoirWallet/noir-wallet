@@ -1,6 +1,7 @@
 import { transferMessages } from '@/core/chains/transfer-messages'
 import {
   ADAPTER_FAMILIES,
+  type AdapterFamily,
   CHAIN_FAMILY_POLICY,
   fastRecheckMode,
   privateKeyAdapterFamily
@@ -567,12 +568,38 @@ function backgroundZcashTxSchema(message: Record<string, unknown>): RuntimeMessa
   }
 }
 
+const transferPrepareOptions: Partial<Record<AdapterFamily, RuntimeMessageSchema['optional']>> = {
+  evm: {
+    nearIntentsBinding: isRecord,
+    rheaSwapBinding: isRecord,
+    feeTier: isNetworkFeeTier,
+    feeSelection: isEvmFeeSelection,
+    executionMode: value => value === 'main' || value === 'private',
+    debugRequestId: isShortString
+  },
+  solana: { nearIntentsBinding: isRecord },
+  near: { nearIntentsBinding: isRecord, stationPaysGas: isBoolean },
+  bitcoin: {
+    nearIntentsBinding: isRecord,
+    rheaSwapBinding: isRecord,
+    feeTier: isNetworkFeeTier,
+    bitcoinAddressType: isBitcoinAddressType
+  }
+}
+
 const transferSchemas: Record<string, RuntimeMessageSchema> = {}
 for (const family of ADAPTER_FAMILIES) {
   if (!CHAIN_FAMILY_POLICY[family].multichainSend) continue
   const messages = transferMessages(family)
   for (const type of Object.values(messages)) {
     if (transferSchemas[type]) throw new Error('Duplicate transfer message type')
+    if (type === messages.prepare) {
+      transferSchemas[type] = {
+        required: { intent: isRecord },
+        optional: transferPrepareOptions[family]
+      }
+      continue
+    }
     transferSchemas[type] = {
       required:
         type === messages.approve
@@ -1079,17 +1106,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  PREPARE_EVM_TRANSFER: {
-    required: { intent: isRecord },
-    optional: {
-      nearIntentsBinding: isRecord,
-      rheaSwapBinding: isRecord,
-      feeTier: isNetworkFeeTier,
-      feeSelection: isEvmFeeSelection,
-      executionMode: value => value === 'main' || value === 'private',
-      debugRequestId: isShortString
-    }
-  },
   ESTIMATE_EVM_TRANSFER_FEE: {
     required: { intent: isRecord },
     optional: {
@@ -1159,14 +1175,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
         isCanonicalKeystoneEvmSignatureBase64(value) ||
         (typeof value === 'string' && /^0x[0-9a-fA-F]{130}$/.test(value))
     }
-  },
-  PREPARE_SOLANA_TRANSFER: {
-    required: { intent: isRecord },
-    optional: { nearIntentsBinding: isRecord }
-  },
-  PREPARE_NEAR_TRANSFER: {
-    required: { intent: isRecord },
-    optional: { nearIntentsBinding: isRecord, stationPaysGas: isBoolean }
   },
   NEAR_NAMED_ACCOUNT_CHECK: {
     required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
@@ -1312,15 +1320,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   },
   NEAR_ACCESS_KEY_OP_STATUS: {
     required: { walletId: isShortString, accountId: isShortString, opId: isShortString }
-  },
-  PREPARE_BITCOIN_TRANSFER: {
-    required: { intent: isRecord },
-    optional: {
-      nearIntentsBinding: isRecord,
-      rheaSwapBinding: isRecord,
-      feeTier: isNetworkFeeTier,
-      bitcoinAddressType: isBitcoinAddressType
-    }
   },
   GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: { required: { transactionId: isShortString } },
   SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: {
@@ -1663,7 +1662,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_EVM_PORTFOLIO: ['extension-page'],
     GET_EVM_CONFIRMATION_ESTIMATE: ['extension-page'],
     GET_EVM_TOKEN_ALLOWANCE: ['extension-page'],
-    PREPARE_EVM_TRANSFER: ['extension-page'],
     ESTIMATE_EVM_TRANSFER_FEE: ['extension-page'],
     ESTIMATE_EVM_CONTRACT_CALL_FEE: ['extension-page'],
     PREPARE_EVM_CONTRACT_CALL: ['extension-page'],
@@ -1674,8 +1672,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     PREPARE_EVM_NONCE_RECOVERY: ['extension-page'],
     GET_KEYSTONE_EVM_SIGNING_REQUEST: ['extension-page'],
     SUBMIT_KEYSTONE_EVM_SIGNATURE: ['extension-page'],
-    PREPARE_SOLANA_TRANSFER: ['extension-page'],
-    PREPARE_NEAR_TRANSFER: ['extension-page'],
     NEAR_NAMED_ACCOUNT_CHECK: ['extension-page'],
     NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
     NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
@@ -1705,7 +1701,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     NEAR_ACCESS_KEY_SET_PRIMARY: ['extension-page'],
     NEAR_ACCESS_KEY_REVOKE: ['extension-page'],
     NEAR_ACCESS_KEY_OP_STATUS: ['extension-page'],
-    PREPARE_BITCOIN_TRANSFER: ['extension-page'],
     GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: ['extension-page'],
     SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: ['extension-page'],
     INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: ['extension-page'],

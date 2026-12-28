@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { AmountInput } from '@/popup/components/ui/amount-input'
@@ -580,7 +581,7 @@ function SendAssetHeader({
   readonly sourceLabel?: ReactNode
   readonly icon?: string
   readonly networkName: string
-  readonly nativeChain?: 'zcash' | 'bitcoin' | 'solana' | 'near'
+  readonly nativeChain?: AdapterFamily
   readonly blockchain?: string
   readonly onSelectAsset?: () => void
   readonly disabled?: boolean

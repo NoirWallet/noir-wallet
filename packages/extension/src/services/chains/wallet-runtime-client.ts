@@ -300,6 +300,7 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
 
     return {
       send,
+      prepareType: messages.prepare,
       bindTransfer<Review, Approval extends TransferSubmission | ExternalSignatureRequired>(
         parseReview: (value: unknown, transactionId: TransactionId) => Review,
         parseApproval: (value: unknown, transactionId: TransactionId) => Approval

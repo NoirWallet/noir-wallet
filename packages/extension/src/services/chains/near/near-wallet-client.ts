@@ -444,7 +444,7 @@ function parseReview(
 }
 
 export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearWalletClient {
-  const { send, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
+  const { send, prepareType, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
     type: 'GET_ACTIVITY',
     errors: 'activity'
   })
@@ -460,7 +460,7 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
       const intent = parseClientInput(() => parseIntent(intentValue))
       return send(
         {
-          type: 'PREPARE_NEAR_TRANSFER',
+          type: prepareType,
           intent,
           ...(options?.nearIntentsBinding === undefined
             ? {}
@@ -477,7 +477,7 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
       const intent = parseClientInput(() => parsePrivateSendIntent(intentValue))
       return send(
         {
-          type: 'PREPARE_NEAR_TRANSFER',
+          type: prepareType,
           intent: {
             kind: 'near-private-send',
             source: intent.source,

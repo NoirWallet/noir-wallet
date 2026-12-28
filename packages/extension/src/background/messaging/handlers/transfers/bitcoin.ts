@@ -4,17 +4,23 @@ import { BITCOIN_TRANSACTION_MONITOR_ALARM } from '../../../chains/bitcoin/bitco
 import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
 import { mapBitcoinWalletRuntimeError } from '../../../chains/bitcoin/bitcoin-wallet-runtime-error'
 import type { RuntimeHandlerMap } from '../../types'
-import { transferHandlers } from './operation'
+import { registerTransferHandlers } from './operation'
 
-const transfer = transferHandlers(
-  () => bitcoinState.controller,
-  createBitcoinWalletRuntimeError,
-  mapBitcoinWalletRuntimeError,
-  BITCOIN_TRANSACTION_MONITOR_ALARM
-)
-
-export const bitcoinTransferHandlers = {
-  PREPARE_BITCOIN_TRANSFER: transfer((controller, message) =>
+const { handlers, transfer } = registerTransferHandlers({
+  family: 'bitcoin',
+  current: () => bitcoinState.controller,
+  bindTransaction: (family, scope) =>
+    getTrustedChainAdapter({ family, capability: 'transaction', scope }).transaction,
+  prepare: (
+    controller,
+    message: {
+      intent: unknown
+      nearIntentsBinding?: unknown
+      feeTier?: unknown
+      bitcoinAddressType?: unknown
+      rheaSwapBinding?: unknown
+    }
+  ) =>
     controller.prepare(
       message.intent,
       message.nearIntentsBinding,
@@ -22,20 +28,14 @@ export const bitcoinTransferHandlers = {
       message.bitcoinAddressType,
       undefined,
       message.rheaSwapBinding
-    )
-  ),
-  GET_PENDING_BITCOIN_TRANSFER: transfer((controller, message) =>
-    controller.getPendingApproval(message.transactionId)
-  ),
-  APPROVE_BITCOIN_TRANSFER: transfer(
-    (controller, message) =>
-      getTrustedChainAdapter({
-        family: 'bitcoin',
-        capability: 'transaction',
-        scope: controller
-      }).transaction.approve(message.transactionId, message.payloadFingerprint),
-    { monitor: true }
-  ),
+    ),
+  createError: createBitcoinWalletRuntimeError,
+  mapError: mapBitcoinWalletRuntimeError,
+  monitorAlarm: BITCOIN_TRANSACTION_MONITOR_ALARM
+})
+
+export const bitcoinTransferHandlers = {
+  ...handlers,
   GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: transfer(
     (controller, message) => controller.getExternalSigningRequest(message.transactionId),
     { signing: 'bitcoin' }
@@ -48,17 +48,5 @@ export const bitcoinTransferHandlers = {
         message.signedPsbtBase64
       ),
     { monitor: true, signing: 'bitcoin' }
-  ),
-  REJECT_BITCOIN_TRANSFER: transfer((controller, message) =>
-    controller.reject(message.transactionId)
-  ),
-  RESUME_BITCOIN_TRANSFER: transfer(
-    (controller, message) =>
-      getTrustedChainAdapter({
-        family: 'bitcoin',
-        capability: 'transaction',
-        scope: controller
-      }).transaction.resume(message.transactionId),
-    { monitor: true }
   )
 } satisfies RuntimeHandlerMap
