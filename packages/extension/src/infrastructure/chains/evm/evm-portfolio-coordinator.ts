@@ -30,8 +30,7 @@ export interface EvmPortfolioCoordinatorOptions extends EvmIdentityReaders {
   readonly chainId: string
   readonly chains: ChainRegistry
   readonly assets: AssetRegistry
-  readonly rpc: EvmBalanceRpc
-  readonly resolvePreferredBalanceRpc?: () => EvmContractRpc | undefined
+  readonly rpc: EvmBalanceRpc & EvmContractRpc
   readonly canCommit?: () => boolean | Promise<boolean>
   readonly now?: () => number
 }
@@ -208,7 +207,6 @@ export class EvmPortfolioCoordinator {
             chainAccount: context.chainAccount,
             assets: this.options.assets,
             rpc: this.options.rpc,
-            preferredBalanceRpc: this.options.resolvePreferredBalanceRpc?.(),
             publicOnly,
             onBlockHeight: trackBlockHeight
               ? height => {
