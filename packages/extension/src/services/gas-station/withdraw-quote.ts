@@ -16,6 +16,7 @@ import {
   isGasStationBindFamily
 } from '@/core/gas-station/supported-chains'
 import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'
+import { findGasStationWithdrawCatalogToken } from './withdraw-assets'
 
 function contractsMatch(family: string, left: string, right: string): boolean {
   if (family === 'evm') return left.toLowerCase() === right.toLowerCase()
@@ -65,43 +66,66 @@ function catalogTokenMatchesWithdrawDestination(
   return false
 }
 
+function resolveWithdrawOrigin(
+  catalog: readonly SwapToken[],
+  origin: GasStationDepositTarget
+): SwapToken | null {
+  const origins = catalog.filter(
+    token =>
+      token.assetId === origin.protocolId &&
+      token.blockchain.toLowerCase() === 'near' &&
+      token.contractAddress === origin.protocolId.slice('nep141:'.length) &&
+      token.decimals === 6 &&
+      !isDeprecatedIntentsToken(token)
+  )
+  return origins.length === 1 ? origins[0] : null
+}
+
 /** Quote NEAR USDC into the exact Gas Station destination asset the user selected. */
 export function resolveGasStationWithdrawPair(input: {
   readonly network: Network
   readonly catalog: readonly SwapToken[]
   readonly origin: GasStationDepositTarget | null
-  readonly chain: GasStationChain | undefined
-  readonly token: 'USDC' | 'USDT' | null
+  readonly chain?: GasStationChain
+  readonly token?: 'USDC' | 'USDT' | null
+  readonly assetId?: string | null
   readonly recipient: string
 }): { origin: SwapToken; destination: SwapToken; refundTo: string; recipient: string } | null {
+  if (input.network !== 'mainnet' || !input.origin || !input.recipient) return null
+  const origin = resolveWithdrawOrigin(input.catalog, input.origin)
+  if (!origin) return null
+  if (input.assetId) {
+    if (input.chain || input.token) return null
+    const destination = findGasStationWithdrawCatalogToken(
+      input.catalog,
+      input.assetId,
+      input.network
+    )
+    if (!destination) return null
+    return {
+      origin,
+      destination,
+      refundTo: input.origin.recipient,
+      recipient: input.recipient
+    }
+  }
   if (
-    input.network !== 'mainnet' ||
-    !input.origin ||
     !input.chain ||
     !input.token ||
-    !input.recipient
+    !input.chain.withdraw_enabled ||
+    !isGasStationBindFamily(input.chain.chain_family)
   )
-    return null
-  if (!input.chain.withdraw_enabled || !isGasStationBindFamily(input.chain.chain_family))
     return null
   const gasToken = input.chain.tokens.find(
     item => item.symbol === input.token && item.withdraw_enabled
   )
   if (!gasToken) return null
-  const origins = input.catalog.filter(
-    token =>
-      token.assetId === input.origin!.protocolId &&
-      token.blockchain.toLowerCase() === 'near' &&
-      token.contractAddress === input.origin!.protocolId.slice('nep141:'.length) &&
-      token.decimals === 6 &&
-      !isDeprecatedIntentsToken(token)
-  )
   const destinations = input.catalog.filter(token =>
     catalogTokenMatchesWithdrawDestination(token, input.chain!, gasToken, input.network)
   )
-  if (origins.length !== 1 || destinations.length !== 1) return null
+  if (destinations.length !== 1) return null
   return {
-    origin: origins[0],
+    origin,
     destination: destinations[0],
     refundTo: input.origin.recipient,
     recipient: input.recipient
@@ -113,8 +137,9 @@ export async function fetchGasStationWithdrawQuote(input: {
   readonly network: Network
   readonly catalog: readonly SwapToken[]
   readonly origin: GasStationDepositTarget | null
-  readonly chain: GasStationChain | undefined
-  readonly token: 'USDC' | 'USDT' | null
+  readonly chain?: GasStationChain
+  readonly token?: 'USDC' | 'USDT' | null
+  readonly assetId?: string | null
   readonly recipient: string
   readonly amount: string
   readonly signal?: AbortSignal

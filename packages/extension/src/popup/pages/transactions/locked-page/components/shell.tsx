@@ -199,6 +199,8 @@ export function LockedQuoteShell({
     <div className="page-container">
       <PageHeader title={title} showBack onBack={onBack} rightContent={inputHeaderRight} />
       <SwapInputView
+        routesOpen={flow.routesOpen}
+        setRoutesOpen={flow.setRoutesOpen}
         tokenIn={state.tokenIn}
         tokenOut={state.tokenOut}
         isZecSource={Boolean(

@@ -97,7 +97,8 @@ import { getFundingAmountErrorCopy } from '@/services/send/zcash-send-validation
 import { estimateNearNativeSwapMaximum } from '@/services/swap/rhea/route-maximum'
 import {
   presentNearBalanceShortage,
-  NO_SWAP_ROUTE_NOTICE
+  NO_SWAP_ROUTE_NOTICE,
+  SWAP_PROVIDER_UNAVAILABLE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
 import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
@@ -116,8 +117,12 @@ export function usePublicIncognitoSwap(
   const patch = useSwapWorkflowState(state => state.patch)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const recoveringApproval = useSwapWorkflowState(state => state.recoveringApproval)
+  const preparing = useSwapWorkflowState(state => state.preparing)
+  const sending = useSwapWorkflowState(state => state.sending)
   const quote = useSwapWorkflowState(state => state.quote)
   const quoteKey = useSwapWorkflowState(state => state.quoteKey)
+  const review = useSwapWorkflowState(state => state.review)
+  const depositAddress = useSwapWorkflowState(state => state.depositAddress)
   const quoteMode = useSwapPreferences(state => state.quoteMode)
   const feeTier = useSettingsStore(state => state.feeTier)
   const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
@@ -550,9 +555,25 @@ export function usePublicIncognitoSwap(
     [patch, swap.setDepositAddress]
   )
 
-  useRheaSwapQuote({
-    viewStep: viewStep === 'progress' ? 'input' : viewStep,
+  const omniSelected = Boolean(
+    active &&
+    domain === 'public' &&
+    quote &&
+    liveQuoteRequest &&
+    requiresOmniAccount(quote.router, liveQuoteRequest.request)
+  )
+  const omni = useOmniTrade(
+    omniSelected && viewStep === 'input' && quoteKey === liveQuoteRequest?.key && !swap.isQuoting
+      ? (quote?.quoteHandle ?? null)
+      : null,
+    liveQuoteRequest?.request,
+    onOmniFinalized
+  )
+  const inputQuote = useRheaSwapQuote({
+    viewStep: viewStep === 'progress' ? 'approval-pending' : viewStep,
     recoveringApproval,
+    autoRefresh: active,
+    paused: swap.isQuoting || preparing || sending || Boolean(omni.dialog),
     scopeKey: walletSourcesScope ?? '',
     request: liveQuoteRequest,
     purpose,
@@ -701,7 +722,15 @@ export function usePublicIncognitoSwap(
     family: walletOwnedSource?.family
   })
   const formFee = useSwapFormNetworkFee({
-    purpose: active ? purpose : null,
+    purpose:
+      active &&
+      viewStep === 'input' &&
+      !recoveringApproval &&
+      !preparing &&
+      (!omniSelected || inputQuote.replacement)
+        ? purpose
+        : null,
+    replacement: inputQuote.replacement,
     quote,
     quoteKey,
     liveQuoteKey: liveQuoteRequest?.key ?? null,
@@ -721,12 +750,22 @@ export function usePublicIncognitoSwap(
     setDepositAddress
   })
 
-  const { estimateDeposit, feeEstimate } = useSwapDepositFee(
+  const zcashReview = [review, formFee.review].find(
+    candidate => candidate?.quoteHandle === quote?.quoteHandle
+  )
+  const depositAmount = zcashReview
+    ? formatBaseUnitDecimalAmount(zcashReview.amountIn, ZEC_DECIMALS)
+    : swap.amountIn
+  const { feeEstimate } = useSwapDepositFee(
     active && swap.isZecSource,
     zcashSource,
     fundingSource,
     feeTier,
-    swap
+    { amountIn: depositAmount, depositAddress },
+    {
+      refreshOnExpiry: false,
+      scopeKey: JSON.stringify([quote?.quoteHandle, depositAddress, depositAmount])
+    }
   )
   const standardFeeZats = previewFeeZats('standard', feeEstimate.feeByTier.standard)
   const selectedFeeZats = previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier])
@@ -827,19 +866,6 @@ export function usePublicIncognitoSwap(
           t
         )
       : null
-
-  const omniSelected = Boolean(
-    active &&
-    domain === 'public' &&
-    quote &&
-    liveQuoteRequest &&
-    requiresOmniAccount(quote.router, liveQuoteRequest.request)
-  )
-  const omni = useOmniTrade(
-    omniSelected && viewStep === 'input' ? (quote?.quoteHandle ?? null) : null,
-    liveQuoteRequest?.request,
-    onOmniFinalized
-  )
 
   const hasShieldedSource =
     hasManagedZcashDestination && zcashOptions.some(option => option.type === 'shielded')
@@ -1066,7 +1092,7 @@ export function usePublicIncognitoSwap(
         (formFee.required && !formFee.ready) ||
         Boolean(swapGasBalanceNotice))
     const zecFeePending =
-      swap.isZecSource && Boolean(quote) && (!swap.depositAddress || !selectedFee.ready)
+      swap.isZecSource && Boolean(quote) && (!depositAddress || !selectedFee.ready)
     const quoteReady = nearDirectExchange
       ? Boolean(
           walletOwnedSource?.family === 'near' &&
@@ -1354,7 +1380,6 @@ export function usePublicIncognitoSwap(
     },
     formFee,
     feeEstimate,
-    estimateDeposit,
     maximum,
     sourceTokens,
     destinationTokens,
@@ -1363,6 +1388,9 @@ export function usePublicIncognitoSwap(
     privateExecutionAddresses,
     destinationTarget,
     refreshQuote: () => {
+      if (getState().quoteError === SWAP_PROVIDER_UNAVAILABLE) {
+        inputQuote.selectedProvider.current = null
+      }
       if (getState().viewStep === 'review') {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)
@@ -1374,6 +1402,9 @@ export function usePublicIncognitoSwap(
       }
       setRefreshTick(value => value + 1)
     },
+    routesOpen: inputQuote.routesOpen,
+    setRoutesOpen: inputQuote.setRoutesOpen,
+    selectedProvider: inputQuote.selectedProvider,
     selectProviderRoute: async (routeIndex: number) => {
       if (
         !quote ||
@@ -1394,15 +1425,19 @@ export function usePublicIncognitoSwap(
           void rheaSwapClient.discard(selected.quoteHandle).catch(() => {})
           return
         }
+        inputQuote.selectedProvider.current = selected.router
         patch({ quote: selected })
+        void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
         swap.setAmountOut(formatBaseUnitDecimalAmount(selected.estimatedOut, tokenOut.decimals))
         patch({
           amountOut: formatBaseUnitDecimalAmount(selected.estimatedOut, tokenOut.decimals)
         })
       } catch (error) {
         if (requestSequence === sequence.current) {
-          patch({ quote: null, quoteKey: null, amountOut: '' })
+          void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+          patch({ quote: null, quoteKey: null, review: null, amountOut: '', depositAddress: '' })
           swap.setAmountOut('')
+          swap.setDepositAddress('')
           const quoteFailure = getRheaSwapQuoteFailure(error)
           patch({ quoteRetryable: quoteFailure.retryable, quoteError: quoteFailure.message })
           swap.setQuoteError(quoteFailure.message)

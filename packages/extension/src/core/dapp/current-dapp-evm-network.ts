@@ -17,6 +17,7 @@ export interface CurrentDAppEvmNetworkState {
     chainId: string
     displayName: string
     iconChain: string
+    requiresApproval: boolean
   }>[]
   readonly selectionContext: CurrentDAppEvmNetworkSelectionContext
 }

@@ -24,6 +24,7 @@ export function PortfolioTabs({
   scroll,
   route,
   scope,
+  activityAccountCatalog,
   incognito,
   portfolio,
   connectedDApps,
@@ -33,6 +34,7 @@ export function PortfolioTabs({
   readonly scroll: ReturnType<typeof useHomeScrollPosition>
   readonly route: ReturnType<typeof useRouteSync>
   readonly scope: ReturnType<typeof useScope>
+  readonly activityAccountCatalog: ReturnType<typeof useScope>['accountCatalog']
   readonly incognito: Pick<
     ReturnType<typeof useIncognito>,
     'assetDomain' | 'isShieldView' | 'incognito'
@@ -91,7 +93,7 @@ export function PortfolioTabs({
         </PageTabsList>
         {sync && <ZcashSyncProgress className="shrink-0" {...sync} />}
       </div>
-      <div className="flex flex-1 flex-col">
+      <div inert={scope.accountContextChanging} className="flex flex-1 flex-col">
         {isShieldView ? (
           <TabsContent value="providers" className="mt-0">
             {activeTab === 'providers' && (
@@ -155,7 +157,7 @@ export function PortfolioTabs({
             network={scope.currentNetwork}
             portfolio={assets.model}
             accountNetworks={storageV2Account?.networks}
-            accountCatalog={scope.accountCatalog}
+            accountCatalog={activityAccountCatalog}
             accountMode={accountMode}
             allExecutionModes={isShieldView}
             filterAssetId={activityFilterAssetId ?? undefined}

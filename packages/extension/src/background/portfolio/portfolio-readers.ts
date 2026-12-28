@@ -1,13 +1,10 @@
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { BalanceReaderContext } from '@/infrastructure/chains/readers'
+import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { formatLogError, logger } from '@/lib/logger'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import {
-  createEvmBalanceRpc,
-  createNearBalanceSource,
-  createSolanaBalanceSource
-} from '@/services/balance/rpc-sources'
+import { createNearBalanceSource, createSolanaBalanceSource } from '@/services/balance/rpc-sources'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { useWalletStore } from '@/store/wallet-store'
@@ -25,7 +22,7 @@ export function createPortfolioReaderContext(
   return {
     common,
     evmNetworks,
-    evmRpc: (config, chainId) => createEvmBalanceRpc(DEFAULT_NETWORK, config, chainId),
+    evmRpc: config => createConfiguredEvmRpcClient(DEFAULT_NETWORK, config),
     identityReaders: accountIdentityReaders,
     bitcoin: () => ({
       portfolio: createBackgroundBitcoinPortfolioCoordinator(),

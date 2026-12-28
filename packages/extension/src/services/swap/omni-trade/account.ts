@@ -5,16 +5,21 @@ import {
 } from '@rhea-finance/cross-chain-aggregation-dex'
 import { RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
 import { resolveMcaSigner, type McaSigner } from '@/services/clients/crosschain-dex/protocol'
-import type { OmniAccountState, OmniPaymentTransaction } from '@/services/swap/rhea/rhea-swap-model'
+import type {
+  OmniAccountState,
+  OmniPaymentTransaction,
+  OmniSetupFee
+} from '@/services/swap/rhea/rhea-swap-model'
 import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
 import {
+  feeContracts,
   fundingAssets,
   fundingQuote,
   paymentAmount,
   paymentFailed,
   units,
-  type FundingAsset
+  type FundingRoute
 } from '@/services/swap/omni-trade/funding'
 import type { OmniAccountAction } from '@/core/swap/rhea-swap-request'
 
@@ -28,6 +33,11 @@ export interface OmniWalletContext {
   rpcUrl: string
   assertActive: () => Promise<void>
   signMessage: (message: string) => Promise<string>
+  payment: (chainId: string) => Promise<OmniPaymentContext>
+}
+
+export interface OmniPaymentContext {
+  assertActive: () => Promise<void>
   balance: (tokenAddress: string) => Promise<string>
   fund: (input: {
     tokenAddress: string
@@ -48,12 +58,9 @@ export interface OmniReceiptStore {
   delete(key: string): Promise<void>
 }
 
-interface FundingReview {
-  source: FundingAsset
+interface FundingReview extends FundingRoute {
   amount: string
   fee: string
-  output: string
-  balance?: string
 }
 
 type Review = Pick<OmniWalletContext, 'fromChain' | 'unlockEpoch' | 'quoteHandle'> & {
@@ -79,21 +86,56 @@ async function reviewFunding(
   wallet: unknown
 ): Promise<OmniAccountState> {
   const preview = JSON.stringify({ w: [wallet], b: { r: 'BurrowRegisterAndSupply' }, s: ['00'] })
-  const results = await Promise.allSettled(
-    (fundingAssets.get(context.fromChain) ?? []).map(async source => {
-      const fee = await accounts.getCreateMcaFee(source.feeTokenId)
-      const output = await paymentAmount(context.rpcUrl, source.feeTokenId, fee)
-      const [quote, balance] = await Promise.all([
-        fundingQuote(context, source, output, preview, true),
-        context
-          .balance(source.tokenAddress)
-          .then(units)
-          .catch(() => undefined)
-      ])
-      return { source, fee, output, amount: quote.amount, balance }
+  const costs = Object.values(feeContracts).map(async feeTokenId => {
+    const fee = await accounts.getCreateMcaFee(feeTokenId)
+    const output = await paymentAmount(context.rpcUrl, feeTokenId, fee)
+    return { feeTokenId, fee, output }
+  })
+  const settlements = (await Promise.allSettled(costs)).flatMap(result =>
+    result.status === 'fulfilled' ? [result.value] : []
+  )
+  const solana = context.fromChain === 'solana'
+  const networks = [...fundingAssets].filter(
+    ([chainId]) => chainId.startsWith('solana:') === solana
+  )
+  const results = await Promise.all(
+    networks.map(async ([chainId, assets]) => {
+      const payment = await context.payment(chainId).catch(() => null)
+      if (!payment) return []
+      return Promise.all(
+        assets.map(async source => {
+          const balance = payment
+            .balance(source.tokenAddress)
+            .then(units)
+            .catch(() => undefined)
+          const preferred = source.token === 'USDC' ? feeContracts.USDC : feeContracts.USDT
+          const routes = [...settlements].sort(
+            (left, right) =>
+              Number(right.feeTokenId === preferred) - Number(left.feeTokenId === preferred)
+          )
+          let choice: FundingReview | undefined
+          for (const settlement of routes) {
+            const route = { chainId, source, ...settlement }
+            const quote = await fundingQuote(context.sender, route, preview, true).catch(() => null)
+            if (quote) {
+              choice = { ...route, amount: quote.amount }
+              break
+            }
+          }
+          const fee: OmniSetupFee = {
+            chainId,
+            token: source.token,
+            decimals: source.decimals,
+            amount: choice?.amount,
+            balance: await balance
+          }
+          return { choice, fee }
+        })
+      )
     })
   )
-  const choices = results.flatMap(result => (result.status === 'fulfilled' ? [result.value] : []))
+  const options = results.flat()
+  const choices = options.flatMap(({ choice }) => (choice ? [choice] : []))
   if (!choices.length) throw new Error('MCA setup fee unavailable on this network')
   await context.assertActive()
   reviews.set(key, {
@@ -104,15 +146,20 @@ async function reviewFunding(
     expires: Date.now() + 300000,
     choices
   })
-  return {
-    kind: 'create',
-    fees: choices.map(({ source, amount, balance }) => ({
-      token: source.token,
-      decimals: source.decimals,
-      amount,
-      ...(balance === undefined ? {} : { balance })
-    }))
+  function rank(fee: OmniSetupFee) {
+    if (!fee.amount) return 3
+    if (fee.balance === undefined) return 1
+    return BigInt(fee.balance) >= BigInt(fee.amount) ? 0 : 2
   }
+  const fees = options
+    .map(option => option.fee)
+    .sort(
+      (left, right) =>
+        rank(left) - rank(right) ||
+        Number(right.chainId === `eip155:${context.fromChain}`) -
+          Number(left.chainId === `eip155:${context.fromChain}`)
+    )
+  return { kind: 'create', fees }
 }
 
 export async function resolveOmniAccount(
@@ -225,33 +272,31 @@ async function resolveAccount(
   if (!mcaAccountId && action.kind === 'create' && !receipt) {
     const choice =
       approved && review.kind === 'create'
-        ? review.choices.find(entry => entry.source.token === action.token)
+        ? review.choices.find(
+            entry => entry.chainId === action.chainId && entry.source.token === action.token
+          )
         : undefined
     if (!choice || choice.amount !== action.maxAmount) throw new Error('Refresh the MCA setup fee')
-    const { source, fee, output } = choice
+    const { source, feeTokenId, fee, output } = choice
+    const payment = await context.payment(choice.chainId)
     try {
       const result = await accounts.createMca({
         ...signer,
-        feeTokenId: source.feeTokenId,
+        feeTokenId,
         maxFeeAmount: fee,
-        beforeSign(plan) {
+        async beforeSign(plan) {
           if (plan.feeAmount !== fee) throw new Error('MCA setup fee changed')
+          await payment.assertActive()
         },
         funding: {
           async fund(plan) {
-            const quote = await fundingQuote(
-              context,
-              source,
-              output,
-              plan.customRecipientMsg,
-              false
-            )
+            const quote = await fundingQuote(context.sender, choice, plan.customRecipientMsg, false)
             if (BigInt(quote.amount) > BigInt(action.maxAmount))
               throw new Error('MCA payment exceeds review')
             const [balance, currentFee, currentOutput, bound] = await Promise.all([
-              context.balance(source.tokenAddress),
-              accounts.getCreateMcaFee(source.feeTokenId),
-              paymentAmount(context.rpcUrl, source.feeTokenId, fee),
+              payment.balance(source.tokenAddress),
+              accounts.getCreateMcaFee(feeTokenId),
+              paymentAmount(context.rpcUrl, feeTokenId, fee),
               accounts.getMcaByWallet(identity)
             ])
             if (bound || currentFee !== fee || currentOutput !== output)
@@ -261,7 +306,7 @@ async function resolveAccount(
             await context.assertActive()
             if (Date.now() >= quote.deadline) throw new Error('MCA payment expired')
             const marker = { kind: 'creating' as const, depositAddress: quote.depositAddress }
-            const transaction = await context.fund({
+            const transaction = await payment.fund({
               ...quote,
               async beforeBroadcast() {
                 if (intent || Date.now() >= quote.deadline) throw new Error('Invalid MCA payment')

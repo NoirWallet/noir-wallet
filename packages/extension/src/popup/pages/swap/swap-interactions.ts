@@ -29,6 +29,8 @@ export interface SwapInteractions {
   refreshQuote: () => void
   retryCatalog: () => void
   selectMaximum: () => void
+  routesOpen: boolean
+  setRoutesOpen: (open: boolean) => void
   selectProviderRoute: (routeIndex: number) => void
   acceptNewPrice: () => void
   changeDomain: (domain: SwapBalanceDomain) => void

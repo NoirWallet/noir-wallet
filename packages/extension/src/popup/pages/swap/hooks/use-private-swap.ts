@@ -431,12 +431,24 @@ export function usePrivateSwap(
     onExpire: () => setRefreshTick(value => value + 1)
   })
 
-  const { estimateDeposit, feeEstimate } = useSwapDepositFee(
+  const depositReview = nativeQuoteState.quote?.review
+  const { feeEstimate } = useSwapDepositFee(
     nativeActive,
     selectedZecSource?.option,
     fundingSource,
     feeTier,
-    swap
+    {
+      amountIn: depositReview?.amountZec ?? swap.amountIn,
+      depositAddress: depositReview?.depositAddress ?? ''
+    },
+    {
+      refreshOnExpiry: false,
+      scopeKey: JSON.stringify([
+        depositReview?.quoteId,
+        depositReview?.depositAddress,
+        depositReview?.amountZec
+      ])
+    }
   )
 
   const canManageNear = canAuthorizeNearConfidentialShield(
@@ -1294,7 +1306,6 @@ export function usePrivateSwap(
     nativeQuote: nativeQuoteState.quote,
     nativeReady: nativeQuoteState.ready,
     feeEstimate,
-    estimateDeposit,
     fundingSource,
     zcashSourceAddress: selectedZecSource?.option.address,
     applyShieldPickerKey,
@@ -1330,8 +1341,10 @@ export function usePrivateSwap(
       else if (nativeActive) nativeMaximum.selectMaximum()
     },
     refreshQuote: () => {
-      if (nativeActive) setRefreshTick(value => value + 1)
-      else previewState.retry()
+      if (nativeActive) {
+        patch({ nativeReview: null, viewStep: 'input' })
+        setRefreshTick(value => value + 1)
+      } else previewState.retry()
     },
     retryCatalog: () => {
       swap.retryTokenCatalog()

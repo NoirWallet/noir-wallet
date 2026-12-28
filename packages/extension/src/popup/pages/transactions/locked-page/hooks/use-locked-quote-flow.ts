@@ -490,8 +490,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     setRefreshTick(current => current + 1)
   }, [])
 
-  useRheaSwapQuote({
+  const { routesOpen, setRoutesOpen } = useRheaSwapQuote({
     viewStep: viewStep,
+    autoRefresh: false,
+    paused: swap.isQuoting || preparing || sending,
     recoveringApproval,
     scopeKey: walletSourcesScope ?? '',
     request: liveQuoteRequest,
@@ -1217,6 +1219,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     reviewedFeeTier: activeReviewFeeTier,
     quoteRetryable,
     retryQuote,
+    routesOpen,
+    setRoutesOpen,
     preparedFeeUnaffordable,
     reviewBalanceSymbol,
     gasStationSupported: Boolean(config.allowGasStation) && gasStationCatalog.supported,

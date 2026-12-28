@@ -117,6 +117,7 @@ export class RheaSwapSessionCoordinator {
   readonly catalog: RheaSwapCatalog
   private readonly loadViewerChoice: LoadConfidentialViewerChoice | undefined
   private readonly createHandle: () => string
+  private readonly enableOmniTrade: boolean
   private readonly reportDedup = new Map<string, DedupPromise<RheaSwapSubmissionView>>()
   private readonly sessionQueues = new Map<string, { queue: SerialTaskQueue; active: number }>()
   private clearingSessions = false
@@ -128,12 +129,14 @@ export class RheaSwapSessionCoordinator {
     options: {
       readonly now?: () => number
       readonly createHandle?: () => string
+      readonly enableOmniTrade?: boolean
       readonly loadViewerChoice?: LoadConfidentialViewerChoice
     } = {}
   ) {
     this.catalog = new RheaSwapCatalog(client)
     this.loadViewerChoice = options.loadViewerChoice
     this.now = options.now ?? Date.now
+    this.enableOmniTrade = options.enableOmniTrade ?? false
     this.createHandle = options.createHandle ?? (() => crypto.randomUUID())
   }
 
@@ -150,7 +153,8 @@ export class RheaSwapSessionCoordinator {
       value,
       signal,
       privateSwapScope,
-      canSignMca
+      canSignMca,
+      this.enableOmniTrade
     )
     const quoteHandle = `rhea-quote:${this.createHandle()}`
     const record: RheaSwapQuoteSessionRecord = Object.freeze({

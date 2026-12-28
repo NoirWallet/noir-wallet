@@ -123,12 +123,16 @@ export async function reviewZcashDepositFee(
     feeByTier: Record<FeeTier, number | null>
     retry: () => void
   },
-  estimate: () => Promise<DepositEstimate>
+  estimate?: () => Promise<DepositEstimate>
 ) {
   const selected = selectDepositFee(feeEstimate, feeTier)
-  const payment = resolveReviewedPayment(selected, selected, await estimate())
+  const payment = estimate
+    ? resolveReviewedPayment(selected, selected, await estimate())
+    : selected.ready
+      ? selected.payment
+      : null
   if (!payment) {
-    feeEstimate.retry()
+    if (estimate) feeEstimate.retry()
     return null
   }
   const feeZats = selected.feeZats ?? previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier])

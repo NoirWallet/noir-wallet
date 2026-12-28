@@ -37,7 +37,8 @@ export async function requestRheaSwapQuote(
   value: unknown,
   signal: AbortSignal | undefined,
   privateSwapScope: RheaSwapQuoteScope | undefined,
-  canSignMca: boolean
+  canSignMca: boolean,
+  enableOmniTrade: boolean
 ): Promise<{ request: QuoteRequest; quote: Quote }> {
   const parsed = parseRheaSwapQuoteRequest(value)
   const purpose = privateSwapScope?.purpose
@@ -50,10 +51,13 @@ export async function requestRheaSwapQuote(
   }
   const base = toRheaSwapProtocolRequest(parsed, purpose)
   const request: QuoteRequest =
-    purpose === 'wallet-swap' &&
-    !base.confidentiality &&
-    (base.fromChain === 'near' || (canSignMca && resolveMcaWallet(base)))
-      ? { ...base, enableOmniTrade: true }
+    purpose === 'wallet-swap' && !base.confidentiality
+      ? {
+          ...base,
+          enableOmniTrade:
+            enableOmniTrade &&
+            (base.fromChain === 'near' || (canSignMca && Boolean(resolveMcaWallet(base))))
+        }
       : base
   if (
     !isRheaQuoteFundingScopeValid(

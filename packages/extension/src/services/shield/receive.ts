@@ -16,6 +16,8 @@ import { listExternalShieldReceiveAssets } from './deposit-route'
 import { parseTokenBalanceDecimal } from '@/services/tokens/token-balance-format'
 import type { TokenPickerBalance } from '@/services/tokens/token-selector-visibility'
 
+export const SHIELD_RECEIVE_SLIPPAGE_BPS = 1
+
 type ExternalAsset = ReturnType<typeof listExternalShieldReceiveAssets>[number]
 
 export type ShieldReceiveRoute = Readonly<{

@@ -24,19 +24,22 @@ function actor(walletId, accountId, chainIds = [eth, polygon]) {
 
 function readInput(overrides = {}) {
   const selected = actor(ledgerWalletId, ledgerAccountId)
+  const account = { walletId: ledgerWalletId, accountId: ledgerAccountId }
   return {
-    origin,
+    connection: {
+      origin,
+      evmAuthorization: { accounts: [account], binding: account },
+      evmNetworkState: { activeChainId: eth, approvedChainIds: [eth] }
+    },
     sourceChainId: eth,
     actor: selected,
+    executionMode: 'main',
     networkMode: 'mainnet',
     networkModeMatches: true,
-    authorizedAccounts: [{ walletId: ledgerWalletId, accountId: ledgerAccountId }],
     authorizationRevision: 4,
-    authorizationSnapshot: 'ledger-grant',
     unlockEpoch: 'epoch-1',
     runtimeKey: 'runtime-1',
     catalog,
-    caip25Scopes: null,
     ...overrides
   }
 }
@@ -53,7 +56,8 @@ test('an authorized EVM-only account can list site networks without a legacy wal
   assert.equal(state.selectionContext.walletId, ledgerWalletId)
   assert.equal(state.selectionContext.accountId, ledgerAccountId)
   assert.equal(state.selectionContext.unlockEpoch, 'epoch-1')
-  assert.equal(state.selectionContext.authorizationSnapshot, 'ledger-grant')
+  assert.equal(state.options[0].requiresApproval, false)
+  assert.equal(state.options[1].requiresApproval, true)
 })
 
 test('site network listing stays on the authorized account when another account is active', () => {
@@ -71,31 +75,25 @@ test('site network listing stays on the authorized account when another account 
   )
   assert.equal(resolveCurrentDAppEvmNetworkState(readInput({ unlockEpoch: null })), null)
   assert.equal(resolveCurrentDAppEvmNetworkState(readInput({ networkModeMatches: false })), null)
-  assert.equal(
-    resolveCurrentDAppEvmNetworkState(readInput({ actor: null, authorizedAccounts: null })),
-    null
-  )
+  assert.equal(resolveCurrentDAppEvmNetworkState(readInput({ actor: null })), null)
 })
 
-test('a CAIP-25 scope limits site networks to the active account', () => {
-  const state = resolveCurrentDAppEvmNetworkState(
-    readInput({
-      caip25Scopes: [
-        {
-          chainId: eth,
-          methods: [],
-          notifications: [],
-          accounts: [{ walletId: ledgerWalletId, accountId: ledgerAccountId }]
-        },
-        {
-          chainId: polygon,
-          methods: [],
-          notifications: [],
-          accounts: [{ walletId: hotWalletId, accountId: hotAccountId }]
-        }
-      ]
-    })
-  )
+test('a CAIP-25 site can add an unscoped network but not use another account’s scope', () => {
+  const input = readInput()
+  const scope = {
+    chainId: eth,
+    methods: ['eth_accounts'],
+    notifications: [],
+    accounts: input.connection.evmAuthorization.accounts
+  }
+  input.connection.caip25Session = { scopes: [scope] }
+  assert.equal(resolveCurrentDAppEvmNetworkState(input).options[1].requiresApproval, true)
+  input.connection.caip25Session.scopes.push({
+    ...scope,
+    chainId: polygon,
+    accounts: [{ walletId: hotWalletId, accountId: hotAccountId }]
+  })
+  const state = resolveCurrentDAppEvmNetworkState(input)
   assert.deepEqual(
     state?.options.map(option => option.chainId),
     [eth]
@@ -115,9 +113,7 @@ test('network switch permission follows the storage account, not an empty legacy
     false
   )
   assert.equal(
-    evmDAppNetworkActorAuthorized(null, [
-      { walletId: ledgerWalletId, accountId: ledgerAccountId }
-    ]),
+    evmDAppNetworkActorAuthorized(null, [{ walletId: ledgerWalletId, accountId: ledgerAccountId }]),
     false
   )
 })

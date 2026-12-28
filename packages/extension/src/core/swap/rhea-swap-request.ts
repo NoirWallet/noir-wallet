@@ -1,4 +1,5 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { findBuiltinEvmNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteMode } from './rhea-quote-view'
 import { MAX_SWAP_SLIPPAGE_BPS } from './slippage'
@@ -185,11 +186,11 @@ export interface RheaSwapQuoteRequest {
   readonly confidentiality?: 'basic'
 }
 
-export type OmniSetupFeeToken = 'USDC' | 'USDT'
+export type OmniSetupFeeToken = 'USDC' | 'USDT' | 'USDT0'
 
 export type OmniAccountAction =
   | { kind: 'check' }
-  | { kind: 'create'; token: OmniSetupFeeToken; maxAmount: string }
+  | { kind: 'create'; chainId: string; token: OmniSetupFeeToken; maxAmount: string }
   | { kind: 'upgrade'; maxAmount: string }
 
 export function assertRheaSwapFields(
@@ -327,9 +328,21 @@ export function readRheaSwapRawAmount(value: unknown, label: string): string {
   return value
 }
 
-export function readOmniSetupFeeToken(value: unknown): OmniSetupFeeToken {
-  if (value !== 'USDC' && value !== 'USDT') throw new Error('Invalid setup fee token')
-  return value
+export function readOmniSetupFeeAsset(value: Record<string, unknown>): {
+  chainId: string
+  token: OmniSetupFeeToken
+} {
+  const chainId = readRheaSwapString(value.chainId, 'MCA payment chain', 64)
+  if (
+    chainId !== getSolanaNetworkConfig('mainnet').chainId &&
+    !findBuiltinEvmNetworkConfig('mainnet', chainId)
+  ) {
+    throw new Error('Invalid setup fee chain')
+  }
+  const { token } = value
+  if (token !== 'USDC' && token !== 'USDT' && token !== 'USDT0')
+    throw new Error('Invalid setup fee token')
+  return { chainId, token }
 }
 
 export function parseOmniAccountAction(value: unknown): OmniAccountAction {
@@ -342,13 +355,13 @@ export function parseOmniAccountAction(value: unknown): OmniAccountAction {
   if (kind === 'create' || kind === 'upgrade') {
     assertRheaSwapFields(
       value,
-      kind === 'create' ? ['kind', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
+      kind === 'create' ? ['kind', 'chainId', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
       [],
       'Omni Trade confirmation'
     )
     const maxAmount = readRheaSwapRawAmount(value.maxAmount, 'Maximum fee')
     return kind === 'create'
-      ? { kind, token: readOmniSetupFeeToken(value.token), maxAmount }
+      ? { kind, ...readOmniSetupFeeAsset(value), maxAmount }
       : { kind, maxAmount }
   }
   throw new Error('Invalid Omni Trade action')

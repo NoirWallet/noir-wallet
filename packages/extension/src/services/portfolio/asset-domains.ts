@@ -8,7 +8,7 @@ import {
   domainBalanceFamily,
   embeddedConfidentialRaw,
   portfolioUsesIndependentConfidentialValuation,
-  selectDomainBalanceRaw,
+  selectDomainBalanceRaw as getAssetDomainRaw,
   type PortfolioDomain
 } from '@/core/portfolio/domain-balance-policy'
 import {
@@ -17,6 +17,7 @@ import {
   type NearConfidentialSummary
 } from '@/core/portfolio/near-confidential-holdings'
 
+export { getAssetDomainRaw }
 export type AssetDomain = PortfolioDomain
 export type TransferDomain = Exclude<AssetDomain, 'all'>
 
@@ -35,27 +36,6 @@ export function getTransferDomainBalanceRaw(
     return null
   }
   return getAssetDomainRaw(asset, domain)
-}
-
-function completeRawParts(totalRaw: string, parts: readonly (string | undefined)[]): boolean {
-  return (
-    parts.every(part => part !== undefined) &&
-    parts.reduce<bigint>((sum, part) => sum + BigInt(part ?? '0'), 0n) === BigInt(totalRaw)
-  )
-}
-
-export function getAssetDomainRaw(asset: PortfolioAssetView, domain: AssetDomain): string | null {
-  // NEAR splits stay on the portfolio policy. Zcash public raw includes Bonsai.
-  if (domainBalanceFamily(asset) !== 'zcash') return selectDomainBalanceRaw(asset, domain)
-  const { balance } = asset
-  if (domain === 'all') return balance.totalRaw
-  if (domain === 'private') return '0'
-  const bonsai = balance.bonsaiRaw ?? '0'
-  if (!completeRawParts(balance.totalRaw, [balance.transparentRaw, balance.shieldedRaw, bonsai])) {
-    return null
-  }
-  if (domain === 'public') return (BigInt(balance.transparentRaw!) + BigInt(bonsai)).toString()
-  return balance.shieldedRaw ?? null
 }
 
 export function projectDisplayAsset(

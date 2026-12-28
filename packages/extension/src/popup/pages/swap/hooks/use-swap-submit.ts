@@ -44,6 +44,7 @@ import { parseShieldSwapZecSourceParam } from '@/services/shield/swap-zec-source
 import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
+import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
@@ -157,7 +158,7 @@ export function useSwapSubmit(
   const confirm = useCallback(async () => {
     if (submitting.current) return
     const state = getState()
-    if (state.viewStep !== 'review' || state.preparing || state.sending) return
+    if (state.viewStep !== 'review' || state.preparing || state.sending || state.quoting) return
     const checkingStatus = state.confidentialReview?.planId === review.uncertainPlan.current
     if (!checkingStatus && state.quoteAcceptanceLabel) return
     if (!checkingStatus && (await handoffWalletConfirm(hostedSigning))) return
@@ -165,6 +166,8 @@ export function useSwapSubmit(
       submitting.current ||
       getState().scopeKey !== state.scopeKey ||
       review.currentScope.current !== state.scopeKey ||
+      getState().quoting ||
+      getState().quote?.quoteHandle !== state.quote?.quoteHandle ||
       getState().viewStep !== 'review'
     )
       return
@@ -261,16 +264,13 @@ export function useSwapSubmit(
         ) {
           throw new Error('Intents Swap quote changed. Review again.')
         }
-        let payment
-        try {
-          payment = await reviewZcashDepositFee(feeTier, privateSwap.feeEstimate, () =>
-            privateSwap.estimateDeposit(feeTier, nativeReview.depositAddress)
-          )
-        } catch (error) {
-          if (recoverZcashSyncRequired(error, privateSwap.feeEstimate.retry)) return
-          throw error
+        const payment = await reviewZcashDepositFee(feeTier, privateSwap.feeEstimate)
+        if (!payment) {
+          if (nativeReview.expiresAt <= Date.now() + 5_000 || privateSwap.feeEstimate.feeQuote) {
+            privateSwap.refreshQuote()
+          }
+          return
         }
-        if (!payment) return
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -307,6 +307,7 @@ export function useSwapSubmit(
           )
           return
         }
+        if (result.step === 'refresh-fee') return privateSwap.refreshQuote()
         if (
           isDepositResult(result) &&
           (result.step === 'success' || result.step === 'pending' || result.txHash)
@@ -366,16 +367,11 @@ export function useSwapSubmit(
       }
       if (!nearReview && publicSwap.swap.isZecSource) {
         if (!publicSwap.zcashSource || !publicSwap.fundingSource) return
-        let payment
-        try {
-          payment = await reviewZcashDepositFee(feeTier, publicSwap.feeEstimate, () =>
-            publicSwap.estimateDeposit(feeTier)
-          )
-        } catch (error) {
-          if (recoverZcashSyncRequired(error, publicSwap.feeEstimate.retry)) return
-          throw error
+        const payment = await reviewZcashDepositFee(feeTier, publicSwap.feeEstimate)
+        if (!payment) {
+          if (publicSwap.feeEstimate.feeQuote) publicSwap.refreshQuote()
+          return
         }
-        if (!payment) return
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -397,6 +393,7 @@ export function useSwapSubmit(
           )
           return
         }
+        if (result.step === 'refresh-fee') return publicSwap.refreshQuote()
         if (isDepositResult(result) && result.step === 'success') {
           if (result.txHash) {
             await rheaSwapClient.recordTransactionSubmission(state.quote.quoteHandle, result.txHash)
@@ -497,6 +494,11 @@ export function useSwapSubmit(
       })
       if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
     } catch (error) {
+      if (error instanceof ZcashFeeQuoteExpiredError) {
+        if (state.nativeReview) privateSwap?.refreshQuote()
+        else if (publicSwap?.swap.isZecSource) publicSwap.refreshQuote()
+        return
+      }
       if (
         recoverZcashSyncRequired(error, () => {
           publicSwap?.feeEstimate.retry()

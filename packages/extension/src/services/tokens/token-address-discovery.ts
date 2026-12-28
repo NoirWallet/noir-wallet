@@ -1,5 +1,7 @@
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
+import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
   decodeNearContractId,
@@ -7,8 +9,6 @@ import {
   NEAR_MAINNET_CHAIN_ID,
   nearOperationProtocolAssetId
 } from '@/core/chains/near/near-portfolio-assets'
-import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { type RheaSwapToken } from '@/services/swap/rhea'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

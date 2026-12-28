@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { privateKeyToAccount } from 'viem/accounts'
 import {
   createRheaSwapSignedOrderGraph,
   parseTransactionId,
@@ -25,6 +26,7 @@ import { normalizeOrderStatus } from '../../../src/services/clients/crosschain-d
 import { parseOmniAccountResult } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/confidential/funding-api.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/transactions/rhea-swap-asset-identity.ts'
+import { parseOmniAccountAction } from '../../../src/core/swap/rhea-swap-request.ts'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
@@ -69,8 +71,12 @@ function storage(area = 'local') {
   return values
 }
 
-for (const operation of ['create', 'upgrade']) {
-  it(`does not repeat an MCA ${operation} after submission loses its response`, async test => {
+for (const [operation, fromChain] of [
+  ['create', 'solana'],
+  ['create', '56'],
+  ['upgrade', 'solana']
+]) {
+  it(`does not repeat an MCA ${operation} from ${fromChain} after submission loses its response`, async test => {
     const values = storage()
     for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
       const original = Object.getOwnPropertyDescriptor(globalThis, key)
@@ -81,7 +87,13 @@ for (const operation of ['create', 'upgrade']) {
       })
     }
     const account = `wallet.${RHEA_MCA_MANAGER}`
-    const depositAddress = 'So11111111111111111111111111111111111111112'
+    const evm = fromChain === '56' ? privateKeyToAccount(`0x${'11'.repeat(32)}`) : null
+    const depositAddress = evm
+      ? `0x${'12'.repeat(20)}`
+      : 'So11111111111111111111111111111111111111112'
+    const ethUsdt = '0xdac17f958d2ee523a2206206994597c13d831ec7'
+    let paid
+    let settlement
     let bound = operation === 'upgrade'
     let current = false
     let signatures = 0
@@ -97,18 +109,25 @@ for (const operation of ['create', 'upgrade']) {
       unlockEpoch: 'active',
       walletId: 'wallet:omni',
       accountId: 'account:omni',
-      fromChain: 'solana',
-      sender: '11111111111111111111111111111111',
+      fromChain,
+      sender: evm?.address.toLowerCase() ?? '11111111111111111111111111111111',
       rpcUrl: 'https://near.test',
       assertActive: async () => {},
-      balance: async () => '5000000',
-      async fund({ beforeBroadcast }) {
-        await beforeBroadcast()
-        return loseResponse()
+      async payment(chainId) {
+        if (evm && !['eip155:56', 'eip155:1'].includes(chainId)) throw new Error('Disabled network')
+        return {
+          assertActive: async () => {},
+          balance: async address => (!evm || address === ethUsdt ? '5000000' : '0'),
+          async fund({ tokenAddress, beforeBroadcast }) {
+            paid = { chainId, tokenAddress }
+            await beforeBroadcast()
+            return loseResponse()
+          }
+        }
       },
-      async signMessage() {
+      async signMessage(message) {
         signatures++
-        return 'mock-business-signature'
+        return evm ? evm.signMessage({ message }) : 'mock-business-signature'
       }
     }
     test.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -118,7 +137,10 @@ for (const operation of ['create', 'upgrade']) {
         return Response.json([{ key: 'GAS_FEE', value: '{"near":"100"}' }])
       if (path === '/api/1click/status') return Response.json({ status: 'SUCCESS' })
       const body = JSON.parse(init.body)
-      if (path === '/api/1click/quote')
+      if (path === '/api/1click/quote') {
+        if (evm && body.destinationAsset.endsWith('usdt.tether-token.near'))
+          return Response.json({ message: 'No liquidity available' }, { status: 400 })
+        if (!body.dry) settlement = body.destinationAsset
         return Response.json({
           quoteRequest: body,
           quote: {
@@ -128,6 +150,7 @@ for (const operation of ['create', 'upgrade']) {
             deadline: body.deadline
           }
         })
+      }
       if (body.params.request_type === 'view_account') {
         return Response.json({ result: { code_hash: (current ? 'A' : 'B').repeat(44) } })
       }
@@ -143,12 +166,35 @@ for (const operation of ['create', 'upgrade']) {
       })
     })
     const run = action => resolveOmniAccount(context, action, omniReceiptStore)
-    const review = await run({ kind: 'check' })
+    const review = parseOmniAccountResult(await run({ kind: 'check' }))
     assert.equal(review.kind, operation)
+    if (evm) {
+      assert.equal(review.fees.length, 4)
+      assert.equal(review.fees[0].chainId, 'eip155:1')
+      assert.equal(review.fees[0].token, 'USDT')
+      await assert.rejects(
+        run({
+          kind: 'create',
+          chainId: 'eip155:137',
+          token: 'USDT',
+          maxAmount: review.fees[0].amount
+        }),
+        /Refresh/
+      )
+      await run({ kind: 'check' })
+    } else if (operation === 'create') {
+      assert.equal(review.fees.length, 2)
+      assert.ok(review.fees.every(fee => fee.chainId.startsWith('solana:')))
+    }
     assert.equal(signatures, 0)
     const action =
       operation === 'create'
-        ? { kind: operation, token: 'USDC', maxAmount: review.fees[0].amount }
+        ? parseOmniAccountAction({
+            kind: operation,
+            chainId: review.fees[0].chainId,
+            token: review.fees[0].token,
+            maxAmount: review.fees[0].amount
+          })
         : { kind: operation, maxAmount: review.amount }
     const [first, retry] = await Promise.all([run(action), run(action)])
     assert.deepEqual(parseOmniAccountResult(first), {
@@ -164,6 +210,13 @@ for (const operation of ['create', 'upgrade']) {
     assert.deepEqual(await run({ kind: 'check' }), first)
     assert.equal(submissions, 1)
     assert.equal(signatures, 1)
+    if (evm) {
+      assert.deepEqual(paid, { chainId: 'eip155:1', tokenAddress: ethUsdt })
+      assert.equal(
+        settlement,
+        '1cs_v1:near:nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1'
+      )
+    }
     bound = current = true
     assert.deepEqual(await run({ kind: 'check' }), { kind: 'ready', mcaAccountId: account })
     assert.equal(values.size, 0)

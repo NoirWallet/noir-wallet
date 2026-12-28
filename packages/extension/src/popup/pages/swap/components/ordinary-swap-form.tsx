@@ -122,6 +122,8 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       }
       retryQuoteLabel={state.retryQuoteLabel ?? undefined}
       onRefreshQuote={actions.refreshQuote}
+      routesOpen={actions.routesOpen}
+      setRoutesOpen={actions.setRoutesOpen}
       onSelectProviderRoute={actions.selectProviderRoute}
       onGetQuote={() => (state.connectRequired ? actions.connect() : actions.getQuote())}
     />

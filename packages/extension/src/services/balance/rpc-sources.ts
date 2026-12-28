@@ -1,4 +1,3 @@
-import type { EvmNetworkConfig } from '@/config/networks'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { resolveKeyDomain } from '@/core/accounts/application'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
@@ -11,8 +10,6 @@ import {
   resolveNearRuntimeNetworkConfig,
   resolveSolanaRuntimeNetworkConfig
 } from '@/core/chains/solana-near-runtime-config'
-import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
-import { resolvePreferredEvmPortfolioRpc } from '@/infrastructure/chains/evm/evm-portfolio-batch'
 import {
   createFastNearAccountTokenClient,
   createConfiguredNearRpcClient,
@@ -29,13 +26,6 @@ import {
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { Network } from '@/types'
-
-export function createEvmBalanceRpc(network: Network, config: EvmNetworkConfig, chainId: string) {
-  return {
-    rpc: createConfiguredEvmRpcClient(network, config),
-    resolvePreferredBalanceRpc: () => resolvePreferredEvmPortfolioRpc(network, chainId)
-  }
-}
 
 export function createSolanaBalanceSource(network: Network, settings?: ChainEndpointSettings) {
   const { chainId, rpcUrl } = resolveSolanaRuntimeNetworkConfig(network, settings)

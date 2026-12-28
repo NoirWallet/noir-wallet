@@ -5,6 +5,7 @@ import { ConfidentialFundingApi } from '../../../src/services/clients/near-inten
 import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/near-dapp-codecs.ts'
 import { OneClickSwapProvider } from '../../../src/services/swap/providers/one-click/provider.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
+import { resolveSwapProviderQuote } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
@@ -948,6 +949,25 @@ test('Zcash Swap quotes bind the funding scope, account, and selected build', as
           service.quote(quoteRequest, undefined, { ...privateScope, zcashFundingSource })
         ).rejects.toThrow(/funding source/)
       }
+    }
+  )
+  await testContext.test(
+    'refresh keeps the chosen provider across reordered routes and never substitutes a missing one',
+    async () => {
+      const [alternate] = raw.allQuotes
+      const other = { ...alternate, router: 'other' }
+      raw.allQuotes = [other, { ...alternate, amountOut: '2350' }]
+      const refreshed = await service.quote(quoteRequest, undefined, scope)
+      const matched = await resolveSwapProviderQuote(refreshed, selected.router, service)
+      expect(await service.readQuoteView(matched.quoteHandle)).toMatchObject({
+        router: selected.router,
+        estimatedOut: '2350'
+      })
+      expect(await sessions.get(refreshed.quoteHandle)).toBeNull()
+      raw.allQuotes = [other]
+      const missing = await service.quote(quoteRequest, undefined, scope)
+      expect(await resolveSwapProviderQuote(missing, selected.router, service)).toBeNull()
+      expect(await sessions.get(missing.quoteHandle)).toBeNull()
     }
   )
   now = 20_001
@@ -2565,9 +2585,13 @@ test('quote and build remain bound across a session-store reload', async () => {
     )
     expect(await emptyOutputSessions.get('rhea-quote:empty-output')).toBeNull()
   }
-  const replacedBuildService = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore(), {
-    now: () => 2_000
-  })
+  const replacedBuildService = new RheaSwapSessionCoordinator(
+    client,
+    new MemoryRheaSwapQuoteSessionStore(),
+    {
+      now: () => 2_000
+    }
+  )
   const replacedBuildQuote = await replacedBuildService.quote(confidentialQuoteRequest)
   await expect(
     replacedBuildService.readQuoteSecurityContext(replacedBuildQuote.quoteHandle)
@@ -2679,10 +2703,14 @@ test('quote and build remain bound across a session-store reload', async () => {
       fundingSource: 'bonsai'
     })
   ).rejects.toThrow(/funding source/i)
-  const walletSwapService = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore(), {
-    now: () => 2_000,
-    createHandle: () => 'wallet-swap-source'
-  })
+  const walletSwapService = new RheaSwapSessionCoordinator(
+    client,
+    new MemoryRheaSwapQuoteSessionStore(),
+    {
+      now: () => 2_000,
+      createHandle: () => 'wallet-swap-source'
+    }
+  )
   const walletSwapQuote = await walletSwapService.quote(confidentialQuoteRequest, undefined, {
     ...privateSwapScope,
     purpose: 'wallet-swap'

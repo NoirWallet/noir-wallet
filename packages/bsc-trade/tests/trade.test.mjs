@@ -1,9 +1,21 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { encodeAbiParameters, encodeFunctionData, parseAbi, parseAbiParameters } from 'viem'
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionData,
+  encodeFunctionResult,
+  parseAbi,
+  parseAbiParameters
+} from 'viem'
 
-import { assertEvmTaskCall, FOUR_MEME_BSC } from '@noir-wallet/bsc-trade'
+import {
+  assertEvmTaskCall,
+  EvmSimulationUnavailableError,
+  FOUR_MEME_BSC,
+  planEvmTrade
+} from '@noir-wallet/bsc-trade'
 
 function evmAddress(label) {
   return `0x${createHash('sha256').update(label).digest('hex').slice(0, 40)}`
@@ -97,6 +109,9 @@ test('a task address signs only the four.meme and PancakeSwap calls the wallet p
     gachaBuyCall(token, 10n, 1n, 0n),
     call(gacha, 'sell', [token, 10n, 1n, 0n, '0x']),
     call(FOUR_MEME_BSC.zec, 'approve', [gacha, max]),
+    // Nor does its TokenManager2 buy, which takes the bnbZEC it approved.
+    call(tokenManager2, 'buyTokenAMAP', [token, 10n, 1n]),
+    call(FOUR_MEME_BSC.zec, 'approve', [tokenManager2, max]),
     call(token, 'approve', [tokenManager2, max]),
     call(token, 'approve', [gacha, max]),
     call(token, 'approve', [pancakeRouter, max]),
@@ -141,7 +156,7 @@ test('a task address signs only the four.meme and PancakeSwap calls the wallet p
     gachaBuyCall(token, 10n, 1n, 10n, 0n, '0x01'),
     gachaBuyCall(token, 10n, 1n, 10n, 1n),
     gachaBuyCall(token, 10n, 1n, 0n, 0n, '0x01'),
-    call(FOUR_MEME_BSC.zec, 'approve', [tokenManager2, max]),
+    call(FOUR_MEME_BSC.zec, 'approve', [helper3, max]),
     gachaBuyCall(USDT, 10n, 1n, 10n),
     call(gacha, 'sell', [token, 10n, 1n, 1n, '0x']),
     call(gacha, 'sell', [token, 10n, 1n, 2n, '0x01']),
@@ -242,5 +257,236 @@ test('a task address swaps BNB and a ZEC-priced token only through bnbZEC, and o
     approve(zec, pancakeSmartRouter)
   ]) {
     expect(() => assertEvmTaskCall(item, leg)).toThrow('Task addresses only sign')
+  }
+})
+
+const ZEC = FOUR_MEME_BSC.zec
+const GWEI = 1_000_000_000n
+const TOKENS_PER_ZEC = 1_000n
+const ZEC_TRADE_ABI = parseAbi([
+  'function swapExactTokensForTokensSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline)'
+])
+
+/**
+ * One four.meme token priced in bnbZEC, as BSC runs it: TokenManager2 charges 1%, checks a sale's
+ * minimum before that fee, takes sales in whole gwei only, fills a buy as far as the curve goes and
+ * stops trading a full curve; a graduated token trades on PancakeSwap V2, less its tax.
+ */
+function fourMemeZecChain({ token, leg, graduated = false, left = 10n ** 24n, tax = 0n }) {
+  const chain = { simulationDown: false, held: 0n }
+  const afterTax = amount => amount - (amount * tax) / 100n
+  const pancake = (from, amount) =>
+    from === ZEC ? amount * TOKENS_PER_ZEC : amount / TOKENS_PER_ZEC
+  const run = (state, call) => {
+    if (BigInt(call.value) !== 0n) throw new Error('No BNB goes along')
+    const to = call.to.toLowerCase()
+    const { functionName, args } = decodeFunctionData({
+      abi: [...FOUR_MEME_ABI, ...ZEC_TRADE_ABI],
+      data: call.data
+    })
+    const pay = (amount, minimum) => {
+      if (amount < minimum) throw new Error('Slippage')
+      return amount
+    }
+    if (functionName === 'balanceOf') return { [ZEC]: state.zec, [token]: state.held }[to] ?? 0n
+    if (functionName === 'approve') {
+      state.approved.add(`${to}:${args[0].toLowerCase()}`)
+      return 1n
+    }
+    const spends = asset => {
+      if (!state.approved.has(`${asset}:${to}`)) throw new Error('allowance')
+    }
+    if (to === FOUR_MEME_BSC.tokenManager2 && !graduated && state.left > 0n) {
+      if (functionName === 'buyTokenAMAP') {
+        spends(ZEC)
+        const [, funds, minimum] = args
+        const taken = funds < state.left ? funds : state.left
+        state.held += pay(afterTax(taken * TOKENS_PER_ZEC), minimum)
+        state.zec -= taken
+        state.left -= taken
+        return 0n
+      }
+      if (functionName === 'sellToken') {
+        spends(token)
+        const [, , amount, minimum] = args
+        if (amount % GWEI !== 0n) throw new Error('GW')
+        const gross = pay(amount / TOKENS_PER_ZEC, minimum)
+        state.held -= amount
+        state.zec += afterTax(gross - gross / 100n)
+        return 0n
+      }
+    }
+    if (to === FOUR_MEME_BSC.pancakeRouter && graduated) {
+      const [amountIn, minimum, path, recipient] = args
+      const [from, out] = path.map(item => item.toLowerCase())
+      if (recipient.toLowerCase() !== leg) throw new Error('recipient')
+      spends(from)
+      if (from === ZEC) {
+        state.zec -= amountIn
+        state.held += pay(afterTax(pancake(ZEC, amountIn)), minimum)
+      } else {
+        if (out !== ZEC) throw new Error('path')
+        state.held -= amountIn
+        state.zec += pay(pancake(token, afterTax(amountIn)), minimum)
+      }
+      return 0n
+    }
+    throw new Error('Disabled')
+  }
+  const port = {
+    blockNumber: async () => 100n,
+    estimateGas: async () => '0x30d40',
+    async call(to, data) {
+      const { functionName, args } = decodeFunctionData({ abi: FOUR_MEME_ABI, data })
+      const result = value =>
+        encodeFunctionResult({ abi: FOUR_MEME_ABI, functionName, result: value })
+      const manager = FOUR_MEME_BSC.tokenManager2
+      if (functionName === 'getTokenInfo') {
+        return result([2n, manager, ZEC, 1n, 100n, 0n, 1n, 1n, 1n, 1n, 1n, graduated])
+      }
+      if (functionName === 'tryBuy') {
+        const funds = args[2]
+        const taken = funds < left ? funds : left
+        const fee = taken / 100n
+        return result([manager, ZEC, taken * TOKENS_PER_ZEC, taken - fee, fee, 0n, funds, funds])
+      }
+      if (functionName === 'trySell') {
+        const gross = args[1] / TOKENS_PER_ZEC
+        return result([manager, ZEC, gross - gross / 100n, gross / 100n])
+      }
+      if (functionName === 'getAmountsOut') {
+        const [amountIn, path] = args
+        return result([amountIn, pancake(path[0].toLowerCase(), amountIn)])
+      }
+      if (functionName === 'allowance') return result(2n ** 256n - 1n)
+      throw new Error(`unexpected call ${functionName}`)
+    },
+    async simulate({ blocks }) {
+      if (chain.simulationDown) throw new EvmSimulationUnavailableError('down')
+      let state = { zec: 10n ** 24n, held: chain.held, left, approved: new Set() }
+      return blocks.map(calls =>
+        calls.map(call => {
+          const next = { ...state, approved: new Set(state.approved) }
+          try {
+            const word = run(next, call)
+            state = next
+            const returnData = `0x${word.toString(16).padStart(64, '0')}`
+            return { success: true, returnData, gasUsed: 100_000n, nativeIn: 0n }
+          } catch {
+            return { success: false, returnData: '0x', gasUsed: 30_000n, nativeIn: 0n }
+          }
+        })
+      )
+    }
+  }
+  const plan = async (side, amountIn, pay = 'zec') => {
+    const planned = await planEvmTrade(port, {
+      side,
+      token,
+      leg,
+      amountIn: amountIn.toString(),
+      slippageBps: 100,
+      nowMs: 1_800_000_000_000,
+      pay
+    })
+    // Whatever it plans, the check before signing lets through.
+    assertEvmTaskCall(planned, leg)
+    const { functionName, args } = decodeFunctionData({
+      abi: [...FOUR_MEME_ABI, ...ZEC_TRADE_ABI],
+      data: planned.data
+    })
+    return { ...planned, functionName, args }
+  }
+  return { chain, plan }
+}
+
+test('a ZEC task buys and sells a four.meme token priced in ZEC on its curve', async () => {
+  const token = evmAddress('zec-curve-token')
+  const leg = evmAddress('zec-curve-leg')
+  const { chain, plan } = fourMemeZecChain({ token, leg, tax: 3n })
+  const { tokenManager2 } = FOUR_MEME_BSC
+
+  // It pays exactly what was asked in bnbZEC, whole gwei or not, and no BNB.
+  const spent = 5_000_000_000_000_123n
+  const received = (spent * TOKENS_PER_ZEC * 97n) / 100n
+  const bought = await plan('buy', spent)
+  expect(bought).toMatchObject({
+    route: 'four.meme',
+    to: tokenManager2,
+    value: '0',
+    spender: tokenManager2,
+    amountIn: spent.toString(),
+    outAmount: received.toString(),
+    functionName: 'buyTokenAMAP'
+  })
+  expect(bought.args.slice(1)).toEqual([spent, (received * 99n) / 100n])
+
+  // A sale goes out in whole gwei. TokenManager2 checks its minimum before the fee and the tax,
+  // and the leg is told what reaches it after both.
+  chain.held = 5_000_000_000_123_456_789n
+  const amount = 5_000_000_000_000_000_000n
+  const gross = amount / TOKENS_PER_ZEC
+  const sold = await plan('sell', chain.held)
+  expect(sold).toMatchObject({
+    to: tokenManager2,
+    value: '0',
+    spender: tokenManager2,
+    amountIn: ((chain.held / GWEI) * GWEI).toString(),
+    functionName: 'sellToken'
+  })
+  const whole = await plan('sell', amount)
+  expect(whole.args.slice(2)).toEqual([amount, (gross * 99n) / 100n])
+  expect(whole.outAmount).toBe(((((gross * 99n) / 100n) * 97n) / 100n).toString())
+
+  // A return sells without the node's simulation too, and for a task found on chain, which no
+  // longer says it pays in ZEC.
+  chain.simulationDown = true
+  const returned = await plan('sell', amount, 'bnb')
+  expect(returned).toMatchObject({ to: tokenManager2, functionName: 'sellToken' })
+  expect(returned.args).toEqual(whole.args)
+  await expect(plan('buy', spent)).rejects.toThrow('could not check this buy')
+})
+
+test('a four.meme buy that would empty a ZEC curve is refused, as it could not be sold back', async () => {
+  const token = evmAddress('zec-full-token')
+  const leg = evmAddress('zec-full-leg')
+  const { plan } = fourMemeZecChain({ token, leg, left: 10n ** 16n })
+  await expect(plan('buy', 2n * 10n ** 16n)).rejects.toThrow('buy less')
+  await expect(plan('buy', 10n ** 16n)).rejects.toThrow('Selling this token right after buying')
+  await expect(plan('buy', 9n * 10n ** 15n)).resolves.toMatchObject({ route: 'four.meme' })
+})
+
+test('a ZEC task trades a graduated four.meme token on PancakeSwap against bnbZEC, less its tax', async () => {
+  const token = evmAddress('zec-graduated-token')
+  const leg = evmAddress('zec-graduated-leg')
+  const { chain, plan } = fourMemeZecChain({ token, leg, graduated: true, tax: 3n })
+  const { pancakeRouter } = FOUR_MEME_BSC
+  const spent = 5n * 10n ** 15n
+  const received = (spent * TOKENS_PER_ZEC * 97n) / 100n
+  const bought = await plan('buy', spent)
+  expect(bought).toMatchObject({
+    route: 'pancakeswap-v2',
+    to: pancakeRouter,
+    value: '0',
+    spender: pancakeRouter,
+    outAmount: received.toString()
+  })
+  expect(bought.args[1]).toBe((received * 99n) / 100n)
+  expect(bought.args[2].map(item => item.toLowerCase())).toEqual([ZEC, token])
+
+  chain.held = received
+  const back = (received * 97n) / 100n / TOKENS_PER_ZEC
+  const sold = await plan('sell', received)
+  expect(sold).toMatchObject({ to: pancakeRouter, outAmount: back.toString() })
+  expect(sold.args.slice(0, 2)).toEqual([received, (back * 99n) / 100n])
+  expect(sold.args[2].map(item => item.toLowerCase())).toEqual([token, ZEC])
+})
+
+test('a BNB task does not buy four.meme tokens priced in ZEC', async () => {
+  const leg = evmAddress('bnb-task-leg')
+  for (const graduated of [false, true]) {
+    const token = evmAddress(`bnb-task-token-${graduated}`)
+    const { plan } = fourMemeZecChain({ token, leg, graduated })
+    await expect(plan('buy', 10n ** 16n, 'bnb')).rejects.toThrow('Only a ZEC task buys')
   }
 })
