@@ -331,6 +331,20 @@ async function submitFourMemeReport(input: FourMemeReportContext): Promise<strin
       ...(input.stored.depositAddress ? { depositAddress: input.stored.depositAddress } : {}),
       ...(input.stored.estimatedOut ? { estimatedOut: input.stored.estimatedOut } : {}),
       quoteId: input.stored.quoteId,
+      historyCursor: input.stored.historyCursor,
+      saveHistoryCursor: historyCursor =>
+        persistStatus(
+          input.scope,
+          input.direction,
+          {
+            status: input.stored.status,
+            referenceId: input.stored.referenceId,
+            requestId: input.stored.requestId,
+            transactionHash: input.stored.transactionHash,
+            historyCursor
+          },
+          true
+        ),
       recovering: input.recovering
     })
     if (reportRecordId) {

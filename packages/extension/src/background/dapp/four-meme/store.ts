@@ -1,6 +1,7 @@
 import type { FourMemeDirection, FourMemeScope } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
 import { readRheaSwapReportRecordId } from '@/services/clients/crosschain-dex/protocol'
+import type { FourMemeHistoryCursor } from '@/services/dapp/four-meme/order-status'
 
 export const FOUR_MEME_STATUSES = Object.freeze([
   'awaiting-deposit',
@@ -36,6 +37,7 @@ export interface FourMemeStatusRecord {
   readonly receivingBalanceRaw?: string
   readonly quoteId?: string
   readonly reportRecordId?: string
+  readonly historyCursor?: FourMemeHistoryCursor
   readonly depositAddress?: string
   readonly amount?: string
   readonly estimatedOut?: string
@@ -226,6 +228,12 @@ function parseStatusRecord(value: unknown): FourMemeStatusRecord | null {
       : {}),
     ...(readRheaSwapReportRecordId(record.reportRecordId)
       ? { reportRecordId: readRheaSwapReportRecordId(record.reportRecordId) }
+      : {}),
+    ...(record.historyCursor &&
+    readRheaSwapReportRecordId(record.historyCursor.firstId) &&
+    Number.isSafeInteger(record.historyCursor.nextPage) &&
+    record.historyCursor.nextPage > 1
+      ? { historyCursor: record.historyCursor }
       : {}),
     ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
       ? { depositAddress: record.depositAddress }
