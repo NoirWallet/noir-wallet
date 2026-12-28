@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
+import { isAmountDraft } from '@/lib/number-format'
 import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { gasStationBalanceScope, gasStationWalletScope } from '@/store/gas-station-store'
@@ -13,6 +14,7 @@ import { useWithdrawQuote } from '../hooks/use-withdraw-quote'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import { GasStationWithdrawAmount } from './amount'
 import { GasStationWithdrawDestination } from './destination'
+import { WITHDRAW_USD_DECIMALS } from './quote'
 import { GasStationWithdrawReview } from './review'
 
 const units = (value: string): bigint => {
@@ -123,7 +125,6 @@ export function GasStationWithdrawDialog({
     )
   )
   const destination = bound[0] ?? ''
-  const validAmount = /^\d+(?:\.\d{1,6})?$/.test(amount) && /[1-9]/.test(amount)
   const quote = useWithdrawQuote({
     open,
     network,
@@ -132,14 +133,18 @@ export function GasStationWithdrawDialog({
     amount,
     recipient: destination
   })
+  const amountError = !isAmountDraft(amount, WITHDRAW_USD_DECIMALS)
+    ? t('swap.invalidAmount')
+    : quote.quoteError && localizeGasStationMessage(quote.quoteError, t)
+  const amountUnits = quote.amountRaw === null ? null : BigInt(quote.amountRaw)
   const canContinue =
     !!scope &&
     !!chain &&
     !!destination &&
     !!balance &&
-    validAmount &&
+    amountUnits !== null &&
     units(balance.debt) === 0n &&
-    units(amount) <= units(balance.available) &&
+    amountUnits <= units(balance.available) &&
     !!selectedToken &&
     quote.quoteReady &&
     !quote.quoteLoading
@@ -225,12 +230,12 @@ export function GasStationWithdrawDialog({
                 )}
               </span>
             </div>
-            {chain && validAmount && units(amount) > units(chain.withdraw_max_usd) && (
+            {chain && amountUnits !== null && amountUnits > units(chain.withdraw_max_usd) && (
               <p role="status">{t('gasStation.manualReview')}</p>
             )}
-            {quote.quoteError && (
+            {amountError && (
               <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-                {localizeGasStationMessage(quote.quoteError, t)}
+                {amountError}
               </p>
             )}
             {error && <p role="alert">{localizeGasStationMessage(error, t)}</p>}

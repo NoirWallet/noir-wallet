@@ -12,7 +12,6 @@ import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/so
 import {
   buildCrossChainPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
-  normalizePrivateBalanceTransferInput,
   resolveCrossChainPrivateWithdrawRoute,
   resolvePrivateBalanceTransferAmount,
   resolvePrivateBalanceTransferSource,
@@ -73,6 +72,11 @@ test('restores a balance transfer draft only for its wallet account and network'
   }
 
   expect(initialBalanceTransferDraft({ ...input, scope })).toEqual(draft)
+  for (const amount of ['1'.repeat(129), '1,5']) {
+    expect(
+      initialBalanceTransferDraft({ ...input, scope, state: { moveDraft: { ...draft, amount } } })
+    ).toMatchObject({ assetId: null, amount: '', maxSelected: false })
+  }
   for (const otherScope of [
     'mainnet:wallet-1:account-2:rpc-1',
     'testnet:wallet-1:account-1:rpc-1'
@@ -171,8 +175,8 @@ test('validates a bidirectional transfer amount against the selected source bala
   ).toEqual({ amountRaw: null, error: 'Insufficient USDC balance' })
 })
 
-test('keeps empty and incomplete amounts non-submittable without an error', () => {
-  for (const amount of ['', '.', '0', '0.', '0.00']) {
+test('keeps empty and zero amounts non-submittable without an error', () => {
+  for (const amount of ['', '0.', '0.00']) {
     expect(
       resolvePrivateBalanceTransferAmount({
         amount,
@@ -184,7 +188,7 @@ test('keeps empty and incomplete amounts non-submittable without an error', () =
   }
 })
 
-test('rejects excess precision, exponent notation, and oversized input', () => {
+test('rejects excess precision for the selected asset', () => {
   expect(
     resolvePrivateBalanceTransferAmount({
       amount: '0.0000001',
@@ -193,8 +197,6 @@ test('rejects excess precision, exponent notation, and oversized input', () => {
       symbol: 'USDC'
     }).error
   ).toBe('Enter a valid amount')
-  expect(normalizePrivateBalanceTransferInput('1e3')).toBeNull()
-  expect(normalizePrivateBalanceTransferInput('1'.repeat(129))).toBeNull()
 })
 
 function nativeDepositAsset(chainId, status = 'available') {
@@ -1609,7 +1611,8 @@ test('keeps the selected Quantum-Safe receiver across Confidential Send and retu
 })
 
 test('rejects a Quantum-Safe destination before requesting a Public Send privately quote', () => {
-  const recipient = 'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
+  const recipient =
+    'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
   expect(() =>
     buildPublicPrivateSendPath({ ...zcashSendScope, recipient, amount: '0.002' })
   ).toThrow(/Invalid/)

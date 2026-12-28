@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { handleRegistryRequest } from '../src/api'
-import { advanceMonitorState, createEmptySnapshot } from '../src/alert-state'
+import { advanceMonitorState, createEmptySnapshot, markNotificationSent } from '../src/alert-state'
 import {
   publishRpcRegistry,
   reconcileStoredAvailability,
@@ -8,6 +8,8 @@ import {
   type EndpointQuarantine
 } from '../src/endpoint-availability'
 import { getMonitorTargets, RPC_REGISTRY, ZCASH_RPC_REGISTRY } from '../src/registry'
+import { getRpcTargets, probeTarget } from '../src/probes'
+import { formatSlackNotification } from '../src/slack'
 import { serveStatusPage } from '../src/status-page'
 import { resultKey, type ProbeResult } from '../src/types'
 import { ZERO_INDEXER_REGISTRY } from '../src/zero-indexer-registry'
@@ -23,6 +25,45 @@ function expectPublicRegistry(actual: unknown, configured: typeof RPC_REGISTRY) 
     }))
   })
 }
+
+test('alerts on a private origin without exposing it or changing the public pool', async () => {
+  const origin = { label: 'Internal', url: 'https://hidden.example.com' }
+  const targets = getRpcTargets(JSON.stringify(origin))
+  const target = targets.find(item => item.url === origin.url)!
+  const results = await probeTarget(
+    target,
+    async () => {
+      throw new Error(`gRPC status 14: upstream ${origin.url}`)
+    },
+    undefined,
+    { only: [{ check: 'GetLatestBlock' }] }
+  )
+  const { snapshot, notifications } = advanceMonitorState(
+    createEmptySnapshot(),
+    results,
+    1,
+    targets
+  )
+  expect(notifications).toMatchObject([{ kind: 'opened', level: 'WARN', failed: 1, total: 1 }])
+  const alert = formatSlackNotification(notifications[0], 1)
+  expect(alert.text).toContain('Internal: GetLatestBlock (gRPC status 14)')
+  expect(JSON.stringify({ results, snapshot, alert })).not.toContain('hidden.example.com')
+  const load = async () => ({ snapshot, quarantine: {} })
+  const page = await serveStatusPage(load)
+  expect(await page.text()).toEqual(await (await serveStatusPage(loadEmptyStatus)).text())
+  const response = await handleRegistryRequest(
+    new Request('https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain'),
+    load
+  )
+  expectPublicRegistry(await response.json(), RPC_REGISTRY)
+  const sent = markNotificationSent(snapshot, notifications[0], 1)
+  const healthy = [{ ...results[0], outcome: 'success' as const, attempts: 1, elapsedMs: 100 }]
+  const once = advanceMonitorState(sent, healthy, 2, targets)
+  expect(once.notifications).toEqual([])
+  expect(advanceMonitorState(once.snapshot, healthy, 3, targets).notifications).toMatchObject([
+    { kind: 'recovery', failed: 0 }
+  ])
+})
 
 test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   const response = await handleRegistryRequest(

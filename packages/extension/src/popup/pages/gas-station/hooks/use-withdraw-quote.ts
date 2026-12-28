@@ -132,6 +132,7 @@ export function useWithdrawQuote(input: {
   }, [quoteEligible, quoteKey])
 
   return {
+    amountRaw,
     shownQuote,
     quoteLoading,
     quoteError:

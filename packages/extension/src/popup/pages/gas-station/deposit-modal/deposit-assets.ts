@@ -3,7 +3,7 @@ import { getZcashChainId } from '@/core/chains/registry'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount, isAmountDraft } from '@/lib/number-format'
 import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { FundingSource, ZcashBalance } from '@/types/wallet'
@@ -93,26 +93,10 @@ export function listDepositAssets(
   })
 }
 
-const USD_AMOUNT_INPUT = /^(?:0|[1-9]\d*)(?:\.\d{0,2})?$/
-
-export function isDepositUsdAmountInput(value: string): boolean {
-  return value === '' || USD_AMOUNT_INPUT.test(value)
-}
-
-export function isDepositTokenAmountInput(value: string, decimals: number): boolean {
-  if (value === '') return true
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) return false
-  if (decimals === 0) return /^(?:0|[1-9]\d*)$/.test(value)
-  return new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{0,${decimals}})?$`).test(value)
-}
-
-function normalizeAmountInput(value: string): string {
-  const withLeadingZero = value.startsWith('.') ? `0${value}` : value
-  return withLeadingZero.endsWith('.') ? withLeadingZero.slice(0, -1) : withLeadingZero
-}
+export const DEPOSIT_USD_DECIMALS = 2
 
 export function usdToToken(usd: string, price: string | null, decimals = 8): string | null {
-  if (!USD_AMOUNT_INPUT.test(usd) || !price) return null
+  if (!usd || !isAmountDraft(usd, DEPOSIT_USD_DECIMALS) || !price) return null
   try {
     const unitPrice = new Big(price)
     if (unitPrice.lte(0)) return null
@@ -124,11 +108,10 @@ export function usdToToken(usd: string, price: string | null, decimals = 8): str
 
 /** Convert a token quantity to a two-decimal USD input value. */
 export function tokenToUsd(token: string, price: string | null): string | null {
-  const amount = normalizeAmountInput(token)
-  if (!amount || !price) return null
+  if (!token || !price) return null
   try {
     const unitPrice = new Big(price)
-    const quantity = new Big(amount)
+    const quantity = new Big(token)
     if (unitPrice.lte(0) || quantity.lt(0)) return null
     return quantity.times(unitPrice).round(2, Big.roundHalfUp).toFixed(2)
   } catch {
@@ -138,11 +121,9 @@ export function tokenToUsd(token: string, price: string | null): string | null {
 
 /** Keep the typed token quantity for quoting, including Max fills of the exact balance. */
 export function resolveDepositTokenAmount(amount: string, decimals: number): string | null {
-  const normalized = normalizeAmountInput(amount)
-  if (!normalized) return '0'
-  if (!isDepositTokenAmountInput(normalized, decimals)) return null
+  if (!isAmountDraft(amount, decimals)) return null
   try {
-    return new Big(normalized).round(decimals, Big.roundDown).toFixed()
+    return new Big(amount || '0').toFixed()
   } catch {
     return null
   }

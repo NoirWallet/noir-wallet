@@ -7,7 +7,7 @@ import {
 } from './alert-state'
 import { getRpcTargets, probeAllTargets, probeTarget } from './probes'
 import { sendSlackNotification } from './slack'
-import { resultKey, type ProbeCheck, type ProbeResult } from './types'
+import { PRIVATE_MAINNET, resultKey, type ProbeCheck, type ProbeResult } from './types'
 import { handleRegistryRequest } from './api'
 import { serveStatusPage } from './status-page'
 import { RPC_REGISTRY } from './registry'
@@ -22,9 +22,9 @@ import {
 const STORAGE_KEY = 'monitor-snapshot-v2'
 const QUARANTINE_KEY = 'endpoint-quarantine-v1'
 const COORDINATOR_NAME = 'rpc-registry'
-const TARGETS = getRpcTargets()
 
 interface Env {
+  PRIVATE_RPC_ORIGIN?: string
   SLACK_WEBHOOK_URL: string
   MONITOR_COORDINATOR: DurableObjectNamespace<MonitorCoordinator>
 }
@@ -45,7 +45,9 @@ export class MonitorCoordinator extends DurableObject<Env> {
     fullHistory: boolean,
     only?: ProbeCheck[]
   ): Promise<ProbeResult[]> {
-    const target = TARGETS.find(item => item.chainId === chainId && item.id === targetId)
+    const target = getRpcTargets(this.env.PRIVATE_RPC_ORIGIN).find(
+      item => item.chainId === chainId && item.id === targetId
+    )
     if (!target) throw new Error('Unknown RPC monitor target')
     return probeTarget(target, fetch, undefined, { fullHistory, only })
   }
@@ -92,23 +94,29 @@ export class MonitorCoordinator extends DurableObject<Env> {
         due.set(key, checks)
       }
     }
+    const configured = getRpcTargets(this.env.PRIVATE_RPC_ORIGIN)
     const targets =
       scheduledTime === undefined
-        ? TARGETS.filter(target => due.has(`${target.chainId}:${target.id}`))
-        : TARGETS
+        ? configured.filter(target => due.has(`${target.chainId}:${target.id}`))
+        : configured
     const results = await probeAllTargets(targets, async ({ chainId, id }) => {
       try {
         const worker = this.env.MONITOR_COORDINATOR.getByName(`probe:${chainId}:${id}`)
         return await worker.probe(chainId, id, fullHistory, due.get(`${chainId}:${id}`))
       } catch (error) {
         console.error(
-          JSON.stringify({ event: 'rpc_probe_failed', chainId, id, error: safeErrorMessage(error) })
+          JSON.stringify({
+            event: 'rpc_probe_failed',
+            chainId,
+            id,
+            error: chainId === PRIVATE_MAINNET ? undefined : safeErrorMessage(error)
+          })
         )
         return []
       }
     })
     const checkedAt = Date.now()
-    const transition = advanceMonitorState(previous, results, checkedAt)
+    const transition = advanceMonitorState(previous, results, checkedAt, configured)
     let snapshot: MonitorSnapshot = transition.snapshot
     if (scheduledTime !== undefined) snapshot.lastScheduledTime = scheduledTime
     const notificationErrors: string[] = []
@@ -122,7 +130,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
     await this.ctx.storage.put({ [STORAGE_KEY]: snapshot, [QUARANTINE_KEY]: quarantine })
     const deadlines = Object.values(snapshot.checks)
       .filter(state =>
-        TARGETS.some(target => target.chainId === state.chainId && target.id === state.targetId)
+        configured.some(target => target.chainId === state.chainId && target.id === state.targetId)
       )
       .flatMap(state => {
         if (state.nextRetryAt === undefined) return []

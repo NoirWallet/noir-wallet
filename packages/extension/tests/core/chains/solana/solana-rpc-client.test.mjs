@@ -7,6 +7,7 @@ import {
   SOLANA_TOKEN_PROGRAMS,
   SolanaRpcError
 } from '../../../../src/infrastructure/chains/solana/solana-rpc-client.ts'
+import { verifySolanaMint } from '../../../../src/services/tokens/solana-mint.ts'
 
 const address = '11111111111111111111111111111111'
 const secondAddress = '11111111111111111111111111111112'
@@ -394,6 +395,67 @@ test.describe('Solana JSON-RPC client', () => {
       method: 'getAccountInfo',
       params: [address, { commitment: 'confirmed', encoding: 'base64' }]
     })
+  })
+
+  test('only verifies initialized mainnet mints with matching decimals', async context => {
+    const input = {
+      chainId: SOLANA_NETWORKS.mainnet.chainId,
+      contractAddress: secondAddress,
+      decimals: 6
+    }
+    const signal = new AbortController().signal
+    let genesisHash = SOLANA_NETWORKS.mainnet.genesisHash
+    let account
+    const accountReads = []
+    context.mock.method(globalThis, 'fetch', async (_url, init) => {
+      const body = JSON.parse(init.body)
+      if (body.method === 'getGenesisHash') return jsonResult(body, genesisHash)
+      expect(body.method).toBe('getAccountInfo')
+      accountReads.push(body.params)
+      return jsonResult(body, { context: { slot: 42 }, value: account })
+    })
+
+    function mint(program, { type = 'mint', isInitialized = true, decimals = 6 } = {}) {
+      return {
+        owner: program.programId,
+        executable: false,
+        lamports: 1,
+        rentEpoch: 1,
+        data: {
+          program: program.name,
+          parsed: { type, info: { isInitialized, decimals } },
+          space: 82
+        }
+      }
+    }
+
+    for (const program of Object.values(SOLANA_TOKEN_PROGRAMS)) {
+      account = mint(program)
+      await expect(verifySolanaMint(input, signal)).resolves.toBeUndefined()
+    }
+    const expectedParams = [secondAddress, { commitment: 'confirmed', encoding: 'jsonParsed' }]
+    expect(accountReads).toEqual([expectedParams, expectedParams])
+
+    const { legacy } = SOLANA_TOKEN_PROGRAMS
+    for (const invalidAccount of [
+      null,
+      { ...mint(legacy), owner: address },
+      mint(legacy, { type: 'account' }),
+      mint(legacy, { isInitialized: false }),
+      mint(legacy, { decimals: 9 })
+    ]) {
+      account = invalidAccount
+      await expect(verifySolanaMint(input, signal)).rejects.toThrow()
+    }
+
+    account = mint(legacy)
+    accountReads.length = 0
+    await expect(
+      verifySolanaMint({ ...input, chainId: SOLANA_NETWORKS.devnet.chainId }, signal)
+    ).rejects.toThrow('Unsupported Solana mint chain')
+    genesisHash = SOLANA_NETWORKS.devnet.genesisHash
+    await expect(verifySolanaMint(input, signal)).rejects.toThrow()
+    expect(accountReads).toEqual([])
   })
 
   test('distinguishes a missing lookup table and rejects forged lookup table accounts', async () => {

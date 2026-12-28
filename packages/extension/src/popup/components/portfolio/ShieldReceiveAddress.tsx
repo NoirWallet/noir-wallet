@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { shieldReceiveFailureMessage } from '@/services/confidential/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -7,7 +8,6 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
 import {
-  externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
@@ -323,7 +323,7 @@ export function ShieldReceiveAddress({
       pendingRequest.current = null
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope)
-        setError(externalShieldDepositFailureMessage(cause))
+        setError(shieldReceiveFailureMessage(cause, t))
     } finally {
       busyRef.current = false
       if (mounted.current && scopeRef.current === requestScope) setBusy(false)

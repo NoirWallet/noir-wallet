@@ -5,6 +5,7 @@ import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Button } from '@/popup/components/ui/button'
 import { Checkbox } from '@/popup/components/ui/checkbox'
 import { Input } from '@/popup/components/ui/input'
@@ -21,6 +22,7 @@ import {
   loopStageLabel,
   spreadEstimateLabel,
   taskFundingReport,
+  TASK_FUNDING_DECIMALS,
   TASK_FUNDING_SYMBOLS,
   TASK_FUNDING_WORK_SHARE_BPS,
   unwindLabel,
@@ -120,19 +122,21 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         onChange={principal => update({ principal })}
       />
       <Field label={t('tasks.totalFromShield', { symbol: TASK_FUNDING_SYMBOLS[form.principal] })}>
-        <Input
-          inputMode="decimal"
+        <AmountInput
+          as={Input}
+          decimals={TASK_FUNDING_DECIMALS[form.principal]}
           placeholder="0.0"
           value={form.total}
-          onChange={event => update({ total: event.target.value.trim() })}
+          onValueChange={total => update({ total })}
         />
       </Field>
       {form.principal === 'usdc' && (
         <Field label={t('tasks.gasPerAddress')}>
-          <Input
-            inputMode="decimal"
+          <AmountInput
+            as={Input}
+            decimals={TASK_FUNDING_DECIMALS.sol}
             value={form.gasPerLeg}
-            onChange={event => update({ gasPerLeg: event.target.value.trim() })}
+            onValueChange={gasPerLeg => update({ gasPerLeg })}
           />
         </Field>
       )}
@@ -156,10 +160,10 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         </Field>
       )}
       <Field label={t('tasks.maxSlippage')}>
-        <Input
-          inputMode="decimal"
+        <AmountInput
+          as={Input}
           value={form.slippagePercent}
-          onChange={event => update({ slippagePercent: event.target.value.trim() })}
+          onValueChange={slippagePercent => update({ slippagePercent })}
         />
       </Field>
       <details className="text-sm">

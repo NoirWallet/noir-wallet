@@ -147,6 +147,7 @@ export function CrossChainSendFormView({
           },
           amount: {
             ariaLabel: `${sourceSymbol} amount`,
+            decimals: feeCoverage?.value === 'cover' ? tokenOut?.decimals : tokenIn?.decimals,
             value: amount,
             onChange: onAmountChange,
             disabled: initializing || sourceAssetsLoading,

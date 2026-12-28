@@ -9,7 +9,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { buildManagedTokenRows, type ManagedTokenRow } from '@/popup/services/managed-token-list'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { userEvmAssetsClient } from '@/popup/services/user-evm-assets-client'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 
 interface ManagedCatalogScope {
   readonly network: Network
