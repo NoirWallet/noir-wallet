@@ -15,9 +15,9 @@ import type { ZcashTxMonitor } from './zcash/zcash-tx-monitor'
 
 type SigningTable = typeof dappSigningAdapters
 type SigningFamily = keyof SigningTable
-type SigningOperation = (...args: never[]) => unknown
+type Operation = (...args: never[]) => unknown
 type SigningScope<Methods> =
-  Extract<Methods[keyof Methods], SigningOperation> extends (
+  Extract<Methods[keyof Methods], Operation> extends (
     scope: infer Scope,
     ...args: never[]
   ) => unknown
@@ -37,6 +37,12 @@ function bindSigning<Family extends SigningFamily>(
   family: Family,
   scope: TrustedSigningScope<Family>
 ): BoundSigning<SigningTable[Family]> {
+  if (!Object.prototype.hasOwnProperty.call(dappSigningAdapters, family)) {
+    throw new Error('Unsupported trusted signing family')
+  }
+  if (typeof scope !== 'object' || scope === null) {
+    throw new Error('Invalid trusted signing scope')
+  }
   const methods = Object.entries(dappSigningAdapters[family]).flatMap(([name, operation]) =>
     typeof operation === 'function' ? [[name, operation.bind(undefined, scope)]] : []
   )
@@ -59,123 +65,107 @@ function bindNativeRecovery(controller: {
   return { recoverSignedTransfers: controller.recoverSignedTransfers.bind(controller) }
 }
 
-const transactions = {
-  bitcoin: (controller: BackgroundBitcoinTransferController) => bindTransfer(controller),
-  evm: (controller: BackgroundEvmTransferRouter) => bindTransfer(controller),
-  near: (controller: BackgroundNearTransferController) => bindTransfer(controller),
-  solana: (controller: BackgroundSolanaTransferController) => bindTransfer(controller)
-}
-
-const dappTransactions = {
-  bitcoin: (controller: BackgroundBitcoinTransferController) => ({
-    approve: controller.approveForDApp.bind(controller)
-  }),
-  evm: (controller: BackgroundEvmTransferController) => ({
-    approve: controller.approveForDApp.bind(controller)
-  })
-}
-
-const monitors = {
-  bitcoin: { getStatus: bitcoinTransactionNetworkAdapter.getTransactionStatus },
-  evm: { getStatus: evmTransactionNetworkAdapter.getTransactionStatus },
-  near: { getStatus: nearTransactionNetworkAdapter.getTransactionStatus },
-  solana: { getStatus: solanaTransactionNetworkAdapter.getTransactionStatus },
-  zcash: { getStatus: zcashTransactionNetworkAdapter.getTransactionStatus }
-} as const satisfies Partial<Record<AdapterFamily, { getStatus: (...args: never[]) => unknown }>>
-
-const recoveries = {
-  near: bindNativeRecovery,
-  solana: bindNativeRecovery,
-  zcash: (monitor: ZcashTxMonitor) => ({
-    recoverUncertainSend: monitor.recoverUncertainSend.bind(monitor),
-    restoreStuckWithdrawals: monitor.restoreStuckWithdrawals.bind(monitor)
-  })
-}
-
-type Factory = (scope: never) => unknown
-type FactoryTable = Partial<Record<AdapterFamily, Factory>>
-type ScopedContext<Table extends FactoryTable, Family extends keyof Table> = {
-  [Name in Family]: {
-    readonly family: Name
-    readonly scope: Parameters<Extract<Table[Name], Factory>>[0]
-  }
-}[Family]
-type Capability<Table, Family extends keyof Table> = ReturnType<Extract<Table[Family], Factory>>
-
-function resolveScoped<Table extends FactoryTable, Family extends keyof Table>(
-  table: {
-    [Name in keyof Table]: (scope: ScopedContext<Table, Name>['scope']) => Capability<Table, Name>
+const trustedRuntimeCapabilities = {
+  bitcoin: {
+    monitor: { getStatus: bitcoinTransactionNetworkAdapter.getTransactionStatus },
+    transaction: (controller: BackgroundBitcoinTransferController) => bindTransfer(controller),
+    dappTransaction: (controller: BackgroundBitcoinTransferController) => ({
+      approve: controller.approveForDApp.bind(controller)
+    })
   },
-  context: ScopedContext<Table, Family>
-): Capability<Table, Family> {
-  return table[context.family](context.scope)
+  evm: {
+    monitor: { getStatus: evmTransactionNetworkAdapter.getTransactionStatus },
+    transaction: (controller: BackgroundEvmTransferRouter) => bindTransfer(controller),
+    dappTransaction: (controller: BackgroundEvmTransferController) => ({
+      approve: controller.approveForDApp.bind(controller)
+    })
+  },
+  near: {
+    monitor: { getStatus: nearTransactionNetworkAdapter.getTransactionStatus },
+    transaction: (controller: BackgroundNearTransferController) => bindTransfer(controller),
+    recovery: bindNativeRecovery
+  },
+  solana: {
+    monitor: { getStatus: solanaTransactionNetworkAdapter.getTransactionStatus },
+    transaction: (controller: BackgroundSolanaTransferController) => bindTransfer(controller),
+    recovery: bindNativeRecovery
+  },
+  zcash: {
+    monitor: { getStatus: zcashTransactionNetworkAdapter.getTransactionStatus },
+    recovery: (monitor: ZcashTxMonitor) => ({
+      recoverUncertainSend: monitor.recoverUncertainSend.bind(monitor),
+      restoreStuckWithdrawals: monitor.restoreStuckWithdrawals.bind(monitor)
+    })
+  }
+} satisfies Partial<Record<AdapterFamily, RuntimeCapabilities>>
+
+type RuntimeCapabilities = {
+  monitor?: { getStatus: Operation }
+  transaction?: ScopedFactory
+  dappTransaction?: ScopedFactory
+  recovery?: ScopedFactory
 }
+
+type ScopedFactory = (scope: never) => unknown
+type RuntimeTable = typeof trustedRuntimeCapabilities
+type RuntimeFamily = keyof RuntimeTable
+type RuntimeContext = {
+  [Family in RuntimeFamily]: {
+    [Kind in keyof RuntimeTable[Family]]: {
+      readonly family: Family
+      readonly capability: Kind
+    } & (RuntimeTable[Family][Kind] extends ScopedFactory
+      ? { readonly scope: Parameters<RuntimeTable[Family][Kind]>[0] }
+      : { readonly scope?: never })
+  }[keyof RuntimeTable[Family]]
+}[RuntimeFamily]
+
+type ExposedCapability<Kind> = Kind extends 'dappTransaction' ? 'transaction' : Kind
+
+type RuntimeResult<Context extends RuntimeContext> = Context extends {
+  family: infer Family extends RuntimeFamily
+  capability: infer Kind
+}
+  ? Kind extends keyof RuntimeTable[Family]
+    ? {
+        [Key in Kind as ExposedCapability<Key>]: RuntimeTable[Family][Key] extends ScopedFactory
+          ? ReturnType<RuntimeTable[Family][Key]>
+          : RuntimeTable[Family][Key]
+      }
+    : never
+  : never
 
 type SigningContext<Family extends SigningFamily> = {
   [Name in Family]: { readonly family: Name; readonly scope: TrustedSigningScope<Name> }
 }[Family] & { readonly capability: 'signing' }
-type MonitorContext<Family extends keyof typeof monitors> = {
-  readonly capability: 'monitor'
-  readonly family: Family
-}
-type TransferContext<Family extends keyof typeof transactions> = ScopedContext<
-  typeof transactions,
-  Family
-> & { readonly capability: 'transaction' }
-type DAppTransferContext<Family extends keyof typeof dappTransactions> = ScopedContext<
-  typeof dappTransactions,
-  Family
-> & { readonly capability: 'dappTransaction' }
-type RecoveryContext<Family extends keyof typeof recoveries> = ScopedContext<
-  typeof recoveries,
-  Family
-> & { readonly capability: 'recovery' }
-
 export function getTrustedChainAdapter<Family extends SigningFamily>(
   context: SigningContext<Family>
 ): { signing: BoundSigning<SigningTable[Family]> }
-export function getTrustedChainAdapter<Family extends keyof typeof monitors>(
-  context: MonitorContext<Family>
-): { monitor: (typeof monitors)[Family] }
-export function getTrustedChainAdapter<Context extends TransferContext<keyof typeof transactions>>(
+export function getTrustedChainAdapter<Context extends RuntimeContext>(
   context: Context
-): { transaction: Capability<typeof transactions, Context['family']> }
-export function getTrustedChainAdapter<
-  Context extends DAppTransferContext<keyof typeof dappTransactions>
->(context: Context): { transaction: Capability<typeof dappTransactions, Context['family']> }
-export function getTrustedChainAdapter<Context extends RecoveryContext<keyof typeof recoveries>>(
-  context: Context
-): { recovery: Capability<typeof recoveries, Context['family']> }
+): RuntimeResult<Context>
 export function getTrustedChainAdapter(
-  context:
-    | SigningContext<SigningFamily>
-    | MonitorContext<keyof typeof monitors>
-    | TransferContext<keyof typeof transactions>
-    | DAppTransferContext<keyof typeof dappTransactions>
-    | RecoveryContext<keyof typeof recoveries>
+  context: SigningContext<SigningFamily> | RuntimeContext
 ): unknown {
-  switch (context.capability) {
-    case 'signing':
-      return { signing: bindSigning(context.family, context.scope) }
-    case 'monitor':
-      return { monitor: monitors[context.family] }
-    case 'transaction':
-      return {
-        transaction: resolveScoped<typeof transactions, keyof typeof transactions>(
-          transactions,
-          context
-        )
-      }
-    case 'dappTransaction':
-      return {
-        transaction: resolveScoped<typeof dappTransactions, keyof typeof dappTransactions>(
-          dappTransactions,
-          context
-        )
-      }
-    case 'recovery':
-      return {
-        recovery: resolveScoped<typeof recoveries, keyof typeof recoveries>(recoveries, context)
-      }
+  const { family, capability, scope } = context
+  if (capability === 'signing') return { signing: bindSigning(family, scope) }
+
+  const registered: RuntimeCapabilities | undefined = Object.prototype.hasOwnProperty.call(
+    trustedRuntimeCapabilities,
+    family
+  )
+    ? trustedRuntimeCapabilities[family]
+    : undefined
+  if (!registered || !Object.prototype.hasOwnProperty.call(registered, capability)) {
+    throw new Error('Unsupported trusted runtime capability')
   }
+  if (capability === 'monitor') {
+    if (scope !== undefined) throw new Error('Unexpected trusted monitor scope')
+    return { monitor: registered.monitor }
+  }
+  const bind = registered[capability]
+  if (!bind || typeof scope !== 'object' || scope === null) {
+    throw new Error('Invalid trusted runtime scope')
+  }
+  return { [capability === 'dappTransaction' ? 'transaction' : capability]: bind(scope as never) }
 }

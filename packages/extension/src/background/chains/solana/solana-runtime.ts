@@ -1,6 +1,11 @@
 import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { getSolanaNetworkConfig } from '@/config/networks'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
+import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { SolanaTransactionMonitor } from '@/services/chains/solana/solana-transaction-monitor'
+import { getTrustedChainAdapter } from '../index'
 import { networkSwitchSolanaPending } from '../../bootstrap/context'
 import { areSolanaOperationsEnabled } from '../../bootstrap/feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
@@ -32,8 +37,26 @@ export const solanaRuntime: FamilyRuntime = {
     onError: error => console.warn('[Solana Transaction Monitor] Poll failed:', error),
     configure: () => {
       const controller = backgroundState.solanaTransferController
+      const { chainId, rpcUrl } = getSolanaNetworkConfig(
+        DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet'
+      )
       backgroundState.solanaTransactionMonitor = controller
-        ? createBackgroundNativeTransactionMonitor('solana', controller)
+        ? createBackgroundNativeTransactionMonitor({
+            family: 'solana',
+            chainId,
+            alarm: SOLANA_TRANSACTION_MONITOR_ALARM,
+            label: CHAIN_FAMILY_POLICY.solana.label,
+            controller: getTrustedChainAdapter({
+              family: 'solana',
+              capability: 'recovery',
+              scope: controller
+            }).recovery,
+            monitor: new SolanaTransactionMonitor({
+              repository: new IndexedDbTransactionRepository(),
+              chainId,
+              rpc: createConfiguredSolanaRpcClient({ chainId, rpcUrl })
+            })
+          })
         : null
     }
   },

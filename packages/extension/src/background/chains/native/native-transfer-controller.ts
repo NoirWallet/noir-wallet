@@ -1,3 +1,4 @@
+import { CHAIN_FAMILY_POLICY, type AdapterFamily } from '@/config/multichain-feature-flags'
 import type { Account, ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
 import type { TransferIntent } from '@/core/chains/contracts/transaction'
@@ -70,7 +71,7 @@ export interface NativeTransferControllerOptions<Context, PrepareInput, Prepared
 }
 
 interface NativeTransferAdapter<Context, PrepareInput, Prepared, Review> {
-  readonly family: 'near' | 'solana'
+  readonly family: AdapterFamily
   readonly maximumAmount: bigint
   parseRecipient(value: string): string
   toPrepareInput(
@@ -103,13 +104,13 @@ export class BackgroundNativeTransferController<
   Prepared,
   Review extends BackgroundNativeTransferReview
 > {
-  private readonly label: 'NEAR' | 'Solana'
+  private readonly label: string
 
   constructor(
     private readonly options: NativeTransferControllerOptions<Context, PrepareInput, Prepared>,
     private readonly adapter: NativeTransferAdapter<Context, PrepareInput, Prepared, Review>
   ) {
-    this.label = adapter.family === 'near' ? 'NEAR' : 'Solana'
+    this.label = CHAIN_FAMILY_POLICY[adapter.family].label
   }
 
   async prepare(
