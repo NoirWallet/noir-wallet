@@ -30,7 +30,8 @@ import {
   activityAddressKey,
   getActivityAddressMode,
   isExternalShieldDepositActivity,
-  resolveOwnedActivitySettlement
+  resolveOwnedActivitySettlement,
+  type ActivityExecutionAddressModes
 } from '@/popup/services/activity-balance-route'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatActivityTokenAmount } from '@/popup/services/portfolio-format'
@@ -311,12 +312,17 @@ export function resolveActivityEvmAssetChainIconAlias(assetId?: string): string 
 
 export function buildActivityExecutionAddressModes(
   networks: readonly AccountNetworkView[]
-): ReadonlyMap<string, 'Public' | 'Confidential'> {
-  const modes = new Map<string, 'Public' | 'Confidential'>()
+): ActivityExecutionAddressModes {
+  const modes = new Map<string, 'Public' | 'Confidential' | 'Shield'>()
   for (const network of networks) {
     for (const address of network.addresses) {
-      modes.set(activityAddressKey(network.chain.id, address.value), 'Public')
-      if (network.chain.family === 'evm') modes.set(address.value.toLowerCase(), 'Public')
+      const mode =
+        network.chain.family === 'zcash' &&
+        (address.privacy === 'shielded' || detectZcashAddressType(address.value) === 'shielded')
+          ? 'Shield'
+          : 'Public'
+      modes.set(activityAddressKey(network.chain.id, address.value), mode)
+      if (network.chain.family === 'evm') modes.set(address.value.toLowerCase(), mode)
     }
     if (network.privateExecutionAddress) {
       modes.set(
@@ -373,7 +379,7 @@ export function getActivitySwapPresentation(
   item: ActivityItem,
   assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>,
   chainMetadata: ReadonlyMap<string, ActivityChainMetadata>,
-  executionAddressModes: ReadonlyMap<string, 'Public' | 'Confidential'> = new Map(),
+  executionAddressModes: ActivityExecutionAddressModes = new Map(),
   confirmedDestination?: TransactionAssetAmount
 ): ActivitySwapPresentation | null {
   if (
@@ -493,7 +499,7 @@ export function getActivitySwapPresentation(
           ? shieldDomainLabel(settlement.domain)
           : (getActivityAddressMode(
               executionAddressModes,
-              item.snapshot?.recipient?.chainId,
+              destinationChainId ?? item.snapshot?.recipient?.chainId,
               recipientAddress
             ) ??
             (recipientAddress

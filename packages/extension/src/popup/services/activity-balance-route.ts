@@ -3,7 +3,10 @@ import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import { getActivityBalanceDomains } from '@/core/activity/activity-balance-domains'
 import { parseAssetId } from '@/core/chains/registry'
 
-export type ActivityExecutionAddressModes = ReadonlyMap<string, 'Public' | 'Confidential'>
+export type ActivityExecutionAddressModes = ReadonlyMap<
+  string,
+  'Public' | 'Confidential' | 'Shield'
+>
 export {
   getActivityBalanceDomains,
   isExternalShieldDepositActivity,
@@ -47,7 +50,7 @@ export function resolveOwnedActivitySettlement(
     return undefined
   }
   const mode = getActivityAddressMode(modes, chainId, address)
-  if (!mode) return undefined
+  if (mode !== 'Public' && mode !== 'Confidential') return undefined
   const hasIndependentSettlement = item.segments.some(segment => {
     const hash = segment.evidence?.transactionHash?.toLowerCase()
     return (
