@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import {
-  BitcoinAddressBalancesCoordinator,
-  projectBitcoinAddressBalanceCatalog
-} from '../../../../src/background/chains/bitcoin/bitcoin-address-balances.ts'
+globalThis.chrome = {
+  storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } }
+}
+
+const { BitcoinAddressBalancesCoordinator, projectBitcoinAddressBalanceCatalog } =
+  await import('../../../../src/background/chains/bitcoin/bitcoin-address-balances.ts')
+const { useWalletStore } = await import('../../../../src/store/wallet-store.ts')
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 
@@ -280,9 +283,16 @@ test('persists an address-type switch only after the target scan completes', asy
       return state
     }
   }
+  const previousReadBlocked = Promise.withResolvers()
+  const previousReadStarted = Promise.withResolvers()
   const inputReservations = {
     list: async scope => {
-      expect(scope.addressType).toBe('p2tr')
+      if (scope.addressType === 'p2wpkh') {
+        previousReadStarted.resolve()
+        await previousReadBlocked.promise
+      } else {
+        expect(scope.addressType).toBe('p2tr')
+      }
       return []
     }
   }
@@ -332,6 +342,13 @@ test('persists an address-type switch only after the target scan completes', asy
     },
     async () => networkEnabled
   )
+  useWalletStore.setState({
+    currentWalletId: chainAccount.scope.keyDomainId,
+    currentAccountId: chainAccount.scope.accountId
+  })
+  const previousRead = successful.readActive()
+  await previousReadStarted.promise
+  expect(successful.readActive()).toBe(previousRead)
   await expect(
     successful.setActive({
       walletId: chainAccount.scope.keyDomainId,
@@ -344,6 +361,9 @@ test('persists an address-type switch only after the target scan completes', asy
     availableRaw: '560'
   })
   expect(writes).toEqual(['p2tr'])
+  await expect(successful.readActive()).resolves.toMatchObject({ activeAddressType: 'p2tr' })
+  previousReadBlocked.resolve()
+  await expect(previousRead).resolves.toMatchObject({ activeAddressType: 'p2wpkh' })
 
   networkEnabled = false
   const readsBeforeDisabled = discoveryReads

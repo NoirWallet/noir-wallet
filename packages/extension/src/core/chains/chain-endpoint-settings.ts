@@ -61,17 +61,6 @@ export const DEFAULT_CHAIN_ENDPOINT_SETTINGS: ChainEndpointSettings = Object.fre
   overrides: Object.freeze([])
 })
 
-let activeChainEndpointSettings: ChainEndpointSettings = DEFAULT_CHAIN_ENDPOINT_SETTINGS
-
-export function setActiveChainEndpointSettings(value?: unknown): ChainEndpointSettings {
-  activeChainEndpointSettings = parseChainEndpointSettings(value)
-  return activeChainEndpointSettings
-}
-
-export function getActiveChainEndpointSettings(): ChainEndpointSettings {
-  return activeChainEndpointSettings
-}
-
 export function getChainEndpointRuntimeKey(settings: ChainEndpointSettings): string {
   return JSON.stringify({
     activeEvmChainId: settings.activeEvmChainId ?? null,
@@ -322,6 +311,18 @@ export function findChainEndpointOverride(
 ): ChainEndpointOverride | undefined {
   const normalized = parseChainId(chainId).id
   return settings.overrides.find(override => override.chainId === normalized)
+}
+
+export function resolveRuntimeRpcConfig<Config extends { chainId: string; rpcUrl: string }>(
+  network: Config,
+  settingsValue: unknown,
+  protocol: ChainRpcProtocol,
+  retired?: ReadonlySet<string>
+): Readonly<Config> {
+  const settings = parseChainEndpointSettings(settingsValue)
+  const rpc = findChainEndpointOverride(settings, network.chainId)?.rpc
+  const rpcUrl = rpc?.protocol === protocol && !retired?.has(rpc.url) ? rpc.url : network.rpcUrl
+  return Object.freeze({ ...network, rpcUrl })
 }
 
 export function withChainEndpointOverride(

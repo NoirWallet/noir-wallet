@@ -9,7 +9,7 @@ import { createReceiveTargetsClient } from '../../../src/services/account/receiv
 import {
   getActiveChainEndpointSettings,
   setActiveChainEndpointSettings
-} from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 
 const keyDomainId = 'wallet:receive-client'
 const accountId = 'account:receive-client:0'

@@ -9,7 +9,7 @@ import {
   isSoftwareAccountPathFamily,
   softwareAccountPath
 } from '@/core/wallet/software-account-path'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
 import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
 import { useTranslation } from '@/i18n'

@@ -11,7 +11,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { ChainIcon } from '../common/ChainIcon'
 import { toast } from '@/store/toast-store'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import {
   readCurrentDAppEvmNetworks,
   selectCurrentDAppEvmNetwork,

@@ -15,7 +15,7 @@ import {
 } from '@/core/chains/near/near-choice-entry'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near-configured-rpc-client'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import type { AccountData } from '@/types'

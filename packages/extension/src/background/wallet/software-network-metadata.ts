@@ -1,6 +1,6 @@
 import type { Network } from '@/types'
 import { isChainFamilyEnabled } from '@/config/multichain-feature-flags'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { networkSwitchBitcoinDerivation } from '../bootstrap/context'
 import { nearBetaEnabled } from '../bootstrap/feature-flags'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'

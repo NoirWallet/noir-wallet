@@ -50,8 +50,6 @@ export interface HistoryProvider {
   ) => Promise<string | null>
 }
 
-export type HistoryProviders = Partial<Record<ChainDefinition['family'], HistoryProvider>>
-
 export interface HistoryRegistration {
   readonly chain: ChainDefinition
   readonly reader: HistoryReader

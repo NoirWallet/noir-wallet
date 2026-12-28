@@ -16,7 +16,8 @@ import {
   parseKeyringCommand,
   parseKeyringCommandId,
   parseKeyringCommandResult,
-  parseKeyringErrorEnvelope
+  parseKeyringErrorEnvelope,
+  parseSigningCommandId
 } from '../../../src/core/keyring/ports/index.ts'
 
 const commandSource = readFileSync(
@@ -54,6 +55,12 @@ function createCommand(overrides = {}) {
 }
 
 test.describe('Keyring command protocol', () => {
+  test('uses opaque product signing command IDs', () => {
+    expect(parseSigningCommandId('signing-command:1')).toBe('signing-command:1')
+    expect(() => parseSigningCommandId('')).toThrow(/SigningCommandId/)
+    expect(() => parseSigningCommandId(' signing-command:1')).toThrow(/SigningCommandId/)
+  })
+
   test('parses a bounded product command without exposing engine handles', () => {
     const command = parseKeyringCommand(createCommand())
 

@@ -7,13 +7,15 @@ import { useActiveAccountNetworks } from '../../../hooks/useActiveAccountNetwork
 import type { useAccountSwitch } from '../../../hooks/useAccountSwitch'
 import { useHomeZcashTipProbe } from '../../../hooks/useHomeZcashTipProbe'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
-import { resolveHomeActionAvailability } from '../utils/home-action-availability'
+import {
+  resolveHomeActionAvailability,
+  resolveHomeSupportsSwap
+} from '../utils/home-action-availability'
 import { selectHomeActions } from '@/services/shield/action-selection'
 import {
   resolveHomeAccountDisplayName,
   resolveHomeEffectiveAccount,
   resolveHomeStorageV2Account,
-  resolveHomeSupportsSwap,
   resolveHomeSupportsZcash,
   resolveShowGasStationEntry,
   resolveShowV1NetworkGuide

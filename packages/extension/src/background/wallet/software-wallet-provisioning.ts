@@ -46,7 +46,7 @@ import { shouldSyncImportedSoftwareWallet } from '@/core/chains/near/mnemonic-im
 import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
 import { logger } from '@/lib/logger'
 import { prepareImportedMnemonicNearAccount } from '../chains/near/near-mnemonic-import'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   parseCredentialGenerationId,
   parseGlobalUnlockEpoch,

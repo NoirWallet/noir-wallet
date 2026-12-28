@@ -82,9 +82,7 @@ export function AddressBook() {
       .getCatalog()
       .then(catalog => {
         if (cancelled) return
-        setAvailableNetworks(
-          getAddressBookNetworkChoices(catalog).filter(choice => choice.family !== 'bitcoin')
-        )
+        setAvailableNetworks(getAddressBookNetworkChoices(catalog, 'settings'))
       })
       .catch(() => {})
     return () => {

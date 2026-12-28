@@ -1,4 +1,8 @@
-import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import {
+  getWalletActivity,
+  pendingOriginChainKey,
+  recheckPendingActivity
+} from '@/services/activity/wallet-activity-client'
 import { getChainAdapter } from '@/services/chains'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
@@ -24,12 +28,9 @@ import {
   currentWalletRoute,
   needsShieldHardwareTab,
   openShieldHardwareTab
-} from '@/services/hardware/wallet-tab'
-import {
-  usesWalletSigning,
-  runWalletConfirm,
-  authorizeWalletOrderStatus
-} from '@/services/hardware/wallet-signing'
+} from '@/popup/lib/wallet-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { authorizeWalletOrderStatus } from '@/popup/lib/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
@@ -275,17 +276,7 @@ export function MultichainActivityDetail({
     network
   ])
 
-  const pendingEvmOrigin =
-    visibleItem.source === 'wallet-v2' &&
-    visibleItem.segments.some(
-      segment =>
-        segment.role === 'origin' &&
-        segment.target.kind === 'onchain' &&
-        segment.target.chainId.startsWith('eip155:') &&
-        (segment.status === 'signed' ||
-          segment.status === 'broadcast' ||
-          segment.status === 'confirming')
-    )
+  const pendingOrigin = pendingOriginChainKey(visibleItem)
   const pendingConfidentialActivity =
     getConfidentialFundingPlanId(visibleItem.id) !== null &&
     visibleItem.status !== 'final' &&
@@ -312,7 +303,7 @@ export function MultichainActivityDetail({
 
   useEffect(() => {
     if (
-      (!pendingEvmOrigin &&
+      (!pendingOrigin &&
         !pendingOrder &&
         !pendingSameChainSwap &&
         !pendingConfidentialActivity &&
@@ -359,14 +350,11 @@ export function MultichainActivityDetail({
         if (active)
           timer = setTimeout(() => void refreshActivity(), pendingZcashReceive ? 15_000 : 3_000)
       }
-      if (active && pendingEvmOrigin && !recheckInFlight) {
+      if (active && pendingOrigin && !recheckInFlight) {
         recheckInFlight = true
-        void chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
-          .catch(() => {})
-          .finally(() => {
-            recheckInFlight = false
-          })
+        void recheckPendingActivity(pendingOrigin).finally(() => {
+          recheckInFlight = false
+        })
       }
     }
     void refreshActivity()
@@ -383,7 +371,7 @@ export function MultichainActivityDetail({
     item.scope.keyDomainId,
     item.source,
     network,
-    pendingEvmOrigin,
+    pendingOrigin,
     pendingOrder,
     authorizingOrder,
     pendingSameChainSwap,

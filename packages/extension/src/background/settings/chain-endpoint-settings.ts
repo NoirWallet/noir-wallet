@@ -2,10 +2,10 @@ import { mapWithConcurrency } from '@/lib/async-utils'
 import {
   findChainEndpointOverride,
   parseChainEndpointSettings,
-  setActiveChainEndpointSettings,
   withActiveEvmChainId,
   type ChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   assertChainEndpointSettingsUnchanged,
   assertCustomEvmNetworksHaveNoPendingTransactions,
@@ -26,11 +26,11 @@ import { attestChainRpc, requireRpcAdapter } from '@/services/account/rpc-adapte
 import {
   SETTINGS_STORAGE_KEY,
   decodePersistedWalletSettings,
-  resolvePersistedNetworkChainEndpointSettings,
+  decodePersistedChainEndpointSettings,
   updatePersistedWalletSettings,
   withWalletSettingsLock
-} from '@/lib/wallet-settings-storage'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+} from '@/infrastructure/persistence/wallet-settings-storage'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { ChromeSessionEvmPendingTransferStore } from '@/infrastructure/chains/evm'
 import {
   IndexedDbStorageV2Repository,
@@ -105,7 +105,7 @@ export class ChainEndpointSettingsCoordinator {
     return setActiveChainEndpointSettings(
       resolveReleasedChainEndpointSettings(
         DEFAULT_NETWORK,
-        resolvePersistedNetworkChainEndpointSettings(stored[SETTINGS_STORAGE_KEY], DEFAULT_NETWORK)
+        decodePersistedChainEndpointSettings(stored[SETTINGS_STORAGE_KEY], DEFAULT_NETWORK)
       )
     )
   }

@@ -1,7 +1,5 @@
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { getSolanaNetworkConfigs, type SolanaNetworkConfig } from '@/config/networks'
 import { resolveSolanaRpcEndpointOptions } from '../managed-rpc-endpoints'
 import { createJsonRpcFailoverFetch } from '../json-rpc-failover-fetch'

@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { createInitialProductChainRegistry, parseAssetId } from '@/core/chains/registry'
 import {
@@ -9,7 +9,7 @@ import {
   type UserEvmAssetCandidate,
   type UserEvmAssetRecord
 } from '@/core/chains/user-assets'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 
 type RuntimeMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
 

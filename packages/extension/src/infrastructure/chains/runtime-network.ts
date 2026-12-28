@@ -1,10 +1,8 @@
 import type { Network } from '@/types'
 import { NETWORKS, type NetworkConfig } from '@/config/networks'
-import { getZcashRpcUrlsForNetwork } from '@/infrastructure/chains/rpc-endpoints'
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
+import { getZcashRpcUrlsForNetwork } from './rpc-endpoints'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from './active-chain-endpoint-settings'
 import { getZcashChainId } from '@/core/chains/registry'
 import { DEFAULT_NETWORK } from './runtime-network-mode'
 

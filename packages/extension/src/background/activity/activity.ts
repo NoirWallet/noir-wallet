@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmTokenReceipt } from '@/services/tokens/detected-evm-asset-coordinator'
 import {
   hasExternalShieldDepositFunding,
@@ -30,7 +30,7 @@ import {
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
 import type { HistoryProvider } from '@/core/chains/contracts/history'
-import { ActivityCoordinator } from '@/infrastructure/activity'
+import { ActivityCoordinator } from '@/services/activity/activity-coordinator'
 import { gasStationFundingIncomingHashes } from '@/core/gas-station/funding-task'
 import { readGasStationFundingTasks } from '../gas-station/gas-station-funding-task'
 import {
@@ -49,7 +49,6 @@ import { recoverRheaWithdrawActivity } from '../swap/rhea/rhea-swap'
 
 export function createBackgroundActivityCoordinator(
   loadLocalReceiptContext: (scope: ActivityScope) => Promise<LocalReceiptContext | undefined>,
-  bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
   onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
   discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>,
@@ -77,7 +76,6 @@ export function createBackgroundActivityCoordinator(
   )
   const { providers, refreshSwapReceipt } = createActivityReaders({
     chains,
-    bitcoinCustomRpcUrl,
     endpointSettings,
     storageRepository,
     onHistoryRead,

@@ -3,13 +3,13 @@ import type { AccountContextInvalidation } from '@/core/accounts/account-context
 import { readBoundSwapBuild } from '../transfer-binding'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createEvmMessageExecution } from '../../chains/evm/evm-signing'
 import { createSolanaSigner } from '../../chains/native/native-signing'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from '../../chains/native/native-transaction-monitor'

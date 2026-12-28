@@ -1,4 +1,3 @@
-import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import {
@@ -17,14 +16,13 @@ import {
 } from '@/services/portfolio/portfolio-request'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { VisibleRecovery } from '@/store/visible-recovery'
+import { RetryScheduler } from '@/lib/retry-scheduler'
 import {
   balanceRetryDelay,
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
 } from '@/core/portfolio/refresh-policy'
-import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
 import type { EvmWalletRuntimeError } from '@/core/chains/evm'
 
 const BALANCE_PORT = 'noir:balances'
@@ -83,40 +81,26 @@ function parseBalanceDemand(value: unknown): BalanceDemand | null {
 }
 
 type BalanceScope = PortfolioReadModel['scope']
-interface BitcoinBalanceSource {
-  readActive(): Promise<BitcoinAddressBalanceCatalog | null>
-  setActive(input: {
-    walletId: string
-    accountId: string
-    addressType: unknown
-  }): Promise<BitcoinAddressBalanceCatalog | null>
-}
 
 interface BalanceStoreOptions extends PortfolioRequestDependencies {
-  readonly bitcoin: BitcoinBalanceSource
   readonly runWithSigningHost: <Result>(
     sender: chrome.runtime.MessageSender,
     read: () => Promise<Result>
   ) => Promise<Result>
   readonly mapRequestError: (error: unknown) => EvmWalletRuntimeError
-  readonly bitcoinAddressBalancesEnabled: boolean
   readonly ready: () => Promise<unknown>
 }
 
 export class BalanceStore {
   private coordinator: BackgroundPortfolioService | null = null
-  private readonly bitcoinReads = new Map<
-    string,
-    ReturnType<typeof this.options.bitcoin.readActive>
-  >()
   private readonly ports = new Map<chrome.runtime.Port, BalanceDemand>()
   private wakeTimer?: ReturnType<typeof setTimeout>
   private wakeTime = Infinity
-  private readonly portfolioRecovery = new VisibleRecovery(
+  private readonly portfolioRecovery = new RetryScheduler(
     () => this.refreshVisiblePortfolio(),
     balanceRetryDelay
   )
-  private readonly confidentialRecovery = new VisibleRecovery(
+  private readonly confidentialRecovery = new RetryScheduler(
     () => this.refreshVisibleConfidential(),
     () => CONFIDENTIAL_RECOVERY_DELAY_MS
   )
@@ -206,24 +190,6 @@ export class BalanceStore {
     return this.coordinator?.isActiveAccount(scope) ?? Promise.resolve(false)
   }
 
-  async setBitcoinAddressType(input: Parameters<typeof this.options.bitcoin.setActive>[0]) {
-    const result = await this.options.bitcoin.setActive(input)
-    this.bitcoinReads.delete(JSON.stringify([input.walletId, input.accountId]))
-    return result
-  }
-
-  readBitcoinAddressBalances() {
-    const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    const key = JSON.stringify([currentWalletId, currentAccountId])
-    const pending = this.bitcoinReads.get(key)
-    if (pending) return pending
-    const read = this.options.bitcoin.readActive().finally(() => {
-      if (this.bitcoinReads.get(key) === read) this.bitcoinReads.delete(key)
-    })
-    this.bitcoinReads.set(key, read)
-    return read
-  }
-
   attach(port: chrome.runtime.Port): boolean {
     if (port.name !== BALANCE_PORT) return false
     if (
@@ -280,21 +246,6 @@ export class BalanceStore {
     sendResponse: (response: unknown) => void,
     sender?: chrome.runtime.MessageSender
   ): boolean {
-    if (message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
-      if (!this.options.bitcoinAddressBalancesEnabled) {
-        sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
-        return true
-      }
-      void this.readBitcoinAddressBalances()
-        .then(result => sendResponse({ result }))
-        .catch(error => {
-          logger.warn(
-            `Bitcoin address balances unavailable: ${error instanceof Error ? error.name : 'UnknownError'}`
-          )
-          sendResponse({ error: 'Bitcoin address balances unavailable' })
-        })
-      return true
-    }
     if (message.type !== 'GET_PORTFOLIO') return false
     const coordinator = this.coordinator
     if (!coordinator) {

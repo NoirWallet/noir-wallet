@@ -1,5 +1,5 @@
 import { getZcashChainId } from '@/core/chains/registry'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { dappHandler } from '../../dapp/dapp-handler'
 import { dispatchDAppChainRequest } from '../../dapp/dapp-network'
 import { createDAppSessionScope, ZCASH_SESSION_METHODS } from '../../dapp/dapp-session-capabilities'

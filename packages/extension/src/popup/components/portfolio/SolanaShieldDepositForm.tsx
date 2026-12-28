@@ -28,14 +28,11 @@ import {
 } from '@/services/shield/solana-shield-deposit'
 import { type SolanaTransferReview } from '@/services/chains/solana/solana-wallet-client'
 import { useWalletStore } from '@/store/wallet-store'
-import {
-  handoffWalletConfirm,
-  usesWalletSigning,
-  runWalletConfirm
-} from '@/services/hardware/wallet-signing'
+import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
+import { handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { currentWalletRoute, needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
+import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 
 const solanaAdapter = getChainAdapter('solana')
 

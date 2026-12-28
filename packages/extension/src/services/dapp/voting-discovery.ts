@@ -1,6 +1,6 @@
 import type { VotingDiscovery } from '@/core/worker/types'
 import { InFlightRequests } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isRuntimeRecord } from '@/lib/runtime-message-security'
 import { parseVotingDate, parseVotingDiscovery } from '@/core/zcash/voting'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'

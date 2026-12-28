@@ -1,7 +1,7 @@
 import type { ChainId } from '@/core/chains/domain'
 import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { isErc20ApproveCalldata } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import {
   createEvmTransferSigning,

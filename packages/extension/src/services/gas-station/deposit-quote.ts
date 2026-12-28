@@ -32,6 +32,27 @@ import { resolveProtocolAssetIdForWalletAsset } from '@/services/swap/portfolio-
 import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL, WNEAR_NEAR_ASSET } from '@/config/intents'
 
+export type DepositQuote = NonNullable<QuoteResult['quoteSuccessResult']>['quote']
+
+export function validateGasStationDepositQuoteTerms(
+  result: QuoteResult,
+  amountRaw: string
+): DepositQuote | null {
+  const quote = result.quoteStatus === 'success' ? result.quoteSuccessResult?.quote : null
+  if (
+    !quote ||
+    quote.amountIn !== amountRaw ||
+    !/^[1-9]\d{0,77}$/.test(quote.amountOut) ||
+    !/^[1-9]\d{0,77}$/.test(quote.minAmountOut) ||
+    BigInt(quote.minAmountOut) > BigInt(quote.amountOut) ||
+    !quote.depositAddress ||
+    quote.depositMemo
+  )
+    return null
+  const expiresAt = Date.parse(quote.deadline)
+  return Number.isSafeInteger(expiresAt) && expiresAt > Date.now() ? quote : null
+}
+
 // Temporary Gas Station quote override for the private indexer.
 const GAS_STATION_QUOTE_API_URL = RHEA_API_URL
 const GAS_STATION_QUOTE_ACCESS_TOKEN = getRheaAccessTokens().swap

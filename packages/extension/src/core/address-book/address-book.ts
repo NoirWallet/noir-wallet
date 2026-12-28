@@ -1,23 +1,28 @@
 import type { Network } from '@/types'
-import type { ChainFamily } from '@/core/chains/registry'
-import { parseChainId, getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
-import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
-import { findBuiltinEvmNetworkConfig } from '@/config/networks'
-import { parseZcashAddress } from '@/core/zcash/address'
+import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
+import {
+  getAddressBookCapability,
+  getAddressBookFamily,
+  isAddressBookFamily,
+  type AddressBookFamily
+} from './chain-capabilities'
 
 export { parseZcashAddress } from '@/core/zcash/address'
+export {
+  ALL_EVM_NETWORKS_CHAIN_ID,
+  ALL_EVM_NETWORKS_NAME,
+  supportsPublicRecipient
+} from './chain-capabilities'
 
 export const ADDRESS_BOOK_SCHEMA_VERSION = 2 as const
 export const ADDRESS_BOOK_MAX_CONTACTS = 500
 export const ADDRESS_BOOK_MAX_NAME_LENGTH = 64
-export const ALL_EVM_NETWORKS_CHAIN_ID = 'evm:all' as const
-export const ALL_EVM_NETWORKS_NAME = 'All EVM networks' as const
 
 export interface AddressBookContact {
   readonly id: string
   readonly schemaVersion: typeof ADDRESS_BOOK_SCHEMA_VERSION
   readonly chainId: string
-  readonly chainFamily: Extract<ChainFamily, 'zcash' | 'evm' | 'bitcoin'>
+  readonly chainFamily: AddressBookFamily
   readonly network: Network
   readonly networkName: string
   readonly address: string
@@ -82,71 +87,32 @@ function parseZnsName(value: unknown): string | undefined {
   return name
 }
 
-function bitcoinAddressScheme(address: string): string {
-  if (address.startsWith('bc1p') || address.startsWith('tb1p')) return 'bitcoin-p2tr'
-  if (address.startsWith('bc1q') || address.startsWith('tb1q')) return 'bitcoin-p2wpkh'
-  if (/^[13]/.test(address) || /^[mn2]/.test(address)) {
-    return address.startsWith('3') || address.startsWith('2')
-      ? 'bitcoin-p2sh-p2wpkh'
-      : 'bitcoin-p2pkh'
-  }
-  throw new Error('Unsupported Bitcoin address')
-}
-
-export function normalizeAddressBookAddress(
-  chainFamily: AddressBookContact['chainFamily'],
-  address: string
-): string {
-  return chainFamily === 'evm' ? address.toLowerCase() : address
+export function normalizeAddressBookAddress(chainId: string, address: string): string {
+  const family = getAddressBookFamily(chainId)
+  return (family && getAddressBookCapability(family).normalizeAddress?.(address)) ?? address
 }
 
 export function createAddressBookContact(
   input: CreateAddressBookContactInput,
   now = Date.now()
 ): AddressBookContact {
-  const parsedChain = parseChainId(input.chainId)
-  let address: string
-  let addressScheme: string
-  let expectedNetworkName: string
-
-  if (input.chainFamily === 'evm') {
-    const allEvmNetworks = input.chainId === ALL_EVM_NETWORKS_CHAIN_ID
-    const networkConfig = allEvmNetworks
-      ? null
-      : findBuiltinEvmNetworkConfig(input.network, input.chainId)
-    if (
-      (!allEvmNetworks && (parsedChain.namespace !== 'eip155' || !networkConfig)) ||
-      !/^0x[0-9a-fA-F]{40}$/.test(input.address)
-    ) {
-      throw new Error('Invalid EVM contact')
-    }
-    if (/^0x0{40}$/i.test(input.address)) throw new Error('Invalid EVM contact')
-    address = input.address
-    addressScheme = 'evm'
-    expectedNetworkName = allEvmNetworks ? ALL_EVM_NETWORKS_NAME : networkConfig!.displayName
-  } else if (input.chainFamily === 'bitcoin') {
-    if (input.chainId !== getBitcoinChainId(input.network)) {
-      throw new Error('Bitcoin contact network does not match its chain')
-    }
-    address = parseSupportedBitcoinAddress(input.address, parsedChain.id)
-    addressScheme = bitcoinAddressScheme(address)
-    expectedNetworkName = input.network === 'mainnet' ? 'Bitcoin' : 'Bitcoin Testnet'
-  } else {
-    if (input.chainId !== getZcashChainId(input.network)) {
-      throw new Error('Zcash contact network does not match its chain')
-    }
-    const parsedAddress = parseZcashAddress(input.address, input.network)
-    address = parsedAddress.address
-    addressScheme = parsedAddress.scheme
-    expectedNetworkName = input.network === 'mainnet' ? 'Zcash' : 'Zcash Testnet'
+  if (!isAddressBookFamily(input.chainFamily)) throw new Error('Invalid address book contact')
+  const capability = getAddressBookCapability(input.chainFamily)
+  const chain = capability.getNetwork(input.chainId, input.network)
+  if (!chain || getAddressBookFamily(input.chainId) !== input.chainFamily) {
+    throw new Error(capability.invalidNetworkMessage)
   }
-
-  const normalizedAddress = normalizeAddressBookAddress(input.chainFamily, address)
+  const { address, scheme: addressScheme } = capability.parseAddress(
+    input.address,
+    input.chainId,
+    input.network
+  )
+  const normalizedAddress = capability.normalizeAddress?.(address) ?? address
   const addedAt = parseTimestamp(input.addedAt, 'contact addedAt', now)
   const updatedAt = parseTimestamp(input.updatedAt, 'contact updatedAt', addedAt)
   const znsName = parseZnsName(input.znsName)
   const networkName = parseNetworkName(input.networkName)
-  if (networkName !== expectedNetworkName) {
+  if (networkName !== chain.name) {
     throw new Error('Contact network name does not match its chain')
   }
   return Object.freeze({
@@ -166,12 +132,6 @@ export function createAddressBookContact(
   })
 }
 
-export function supportsPublicRecipient(
-  family: unknown
-): family is Exclude<AddressBookContact['chainFamily'], 'zcash'> {
-  return family === 'evm' || family === 'bitcoin'
-}
-
 export function parseAddressBookContact(value: unknown): AddressBookContact {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Invalid address book contact')
@@ -182,7 +142,7 @@ export function parseAddressBookContact(value: unknown): AddressBookContact {
   }
   if (
     typeof contact.chainId !== 'string' ||
-    (contact.chainFamily !== 'zcash' && !supportsPublicRecipient(contact.chainFamily)) ||
+    !isAddressBookFamily(contact.chainFamily) ||
     (contact.network !== 'mainnet' && contact.network !== 'testnet') ||
     typeof contact.address !== 'string'
   ) {
@@ -226,13 +186,15 @@ export function selectAddressBookContactsForChain(
   network: Network
 ): readonly AddressBookContact[] {
   const scoped = contacts.filter(contact => contact.chainId === chainId)
-  if (!chainId.startsWith('eip155:')) return scoped
+  const family = getAddressBookFamily(chainId)
+  const sharedScope = family && getAddressBookCapability(family).sharedScope
+  if (!sharedScope || sharedScope.chainId === chainId) return scoped
   const scopedAddresses = new Set(scoped.map(contact => contact.normalizedAddress))
   return [
     ...scoped,
     ...contacts.filter(
       contact =>
-        contact.chainId === ALL_EVM_NETWORKS_CHAIN_ID &&
+        contact.chainId === sharedScope.chainId &&
         contact.network === network &&
         !scopedAddresses.has(contact.normalizedAddress)
     )
@@ -258,11 +220,14 @@ export function migrateLegacyContacts(value: unknown): LegacyContactMigrationRes
       if (typeof legacy.address !== 'string') throw new Error('Invalid legacy address')
       const network = inferLegacyZcashNetwork(legacy.address)
       if (!network) throw new Error('Ambiguous legacy address')
+      const chainId = ZCASH_CHAIN_IDS[network]
+      const chain = getAddressBookCapability('zcash').getNetwork(chainId, network)
+      if (!chain) throw new Error('Invalid legacy contact network')
       const contact = createAddressBookContact({
-        chainId: getZcashChainId(network),
+        chainId,
         chainFamily: 'zcash',
         network,
-        networkName: network === 'mainnet' ? 'Zcash' : 'Zcash Testnet',
+        networkName: chain.name,
         address: legacy.address,
         name: legacy.name as string,
         addedAt: legacy.addedAt as number,

@@ -13,7 +13,7 @@ import {
   DEFAULT_NETWORK,
   initializeRuntimeNetwork,
   isRuntimeNetworkInitialized
-} from '@/lib/runtime-network'
+} from '@/infrastructure/chains/runtime-network'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 
 import { isNearNamedAccountId } from '@/core/chains/near/account-name'

@@ -1,4 +1,4 @@
-import type { HistoryProviders } from '@/core/chains/contracts/history'
+import type { HistoryProviders } from '@/infrastructure/chains/readers'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AddressGatedChainRegistry } from '@/core/chains/registry'
 import {
@@ -7,12 +7,13 @@ import {
   configureNearHistory,
   configureSolanaHistory
 } from '@/infrastructure/activity/configured-history-sources'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createBitcoinActivityReader } from '../chains/bitcoin/bitcoin-activity-reader'
 import { createEvmActivityReader } from '../chains/evm/evm-activity-reader'
 import { createNearActivityReader } from '../chains/near/near-activity-reader'
 import { createSolanaActivityReader } from '../chains/solana/solana-activity-reader'
 import type { HistoryReaderContext } from './history-bindings'
+import { resolveConfiguredBitcoinRpcUrl } from '../settings/chain-endpoint-settings'
 
 interface ActivityReaderContext
   extends
@@ -24,7 +25,6 @@ interface ActivityReaderContext
     Pick<Parameters<typeof createNearActivityReader>[1], 'readNearPrivateExecutionAddress'> {
   readonly chains: AddressGatedChainRegistry
   readonly endpointSettings?: ChainEndpointSettings
-  readonly bitcoinCustomRpcUrl?: string
 }
 
 export function createActivityReaders(context: ActivityReaderContext) {
@@ -35,7 +35,10 @@ export function createActivityReaders(context: ActivityReaderContext) {
   }
   const providers = {
     bitcoin: createBitcoinActivityReader(
-      configureBitcoinHistory(config, context.bitcoinCustomRpcUrl),
+      configureBitcoinHistory(
+        config,
+        context.endpointSettings && resolveConfiguredBitcoinRpcUrl(context.endpointSettings)
+      ),
       context
     ),
     near: createNearActivityReader(configureNearHistory(config), context),

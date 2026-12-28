@@ -1,6 +1,9 @@
 import { WALLET_CONFIG } from '@/config/wallet'
 import { SecureStorage } from '@/infrastructure/keyring/secure-storage'
-import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  resolvePersistedAutoLockMs
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'

@@ -304,6 +304,9 @@ test.describe('dApp account reference cleanup', () => {
     expect(() => getConnectionChainAuthorization(withBitcoin, 'bip122:0000')).toThrow(
       /released provider chain/
     )
+    expect(() =>
+      getConnectionChainAuthorization(withBitcoin, 'solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z')
+    ).toThrow(/released provider chain/)
     const withSolana = replaceDAppChainAuthorization(withBitcoin, {
       origin: withBitcoin.origin,
       id: 'unused-for-existing',

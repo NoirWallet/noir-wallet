@@ -1,5 +1,6 @@
 import { parseAccountId } from '@/core/accounts/domain'
-import type { AdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { CHAIN_FAMILY_POLICY, type AdapterFamily } from '@/config/multichain-feature-flags'
+import { transferMessages } from '@/core/chains/transfer-messages'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   getTransactionProtocolIntentKind,
@@ -92,7 +93,7 @@ export const sendWalletRuntimeMessage: WalletRuntimeMessenger = message =>
   chrome.runtime.sendMessage(message)
 
 export function createWalletRuntimeClient<Code extends string, ClientError extends Error>(
-  chain: (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['label'],
+  family: AdapterFamily,
   ClientError: new (
     code: Code | 'invalid-response' | 'invalid-request',
     message: string
@@ -101,7 +102,9 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
     | ((value: unknown) => ClientError)
     | { codes: readonly Code[]; create: (code: Code) => { code: Code; message: string } }
 ) {
-  const routeChain = chain.toUpperCase()
+  const chain = CHAIN_FAMILY_POLICY[family].label
+  const routeChain = family.toUpperCase()
+  const messages = transferMessages(family)
 
   function readRecord(value: unknown, label: string): Record<string, unknown> {
     if (!isRecord(value)) throw new ClientError('invalid-response', `${label} must be an object`)
@@ -297,25 +300,25 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
 
     return {
       send,
+      prepareType: messages.prepare,
       bindTransfer<Review, Approval extends TransferSubmission | ExternalSignatureRequired>(
         parseReview: (value: unknown, transactionId: TransactionId) => Review,
         parseApproval: (value: unknown, transactionId: TransactionId) => Approval
       ) {
         return {
           getPendingTransfer: (transactionId: TransactionId) =>
-            sendForTransaction(`GET_PENDING_${routeChain}_TRANSFER`, transactionId, (value, id) =>
+            sendForTransaction(messages.pending, transactionId, (value, id) =>
               value === null ? null : parseReview(value, id)
             ),
           approveTransfer: async (transactionIdValue: TransactionId, fingerprintValue: string) => {
             const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
             const payloadFingerprint = parseRequestFingerprint(fingerprintValue)
-            return send(
-              { type: `APPROVE_${routeChain}_TRANSFER`, transactionId, payloadFingerprint },
-              value => parseApproval(value, transactionId)
+            return send({ type: messages.approve, transactionId, payloadFingerprint }, value =>
+              parseApproval(value, transactionId)
             )
           },
           rejectTransfer: (transactionId: TransactionId) =>
-            sendForTransaction(`REJECT_${routeChain}_TRANSFER`, transactionId, (value, id) => {
+            sendForTransaction(messages.reject, transactionId, (value, id) => {
               const graph = parseTransactionGraph(value)
               if (graph.root.id !== id) {
                 throw new Error(`${chain} rejection does not match its transaction`)
@@ -323,7 +326,7 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
               return graph
             }),
           resumeTransfer: (transactionId: TransactionId) =>
-            sendForTransaction(`RESUME_${routeChain}_TRANSFER`, transactionId, parseSubmission)
+            sendForTransaction(messages.resume, transactionId, parseSubmission)
         }
       },
       bindExternalSigning<Request>(

@@ -41,6 +41,7 @@ const publicOperations = [
   'getTransferActivity',
   'reject',
   'resumeBroadcast',
+  'standardSend',
   'reviewFee'
 ] as const
 

@@ -1,4 +1,5 @@
 import type { ExecutionMode } from '@/core/accounts/execution-identity'
+import type { AdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type {
@@ -15,15 +16,19 @@ interface WalletOwnedQuoteAssetBase {
   readonly refundAddress: string
 }
 
-export type WalletOwnedQuoteAsset = Readonly<
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'evm' })
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'solana' })
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'near' })
-  | (WalletOwnedQuoteAssetBase & {
-      readonly family: 'bitcoin'
-      readonly bitcoinAddressType: BitcoinSupportedAddressType
-    })
->
+type QuoteDepositFamily = {
+  [Family in AdapterFamily]: (typeof CHAIN_FAMILY_POLICY)[Family] extends { quoteDeposit: true }
+    ? Family
+    : never
+}[AdapterFamily]
+
+export type WalletOwnedQuoteAsset = {
+  [Family in QuoteDepositFamily]: WalletOwnedQuoteAssetBase & {
+    readonly family: Family
+  } & (Family extends 'bitcoin'
+      ? { readonly bitcoinAddressType: BitcoinSupportedAddressType }
+      : unknown)
+}[QuoteDepositFamily]
 
 export interface QuoteFundingInput {
   readonly source: WalletOwnedQuoteAsset

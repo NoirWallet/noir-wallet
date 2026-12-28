@@ -29,7 +29,7 @@ import {
   incomingEvmTokenReceipts,
   type EvmTokenReceipt
 } from '@/services/tokens/detected-evm-asset-coordinator'
-import { accountIdentityReaders } from '../../account/account-networks'
+import { accountIdentityReaders } from '../account-addresses'
 import type {
   ActivityStorageRepository,
   HistoryReaderContext

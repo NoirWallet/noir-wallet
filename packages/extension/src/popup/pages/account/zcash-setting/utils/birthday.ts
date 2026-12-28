@@ -1,5 +1,5 @@
 import { DedupPromise } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 const BLOCK_TIME_CACHE_TTL_MS = 60_000

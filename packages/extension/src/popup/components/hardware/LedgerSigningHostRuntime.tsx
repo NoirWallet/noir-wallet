@@ -1,4 +1,3 @@
-import { trackHardwareBroadcast } from '@/services/workflows/hardware-broadcast'
 import { zcashSubmissionFailure } from '@/core/zcash/wallet-rpc-errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
@@ -514,13 +513,6 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       }
       throw error
     }
-    await trackHardwareBroadcast(
-      request,
-      accountKey,
-      transactionId,
-      submission.txHash,
-      built.amount ?? request.amount
-    )
     return submission.txHash as string
   }
 
@@ -900,7 +892,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         return
       }
       if (work.kind === 'durable') {
-        const { openMultichainHardwareSignTab } = await import('@/lib/hardware-tab')
+        const { openMultichainHardwareSignTab } = await import('@/popup/lib/wallet-signing')
         const { parseTransactionId } = await import('@/core/transactions/domain')
         const tab = await openMultichainHardwareSignTab(
           parseTransactionId(work.transactionId),

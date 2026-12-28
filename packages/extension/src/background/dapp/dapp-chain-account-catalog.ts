@@ -9,7 +9,7 @@ import type { KeyDomainSource } from '@/core/keyring/domain'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { isStoredAccountNetworkEnabledForSource } from '@/lib/wallet-metadata-storage'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 type DAppAccountCatalogRepository = Pick<
   StorageV2ReadRepository,

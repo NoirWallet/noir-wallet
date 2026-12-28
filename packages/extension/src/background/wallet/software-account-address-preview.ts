@@ -18,7 +18,7 @@ import {
 import { readRecord } from '@/core/keyring/protocol/raw-wallet-engine'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 import { credentialSession } from './credential-session'
 
@@ -69,12 +69,17 @@ export function readDerivedAddress(
 interface SoftwareDerivation {
   chainId: (network: typeof DEFAULT_NETWORK) => string
   payload: (chainId: string, index: number) => KeyringCommandPayload
+  receiveAddress: (derived: ReturnType<typeof readDerivedAddress>) => string
 }
 
 const softwareDerivations: Record<PreviewFamily, SoftwareDerivation> = {
   evm: {
     chainId: network => getEvmNetworkConfig(network).chainId,
-    payload: (chainId, addressIndex) => ({ family: 'evm', chainId, addressIndex })
+    payload: (chainId, addressIndex) => ({ family: 'evm', chainId, addressIndex }),
+    receiveAddress({ address }) {
+      if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('Invalid preview account')
+      return address
+    }
   },
   bitcoin: {
     chainId: getBitcoinChainId,
@@ -85,45 +90,37 @@ const softwareDerivations: Record<PreviewFamily, SoftwareDerivation> = {
       accountIndex,
       change: false,
       addressIndex: 0
-    })
+    }),
+    receiveAddress: derived => derived.address
   },
   solana: {
     chainId: network =>
       getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId,
-    payload: (chainId, accountIndex) => ({ family: 'solana', chainId, accountIndex })
+    payload: (chainId, accountIndex) => ({ family: 'solana', chainId, accountIndex }),
+    receiveAddress: derived => derived.address
   },
   near: {
     chainId: network => getNearNetworkConfig(network).chainId,
-    payload: (chainId, accountIndex) => ({ family: 'near', chainId, accountIndex })
+    payload: (chainId, accountIndex) => ({ family: 'near', chainId, accountIndex }),
+    receiveAddress({ address, publicKey }) {
+      if (publicKey === null) throw new Error('Invalid preview account')
+      const implicit = nearImplicitAccountIdFromPublicKey(parseNearPublicKey(publicKey))
+      if (implicit !== address) throw new Error('Invalid preview account')
+      return implicit
+    }
   }
 }
 
 export function softwareDerivation(family: string, network: typeof DEFAULT_NETWORK) {
-  if (!isSoftwareAccountPathFamily(family) || family === 'zcash')
+  if (!Object.prototype.hasOwnProperty.call(softwareDerivations, family))
     throw new Error('Selected network is unavailable')
-  const adapter = softwareDerivations[family]
+  const adapter = softwareDerivations[family as PreviewFamily]
   const chainId = adapter.chainId(network)
-  return { chainId, payload: (index: number) => adapter.payload(chainId, index) }
-}
-
-function receiveAddress(
-  family: PreviewFamily,
-  derived: {
-    readonly address: string
-    readonly publicKey: string | null
+  return {
+    chainId,
+    payload: (index: number) => adapter.payload(chainId, index),
+    receiveAddress: adapter.receiveAddress
   }
-): string {
-  if (family === 'evm') {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(derived.address)) throw new Error('Invalid preview account')
-    return derived.address
-  }
-  if (family === 'near') {
-    if (derived.publicKey === null) throw new Error('Invalid preview account')
-    const implicit = nearImplicitAccountIdFromPublicKey(parseNearPublicKey(derived.publicKey))
-    if (implicit !== derived.address) throw new Error('Invalid preview account')
-    return implicit
-  }
-  return derived.address
 }
 
 export async function previewSoftwareAccountFamilyAddresses(input: {
@@ -132,7 +129,7 @@ export async function previewSoftwareAccountFamilyAddresses(input: {
   readonly indexes: readonly number[]
 }): Promise<readonly { readonly index: number; readonly address: string }[]> {
   const indexes = softwareAccountPreviewIndexes(input.indexes)
-  const { chainId, payload } = softwareDerivation(input.family, DEFAULT_NETWORK)
+  const { chainId, payload, receiveAddress } = softwareDerivation(input.family, DEFAULT_NETWORK)
   const binding = await credentialSession.getCredentialBinding(input.walletId)
   const client = new MultichainCommandClient(new BackgroundMultichainTransport(), {
     defaultTimeoutMs: 60_000,
@@ -149,7 +146,7 @@ export async function previewSoftwareAccountFamilyAddresses(input: {
         },
         value => readDerivedAddress(value, chainId)
       )
-      rows.push({ index, address: receiveAddress(input.family, derived) })
+      rows.push({ index, address: receiveAddress(derived) })
     }
     return rows
   } finally {

@@ -1,5 +1,9 @@
 import { hasExactKeys } from '@/lib/record'
-import type { AdapterFamily } from '@/config/multichain-feature-flags'
+import {
+  CHAIN_FAMILY_POLICY,
+  isAdapterFamily,
+  type AdapterFamily
+} from '@/config/multichain-feature-flags'
 import { bitcoinReceiveTargetDecoder } from './bitcoin/receive-target'
 import type {
   AdditionalReceiveTarget,
@@ -9,36 +13,46 @@ import type {
 import type { ChainDefinition } from './registry'
 import { addressAdapters } from './registry/addresses'
 
-function singleSchemeReceiveTarget<Family extends AdapterFamily>(family: Family) {
-  return {
-    metadataKeys: [],
-    decode: (chain: ChainDefinition, value: string) => ({
-      kind: family,
-      address: addressAdapters[family].validateAddress(value, chain, family)
-    })
-  }
+const receiveTargetOverrides = {
+  bitcoin: bitcoinReceiveTargetDecoder,
+  zcash: false
+} as const satisfies {
+  readonly [Family in ReceiveTargetFamily]?: ReceiveTargetDecoder<Family>
+} & Readonly<Record<Exclude<AdapterFamily, ReceiveTargetFamily>, false>>
+
+function hasReceiveTargetOverride(
+  family: AdapterFamily
+): family is keyof typeof receiveTargetOverrides {
+  return Object.prototype.hasOwnProperty.call(receiveTargetOverrides, family)
 }
 
-const receiveTargetDecoders = {
-  bitcoin: bitcoinReceiveTargetDecoder,
-  evm: {
-    metadataKeys: [],
-    decode: (chain, value) => {
-      try {
-        return { kind: 'evm', address: addressAdapters.evm.validateAddress(value, chain, 'evm') }
-      } catch {
-        throw new Error('Active EVM receive Address is invalid')
-      }
-    }
-  },
-  near: singleSchemeReceiveTarget('near'),
-  solana: singleSchemeReceiveTarget('solana')
-} satisfies { [Family in ReceiveTargetFamily]: ReceiveTargetDecoder<Family> }
-
 export function supportsAdditionalReceiveTargets(
-  family: ChainDefinition['family']
-): family is ReceiveTargetFamily {
-  return Object.prototype.hasOwnProperty.call(receiveTargetDecoders, family)
+  chain: ChainDefinition
+): chain is ChainDefinition & { readonly family: ReceiveTargetFamily } {
+  const { family, capabilities } = chain
+  if (
+    !isAdapterFamily(family) ||
+    !Object.prototype.hasOwnProperty.call(addressAdapters, family) ||
+    capabilities.address.status !== 'available'
+  ) {
+    return false
+  }
+  return hasReceiveTargetOverride(family)
+    ? Boolean(receiveTargetOverrides[family])
+    : capabilities.address.addressSchemes.length === 1
+}
+
+function readReceiveAddress(
+  target: Readonly<Record<string, unknown>>,
+  metadataKeys: readonly string[] = []
+): string {
+  if (
+    typeof target.address !== 'string' ||
+    !hasExactKeys(target, ['chainId', 'kind', 'address', ...metadataKeys])
+  ) {
+    throw new Error('Receive target has invalid fields')
+  }
+  return target.address
 }
 
 export function decodeReceiveTarget(
@@ -48,15 +62,25 @@ export function decodeReceiveTarget(
   if (target.chainId !== chain.id || target.kind !== chain.family) {
     throw new Error('Invalid receive target chain')
   }
-  if (!supportsAdditionalReceiveTargets(chain.family)) {
+  if (!supportsAdditionalReceiveTargets(chain)) {
     throw new Error('Unsupported receive target kind')
   }
-  const decoder = receiveTargetDecoders[chain.family]
-  if (
-    typeof target.address !== 'string' ||
-    !hasExactKeys(target, ['chainId', 'kind', 'address', ...decoder.metadataKeys])
-  ) {
-    throw new Error('Receive target has invalid fields')
+  const { family } = chain
+  if (hasReceiveTargetOverride(family)) {
+    const decoder = receiveTargetOverrides[family]
+    return decoder.decode(chain, readReceiveAddress(target, decoder.metadataKeys), target)
   }
-  return decoder.decode(chain, target.address, target)
+
+  const address = readReceiveAddress(target)
+  const [scheme] = chain.capabilities.address.addressSchemes
+  try {
+    return {
+      kind: family,
+      address: addressAdapters[family].validateAddress(address, chain, scheme)
+    }
+  } catch (cause) {
+    throw new Error(`Active ${CHAIN_FAMILY_POLICY[family].label} receive Address is invalid`, {
+      cause
+    })
+  }
 }

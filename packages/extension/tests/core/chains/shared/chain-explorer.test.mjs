@@ -1,9 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  DEFAULT_CHAIN_ENDPOINT_SETTINGS,
-  setActiveChainEndpointSettings
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { setActiveChainEndpointSettings } from '../../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 import { getSwapTransactionReferences } from '../../../../src/services/swap/swap-status-model.ts'

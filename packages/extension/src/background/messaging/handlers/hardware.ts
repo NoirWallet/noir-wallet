@@ -1,4 +1,5 @@
-import { backgroundState } from '../../bootstrap/runtime-state'
+import { bitcoinState } from '../../chains/bitcoin/runtime-state'
+import { evmState } from '../../chains/evm/runtime-state'
 import { acceptsLedgerIncognitoSender, acceptsLedgerSigningSender } from '../sender-guards'
 import {
   cancelLedgerIncognitoRequest,
@@ -112,13 +113,9 @@ const handleGetLedgerProvisioningCredential: RuntimeHandler = (message, sender, 
 const handleGetHardwareTransferVendor: RuntimeHandler = (message, _sender, sendResponse) => {
   const operation =
     message.family === 'evm'
-      ? backgroundState.evmTransferRouter?.getExternalSigningRequest(
-          message.transactionId as string
-        )
+      ? evmState.router?.getExternalSigningRequest(message.transactionId as string)
       : message.family === 'bitcoin'
-        ? backgroundState.bitcoinTransferController?.getExternalSigningRequest(
-            message.transactionId as string
-          )
+        ? bitcoinState.controller?.getExternalSigningRequest(message.transactionId as string)
         : undefined
   if (!operation) {
     sendResponse({ error: 'Hardware signing unavailable' })

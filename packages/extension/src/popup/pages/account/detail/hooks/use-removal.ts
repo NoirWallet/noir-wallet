@@ -9,7 +9,7 @@ import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-r
 import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { nativeHardwareWalletClient } from '@/services/hardware/native-hardware-wallet-client'
 import { importedAccountPreferenceKeys } from '@/core/wallet/imported-account-preferences'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import type { FullDetailScope } from './use-scope'
 import { walletRemoval } from '../utils/removal'
 

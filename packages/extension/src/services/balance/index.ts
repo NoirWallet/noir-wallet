@@ -8,13 +8,13 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import { buildWalletKey, waitForAccountDataHydration } from '@/store/account-data-store'
 import type { SyncStateSnapshot } from '@/core/zcash/sync-state'
 import { useSettingsStore } from '@/store/settings-store'
-import { VisibleRecovery } from '@/store/visible-recovery'
+import { RetryScheduler } from '@/lib/retry-scheduler'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types/wallet'
 import { bitcoinAddressBalancesClient } from './bitcoin-addresses'
 import type { BitcoinAddressBalanceCatalogView } from '@/store/balance/bitcoin-address-view'
-import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
+import { getRecoveryDelayMs, isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { balanceTransport, ConfidentialBalanceError } from './transport'
 import { isBalanceChannel, type BalanceChannel } from '@/core/portfolio/balance-channel'
 import {
@@ -276,11 +276,11 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
       getZcashSyncStatus().status === 'error'
     )
   }
-  const recovery = new VisibleRecovery(async () => {
+  const recovery = new RetryScheduler(async () => {
     if (!needsRecovery()) return false
     await refresh()
     return needsRecovery()
-  })
+  }, getRecoveryDelayMs)
   const updateRecovery = () => {
     if (needsRecovery()) recovery.schedule()
     else recovery.reset()
@@ -400,7 +400,7 @@ function watchBalanceVisibility(): () => void {
             : []
         )
       : []
-  const recovery = new VisibleRecovery(async () => {
+  const recovery = new RetryScheduler(async () => {
     await Promise.all(
       coldPortfolioKeys().map(async key => {
         await readPortfolioSnapshot(key)
@@ -418,7 +418,7 @@ function watchBalanceVisibility(): () => void {
       })
     )
     return coldPortfolioKeys().length > 0
-  })
+  }, getRecoveryDelayMs)
   const scheduleReconnect = () => {
     if (!watching || reconnect || !isWalletPageActive()) return
     reconnect = setTimeout(() => {

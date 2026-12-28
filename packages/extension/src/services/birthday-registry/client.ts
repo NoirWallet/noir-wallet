@@ -2,7 +2,7 @@ import {
   getFullZcashRecoveryBirthdayHeight,
   isValidZcashBirthdayHeight
 } from '@/core/wallet/birthday-height'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { withTimeout } from '@/lib/async-utils'
 
 export type ZcashBirthdayBackupAccount = Readonly<{ walletId: string; accountId: string }>

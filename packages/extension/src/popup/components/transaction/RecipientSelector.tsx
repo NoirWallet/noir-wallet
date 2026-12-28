@@ -2,9 +2,8 @@ import { useTranslation } from '@/i18n'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
-import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
-import { resolveNearDirectoryAddressRole } from '@/core/accounts/near-address-role'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getAccountAddress } from '@/core/chains/registry/addresses'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   accountNetworksClient,
   type AccountNetworksCatalogView
@@ -38,7 +37,8 @@ import {
   buildMyAccountRecipientGroups,
   buildMyWalletRecipientGroups,
   buildSavedRecipientList,
-  getMyAccountRecipientUnavailableReason
+  getMyAccountRecipientUnavailableReason,
+  resolveSavedRecipientExecutionMode
 } from '@/services/send/recipient-selector-model'
 
 const EMPTY_ADDRESSES: readonly string[] = Object.freeze([])
@@ -172,12 +172,7 @@ export function RecipientSelector({
     const scopes: DAppExecutionModeScope[] = []
     for (const account of catalog.accounts) {
       const network = account.networks.find(candidate => candidate.chain.id === chainId)
-      if (
-        !network?.privateExecutionAddress ||
-        (network.chain.family !== 'evm' && network.chain.family !== 'near')
-      ) {
-        continue
-      }
+      if (!getAccountAddress(network, 'private')) continue
       scopes.push({
         network: currentNetwork,
         keyDomainId: account.walletId,
@@ -250,8 +245,6 @@ export function RecipientSelector({
         )
     return accounts.length > 0 ? [{ ...wallet, accounts }] : []
   })
-  const isEvm = chainId.startsWith('eip155:')
-  const showsExecutionAccounts = isEvm || chainId.startsWith('near:')
   const visibleRecipients = savedRecipients.filter(contact =>
     `${contact.name} ${contact.address}`.toLowerCase().includes(normalizedQuery)
   )
@@ -326,7 +319,7 @@ export function RecipientSelector({
                                 address,
                                 sendingAddress,
                                 disablePrivateExecutionAddresses,
-                                showsExecutionAccounts ? recipientExecutionMode : undefined
+                                recipientExecutionMode
                               )
                               const addressType = address.executionMode
                                 ? address.executionMode === 'private'
@@ -362,7 +355,7 @@ export function RecipientSelector({
                                       </span>
                                     )
                                   )}
-                                  {showsExecutionAccounts && address.executionMode && (
+                                  {address.executionMode && (
                                     <span className="flex shrink-0 items-center gap-1.5 text-sm">
                                       {address.executionMode === 'private' ? (
                                         <ExecutionAccountBadge mode="private" iconOnly />
@@ -380,12 +373,12 @@ export function RecipientSelector({
                                     </span>
                                   )}
                                   <p
-                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${showsExecutionAccounts ? 'text-right' : ''}`}
+                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${address.executionMode ? 'text-right' : ''}`}
                                     title={address.value}
                                   >
                                     {formatSortAddress(address.value)}
                                   </p>
-                                  {!showsExecutionAccounts && (
+                                  {!address.executionMode && (
                                     <Icon
                                       icon="lucide:arrow-right"
                                       width={14}
@@ -456,24 +449,18 @@ export function RecipientSelector({
               </button>
             )}
             {visibleRecipients.map(contact => {
-              const recipientRole = isEvm
-                ? resolveEvmAddressRole(contact.address, chainId, catalog?.accounts)
-                : chainId.startsWith('near:')
-                  ? resolveNearDirectoryAddressRole(contact.address, chainId, catalog?.accounts)
-                  : 'unknown'
               const unavailableReason = getMyAccountRecipientUnavailableReason(
                 {
                   value: contact.address,
-                  executionMode:
-                    recipientRole === 'public'
-                      ? 'main'
-                      : recipientRole === 'confidential' || recipientRole === 'incognito'
-                        ? 'private'
-                        : undefined
+                  executionMode: resolveSavedRecipientExecutionMode(
+                    contact.address,
+                    chainId,
+                    catalog?.accounts
+                  )
                 },
                 sendingAddress,
                 disablePrivateExecutionAddresses,
-                showsExecutionAccounts ? recipientExecutionMode : undefined
+                recipientExecutionMode
               )
               const addressButton = (
                 <button

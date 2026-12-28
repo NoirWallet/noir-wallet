@@ -1,7 +1,7 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { evmState } from '../../chains/evm/runtime-state'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import { revealSettledSwapDestinationAsset } from '../../bootstrap/multichain-runtime'
-import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { getZcashAccountScopes } from '../../bootstrap/startup'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
@@ -17,7 +17,7 @@ export function createRheaSwapTransactionMonitor(): RheaSwapTransactionMonitor |
     loadZcashAccountScopes: getZcashAccountScopes,
     recoverWithdrawActivity: recoverRheaWithdrawActivity,
     recheckEvmTransactions: async () => {
-      await backgroundState.evmTransactionMonitor?.init()
+      await evmState.monitor?.init()
     },
     revealDestinationAsset: revealSettledSwapDestinationAsset,
     prepareZcashDestinationCatchUp: scope =>

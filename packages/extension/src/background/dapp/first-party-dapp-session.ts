@@ -2,7 +2,7 @@ import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin'
 import type { AccountRef } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { formatWalletNameAtIndex } from '@/lib/format'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   type AccountNetworkSummary,
   type AccountNetworksCoordinator
@@ -14,7 +14,7 @@ import { resolveNearDAppExecutionIdentity } from './near/near-dapp-identity'
 import { loadActiveNearTransferContext } from '../chains/near/near-transfer'
 import { createNearSigner } from '../chains/native/native-signing'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 interface FirstPartySessionAccount {

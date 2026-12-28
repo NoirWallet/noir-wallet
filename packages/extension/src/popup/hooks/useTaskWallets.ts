@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TaskWalletsOverview } from '@/services/task/task-wallets'
 import { taskFeaturesEnabled } from '@/services/task/task-features'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { taskFundingClient } from '@/services/task/task-funding-client'
 
 // Task addresses hold Shield funds, which exist only on Mainnet.

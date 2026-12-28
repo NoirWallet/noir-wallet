@@ -1,11 +1,9 @@
+import { findBuiltinEvmNetworkConfig, NETWORKS } from '@/config/networks'
 import {
-  findBuiltinEvmNetworkConfig,
-  getBitcoinNetworkConfig,
-  getNearNetworkConfig,
-  NETWORKS,
-  getSolanaNetworkConfig
-} from '@/config/networks'
-import { getZcashExplorerOptions } from '@/lib/block-explorer-preferences'
+  evmExplorerTarget,
+  getZcashExplorerOptions,
+  nativeExplorerSources
+} from '@/lib/block-explorer-preferences'
 import {
   CHAIN_FAMILY_POLICY,
   isChainFamilyEnabled,
@@ -17,7 +15,7 @@ import type {
   CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   getEvmRpcEndpointOptions,
   resolveBitcoinRpcEndpointOptions,
@@ -62,16 +60,16 @@ export interface NetworkSettingsOption {
 
 interface SettingsEntry {
   readonly network: NetworkSettingsOption
-  readonly explorer: Pick<ExplorerChainOption, 'defaultUrl' | 'defaultTransactionPath' | 'presets'>
+  readonly explorer: Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'>
   readonly rpcPresets?: () => readonly RpcEndpointPreset[]
 }
 
 function builtin(
-  network: { readonly chainId: string; readonly displayName: string; readonly explorerUrl: string },
+  network: { readonly chainId: string; readonly displayName: string },
+  explorer: SettingsEntry['explorer'],
   iconChain: string,
   currencySymbol: string,
-  rpcPresets: SettingsEntry['rpcPresets'],
-  defaultTransactionPath = 'tx'
+  rpcPresets: SettingsEntry['rpcPresets']
 ): SettingsEntry {
   return {
     network: {
@@ -81,7 +79,7 @@ function builtin(
       source: 'builtin',
       currencySymbol
     },
-    explorer: { defaultUrl: network.explorerUrl, defaultTransactionPath },
+    explorer,
     rpcPresets
   }
 }
@@ -90,9 +88,9 @@ type SettingsSource = (settings: ChainEndpointSettings) => readonly SettingsEntr
 
 const settingsSources = {
   bitcoin: () => {
-    const bitcoin = getBitcoinNetworkConfig(DEFAULT_NETWORK)
+    const { config, target } = nativeExplorerSources.bitcoin(DEFAULT_NETWORK)
     return [
-      builtin(bitcoin, 'btc', 'BTC', () =>
+      builtin(config, target, 'btc', 'BTC', () =>
         resolveBitcoinRpcEndpointOptions(DEFAULT_NETWORK).map(endpoint =>
           Object.freeze({
             id: endpoint.id,
@@ -120,10 +118,10 @@ const settingsSources = {
           numericChainId,
           currencySymbol: nativeCurrency.symbol
         },
-        explorer: {
-          defaultUrl: builtinNetwork?.explorerUrl ?? custom?.explorer?.baseUrl ?? '',
-          defaultTransactionPath: custom?.explorer?.transactionPath ?? 'tx'
-        },
+        explorer: evmExplorerTarget(
+          builtinNetwork?.explorerUrl ?? custom?.explorer?.baseUrl ?? '',
+          custom?.explorer?.transactionPath
+        ),
         rpcPresets: () =>
           builtinNetwork
             ? getEvmRpcEndpointOptions(DEFAULT_NETWORK, chainId)
@@ -137,13 +135,15 @@ const settingsSources = {
       }
     }),
   solana: () => {
-    const solana = getSolanaNetworkConfig(DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet')
-    return [builtin(solana, 'sol', 'SOL', () => resolveSolanaRpcEndpointOptions(solana.cluster))]
+    const { config, target } = nativeExplorerSources.solana(DEFAULT_NETWORK)
+    return [
+      builtin(config, target, 'sol', 'SOL', () => resolveSolanaRpcEndpointOptions(config.cluster))
+    ]
   },
   near: () => {
-    const near = getNearNetworkConfig(DEFAULT_NETWORK)
+    const { config, target } = nativeExplorerSources.near(DEFAULT_NETWORK)
     return [
-      builtin(near, 'near', 'NEAR', () => resolveNearRpcEndpointOptions(near.network), 'txns')
+      builtin(config, target, 'near', 'NEAR', () => resolveNearRpcEndpointOptions(config.network))
     ]
   }
 } satisfies Partial<Record<Exclude<AdapterFamily, 'zcash'>, SettingsSource>>
@@ -213,7 +213,13 @@ export function buildExplorerChainOptions(
       presets
     }),
     ...enabledSettings(settings).map(({ network: { chainId, label, iconChain }, explorer }) =>
-      Object.freeze({ chainId, label, iconChain, ...explorer })
+      Object.freeze({
+        chainId,
+        label,
+        iconChain,
+        defaultUrl: explorer.baseUrl,
+        defaultTransactionPath: explorer.transactionPath
+      })
     )
   ])
 }

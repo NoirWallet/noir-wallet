@@ -7,7 +7,7 @@ import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persisten
 import { getUserEvmAssetCatalogStorageKey } from '@/infrastructure/chains/evm/chrome-user-evm-asset-catalog'
 import { getDetectedEvmAssetCatalogStorageKey } from '@/infrastructure/chains/evm/chrome-detected-evm-asset-catalog'
 import { DedupPromise } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   decodeNearContractId,
   isNearBridgeFungibleContract,

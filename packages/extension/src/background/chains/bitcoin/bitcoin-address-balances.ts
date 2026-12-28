@@ -1,6 +1,6 @@
 import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {
   bitcoinDiscoveryAddressTypeComplete,
@@ -18,6 +18,7 @@ import { isFixedSingleAddressBitcoinCheckpoint } from '@/infrastructure/chains/b
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import { isStoredAccountNetworkEnabledForSource } from '@/lib/wallet-metadata-storage'
+import { useWalletStore } from '@/store/wallet-store'
 import {
   DEFAULT_BITCOIN_ADDRESS_TYPE,
   getBitcoinAccountPreferences,
@@ -119,6 +120,8 @@ export function projectBitcoinAddressBalanceCatalog(
 }
 
 export class BitcoinAddressBalancesCoordinator {
+  private readonly reads = new Map<string, Promise<BitcoinAddressBalanceCatalog | null>>()
+
   constructor(
     private readonly storageRepository = new IndexedDbStorageV2Repository(),
     private readonly discoveryRepository = new IndexedDbBitcoinDiscoveryRepository(),
@@ -158,7 +161,19 @@ export class BitcoinAddressBalancesCoordinator {
     )
   }
 
-  async readActive(): Promise<BitcoinAddressBalanceCatalog | null> {
+  readActive(): Promise<BitcoinAddressBalanceCatalog | null> {
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    const key = JSON.stringify([currentWalletId, currentAccountId])
+    const pending = this.reads.get(key)
+    if (pending) return pending
+    const read = this.readActiveCatalog().finally(() => {
+      if (this.reads.get(key) === read) this.reads.delete(key)
+    })
+    this.reads.set(key, read)
+    return read
+  }
+
+  private async readActiveCatalog(): Promise<BitcoinAddressBalanceCatalog | null> {
     const context = await loadActiveBitcoinDiscoveryContext(this.storageRepository, this.chainId)
     if (!context || !(await this.accountNetworkEnabled(context))) return null
     const state = await this.discoveryRepository.get({
@@ -237,6 +252,14 @@ export class BitcoinAddressBalancesCoordinator {
       },
       addressType
     )
-    return this.readActive()
+    const catalog = await this.readActiveCatalog()
+    this.reads.delete(JSON.stringify([input.walletId, input.accountId]))
+    return catalog
   }
+}
+
+let coordinator: BitcoinAddressBalancesCoordinator | undefined
+
+export function getBitcoinAddressBalancesCoordinator(): BitcoinAddressBalancesCoordinator {
+  return (coordinator ??= new BitcoinAddressBalancesCoordinator())
 }

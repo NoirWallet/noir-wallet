@@ -1,3 +1,4 @@
+import { fastRecheckMode } from '@/config/multichain-feature-flags'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { registeredRuntimes } from '../../bootstrap/chain-runtime'
 import { getTrustedChainAdapter } from '../../chains/index'
@@ -92,7 +93,10 @@ export const transactionsHandlers: RuntimeHandlerMap = {
   RECHECK_PENDING_TRANSACTIONS: handleRecheckPendingTransactions,
   RECHECK_FAST_PENDING_TRANSACTIONS: (message, _sender, sendResponse) => {
     const monitors = registeredRuntimes.flatMap(({ family, monitor }) => {
-      if (!monitor?.fastRecheck || (message.family && message.family !== family)) return []
+      const mode = fastRecheckMode(family)
+      if (!monitor || !mode) return []
+      if (message.family !== undefined && (mode !== 'scoped' || message.family !== family))
+        return []
       const current = monitor.current()
       return current ? [current.handleAlarm()] : []
     })

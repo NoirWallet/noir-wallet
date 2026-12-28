@@ -13,7 +13,7 @@ import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { lightwalletd } from '../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
-import { getZcashRpcPoolKey } from '../../../src/lib/runtime-network.ts'
+import { getZcashRpcPoolKey } from '../../../src/infrastructure/chains/runtime-network.ts'
 import { bonsaiQueryFailure } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 import { ZcashSyncRequiredError } from '../../../src/core/zcash/transfer-result.ts'
 import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
@@ -87,7 +87,7 @@ function createRuntime(overrides = {}) {
       },
       buildAccountKey: (network, walletId, accountId) => `${network}_${walletId}_${accountId}`
     },
-    '@/lib/runtime-network': {
+    '@/infrastructure/chains/runtime-network': {
       DEFAULT_NETWORK: network,
       getNetworkConfig:
         overrides.getNetworkConfig ?? (() => ({ rpcUrl: 'https://example.invalid' })),

@@ -21,9 +21,11 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   evm: {
     flag: EVM_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'EVM',
     namespace: 'eip155',
     rpcProtocol: 'evm-json-rpc',
+    fastRecheck: 'scoped',
     portfolio: { model: 'independent', swap: true },
     privateKey: 'eip155',
     defaultEnabled: true,
@@ -34,6 +36,7 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   bitcoin: {
     flag: BITCOIN_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'Bitcoin',
     fallbackReserveUsd: '1.50',
     namespace: 'bip122',
@@ -48,9 +51,11 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   solana: {
     flag: SOLANA_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'Solana',
     namespace: 'solana',
     rpcProtocol: 'solana-json-rpc',
+    fastRecheck: 'global',
     portfolio: { model: 'public', swap: false },
     privateKey: 'solana',
     defaultEnabled: false,
@@ -74,10 +79,12 @@ export const CHAIN_FAMILY_POLICY = Object.freeze({
   },
   near: {
     flag: NEAR_CHAIN_FEATURE_FLAG,
+    quoteDeposit: true,
     label: 'NEAR',
     namespace: 'near',
     rpcProtocol: 'near-json-rpc',
-    portfolio: { model: 'embedded', swap: false },
+    fastRecheck: 'global',
+    portfolio: { model: 'embedded', swap: true },
     privateKey: 'near',
     defaultEnabled: true,
     deferred: true,
@@ -104,6 +111,13 @@ export function isAdapterFamily(value: unknown): value is AdapterFamily {
 }
 
 export const ADAPTER_FAMILIES = Object.freeze(CHAIN_FAMILIES.filter(isAdapterFamily))
+
+export function fastRecheckMode(family: unknown) {
+  if (!isAdapterFamily(family)) return undefined
+  const policy = CHAIN_FAMILY_POLICY[family]
+  return 'fastRecheck' in policy ? policy.fastRecheck : undefined
+}
+
 export type PrivateKeyFamily = NonNullable<
   (typeof CHAIN_FAMILY_POLICY)[AdapterFamily]['privateKey']
 >

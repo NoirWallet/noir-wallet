@@ -73,7 +73,7 @@ import {
   DEFAULT_NETWORK,
   initializeRuntimeNetwork,
   isRuntimeNetworkInitialized
-} from '@/lib/runtime-network'
+} from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 
 import { credentialSession } from '../../wallet/credential-session'

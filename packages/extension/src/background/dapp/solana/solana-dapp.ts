@@ -1,5 +1,5 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { dappManager } from '../dapp-runtime'
 import {

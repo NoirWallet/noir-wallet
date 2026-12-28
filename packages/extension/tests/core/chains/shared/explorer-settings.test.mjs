@@ -11,9 +11,9 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   findChainEndpointOverride,
   parseChainEndpointSettings,
-  setActiveChainEndpointSettings,
   withChainRpcEndpoint
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { setActiveChainEndpointSettings } from '../../../../src/infrastructure/chains/active-chain-endpoint-settings.ts'
 import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 import {
   buildCustomExplorer,

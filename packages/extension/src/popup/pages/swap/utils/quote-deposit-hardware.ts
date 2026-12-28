@@ -1,11 +1,11 @@
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
+import { resumeHardwareExternalSignature } from '@/services/hardware/wallet-signing'
 import {
   completeHardwareExternalSignature,
-  resumeHardwareExternalSignature
-} from '@/services/hardware/wallet-signing'
+  openMultichainHardwareSignTab
+} from '@/popup/lib/wallet-signing'
 import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
-  openQuoteDepositInteraction,
   quoteDepositSigningRequest,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositTransferSubmission
@@ -62,7 +62,10 @@ export async function finishQuoteDepositSubmission(input: {
   }
   if (result.status === 'external-signature-required') {
     const fromSidePanel = isSidePanelSurface(window.location.search)
-    const openSigner = () => openQuoteDepositInteraction(submission, fromSidePanel)
+    const openSigner = () => {
+      const { family, transactionId } = quoteDepositSigningRequest(submission)
+      return openMultichainHardwareSignTab(transactionId, family, fromSidePanel)
+    }
     const signer = input.pendingApproval
       ? await handoffSwapApprovalWithContinuation(
           {

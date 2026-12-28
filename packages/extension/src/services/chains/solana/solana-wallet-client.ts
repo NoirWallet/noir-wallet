@@ -77,7 +77,7 @@ const {
   parseReviewFingerprint,
   parseSubmission,
   bindMessenger
-} = createWalletRuntimeClient('Solana', SolanaWalletClientError, {
+} = createWalletRuntimeClient('solana', SolanaWalletClientError, {
   codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
   create: createSolanaWalletRuntimeError
 })
@@ -201,7 +201,7 @@ function parseReview(
 }
 
 export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): SolanaWalletClient {
-  const { send, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
+  const { send, prepareType, getTransferActivity, bindTransfer } = bindMessenger(sendMessage, {
     type: 'GET_ACTIVITY',
     errors: 'activity'
   })
@@ -214,7 +214,7 @@ export function createSolanaWalletClient(sendMessage: SolanaRuntimeMessenger): S
       const intent = parseClientInput(() => parseIntent(intentValue))
       return send(
         {
-          type: 'PREPARE_SOLANA_TRANSFER',
+          type: prepareType,
           intent,
           ...(options?.nearIntentsBinding === undefined
             ? {}

@@ -40,7 +40,7 @@ import {
   IndexedDbStorageV2Repository
 } from '@/infrastructure/persistence/repositories'
 import { InFlightRequests } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import type { AccountNetworksCatalog } from '../account/account-networks'
 import { credentialSession } from '../wallet/credential-session'

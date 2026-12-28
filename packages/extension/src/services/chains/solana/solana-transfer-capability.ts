@@ -1,4 +1,8 @@
-import { estimateSolanaFee } from '@/services/send/send-transfer-model'
+import { estimateSolanaFee, matchesSolanaReview } from '@/services/send/send-transfer-model'
+import {
+  getSolanaSendApprovalError,
+  getSolanaSendPrepareError
+} from '@/services/send/solana-send-validation'
 import { scopedTransfer, type TransferScope } from '../account-transfer'
 import {
   balanceMaximum,
@@ -43,6 +47,16 @@ const transfer = createSolanaTransferCapability(solanaWalletClient)
 
 export const solanaTransferCapability = {
   ...transfer,
+  standardSend: {
+    feeDecimals: 9,
+    feeSymbol: 'SOL',
+    feeKind: 'exact',
+    allowMaximumFallback: true,
+    matchesReview: matchesSolanaReview,
+    reviewSender: (value: SolanaTransferReview) => value.review.summary.fields.feePayer,
+    prepareError: getSolanaSendPrepareError,
+    approvalError: getSolanaSendApprovalError
+  } as const,
   forAccount: (scope: TransferScope) =>
     scopedTransfer(scope, transfer, transfer.buildTransaction, intent =>
       transfer.estimateFee(intent, scope.chainId)

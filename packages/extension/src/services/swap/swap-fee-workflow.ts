@@ -10,6 +10,7 @@ import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
+import { getQuoteFeeCapabilities, matchesRheaQuoteSource } from '@/services/chains/quote-transfers'
 import {
   createRheaSwapBinding,
   quoteDepositTransferClient
@@ -45,17 +46,6 @@ export interface SwapFeeInput {
   readonly confidentiality?: 'basic'
 }
 
-const feePolicy = {
-  evm: { tiers: true, gasStation: true },
-  bitcoin: { tiers: true, gasStation: false },
-  near: { tiers: false, gasStation: true },
-  solana: { tiers: false, gasStation: false }
-} satisfies Record<WalletOwnedQuoteAsset['family'], { tiers: boolean; gasStation: boolean }>
-
-function sourcePolicy(input: SwapFeeInput) {
-  return input.walletOwnedSource && feePolicy[input.walletOwnedSource.family]
-}
-
 export function swapFeeKey(input: SwapFeeInput) {
   return JSON.stringify([
     input.purpose,
@@ -67,7 +57,7 @@ export function swapFeeKey(input: SwapFeeInput) {
     input.tokenIn?.assetId ?? null,
     input.tokenOut?.assetId ?? null,
     // Estimates include tier quotes for display; the selected tier still needs its own fee preview.
-    sourcePolicy(input)?.tiers ? input.feeTier : null,
+    getQuoteFeeCapabilities(input.walletOwnedSource?.family)?.tiers ? input.feeTier : null,
     input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading === true,
@@ -94,7 +84,10 @@ export function swapFeeKey(input: SwapFeeInput) {
 }
 
 export function waitingForSwapGasCatalog(input: SwapFeeInput) {
-  return input.gasStationCatalogLoading === true && sourcePolicy(input)?.gasStation === true
+  return (
+    input.gasStationCatalogLoading === true &&
+    getQuoteFeeCapabilities(input.walletOwnedSource?.family)?.gasStation === true
+  )
 }
 
 export interface SwapFeeResult {
@@ -161,7 +154,7 @@ export async function prepareSwapFee(
   switch (review.execution.kind) {
     case 'evm-transaction':
     case 'evm-signature': {
-      if (source.family !== 'evm') break
+      if (!matchesRheaQuoteSource(source, review.execution.kind)) break
       const estimated = await estimateSwapFormEvmFee({
         source,
         review,
@@ -186,7 +179,7 @@ export async function prepareSwapFee(
       return { ...noFee, required: true, evm: estimated.preview }
     }
     case 'bitcoin-transfer': {
-      if (source.family !== 'bitcoin') break
+      if (!matchesRheaQuoteSource(source, review.execution.kind)) break
       const bitcoin = await prepareSwapFormBitcoinFee({
         source,
         review,
@@ -198,7 +191,7 @@ export async function prepareSwapFee(
       return bitcoin ? { ...noFee, required: true, bitcoin } : null
     }
     case 'near-transaction-batch': {
-      if (source.family !== 'near') break
+      if (!matchesRheaQuoteSource(source, review.execution.kind)) break
       const near = await estimateSwapFormNearFee({
         source,
         review,
@@ -209,11 +202,11 @@ export async function prepareSwapFee(
       })
       return near ? { ...noFee, required: true, near } : null
     }
-    case 'solana-transaction':
-      if (source.family === 'solana') return noFee
-      break
     case 'omni-trade-signature':
       return noFee
+    default:
+      if (matchesRheaQuoteSource(source, review.execution.kind)) return noFee
+      break
   }
   throw new Error('The selected source asset is unavailable')
 }

@@ -2,10 +2,14 @@ import {
   ConfidentialExternalOrders,
   assertExternalShieldAddressUnused,
   buildExternalShieldDeposit,
+  definitiveHistoryAuthRejection,
   externalDepositSettlementError,
   findReusableExternalShieldDeposit,
+  isExplicitAppFeeRejection,
+  isIntentQuoteExpiry,
   isUnfundedIntentStatus,
   matchesClusterOrder,
+  refundStatusCheckInterval,
   resolveExternalShieldOrderViewer,
   retryableFundingError,
   shieldDepositDisposition,
@@ -14,6 +18,7 @@ import {
   validateExternalShieldDepositRequest
 } from '@/services/shield/funding/external-orders'
 import { previewFundingNetworkFee, type FundingNetworkFee } from '@/services/shield/funding/fees'
+import { confidentialFundingFailureCode } from '@/services/shield/funding/graph'
 import {
   ClusterWithdrawFeeUnrepresentable,
   ConfidentialFundingQuotes,
@@ -21,7 +26,8 @@ import {
   confidentialOwnerOrderMatches,
   projectDepositFundingPreview,
   projectDirectFundingPreview,
-  quoteDeadline
+  quoteDeadline,
+  resolveShieldDepositQuoteViewer
 } from '@/services/shield/funding/quotes'
 import {
   buildClusterFundingPlan,
@@ -187,11 +193,6 @@ import {
 } from '@/core/chains/near/near-portfolio-assets'
 import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 import {
-  chooseConfidentialOneClickViewer,
-  confidentialOneClickViewerError,
-  NEAR_ML_DSA_VIEWER_UNAVAILABLE
-} from '@/services/clients/crosschain-dex/protocol'
-import {
   isNearImplicitAccountId,
   parseNearAccountId,
   parseNearOriginRefundAccount
@@ -246,22 +247,7 @@ function isClusterRejectionReason(value: unknown): value is ClusterRejectionReas
   return value === 'APP_FEE_REJECTED_2002' || value === 'BACKEND_CONFIRMED_REJECTION'
 }
 
-function isExplicitAppFeeRejection(error: unknown): boolean {
-  return (
-    error instanceof ConfidentialFundingApiError &&
-    !error.ambiguous &&
-    error.status === 200 &&
-    error.businessCode === 2002
-  )
-}
-
 const confidentialMonitoringQueue = new SerialTaskQueue()
-const REFUND_STATUS_CHECK_INTERVAL_MS = 60_000
-
-function refundStatusCheckInterval(plan: ConfidentialFundingPlan, now: number): number {
-  const days = Math.max(0, Math.floor((now - plan.createdAt) / 86_400_000))
-  return Math.min(3_600_000, REFUND_STATUS_CHECK_INTERVAL_MS * 2 ** Math.min(days, 6))
-}
 
 // Execution failure does not prove that the protocol has finished returning funds.
 function needsRefundObservation(plan: ConfidentialFundingPlan): boolean {
@@ -408,44 +394,10 @@ export interface ConfidentialFundingCoordinatorOptions {
   }>
 }
 
-function shieldPrincipalKind(
-  identity: Pick<ConfidentialSigningIdentity, 'kind' | 'address'>
-): 'evm' | 'near' {
-  if (identity.kind === 'near' || identity.kind === 'evm') return identity.kind
-  return isConfidentialEvmSigner(identity.address) ? 'evm' : 'near'
-}
-
-function shieldPrincipalViewer(
-  identity: Pick<ConfidentialSigningIdentity, 'kind' | 'address'>
-): OneClickViewer {
-  return confidentialSpendViewer({
-    kind: shieldPrincipalKind(identity),
-    address: identity.address
-  })
-}
-
-async function shieldDepositQuoteViewer(
-  input: {
-    readonly keyDomainId: string
-    readonly accountId: string
-  },
-  spendIdentity: ConfidentialSigningIdentity
-): Promise<OneClickViewer> {
-  // The 1Click user is the confidential principal, the same identity as signerId.
-  // refundTo stays the source-chain sender and does not choose the viewer.
-  const principal = shieldPrincipalViewer(spendIdentity)
-  if (principal.chainFamily !== 'near') return principal
-  const choice = await loadConfidentialViewerChoice({
-    walletId: input.keyDomainId,
-    accountId: input.accountId,
-    nearAccountId: principal.walletAddress
-  }).catch(() => null)
-  const viewer = chooseConfidentialOneClickViewer(principal, choice)
-  if (viewer) return viewer
-  throw new Error(
-    confidentialOneClickViewerError(principal, choice) ?? NEAR_ML_DSA_VIEWER_UNAVAILABLE
-  )
-}
+const shieldDepositQuoteViewer = resolveShieldDepositQuoteViewer.bind(
+  null,
+  loadConfidentialViewerChoice
+)
 
 function evmShieldAccountUnavailable(error: unknown): boolean {
   return (
@@ -501,25 +453,6 @@ function authenticationError(error: unknown): boolean {
   )
 }
 
-function definitiveHistoryAuthRejection(error: unknown): boolean {
-  return (
-    error instanceof ConfidentialFundingApiError &&
-    !error.ambiguous &&
-    error.status !== null &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![401, 403, 408, 409, 425, 429].includes(error.status)
-  )
-}
-
-function isIntentQuoteExpiry(error: unknown): boolean {
-  return (
-    error instanceof ConfidentialFundingApiError &&
-    !retryableFundingError(error) &&
-    /^quote has expired\.?$/i.test(error.message.trim())
-  )
-}
-
 function confirmationFailureDetails(error: unknown): string {
   if (error instanceof ConfidentialFundingApiError)
     return `source=confidential-api httpStatus=${error.status ?? 'unavailable'} businessCode=${error.businessCode ?? 'unavailable'}`
@@ -527,14 +460,6 @@ function confirmationFailureDetails(error: unknown): string {
   if (error instanceof EvmTransactionError) return `source=evm-transaction code=${error.code}`
   if (error instanceof KeyringError) return `source=keyring code=${error.code}`
   return 'source=unclassified'
-}
-
-function failureCode(status: string): TransactionFailureCode {
-  const normalized = normalizeStatus(status)
-  if (normalized === 'REFUNDED') return 'refunded'
-  if (normalized === 'EXPIRED') return 'expired'
-  if (normalized === 'CANCELLED') return 'cancelled'
-  return 'relay-failed'
 }
 
 function phaseForSettlement(
@@ -1851,27 +1776,16 @@ export class ConfidentialFundingCoordinator {
           ? requireConfidentialPea(identity).toLowerCase()
           : identity.address)
     )
-    const principalViewer = shieldPrincipalViewer(principal)
-    let depositViewer: OneClickViewer
-    if (!near) {
-      depositViewer = await shieldDepositQuoteViewer(
-        { keyDomainId: input.keyDomainId, accountId: input.accountId },
-        principal
-      )
-    } else if (principalViewer.chainFamily === 'evm') {
-      // A PEA refundTo is never remapped to EVM, so a blocked NEAR key must
-      // quote the EVM confidential principal as the 1Click order owner.
-      const choice = await loadConfidentialViewerChoice({
-        walletId: input.keyDomainId,
-        accountId: input.accountId,
-        nearAccountId: identity.kind === 'near' ? identity.address : null
-      }).catch(() => null)
-      depositViewer = choice?.blocked
-        ? principalViewer
-        : { chainFamily: 'near', walletAddress: binding.refundTo }
-    } else {
-      depositViewer = { chainFamily: 'near', walletAddress: binding.refundTo }
-    }
+    const depositViewer = await shieldDepositQuoteViewer(
+      input,
+      principal,
+      near
+        ? {
+            refundTo: binding.refundTo,
+            sourceNearAccountId: identity.kind === 'near' ? identity.address : null
+          }
+        : undefined
+    )
     return this.quotes.clusterDepositQuote(
       input,
       identity.addressIndex,
@@ -3490,7 +3404,8 @@ export class ConfidentialFundingCoordinator {
       .then(async plan => {
         if (needsRefundObservation(plan)) {
           const due =
-            (plan.settlementCheckedAt ?? this.now()) + refundStatusCheckInterval(plan, this.now())
+            (plan.settlementCheckedAt ?? this.now()) +
+            refundStatusCheckInterval(plan.createdAt, this.now())
           await this.scheduleMonitoring(Math.max(0.1, (due - this.now()) / 60_000))
         }
         return plan
@@ -3752,7 +3667,7 @@ export class ConfidentialFundingCoordinator {
             'relay',
             'failed',
             undefined,
-            failureCode(normalizedStatus)
+            confidentialFundingFailureCode(normalizedStatus)
           )
           return this.updatePlan(plan, {
             phase,
@@ -3789,7 +3704,7 @@ export class ConfidentialFundingCoordinator {
           plan.operation === 'deposit' ? 'relay' : 'origin',
           'failed',
           undefined,
-          failureCode(normalizedStatus)
+          confidentialFundingFailureCode(normalizedStatus)
         )
         return this.updatePlan(plan, {
           phase,
@@ -4921,9 +4836,7 @@ export class ConfidentialFundingCoordinator {
     plan: ConfidentialFundingPlan,
     refresh: boolean
   ): Promise<ConfidentialFundingPlan> {
-    const interval = refresh
-      ? REFUND_STATUS_CHECK_INTERVAL_MS
-      : refundStatusCheckInterval(plan, this.now())
+    const interval = refundStatusCheckInterval(plan.createdAt, this.now(), refresh)
     if (plan.settlementCheckedAt !== undefined && this.now() - plan.settlementCheckedAt < interval)
       return plan
     // Persist throttling across service-worker restarts without emitting an activity update.
@@ -5100,7 +5013,7 @@ export class ConfidentialFundingCoordinator {
           `withdraw:${row.sequence}`,
           'failed',
           row.transactionHash ? { transactionHash: row.transactionHash } : undefined,
-          failureCode(status)
+          confidentialFundingFailureCode(status)
         )
       } else {
         await this.applyGraphStatus(

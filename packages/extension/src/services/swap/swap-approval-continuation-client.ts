@@ -138,7 +138,7 @@ export function getSubmittedSwapApprovalChainId(approval: SubmittedSwapApproval 
 
 type ApprovalKey = Pick<SwapApprovalContinuation, 'walletId' | 'accountId' | 'transactionId'>
 
-function readApprovalGraph(input: ApprovalKey) {
+export function readApprovalGraph(input: ApprovalKey) {
   return new IndexedDbTransactionRepository().get(
     { keyDomainId: parseKeyDomainId(input.walletId), accountId: parseAccountId(input.accountId) },
     parseTransactionId(input.transactionId)

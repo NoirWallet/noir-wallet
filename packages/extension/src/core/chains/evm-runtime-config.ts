@@ -11,7 +11,6 @@ import {
   type ChainEndpointSettings,
   type CustomEvmNetwork
 } from './chain-endpoint-settings'
-import { resolvePersistedNetworkChainEndpointSettings } from '@/lib/wallet-settings-storage'
 
 export const CUSTOM_EVM_NETWORKS_ENABLED = true
 
@@ -92,9 +91,8 @@ export function resolveEvmNetworkCatalog(
 
 export function resolveReleasedChainEndpointSettings(
   networkMode: Network,
-  settingsValue: unknown
+  settings: ChainEndpointSettings
 ): ChainEndpointSettings {
-  const settings = parseChainEndpointSettings(settingsValue)
   if (CUSTOM_EVM_NETWORKS_ENABLED) return settings
   const builtinChainIds = new Set<string>(
     getEvmNetworkConfigs(networkMode).map(network => network.chainId)
@@ -132,19 +130,4 @@ export function resolveActiveEvmNetworkConfig(
   const fallback = catalog[0]
   if (!fallback) throw new Error('EVM network catalog is empty')
   return fallback
-}
-
-export function resolvePersistedEvmNetworkChainIds(rawSettings: unknown): readonly string[] {
-  return Object.freeze(
-    [
-      ...new Set(
-        (['mainnet', 'testnet'] as const).flatMap(networkMode =>
-          resolveEvmNetworkCatalog(
-            networkMode,
-            resolvePersistedNetworkChainEndpointSettings(rawSettings, networkMode)
-          ).map(network => network.chainId)
-        )
-      )
-    ].sort()
-  )
 }

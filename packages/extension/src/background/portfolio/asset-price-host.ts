@@ -36,7 +36,8 @@ import { ChromeUserAssetDexPoolCacheRepository } from '@/store/price/chrome-user
 import type { Network } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
-import { VisibleRecovery } from '@/store/visible-recovery'
+import { RetryScheduler } from '@/lib/retry-scheduler'
+import { getRecoveryDelayMs } from '@/core/portfolio/recovery'
 import {
   MAINNET_FAST_PRICE_ASSET_IDS,
   supportsBatchPrice
@@ -123,7 +124,10 @@ export class AssetPriceStore {
   private fastTimer?: ReturnType<typeof setInterval>
   private fastAssetIds = new Set<string>()
   private readonly pendingSpotAssetIds = new Set<string>()
-  private readonly recovery = new VisibleRecovery(() => this.recoverVisiblePrices())
+  private readonly recovery = new RetryScheduler(
+    () => this.recoverVisiblePrices(),
+    getRecoveryDelayMs
+  )
   private snapshot: AssetPriceSnapshot
   private primary: AssetPriceReadModel | null = null
   private serializedPrices = ''

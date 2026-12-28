@@ -6,11 +6,10 @@ import { parseTransactionId } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
-  completeHardwareExternalSignature,
-  handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
 } from '@/services/hardware/wallet-signing'
+import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'

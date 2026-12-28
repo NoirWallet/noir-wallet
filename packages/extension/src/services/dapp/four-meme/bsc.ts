@@ -4,7 +4,7 @@ import {
   type EvmBroadcastRpc,
   type EvmDAppReadRpc
 } from '@/infrastructure/chains/evm'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import {
   FOUR_MEME_BSC_ZEC,
   FOUR_MEME_BSC_ZEC_DECIMALS,

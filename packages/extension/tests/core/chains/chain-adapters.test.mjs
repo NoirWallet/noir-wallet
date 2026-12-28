@@ -8,7 +8,7 @@ import {
 import { executionCapabilities } from '../../../src/core/accounts/execution-identity.ts'
 import { resolveChainAccount } from '../../../src/core/chains/registry/account.ts'
 import { createZcashCommands } from '../../../src/background/chains/zcash/account-commands.ts'
-import { registerBalanceReaders } from '../../../src/infrastructure/chains/readers.ts'
+import { readAdapters, registerBalanceReaders } from '../../../src/infrastructure/chains/readers.ts'
 import { getChainAdapter } from '../../../src/services/chains/index.ts'
 
 const network = 'mainnet'
@@ -291,20 +291,67 @@ test('rotation and resync bind the operation to the active account and recovery 
 })
 
 test('balance reads use only registered sources for the enabled chain and matching network', async () => {
-  const registry = createAddressGatedChainRegistry(product, ['chain.bitcoin', 'chain.near'])
-  const readers = registerBalanceReaders({
-    common: { chains: registry },
-    bitcoin: () => ({ portfolio: { readCachedActiveSource: async () => null } }),
-    sources: {
-      solana: () => assert.fail('Disabled balance source was constructed'),
-      near: () => ({ chainId: 'near:testnet', readSource: () => assert.fail('Wrong network') })
-    }
+  const nearId = 'near:mainnet'
+  const context = {
+    chains: createAddressGatedChainRegistry(product, ['chain.bitcoin'])
+  }
+  const readers = registerBalanceReaders(context, {
+    bitcoin: readAdapters.bitcoin.balance(network, () => ({
+      portfolio: { readCachedActiveSource: async () => null }
+    })),
+    solana: readAdapters.solana.balance(() =>
+      assert.fail('Disabled balance source was constructed')
+    ),
+    near: readAdapters.near.balance(() => assert.fail('Disabled balance source was constructed'))
   })
   assert.deepEqual(
     readers.map(item => item.chainId),
     [product.list().find(chain => chain.family === 'bitcoin').id]
   )
   assert.equal(await readers[0].reader.readCachedActiveSource(), null)
+
+  const nearContext = {
+    chains: createAddressGatedChainRegistry(product, ['chain.near']),
+    assets: { list: () => [{ id: `${nearId}/slip44:397` }] }
+  }
+  for (const factories of [
+    {},
+    {
+      near: readAdapters.near.balance(() => ({
+        chainId: 'near:testnet',
+        readSource: () => assert.fail('Wrong network')
+      }))
+    }
+  ]) {
+    assert.throws(
+      () => registerBalanceReaders(nearContext, factories),
+      /Missing matching balance source for near:mainnet/
+    )
+  }
+  assert.deepEqual(
+    registerBalanceReaders(nearContext, {
+      near: readAdapters.near.balance(() => ({
+        chainId: nearId,
+        readSource: async () => null
+      }))
+    }).map(item => item.chainId),
+    [nearId]
+  )
+
+  assert.throws(
+    () =>
+      registerBalanceReaders(
+        { chains: createAddressGatedChainRegistry(product, ['chain.evm']) },
+        {
+          evm: readAdapters.evm.balance({
+            networks: [],
+            createRpc: () => assert.fail('An unmatched EVM RPC was constructed'),
+            identityReaders: {}
+          })
+        }
+      ),
+    /Missing matching balance source for eip155:/
+  )
 })
 
 test('family dispatch respects chain identity, account keys and private execution binding', () => {

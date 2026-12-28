@@ -1,4 +1,5 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import { findBuiltinEvmNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteMode } from './rhea-quote-view'
@@ -32,7 +33,7 @@ export interface RheaSwapChainDescriptor {
   readonly tokenListChainId: number
   readonly blockchain: string
   readonly displayName: string
-  readonly walletFamily?: 'evm' | 'solana' | 'near' | 'bitcoin' | 'zcash'
+  readonly walletFamily?: AdapterFamily
 }
 
 export const RHEA_SWAP_CHAIN_CATALOG: readonly RheaSwapChainDescriptor[] = Object.freeze([

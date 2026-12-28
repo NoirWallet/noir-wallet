@@ -269,15 +269,15 @@ export const transactionMessages = {
     '확인 횟수가 충족된 후 사용할 수 있는 자금입니다.',
     '這些資金需達到足夠的確認次數後才能使用。'
   ],
-  reviewSolana: [
-    'Review the Solana recipient and exact network fee before signing.',
-    '서명하기 전에 Solana 수신자와 정확한 네트워크 수수료를 확인하세요.',
-    '簽署前請確認 Solana 收款人及確切的網路手續費。'
+  reviewExactFee: [
+    'Review the {network} recipient and exact network fee before signing.',
+    '서명하기 전에 {network} 수신자와 정확한 네트워크 수수료를 확인하세요.',
+    '簽署前請確認 {network} 收款人及確切的網路手續費。'
   ],
-  reviewNear: [
-    'Review the NEAR recipient and maximum network fee before signing.',
-    '서명하기 전에 NEAR 수신자와 최대 네트워크 수수료를 확인하세요.',
-    '簽署前請確認 NEAR 收款人及最高網路手續費。'
+  reviewMaximumFee: [
+    'Review the {network} recipient and maximum network fee before signing.',
+    '서명하기 전에 {network} 수신자와 최대 네트워크 수수료를 확인하세요.',
+    '簽署前請確認 {network} 收款人及最高網路手續費。'
   ],
   reviewMismatch: [
     'The {network} review does not match the requested transfer.',

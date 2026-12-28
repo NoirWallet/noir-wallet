@@ -1,5 +1,5 @@
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { listKeySourceAllowedAccountScopes } from '@/core/accounts/application'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { TransactionAccountScope } from '@/core/transactions/domain'

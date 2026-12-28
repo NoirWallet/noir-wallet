@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { gasStationNetworkScope } from '../../../src/store/gas-station-store.ts'
-import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
+import { SETTINGS_STORAGE_KEY } from '../../../src/infrastructure/persistence/wallet-settings-storage.ts'
 
 // A persisted account-level preference must not disappear when balances become network-shared.
 test('Gas Station priority use migrates legacy account and wallet scopes to the network', async () => {

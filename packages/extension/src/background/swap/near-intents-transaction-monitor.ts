@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type {

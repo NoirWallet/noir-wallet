@@ -31,7 +31,7 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundedTransfer } from '@/services/gas-station/funding-client'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { approveWalletTransfer, isWalletPopupHandoff } from '@/services/hardware/wallet-signing'
+import { approveWalletTransfer, isWalletPopupHandoff } from '@/popup/lib/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import {
@@ -53,6 +53,10 @@ export interface SendTransferConfig<R extends TransferReview> {
   readonly nativeChain?: SendTransferViewState['asset']['nativeChain']
   readonly gasStation?: {
     readonly prepare: (intent: TransferIntent) => Promise<R>
+    readonly estimateFee: (intent: TransferIntent) => Promise<{
+      fee: string | { amountRaw: string; details: { registrationDepositRaw: string } }
+      debit: NearTransferReview['debit']
+    }>
     readonly debit: (review: R) => NearTransferReview['debit']
   }
   readonly allowMaximumFallback?: boolean
@@ -72,16 +76,12 @@ export interface SendTransferConfig<R extends TransferReview> {
   readonly transaction: () => {
     buildTransaction(intent: TransferIntent): Promise<R>
     estimateMax(input: TransferMaximumInput): Promise<TransferMaximum>
+    estimateFee(intent: TransferIntent): Promise<{
+      fee: string | { amountRaw: string; details: { registrationDepositRaw: string } }
+    }>
     sendTransaction(review: R): Promise<TransferSubmission>
   }
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
-  readonly estimateFee: (
-    intent: TransferIntent,
-    options?: Readonly<{ stationPaysGas?: boolean }>
-  ) => Promise<{
-    fee: string | { amountRaw: string; details: { registrationDepositRaw: string } }
-    debit: NearTransferReview['debit'] | null
-  }>
   readonly registrationDepositRaw?: (review: R) => string | null
   readonly matchesReview: (
     review: R,
@@ -308,16 +308,14 @@ export function useSendTransfer<R extends TransferReview>(
     if (!amountWithinBalance || !amountRaw || !parsedRecipient) {
       throw new Error(`Incomplete ${config.feeSymbol} transfer`)
     }
-    const { fee, debit } = await config.estimateFee(
-      {
-        assetId: asset.asset.id,
-        recipient: parsedRecipient,
-        amountRaw
-      },
-      stationPaysGas ? { stationPaysGas: true } : undefined
-    )
-    lastNearDebit.current = nearGasStation ? debit : null
-    return fee
+    const intent = { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw }
+    if (stationPaysGas && config.gasStation) {
+      const { fee, debit } = await config.gasStation.estimateFee(intent)
+      lastNearDebit.current = debit
+      return fee
+    }
+    lastNearDebit.current = null
+    return (await config.transaction().estimateFee(intent)).fee
   }, [
     amountRaw,
     amountWithinBalance,

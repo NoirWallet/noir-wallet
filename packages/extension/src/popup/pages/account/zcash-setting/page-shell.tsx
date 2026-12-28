@@ -7,7 +7,7 @@ import { ShieldedAddressHistorySheet } from '@/popup/components/zcash/ShieldedAd
 import { useResyncZcash } from '@/popup/hooks/useResyncZcash'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { receivingAddresses } from '@/services/account/account-network-presentation'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { getZcashDerivationPaths } from '@/lib/zcash-derivation'
 import { AccountSummary } from './components/account-summary'
 import { AddressesSection } from './components/addresses-section'

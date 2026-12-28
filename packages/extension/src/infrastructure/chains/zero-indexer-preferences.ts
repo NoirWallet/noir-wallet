@@ -3,7 +3,7 @@ import {
   decodePersistedWalletSettings,
   patchStoredWalletSettings,
   SETTINGS_STORAGE_KEY
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import type { Network } from '@/types'
 
 export const ZERO_INDEXER_NODES_STORAGE_KEY = 'zero_indexer_nodes_v1'

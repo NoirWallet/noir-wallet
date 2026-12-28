@@ -4,9 +4,9 @@ import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { getSolanaNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { buildAccountKey } from '@/core/wallet/account-scope'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

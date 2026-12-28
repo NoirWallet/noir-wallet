@@ -12,7 +12,6 @@ import {
   handlePreviewSoftwareAccountAddresses as previewSoftwareAccountAddresses,
   handleSwitchWalletAccount
 } from '../../account/account-operations'
-import { bitcoinFeatureRuntimePolicy } from '../../bootstrap/feature-flags'
 import { chainEndpointSettingsCoordinator } from '../../bootstrap/context'
 import {
   parseSelectedChainIds,
@@ -21,7 +20,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { pendingRequestsManager } from '../../surface/pending-requests'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { waitForAccountDataHydration } from '@/store/account-data-store'
@@ -30,7 +29,6 @@ import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { credentialSession } from '../../wallet/credential-session'
 import { switchActiveAccountPersistently } from '../../account/account-switch'
-import { notifyBalanceChanged } from '@/store/balance/updates'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import {
@@ -39,41 +37,8 @@ import {
 } from '@/core/chains/registry'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { accountContextTransition } from '../../account/account-context-transition'
-import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
-import { mapBitcoinWalletRuntimeError } from '../../chains/bitcoin/bitcoin-wallet-runtime-error'
 
 import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
-
-const handleSetActiveBitcoinAddressType: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
-    sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
-    return true
-  }
-  void accountContextTransition
-    .runActiveOperation(async () => {
-      const result = await backgroundServices.balanceStore.setBitcoinAddressType({
-        walletId: message.walletId,
-        accountId: message.accountId,
-        addressType: message.addressType
-      })
-      await backgroundState.bitcoinDAppHandler.notifyAccountsChanged()
-      await backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
-      await notifyBalanceChanged(
-        { keyDomainId: message.walletId, accountId: message.accountId },
-        'bitcoin'
-      )
-      return result
-    })
-    .then(result => sendResponse({ result }))
-    .catch(error => {
-      console.warn(
-        '[Background] Bitcoin account selection failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-      sendResponse({ error: 'Bitcoin account selection failed' })
-    })
-  return true
-}
 
 const handleInspectNextZcashAccountHistory: RuntimeHandler = (message, _sender, sendResponse) =>
   respondToAction(
@@ -266,17 +231,6 @@ const handleAccountSwitched: RuntimeHandler = (message, _sender, sendResponse) =
 }
 
 export const accountsHandlers: RuntimeHandlerMap = {
-  GET_BITCOIN_WALLET_IDENTITY: (_message, _sender, sendResponse) => {
-    if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
-      sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
-      return true
-    }
-    void backgroundState.bitcoinDAppHandler
-      .getActiveWalletIdentity()
-      .then(result => sendResponse({ result }))
-      .catch(error => sendResponse({ error: mapBitcoinWalletRuntimeError(error) }))
-    return true
-  },
   GET_ADDITIONAL_RECEIVE_TARGETS: (message, _sender, sendResponse) => {
     void backgroundState.additionalReceiveTargetsCoordinator
       .readActive({
@@ -306,7 +260,6 @@ export const accountsHandlers: RuntimeHandlerMap = {
       })
     return true
   },
-  SET_ACTIVE_BITCOIN_ADDRESS_TYPE: handleSetActiveBitcoinAddressType,
   INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: handleInspectNextZcashAccountHistory,
   GET_SOFTWARE_ACCOUNT_DRAFT: handleGetSoftwareAccountDraft,
   PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES: handlePreviewSoftwareAccountAddresses,

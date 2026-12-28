@@ -1,77 +1,92 @@
 import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
+import { getEvmNetworkConfigs } from '@/config/networks'
+import { defineChainCapabilities } from '@/core/chains/registry/operations'
+import { createBitcoinBalanceReaderFactory } from './bitcoin/balance-reader'
+import { createEvmBalanceReaderFactory } from './evm/balance-readers'
+import { createZcashBalanceReaderFactory } from './zcash/balance-reader'
 import type { BalanceReader } from '@/core/chains/contracts/balance'
-import type { HistoryProviders, HistoryRegistration } from '@/core/chains/contracts/history'
+import type { HistoryProvider, HistoryRegistration } from '@/core/chains/contracts/history'
 import {
   createInitialProductChainRegistry,
   parseChainId,
   type AddressGatedChainRegistry,
-  type ChainDefinition,
-  type ChainFamily
+  type ChainDefinition
 } from '@/core/chains/registry'
-import { defineChainCapabilities } from '@/core/chains/registry/operations'
 import type { Network } from '@/types'
 import {
   SingleChainPortfolioCoordinator,
   type SingleChainPortfolioCoordinatorOptions
 } from '@/infrastructure/portfolio/single-chain-portfolio-coordinator'
-import { bitcoinBalanceReader } from './bitcoin/balance-reader'
-import { evmBalanceReaders, type EvmBalanceContext } from './evm/balance-readers'
-import { zcashBalanceReader } from './zcash/balance-reader'
 
-export interface BalanceReaderContext extends EvmBalanceContext {
-  readonly bitcoin: () => Parameters<typeof bitcoinBalanceReader>[0]
-  readonly zcash: Parameters<typeof zcashBalanceReader>[1]
-  readonly invalidateLocal?: BalanceReader['invalidateLocal']
-  readonly sources: Partial<
-    Record<
-      ChainFamily,
-      () => Pick<SingleChainPortfolioCoordinatorOptions, 'chainId' | 'readSource'>
-    >
-  >
-}
+export type BalanceReaderContext = Pick<
+  SingleChainPortfolioCoordinatorOptions,
+  'storageRepository' | 'cacheRepository' | 'chains' | 'assets' | 'canCommit' | 'isNetworkEnabled'
+>
 
-interface ReadOperations {
-  readonly balance: (
-    chain: ChainDefinition,
-    context: BalanceReaderContext
-  ) => readonly BalanceReader[]
-  readonly supplementalCache: 'shared' | 'external' | null
-}
+export type BalanceReaderFactory = (
+  chain: ChainDefinition,
+  context: BalanceReaderContext
+) => BalanceReader
 
-const singleChain: ReadOperations = {
-  supplementalCache: 'shared',
-  balance(chain, context) {
-    const source = context.sources[chain.family]?.()
-    if (!source || parseChainId(source.chainId).id !== chain.id) return []
-    return [
-      new SingleChainPortfolioCoordinator({ ...context.common, ...source, family: chain.family })
-    ]
+export type BalanceReaderFactories = Readonly<Record<AdapterFamily, BalanceReaderFactory>>
+
+function createSingleChainBalanceReaderFactory(
+  createSource: () => Pick<SingleChainPortfolioCoordinatorOptions, 'chainId' | 'readSource'>
+): BalanceReaderFactory {
+  return (chain, context) => {
+    const source = createSource()
+    if (parseChainId(source.chainId).id !== chain.id) {
+      throw new Error(`Missing matching balance source for ${chain.id}`)
+    }
+    if (typeof source.readSource !== 'function') {
+      throw new Error(`Invalid balance source for ${chain.id}`)
+    }
+    return new SingleChainPortfolioCoordinator({ ...context, ...source, family: chain.family })
   }
 }
 
-const readers = defineChainCapabilities('read', {
-  zcash: {
-    supplementalCache: null,
-    balance: (_, context) => [
-      zcashBalanceReader(context.common, context.zcash, context.invalidateLocal)
-    ]
-  },
-  evm: { supplementalCache: 'external', balance: evmBalanceReaders },
-  bitcoin: {
-    supplementalCache: 'shared',
-    balance: (_, context) => [bitcoinBalanceReader(context.bitcoin())]
-  },
-  solana: singleChain,
-  near: singleChain
-} satisfies Record<AdapterFamily, ReadOperations>)
-
-export function registerBalanceReaders(context: BalanceReaderContext) {
-  return context.common.chains.list().flatMap(chain => {
+export function registerBalanceReaders(
+  context: BalanceReaderContext,
+  factories: Partial<BalanceReaderFactories>
+) {
+  return context.chains.list().flatMap(chain => {
     if (!isAdapterFamily(chain.family)) return []
-    return readers[chain.family]
-      .balance(chain, context)
-      .map(reader => ({ chainId: chain.id, reader }))
+    const createReader = factories[chain.family]
+    if (!createReader) throw new Error(`Missing matching balance source for ${chain.id}`)
+    return [{ chainId: chain.id, reader: createReader(chain, context) }]
   })
+}
+
+interface ReadCapability {
+  balance: (...args: never[]) => BalanceReaderFactory
+  supplementalCache: (chain: ChainDefinition) => 'shared' | 'external' | null
+}
+
+export const readAdapters = defineChainCapabilities('read', {
+  zcash: { balance: createZcashBalanceReaderFactory, supplementalCache: () => null },
+  evm: {
+    balance: createEvmBalanceReaderFactory,
+    supplementalCache: chain =>
+      getEvmNetworkConfigs(chain.network.kind === 'testnet' ? 'testnet' : 'mainnet').some(
+        config => config.chainId === chain.id
+      )
+        ? 'external'
+        : null
+  },
+  bitcoin: { balance: createBitcoinBalanceReaderFactory, supplementalCache: () => 'shared' },
+  solana: { balance: createSingleChainBalanceReaderFactory, supplementalCache: () => 'shared' },
+  near: {
+    balance: createSingleChainBalanceReaderFactory,
+    supplementalCache: chain => (chain.network.kind === 'mainnet' ? 'shared' : null)
+  }
+} satisfies Record<AdapterFamily, ReadCapability>)
+
+export type HistoryProviders = Partial<Record<AdapterFamily, HistoryProvider>> & {
+  [Family in AdapterFamily as ReturnType<
+    (typeof readAdapters)[Family]['supplementalCache']
+  > extends null
+    ? never
+    : Family]: HistoryProvider
 }
 
 export function registerHistoryReaders(
@@ -80,10 +95,10 @@ export function registerHistoryReaders(
 ): readonly HistoryRegistration[] {
   return chains.list().flatMap(chain => {
     if (!isAdapterFamily(chain.family)) return []
-    const cache = readers[chain.family].supplementalCache
+    const cache = readAdapters[chain.family].supplementalCache(chain)
     if (cache === null) return []
     const reader = providers[chain.family]?.createReader(chain)
-    if (!reader) return []
+    if (!reader) throw new Error(`Missing activity history reader for ${chain.id}`)
     if (typeof reader.refresh !== 'function') throw new Error('Invalid activity history reader')
     if (
       cache === 'external' ? typeof reader.readCache !== 'function' : reader.readCache !== undefined
@@ -100,7 +115,8 @@ export function sharedHistoryChainIds(network: Network): ReadonlySet<string> {
       .list()
       .filter(
         chain =>
-          isAdapterFamily(chain.family) && readers[chain.family].supplementalCache === 'shared'
+          isAdapterFamily(chain.family) &&
+          readAdapters[chain.family].supplementalCache(chain) === 'shared'
       )
       .map(chain => chain.id)
   )

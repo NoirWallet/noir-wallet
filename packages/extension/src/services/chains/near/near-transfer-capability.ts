@@ -1,4 +1,8 @@
-import { nearTokenRegistrationDepositRaw } from '@/services/send/send-transfer-model'
+import {
+  matchesNearReview,
+  nearTokenRegistrationDepositRaw
+} from '@/services/send/send-transfer-model'
+import { getNearSendApprovalError } from '@/services/send/near-send-validation'
 import { scopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
 import { selectNearQuoteAssetExecution } from '@/core/chains/near/quote-asset-execution'
 import {
@@ -83,6 +87,15 @@ const transfer = createNearTransferCapability(nearWalletClient)
 
 export const nearTransferCapability = {
   ...transfer,
+  standardSend: {
+    feeDecimals: 24,
+    feeSymbol: 'NEAR',
+    feeKind: 'maximum',
+    matchesReview: matchesNearReview,
+    registrationDepositRaw: nearTokenRegistrationDepositRaw,
+    reviewSender: (value: NearTransferReview) => value.review.summary.fields.signerId,
+    approvalError: getNearSendApprovalError
+  } as const,
   forAccount: (scope: TransferScope) =>
     scopedTransfer(scope, transfer, transfer.buildTransaction, transfer.estimateFee),
   forIntent: (scope: TransferScope) =>

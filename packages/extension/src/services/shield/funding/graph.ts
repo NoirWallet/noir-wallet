@@ -3,6 +3,7 @@ import {
   parseTransactionId,
   parseTransactionSegmentId,
   type TransactionAccountScope,
+  type TransactionFailureCode,
   type TransactionIntentSnapshot,
   type TransactionGraph
 } from '@/core/transactions/domain'
@@ -10,8 +11,17 @@ import { getZcashChainId } from '@/core/chains/registry'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { Network } from '@/types'
 import type { ConfidentialFundingPlan } from './model'
+import { normalizeStatus } from '@/core/transactions/confidential-balance'
 
 const CONFIDENTIAL_TRANSACTION_PREFIX = 'tx:confidential:'
+
+export function confidentialFundingFailureCode(status: string): TransactionFailureCode {
+  const normalized = normalizeStatus(status)
+  if (normalized === 'REFUNDED') return 'refunded'
+  if (normalized === 'EXPIRED') return 'expired'
+  if (normalized === 'CANCELLED') return 'cancelled'
+  return 'relay-failed'
+}
 
 export function getConfidentialFundingPlanId(transactionId: string): string | null {
   if (!transactionId.startsWith(CONFIDENTIAL_TRANSACTION_PREFIX)) return null

@@ -14,7 +14,7 @@ import {
   IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository
 } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { credentialSession } from '../../wallet/credential-session'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { globalPeaReader } from '@/infrastructure/chains/evm/evm-account-identity'

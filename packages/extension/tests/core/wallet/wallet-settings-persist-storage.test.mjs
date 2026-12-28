@@ -6,7 +6,7 @@ import { createWalletSettingsPersistStorage } from '../../../src/lib/wallet-sett
 import {
   patchStoredWalletSettings,
   removeLegacyNymPreferences
-} from '../../../src/lib/wallet-settings-storage.ts'
+} from '../../../src/infrastructure/persistence/wallet-settings-storage.ts'
 
 function withChromeStorage(initialValue, run) {
   const originalChrome = globalThis.chrome

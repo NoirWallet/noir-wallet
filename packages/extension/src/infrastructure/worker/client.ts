@@ -31,7 +31,7 @@ import type {
   ZcashTransactionContext
 } from '@/core/worker/types'
 import type { Network } from '@/types'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import { DedupPromise, ReadyFlag, TimeoutError, waitForSharedPromise } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'

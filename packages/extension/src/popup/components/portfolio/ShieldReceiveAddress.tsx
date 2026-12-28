@@ -55,7 +55,7 @@ import {
   type ExternalShieldDeposit
 } from '@/services/shield/funding/client'
 import { buildShieldActionPath } from '@/services/shield/action-selection'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/hardware/wallet-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { SHIELD_RECEIVE_SLIPPAGE_BPS } from '@/services/shield/receive'
 

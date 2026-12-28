@@ -1,6 +1,8 @@
+import { nearState } from '../chains/near/runtime-state'
+import { evmState } from '../chains/evm/runtime-state'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { launchMultichainHardwareSignTab } from '@/lib/hardware-tab'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
 import { backgroundServices } from '../bootstrap/services'
@@ -35,15 +37,14 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
           ? Promise.resolve(false)
           : credentialSession.hasUnlockSession(),
       readActiveScope: readActiveWalletScope,
-      router: () => backgroundState.evmTransferRouter,
-      near: () => backgroundState.nearTransferController,
+      router: () => evmState.router,
+      near: () => nearState.controller,
       rhea: backgroundServices.rheaSwapSessions,
       rheaActions: () => backgroundState.swapActions,
       combined: backgroundServices.combinedEvmSwap,
       confidential: () => backgroundState.confidentialFundingCoordinator,
       openHardwareSignTab: async transactionId => {
-        const request =
-          await backgroundState.evmTransferRouter?.getExternalSigningRequest(transactionId)
+        const request = await evmState.router?.getExternalSigningRequest(transactionId)
         await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
       }
     },

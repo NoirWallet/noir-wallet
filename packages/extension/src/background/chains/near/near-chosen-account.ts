@@ -1,7 +1,7 @@
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { credentialSession } from '../../wallet/credential-session'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseChainId, getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'

@@ -1,5 +1,5 @@
 import type { Network } from '@/types'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from './runtime-state'
 import { prepareSoftwareWalletNetworkMetadata } from '../wallet/software-network-metadata'
 import { NETWORK_MODE_RESTART_ALARM, confidentialFundingStore } from './context'
@@ -11,7 +11,7 @@ import {
   SETTINGS_STORAGE_KEY,
   updatePersistedWalletSettings,
   withWalletSettingsLock
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { selectProjectedAccountForNetworkSwitch } from '../account/account-switch'
 import { pendingRequestsManager } from '../surface/pending-requests'
 import { dappManager } from '../dapp/dapp-runtime'

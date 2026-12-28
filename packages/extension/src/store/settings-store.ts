@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { WALLET_CONFIG, type AutoLockMs, type TaskPauseAfterMs } from '@/config/wallet'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { DEFAULT_SIDE_PANEL_MODE } from '@/lib/extension-display-mode'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { Network } from '@/types'
@@ -20,18 +20,18 @@ import {
 } from '@/infrastructure/chains/rpc-endpoints'
 import {
   SETTINGS_STORAGE_KEY,
-  resolvePersistedNetworkChainEndpointSettings,
+  decodePersistedChainEndpointSettings,
   resolvePersistedTaskPauseAfterMs
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
-  setActiveChainEndpointSettings,
   parseChainEndpointSettings,
   type ChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 
-export { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+export { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 
 export const AUTO_LOCK_OPTIONS = WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS
 export const TASK_PAUSE_AFTER_OPTIONS = WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS
@@ -384,9 +384,7 @@ export const useSettingsStore = create<SettingsStore>()(
           persisted && typeof persisted === 'object' && !Array.isArray(persisted)
             ? (persisted as Partial<SettingsStore>)
             : {}
-        const chainEndpointSettings = parseChainEndpointSettings(
-          resolvePersistedNetworkChainEndpointSettings(value, DEFAULT_NETWORK)
-        )
+        const chainEndpointSettings = decodePersistedChainEndpointSettings(value, DEFAULT_NETWORK)
         const persistedByNetwork = value.chainEndpointSettingsByNetwork
         const chainEndpointSettingsByNetwork =
           persistedByNetwork &&

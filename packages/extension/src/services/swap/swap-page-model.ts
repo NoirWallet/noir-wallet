@@ -11,12 +11,16 @@ import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { resolveManagedIntentsCatalogAsset } from '@/services/tokens/intents-asset-manager-client'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { getSwapChainCatalog, isSwapNetworkEnabled } from './swap-catalog-loading'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import {
+  getSwapChainCatalog,
+  getSwapEvmChainId,
+  getSwapWalletChainId,
+  isSwapNetworkEnabled
+} from './swap-catalog-loading'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
 import type { getIncognito } from '@/services/account/account-networks-client'
 import { type RheaSwapReviewView, type RheaSwapToken } from '@/services/swap/rhea'
-import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import {
   resolveNearSwapSettlement,
@@ -84,12 +88,9 @@ export function resolveSwapRecipientChainId(
     chain => chain.apiChainId === token.rheaChainId
   )
   if (!descriptor) return null
-  if (/^\d+$/.test(descriptor.apiChainId)) return `eip155:${descriptor.apiChainId}`
-  return (
-    createInitialProductChainRegistry(network)
-      .list()
-      .find(chain => chain.family === descriptor.walletFamily)?.id ?? null
-  )
+  return descriptor.walletFamily
+    ? getSwapWalletChainId(descriptor, network)
+    : (getSwapEvmChainId(descriptor.apiChainId) ?? null)
 }
 
 export function isOrdinarySwapDestinationEnabled(

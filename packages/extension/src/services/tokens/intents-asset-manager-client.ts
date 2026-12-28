@@ -1,6 +1,6 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { parseUserEvmAssetRecord, type UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'

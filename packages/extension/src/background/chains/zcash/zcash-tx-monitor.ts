@@ -1,7 +1,7 @@
 import { logger } from '@/lib/logger'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
 import { WALLET_CONFIG, ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import {
   getBlockCount,
   type TxLookup,

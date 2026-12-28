@@ -2,7 +2,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { shareInFlight } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   createFourMemeBscRpc,

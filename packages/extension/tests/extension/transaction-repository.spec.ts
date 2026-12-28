@@ -275,7 +275,7 @@ test('resumes scoped Portfolio invalidations and preserves a newer revision', as
   await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
 })
 
-test('refreshes the active EVM Portfolio through the real MV3 service worker', async ({
+test('refreshes the active EVM Portfolio through MV3 when Multicall returns invalid data', async ({
   context,
   popup,
   extensionId
@@ -290,17 +290,21 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
     const request = route.request().postDataJSON() as {
       id: number
       method: string
-      params: [{ to: string }?]
+      params: [{ to: string; data: string }?]
     }
-    rpcMethods.push(request.method)
+    const call = request.method === 'eth_call' ? request.params[0] : undefined
+    const isBatch = call?.to.toLowerCase() === '0xca11bde05977b3631167028862be2a173976ca11'
+    rpcMethods.push(isBatch && call.data.startsWith('0x82ad56cb') ? 'aggregate3' : request.method)
     const result =
       request.method === 'eth_chainId'
         ? '0x1'
         : request.method === 'eth_getBalance'
           ? '0xde0b6b3a7640000'
-          : request.method === 'eth_call'
-            ? `0x${(tokenBalances.get(request.params[0]!.to.toLowerCase()) ?? 0n).toString(16).padStart(64, '0')}`
-            : null
+          : isBatch
+            ? '0x'
+            : call
+              ? `0x${(tokenBalances.get(call.to.toLowerCase()) ?? 0n).toString(16).padStart(64, '0')}`
+              : null
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result })
@@ -347,7 +351,13 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
       assets: [{ freshness: 'fresh' }, { freshness: 'fresh' }, { freshness: 'fresh' }]
     }
   })
-  expect(rpcMethods.sort()).toEqual(['eth_call', 'eth_call', 'eth_chainId', 'eth_getBalance'])
+  expect(rpcMethods.sort()).toEqual([
+    'aggregate3',
+    'eth_call',
+    'eth_call',
+    'eth_chainId',
+    'eth_getBalance'
+  ])
 
   await popup.goto(
     `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`

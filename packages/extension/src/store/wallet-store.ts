@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { AccountData, Network, WalletItem } from '@/types'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import {
   refreshWalletMetadata,

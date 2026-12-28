@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 export function TestnetModeBanner() {
   if (DEFAULT_NETWORK !== 'testnet') return null

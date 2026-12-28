@@ -1,6 +1,6 @@
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { parseNearAccountId } from '@/core/chains/near'
 import { dappManager } from '../dapp-runtime'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'

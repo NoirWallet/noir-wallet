@@ -10,7 +10,7 @@ import {
 import { logger } from '@/lib/logger'
 import { getRheaSwapMinimumAmountMessage } from '@/services/clients/crosschain-dex/error'
 import { NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
-import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
+import { assertMainnetProtocolFeature } from '@/infrastructure/chains/runtime-network'
 import type {
   QuoteParams,
   QuoteResult

@@ -24,6 +24,7 @@ import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransaction } from '@/popup/hooks/useTransaction'
+import { interactWithZcashQuoteSigner } from '@/popup/lib/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { readGasStationAccountContext } from '@/services/gas-station/account-scope'
 import { useSettingsStore } from '@/store/settings-store'
@@ -63,7 +64,8 @@ import {
   resolveGasStationDepositPair,
   resolveGasStationDepositZcashRefund,
   resolveGasStationZcashDepositSource,
-  selectDefaultGasStationDepositAsset
+  selectDefaultGasStationDepositAsset,
+  validateGasStationDepositQuoteTerms
 } from '@/services/gas-station/deposit-quote'
 
 interface UseDepositOptions {
@@ -512,11 +514,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           if (quote.quoteStatus === 'error') {
             setFailedQuoteInputKey(quoteKey)
             setQuoteError({ key: quoteKey, message: quote.message ?? 'Quote unavailable' })
-          } else if (
-            quote.quoteSuccessResult?.quote.amountIn === request.amount &&
-            !quote.quoteSuccessResult.quote.depositMemo &&
-            Date.parse(quote.quoteSuccessResult.quote.deadline) > Date.now()
-          ) {
+          } else if (validateGasStationDepositQuoteTerms(quote, request.amount)) {
             setQuoteState({ key: quoteKey, amount: request.amount, quote })
             setFailedQuoteInputKey(null)
             setQuoteError(null)
@@ -659,7 +657,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
             onUpdate?.()
           } catch {}
         },
-        { sendTransaction }
+        { sendTransaction, interact: interactWithZcashQuoteSigner }
       )
       if (warning) {
         clearPrepared()

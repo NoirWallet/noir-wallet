@@ -10,6 +10,11 @@ import {
   readLegacyContactsStorage
 } from '../../../src/core/address-book/address-book.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
+import {
+  getAddressBookNetworkChoice,
+  getAddressBookNetworkChoices,
+  resolveAddressBookNetwork
+} from '../../../src/services/send/address-book-network.ts'
 
 test.describe('Address Book V2', () => {
   test('uses the exact chain and normalized address as the stable contact identity', () => {
@@ -84,6 +89,9 @@ test.describe('Address Book V2', () => {
     expect(() =>
       createAddressBookContact({ ...contact, address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F' })
     ).toThrow('Invalid EVM contact')
+    expect(() => createAddressBookContact({ ...contact, address: `0x${'0'.repeat(40)}` })).toThrow(
+      'Invalid EVM contact'
+    )
     expect(() => parseAddressBookContact({ ...contact, networkName: 'Ethereum' })).toThrow(
       'network name does not match'
     )
@@ -108,6 +116,38 @@ test.describe('Address Book V2', () => {
     expect(() => parseAddressBookContact({ ...contact, networkName: 'Bitcoin' })).toThrow(
       'network name does not match'
     )
+  })
+
+  test('uses only opted-in network choices to detect a recipient', () => {
+    const bitcoin = { id: getBitcoinChainId('mainnet'), family: 'bitcoin', displayName: 'Bitcoin' }
+    const customEvm = { id: 'eip155:1234567', family: 'evm', displayName: 'Custom EVM' }
+    const near = { id: 'near:mainnet', family: 'near', displayName: 'NEAR' }
+    const catalog = {
+      accounts: [{ networks: [bitcoin, customEvm, near].map(chain => ({ chain })) }]
+    }
+    const recipientChoices = getAddressBookNetworkChoices(catalog)
+    const settingsChoices = getAddressBookNetworkChoices(catalog, 'settings')
+    const bitcoinAddress = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'
+
+    expect(recipientChoices.map(choice => choice.chainId)).toEqual([
+      bitcoin.id,
+      customEvm.id,
+      ALL_EVM_NETWORKS_CHAIN_ID
+    ])
+    expect(settingsChoices.map(choice => choice.chainId)).toEqual([
+      customEvm.id,
+      ALL_EVM_NETWORKS_CHAIN_ID
+    ])
+    expect(resolveAddressBookNetwork(bitcoinAddress, recipientChoices)?.chainId).toBe(bitcoin.id)
+    expect(
+      resolveAddressBookNetwork(bitcoinAddress, [{ chainId: near.id, family: near.family }])
+    ).toBeNull()
+    expect(getAddressBookNetworkChoice(getBitcoinChainId('testnet'))).toBeNull()
+    expect(getAddressBookNetworkChoice(customEvm.id)).toBeNull()
+    expect(
+      resolveAddressBookNetwork('0x1111111111111111111111111111111111111111', settingsChoices)
+        ?.chainId
+    ).toBe(ALL_EVM_NETWORKS_CHAIN_ID)
   })
 
   test('migrates only legacy contacts with a provable Zcash network', () => {

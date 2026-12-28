@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { TransactionGraph } from '@/core/transactions/domain'
+import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
 import {
   isBoundBroadcastTransition,
@@ -10,22 +10,18 @@ import {
   canRetryOnchainResult,
   resolveVisibleTransactionStatus
 } from '@/services/activity/onchain-transaction-result'
-import type {
-  OnchainResultFamily,
-  OnchainTransferSubmission
-} from '@/services/activity/onchain-result-adapters'
+import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
+import type { SendFamily } from '@/services/send/send-family'
 
 export function useStatus(input: {
-  readonly submission: OnchainTransferSubmission
-  readonly family: OnchainResultFamily
+  readonly submission: TransferSubmission
+  readonly family: SendFamily
   readonly chainId: string
   readonly client: {
     readonly getTransferActivity: (
       graph: TransactionGraph
     ) => Promise<OnchainTransferActivity | null>
-    readonly resumeBroadcast: (
-      transactionId: OnchainTransferSubmission['graph']['root']['id']
-    ) => Promise<OnchainTransferSubmission>
+    readonly resumeBroadcast: (transactionId: TransactionId) => Promise<TransferSubmission>
   }
 }) {
   const [{ graph, activity }, setResult] = useState<{

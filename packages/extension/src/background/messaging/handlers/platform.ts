@@ -1,3 +1,4 @@
+import { evmState } from '../../chains/evm/runtime-state'
 import { backgroundState, runtimeNetworkReady } from '../../bootstrap/runtime-state'
 import { getTrustedChainAdapter } from '../../chains/index'
 import { backgroundServices } from '../../bootstrap/services'
@@ -142,11 +143,11 @@ const handleWorkerRpc: RuntimeHandler = (message, sender, sendResponse) => {
   }
 
   if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__ && rpcMessage.method === 'evm.conformance-poll') {
-    if (!backgroundState.evmTransactionMonitor) {
+    if (!evmState.monitor) {
       sendResponse({ error: 'EVM transaction monitor is unavailable' })
       return true
     }
-    void backgroundState.evmTransactionMonitor
+    void evmState.monitor
       .pollConformanceScopes(rpcMessage.payload.scopes)
       .then(result => sendResponse({ result }))
       .catch(error => {

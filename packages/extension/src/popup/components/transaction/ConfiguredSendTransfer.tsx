@@ -1,10 +1,101 @@
 import { useState } from 'react'
+import { CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
+import { useTranslation } from '@/i18n'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import type { TransferReview } from '@/services/chains/wallet-runtime-client'
+import {
+  getChainAdapter,
+  requireAccountTransfer,
+  type AccountTransfer,
+  type ChainAdapter
+} from '@/services/chains'
+import type { SendFamily } from '@/services/send/send-family'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import type { TransferReview, TransferSubmission } from '@/services/chains/wallet-runtime-client'
 import { useSendTransfer, type SendTransferConfig } from '@/popup/hooks/useSendTransfer'
 import type { ChainSelectorOption } from '../common/ChainSelector'
-import type { NetworkSendDraft } from './network-send-form-shared'
+import {
+  destinationNetworks,
+  type NetworkSendDraft,
+  type NetworkSendFormProps,
+  type RegisteredNetworkSendFormProps
+} from './network-send-form-shared'
 import { SendTransferView } from './SendTransferView'
+
+type StandardFamily = {
+  [Family in SendFamily]: 'standardSend' extends keyof ChainAdapter<Family>['transaction']
+    ? Family
+    : never
+}[SendFamily]
+
+export function useStandardSend<Family extends StandardFamily>(
+  family: Family,
+  { flow, selection }: NetworkSendFormProps
+) {
+  const { t } = useTranslation()
+  const { activeAccount } = useActiveAccountNetworks()
+  if (selection.chain.chain.family !== family) throw new Error('Invalid Send family registration')
+  const adapter = getChainAdapter(family)
+  const operations = adapter.transaction
+  const network = CHAIN_FAMILY_POLICY[family].label
+  const transaction = () => requireAccountTransfer(family, selection.chain.chain.id, activeAccount)
+  const common = {
+    family,
+    nativeChain: family,
+    selection,
+    initialRecipient: flow.returnDraft?.recipient ?? flow.publicPrivateDraft?.recipient,
+    initialAmount: flow.returnDraft?.amount ?? flow.publicPrivateDraft?.amount,
+    onSubmitted: (value: TransferSubmission) => flow.setSubmission({ family, value }),
+    parseRecipient: (value: string) =>
+      adapter.address.validateAddress(value, selection.chain.chain),
+    recipientPlaceholder: t('onboarding.networkAddress', {
+      network: formatPortfolioNetworkName(selection.chain)
+    }),
+    invalidRecipientMessage: t('send.validAddress', { network }),
+    reviewDescription: t(
+      operations.standardSend.feeKind === 'exact'
+        ? 'transaction.reviewExactFee'
+        : 'transaction.reviewMaximumFee',
+      { network }
+    ),
+    reviewMismatchMessage: t('transaction.reviewMismatch', { network }),
+    totalLabel: t('portfolio.total'),
+    transaction,
+    hostedSigning: usesWalletSigning(activeAccount?.walletSource),
+    reject: operations.reject
+  }
+  type Operations = ChainAdapter<Family>['transaction']
+  const config: typeof common & Operations['standardSend'] & Pick<Operations, 'reviewFee'> = {
+    ...common,
+    ...operations.standardSend,
+    reviewFee: operations.reviewFee
+  }
+  return { activeAccount, config }
+}
+
+type AccountReview<Family extends StandardFamily> = Awaited<
+  ReturnType<AccountTransfer<Family>['buildTransaction']>
+>
+
+export function standardSendForm<Family extends StandardFamily>(
+  useConfig: (props: RegisteredNetworkSendFormProps) => {
+    config: { family: Family } & SendTransferConfig<AccountReview<Family>>
+  }
+) {
+  return function StandardSendForm(props: RegisteredNetworkSendFormProps) {
+    const { flow, selection, active } = props
+    const { config } = useConfig(props)
+    return (
+      <ConfiguredSendTransfer<AccountReview<Family>>
+        shareForm={active}
+        destinationNetworks={destinationNetworks(flow, selection)}
+        onSelectDestinationNetwork={flow.selectDestinationNetwork}
+        config={config}
+      />
+    )
+  }
+}
 
 export function ConfiguredSendTransfer<R extends TransferReview>({
   config,

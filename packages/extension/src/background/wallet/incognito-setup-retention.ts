@@ -1,4 +1,4 @@
-import { privateAddressReaders } from '../account/account-networks'
+import { privateAddressReaders } from '../chains/account-addresses'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import { createInitialProductChainRegistry, type ChainFamily } from '@/core/chains/registry'
 import { dappExecutionModeCoordinator } from '../dapp/dapp-execution-mode'
@@ -14,7 +14,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { credentialSession } from './credential-session'
 
 class ChromeIncognitoSetupRetentionRepository {

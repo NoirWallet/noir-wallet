@@ -6,7 +6,7 @@ import {
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { createSharedPublicJsonRequest } from '@/lib/fetch'
-import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
+import { assertMainnetProtocolFeature } from '@/infrastructure/chains/runtime-network'
 import { cleanRetiredStoreCaches } from '@/store/cache-storage'
 import { ONE_CLICK_TOKEN_CATALOG_URL, ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/config/intents'
 import {

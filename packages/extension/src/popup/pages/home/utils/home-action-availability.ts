@@ -3,7 +3,8 @@ import {
   getIncognito,
   getNetworkExecutionCapabilities
 } from '@/services/account/account-networks-client'
-import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
+import { CHAIN_FAMILY_POLICY, type ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
+import type { AccountData } from '@/types'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { getNearMoveChainIds } from '@/core/chains/near/near-incognito-move'
@@ -16,6 +17,17 @@ export interface HomeActionAvailability {
   readonly canDepositWithdrawNear: boolean
   readonly canSwapPublic: boolean
   readonly canSwapPrivate: boolean
+}
+
+export function resolveHomeSupportsSwap(
+  account: AccountNetworksView | null,
+  currentAccount: AccountData | null,
+  accountNetworksLoading: boolean
+): boolean {
+  return (
+    account?.networks.some(({ chain }) => CHAIN_FAMILY_POLICY[chain.family]?.portfolio.swap) ??
+    (Boolean(currentAccount) || accountNetworksLoading)
+  )
 }
 
 export function resolveHomeActionAvailability(input: {

@@ -7,7 +7,7 @@ import {
 } from '@/infrastructure/transport/preferences'
 import { type TransportRouteGroup, type TransportRouting } from '@/core/transport/protocol'
 import { useTranslation } from '@/i18n'
-import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
+import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { toast } from '@/store/toast-store'
 
 type RoutingChange =

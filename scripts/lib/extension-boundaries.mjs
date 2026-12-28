@@ -62,33 +62,49 @@ const transactionChainFlows = new Map([
   [activityDetail, new Set(['handleRetryBroadcast'])]
 ])
 const genericChainFlows = new Set([
+  'background/account/account-networks',
   'background/account/receive-targets',
   'background/activity/activity',
+  'background/activity/activity-readers',
+  'background/portfolio/balance-runtime',
   'background/portfolio/portfolio',
+  'background/portfolio/portfolio-readers',
+  'background/wallet/create-wallet-cleanup',
+  'background/wallet/session-transitions',
+  'background/wallet/software-account-address-preview',
   'background/bootstrap/chain-runtime',
   'background/bootstrap/startup',
   'background/bootstrap/lifecycle-listeners',
   'background/bootstrap/network-mode',
   'background/messaging/router',
+  'background/messaging/handlers/transactions',
   signingAdapters,
   trustedChainEntry,
   coreAddresses,
   operationsModule,
   'infrastructure/chains/readers',
   'popup/components/transaction/NetworkSendForm',
+  'popup/components/transaction/MultichainActivityPanel',
+  'popup/components/transaction/MultichainActivityDetail',
   'popup/hooks/useSwapFormNetworkFee',
   'popup/pages/send/send-asset-form',
   'popup/pages/send/send-page',
   'popup/pages/transactions/onchain-result/page',
   'services/account/receive-targets-client',
   'services/account/rpc-adapters',
+  'services/balance/transport',
   publicChainEntry,
   transferAdapters,
   'services/send/transfer-maximum',
+  'popup/components/transaction/ConfiguredSendTransfer',
+  'popup/pages/home/utils/home-action-availability',
+  'popup/hooks/useSendTransfer',
+  'background/messaging/handlers/transfers/operation',
   sendFamilyEntry,
   'services/chains/account-transfer',
   'services/chains/chain-reads',
-  'services/activity/onchain-result-adapters',
+  'popup/pages/transactions/onchain-result/hooks/use-status',
+  'services/activity/wallet-activity-client',
   'background/chains/native/native-transaction-monitor',
   'background/chains/native/native-transfer-controller',
   'services/portfolio/unified-portfolio-coordinator'
@@ -592,7 +608,8 @@ function boundaryVisitors(context, collect) {
       if (dispatches) reportChainDispatch(node)
     },
     'CallExpression[callee.type="MemberExpression"]'(node) {
-      if (!inTransactionFlow(node)) return
+      const transaction = inTransactionFlow(node)
+      if (!generic && !transaction) return
       const {
         callee,
         arguments: [argument]
@@ -600,16 +617,18 @@ function boundaryVisitors(context, collect) {
       const method = propertyName(callee, sourceCode)
       const receiver = unwrapExpression(callee.object)
       if (
-        (method === 'startsWith' &&
+        (transaction &&
+          method === 'startsWith' &&
           (matchesSelector(receiver, chainIdSelector, sourceCode) ||
             matchesSelector(receiver, namespaceSelector, sourceCode)) &&
           chainNamespaceLiteral.test(staticString(argument, sourceCode))) ||
         (method === 'includes' &&
-          ((matchesSelector(receiver, familyChainIds, sourceCode) &&
+          ((transaction &&
+            matchesSelector(receiver, familyChainIds, sourceCode) &&
             matchesSelector(argument, chainIdSelector, sourceCode)) ||
             (receiver.type === 'ArrayExpression' &&
               (matchesSelector(argument, familySelector, sourceCode) ||
-                matchesSelector(argument, namespaceSelector, sourceCode)) &&
+                (transaction && matchesSelector(argument, namespaceSelector, sourceCode))) &&
               receiver.elements.some(element => staticString(element, sourceCode) !== undefined))))
       ) {
         reportChainDispatch(node)

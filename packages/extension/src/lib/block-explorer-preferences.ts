@@ -16,23 +16,63 @@ import {
 } from '@/config/networks'
 import {
   findChainEndpointOverride,
-  getActiveChainEndpointSettings,
   type CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import {
-  getBitcoinChainId,
-  getZcashChainId,
-  type AssetDefinitionInput
-} from '@/core/chains/registry'
+import { getZcashChainId, type AssetDefinitionInput } from '@/core/chains/registry'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
 import { assetChainMap } from './format'
-import { DEFAULT_NETWORK, getNetworkConfig } from './runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/infrastructure/chains/runtime-network'
 import type { Network } from '@/types'
 
 type ExplorerTarget = Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'> & {
   readonly addressPath?: string
   readonly tokenPath?: string
+}
+
+interface NativeExplorer {
+  readonly config: { readonly chainId: string }
+  readonly target: ExplorerTarget
+  readonly presetQuery?: string
+}
+
+export const nativeExplorerSources = {
+  bitcoin: network => {
+    const config = getBitcoinNetworkConfig(network)
+    return { config, target: { baseUrl: config.explorerUrl, transactionPath: 'tx' } }
+  },
+  solana: network => {
+    const config = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
+    return {
+      config,
+      target: {
+        baseUrl: config.explorerUrl,
+        transactionPath: 'tx',
+        addressPath: 'account',
+        tokenPath: 'token'
+      },
+      presetQuery: new URL(config.explorerUrl).search
+    }
+  },
+  near: network => {
+    const config = getNearNetworkConfig(network)
+    return {
+      config,
+      target: { baseUrl: config.explorerUrl, transactionPath: 'txns', tokenPath: 'token' }
+    }
+  }
+} satisfies Record<string, (network: Network) => NativeExplorer>
+
+function findNativeExplorer(chainId: string, network: Network): NativeExplorer | undefined {
+  for (const resolve of Object.values(nativeExplorerSources)) {
+    const entry = resolve(network)
+    if (entry.config.chainId === chainId) return entry
+  }
+}
+
+export function evmExplorerTarget(baseUrl: string, transactionPath = 'tx'): ExplorerTarget {
+  return { baseUrl, transactionPath, tokenPath: 'token' }
 }
 
 export function isSameExplorer(first: ExplorerTarget, second: ExplorerTarget): boolean {
@@ -50,33 +90,19 @@ export function resolveChainExplorerTarget(
     return { ...resolveZcashExplorer(network), tokenPath: network === 'mainnet' ? 'ua' : 'token' }
   const settings = getActiveChainEndpointSettings()
   const custom = settings.overrides.find(override => override.chainId === chainId)?.explorer
-  const solana = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
+  const native = findNativeExplorer(chainId, network)
   if (custom) {
     const preset = CHAIN_BLOCK_EXPLORER_ALTERNATIVES[chainId]?.find(explorer =>
       isSameExplorer(explorer, custom)
     )
     return {
-      baseUrl:
-        preset && chainId === solana.chainId && network === 'testnet'
-          ? `${custom.baseUrl}?cluster=devnet`
-          : custom.baseUrl,
+      baseUrl: `${custom.baseUrl}${preset ? (native?.presetQuery ?? '') : ''}`,
       transactionPath: custom.transactionPath,
       addressPath: preset?.addressPath,
       tokenPath: preset && chainId.startsWith('eip155:') ? 'token' : undefined
     }
   }
-  const bitcoin = getBitcoinNetworkConfig(network)
-  if (chainId === bitcoin.chainId) return { baseUrl: bitcoin.explorerUrl, transactionPath: 'tx' }
-  if (chainId === solana.chainId)
-    return {
-      baseUrl: solana.explorerUrl,
-      transactionPath: 'tx',
-      addressPath: 'account',
-      tokenPath: 'token'
-    }
-  const near = getNearNetworkConfig(network)
-  if (chainId === near.chainId)
-    return { baseUrl: near.explorerUrl, transactionPath: 'txns', tokenPath: 'token' }
+  if (native) return native.target
   if (!chainId.startsWith('eip155:')) return null
   const evm = resolveEvmNetworkCatalog(network, settings).find(config => config.chainId === chainId)
   const baseUrl =
@@ -85,7 +111,7 @@ export function resolveChainExplorerTarget(
       ? getRetiredEvmNetworkIdentities(network).find(config => config.chainId === chainId)
           ?.explorerUrl
       : undefined)
-  return baseUrl ? { baseUrl, transactionPath: 'tx', tokenPath: 'token' } : null
+  return baseUrl ? evmExplorerTarget(baseUrl) : null
 }
 
 export function formatBlockExplorerLink(baseUrl: string, path: string, identifier: string): string {
@@ -148,20 +174,12 @@ export function resolveZcashExplorer(network: Network): CustomChainExplorer {
 function explorerChainId(chain: string, network: Network) {
   if (chain.includes(':')) return chain
   const alias = assetChainMap[chain] ?? chain
-  switch (alias) {
-    case 'zcash':
-      return getZcashChainId(network)
-    case 'bitcoin':
-      return getBitcoinChainId(network)
-    case 'solana':
-      return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-    case 'near':
-      return getNearNetworkConfig(network).chainId
-    default:
-      return getKnownEvmNetworkIdentities(network).find(
-        ({ iconChain }) => (assetChainMap[iconChain] ?? iconChain) === alias
-      )?.chainId
-  }
+  if (alias === 'zcash') return getZcashChainId(network)
+  const native = Object.entries(nativeExplorerSources).find(([family]) => family === alias)
+  if (native) return native[1](network).config.chainId
+  return getKnownEvmNetworkIdentities(network).find(
+    ({ iconChain }) => (assetChainMap[iconChain] ?? iconChain) === alias
+  )?.chainId
 }
 
 type ExplorerAsset = Pick<AssetDefinitionInput, 'kind' | 'namespace' | 'reference'>

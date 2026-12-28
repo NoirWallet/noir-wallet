@@ -11,7 +11,7 @@ import {
 } from '../../settings/zero-indexer-runtime'
 import { chainEndpointSettingsCoordinator } from '../../bootstrap/context'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { waitForHydration } from '@/store/wallet-store'
 import { syncScheduler } from '../../sync/sync-scheduler'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'

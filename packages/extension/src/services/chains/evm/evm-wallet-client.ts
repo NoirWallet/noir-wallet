@@ -41,7 +41,7 @@ const {
   assertProtocolSigningGraph,
   parseApprovalResult,
   bindMessenger
-} = createWalletRuntimeClient('EVM', EvmWalletClientError, parseRuntimeError)
+} = createWalletRuntimeClient('evm', EvmWalletClientError, parseRuntimeError)
 
 const MAXIMUM_SIGNING_BASE64_LENGTH = 512 * 1024
 
@@ -481,13 +481,11 @@ function parseExternalSigningRequest(
 }
 
 export function createEvmWalletClient(sendMessage: WalletRuntimeMessenger): EvmWalletClient {
-  const { send, getTransferActivity, bindTransfer, bindExternalSigning } = bindMessenger(
-    sendMessage,
-    {
+  const { send, prepareType, getTransferActivity, bindTransfer, bindExternalSigning } =
+    bindMessenger(sendMessage, {
       type: 'GET_ACTIVITY',
       errors: 'runtime'
-    }
-  )
+    })
 
   return Object.freeze({
     getConfirmationEstimate: async (request: {
@@ -623,7 +621,7 @@ export function createEvmWalletClient(sendMessage: WalletRuntimeMessenger): EvmW
       }
       return send(
         {
-          type: 'PREPARE_EVM_TRANSFER',
+          type: prepareType,
           intent: parsedIntent,
           ...(options?.nearIntentsBinding === undefined
             ? {}

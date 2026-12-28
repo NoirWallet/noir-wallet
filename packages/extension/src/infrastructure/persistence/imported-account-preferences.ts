@@ -1,4 +1,4 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import {
   importedAccountFlags,
   importedAccountPreferenceKeys,
@@ -9,7 +9,7 @@ import {
   decodePersistedWalletSettings,
   updatePersistedWalletSettings,
   withWalletSettingsLock
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 
 export async function readImportedAccountPreferenceFlags(walletId: string, accountId: string) {
   return withWalletSettingsLock(async () => {

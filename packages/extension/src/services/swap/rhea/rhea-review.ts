@@ -10,7 +10,10 @@ import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
-import { getRheaEvmQuoteOperations } from '@/services/chains/quote-transfers'
+import {
+  getRheaEvmQuoteOperations,
+  matchesRheaQuoteSource
+} from '@/services/chains/quote-transfers'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
@@ -305,6 +308,28 @@ type WalletReviewInput = Omit<RheaEvmReviewInput, 'source' | 'execution'> & {
   readonly stationPaysGas?: boolean
 }
 
+export function prepareRheaBitcoinDeposit(input: {
+  readonly source: Extract<WalletOwnedQuoteAsset, { family: 'bitcoin' }>
+  readonly review: RheaSwapReviewView
+  readonly binding: RheaSwapTransactionBinding
+  readonly feeTier: NetworkFeeTier
+  readonly executionMode?: QuoteDepositExecutionMode
+}) {
+  const { source, review, binding, feeTier, executionMode } = input
+  const { kind, target, amountRaw } = review.execution
+  if (kind !== 'bitcoin-transfer' || !target || amountRaw !== review.amountIn) {
+    throw new Error('Bitcoin transaction amount differs from the quote. Get a new quote.')
+  }
+  return quoteDepositTransferClient.prepare({
+    source,
+    depositAddress: target,
+    amountRaw: review.amountIn,
+    rheaSwapBinding: binding,
+    feeTier,
+    executionMode
+  })
+}
+
 export async function prepareWalletReview(input: WalletReviewInput): Promise<
   | Exclude<RheaEvmReviewResult, { kind: 'signature-required' | 'prepared' }>
   | {
@@ -315,29 +340,25 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   | { kind: 'signing'; signing: RheaExecutionReview }
 > {
   const { source, review, binding, measure, executionMode, isCurrent } = input
-  const { kind, target, amountRaw } = review.execution
-  if (source.family === 'bitcoin' && kind === 'bitcoin-transfer') {
-    if (!target || amountRaw !== review.amountIn) {
-      throw new Error('Bitcoin transaction amount differs from the quote. Get a new quote.')
-    }
+  const { kind } = review.execution
+  if (kind === 'bitcoin-transfer' && matchesRheaQuoteSource(source, kind)) {
     const transfer = await measure('bitcoin-prepare-deposit', () =>
-      quoteDepositTransferClient.prepare({
+      prepareRheaBitcoinDeposit({
         source,
-        depositAddress: target,
-        amountRaw: review.amountIn,
-        rheaSwapBinding: binding,
+        review,
+        binding,
         feeTier: input.feeTier
       })
     )
     return { kind: 'prepared', transfer, afterApproval: null }
   }
-  if (source.family === 'evm' && (kind === 'evm-transaction' || kind === 'evm-signature')) {
+  if (
+    (kind === 'evm-transaction' || kind === 'evm-signature') &&
+    matchesRheaQuoteSource(source, kind)
+  ) {
     const reviewed = await prepareRheaEvmReview({ ...input, source, execution: kind })
     if (reviewed.kind !== 'signature-required') return reviewed
-  } else if (
-    !(source.family === 'solana' && kind === 'solana-transaction') &&
-    !(source.family === 'near' && kind === 'near-transaction-batch')
-  ) {
+  } else if (!matchesRheaQuoteSource(source, kind)) {
     throw new Error('The source wallet does not support this swap route.')
   }
   if (!isCurrent()) return { kind: 'cancelled' }

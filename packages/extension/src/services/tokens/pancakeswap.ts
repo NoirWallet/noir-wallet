@@ -3,7 +3,7 @@ import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 export interface LaunchpadToken {
   readonly assetId: string

@@ -7,7 +7,7 @@ import {
   selectZcashSwapSource
 } from '@/services/shield/swap-zec-sources'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
-import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
+import { needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 import { nearShieldKeyUnsupported } from '@/services/shield/login'
 import { getSwapDisplayChains } from '@/services/swap/swap-catalog-loading'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'

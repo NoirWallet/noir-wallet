@@ -1,13 +1,14 @@
+import { useMemo } from 'react'
 import { useTranslation } from '@/i18n'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { TransactionId } from '@/core/transactions/domain'
+import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
-import {
-  getOnchainResultAdapter,
-  type OnchainResultFamily,
-  type OnchainTransferSubmission
-} from '@/services/activity/onchain-result-adapters'
+import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
+import type { SendFamily } from '@/services/send/send-family'
+import { buildActivityPresentationCatalog } from '@/services/activity/activity-presentation-catalog'
 import { getOnchainResultExitOutcome } from '@/services/activity/onchain-transaction-result'
+import { getChainAdapter } from '@/services/chains'
 import { useStatus } from './hooks/use-status'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionResult } from '@/popup/components/transaction/TransactionResult'
@@ -18,8 +19,8 @@ import { buildOnchainResultView } from './utils/view'
 interface OnchainTransactionResultProps {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
-  readonly submission: OnchainTransferSubmission
-  readonly family: OnchainResultFamily
+  readonly submission: TransferSubmission
+  readonly family: SendFamily
   readonly onDone: (outcome: ReturnType<typeof getOnchainResultExitOutcome>) => void
   readonly onViewActivity: (transactionId: TransactionId) => void
 }
@@ -33,9 +34,13 @@ export function OnchainTransactionResult({
   onViewActivity
 }: OnchainTransactionResultProps) {
   const { t } = useTranslation()
-  const { client, feeDecimals, feeSymbol, feeLabel, totalLabel, showTotal } =
-    getOnchainResultAdapter(family, chain, asset)
+  const client = getChainAdapter(family).transaction
   const network = useWalletStore(state => state.currentNetwork)
+  const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
+  const { assetMetadata } = useMemo(
+    () => buildActivityPresentationCatalog({ network, endpointSettings, userEvmAssets: [] }),
+    [network, endpointSettings]
+  )
   const statusState = useStatus({ submission, client, family, chainId: chain.chain.id })
   const view = buildOnchainResultView({
     asset,
@@ -44,10 +49,7 @@ export function OnchainTransactionResult({
     retryEnabled: statusState.retryEnabled,
     graph: statusState.graph,
     activity: statusState.activity,
-    feeDecimals,
-    feeSymbol,
-    feeLabel,
-    showTotal,
+    assetMetadata,
     network,
     t
   })
@@ -83,7 +85,7 @@ export function OnchainTransactionResult({
           presentationTitle={view.presentation.title}
           failureCode={view.failureCode}
           total={view.total}
-          totalLabel={totalLabel}
+          totalLabel={view.totalLabel}
           symbol={asset.metadata.symbol}
           resultAction={view.resultAction}
           resumeError={statusState.resumeError}

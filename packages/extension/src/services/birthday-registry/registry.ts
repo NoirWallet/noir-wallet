@@ -10,7 +10,10 @@ import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { BirthdayIdentity, WasmTransactionEntry } from '@/core/worker/types'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { loadTransactions } from '@/lib/indexed-db'
-import { DEFAULT_NETWORK as network, getNetworkConfig } from '@/lib/runtime-network'
+import {
+  DEFAULT_NETWORK as network,
+  getNetworkConfig
+} from '@/infrastructure/chains/runtime-network'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore, waitForHydration } from '@/store/wallet-store'

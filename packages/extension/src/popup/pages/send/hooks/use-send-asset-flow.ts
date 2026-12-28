@@ -1,7 +1,7 @@
 import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { needsHardwareWalletTab } from '@/services/hardware/wallet-tab'
+import { needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { isFundingSource } from '@/core/zcash/address'
 import { useNavigate } from '@/popup/provider/Router'
@@ -49,8 +49,8 @@ import {
 } from '@/services/send/cross-chain-send-assets'
 import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import {
+  canSwitchPublicSendToNative,
   resolvePublicSendNetworkAction,
-  supportsNativeSendSwitch,
   type PublicSendNetworkChain
 } from '@/services/send/public-send-networks'
 import {
@@ -657,14 +657,12 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
   }
 
   const selectNativePublicNetwork = async (chainId: string) => {
-    const network = storageV2Account?.networks.find(item => item.chain.id === chainId)
+    const network = accountSendChains.find(item => item.id === chainId)
     const sourceFamily = currentSession.publicZcash ? 'zcash' : selection?.chain.chain.family
     if (
       !network ||
       !sourceFamily ||
-      !supportsNativeSendSwitch(sourceFamily, network.chain.family) ||
-      !isSelectableChainFamily(network.chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) ||
-      !mainSendChainIds.has(network.chain.id)
+      !canSwitchPublicSendToNative(sourceFamily, network, __ENABLED_CHAIN_FEATURE_FLAGS__)
     )
       return
     const isNativeAsset = (entry: SendAsset['asset']) =>

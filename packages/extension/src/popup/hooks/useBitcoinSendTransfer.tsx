@@ -9,11 +9,10 @@ import {
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import {
-  completeHardwareExternalSignature,
-  handoffWalletConfirm,
   usesWalletSigning,
   resumeHardwareExternalSignature
 } from '@/services/hardware/wallet-signing'
+import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import {
   createBitcoinSendIntent,
   readBitcoinSendReview,

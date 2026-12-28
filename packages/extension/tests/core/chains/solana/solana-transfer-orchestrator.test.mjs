@@ -16,7 +16,7 @@ import {
 import { SolanaTransferOrchestrator } from '../../../../src/services/chains/solana/solana-transfer-orchestrator.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 import { isSelectedTransferScope } from '../../../../src/background/account/transfer-account-network-selection.ts'
-import { DEFAULT_NETWORK } from '../../../../src/lib/runtime-network.ts'
+import { DEFAULT_NETWORK } from '../../../../src/infrastructure/chains/runtime-network.ts'
 
 const chainId = parseChainId('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1').id
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

@@ -1,19 +1,15 @@
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import type { LedgerPublicAccount } from '@/core/wallet/hardware-wallet-data'
-import {
-  setActiveChainEndpointSettings,
-  findChainEndpointOverride
-} from '@/core/chains/chain-endpoint-settings'
+import { findChainEndpointOverride } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog,
   type EvmRuntimeNetworkConfig
 } from '@/core/chains/evm-runtime-config'
-import {
-  resolveSolanaRuntimeNetworkConfig,
-  resolveNearRuntimeNetworkConfig
-} from '@/core/chains/solana-near-runtime-config'
+import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana/runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { getBitcoinChainId } from '@/core/chains/registry'
 import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'

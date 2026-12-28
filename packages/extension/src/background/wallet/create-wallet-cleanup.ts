@@ -1,4 +1,4 @@
-import { backgroundState } from '../bootstrap/runtime-state'
+import { registeredRuntimes } from '../bootstrap/chain-runtime'
 import { backgroundServices } from '../bootstrap/services'
 import { handleAccountSwitched } from './session-transitions'
 import { WalletCleanupCoordinator } from './wallet-cleanup'
@@ -7,10 +7,9 @@ export function createWalletCleanupCoordinator(): WalletCleanupCoordinator {
   return new WalletCleanupCoordinator(
     handleAccountSwitched,
     async () => {
-      await backgroundState.evmTransferRouter?.clearPendingTransfers()
-      await backgroundState.bitcoinTransferController?.clearPendingTransfers()
-      await backgroundState.solanaTransferController?.clearPendingTransfers()
-      await backgroundState.nearTransferController?.clearPendingTransfers()
+      for (const runtime of registeredRuntimes) {
+        await runtime.controller?.()?.clearPendingTransfers()
+      }
       await backgroundServices.rheaSwapTransactionMonitor?.clear()
     },
     (walletId, accountIds) =>

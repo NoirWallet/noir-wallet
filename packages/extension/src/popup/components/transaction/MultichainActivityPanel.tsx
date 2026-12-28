@@ -1,4 +1,8 @@
-import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import {
+  getWalletActivity,
+  pendingActivityChainKey,
+  recheckPendingActivity
+} from '@/services/activity/wallet-activity-client'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
@@ -75,7 +79,7 @@ interface MultichainActivityPanelProps {
   readonly showStatusFilter?: boolean
   readonly toolbarAction?: (context: {
     selectedChainIds: readonly string[]
-    pendingEvmChainKey: string
+    pendingChainKey: string
     items: readonly ActivityItem[]
   }) => ReactNode
   readonly pageSize?: number
@@ -88,7 +92,7 @@ interface MultichainActivityPanelProps {
   readonly focusTransactionId?: string | null
 }
 
-const PENDING_EVM_RECHECK_INTERVAL_MS = 3_000
+const PENDING_RECHECK_INTERVAL_MS = 3_000
 const PENDING_ACTIVITY_REFRESH_INTERVAL_MS = 60_000
 const ACTIVITY_LOCAL_READ_TIMEOUT_MS = 5_000
 const ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS = 20_000
@@ -505,35 +509,19 @@ export function MultichainActivityPanel({
     focusedTransactionId.current = focusTransactionId
     onItemClick(item)
   }, [focusTransactionId, onItemClick, visibleModel])
-  const pendingEvmChainKey = useMemo(
-    () =>
-      [
-        ...new Set(
-          (visibleModel?.items ?? []).flatMap(item => {
-            const chainId = resolveActivityChainId(item)
-            const isPending =
-              item.status === 'signed' ||
-              item.status === 'broadcast' ||
-              item.status === 'confirming'
-            return isPending && chainId?.startsWith('eip155:') ? [chainId] : []
-          })
-        )
-      ]
-        .sort()
-        .join(','),
+  const pendingChainKey = useMemo(
+    () => pendingActivityChainKey(visibleModel?.items ?? []),
     [visibleModel]
   )
   useEffect(() => {
-    if (!walletId || !accountId || !pendingEvmChainKey) return
+    if (!walletId || !accountId || !pendingChainKey) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let lastSupplementalRefreshAt = 0
     const refreshPending = async () => {
       try {
         if (!isWalletPageActive()) return
-        await chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
-          .catch(() => {})
+        await recheckPendingActivity(pendingChainKey)
         const currentTime = Date.now()
         const shouldRefreshSupplemental =
           currentTime - lastSupplementalRefreshAt >= PENDING_ACTIVITY_REFRESH_INTERVAL_MS
@@ -541,25 +529,25 @@ export function MultichainActivityPanel({
           shouldRefreshSupplemental ? 'refresh' : 'read',
           'all',
           shouldRefreshSupplemental
-            ? { ...activityOptions, chainIds: pendingEvmChainKey.split(',') }
+            ? { ...activityOptions, chainIds: pendingChainKey.split(',') }
             : activityOptions
         )
         if (shouldRefreshSupplemental) lastSupplementalRefreshAt = currentTime
         if (active && isActivityModelForScope(refreshed, walletId, accountId)) setModel(refreshed)
       } catch {
-        // Keep the last valid Activity model and retry while it still contains pending EVM items.
+        return
       } finally {
         if (active) {
-          timer = setTimeout(() => void refreshPending(), PENDING_EVM_RECHECK_INTERVAL_MS)
+          timer = setTimeout(() => void refreshPending(), PENDING_RECHECK_INTERVAL_MS)
         }
       }
     }
-    timer = setTimeout(() => void refreshPending(), PENDING_EVM_RECHECK_INTERVAL_MS)
+    timer = setTimeout(() => void refreshPending(), PENDING_RECHECK_INTERVAL_MS)
     return () => {
       active = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [accountId, activityOptions, pendingEvmChainKey, setModel, walletId])
+  }, [accountId, activityOptions, pendingChainKey, setModel, walletId])
   const displayedItems = useMemo(
     () => visibleItems.slice(0, visibleLimit),
     [visibleItems, visibleLimit]
@@ -734,7 +722,7 @@ export function MultichainActivityPanel({
         }
       />
       {statusControl}
-      {toolbarAction?.({ selectedChainIds, pendingEvmChainKey, items: visibleModel?.items ?? [] })}
+      {toolbarAction?.({ selectedChainIds, pendingChainKey, items: visibleModel?.items ?? [] })}
     </NetworkFilterToolbar>
   ) : statusControl ? (
     <div className="shrink-0 px-4 py-3">{statusControl}</div>

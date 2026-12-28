@@ -26,7 +26,7 @@ import {
   isExtensionPromptOpen,
   isExtensionPromptPath
 } from '@/popup/surface/extension-prompt-surface'
-import { isPersistentHardwareWalletSurface } from '@/services/hardware/wallet-tab'
+import { isPersistentHardwareWalletSurface } from '@/popup/lib/wallet-tab'
 
 /**
  * Custom hook for application routing logic

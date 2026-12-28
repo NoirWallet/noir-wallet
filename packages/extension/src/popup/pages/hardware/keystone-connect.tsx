@@ -35,7 +35,7 @@ import keystoneLogo from '@/images/keystone-logo.webp'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
 import { MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION } from '@/lib/zcash-hardware-compatibility'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { keystoneHardwareProvisioningClient } from '@/services/hardware/hardware-provisioning-client'
 import {

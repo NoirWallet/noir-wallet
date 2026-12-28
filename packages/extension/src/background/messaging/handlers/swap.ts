@@ -1,3 +1,4 @@
+import { evmState } from '../../chains/evm/runtime-state'
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { refreshIntentsProtocolAssets } from '../../bootstrap/multichain-runtime'
@@ -17,10 +18,10 @@ import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { transactionMonitor } from '../../transactions/transaction-monitor'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { credentialSession } from '../../wallet/credential-session'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
@@ -490,10 +491,10 @@ export const swapExtensionHandlers: RuntimeHandlerMap = {
   },
   SAVE_SWAP_APPROVAL_CONTINUATION: (message, sender, sendResponse) =>
     respondWithSwapContinuation(sender, sendResponse, async () => {
-      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      if (!evmState.router) throw new Error('EVM transfer is unavailable')
       return saveSwapApprovalContinuation(
         message.input,
-        backgroundState.evmTransferRouter,
+        evmState.router,
         readActiveSwapContinuationScope
       )
     }),
@@ -505,10 +506,10 @@ export const swapExtensionHandlers: RuntimeHandlerMap = {
   CONTINUE_SWAP_AFTER_APPROVAL: (message, sender, sendResponse) =>
     respondWithSwapContinuation(sender, sendResponse, async () => {
       if (typeof message.transactionId !== 'string') throw new Error('Invalid transaction ID')
-      if (!backgroundState.evmTransferRouter) throw new Error('EVM transfer is unavailable')
+      if (!evmState.router) throw new Error('EVM transfer is unavailable')
       return continueSwapAfterApproval(
         message.transactionId,
-        backgroundState.evmTransferRouter,
+        evmState.router,
         readActiveSwapContinuationScope,
         readContinuedSwapQuote
       )

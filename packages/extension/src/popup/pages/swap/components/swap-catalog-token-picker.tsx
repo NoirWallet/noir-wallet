@@ -40,6 +40,7 @@ import {
 } from '@/services/account/chain-selection-availability'
 import { useWalletStore } from '@/store/wallet-store'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
+import { getSwapWalletChainId } from '@/services/swap/swap-catalog-loading'
 
 const defaultTokenKey = (token: SwapToken) => `${token.blockchain}:${token.assetId}`
 
@@ -301,14 +302,19 @@ export function SwapCatalogTokenPicker({
   }
   const address = search.trim().toLowerCase()
   const discoveryChains = isEvmTokenContractAddress(address)
-    ? RHEA_SWAP_CHAIN_CATALOG.filter(
-        chain =>
-          chain.walletFamily === 'evm' &&
-          (effectiveBlockchain === 'all' || chain.blockchain === effectiveBlockchain) &&
-          configuredNetworks.some(
+    ? RHEA_SWAP_CHAIN_CATALOG.flatMap(chain => {
+        if (
+          chain.walletFamily !== 'evm' ||
+          (effectiveBlockchain !== 'all' && chain.blockchain !== effectiveBlockchain) ||
+          !configuredNetworks.some(
             option => option.id === chain.blockchain && !option.disabledReason
           )
-      )
+        ) {
+          return []
+        }
+        const chainId = getSwapWalletChainId(chain)
+        return chainId ? [{ chainId, blockchain: chain.blockchain }] : []
+      })
     : []
   const knownChainIds = discoveryChains
     .filter(chain =>
@@ -317,7 +323,7 @@ export function SwapCatalogTokenPicker({
           token.blockchain === chain.blockchain && token.contractAddress?.toLowerCase() === address
       )
     )
-    .map(chain => `eip155:${chain.apiChainId}`)
+    .map(chain => chain.chainId)
   const selectedDisplayId = selectedToken ? getNativeEvmSwapDisplayId(selectedToken) : null
   const selectedDisplayToken = selectedDisplayId
     ? filteredTokens.find(token => getNativeEvmSwapDisplayId(token) === selectedDisplayId)
@@ -366,7 +372,7 @@ export function SwapCatalogTokenPicker({
         onDiscoveredToken && currentWalletId && currentAccountId
           ? {
               scopeKey: `${currentNetwork}:${currentWalletId}:${currentAccountId}`,
-              chainIds: discoveryChains.map(chain => `eip155:${chain.apiChainId}`),
+              chainIds: discoveryChains.map(chain => chain.chainId),
               knownChainIds,
               accepts: acceptsDiscoveredToken,
               onAdded: onDiscoveredToken

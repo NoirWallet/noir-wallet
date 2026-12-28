@@ -3,7 +3,7 @@ import { backgroundServices } from '../bootstrap/services'
 import { refreshIntentsProtocolAssets } from '../bootstrap/multichain-runtime'
 import { routeConfidentialFundingMessage } from '../dapp/shield/shield-runtime'
 import { handleDiagnosticLogMessage } from '@/lib/logger'
-import { isRuntimeNetworkInitialized } from '@/lib/runtime-network'
+import { isRuntimeNetworkInitialized } from '@/infrastructure/chains/runtime-network'
 import {
   isRuntimeRecord,
   isTrustedRuntimeMessageSender,

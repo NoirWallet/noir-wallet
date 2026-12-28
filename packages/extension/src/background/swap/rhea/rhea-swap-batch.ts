@@ -1,9 +1,9 @@
 import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { isRecord } from '@/lib/record'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { parseAccountId } from '@/core/accounts/domain'
 import {
   buildNearConfidentialFungibleDepositActions,
@@ -44,14 +44,13 @@ import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea/rhea-swap-ne
 import { getNearSwapTransactionLabel } from '@/services/swap/rhea/near-swap-transaction-label'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import {
-  nearExpectedNetworkFeeFromConfig,
-  nearFunctionCallArgBytes,
-  nearMlDsaExtraExecutionGas
-} from '@/infrastructure/chains/near/near-network-fee'
-import type {
-  NearNativeTransferCostConfig,
-  NearTransactionStatus
-} from '@/infrastructure/chains/near/near-rpc-types'
+  nearDirectExpectedFeeYocto,
+  parseNearDirectDepositTransaction,
+  parsePlanTransactions,
+  wrapExchangeTransactions
+} from '@/services/swap/rhea/rhea-swap-near-batch'
+import { nearMlDsaExtraExecutionGas } from '@/infrastructure/chains/near/near-network-fee'
+import type { NearTransactionStatus } from '@/infrastructure/chains/near/near-rpc-types'
 import {
   parseTransactionGraph,
   parseTransactionId,
@@ -80,8 +79,7 @@ import { writeLocalActivity } from '@/infrastructure/persistence/repositories/lo
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import { createNearSigner } from '../../chains/native/native-signing'
 import {
-  encodeNearDAppFunctionArgs,
-  parseNearDAppTransactionBatch,
+  encodeNearSigningActions,
   type NearTransactionRequest
 } from '@/core/chains/near/near-dapp-codecs'
 import {
@@ -125,42 +123,6 @@ const NEAR_NATIVE_HOLD_TOKENS = new Set([
 
 function isNearNativeHoldToken(tokenIn: string): boolean {
   return NEAR_NATIVE_HOLD_TOKENS.has(tokenIn)
-}
-
-function nearDirectExpectedFeeYocto(
-  transactions: readonly NearWrapTransaction[],
-  gasPriceRaw: string,
-  costs: NearNativeTransferCostConfig,
-  extraExecutionGas = 0n
-): string {
-  if (!/^(?:0|[1-9][0-9]*)$/.test(gasPriceRaw)) {
-    throw new Error('RHEA Swap NEAR gas price is unavailable')
-  }
-  const gasPriceYocto = BigInt(gasPriceRaw)
-  let total = 0n
-  for (const transaction of transactions) {
-    if (transaction.actions.length === 0) continue
-    total += nearExpectedNetworkFeeFromConfig({
-      gasPriceYocto,
-      costs,
-      extraExecutionGas,
-      selfReceiver:
-        transaction.signerId !== undefined && transaction.signerId === transaction.receiverId,
-      actions: transaction.actions.map(action => {
-        if (action.type === 'transfer') return { kind: 'transfer' as const }
-        if (!/^(?:0|[1-9][0-9]*)$/.test(action.gas)) {
-          throw new Error('RHEA Swap NEAR action gas is invalid')
-        }
-        return {
-          kind: 'function-call' as const,
-          methodName: action.methodName,
-          argsByteLength: nearFunctionCallArgBytes(action.methodName, action.args),
-          attachedGas: BigInt(action.gas)
-        }
-      })
-    })
-  }
-  return total.toString()
 }
 
 class NearSwapCommitError extends Error {
@@ -469,29 +431,6 @@ export interface BatchOptions {
   readonly delay?: (ms: number) => Promise<void>
   readonly now?: () => number
   readonly createId?: () => string
-}
-
-function wrapExchangeTransactions(
-  sender: string,
-  plan: NearWrapExchangePlan
-): readonly NearWrapTransaction[] {
-  return Object.freeze([
-    Object.freeze({
-      signerId: sender,
-      receiverId: plan.receiverId,
-      actions: Object.freeze(
-        plan.actions.map(action =>
-          Object.freeze({
-            type: 'functionCall' as const,
-            methodName: action.methodName,
-            args: action.args,
-            gas: action.gas,
-            deposit: action.depositYocto
-          })
-        )
-      )
-    })
-  ])
 }
 
 function parseDirectPending(value: unknown): PendingNearWrapExchange {
@@ -915,18 +854,6 @@ export function createBatchExecution(options: BatchOptions) {
     }
   }
 
-  function parsePlanTransactions(plan: RheaSwapNearTransactionBatchPlan) {
-    return parseNearDAppTransactionBatch([
-      {
-        transactions: plan.transactions.map(transaction => ({
-          ...(transaction.signerId === null ? {} : { signerId: transaction.signerId }),
-          receiverId: transaction.receiverId,
-          actions: transaction.actions
-        }))
-      }
-    ])
-  }
-
   async function buildQuoted(
     quoteHandle: string,
     binding: RheaSwapTransactionBinding,
@@ -1129,19 +1056,7 @@ export function createBatchExecution(options: BatchOptions) {
             receiverId: request.receiverId,
             nonce: (baseNonce + BigInt(index) + 1n).toString(),
             blockHash: accessKey.blockHash,
-            actions: Object.freeze(
-              request.actions.map(action =>
-                action.type === 'transfer'
-                  ? Object.freeze({ type: 'transfer' as const, depositYocto: action.deposit })
-                  : Object.freeze({
-                      type: 'functionCall' as const,
-                      methodName: action.methodName,
-                      args: encodeNearDAppFunctionArgs(action.args),
-                      gas: action.gas,
-                      depositYocto: action.deposit
-                    })
-              )
-            )
+            actions: encodeNearSigningActions(request.actions)
           })
         })
         if (
@@ -1262,21 +1177,7 @@ export function createBatchExecution(options: BatchOptions) {
     if (actions.receiverId === recipient || actions.receiverId === accepted.depositAddress) {
       throw new Error('Confidential NEAR deposit does not match its quote')
     }
-    return parseNearDAppTransactionBatch([
-      {
-        transactions: [
-          {
-            receiverId: actions.receiverId,
-            actions: actions.actions.map(action => ({
-              methodName: action.methodName,
-              args: action.args,
-              gas: action.gas,
-              deposit: action.depositYocto
-            }))
-          }
-        ]
-      }
-    ])
+    return parseNearDirectDepositTransaction(actions.receiverId, actions.actions)
   }
 
   async function wrapDepositActions(

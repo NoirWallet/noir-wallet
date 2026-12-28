@@ -7,7 +7,7 @@ import {
   parseActivityReadModel
 } from '../../../../src/core/activity/index.ts'
 import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/index.ts'
+import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import { mapZcashSelfTransferReceipt } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
 import { filterActivityItems } from '../../../../src/services/activity/activity-list-model.ts'
 

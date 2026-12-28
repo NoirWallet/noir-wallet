@@ -65,7 +65,7 @@ import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
 } from '@/services/shield/login'
-import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
+import { needsShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/services/shield'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'

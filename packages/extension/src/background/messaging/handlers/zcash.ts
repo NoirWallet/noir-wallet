@@ -10,7 +10,8 @@ import {
 import {
   assertCurrentZcashNetworkEnabled,
   assertHardwareDAppBinding,
-  ensurePendingHardwareTransactionRecord,
+  requirePendingHardwareTransaction,
+  recordHardwareBroadcast,
   handleBackgroundZcashTx as runBackgroundZcashTx,
   handleHardwarePcztBuild as buildHardwarePczt,
   prepareWalletCoreForTx,
@@ -20,7 +21,7 @@ import { restoreBackgroundZcashRuntimeFromSession } from '../../dapp/dapp-entry'
 import { acceptsHardwarePcztSender } from '../sender-guards'
 import { dappHandler } from '../../dapp/dapp-handler'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { createZcashCommands } from '../../chains/zcash/account-commands'
 import {
   createBuildAddressGatedChainRegistry,
@@ -216,6 +217,13 @@ const handleHwPcztBuild: RuntimeHandler = (message, sender, sendResponse) => {
   return true
 }
 
+function requestBackgroundSync() {
+  void rehydrateWalletStore()
+    .catch(() => {})
+    .then(() => syncScheduler.onRequestSync())
+    .catch(console.warn)
+}
+
 function submitHardwarePczt(
   message: any,
   sender: chrome.runtime.MessageSender,
@@ -248,7 +256,7 @@ function submitHardwarePczt(
       }
       const resolveSignedPczt = binding.prepareSignature(account.derivationIndex)
       return withTxSyncPause(request.walletId, async () => {
-        await ensurePendingHardwareTransactionRecord(
+        const pending = await requirePendingHardwareTransaction(
           request.walletId,
           request.accountId,
           message.transactionId
@@ -302,7 +310,11 @@ function submitHardwarePczt(
           }
           if (request.dappRequestId) await assertHardwareDAppBinding(request)
           if (backgroundState.walletLockCleanupPending) throw new Error('Wallet is locked')
-          return await walletCore.pcztProveSend(fullPcztBase64, signed, deadline)
+          const txHash = await walletCore.pcztProveSend(fullPcztBase64, signed, deadline)
+          await recordHardwareBroadcast(request, pending, txHash).catch(() =>
+            logger.warn('Hardware broadcast monitoring deferred')
+          )
+          return txHash
         } catch (error) {
           if (isTransactionSubmissionUnknown(error)) {
             await recordUncertainBroadcast(
@@ -315,7 +327,10 @@ function submitHardwarePczt(
         }
       })
     })
-    .then(txHash => sendResponse({ success: true, txHash }))
+    .then(txHash => {
+      sendResponse({ success: true, txHash })
+      requestBackgroundSync()
+    })
     .catch(error => {
       logger.error(
         `[Hardware signing] PCZT submission failed: ${formatHardwareSigningError(toHardwarePcztError('prepare', error))}`
@@ -525,10 +540,7 @@ export const zcashHandlers: RuntimeHandlerMap = {
     return true
   },
   BACKGROUND_SYNC: (_message, _sender, sendResponse) => {
-    rehydrateWalletStore()
-      .catch(() => {})
-      .then(() => syncScheduler.onRequestSync())
-      .catch(console.warn)
+    requestBackgroundSync()
     sendResponse({ success: true })
     return true
   },

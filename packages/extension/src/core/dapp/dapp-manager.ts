@@ -7,6 +7,7 @@ import type { DAppExecutionMode } from './dapp-execution-mode'
 import { getDAppSessionScopeLimit, shouldAutoConnectDApp } from './first-party-policy'
 import { reviewedEvmMode, storedSitePolicy } from './access-policy'
 import { parseDappSiteKey } from './site-scope'
+import { providerFamily, ZCASH_DAPP_CHAIN_IDS } from './provider-chains'
 
 /** Reference to a specific account within a specific wallet. */
 export interface AccountRef {
@@ -257,32 +258,11 @@ function normalizeAccountRefs(values: readonly AccountRef[]): AccountRef[] {
   return refs
 }
 
-const BITCOIN_DAPP_CHAIN_IDS = new Set([
-  'bip122:000000000019d6689c085ae165831e93',
-  'bip122:000000000933ea01ad0ee984209779ba'
-])
-const RELEASED_NATIVE_DAPP_CHAIN_IDS = new Set([
-  'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
-  'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
-  'near:mainnet',
-  'near:testnet'
-])
-const ZCASH_DAPP_CHAIN_IDS = new Set([
-  'bip122:00040fe8ec8471911baa1db1266ea15d',
-  'bip122:05a60a92d99d85997cce3b87616c089f'
-])
-
 function normalizeDAppChainId(value: string): string {
-  const chain = parseChainId(value)
-  if (
-    chain.namespace !== 'eip155' &&
-    !BITCOIN_DAPP_CHAIN_IDS.has(chain.id) &&
-    !ZCASH_DAPP_CHAIN_IDS.has(chain.id) &&
-    !RELEASED_NATIVE_DAPP_CHAIN_IDS.has(chain.id)
-  ) {
+  if (!providerFamily(value)) {
     throw new Error('dApp chain authorization requires a released provider chain')
   }
-  return chain.id
+  return value
 }
 
 function normalizeChainAuthorization(value: DAppChainAuthorization): DAppChainAuthorization {

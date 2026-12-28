@@ -1,4 +1,4 @@
-import type { AdapterFamily } from '@/config/multichain-feature-flags'
+import { providerFamily, type ProviderFamily } from '@/core/dapp/provider-chains'
 import { BITCOIN_DAPP_RUNTIME_METHODS } from '@/core/dapp/bitcoin-provider'
 import type { AccountRef } from '@/core/dapp/dapp-manager'
 import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
@@ -30,7 +30,7 @@ type SessionAccountHandler = {
 }
 
 type ScopeDefinition = ScopeIdentity & {
-  readonly family: AdapterFamily
+  readonly family: ProviderFamily
   readonly methods: ReadonlySet<string>
   readonly getActiveChainId?: (origin: string) => string | Promise<string>
   readonly invoke: (
@@ -68,6 +68,9 @@ export function createDAppSessionScope(
   { revalidateAllSelections = false }: { readonly revalidateAllSelections?: boolean } = {}
 ): DAppSessionScope {
   const { chainId, chainName, iconChain } = definition
+  if (providerFamily(chainId) !== definition.family) {
+    throw new Error('Invalid dApp provider scope')
+  }
   const identity = { chainId, chainName, iconChain }
   return {
     ...definition,

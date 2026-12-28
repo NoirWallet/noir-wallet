@@ -35,6 +35,13 @@ import {
 } from '../../../src/lib/number-format.ts'
 import { ZEC_DECIMALS } from '../../../src/config/wallet.ts'
 import { clearIdentityCache, fetchCachedIdentity } from '../../../src/core/wallet/identity-cache.ts'
+import * as bitcoinProvider from '../../../src/core/dapp/bitcoin-provider.ts'
+import * as caip25Provider from '../../../src/core/dapp/caip25.ts'
+import * as evmProvider from '../../../src/core/dapp/eip1193.ts'
+import * as nativeTransferProvider from '../../../src/core/dapp/native-transfer-provider.ts'
+import * as shieldProvider from '../../../src/core/dapp/shield-provider.ts'
+import * as workbenchProvider from '../../../src/core/dapp/workbench.ts'
+import { ZCASH_DAPP_RUNTIME_METHODS } from '../../../src/lib/runtime-message-security.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -244,6 +251,14 @@ test('site revocation keeps a display-only marker for the active tab', async () 
   })
   const { currentDAppEvmNetworks } = loadDAppModule('dapp-network', {
     './wallet-dapp-evm-networks': { CurrentDAppEvmNetworkCoordinator },
+    '@/infrastructure/chains/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
+    '@/core/dapp/bitcoin-provider': bitcoinProvider,
+    '@/core/dapp/caip25': caip25Provider,
+    '@/core/dapp/eip1193': evmProvider,
+    '@/core/dapp/native-transfer-provider': nativeTransferProvider,
+    '@/core/dapp/shield-provider': shieldProvider,
+    '@/core/dapp/workbench': workbenchProvider,
+    '@/lib/runtime-message-security': { ZCASH_DAPP_RUNTIME_METHODS },
     '@/core/dapp/dapp-execution-mode': { DAppExecutionModeTransitionCoordinator },
     '@/store/wallet-store': { rehydrateWalletStore: async () => {} },
     './dapp-runtime': {
@@ -467,7 +482,7 @@ function balanceHandlerFixture(manager) {
     '../surface/extension-prompt-surface': { readPromptSourceWindowId },
     './dapp-document': { dappApprovalMetadata },
     './dapp-session-accounts': sessionAccounts,
-    '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
+    '@/infrastructure/chains/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
     '@/core/wallet/identity-cache': { fetchCachedIdentity },
     '../account/account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()

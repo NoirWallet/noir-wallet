@@ -58,7 +58,7 @@ import {
   type TransactionNoticeContent
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/services/hardware/wallet-tab'
+import { needsShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   acceptConfidentialFundingReview,

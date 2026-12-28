@@ -4,7 +4,7 @@ import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/u
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { useSettingsStore } from '@/store/settings-store'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'

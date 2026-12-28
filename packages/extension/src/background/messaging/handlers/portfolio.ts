@@ -1,3 +1,4 @@
+import { evmState } from '../../chains/evm/runtime-state'
 import { backgroundState, runtimeNetworkReady } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import {
@@ -7,7 +8,7 @@ import {
   refreshMultichainRuntimeForUserAssets
 } from '../../bootstrap/multichain-runtime'
 import { lookupTokenContractIcon } from '../../portfolio/token-contract-icon'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { credentialSession } from '../../wallet/credential-session'
 import { parseAssetId } from '@/core/chains/registry'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm'
@@ -20,9 +21,9 @@ import type { RuntimeHandler, RuntimeHandlerMap } from '../types'
 
 const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResponse) => {
   if (
-    !backgroundState.userEvmAssetCoordinator ||
-    !backgroundState.detectedEvmAssetCoordinator ||
-    !backgroundState.tokenVisibility
+    !evmState.userAssetCoordinator ||
+    !evmState.detectedAssetCoordinator ||
+    !evmState.tokenVisibility
   ) {
     sendResponse({ error: 'Managed Tokens are unavailable' })
     return true
@@ -38,8 +39,8 @@ const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResp
     }
     const ids = new Set([
       ...policy.hiddenAssetIds,
-      ...backgroundState.userEvmAssetRecords.map(record => record.assetId),
-      ...backgroundState.detectedEvmAssetRecords.map(record => record.assetId),
+      ...evmState.userAssetRecords.map(record => record.assetId),
+      ...evmState.detectedAssetRecords.map(record => record.assetId),
       ...backgroundState.intentsProtocolAssetIds,
       ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
         .filter(asset => asset.kind === 'token')
@@ -48,8 +49,8 @@ const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResp
     const hiddenAssetIds = [...ids].filter(id => !isPortfolioTokenVisible(id, held.has(id), policy))
     sendResponse({
       result: {
-        userAssets: backgroundState.userEvmAssetRecords,
-        detectedAssets: backgroundState.detectedEvmAssetRecords.filter(
+        userAssets: evmState.userAssetRecords,
+        detectedAssets: evmState.detectedAssetRecords.filter(
           record =>
             policy.allowedAssetIds.has(record.assetId) || policy.visibleAssetIds.has(record.assetId)
         ),
@@ -69,17 +70,17 @@ const handleGetManagedTokenAssets: RuntimeHandler = (_message, _sender, sendResp
 }
 
 const handleAddUserEvmAsset: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.userEvmAssetCoordinator) {
+  if (!evmState.userAssetCoordinator) {
     sendResponse({ error: 'User EVM Tokens are unavailable' })
     return true
   }
-  const coordinator = backgroundState.userEvmAssetCoordinator
+  const coordinator = evmState.userAssetCoordinator
   void credentialSession
     .hasUnlockSession()
     .then(async unlocked => {
       if (!unlocked) throw new Error('Unlock the wallet before adding a Token')
       const result = await coordinator.add(message.candidate)
-      await backgroundState.tokenVisibility?.setHidden(result.assetId, false)
+      await evmState.tokenVisibility?.setHidden(result.assetId, false)
       await refreshMultichainRuntimeForUserAssets(true, [result.chainId])
       void refreshAssetPrices(result.assetId).catch(() => {})
       return result
@@ -97,7 +98,7 @@ const handleAddUserEvmAsset: RuntimeHandler = (message, _sender, sendResponse) =
 }
 
 const handleEnableIntentsEvmAssets: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.userEvmAssetCoordinator || !backgroundState.tokenVisibility) {
+  if (!evmState.userAssetCoordinator || !evmState.tokenVisibility) {
     sendResponse({ error: 'EVM Tokens are unavailable' })
     return true
   }
@@ -138,14 +139,14 @@ const handleEnableIntentsEvmAssets: RuntimeHandler = (message, _sender, sendResp
     sendResponse({ error: 'Invalid Intents EVM Token list' })
     return true
   }
-  const coordinator = backgroundState.userEvmAssetCoordinator
-  const visibility = backgroundState.tokenVisibility
+  const coordinator = evmState.userAssetCoordinator
+  const visibility = evmState.tokenVisibility
   void credentialSession
     .hasUnlockSession()
     .then(async unlocked => {
       if (!unlocked) throw new Error('Unlock the wallet before changing Token visibility')
       const existingSources = new Map(
-        backgroundState.userEvmAssetRecords.map(asset => [asset.assetId, asset.source] as const)
+        evmState.userAssetRecords.map(asset => [asset.assetId, asset.source] as const)
       )
       const enabled: UserEvmAssetRecord[] = []
       const errors: string[] = []
@@ -181,11 +182,11 @@ const handleEnableIntentsEvmAssets: RuntimeHandler = (message, _sender, sendResp
 }
 
 const handleRemoveUserEvmAsset: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.userEvmAssetCoordinator) {
+  if (!evmState.userAssetCoordinator) {
     sendResponse({ error: 'User EVM Tokens are unavailable' })
     return true
   }
-  const coordinator = backgroundState.userEvmAssetCoordinator
+  const coordinator = evmState.userAssetCoordinator
   void credentialSession
     .hasUnlockSession()
     .then(async unlocked => {
@@ -209,11 +210,11 @@ const handleRemoveUserEvmAsset: RuntimeHandler = (message, _sender, sendResponse
 }
 
 const handleSetTokenHidden: RuntimeHandler = (message, _sender, sendResponse) => {
-  if (!backgroundState.tokenVisibility) {
+  if (!evmState.tokenVisibility) {
     sendResponse({ error: 'Token visibility is unavailable' })
     return true
   }
-  const visibility = backgroundState.tokenVisibility
+  const visibility = evmState.tokenVisibility
   void credentialSession
     .hasUnlockSession()
     .then(async unlocked => {
@@ -235,11 +236,11 @@ const handleSetTokenHidden: RuntimeHandler = (message, _sender, sendResponse) =>
 
 export const portfolioHandlers: RuntimeHandlerMap = {
   GET_USER_EVM_ASSETS: (_message, _sender, sendResponse) => {
-    if (!backgroundState.userEvmAssetCoordinator) {
+    if (!evmState.userAssetCoordinator) {
       sendResponse({ error: 'User EVM Tokens are unavailable' })
       return true
     }
-    void backgroundState.userEvmAssetCoordinator
+    void evmState.userAssetCoordinator
       .list()
       .then(result => sendResponse({ result }))
       .catch(() => sendResponse({ error: 'User EVM Tokens could not be loaded' }))
@@ -247,11 +248,11 @@ export const portfolioHandlers: RuntimeHandlerMap = {
   },
   GET_MANAGED_TOKEN_ASSETS: handleGetManagedTokenAssets,
   INSPECT_USER_EVM_ASSET: (message, _sender, sendResponse) => {
-    if (!backgroundState.userEvmAssetCoordinator) {
+    if (!evmState.userAssetCoordinator) {
       sendResponse({ error: 'User EVM Tokens are unavailable' })
       return true
     }
-    void backgroundState.userEvmAssetCoordinator
+    void evmState.userAssetCoordinator
       .inspect({ chainId: message.chainId, contractAddress: message.contractAddress })
       .then(result => sendResponse({ result }))
       .catch(error =>
@@ -269,14 +270,14 @@ export const portfolioHandlers: RuntimeHandlerMap = {
   REMOVE_USER_EVM_ASSET: handleRemoveUserEvmAsset,
   SET_TOKEN_HIDDEN: handleSetTokenHidden,
   GET_EVM_PORTFOLIO: (message, _sender, sendResponse) => {
-    if (!backgroundState.evmPortfolioConformanceCoordinator) {
+    if (!evmState.portfolioConformanceCoordinator) {
       sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
       return true
     }
     const operation =
       message.action === 'read'
-        ? backgroundState.evmPortfolioConformanceCoordinator.readCachedActive()
-        : backgroundState.evmPortfolioConformanceCoordinator.refreshActive()
+        ? evmState.portfolioConformanceCoordinator.readCachedActive()
+        : evmState.portfolioConformanceCoordinator.refreshActive()
     void operation
       .then(result => sendResponse({ result }))
       .catch(error => {

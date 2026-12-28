@@ -3,17 +3,17 @@ import {
   decodePersistedWalletSettings,
   resolvePersistedNetworkChainEndpointSettings,
   resolvePersistedNetworkMode
-} from '@/lib/wallet-settings-storage'
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import type { Network } from '@/types'
 import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import {
   fetchRpcRegistry,
   parseRpcRegistryDocument,
   setActiveRpcRegistryDocument
 } from './rpc-registry-client'
-import { setActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { setActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import {
   RPC_DEFAULT_ENDPOINTS,
   RPC_ENDPOINT_GROUPS,

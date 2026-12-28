@@ -1,5 +1,5 @@
-import { bitcoinFeatureRuntimePolicy } from '@/background/bootstrap/feature-flags'
 import { backgroundState } from '@/background/bootstrap/runtime-state'
+import { evmState } from '../chains/evm/runtime-state'
 import { backgroundServices } from '@/background/bootstrap/services'
 import {
   readTokenDisplayPolicy,
@@ -8,16 +8,13 @@ import {
 import { credentialSession } from '@/background/wallet/credential-session'
 import { refreshConfidentialBalanceSource } from '@/services/shield/balance-source'
 import { BalanceStore } from './balance-runtime'
-import { BitcoinAddressBalancesCoordinator } from '../chains/bitcoin/bitcoin-address-balances'
 import { mapEvmWalletRuntimeError } from '../chains/evm/evm-wallet-runtime-error'
 import { runWithSigningHost } from '../hardware/signing-host'
 
 export function createBalanceStore(): BalanceStore {
   return new BalanceStore({
-    bitcoin: new BitcoinAddressBalancesCoordinator(),
     runWithSigningHost,
     mapRequestError: mapEvmWalletRuntimeError,
-    bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
     ready: () => backgroundServices.multichainStartupReady,
     hasUnlockSession: () =>
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
@@ -27,8 +24,8 @@ export function createBalanceStore(): BalanceStore {
     refreshConfidentialBalance: refreshConfidentialBalanceSource,
     readTokenDisplayPolicy,
     readAssetInventory: model => ({
-      userAssets: backgroundState.userEvmAssetRecords,
-      detectedAssets: backgroundState.detectedEvmAssetRecords,
+      userAssets: evmState.userAssetRecords,
+      detectedAssets: evmState.detectedAssetRecords,
       protocolAssets: Object.freeze([
         ...backgroundState.intentsProtocolAssets,
         ...(backgroundState.confidentialFundingCoordinator?.getPortfolioAssetDefinitions(model) ??

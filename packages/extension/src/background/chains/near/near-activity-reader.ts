@@ -4,7 +4,7 @@ import type { configureNearHistory } from '@/infrastructure/activity/configured-
 import { formatLogError, logger } from '@/lib/logger'
 import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT } from '../../activity/activity-history-cache'
 import { resolveChainAddress, type HistoryReaderContext } from '../../activity/history-bindings'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 
 function isNearRpcHistoryItem(item: ActivityItem): boolean {
   return (

@@ -13,7 +13,7 @@ import {
 import { LatestAttempt } from '@/lib/async-utils'
 import dayjs from '@/lib/dayjs'
 import { classifyError } from '@/lib/errors'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { recoverZcashBirthday } from '@/services/birthday-registry/client'
 import { resolveZcashHistorySelection } from '@/services/wallet/zcash-history-selection'
 

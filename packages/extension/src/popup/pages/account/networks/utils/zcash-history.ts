@@ -1,5 +1,5 @@
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { AccountData } from '@/types'
 
 export type ZcashHistory = 'new' | 'date' | 'height'

@@ -68,11 +68,8 @@ import {
   getRheaSwapQuoteFailure
 } from '@/services/swap/rhea/rhea-swap-client'
 import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
-import {
-  runWalletConfirm,
-  usesWalletSigning,
-  handoffWalletConfirm
-} from '@/services/hardware/wallet-signing'
+import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { handoffWalletConfirm, interactWithZcashQuoteSigner } from '@/popup/lib/wallet-signing'
 import { recoverFundedQuoteApproval } from '@/services/swap/quote-approval'
 import {
   buildSwapStationPayment,
@@ -1135,7 +1132,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             fromType: fundingSource,
             ...payment
           },
-          sendTransaction
+          sendTransaction,
+          interactWithZcashQuoteSigner
         )
         if ('txHash' in result && result.txHash)
           navigateToResult(result.txHash, result.transactionId)

@@ -1,11 +1,12 @@
 import type { PrivateKeyFamily } from '@/config/multichain-feature-flags'
 import { readHardwarePrincipal } from '@/core/keyring/domain/hardware-credential'
+import type { AccountAddress } from '@/core/chains/contracts/address'
 import {
-  globalPeaReader,
-  createEvmPrivateAddressReader
-} from '@/infrastructure/chains/evm/evm-account-identity'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { readHardwarePrivateAddress } from '../hardware/private-account'
+  accountAddressAdapters,
+  createAccountAddressSources,
+  privateAddressReaders,
+  type AccountAddressSources
+} from '../chains/account-addresses'
 import type { AccountId } from '@/core/accounts/domain'
 import {
   keySourceSupportsAddressFamily,
@@ -18,18 +19,14 @@ import {
   createInitialProductChainRegistry,
   type AddressGatedChainRegistry
 } from '@/core/chains/registry'
-import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import { accountCanCompleteIncognitoSetup } from '@/core/dapp/dapp-execution-mode'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import type { HardwareCredentialMetadata } from '@/core/keyring/domain'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
-import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
@@ -38,28 +35,11 @@ import {
   readAccountDeletionFilter,
   readWalletMetadata
 } from '@/lib/wallet-metadata-storage'
-import { credentialSession } from '../wallet/credential-session'
-
-export const accountIdentityReaders = Object.freeze({
-  readHardwarePrivateAddress,
-  resolvePrivateExecutionAddress: globalPeaReader(
-    new EvmMultichainSigningClient({ credentials: credentialSession }),
-    () => credentialSession.hasUnlockSession()
-  )
-})
-
 type AccountNetworksRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
-
-export interface AccountNetworkAddressSummary {
-  readonly value: string
-  readonly scheme: string
-  readonly privacy: 'transparent' | 'shielded' | 'mixed'
-  readonly preferredForReceive: boolean
-}
 
 export interface AccountNetworkSummary {
   readonly chainId: string
-  readonly addresses: readonly AccountNetworkAddressSummary[]
+  readonly addresses: readonly AccountAddress[]
   readonly accountDerivationPath?: string
   readonly privateExecutionAddress?: string
 }
@@ -99,53 +79,18 @@ type AccountNetworkFilter = (
   chainId: string
 ) => boolean | Promise<boolean>
 
-export interface AccountNetworksCoordinatorOptions {
+export interface AccountNetworksCoordinatorOptions extends AccountAddressSources {
   readonly repository: AccountNetworksRepository
   readonly readAccountDeletionFilter?: typeof readAccountDeletionFilter
   readonly chains: AddressGatedChainRegistry
   readonly createNetworkFilter?: () => AccountNetworkFilter
-  readonly getZcashShieldedReceiveAddress?: (scope: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-    readonly chainId: string
-  }) => string | null
-  readonly bitcoinDerivation?: BitcoinAddressDerivationPort
-  readonly readHardwarePrivateAddress?: typeof readHardwarePrivateAddress
-  readonly evmPeaDerivation?: Readonly<{
-    deriveGlobalPea(
-      keyDomainId: KeyDomainId,
-      addressIndex: number
-    ): Promise<Readonly<{ readonly address: string }>>
-  }>
-  readonly nearPeaDerivation?: Readonly<{
-    deriveNearPea(
-      keyDomainId: KeyDomainId,
-      accountIndex: number
-    ): Promise<Readonly<{ readonly address: string }>>
-  }>
 }
 
-export function privateAddressReaders(
-  options: Pick<AccountNetworksCoordinatorOptions, 'evmPeaDerivation' | 'nearPeaDerivation'>,
-  keyDomainId: KeyDomainId
-) {
-  const readers: Partial<
-    Record<
-      AccountNetworkFamily,
-      (index: number, entry?: ChainAccount) => Promise<string> | undefined
-    >
-  > = {
-    evm: (index, entry) =>
-      options.evmPeaDerivation
-        ?.deriveGlobalPea(
-          keyDomainId,
-          entry ? parseEvmAccountBinding(entry, entry.scope.chainId).addressIndex : index
-        )
-        .then(result => result.address),
-    near: index =>
-      options.nearPeaDerivation?.deriveNearPea(keyDomainId, index).then(result => result.address)
-  }
-  return readers
+function isLockedSession(error: unknown) {
+  return (
+    error instanceof Error &&
+    (error.message === 'Wallet is locked' || error.message === 'Credential is not unlocked')
+  )
 }
 
 export class AccountNetworksCoordinator {
@@ -236,9 +181,7 @@ export class AccountNetworksCoordinator {
           walletSource: keyDomain.source,
           accountIndex: account.accountIndex
         }
-        const boundReader = createEvmPrivateAddressReader({
-          readHardwarePrivateAddress: this.options.readHardwarePrivateAddress
-        })
+        const adapters = accountAddressAdapters(this.options)
         const privateAddresses = new Map<string, Promise<string>>()
         const readers = privateAddressReaders(this.options, account.keyDomainId)
         const networks = (
@@ -259,12 +202,8 @@ export class AccountNetworksCoordinator {
                 }
                 seenChains.add(chain.id)
 
-                // Rotation changes the receive selection, not the immutable account identity.
-                const selectedShielded =
-                  chain.family === 'zcash'
-                    ? this.options.getZcashShieldedReceiveAddress?.(chainAccount.scope)
-                    : null
-                let addresses: readonly AccountNetworkAddressSummary[] = snapshot.addresses
+                const adapter = adapters[chain.family]
+                const stored = snapshot.addresses
                   .filter(
                     address =>
                       address.chainAccountId === chainAccount.id &&
@@ -278,81 +217,39 @@ export class AccountNetworksCoordinator {
                   )
                   .map(address =>
                     Object.freeze({
-                      value:
-                        selectedShielded &&
-                        address.scheme === 'zcash-shielded-unified' &&
-                        address.preferredForReceive
-                          ? selectedShielded
-                          : address.value,
+                      value: address.value,
                       scheme: address.scheme,
                       privacy: address.privacy,
                       preferredForReceive: address.preferredForReceive
                     })
                   )
 
-                const bitcoinDerivation = this.options.bitcoinDerivation
+                const projection = adapter?.project?.(chainAccount, stored)
+                let addresses: readonly AccountAddress[] = projection?.addresses ?? stored
                 if (
-                  chain.family === 'bitcoin' &&
+                  deriveMissingAddresses &&
                   keyDomain.source.kind === 'software' &&
-                  bitcoinDerivation &&
-                  deriveMissingAddresses
+                  adapter?.deriveSoftware
                 ) {
                   try {
-                    const persistedAddresses = addresses
-                    addresses = Object.freeze(
-                      await Promise.all(
-                        BITCOIN_ADDRESS_POLICY.importDiscovery.map(async target => {
-                          const persisted = persistedAddresses.find(
-                            address => address.scheme === target.addressScheme
-                          )
-                          if (persisted) {
-                            return Object.freeze({
-                              ...persisted,
-                              preferredForReceive: target.createByDefault
-                            })
-                          }
-                          const derived = await bitcoinDerivation.deriveAddress(
-                            account.keyDomainId,
-                            {
-                              chainId: chain.id,
-                              addressType: target.addressType,
-                              accountIndex: account.accountIndex,
-                              change: false,
-                              addressIndex: 0
-                            }
-                          )
-                          return Object.freeze({
-                            value: derived.address,
-                            scheme: derived.addressScheme,
-                            privacy: 'transparent' as const,
-                            preferredForReceive: target.createByDefault
-                          })
-                        })
-                      )
+                    addresses = await adapter.deriveSoftware(
+                      chainAccount,
+                      account.accountIndex,
+                      addresses
                     )
                   } catch (error) {
-                    if (
-                      !(error instanceof Error) ||
-                      (error.message !== 'Wallet is locked' &&
-                        error.message !== 'Credential is not unlocked')
-                    ) {
-                      throw error
-                    }
-                    // Public metadata stays readable while the credential session is locked.
+                    if (!isLockedSession(error)) throw error
                   }
                 }
 
                 let privateExecutionAddress: string | undefined
                 const policy = privateIdentityPolicy(chain)
                 if (deriveMissingAddresses && policy?.kind(identityAccount) === 'bound') {
-                  privateExecutionAddress =
-                    chain.family === 'near'
-                      ? await this.options.readHardwarePrivateAddress?.(chainAccount)
-                      : await boundReader({
-                          chainAccount,
-                          keyDomainSource: keyDomain.source,
-                          generationId: pointer.generationId
-                        })
+                  privateExecutionAddress = await adapter?.readBound?.({
+                    chainAccount,
+                    keyDomainSource: keyDomain.source,
+                    generationId: pointer.generationId
+                  })
                 } else if (deriveMissingAddresses && policy?.kind(identityAccount) === 'derived') {
                   const key = JSON.stringify([
                     chain.family,
@@ -370,12 +267,7 @@ export class AccountNetworksCoordinator {
                         throw new Error('Invalid Confidential address')
                     }
                   } catch (error) {
-                    if (
-                      !(error instanceof Error) ||
-                      (error.message !== 'Wallet is locked' &&
-                        error.message !== 'Credential is not unlocked')
-                    )
-                      throw error
+                    if (!isLockedSession(error)) throw error
                   }
                 }
 
@@ -386,9 +278,9 @@ export class AccountNetworksCoordinator {
                   Object.freeze({
                     chainId: chain.id,
                     addresses: Object.freeze(addresses),
-                    ...(chain.family === 'zcash'
-                      ? { accountDerivationPath: chainAccount.derivation.path }
-                      : {}),
+                    ...(projection?.accountDerivationPath === undefined
+                      ? {}
+                      : { accountDerivationPath: projection.accountDerivationPath }),
                     ...(privateExecutionAddress === undefined ? {} : { privateExecutionAddress })
                   })
                 ]
@@ -452,8 +344,6 @@ export class AccountNetworksCoordinator {
 
 export function createBackgroundAccountNetworksCoordinator(
   customEvmNetworks: readonly EvmNetworkConfig[] = [],
-  bitcoinDerivation?: BitcoinAddressDerivationPort,
-  evmPeaDerivation?: AccountNetworksCoordinatorOptions['evmPeaDerivation'],
   getZcashShieldedReceiveAddress?: AccountNetworksCoordinatorOptions['getZcashShieldedReceiveAddress']
 ): AccountNetworksCoordinator {
   return new AccountNetworksCoordinator({
@@ -462,11 +352,7 @@ export function createBackgroundAccountNetworksCoordinator(
     chains: createBuildAddressGatedChainRegistry(
       createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
     ),
-    bitcoinDerivation,
-    evmPeaDerivation,
-    readHardwarePrivateAddress,
-    nearPeaDerivation: new NearMultichainSigningClient({ credentials: credentialSession }),
-    getZcashShieldedReceiveAddress,
+    ...createAccountAddressSources(getZcashShieldedReceiveAddress),
     createNetworkFilter: () => {
       let metadata: ReturnType<typeof readWalletMetadata> | undefined
       return async (scope, family, chainId) => {

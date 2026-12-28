@@ -1,12 +1,12 @@
 import type { TransactionId } from '@/core/transactions/domain'
-import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { bytesToBase64 } from '@/lib/bytes'
 import { parseKeystoneEthereumSignature, parseSignedBitcoinPsbt, type UR } from '@/lib/keystone'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { bitcoinWalletClient } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { evmWalletClient } from '@/services/chains/evm/evm-wallet-client'
-import type { OnchainTransferSubmission } from '@/services/activity/onchain-result-adapters'
+import type { TransferSubmission } from '@/services/chains/wallet-runtime-client'
 import type { KeystoneEvmSigningView } from '@/core/keyring/protocol/keystone-evm-signing-view'
 
 type KeystoneSigningRequest = Pick<
@@ -23,7 +23,7 @@ export interface KeystoneTransferAdapter<SigningId extends string = TransactionI
       id: SigningId,
       payloadFingerprint: string,
       responseBase64: string
-    ) => Promise<Pick<OnchainTransferSubmission, 'status'> | { readonly status: 'signed' }>
+    ) => Promise<Pick<TransferSubmission, 'status'> | { readonly status: 'signed' }>
   }
   readonly name: string
   readonly title: string

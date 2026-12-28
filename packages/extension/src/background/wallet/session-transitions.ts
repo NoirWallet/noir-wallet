@@ -1,5 +1,6 @@
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
+import { accountNotifications } from '../bootstrap/chain-runtime'
 import { backgroundServices } from '../bootstrap/services'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from './software-network-metadata'
 import { confidentialFundingStore, mempool } from '../bootstrap/context'
@@ -76,9 +77,7 @@ export function restoreZcashDAppPermissionsAfterUnlock(): void {
           })
         }
         await notifyEvmAccountsChanged()
-        await backgroundState.bitcoinDAppHandler.notifyAccountsChanged()
-        await backgroundState.solanaDAppHandler?.notifyAccountsChanged()
-        await backgroundState.nearDAppHandler?.notifyAccountsChanged()
+        for (const accounts of accountNotifications) await accounts.notify()
         await backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
       })
     )
@@ -152,9 +151,7 @@ export async function unlockV2(password: string, mark?: UnlockMark) {
     await Promise.allSettled([
       dappHandler.notifyAccountsChanged([]),
       notifyEvmAccountsChanged(),
-      backgroundState.bitcoinDAppHandler.notifyAccountsChanged(),
-      backgroundState.solanaDAppHandler?.notifyAccountsChanged(),
-      backgroundState.nearDAppHandler?.notifyAccountsChanged(),
+      ...accountNotifications.map(accounts => accounts.notify()),
       backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
     ])
     if (unlockPath.restoreZcashRuntime) restoreZcashDAppPermissionsAfterUnlock()
@@ -300,9 +297,7 @@ export async function performWalletLockState(): Promise<void> {
     dappHandler.clearPermissions()
     await dappHandler.notifyAccountsChanged([])
     await notifyEvmAccountsChanged()
-    await backgroundState.bitcoinDAppHandler.notifyAccountsChanged()
-    await backgroundState.solanaDAppHandler?.notifyAccountsChanged()
-    await backgroundState.nearDAppHandler?.notifyAccountsChanged()
+    for (const accounts of accountNotifications) await accounts.notify()
     await backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
   } finally {
     syncScheduler.resumeAfterTx()
@@ -347,9 +342,7 @@ export async function handleAccountSwitched({
           : []
       ),
       notifyEvmAccountsChanged(),
-      backgroundState.bitcoinDAppHandler.notifyAccountsChanged(),
-      backgroundState.solanaDAppHandler?.notifyAccountsChanged(),
-      backgroundState.nearDAppHandler?.notifyAccountsChanged(),
+      ...accountNotifications.map(accounts => accounts.notify()),
       backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
     ])
     if (refreshPortfolio) {
@@ -361,9 +354,7 @@ export async function handleAccountSwitched({
     console.warn('[Background] Account switch notification error:', error)
     await dappHandler.notifyAccountsChanged([]).catch(() => {})
     await notifyEvmAccountsChanged().catch(() => {})
-    await backgroundState.bitcoinDAppHandler.notifyAccountsChanged().catch(() => {})
-    await backgroundState.solanaDAppHandler?.notifyAccountsChanged().catch(() => {})
-    await backgroundState.nearDAppHandler?.notifyAccountsChanged().catch(() => {})
+    for (const accounts of accountNotifications) await accounts.notify()?.catch(() => {})
     await backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged().catch(() => {})
   }
   await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})

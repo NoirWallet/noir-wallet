@@ -14,14 +14,11 @@ import {
   type AddressGatedChainRegistry
 } from '@/core/chains/registry'
 import type { KeyDomainId } from '@/core/keyring/domain'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
-import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
-import { getBitcoinAccountPreferences } from '../chains/bitcoin/bitcoin-account-preferences'
-import { createBitcoinReceiveTargetSelector } from '../chains/bitcoin/bitcoin-receive-target'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 import {
@@ -99,7 +96,7 @@ export class AdditionalReceiveTargetsCoordinator {
         .kind === 'software'
     for (const available of orderedChainAccounts) {
       const { chain } = available
-      if (!supportsAdditionalReceiveTargets(chain.family)) continue
+      if (!supportsAdditionalReceiveTargets(chain)) continue
       if (
         isSoftwareWallet &&
         this.options.isNetworkEnabled &&
@@ -131,7 +128,7 @@ export class AdditionalReceiveTargetsCoordinator {
 
 export function createBackgroundAdditionalReceiveTargetsCoordinator(
   customEvmNetworks: readonly EvmNetworkConfig[],
-  readBitcoinAddressBalances: () => Promise<BitcoinAddressBalanceCatalog | null>
+  selectors: AdditionalReceiveTargetsCoordinatorOptions['selectors']
 ): AdditionalReceiveTargetsCoordinator {
   return new AdditionalReceiveTargetsCoordinator({
     repository: new IndexedDbStorageV2Repository(),
@@ -146,12 +143,6 @@ export function createBackgroundAdditionalReceiveTargetsCoordinator(
         family,
         chainId
       ),
-    selectors: {
-      bitcoin: createBitcoinReceiveTargetSelector(
-        DEFAULT_NETWORK,
-        getBitcoinAccountPreferences(),
-        readBitcoinAddressBalances
-      )
-    }
+    selectors
   })
 }

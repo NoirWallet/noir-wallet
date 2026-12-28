@@ -7,7 +7,10 @@ import { sameNearChainPublicKey } from '@/core/chains/near/access-keys'
 import { orderNearAccessKeyPublicKeys } from '@/core/chains/near/access-keys/labels'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
-import { SETTINGS_STORAGE_KEY, resolvePersistedNetworkMode } from '@/lib/wallet-settings-storage'
+import {
+  SETTINGS_STORAGE_KEY,
+  resolvePersistedNetworkMode
+} from '@/infrastructure/persistence/wallet-settings-storage'
 import type { KeySource, Network } from '@/types'
 import type { NearKeySecurityState } from '@/popup/components/near/access-keys/types'
 import type {
