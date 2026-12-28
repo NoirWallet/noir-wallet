@@ -128,6 +128,11 @@ export const gasStationMessages = {
   ],
   submitting: ['Submitting…', '제출 중…', '提交中…'],
   closeWithdrawal: ['Close gas withdrawal', '가스 출금 닫기', '關閉 Gas 提領'],
+  withdrawMainAccountOnly: [
+    'Withdrawals are only available on the main account ({walletName})',
+    '출금은 메인 계정({walletName})에서만 할 수 있습니다',
+    '只能在主帳號（{walletName}）提領'
+  ],
   confirmWithdrawal: ['Confirm Withdrawal', '출금 확인', '確認提領'],
   loadingWithdrawalQuote: ['Loading withdrawal quote', '출금 견적 불러오는 중', '正在載入提領報價'],
   manualReview: [
@@ -136,6 +141,11 @@ export const gasStationMessages = {
     '此提領需要人工審核；審核期間餘額不會凍結。'
   ],
   withdrawalAsset: ['Withdrawal asset', '출금 자산', '提領資產'],
+  chooseWithdrawalToken: [
+    'Choose a token to withdraw',
+    '출금할 토큰을 선택하세요',
+    '請選擇要提領的代幣'
+  ],
   withdrawalAmount: [
     'Withdrawal amount in USD including fee',
     '수수료를 포함한 USD 출금 수량',
@@ -230,6 +240,11 @@ export const gasStationMessages = {
     '無法綁定此地址。請確認目前帳戶後再試一次。'
   ],
   prepareDepositFailed: ['Unable to prepare deposit', '입금을 준비할 수 없습니다', '無法準備存入'],
+  insufficientZecDepositFee: [
+    'Insufficient ZEC balance for the deposit amount and network fee',
+    '입금 금액과 네트워크 수수료를 내기에 ZEC 잔액이 부족합니다',
+    'ZEC 餘額不足以支付存入金額與網路手續費'
+  ],
   awaitingBroadcast: [
     'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.',
     '전송이 서명 또는 브로드캐스트를 기다리고 있습니다. 다시 시도하기 전에 활동을 확인하고 다시 보내지 마세요.',

@@ -638,9 +638,10 @@ export interface RPCSchema {
             time: number
             idempotency_key: string
             chain: string
-            token: 'USDC' | 'USDT'
+            token: string
             recipient: string
             amount: string
+            asset_id?: string
           }
         | {
             kind: 'gas'

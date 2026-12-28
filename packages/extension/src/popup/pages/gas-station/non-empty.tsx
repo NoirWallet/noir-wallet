@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
+import { formatWalletName } from '@/lib/format'
+import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
@@ -28,17 +31,33 @@ export function GasStationNonEmpty({
   }
   onHistoryUpdate: () => void
 }) {
+  const { t } = useTranslation()
   const [depositOpen, setDepositOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const { catalog, activeAccount, contextChanging } = useActiveAccountNetworks()
+  const wallets = useWalletStore(state => state.wallets)
+  const primaryAccount = resolveGasStationPrimaryAccountFromCatalog(catalog)
   const canWithdraw =
     !contextChanging &&
     !!catalog &&
     !!activeAccount &&
     isMainWalletWithdrawalAccount({
-      mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId,
+      mainKeyDomainId: primaryAccount?.walletId,
       keyDomainId: activeAccount.walletId
     })
+  const primaryWallet = primaryAccount
+    ? wallets.find(wallet => wallet.id === primaryAccount.walletId)
+    : undefined
+  const mainWalletName = primaryWallet
+    ? formatWalletName(primaryWallet, wallets)
+    : primaryAccount
+      ? catalog?.accounts.find(account => account.walletId === primaryAccount.walletId)
+          ?.walletDisplayName
+      : undefined
+  const withdrawDisabledReason =
+    !canWithdraw && mainWalletName
+      ? t('gasStation.withdrawMainAccountOnly', { walletName: mainWalletName })
+      : undefined
   const lowBalance = isLowGasStationBalance(balance)
   return (
     <>
@@ -66,7 +85,10 @@ export function GasStationNonEmpty({
             </div>
           )}
           <div className="flex gap-3">
-            {canWithdraw && <GasStationWithdrawButton onClick={() => setWithdrawOpen(true)} />}
+            <GasStationWithdrawButton
+              onClick={canWithdraw ? () => setWithdrawOpen(true) : undefined}
+              disabledReason={withdrawDisabledReason}
+            />
             <GasStationDepositButton onClick={() => setDepositOpen(true)} />
           </div>
         </div>

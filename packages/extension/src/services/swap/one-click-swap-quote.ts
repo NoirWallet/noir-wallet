@@ -89,7 +89,7 @@ export async function fetchQuote(
         const echoed = data.quoteRequest
         const sameAddress = (left: unknown, right: string) =>
           typeof left === 'string' &&
-          (/^0x[0-9a-fA-F]{40}$/.test(right)
+          (/^0x[0-9a-fA-F]{40}$/.test(right) || /^[0-9a-fA-F]{66}$/.test(right)
             ? left.toLowerCase() === right.toLowerCase()
             : left === right)
         if (

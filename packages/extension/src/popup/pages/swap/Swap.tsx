@@ -110,6 +110,7 @@ import {
   swapFormEvmTierMaximumFeeWei,
   swapFormEvmTierPreviews
 } from '@/popup/services/swap-form-network-fee'
+import { getEvmFeeTierPreviews } from '@/popup/services/network-fee-presentation'
 import { takeQuotePreview, useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/popup/services/quote-review'
 import {
@@ -246,7 +247,6 @@ import {
   submitZcashQuoteDeposit,
   openQuoteDepositInteraction,
   listWalletSwapSourceTokens,
-  loadQuoteDepositEvmFeePreviews,
   quoteDepositTransferClient,
   resolvePrivateQuoteAddress,
   resolveRheaSwapDestinationIdentity,
@@ -963,7 +963,6 @@ function SwapWorkflow({
     activeSharedPair?.tokenOutNative
   )
   const sharedPairMatches = sharedSourceMatches && sharedDestinationMatches
-  const feeSyncScope = syncState?.isSyncing ? 'syncing' : 'idle'
   const zcashSyncActionStatus =
     swap.isZecSource && syncState?.isSyncing && syncReadStatus === 'available' ? (
       <ZcashSyncProgress className="mb-2 w-fit" showLabel {...syncState} />
@@ -3300,7 +3299,12 @@ function SwapWorkflow({
     feeTier: preferredFeeTier,
     enabled: swap.isZecSource && !!zcashSourceAddress && !!swap.depositAddress,
     estimate: estimateDeposit,
-    scopeKey: JSON.stringify([feeSyncScope, zcashSourceAddress, zcashAvailableBalance])
+    refreshOnExpiry: false,
+    scopeKey: JSON.stringify([
+      quoteResult?.quoteHandle ?? null,
+      swap.depositAddress,
+      reviewedZcashDepositAmount ?? swap.amountIn
+    ])
   })
   const { feeTier } = feeEstimate
   const displayedFeeByTier = feeEstimate.feeByTier
@@ -3751,18 +3755,6 @@ function SwapWorkflow({
   const reviewedEvmFeeSelection =
     scopedCustomFee?.approval === reviewingApproval ? scopedCustomFee.selection : undefined
   const reviewedFeeTier = reviewedEvmFeeSelection ? undefined : networkFeeTier
-  const loadSourceFeeTierPreviews = useCallback(
-    () =>
-      preparedQuoteTransfer?.family === 'evm'
-        ? loadQuoteDepositEvmFeePreviews(
-            preparedQuoteTransfer,
-            executionSourceMode,
-            reviewedFeeTier,
-            gasStationSupported
-          )
-        : Promise.resolve({}),
-    [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier, gasStationSupported]
-  )
   const sourceCapabilities = useMemo(
     () =>
       getNetworkExecutionCapabilities(
@@ -3818,6 +3810,18 @@ function SwapWorkflow({
       : formNetworkFee.evm
   const previewFormNearFee =
     formNetworkFee.near && walletOwnedSource?.family === 'near' ? formNetworkFee.near : null
+  const loadSourceFeeTierPreviews = useCallback(() => {
+    const estimate = stationEvmEstimate?.feeEstimate ?? previewFormEvmFee?.feeEstimate
+    if (!estimate || walletOwnedSource?.family !== 'evm') return Promise.resolve({})
+    return Promise.resolve(
+      getEvmFeeTierPreviews(estimate, walletOwnedSource.networkFeeAsset.metadata, reviewedFeeTier)
+    )
+  }, [
+    previewFormEvmFee?.feeEstimate,
+    reviewedFeeTier,
+    stationEvmEstimate?.feeEstimate,
+    walletOwnedSource
+  ])
   const previewFormNearFundingAmount =
     previewFormNearFee && walletOwnedSource?.family === 'near'
       ? nearGasStationPreviewFundingAmount({
@@ -4187,6 +4191,22 @@ function SwapWorkflow({
         return
       }
 
+      if (
+        !forceQuote &&
+        feeTierOverride === undefined &&
+        evmFeeEdit === undefined &&
+        !finalized &&
+        viewStep === 'review' &&
+        resultToReview &&
+        isRheaSwapQuoteFresh(resultToReview) &&
+        rheaReview?.quoteHandle === resultToReview.quoteHandle &&
+        (swap.isZecSource
+          ? Boolean(swap.depositAddress) && selectedFee.ready
+          : Boolean(preparedQuoteTransfer || stationEvmEstimate || rheaSigningReview))
+      ) {
+        return
+      }
+
       preparingReview.current = true
       setIsPreparingReview(true)
       setTransferPreparationError(null)
@@ -4300,9 +4320,20 @@ function SwapWorkflow({
 
           const transferTarget = review.execution.target
           const preparedDepositAmount = formatBaseUnitDecimalAmount(review.amountIn, ZEC_DECIMALS)
-          const preparedFeeEstimate = await measure('zcash-estimate-fee', () =>
-            estimateDeposit(feeTier, transferTarget, requestId, preparedDepositAmount)
-          )
+          const preparedFeeEstimate = selectedFee.ready
+            ? {
+                feeZats: String(selectedFee.feeZats),
+                ...(selectedFee.feeQuote
+                  ? {
+                      marginalFeeZats: String(selectedFee.payment.marginalFeeZats ?? ''),
+                      feeQuote: selectedFee.feeQuote
+                    }
+                  : {}),
+                ...(selectedFee.payment.nu8 ? { nu8: selectedFee.payment.nu8 } : {})
+              }
+            : await measure('zcash-estimate-fee', () =>
+                estimateDeposit(feeTier, transferTarget, requestId, preparedDepositAmount)
+              )
           if (requestSequence !== quoteRequestSequence.current) return
           const preparedFeeZats = Number(preparedFeeEstimate.feeZats)
           if (
@@ -4386,12 +4417,22 @@ function SwapWorkflow({
               { chainId: walletOwnedSource.chain.chain.id, family: walletOwnedSource.family },
               currentGasStationChains()
             )
-              ? await estimateRheaEvmReview({
-                  ...reviewInput,
-                  source: walletOwnedSource,
-                  execution: review.execution.kind,
-                  stationPaysGas: true
-                })
+              ? previewFormEvmFee && formNetworkFee.review?.quoteHandle === result.quoteHandle
+                ? {
+                    kind: 'estimated' as const,
+                    estimate: {
+                      maximumNetworkFee: previewFormEvmFee.amountRaw,
+                      feeEstimate: previewFormEvmFee.feeEstimate,
+                      feeSelection: previewFormEvmFee.feeSelection,
+                      afterApproval: previewFormEvmFee.afterApproval
+                    }
+                  }
+                : await estimateRheaEvmReview({
+                    ...reviewInput,
+                    source: walletOwnedSource,
+                    execution: review.execution.kind,
+                    stationPaysGas: true
+                  })
               : await prepareWalletReview({
                   ...reviewInput,
                   ...(stationPaysNearGas ? { stationPaysGas: true } : {})
@@ -4592,6 +4633,11 @@ function SwapWorkflow({
       resolvedRefundAddress,
       gas.payer,
       formNetworkFee.review,
+      previewFormEvmFee,
+      selectedFee,
+      preparedQuoteTransfer,
+      stationEvmEstimate,
+      rheaSigningReview,
       omniSwap,
       omniSelected,
       rheaReview,
@@ -4621,8 +4667,17 @@ function SwapWorkflow({
     if (previousGasPayer.current === gas.payer) return
     previousGasPayer.current = gas.payer
     if (viewStep !== 'review' || !gasStationSupported) return
+    const station = gas.payer === 'station'
+    if (station ? Boolean(stationEvmEstimate) : Boolean(preparedQuoteTransfer)) return
     void reviewLiveQuote()
-  }, [gasStationSupported, gas.payer, reviewLiveQuote, viewStep])
+  }, [
+    gas.payer,
+    gasStationSupported,
+    preparedQuoteTransfer,
+    reviewLiveQuote,
+    stationEvmEstimate,
+    viewStep
+  ])
 
   useEffect(() => {
     if (
@@ -5039,7 +5094,12 @@ function SwapWorkflow({
         return
       const review = nativeIntentsQuote.review
       if (!selectedFee.ready) {
-        feeEstimate.retry()
+        if (
+          review.expiresAt <= Date.now() + 5_000 ||
+          (selectedFee.feeQuote !== null && selectedFee.feeQuote.expiresAt <= Date.now())
+        ) {
+          handleNativeIntentsQuoteExpiry()
+        }
         return
       }
       feeConfirmationInFlight.current = true
@@ -5059,7 +5119,7 @@ function SwapWorkflow({
       }
       const refreshFee = () => {
         setRefreshedNativeFeeScope(nativeReviewScope)
-        feeEstimate.retry()
+        handleNativeIntentsQuoteExpiry()
       }
       try {
         const feeKey = feeSelectionKey
@@ -5077,7 +5137,19 @@ function SwapWorkflow({
           current.expiresAt <= Date.now() + 5_000
         )
           throw new Error('Intents Swap quote changed. Review again.')
-        const estimate = await estimateDeposit(feeTier, review.depositAddress)
+        const estimate =
+          selectedFee.ready && selectedFee.feeZats !== null && selectedFee.feeQuote
+            ? {
+                feeZats: String(selectedFee.feeZats),
+                marginalFeeZats: String(selectedFee.payment.marginalFeeZats ?? ''),
+                feeQuote: selectedFee.feeQuote,
+                ...(selectedFee.payment.nu8 ? { nu8: selectedFee.payment.nu8 } : {})
+              }
+            : null
+        if (!estimate) {
+          handleNativeIntentsQuoteExpiry()
+          return
+        }
         if (!isCurrentReview() || latestFee.current.feeSelectionKey !== feeKey) return
         if (review.expiresAt <= Date.now() + 5_000) {
           handleNativeIntentsQuoteExpiry()
@@ -5142,7 +5214,6 @@ function SwapWorkflow({
           return
         }
         if (result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
-          refreshFee()
           handleNativeIntentsQuoteExpiry()
           return
         }
@@ -5166,7 +5237,7 @@ function SwapWorkflow({
           return
         }
         console.error(error)
-        if (error instanceof ZcashFeeQuoteExpiredError) refreshFee()
+        if (error instanceof ZcashFeeQuoteExpiredError) handleNativeIntentsQuoteExpiry()
         else setTransferPreparationError(getSwapSubmissionErrorMessage(error))
       } finally {
         setSendPhase('idle')
@@ -5360,7 +5431,9 @@ function SwapWorkflow({
         return
       }
       if (!selectedFee.ready) {
-        feeEstimate.retry()
+        if (!quoteResult || !isRheaSwapQuoteFresh(quoteResult) || selectedFee.feeQuote) {
+          void refreshExpiredReview()
+        }
         return
       }
       if (feeConfirmationInFlight.current) return
@@ -5371,21 +5444,35 @@ function SwapWorkflow({
         const reviewedKey = feeSelectionKey
         const reviewSequence = quoteRequestSequence.current
         try {
-          const updatedEstimate = await estimateDeposit(feeTier)
+          const updatedEstimate =
+            selectedFee.feeZats !== null && selectedFee.feeQuote
+              ? {
+                  feeZats: String(selectedFee.feeZats),
+                  marginalFeeZats: String(selectedFee.payment.marginalFeeZats ?? ''),
+                  feeQuote: selectedFee.feeQuote,
+                  ...(selectedFee.payment.nu8 ? { nu8: selectedFee.payment.nu8 } : {})
+                }
+              : selectedFee.feeZats !== null && selectedFee.payment.nu8
+                ? { feeZats: String(selectedFee.feeZats), nu8: selectedFee.payment.nu8 }
+                : null
+          if (!updatedEstimate) {
+            await refreshExpiredReview()
+            return
+          }
           payment = resolveReviewedPayment(selectedFee, latestFee.current, updatedEstimate)
           if (
             reviewSequence !== quoteRequestSequence.current ||
             latestFee.current.feeSelectionKey !== reviewedKey ||
             !payment
           ) {
-            feeEstimate.retry()
+            await refreshExpiredReview()
             return
           }
         } catch (error) {
           if (reviewSequence !== quoteRequestSequence.current) return
           if (error instanceof ZcashSyncRequiredError) zcashWalletRuntimeClient.requestSync()
           else console.error(error)
-          feeEstimate.retry()
+          await refreshExpiredReview()
           return
         }
         const quoteBinding =
@@ -5445,7 +5532,10 @@ function SwapWorkflow({
 
         const currentReview = reviewSequence === quoteRequestSequence.current
         if (result.step === 'interaction-required') return window.close()
-        if (result.step === 'refresh-fee') return feeEstimate.retry()
+        if (result.step === 'refresh-fee') {
+          await refreshExpiredReview()
+          return
+        }
         if (result.step === 'timeout') {
           if (currentReview) setTransferPreparationError(t('send.hardwareTimeout'))
           return
@@ -7200,7 +7290,7 @@ function SwapWorkflow({
           }
           feeUnavailable={!selectedFee.ready}
           feeError={feeEstimate.error}
-          onRetryFee={feeEstimate.retry}
+          onRetryFee={handleNativeIntentsQuoteExpiry}
           fundingSource={fundingSource}
           sourceNetworkFee={{ amount: networkFee, symbol: 'ZEC' }}
           insufficient={hasInsufficientFunds}
@@ -7323,8 +7413,8 @@ function SwapWorkflow({
           }}
           onCancel={handleReturnToInput}
           onConfirm={() => void handleConfirmSwap()}
-          onRefreshQuote={() => void reviewLiveQuote()}
-          onRetryFee={() => void reviewLiveQuote()}
+          onRefreshQuote={() => void reviewLiveQuote(undefined, true)}
+          onRetryFee={() => void reviewLiveQuote(undefined, true)}
           hasSigningReview
           signingActionLabel={t('portfolio.swap')}
           confirmDisabled={isPreparingReview || isSending}
@@ -7392,7 +7482,7 @@ function SwapWorkflow({
           ? quoteAcceptanceLabelFor(t, rheaReviewStatus)
           : undefined
       const refreshReview = () => void reviewLiveQuote(undefined, true)
-      const retryPreparation = () => void reviewLiveQuote(networkFeeTier).catch(() => {})
+      const retryPreparation = () => void reviewLiveQuote(undefined, true).catch(() => {})
       const summary = preparedQuoteTransfer?.review.review.summary
       const evmFeeFields =
         summary?.schema === 'evm.transaction.v1'
@@ -7862,7 +7952,7 @@ function SwapWorkflow({
           feeUnavailable={swap.isZecSource && !selectedFee.ready}
           feeError={swap.isZecSource && feeEstimate.error}
           onRetryFee={() => {
-            feeEstimate.retry()
+            void refreshExpiredReview()
           }}
           fundingSource={swap.isZecSource ? fundingSource : undefined}
           sourceNetworkFee={

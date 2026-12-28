@@ -1,5 +1,4 @@
 import { useTranslation } from '@/i18n'
-import { formatSortAddress } from '@/lib/format'
 import { localizeGasStationMessage } from '../localize'
 import { Button } from '@/popup/components/ui/button'
 import { GasStationReviewRow } from '../components/review-row'
@@ -7,6 +6,8 @@ import type { WithdrawalIntent } from '../hooks/use-withdraw'
 
 interface GasStationWithdrawReviewProps {
   intent: WithdrawalIntent
+  symbol: string
+  chainLabel: string
   estimatedReceive: string | null
   busy: boolean
   retryPending: boolean
@@ -17,6 +18,8 @@ interface GasStationWithdrawReviewProps {
 
 export function GasStationWithdrawReview({
   intent,
+  symbol,
+  chainLabel,
   estimatedReceive,
   busy,
   retryPending,
@@ -44,15 +47,15 @@ export function GasStationWithdrawReview({
             estimatedReceive
               ? t('gasStation.receiveOnChain', {
                   amount: estimatedReceive,
-                  chain: intent.chain.toUpperCase()
+                  chain: chainLabel
                 })
               : t('gasStation.tokenOnChain', {
-                  token: intent.token,
-                  chain: intent.chain.toUpperCase()
+                  token: symbol,
+                  chain: chainLabel
                 })
           }
         />
-        <GasStationReviewRow label={t('send.to')} value={formatSortAddress(intent.recipient)} />
+        <GasStationReviewRow label={t('send.to')} value={intent.recipient} />
       </dl>
       {error && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">

@@ -22,10 +22,10 @@ function isGasStationZecBindingAddress(address: string): boolean {
   return /^[0-9a-f]{66}$/.test(address)
 }
 
-/** Resolve the index-0 compressed ZEC pubkey used as the Gas Station bind identity. */
-export async function resolveGasStationZecBindingAddress(): Promise<string> {
+async function readGasStationZecAddress(primary: boolean): Promise<string> {
   const response: unknown = await chrome.runtime.sendMessage({
-    type: 'GAS_STATION_ZEC_ADDRESS'
+    type: 'GAS_STATION_ZEC_ADDRESS',
+    ...(primary ? { primary: true } : {})
   })
   if (
     !response ||
@@ -45,6 +45,16 @@ export async function resolveGasStationZecBindingAddress(): Promise<string> {
     throw new GasStationBindingError('ZEC Gas Station address unavailable')
   }
   return address
+}
+
+/** Resolve the index-0 compressed ZEC pubkey used as the Gas Station bind identity. */
+export async function resolveGasStationZecBindingAddress(): Promise<string> {
+  return readGasStationZecAddress(false)
+}
+
+/** Resolve the Gas Station signing wallet's account/token ZEC identity for deposit credit. */
+export async function resolveGasStationPrimaryZecCreditAddress(): Promise<string> {
+  return readGasStationZecAddress(true)
 }
 
 /** Resolve the 1Click owner for a Legacy or Shield ZEC deposit quote. */
