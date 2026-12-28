@@ -11,6 +11,7 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-
 export { readNearBalanceShortage }
 
 export { NO_SWAP_ROUTE_NOTICE }
+export const SWAP_PROVIDER_UNAVAILABLE = 'Selected provider unavailable.'
 
 const PRICE_CHANGED = 'The price changed. Get a new quote.'
 
@@ -29,6 +30,7 @@ export function getSwapQuoteNotice(
 ): string | null {
   if (!message) return null
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
+  if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.providerUnavailable')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
     message === 'Quote expired.' ||

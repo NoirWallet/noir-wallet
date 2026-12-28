@@ -1,10 +1,16 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { requiresOmniAccount } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import {
+  getRheaSwapQuoteDeadline,
+  isRheaSwapQuoteFresh
+} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { SWAP_PROVIDER_UNAVAILABLE } from '@/popup/services/swap-quote-error-message'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { isCurrentRheaSwapQuote } from '@/popup/services/quote-review'
 import {
   getRheaSwapQuoteFailure,
+  resolveSwapProviderQuote,
   retrySwapRead,
   rheaSwapClient
 } from '@/popup/services/rhea-swap-client'
@@ -15,10 +21,18 @@ import {
 } from '@/popup/services/swap-page-model'
 
 const QUOTE_DEBOUNCE_MS = 800
+const QUOTE_REFRESH_MS = 10_000
+
+export interface SwapQuoteReplacement {
+  quote: RheaSwapQuoteView
+  finish: (ready: boolean) => boolean
+}
 
 interface RheaSwapQuoteOptions {
   viewStep: 'input' | 'review' | 'approval-pending'
   recoveringApproval: boolean
+  autoRefresh: boolean
+  paused: boolean
   scopeKey: string
   request: ReturnType<typeof buildLiveSwapQuoteRequest>
   purpose: Parameters<typeof rheaSwapClient.quote>[1]
@@ -46,6 +60,8 @@ interface RheaSwapQuoteOptions {
 export function useRheaSwapQuote({
   viewStep,
   recoveringApproval,
+  autoRefresh,
+  paused,
   scopeKey,
   request,
   purpose,
@@ -68,10 +84,16 @@ export function useRheaSwapQuote({
   setQuoteRetryable,
   setIsQuoting,
   setTransferPreparationError
-}: RheaSwapQuoteOptions): void {
+}: RheaSwapQuoteOptions) {
+  const [routesOpen, setRoutesOpen] = useState(false)
+  const [replacement, setReplacement] = useState<SwapQuoteReplacement | null>(null)
+  const selectedProvider = useRef<string | null>(null)
   const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
   const lastRefreshTick = useRef(refreshTick)
-  // Receiving a quote updates display state; only a new intent or refresh starts a request.
+  const scheduledQuote =
+    autoRefresh && !paused && !routesOpen && viewStep === 'input' && currentKey === request?.key
+      ? currentQuote
+      : null
   const snapshot = useRef({ request, currentQuote, currentKey, immediate })
   snapshot.current = { request, currentQuote, currentKey, immediate }
 
@@ -82,12 +104,13 @@ export function useRheaSwapQuote({
       return
     }
 
-    const requestSequence = ++sequence.current
     const { request, currentQuote, currentKey, immediate } = snapshot.current
     const requestChanged = lastRequestedKey.current !== effectKey
-    const refreshRequested = lastRefreshTick.current !== refreshTick
-    lastRequestedKey.current = effectKey
+    const reuse = !requestChanged && lastRefreshTick.current === refreshTick && !refreshingReview
     lastRefreshTick.current = refreshTick
+    if (reuse && autoRefresh && (!scheduledQuote || reviewRefreshTarget.current)) return
+    const previous = reuse ? scheduledQuote : null
+    const requestSequence = ++sequence.current
 
     const clearOutput = () => {
       setQuoteKey(null)
@@ -96,6 +119,9 @@ export function useRheaSwapQuote({
     }
 
     if (requestChanged) {
+      lastRequestedKey.current = null
+      selectedProvider.current = null
+      setRoutesOpen(false)
       const target = reviewRefreshTarget.current
       if (target && request && !isSwapQuoteRefreshReady(target, request, request.key)) {
         reviewRefreshTarget.current = null
@@ -107,62 +133,116 @@ export function useRheaSwapQuote({
       }
       clearOutput()
     }
-    setQuoteError(null)
-    setQuoteRetryable(false)
+    if (!previous) {
+      setQuoteError(null)
+      setQuoteRetryable(false)
+    }
 
     if (
       !request ||
       outputDecimals === undefined ||
-      (!requestChanged &&
-        !refreshRequested &&
-        !refreshingReview &&
-        isCurrentRheaSwapQuote(currentQuote, currentKey, request.key))
+      (reuse && !previous && isCurrentRheaSwapQuote(currentQuote, currentKey, request.key))
     ) {
       setIsQuoting(false)
       return
     }
 
-    setIsQuoting(true)
+    if (!previous) setIsQuoting(true)
     let disposed = false
+    let timer: number | undefined
+    let pending: RheaSwapQuoteView | null = null
     const isCurrent = () => !disposed && requestSequence === sequence.current
+    const discard = (quote: RheaSwapQuoteView) =>
+      void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+    const schedule = (from: number) => {
+      const next = previous
+        ? Math.min(from + QUOTE_REFRESH_MS, getRheaSwapQuoteDeadline(previous))
+        : from + (immediate ? 0 : QUOTE_DEBOUNCE_MS)
+      timer = window.setTimeout(requestQuote, Math.max(0, next - Date.now()))
+    }
+    const fail = (error: unknown) => {
+      if (!isCurrent()) return
+      if (previous && error !== SWAP_PROVIDER_UNAVAILABLE && isRheaSwapQuoteFresh(previous)) {
+        return schedule(Date.now())
+      }
+      if (previous) discard(previous)
+      const failure = getRheaSwapQuoteFailure(
+        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? 'Quote expired.' : error
+      )
+      reviewRefreshTarget.current = null
+      if (refreshingReview) setTransferPreparationError(failure.message)
+      else setQuote(null)
+      clearOutput()
+      setQuoteError(failure.message)
+      setQuoteRetryable(failure.retryable)
+    }
     const requestQuote = async () => {
+      if (!isCurrent()) return
+      if (previous && document.hidden) {
+        document.addEventListener('visibilitychange', requestQuote, { once: true })
+        return
+      }
+      lastRequestedKey.current = effectKey
       try {
-        const quote = await retrySwapRead(
-          () => rheaSwapClient.quote(request.request, purpose, fundingSource),
-          isCurrent
-        )
-        if (!isCurrent()) {
-          void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+        const read = () => rheaSwapClient.quote(request.request, purpose, fundingSource)
+        let quote = await (previous ? read() : retrySwapRead(read, isCurrent))
+        if (isCurrent() && selectedProvider.current) {
+          const selected = await resolveSwapProviderQuote(quote, selectedProvider.current)
+          if (!selected) return fail(SWAP_PROVIDER_UNAVAILABLE)
+          quote = selected
+        }
+        if (!isCurrent()) return discard(quote)
+        const amount = formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals)
+        if (
+          previous &&
+          !(purpose === 'wallet-swap' && requiresOmniAccount(quote.router, request.request))
+        ) {
+          pending = quote
+          setReplacement({
+            quote,
+            finish(ready) {
+              if (!isCurrent() || pending !== quote) return false
+              pending = null
+              setReplacement(null)
+              if (!ready || !isRheaSwapQuoteFresh(quote)) {
+                discard(quote)
+                fail('Quote expired.')
+                return false
+              }
+              setQuote(quote)
+              setAmountOut(amount)
+              discard(previous)
+              return true
+            }
+          })
           return
         }
         setQuote(quote)
         setQuoteKey(request.key)
-        setAmountOut(formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals))
+        setAmountOut(amount)
         setDepositAddress('')
+        if (previous) discard(previous)
       } catch (error) {
-        if (!isCurrent()) return
-        const failure = getRheaSwapQuoteFailure(error)
-        reviewRefreshTarget.current = null
-        if (refreshingReview) {
-          setTransferPreparationError(failure.message)
-        } else {
-          setQuote(null)
-        }
-        clearOutput()
-        setQuoteError(failure.message)
-        setQuoteRetryable(failure.retryable)
+        fail(error)
       } finally {
-        if (isCurrent()) setIsQuoting(false)
+        if (!previous && isCurrent()) setIsQuoting(false)
       }
     }
-    const timer = window.setTimeout(() => void requestQuote(), immediate ? 0 : QUOTE_DEBOUNCE_MS)
+    schedule(previous?.receivedAt ?? Date.now())
     return () => {
       disposed = true
       window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', requestQuote)
+      if (pending) {
+        discard(pending)
+        setReplacement(null)
+      }
     }
   }, [
     viewStep,
     recoveringApproval,
+    autoRefresh,
+    scheduledQuote,
     refreshTick,
     effectKey,
     purpose,
@@ -182,6 +262,13 @@ export function useRheaSwapQuote({
     setIsQuoting,
     setTransferPreparationError
   ])
+
+  return {
+    replacement: scheduledQuote ? replacement : null,
+    selectedProvider,
+    routesOpen,
+    setRoutesOpen
+  }
 }
 
 export function useResumeRheaSwapReview({

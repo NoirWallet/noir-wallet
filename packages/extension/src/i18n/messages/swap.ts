@@ -178,6 +178,12 @@ export const swapMessages = {
   ],
   refreshProvider: ['Refresh provider', '제공업체 새로 고침', '重新整理服務提供者'],
   refreshProviders: ['Refresh providers', '제공업체 목록 새로 고침', '重新整理服務提供者清單'],
+  providerUnavailable: [
+    'Selected provider unavailable.',
+    '선택한 제공업체를 사용할 수 없습니다.',
+    '所選服務提供者暫時無法使用。'
+  ],
+  findProviders: ['Find other providers', '다른 제공업체 찾기', '尋找其他服務提供者'],
   enableNetwork: ['Enable receive network', '받는 네트워크 활성화', '啟用收款網路'],
   receiveAt: ['Receive at', '받는 주소', '收款地址'],
   rate: ['Rate', '교환 비율', '兌換比率'],
