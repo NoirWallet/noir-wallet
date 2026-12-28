@@ -1982,7 +1982,7 @@ async function reloadMultichainRuntime(
       ? createBackgroundTaskFundingLoopService({
           endpointSettings: settings,
           getShield: () => confidentialFundingCoordinator,
-          getProtocolTokens: () => intentsFullCatalogTokens,
+          readProtocolTokens: () => backgroundSwapTokenCatalog.read(),
           refreshProtocolAssets: refreshIntentsProtocolAssets,
           zcash: taskZcashFundingPort
         })

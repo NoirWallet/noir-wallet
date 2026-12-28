@@ -506,7 +506,7 @@ export interface TaskFundingLoopView {
 export interface TaskFundingLoopServiceOptions {
   readonly store: TaskFundingLoopStore
   readonly loadContext: () => Promise<TaskFundingContext>
-  readonly resolveAsset: (kind: 'sol' | 'usdc') => TaskFundingAsset | null
+  readonly resolveAsset: (kind: 'sol' | 'usdc') => Promise<TaskFundingAsset | null>
   readonly shield: TaskFundingShieldPort
   readonly chain: TaskFundingChainPort
   readonly signer: TaskFundingLegSigner
@@ -553,6 +553,9 @@ function accountRefusal(loop: TaskFundingLoop, context: TaskFundingContext): str
     ? familyRefusal(context, taskFundingFamily(loop))
     : SWITCH_ACCOUNT
 }
+
+// Nothing was derived, quoted or sent yet, so the user can simply ask again.
+const TOKEN_LIST_UNAVAILABLE = 'Token list is temporarily unavailable. Please try again shortly.'
 
 const TASK_NOT_FUNDED = 'The task is not funded'
 
@@ -749,7 +752,7 @@ export class TaskFundingLoopService {
     source?: 'zec'
   ): Promise<ShieldFundingCheck | null> {
     const evm = principal === 'bnb' ? this.options.evm : undefined
-    const asset = source === 'zec' ? evm?.shieldZecAsset() : evm?.nativeAsset()
+    const asset = await (source === 'zec' ? evm?.shieldZecAsset() : evm?.nativeAsset())
     if (!asset) return null
     const balances = await this.options.shield
       .refreshBalances(this.shieldScope(scope), false)
@@ -798,18 +801,19 @@ export class TaskFundingLoopService {
     }
     const refusal = familyRefusal(context, evm ? 'evm' : 'solana')
     if (refusal) throw new TaskRefusedError(refusal)
-    const principal =
-      input.principal === 'bnb' ? evm!.nativeAsset() : this.options.resolveAsset(input.principal)
-    const gas = !evm && principal?.mint ? this.options.resolveAsset('sol') : null
+    const principal = await (input.principal === 'bnb'
+      ? evm!.nativeAsset()
+      : this.options.resolveAsset(input.principal))
+    const gas = !evm && principal?.mint ? await this.options.resolveAsset('sol') : null
     if (!principal || (principal.mint !== null && !gas)) {
-      throw new Error('Task funding asset is unavailable')
+      throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     }
     if ((gas !== null) !== (input.gasLamportsPerLeg !== undefined)) {
       throw new Error('Fee SOL is required exactly when the principal is a token')
     }
     // What leaves Shield for the principal: the principal itself, or Shield ZEC swapped into it.
-    const shieldAsset = input.source === 'zec' ? evm!.shieldZecAsset() : undefined
-    if (shieldAsset === null) throw new Error('Task funding asset is unavailable')
+    const shieldAsset = input.source === 'zec' ? await evm!.shieldZecAsset() : undefined
+    if (shieldAsset === null) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     const paid = shieldAsset ?? principal
     const principalSplit = splitTaskFundingAmount({
       totalRaw: input.totalRaw,
@@ -972,16 +976,18 @@ export class TaskFundingLoopService {
     return this.options.zcash
   }
 
-  private zcashDestination(): Readonly<{
-    evm: TaskFundingEvmPort
-    principal: TaskFundingAsset
-    shieldAsset: TaskFundingAsset
-  }> {
+  private async zcashDestination(): Promise<
+    Readonly<{
+      evm: TaskFundingEvmPort
+      principal: TaskFundingAsset
+      shieldAsset: TaskFundingAsset
+    }>
+  > {
     const evm = this.options.evm
     if (!evm) throw new TaskRefusedError('BSC task funding is unavailable in this wallet build')
-    const principal = evm.nativeAsset()
-    const shieldAsset = evm.shieldZecAsset()
-    if (!principal || !shieldAsset) throw new Error('Task funding asset is unavailable')
+    const principal = await evm.nativeAsset()
+    const shieldAsset = await evm.shieldZecAsset()
+    if (!principal || !shieldAsset) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     return { evm, principal, shieldAsset }
   }
 
@@ -1004,7 +1010,7 @@ export class TaskFundingLoopService {
     const context = await this.options.loadContext()
     const refusal = familyRefusal(context, 'evm')
     if (refusal) throw new TaskRefusedError(refusal)
-    const { evm, principal, shieldAsset } = this.zcashDestination()
+    const { evm, principal, shieldAsset } = await this.zcashDestination()
     const zcash = this.requireZcash()
     const task = await this.adoptTask(context.scope, input.taskSequence, 1, 'evm')
     const leg = task.legs[0]!
@@ -1331,7 +1337,7 @@ export class TaskFundingLoopService {
     const view = await this.ticks.run(async () => {
       const loop = await this.requireActiveLoop(loopId, 'funding')
       if (taskFundingFamily(loop) === 'evm') throw new Error('BSC tasks have no work swap yet')
-      if (!this.workCounter(loop)) throw new Error('Swap asset is unavailable')
+      if (!(await this.workCounter(loop))) throw new Error('Swap asset is unavailable')
       this.workFailures.delete(loopId)
       return this.view(
         await this.options.store.update(loopId, current =>
@@ -1694,8 +1700,8 @@ export class TaskFundingLoopService {
     const refusal = familyRefusal(context, 'evm')
     if (refusal) throw new TaskRefusedError(refusal)
     const evm = this.requireEvm()
-    const principal = evm.nativeAsset()
-    if (!principal) throw new Error('Task funding asset is unavailable')
+    const principal = await evm.nativeAsset()
+    if (!principal) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     const { scope } = context
     // This device knows what the tasks it funded hold.
     const known = new Set(
@@ -2521,7 +2527,7 @@ export class TaskFundingLoopService {
   }
 
   // A SOL principal swaps into USDC, and a token principal into SOL.
-  private workCounter(loop: TaskFundingLoop): TaskFundingAsset | null {
+  private workCounter(loop: TaskFundingLoop): Promise<TaskFundingAsset | null> {
     return this.options.resolveAsset(loop.principal.mint === null ? 'usdc' : 'sol')
   }
 
@@ -2563,7 +2569,7 @@ export class TaskFundingLoopService {
       const amountIn = (BigInt(received) * BigInt(work.shareBps)) / 10_000n
       if (amountIn > 0n) {
         try {
-          const counter = this.workCounter(loop)
+          const counter = await this.workCounter(loop)
           if (!counter) throw new Error('Swap asset is unavailable')
           task ??= await this.requireTask(loop)
           loop = (
@@ -2879,7 +2885,7 @@ export class TaskFundingLoopService {
   ): Promise<TaskFundingLoop> {
     const update = (change: (current: TaskFundingLoop) => TaskFundingLoop) =>
       this.options.store.update(loop.loopId, change)
-    const sol = this.options.resolveAsset('sol')
+    const sol = await this.options.resolveAsset('sol')
     if (!sol) throw new Error('SOL is unavailable for the sweep')
     const deposit = await this.options.shield.createExternalDeposit({
       network: loop.scope.network,
