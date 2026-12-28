@@ -23,6 +23,7 @@ export function TransportBroadcastHelp({ provider }: { provider: string }) {
         <div>
           <p className="font-medium">{t('transport.aboutTitle', { provider })}</p>
           <p>{t('transport.about', { provider })}</p>
+          <p>{t('transport.aboutRouting', { provider })}</p>
         </div>
         <p>{t('transport.privacy', { provider })}</p>
         <p>{t('transport.routing')}</p>
