@@ -824,12 +824,13 @@ export interface RheaSwapQuoteView {
 
 export type OmniAccountAction =
   | { kind: 'check' }
-  | { kind: 'create'; token: 'USDC' | 'USDT'; maxAmount: string }
+  | { kind: 'create'; chainId: string; token: OmniSetupFee['token']; maxAmount: string }
   | { kind: 'upgrade'; maxAmount: string }
 
 export interface OmniSetupFee {
-  readonly token: 'USDC' | 'USDT'
-  readonly amount: string
+  readonly chainId: string
+  readonly token: 'USDC' | 'USDT' | 'USDT0'
+  readonly amount?: string
   readonly decimals: number
   readonly balance?: string
 }

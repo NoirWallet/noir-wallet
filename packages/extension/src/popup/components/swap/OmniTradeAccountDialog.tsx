@@ -1,6 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useState } from 'react'
 import { ASSET_PRICE_SOURCE_ASSETS } from '@/config/asset-market-assets'
+import { findBuiltinEvmNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import type { OmniSetupFee, RheaSwapToken } from '@/core/services/rhea-swap'
 import { getRheaSwapQuoteDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { useTranslation } from '@/i18n'
@@ -27,6 +28,10 @@ type Props = NonNullable<ReturnType<typeof useOmniTrade>['dialog']> & {
   balancesHidden: boolean
 }
 
+function feeKey(fee: OmniSetupFee) {
+  return `${fee.chainId}:${fee.token}`
+}
+
 export function OmniTradeAccountDialog({
   tokenIn,
   tokenOut,
@@ -43,15 +48,15 @@ export function OmniTradeAccountDialog({
   onCancel
 }: Props) {
   const { t } = useTranslation()
-  const [paymentToken, setPaymentToken] = useState<OmniSetupFee['token']>()
+  const [paymentToken, setPaymentToken] = useState<string>()
   const fees = result?.kind === 'create' ? result.fees : []
   const selectedFee =
-    fees.find(fee => fee.token === paymentToken) ??
-    fees.find(fee => fee.balance !== undefined && BigInt(fee.balance) >= BigInt(fee.amount)) ??
-    fees[0]
+    fees.find(fee => feeKey(fee) === paymentToken && fee.amount) ?? fees.find(fee => fee.amount)
+  const maxAmount = selectedFee?.amount
   const insufficient =
-    selectedFee?.balance !== undefined && BigInt(selectedFee.balance) < BigInt(selectedFee.amount)
-  const balance = balancesHidden ? undefined : selectedFee?.balance
+    selectedFee?.balance !== undefined &&
+    maxAmount !== undefined &&
+    BigInt(selectedFee.balance) < BigInt(maxAmount)
   const ready = result?.kind === 'ready' ? result : undefined
   const quote = ready?.quote
   const expired = useQuoteReviewTimer({
@@ -113,52 +118,60 @@ export function OmniTradeAccountDialog({
           {selectedFee && (
             <fieldset disabled={Boolean(busy)} className="grid gap-2">
               <legend className="sr-only">{t('swap.omniPay')}</legend>
-              {fees.map(fee => (
-                <label
-                  key={fee.token}
-                  className="wallet-interactive flex min-h-12 cursor-pointer items-center gap-2 rounded-lg border border-white/15 bg-card px-3 py-2 text-sm has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-primary has-disabled:cursor-not-allowed"
-                >
-                  <TokenIcon
-                    assetId={
-                      fee.token === 'USDC'
-                        ? ASSET_PRICE_SOURCE_ASSETS.usdc
-                        : ASSET_PRICE_SOURCE_ASSETS.usdt
-                    }
-                    symbol={fee.token}
-                    blockchain={tokenIn.rheaChainId === 'zcash' ? tokenOut.blockchain : undefined}
-                    size={20}
-                  />
-                  <span>{fee.token}</span>
-                  <span
-                    className="ml-auto min-w-0 text-right"
-                    title={decimal(fee.amount, fee.decimals)}
+              {fees.map(fee => {
+                const network = findBuiltinEvmNetworkConfig('mainnet', fee.chainId)
+                const selected = fee === selectedFee
+                return (
+                  <label
+                    key={feeKey(fee)}
+                    className={cn(
+                      'wallet-interactive flex min-h-12 cursor-pointer items-center gap-2 rounded-lg border border-white/15 bg-card px-3 py-2 text-sm has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-primary has-disabled:cursor-not-allowed',
+                      !fee.amount && 'opacity-60'
+                    )}
                   >
-                    <AmountDisplay value={decimal(fee.amount, fee.decimals)} profile="fee" />
-                  </span>
-                  <input
-                    type="radio"
-                    name="omni-payment-token"
-                    value={fee.token}
-                    checked={fee.token === selectedFee.token}
-                    onChange={() => setPaymentToken(fee.token)}
-                    className="size-4 shrink-0 cursor-[inherit] appearance-none rounded-full border border-white/30 bg-clip-content p-[3px] checked:border-primary checked:bg-primary"
-                  />
-                </label>
-              ))}
-              {(balance !== undefined || insufficient) && (
-                <div className="flex flex-wrap justify-end gap-x-2 text-xs text-muted">
-                  {insufficient && (
-                    <span className="text-destructive">{t('swap.insufficient')}</span>
-                  )}
-                  {balance !== undefined && (
-                    <span className="break-all tabular-nums">
-                      {t('send.balance')}{' '}
-                      {formatTokenQuantity(decimal(balance, selectedFee.decimals))}{' '}
-                      {selectedFee.token}
+                    <TokenIcon
+                      assetId={
+                        fee.token === 'USDC'
+                          ? ASSET_PRICE_SOURCE_ASSETS.usdc
+                          : ASSET_PRICE_SOURCE_ASSETS.usdt
+                      }
+                      symbol={fee.token}
+                      blockchain={network?.iconChain ?? 'sol'}
+                      size={24}
+                    />
+                    <span className="shrink-0">
+                      {fee.token}
+                      <span className="block text-xs text-muted">
+                        {network?.displayName ?? getSolanaNetworkConfig('mainnet').displayName}
+                      </span>
                     </span>
-                  )}
-                </div>
-              )}
+                    <span className="ml-auto min-w-0 text-right tabular-nums">
+                      {fee.amount ? (
+                        <span title={decimal(fee.amount, fee.decimals)}>
+                          <AmountDisplay value={decimal(fee.amount, fee.decimals)} profile="fee" />
+                        </span>
+                      ) : (
+                        t('send.unavailable')
+                      )}
+                      {!balancesHidden && fee.balance !== undefined && (
+                        <span className="block truncate text-xs text-muted">
+                          {t('send.balance')}{' '}
+                          {formatTokenQuantity(decimal(fee.balance, fee.decimals))}
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      type="radio"
+                      name="omni-payment-token"
+                      value={feeKey(fee)}
+                      disabled={!fee.amount}
+                      checked={selected}
+                      onChange={() => setPaymentToken(feeKey(fee))}
+                      className="size-4 shrink-0 cursor-[inherit] appearance-none rounded-full border border-white/30 bg-clip-content p-[3px] checked:border-primary checked:bg-primary"
+                    />
+                  </label>
+                )
+              })}
             </fieldset>
           )}
           {result?.kind === 'upgrade' && (
@@ -270,11 +283,16 @@ export function OmniTradeAccountDialog({
             </p>
           )}
         </div>
+        {insufficient && (
+          <p role="alert" className="text-right text-xs text-destructive">
+            {t('swap.insufficient')}
+          </p>
+        )}
         <DialogFooter className="mt-auto">
           <Button variant="secondary" onClick={onCancel}>
             {pending || busy || retryLabel ? t('common.close') : t('common.cancel')}
           </Button>
-          {selectedFee && (
+          {selectedFee && maxAmount && (
             <Button
               disabled={Boolean(busy) || insufficient}
               isLoading={busy === 'create'}
@@ -282,8 +300,9 @@ export function OmniTradeAccountDialog({
               onClick={() =>
                 onAction({
                   kind: 'create',
+                  chainId: selectedFee.chainId,
                   token: selectedFee.token,
-                  maxAmount: selectedFee.amount
+                  maxAmount
                 })
               }
             >
