@@ -40,7 +40,7 @@ export function AccountNetworkFamilyChoices({
   readonly pathPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
   readonly addressesLoading?: boolean
   readonly hideMissingAddressPreviews?: boolean
-  readonly variant?: 'default' | 'import' | 'management'
+  readonly variant?: 'default' | 'import' | 'management' | 'drawer'
 }) {
   const { t } = useTranslation()
   const initial = initialSelectedFamilies ?? selectedFamilies
@@ -110,7 +110,8 @@ export function AccountNetworkFamilyChoices({
                 <span
                   className={cn(
                     'block text-sm font-medium',
-                    (variant === 'import' || variant === 'management') && 'text-base'
+                    (variant === 'import' || variant === 'management' || variant === 'drawer') &&
+                      'text-base'
                   )}
                 >
                   {family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
@@ -157,7 +158,7 @@ export function AccountNetworkFamilyChoices({
                 aria-label={family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
                 className={cn(
                   'size-6 rounded-md data-[state=checked]:bg-foreground data-[state=checked]:text-background data-[state=checked]:border-foreground',
-                  variant === 'import' && 'size-5'
+                  (variant === 'import' || variant === 'drawer') && 'size-5'
                 )}
               />
             </label>

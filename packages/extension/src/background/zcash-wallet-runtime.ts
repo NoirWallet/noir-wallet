@@ -2664,11 +2664,14 @@ export class BackgroundZcashWalletRuntime {
     options: {
       readonly birthdayHeight?: number
       readonly expectedDerivationIndex?: number
+      readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
     } = {}
   ): Promise<string> {
     const passwordGeneration = this.passwordGeneration
+    const skipZcashInit = options.selectedNetworkFamilies?.includes('zcash') === false
 
     if (
+      !skipZcashInit &&
       options.birthdayHeight !== undefined &&
       (!Number.isSafeInteger(options.birthdayHeight) ||
         options.birthdayHeight < getFullZcashRecoveryBirthdayHeight(this.network))
@@ -2700,8 +2703,8 @@ export class BackgroundZcashWalletRuntime {
         : `Account_${nextIndex}_${Date.now()}`
       const addresses = await core.getAddresses(seedPhrase, this.network, nextIndex)
 
-      let birthdayHeight = options.birthdayHeight ?? 0
-      if (options.birthdayHeight === undefined) {
+      let birthdayHeight = skipZcashInit ? 0 : (options.birthdayHeight ?? 0)
+      if (!skipZcashInit && options.birthdayHeight === undefined) {
         try {
           birthdayHeight = getSafeNewWalletBirthdayHeight(await core.getLatestBlock())
         } catch {
@@ -2711,7 +2714,9 @@ export class BackgroundZcashWalletRuntime {
       }
 
       this.assertProvisioningSession(passwordGeneration, walletId)
-      await core.createAccount(seedPhrase, nextIndex, birthdayHeight)
+      if (!skipZcashInit) {
+        await core.createAccount(seedPhrase, nextIndex, birthdayHeight)
+      }
 
       const account: AccountData = {
         id: crypto.randomUUID(),
@@ -2720,6 +2725,14 @@ export class BackgroundZcashWalletRuntime {
         derivationIndex: nextIndex,
         birthdayHeight,
         requiresExplicitIncognitoSetup: true,
+        ...(options.selectedNetworkFamilies === undefined
+          ? {}
+          : {
+              networkSelections: {
+                mainnet: options.selectedNetworkFamilies,
+                testnet: options.selectedNetworkFamilies
+              }
+            }),
         isPinned: false,
         isHidden: false
       }

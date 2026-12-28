@@ -828,6 +828,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       readonly accountName?: string
       readonly birthdayHeight?: number
       readonly expectedDerivationIndex?: number
+      readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
     } = {}
   ): Promise<{ readonly accountId: string; readonly nearNamedAccount: boolean }> {
     const response = await expectSuccess(
@@ -838,7 +839,10 @@ export const zcashWalletRuntimeClient = Object.freeze({
         ...(options.birthdayHeight === undefined ? {} : { birthdayHeight: options.birthdayHeight }),
         ...(options.expectedDerivationIndex === undefined
           ? {}
-          : { expectedDerivationIndex: options.expectedDerivationIndex })
+          : { expectedDerivationIndex: options.expectedDerivationIndex }),
+        ...(options.selectedNetworkFamilies === undefined
+          ? {}
+          : { selectedNetworkFamilies: options.selectedNetworkFamilies })
       },
       'Account setup failed'
     )

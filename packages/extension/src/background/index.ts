@@ -31,7 +31,8 @@ import {
   isAccountNetworkEnabled,
   parseSelectedChainIds,
   parseSelectedNetworkFamilies,
-  resolveNetworkChanges
+  resolveNetworkChanges,
+  type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
 import {
   readWalletMetadata,
@@ -4523,7 +4524,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       createAccount: async input => {
         const created = await handleAddWalletAccount(input.walletId, input.accountName, {
           expectedDerivationIndex: input.derivationIndex,
-          ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
+          ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight }),
+          ...(input.selectedNetworkFamilies === undefined
+            ? {}
+            : { selectedNetworkFamilies: input.selectedNetworkFamilies })
         })
         const account = useWalletStore.getState().getAccount(input.walletId, created.accountId)
         if (!account || account.derivationIndex !== input.derivationIndex) {
@@ -6985,7 +6989,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             : { birthdayHeight: message.birthdayHeight }),
           ...(message.expectedDerivationIndex === undefined
             ? {}
-            : { expectedDerivationIndex: message.expectedDerivationIndex })
+            : { expectedDerivationIndex: message.expectedDerivationIndex }),
+          ...(message.selectedNetworkFamilies === undefined
+            ? {}
+            : {
+                selectedNetworkFamilies: parseSelectedNetworkFamilies(
+                  message.selectedNetworkFamilies
+                )
+              })
         })
       )
       .then(result => {
@@ -8607,8 +8618,21 @@ async function handleAddWalletAccount(
   options: {
     readonly birthdayHeight?: number
     readonly expectedDerivationIndex?: number
+    readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
   } = {}
 ): Promise<{ accountId: string; credentialStatus: string; nearNamedAccount: boolean }> {
+  const selectedNetworkFamilies =
+    options.selectedNetworkFamilies === undefined
+      ? undefined
+      : parseSelectedNetworkFamilies(options.selectedNetworkFamilies)
+  if (
+    selectedNetworkFamilies !== undefined &&
+    !selectedNetworkFamilies.every(family =>
+      isNewWalletFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__)
+    )
+  ) {
+    throw new Error('Selected network is unavailable')
+  }
   syncScheduler.pauseForTx()
   try {
     const idle = await syncScheduler.quiesceWalletForMutation(walletId)
@@ -8624,7 +8648,10 @@ async function handleAddWalletAccount(
       accountId = await backgroundZcashWalletRuntime.addNewAccountAuthoritatively(
         walletId,
         accountName,
-        options
+        {
+          ...options,
+          ...(selectedNetworkFamilies === undefined ? {} : { selectedNetworkFamilies })
+        }
       )
     } finally {
       credentialSession.releaseDescriptorRemoval()

@@ -2,7 +2,8 @@ import { normalizeAccountName } from '@/core/wallet/account-name'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import {
   accountNetworkFamiliesIncludingNear,
-  isAccountNetworkEnabled
+  isAccountNetworkEnabled,
+  parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
 import type { KeySource } from '@/types/wallet'
 import { NEAR_NAMED_ACCOUNT_PATH } from './mnemonic-create'
@@ -34,6 +35,7 @@ export interface NearAddAccountEntry {
   readonly birthdayHeight?: number
   readonly createdAccountId?: string
   readonly accountName?: string
+  readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
 }
 
 export type NearAccountChoiceSelection = 'implicit' | 'named' | 'bound-implicit' | 'create-named'
@@ -62,6 +64,7 @@ export interface NearAccountChoiceEffects {
     readonly derivationIndex: number
     readonly birthdayHeight?: number
     readonly accountName?: string
+    readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
   }): Promise<{ readonly accountId: string; readonly derivationIndex: number }>
   rememberCreatedAccount(entry: NearAddAccountEntry): Promise<void>
   saveNearIdentity(input: {
@@ -150,7 +153,8 @@ export function parseNearAddAccountChoice(value: unknown): NearAddAccountEntry |
     'derivationIndex',
     'birthdayHeight',
     'createdAccountId',
-    'accountName'
+    'accountName',
+    'selectedNetworkFamilies'
   ]
   if (
     keys.length < 3 ||
@@ -173,6 +177,16 @@ export function parseNearAddAccountChoice(value: unknown): NearAddAccountEntry |
     if (typeof record.accountName !== 'string') return null
     try {
       entry = { ...entry, accountName: normalizeAccountName(record.accountName) }
+    } catch {
+      return null
+    }
+  }
+  if (keys.includes('selectedNetworkFamilies')) {
+    try {
+      entry = {
+        ...entry,
+        selectedNetworkFamilies: parseSelectedNetworkFamilies(record.selectedNetworkFamilies)
+      }
     } catch {
       return null
     }
@@ -339,7 +353,7 @@ export function planNearAccountChoiceCommit(input: {
   const families = nearOnly
     ? Object.freeze(['near'] as const)
     : input.entry.kind === 'add-account'
-      ? accountNetworkFamiliesIncludingNear(undefined)
+      ? accountNetworkFamiliesIncludingNear(input.entry.selectedNetworkFamilies)
       : accountNetworkFamiliesIncludingNear(input.currentFamilies)
   return {
     accountIndex: input.accountIndex,
@@ -394,7 +408,10 @@ export async function executeNearAccountChoiceCommit(
       ...(input.entry.birthdayHeight === undefined
         ? {}
         : { birthdayHeight: input.entry.birthdayHeight }),
-      ...(input.entry.accountName === undefined ? {} : { accountName: input.entry.accountName })
+      ...(input.entry.accountName === undefined ? {} : { accountName: input.entry.accountName }),
+      ...(input.entry.selectedNetworkFamilies === undefined
+        ? {}
+        : { selectedNetworkFamilies: input.entry.selectedNetworkFamilies })
     })
     if (created.derivationIndex !== input.plan.accountIndex) return { status: 'unavailable' }
     accountId = created.accountId
