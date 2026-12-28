@@ -111,19 +111,29 @@ function registeredToken(
   return tokenCandidate(chainId, contractId, entry.metadata, entry.source === 'discovered')
 }
 
+type NearInventoryRead =
+  | { readonly ok: true; readonly rows: readonly NearIndexedFungibleTokenBalance[] }
+  | { readonly ok: false }
+
 async function readInventory(
-  client: NearAccountTokenInventoryClient | undefined,
+  client: NearAccountTokenInventoryClient,
   accountId: string,
   signal: AbortSignal | undefined
-): Promise<readonly NearIndexedFungibleTokenBalance[]> {
-  if (!client) return []
+): Promise<NearInventoryRead> {
   try {
     const rows = await client.getFungibleTokenBalances(accountId, signal)
-    return Array.isArray(rows) ? rows.slice(0, NEAR_PORTFOLIO_INVENTORY_LIMIT) : []
+    return {
+      ok: true,
+      rows: Array.isArray(rows) ? rows.slice(0, NEAR_PORTFOLIO_INVENTORY_LIMIT) : []
+    }
   } catch (error) {
     if (signal?.aborted) throw error
-    return []
+    return { ok: false }
   }
+}
+
+function inventoryRows(read: NearInventoryRead): readonly NearIndexedFungibleTokenBalance[] {
+  return read.ok ? read.rows : []
 }
 
 const NEAR_METADATA_CONCURRENCY = 4
@@ -269,11 +279,23 @@ export async function readNearPortfolioSource(
       const entry = input.assets.inspect(token.assetId)
       return entry?.source === 'bundled'
     })
-    const mainInventory = await readInventory(input.tokenInventory, accountId, input.signal)
+    const inventoryPresent = input.tokenInventory !== undefined
+    const mainInventory = inventoryPresent
+      ? await readInventory(input.tokenInventory, accountId, input.signal)
+      : ({ ok: true, rows: [] } satisfies NearInventoryRead)
     const peaInventory = privateAccountId
-      ? await readInventory(input.tokenInventory, privateAccountId, input.signal)
-      : []
-    const inventories = [...mainInventory, ...peaInventory].slice(0, NEAR_PORTFOLIO_INVENTORY_LIMIT)
+      ? inventoryPresent
+        ? await readInventory(input.tokenInventory, privateAccountId, input.signal)
+        : ({ ok: true, rows: [] } satisfies NearInventoryRead)
+      : ({ ok: true, rows: [] } satisfies NearInventoryRead)
+    const inventoryFailed =
+      inventoryPresent && (!mainInventory.ok || (privateAccountId !== null && !peaInventory.ok))
+    const mainInventoryRows = inventoryRows(mainInventory)
+    const peaInventoryRows = inventoryRows(peaInventory)
+    const inventories = [...mainInventoryRows, ...peaInventoryRows].slice(
+      0,
+      NEAR_PORTFOLIO_INVENTORY_LIMIT
+    )
     const plans: Array<{
       contractId: string
       known: NearPortfolioTokenCandidate | null
@@ -330,11 +352,13 @@ export async function readNearPortfolioSource(
       if (!metadata) continue
       holdings.push(tokenCandidate(chainId, plan.contractId, metadata, true))
     }
-    const inventoryPresent = input.tokenInventory !== undefined
+    // A failed inventory is not a successful empty list. Restore bundled and
+    // registered tokens so known contracts can still be read over RPC.
+    const useIndexedSelection = inventoryPresent && !inventoryFailed
     // A null indexed amount is not a holding. Registered tokens with that row still
     // need one ft_balance_of. Tokens a successful index omitted stay at zero.
     const nullAmountContracts = new Set(
-      inventoryPresent
+      useIndexedSelection
         ? inventories.flatMap(row =>
             row.amountRaw === null && isNearPortfolioContractId(row.contractId)
               ? [row.contractId]
@@ -345,8 +369,8 @@ export async function readNearPortfolioSource(
     const selected = selectNearPortfolioTokens({
       userEnabled,
       holdings,
-      bundled: inventoryPresent ? [] : bundled,
-      registered: inventoryPresent
+      bundled: useIndexedSelection ? [] : bundled,
+      registered: useIndexedSelection
         ? registered.filter(token => nullAmountContracts.has(token.contractId))
         : registered.filter(token => input.assets.inspect(token.assetId)?.source !== 'bundled')
     })
@@ -357,31 +381,44 @@ export async function readNearPortfolioSource(
         decimals: token.decimals
       })
     )
-    const readAccount = (nextAccountId: string, rows: readonly NearIndexedFungibleTokenBalance[]) =>
+    const readAccount = (nextAccountId: string, inventory: NearInventoryRead) =>
       readNearBalances({
         chainId,
         accountId: nextAccountId,
         rpc: input.rpc,
         allowMissingAccount: true,
         trustedTokens,
-        ...(input.tokenInventory === undefined
-          ? {}
-          : {
+        ...(inventoryPresent && inventory.ok
+          ? {
               tokenInventory: {
                 getFungibleTokenBalances: async () =>
-                  rows.filter(
+                  inventory.rows.filter(
                     row =>
                       row.amountRaw === null ||
                       (typeof row.amountRaw === 'string' &&
                         /^(?:0|[1-9][0-9]*)$/.test(row.amountRaw))
                   )
               }
-            }),
+            }
+          : {}),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.now === undefined ? {} : { now: input.now })
       })
     const main = await readAccount(accountId, mainInventory)
     const pea = privateAccountId ? await readAccount(privateAccountId, peaInventory) : null
+    if (inventoryFailed) {
+      const unreadSelectedToken = selected.some(token => {
+        if (!mainInventory.ok && !main.tokens.some(read => read.contractId === token.contractId)) {
+          return true
+        }
+        return Boolean(
+          pea && !peaInventory.ok && !pea.tokens.some(read => read.contractId === token.contractId)
+        )
+      })
+      if (unreadSelectedToken) {
+        throw new Error('NEAR portfolio token balances are unavailable')
+      }
+    }
     const updatedAt = Math.max(main.updatedAt, pea?.updatedAt ?? 0)
     const mainTokens = new Map(main.tokens.map(token => [token.assetId, BigInt(token.amountRaw)]))
     const peaTokens = new Map(

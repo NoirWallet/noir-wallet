@@ -1651,11 +1651,14 @@ export function NativeTransferExample({
       setAccount(nextAccount)
       if (chain !== 'near') return
       let nextChainId: NearChainId | '' = ''
-      try {
-        const reported = await (current as NearProvider).getNetwork()
-        nextChainId = isNearChainId(reported) ? reported : ''
-      } catch {
-        nextChainId = ''
+      const near = current as NearProvider
+      if (typeof near.getNetwork === 'function') {
+        try {
+          const reported = await near.getNetwork()
+          nextChainId = isNearChainId(reported) ? reported : ''
+        } catch {
+          nextChainId = ''
+        }
       }
       setNearChainId(nextChainId)
       if (!nextAccount || !nextChainId) {

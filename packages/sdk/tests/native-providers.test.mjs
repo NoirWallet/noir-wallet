@@ -4,6 +4,7 @@ import test from 'node:test'
 import { getNearProvider } from '../dist/chains/near/index.mjs'
 import { getSolanaProvider } from '../dist/chains/solana/index.mjs'
 import { getBitcoinProvider } from '../dist/chains/bitcoin/index.mjs'
+import { getNoirWallet } from '../dist/index.mjs'
 
 function solanaProvider() {
   return {
@@ -90,6 +91,38 @@ test('rejects an incomplete native provider surface', () => {
   try {
     assert.equal(getSolanaProvider(), null)
     assert.equal(getNearProvider(), null)
+  } finally {
+    delete globalThis.window
+  }
+})
+
+function walletWithNear(near) {
+  return {
+    isNoirWallet: true,
+    zcash: { request: async () => null, on() {} },
+    near
+  }
+}
+
+test('accepts a legacy NEAR provider without getNetwork on both SDK entries', () => {
+  const near = nearProvider()
+  delete near.getNetwork
+  globalThis.window = { noirwallet: walletWithNear(near) }
+  try {
+    assert.equal(getNearProvider(), near)
+    assert.equal(getNoirWallet()?.near, near)
+  } finally {
+    delete globalThis.window
+  }
+})
+
+test('accepts a current NEAR provider with getNetwork on both SDK entries', () => {
+  const near = nearProvider()
+  globalThis.window = { noirwallet: walletWithNear(near) }
+  try {
+    assert.equal(getNearProvider(), near)
+    assert.equal(getNoirWallet()?.near, near)
+    assert.equal(typeof getNoirWallet()?.near?.getNetwork, 'function')
   } finally {
     delete globalThis.window
   }

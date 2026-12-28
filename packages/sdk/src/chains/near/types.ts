@@ -66,7 +66,8 @@ export interface NearSignedMessage {
 
 /**
  * Noir Wallet's OKX-compatible NEAR injected provider.
- * `getNetwork` reports the wallet's active chain. `signTransaction` returns
+ * `getNetwork` reports the wallet's active chain when present. Callers must
+ * check that `getNetwork` exists before calling it. `signTransaction` returns
  * signed bytes for the dApp to broadcast. `signAndSendTransaction` signs and
  * broadcasts through the wallet. Balance reads stay on the dApp's NEAR RPC.
  */
@@ -77,8 +78,11 @@ export interface NearProvider {
    * Returns [] when the current account is unauthorized.
    */
   getAccounts(): Promise<readonly string[]>
-  /** Active wallet chain. This read does not request authorization. */
-  getNetwork(): Promise<NearChainId>
+  /**
+   * Active wallet chain. This read does not request authorization.
+   * Optional on older wallets. Callers must check that it exists before calling it.
+   */
+  getNetwork?(): Promise<NearChainId>
   signOut(): Promise<void>
   isSignedIn(): boolean
   getAccountId(): string | null

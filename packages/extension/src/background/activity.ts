@@ -236,10 +236,15 @@ function nearRpcTransactionHashes(item: ActivityItem): readonly string[] {
   })
 }
 
+function isNearKeyRpcHistoryItem(item: ActivityItem): boolean {
+  return item.id.startsWith('rpc:near:key:') || item.id.startsWith('rpc:near:private:key:')
+}
+
 export function retainedAfterNearRpcRefresh(
   items: readonly ActivityItem[],
   refreshedMode: 'main' | 'private',
-  freshItems: readonly ActivityItem[]
+  freshItems: readonly ActivityItem[],
+  options: { readonly keyActionsFailed?: boolean } = {}
 ): readonly ActivityItem[] {
   const freshHashes = new Set(freshItems.flatMap(nearRpcTransactionHashes))
   return items.filter(item => {
@@ -247,6 +252,7 @@ export function retainedAfterNearRpcRefresh(
     const isPrivate = item.accountMode === 'private'
     const inRefreshedMode = refreshedMode === 'private' ? isPrivate : !isPrivate
     if (!inRefreshedMode) return true
+    if (options.keyActionsFailed && isNearKeyRpcHistoryItem(item)) return true
     if (freshItems.length === 0) return false
     return !nearRpcTransactionHashes(item).some(hash => freshHashes.has(hash))
   })
@@ -703,17 +709,24 @@ export function createBackgroundActivityCoordinator(
           .catch(() => null)
       : null
     try {
-      const mainItems = await nearHistory.readAddressActivity({ scope, address })
+      const mainRead = await nearHistory.readAddressActivity({ scope, address })
+      const mainItems = mainRead.items
       onHistoryRead?.(scope, nearNetwork.chainId, 'main')
-      let retained = retainedAfterNearRpcRefresh(fallbackItems, 'main', mainItems)
+      let retained = retainedAfterNearRpcRefresh(fallbackItems, 'main', mainItems, {
+        keyActionsFailed: mainRead.keyActionsFailed
+      })
       let privateItems: readonly ActivityItem[] = []
       if (privateAddress) {
         try {
-          privateItems = withNearPrivateAccountMode(
-            await nearHistory.readAddressActivity({ scope, address: privateAddress })
-          )
+          const privateRead = await nearHistory.readAddressActivity({
+            scope,
+            address: privateAddress
+          })
+          privateItems = withNearPrivateAccountMode(privateRead.items)
           onHistoryRead?.(scope, nearNetwork.chainId, 'private')
-          retained = retainedAfterNearRpcRefresh(retained, 'private', privateItems)
+          retained = retainedAfterNearRpcRefresh(retained, 'private', privateItems, {
+            keyActionsFailed: privateRead.keyActionsFailed
+          })
         } catch (error) {
           logger.warn(
             `NEAR private activity refresh failed: ${error instanceof Error ? error.name : 'UnknownError'}`,

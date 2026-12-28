@@ -3,7 +3,8 @@ import { test } from 'node:test'
 
 import {
   buildActivityReadModel,
-  inferPrivateExecutionAddressFromLocalGraphs
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mergeActivityHistoryItems
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
 import {
@@ -371,5 +372,42 @@ test('NEAR refresh replaces cached rows for the fetched hashes and keeps older o
   assert.deepEqual(
     cleared.map(item => item.id),
     ['rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+})
+
+test('keeps prior NEAR key rows when NearBlocks fails and FastNear returns no transfers', () => {
+  const cached = [nearRpcItem('rpc:near:key:add-hash', 'add-hash')]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: true })
+  assert.deepEqual(
+    retained.map(item => item.id),
+    ['rpc:near:key:add-hash']
+  )
+})
+
+test('clears prior NEAR key rows when NearBlocks succeeds with an empty list', () => {
+  const cached = [nearRpcItem('rpc:near:key:add-hash', 'add-hash')]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: false })
+  assert.deepEqual(retained.map(item => item.id), [])
+})
+
+test('keeps NEAR key rows across a NearBlocks failure and recovers without duplicates', () => {
+  const key = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const retainedOnFail = retainedAfterNearRpcRefresh([key], 'main', [transfer], {
+    keyActionsFailed: true
+  })
+  const afterFail = mergeActivityHistoryItems(retainedOnFail, [transfer])
+  assert.deepEqual(
+    afterFail.map(item => item.id).sort(),
+    ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
+  )
+  const recovered = [key, transfer]
+  const retainedOnRecover = retainedAfterNearRpcRefresh(afterFail, 'main', recovered, {
+    keyActionsFailed: false
+  })
+  const afterRecover = mergeActivityHistoryItems(retainedOnRecover, recovered)
+  assert.deepEqual(
+    afterRecover.map(item => item.id).sort(),
+    ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
   )
 })

@@ -151,13 +151,13 @@ async function openAddNetworks(provider: MultichainProvider) {
 
 ## Other capabilities
 
-| Task                       | API                                                                                                                                     |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Read addresses or identity | `zcash.getAddresses()` returns primary addresses. `zcash.getPublicKey()` supports transparent signing modes only.                       |
-| Check lending identity     | `zcash.checkLendingMcaAccount()` reads MCA and signing-mode status on mainnet.                                                          |
-| Export a viewing key       | `zcash.exportViewingKey()` requires approval. The key can reveal past and future shielded activity after disconnect. Never log it.      |
-| Manage visible tokens      | `multichain.getTokenList()` returns metadata, not balances. Re-read it after the user returns from `openTokenManager()`.                |
-| Use other chains           | Check `wallet.bitcoin`, `wallet.solana`, or `wallet.near` before use. Solana and NEAR require Testnet Mode and their Beta capabilities. |
+| Task                       | API                                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read addresses or identity | `zcash.getAddresses()` returns primary addresses. `zcash.getPublicKey()` supports transparent signing modes only.                                                                |
+| Check lending identity     | `zcash.checkLendingMcaAccount()` reads MCA and signing-mode status on mainnet.                                                                                                   |
+| Export a viewing key       | `zcash.exportViewingKey()` requires approval. The key can reveal past and future shielded activity after disconnect. Never log it.                                               |
+| Manage visible tokens      | `multichain.getTokenList()` returns metadata, not balances. Re-read it after the user returns from `openTokenManager()`.                                                         |
+| Use other chains           | Check `wallet.bitcoin`, `wallet.solana`, or `wallet.near` before use. NEAR follows the wallet global Mainnet/Testnet Mode. Solana requires Testnet Mode and its Beta capability. |
 
 Handle locked wallets, rejected approvals, and unsupported methods in the calling UI. See [errors and RPC methods](https://docs.zknoir.com/developers/provider-api#errors-and-advanced-usage) and [integration security](https://docs.zknoir.com/developers/security).
 

@@ -840,3 +840,102 @@ test('selects NEAR tokens in user, holding, bundled order and keeps bridge contr
     }).map(entry => entry.contractId)
   ).toEqual(['b69.near', 'usdc.omft.near', 'hold.near'])
 })
+
+const mainnetNearChainId = NEAR_NETWORKS.mainnet.chainId
+const mainnetWrapAssetId = nearFungibleAssetId(mainnetNearChainId, 'wrap.near')
+const mainnetChains = createAddressGatedChainRegistry(createInitialProductChainRegistry('mainnet'), [
+  'chain.near'
+])
+
+function mainnetAccount() {
+  return Object.freeze({
+    ...chainAccount(),
+    scope: { keyDomainId, accountId, chainId: mainnetNearChainId }
+  })
+}
+
+function mainnetAssets() {
+  return createAssetRegistry(
+    mainnetChains,
+    filterAssetDefinitionsForChains(
+      getBundledInitialProductAssetDefinitions('mainnet'),
+      mainnetChains
+    )
+  )
+}
+
+function wrapBalance(snapshot) {
+  return snapshot.balances.find(balance => balance.assetId === mainnetWrapAssetId)
+}
+
+test('recovers a non-zero bundled wNEAR balance from RPC when FastNear times out', async () => {
+  const tokenReads = []
+  const snapshot = await readNearPortfolioSource({
+    chainAccount: mainnetAccount(),
+    assets: mainnetAssets(),
+    rpc: {
+      ...rpc(async requested => accountView(requested, '100', '0')),
+      getFungibleTokenBalance: async (contractId, accountId) => {
+        tokenReads.push(contractId)
+        return {
+          contractId,
+          accountId,
+          amountRaw: contractId === 'wrap.near' ? '5000' : '0',
+          blockHash,
+          blockHeight: 41
+        }
+      }
+    },
+    tokenInventory: {
+      getFungibleTokenBalances: async () => {
+        throw new Error('FastNear timeout')
+      }
+    },
+    now: () => 1_700_000_000_000
+  })
+  expect(snapshot.status).toBe('ready')
+  expect(wrapBalance(snapshot)?.totalRaw).toBe('5000')
+  expect(tokenReads).toContain('wrap.near')
+})
+
+test('keeps a successful empty FastNear inventory from querying omitted bundled tokens', async () => {
+  const tokenReads = []
+  const snapshot = await readNearPortfolioSource({
+    chainAccount: mainnetAccount(),
+    assets: mainnetAssets(),
+    rpc: {
+      ...rpc(async requested => accountView(requested, '100', '0')),
+      getFungibleTokenBalance: async contractId => {
+        tokenReads.push(contractId)
+        throw new Error('successful empty inventory must not use ft_balance_of')
+      }
+    },
+    tokenInventory: { getFungibleTokenBalances: async () => [] },
+    now: () => 1_700_000_000_000
+  })
+  expect(snapshot.status).toBe('ready')
+  expect(wrapBalance(snapshot)).toBeUndefined()
+  expect(tokenReads).toEqual([])
+})
+
+test('does not publish a trusted zero wNEAR balance when FastNear and RPC both fail', async () => {
+  const snapshot = await readNearPortfolioSource({
+    chainAccount: mainnetAccount(),
+    assets: mainnetAssets(),
+    rpc: {
+      ...rpc(async requested => accountView(requested, '100', '0')),
+      getFungibleTokenBalance: async () => {
+        throw new Error('contract read unavailable')
+      }
+    },
+    tokenInventory: {
+      getFungibleTokenBalances: async () => {
+        throw new Error('FastNear timeout')
+      }
+    },
+    userEnabledAssetIds: new Set([mainnetWrapAssetId]),
+    now: () => 1_700_000_000_000
+  })
+  expect(snapshot.status).toBe('error')
+  expect(wrapBalance(snapshot)?.totalRaw).not.toBe('0')
+})
