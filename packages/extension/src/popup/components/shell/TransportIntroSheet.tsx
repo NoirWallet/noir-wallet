@@ -67,6 +67,15 @@ export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
           </DialogDescription>
         </DialogHeader>
 
+        {/* Kept compact: with the image, the sheet has to fit the popup without scrolling. */}
+        <div className="text-xs leading-[18px]">
+          <h3 className="text-[13px] font-medium leading-5">
+            {t('transport.aboutTitle', { provider })}
+          </h3>
+          <p className="mt-1 text-foreground/80">{t('transport.about', { provider })}</p>
+          <p className="mt-0.5 text-muted">{t('transport.introNote')}</p>
+        </div>
+
         {defaultProvider.introImage && (
           <img
             src={defaultProvider.introImage}
