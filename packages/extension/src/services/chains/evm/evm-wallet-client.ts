@@ -19,7 +19,7 @@ import {
 } from '@/infrastructure/chains/evm'
 import type { EvmNonceRecoveryState } from '@/core/chains/evm/runtime-contract'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
-import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
+import { EvmWalletClientError, parseRuntimeError } from '@/core/chains/evm/runtime-response'
 import {
   createWalletRuntimeClient,
   parseCanonicalBase64,
@@ -36,7 +36,7 @@ export type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 export {
   EvmWalletClientError,
   type EvmWalletClientErrorCode
-} from '@/ports/runtime/evm-wallet-response'
+} from '@/core/chains/evm/runtime-response'
 export type EvmRuntimeMessenger = WalletRuntimeMessenger
 
 const {

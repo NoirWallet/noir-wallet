@@ -3,7 +3,7 @@ import type { ChainAccountScope, Recovery, Resync, Rotation } from '@/core/chain
 import { getZcashChainId, type AddressGatedChainRegistry } from '@/core/chains/registry'
 import { resolveChainAccount } from '@/core/chains/registry/account'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { Network } from '@/types'
 
 interface ZcashCommandContext {

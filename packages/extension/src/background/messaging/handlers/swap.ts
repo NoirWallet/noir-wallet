@@ -17,7 +17,6 @@ import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { transactionMonitor } from '../../transactions/transaction-monitor'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
@@ -44,21 +43,17 @@ import {
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope
 } from '@/services/swap/rhea/rhea-swap-model'
+import { simulateRheaEvmReview } from '@/services/swap/rhea/rhea-evm-review-estimate'
 import {
   parseRheaSwapTransactionBinding,
   parseTransactionId,
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
 import { parseAssetId } from '@/core/chains/registry'
-import {
-  createConfiguredEvmRpcClient,
-  evmStationEstimateOverrideBalance,
-  isEvmStateOverrideUnsupported
-} from '@/infrastructure/chains/evm'
+import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { hasBackgroundEvmTransferCapability } from '../../chains/evm/evm-transfer'
 import { getErrorCause } from '@/lib/errors'
 import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
-import { withFetchBatchTimeout } from '@/lib/fetch'
 import { accountContextTransition } from '../../account/account-context-transition'
 import { runWithSigningHost } from '../../hardware/signing-host'
 import { backgroundSwapTokenCatalog } from '../../swap/swap-token-catalog'
@@ -395,30 +390,7 @@ const handleGetRheaSwapEvmPlan = swapHandler(async ({ rheaSwapSessions }, messag
               ).find(candidate => candidate.chainId === binding.origin.chainId)
               if (!network || !hasBackgroundEvmTransferCapability(network)) return undefined
               const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
-              const toCall = ({ to, data, value }: typeof transaction) => ({
-                from: sender,
-                to,
-                data,
-                valueRaw: value
-              })
-              return withFetchBatchTimeout(DEFAULT_REQUEST_TIMEOUT_MS, async signal => {
-                const preceding = toCall(approval.transaction)
-                const swap = toCall(transaction)
-                const nativeBalance = BigInt(await rpc.getNativeBalance(sender, signal))
-                const stateOverride = {
-                  address: sender,
-                  balanceRaw: evmStationEstimateOverrideBalance(
-                    nativeBalance,
-                    BigInt(transaction.value)
-                  )
-                }
-                try {
-                  return await rpc.estimateGasAfterCall(preceding, swap, signal, stateOverride)
-                } catch (error) {
-                  if (!isEvmStateOverrideUnsupported(error)) throw error
-                  return rpc.estimateGasAfterCall(preceding, swap, signal)
-                }
-              })
+              return simulateRheaEvmReview(rpc, sender, approval.transaction, transaction)
             }
           )
         : rheaSwapSessions.readEvmTransactionPlan(quoteHandle),

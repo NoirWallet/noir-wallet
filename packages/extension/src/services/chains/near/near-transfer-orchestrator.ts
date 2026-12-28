@@ -20,7 +20,7 @@ import {
   type TransactionLifecycleStatus,
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
 import {
   persistPendingTransactionStatus,

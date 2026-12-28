@@ -470,7 +470,7 @@ test.describe('Transaction repository', () => {
 
   test('keeps repository ports independent from browser and V1 stores', () => {
     const sourceCode = [
-      '../../../src/ports/repositories/transaction-repository.ts',
+      '../../../src/core/transactions/transaction-repository.ts',
       '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
     ]
       .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))

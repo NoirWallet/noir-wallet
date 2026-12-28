@@ -11,16 +11,18 @@ import type {
   CredentialJournalWriteStatus,
   CredentialRetiredEnvelopePurgeStatus,
   CredentialRepository,
-  CredentialRetirementRecord,
   CredentialRetirementWriteStatus,
-  CredentialSetRecord,
   CredentialSetWriteStatus,
+  CredentialTransactionStageStatus
+} from '@/core/keyring/ports/credential-repository'
+import type {
+  CredentialRetirementRecord,
+  CredentialSetRecord,
   CredentialTransactionId,
   CredentialTransactionJournal,
   CredentialTransactionOperation,
-  CredentialTransactionStageStatus,
   EncryptedCredentialEnvelopeRecord
-} from '@/ports/repositories'
+} from '@/core/keyring/ports/credential-repository-types'
 import {
   parseCredentialRetirementRecord,
   parseCredentialSetRecord,

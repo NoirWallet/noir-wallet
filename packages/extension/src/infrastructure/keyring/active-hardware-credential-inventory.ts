@@ -1,9 +1,7 @@
 import { hardwareCredentialMetadataEquals } from '@/core/keyring/domain'
-import type {
-  CredentialRepository,
-  CredentialTransactionId,
-  StorageV2Snapshot
-} from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { CredentialTransactionId } from '@/core/keyring/ports/credential-repository-types'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { unwrapHardwareCredentialEnvelope } from './credential-envelope-authentication'
 import { readHardwareCredentialEnvelope } from './migration/hardware-credential-password-change'
 import { decodeV1EncryptedCredentialEnvelope } from './migration/v1-credential-envelope'

@@ -25,7 +25,7 @@ import type {
   NearIntentsTransactionBinding,
   RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,

@@ -3,6 +3,7 @@ import { isRecord } from '@/lib/record'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import type { DAppApprovalResultMessage } from '@/lib/runtime-message-security'
 import { TRANSACTION_PENDING_MESSAGE } from '@/core/transactions/transaction-status-copy'
+import type { ZcashTransactionResult } from '@/core/transactions/transaction-result'
 import { getZcashTransactionFailureMessage } from '@/services/chains/zcash/zcash-transaction-completion'
 import { readShieldDepositFee } from './dapp-approval-request'
 
@@ -33,6 +34,51 @@ export async function approvePendingRequest(
     if (response.success === true) return { status: 'accepted' }
   }
   throw new Error(getResponseErrorMessage(response) || 'The approval could not be completed')
+}
+
+export function submitReviewedApproval(
+  requestId: string,
+  data: Readonly<{
+    networkFee?: unknown
+    networkFeeExpiresAt?: unknown
+    transferPrivacyRevision?: number
+    accounts?: readonly unknown[]
+  }>,
+  review: Readonly<{
+    inlineSigning?: boolean
+    hasShieldDepositFee: boolean
+    privacyTransferEligible: boolean
+    selectsAccounts: boolean
+    selectedIds: readonly string[]
+    isMultichainConnect: boolean
+    selectedScopes: Readonly<Record<string, readonly string[]>>
+  }>
+) {
+  const fields: ApprovalFields = {
+    ...(review.inlineSigning ? { inlineSigning: true } : {}),
+    ...(review.hasShieldDepositFee ? { feeZats: readShieldDepositFee(data).feeZats } : {}),
+    ...(review.privacyTransferEligible
+      ? { transferPrivacyRevision: data.transferPrivacyRevision }
+      : {}),
+    ...(review.selectsAccounts && (data.accounts?.length ?? 0) > 0
+      ? { selectedIds: review.selectedIds }
+      : {}),
+    ...(review.isMultichainConnect ? { selectedScopes: review.selectedScopes } : {})
+  }
+  return approvePendingRequest(requestId, fields, review.hasShieldDepositFee)
+}
+
+export function pendingZcashApprovalResult(
+  action: string,
+  data: Readonly<{ amount?: string; to?: string }>
+): ZcashTransactionResult {
+  return {
+    type: 'zcash',
+    step: 'pending',
+    amount: data.amount || '0',
+    toAddress: action === 'shieldFunds' ? 'Shielded Pool' : data.to,
+    showTo: action === 'sendTransaction'
+  }
 }
 
 type ApprovalTransactionResult =

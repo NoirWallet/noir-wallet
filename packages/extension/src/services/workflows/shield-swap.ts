@@ -5,10 +5,8 @@ import { isZecToken, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 import type { IntentsManagedAsset } from '@/services/tokens/intents-managed-assets'
 import type { RheaSwapToken } from '@/services/swap/rhea'
-import {
-  resolveRheaSwapDestinationIdentity,
-  type QuoteDepositExecutionMode
-} from '@/services/swap/quote-deposit-transfer-client'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
+import { resolveRheaSwapDestinationIdentity } from '@/services/swap/quote-deposit-transfer-client'
 import {
   resolveSwapRecipientChainId,
   type SwapSession,
@@ -22,6 +20,7 @@ import {
   type ShieldSwapZecSourceKind
 } from '@/services/shield/swap-zec-sources'
 import type { ShieldFundingAsset } from '@/services/shield/transfer'
+import { confidentialQuoteTerms } from '@/services/workflows/confidential-funding-review'
 
 export function resolveSwapEntry(path: string, params: URLSearchParams): SwapSession | null {
   const shield = path === '/shield-swap' || params.get('balanceDomain') === 'shield'
@@ -117,23 +116,6 @@ export function confidentialDestinationFormToken(
     isNative: asset.asset.asset.kind === 'native',
     sources: Object.freeze(['near-intents'])
   })
-}
-
-export function confidentialQuoteTerms(
-  quote: ConfidentialFundingPreview | ConfidentialFundingReview
-): QuoteTerms {
-  return 'planId' in quote
-    ? {
-        expected: quote.expectedOutputRaw,
-        minimum: quote.minimumOutputRaw,
-        appFeeBps: quote.quoteAppFeeBps,
-        withdrawFee: quote.quoteWithdrawFeeRaw
-      }
-    : {
-        expected: quote.amountOutRaw,
-        minimum: quote.minimumOutputRaw,
-        appFeeBps: quote.appFeeBps
-      }
 }
 
 export function shieldSwapPreviewTerms(

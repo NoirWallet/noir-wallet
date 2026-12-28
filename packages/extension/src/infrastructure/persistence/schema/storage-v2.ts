@@ -1,6 +1,6 @@
 import type { AccountId, AddressId, ChainAccountId } from '@/core/accounts/domain'
 import type { KeyDomainId } from '@/core/keyring/domain'
-import type { StorageV2GenerationId } from '@/ports/repositories/storage-v2-types'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export const STORAGE_V2_NAMESPACE = 'noir-wallet:v2' as const
 export const STORAGE_V2_ACTIVE_POINTER_KEY = `${STORAGE_V2_NAMESPACE}:active` as const

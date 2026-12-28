@@ -30,7 +30,7 @@ Arrows show the main import directions, not message flow. Runtime entry points c
 | Cached state, subscriptions and read projections                                              | `store`             | Background singletons, service calls and scheduling                    |
 | Reusable primitives without a business owner                                                  | `lib`               | Domain workflows and runtime dependencies                              |
 
-Keep shared contracts with their domain. Use `types` and `ports` for shared shapes and interfaces, not to re-export a runtime implementation. Do not create a `services` directory anywhere under `core`, `popup`, or `background`.
+Keep shared contracts, including repository interfaces, in their owning `core/<domain>` rather than a top-level `ports` directory. Keep UI-only helpers in `popup` and reserve `lib` for runtime-independent utilities. Do not create a `services` directory anywhere under `core`, `popup`, or `background`.
 
 ### Chain adapters
 
@@ -70,7 +70,7 @@ flowchart TB
 ### Example: changing a funded transfer
 
 1. In `core`, define the amount, fee and reviewed-payload checks once. Reuse them during review and before submission.
-2. In `services`, assemble the estimate and funding plan. Keep domain-specific clients with their domain, such as `services/gas-station/api`. Put provider clients shared across domains in `services/clients`; they must not import other service domains. Compose Swap and Shield in `services/workflows` instead of making them import each other or their caller.
+2. In `services`, assemble the estimate and funding plan. Keep domain-specific clients with their domain, such as `services/gas-station/api`. Put provider clients shared across domains in `services/clients`; they must not import other service domains. Compose Swap and Shield in `services/workflows` instead of making them import each other or their caller. Keep `services/chains` independent of Swap, Shield and Workflows, including indirect and type-only imports.
 3. In `popup`, render the plan and capture approval. Read existing local projections immediately. Do not wait for network or WASM initialization to display them.
 4. In `background`, recheck the active network, wallet, account, permission and reviewed payload. Bind the task to the original intent and idempotency key. Persist the information needed to resume before continuing. Never repeat a broadcast to recover a missing status report.
 5. Keep credential operations behind the Worker and keyring interfaces. Background owns balance and sync cache writes. Pages may persist changed portfolio projections for existing accounts under the shared lock. See [state and security](../../../AGENTS.md#state-persistence-and-security) and [transaction recovery](transaction-lifecycle.md).
@@ -86,6 +86,7 @@ Popup must not reach transaction signers, transfer orchestrators or transaction 
 Additional direct checks apply at the importing file:
 
 - Keep React and JSX out of Core, Services and Infrastructure. Keep browser globals and the network execution entry point out of Core. Pure error classification from `@/lib/fetch/errors` is allowed.
+- Keep page focus, DOM queries and window actions in Popup. Schedule periodic refreshes in the owning runtime, not in Store.
 - Popup uses the public entries `@/services/market`, `@/services/balance`, `@/store/price` and `@/store/balance`, not internal files or explicit `/index` paths. Use domain services instead of importing the raw fetch or Noir API client.
 - Prefer literal module paths. Static strings, constant aliases, template strings and TypeScript assertions are checked. Use an explicit map of literal loaders for runtime selection. Unresolved dynamic loaders and wildcard `import.meta.glob` patterns are rejected.
 - Preserve the [network, hardware, signing and migration restrictions](../../../eslint.config.mjs). Do not route an import through a barrel to avoid a rule.

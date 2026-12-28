@@ -3,7 +3,7 @@ import { ZCASH_TRANSACTION_EXPIRED_MESSAGE } from '@/core/zcash/wallet-rpc-error
 import type { SwapStatusType } from '@/core/swap/swap-progress'
 import type { Transaction, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
-import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
+import { isIntentsSettledTransaction } from './cross-chain-transaction'
 import { INTENTS_PROGRESS_STALE_MS } from '@/core/swap/intents-progress'
 import type { TransactionPresentationTone } from '@/lib/transaction-status-presentation'
 

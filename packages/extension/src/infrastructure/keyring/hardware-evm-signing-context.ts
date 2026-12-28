@@ -14,11 +14,11 @@ import {
   deriveKeystoneIncognito,
   projectKeystoneMultiCoinAccounts
 } from '@/lib/keystone/public-account-projection'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
 import type {
-  CredentialRepository,
   StorageV2ReadRepository,
   StorageV2Repository
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-repository'
 import {
   readActiveHardwareCredential,
   recoverActiveIncognitoCommit

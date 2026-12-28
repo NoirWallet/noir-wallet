@@ -5,7 +5,7 @@ import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/
 import type { BitcoinAddressObservation } from '@/core/chains/bitcoin'
 import { parseChainId } from '@/core/chains/registry'
 import type { TransactionAccountScope } from '@/core/transactions/domain'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { createRefreshedBitcoinDiscoveryCheckpoint } from './bitcoin-discovery-refresh'
 import {
   parseBitcoinInputOutpoints,

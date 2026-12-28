@@ -11,7 +11,7 @@ import {
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 

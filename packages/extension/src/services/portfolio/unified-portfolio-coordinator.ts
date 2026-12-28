@@ -9,13 +9,14 @@ import {
   type PortfolioReadModel,
   type PortfolioSourceSnapshot
 } from '@/core/portfolio'
-import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type {
   ActivePortfolioSource,
   PortfolioSourceReader,
   PortfolioSourceRefreshOptions,
   PortfolioSourceRegistration
-} from '@/ports/portfolio-source'
+} from '@/core/portfolio/portfolio-source'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { BalanceReader } from '@/core/chains/contracts/balance'
 

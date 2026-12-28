@@ -6,7 +6,7 @@ import { getIntentsStatusCopy } from '@/core/transactions/transaction-status-cop
 import {
   getZcashIntentsOriginStatus,
   isIntentsSettledTransaction
-} from '@/lib/cross-chain-transaction'
+} from '@/core/transactions/cross-chain-transaction'
 import type { IntentsProgressEntry } from './intents-progress'
 import type { Transaction } from '@/types/wallet'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'

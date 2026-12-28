@@ -1,13 +1,13 @@
 import { bytesToHex } from '@/lib/bytes'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
 import type {
-  CredentialRepository,
   CredentialSetRecord,
   CredentialTransactionJournal,
   CredentialTransactionPhase,
-  EncryptedCredentialEnvelopeRecord,
-  StorageV2Repository,
-  StorageV2Snapshot
-} from '@/ports/repositories'
+  EncryptedCredentialEnvelopeRecord
+} from '@/core/keyring/ports/credential-repository-types'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { parseRawEncryptedVault } from '@/core/keyring/protocol/raw-wallet-engine'
 import type { rewrapNearAttachedKeySlots } from '../near-attached-keys/slot'
 import type { CompatibilityWorkerHost } from './compatibility-worker-host'

@@ -4,7 +4,7 @@ import type { RheaSwapQuoteView } from '@/services/swap/rhea'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import type { ActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { receiveTargetsClient } from '@/services/account/receive-targets-client'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import {

@@ -1,6 +1,6 @@
 import type { Account, Address, ChainAccount } from '@/core/accounts/domain'
 import type { KeyDomain } from '@/core/keyring/domain'
-import type { StorageV2GenerationId, StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2GenerationId, StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import {
   parseStorageV2Account,
   parseStorageV2Address,

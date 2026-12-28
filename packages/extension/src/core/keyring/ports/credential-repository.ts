@@ -1,5 +1,9 @@
-import type { CredentialRef, KeyDomainId } from '@/core/keyring/domain'
-import type { CredentialGenerationId, EngineCredentialRef } from '@/core/keyring/domain'
+import type {
+  CredentialGenerationId,
+  CredentialRef,
+  EngineCredentialRef,
+  KeyDomainId
+} from '@/core/keyring/domain'
 import type {
   CredentialRetirementRecord,
   CredentialSetRecord,

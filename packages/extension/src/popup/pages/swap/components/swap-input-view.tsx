@@ -27,7 +27,6 @@ import { RouteProviderLabel } from '@/popup/components/transaction/RouteProvider
 import { SendRecipientInputCard } from '@/popup/components/transaction/SendInputCards'
 import { safeBig } from '@/lib/big'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import { shouldDeferSwapAmountFocus } from '@/services/swap/swap-page-model'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getSwapCatalogChainForAsset } from '@/services/swap/swap-catalog-loading'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
@@ -313,7 +312,12 @@ export function SwapAssetCard({
   const [amountFontSize, setAmountFontSize] = useState(20)
   useLayoutEffect(() => {
     if (isReadOnly || amountFocusToken === undefined) return
-    if (shouldDeferSwapAmountFocus(document.activeElement)) return
+    const active = document.activeElement
+    if (
+      active !== document.body &&
+      active?.matches('input, textarea, select, [contenteditable="true"]')
+    )
+      return
     const frame = window.requestAnimationFrame(() => {
       amountField.current?.focus()
     })

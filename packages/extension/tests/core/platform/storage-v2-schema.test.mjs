@@ -190,8 +190,8 @@ test.describe('Storage V2 schema', () => {
 
   test('keeps repository ports independent from Chrome and infrastructure adapters', () => {
     const source = [
-      '../../../src/ports/repositories/storage-v2-types.ts',
-      '../../../src/ports/repositories/storage-v2-repository.ts'
+      '../../../src/core/storage/storage-v2-types.ts',
+      '../../../src/core/storage/storage-v2-repository.ts'
     ]
       .map(path => readFileSync(new URL(path, import.meta.url), 'utf8'))
       .join('\n')

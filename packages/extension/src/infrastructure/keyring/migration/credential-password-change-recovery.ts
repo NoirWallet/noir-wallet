@@ -1,9 +1,7 @@
 import type { CredentialSetManifest } from '@/core/keyring/domain'
-import type {
-  CredentialRepository,
-  CredentialTransactionJournal,
-  StorageV2Snapshot
-} from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { CredentialTransactionJournal } from '@/core/keyring/ports/credential-repository-types'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import {
   unwrapHardwareCredentialEnvelope,
   unwrapPrivateKeyCredentialEnvelope,

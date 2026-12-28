@@ -7,7 +7,7 @@ import {
   type StorageV2GenerationId,
   type StorageV2Snapshot,
   type StorageV2SourceFingerprint
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
 
 export const LEGACY_WALLET_DATA_KEY = 'walletData' as const
 export const LEGACY_WALLET_DATA_MIGRATION_KEY = 'legacy_wallet_data_migration_v1' as const

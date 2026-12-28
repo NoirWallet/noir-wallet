@@ -27,7 +27,7 @@ import type {
   BackfillConfidentialEvmOriginResult,
   TransactionListQuery,
   TransactionMutationResult
-} from '@/ports/repositories'
+} from '@/core/transactions/transaction-repository'
 
 export const TRANSACTION_REPOSITORY_LIMITS = Object.freeze({
   list: 200,

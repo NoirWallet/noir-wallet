@@ -8,7 +8,7 @@ import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
-} from '../../../src/core/wallet/spendability-recovery.ts'
+} from '../../../src/background/chains/zcash/spendability-recovery.ts'
 import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { lightwalletd } from '../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
@@ -116,7 +116,7 @@ function createRuntime(overrides = {}) {
       }
     },
     '@/core/wallet/balance-summary': { mapWasmAccountBalanceToZcashBalance },
-    '@/core/wallet/spendability-recovery': {
+    './spendability-recovery': {
       runSpendabilitySnapshotRefresh,
       runWithSpendabilityRecovery
     },

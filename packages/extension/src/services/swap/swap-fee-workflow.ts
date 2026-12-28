@@ -8,11 +8,11 @@ import type {
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { PortfolioReadModel } from '@/core/portfolio'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   createRheaSwapBinding,
-  quoteDepositTransferClient,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
+  quoteDepositTransferClient
 } from '@/services/swap/quote-deposit-transfer-client'
 import {
   estimateSwapFormEvmFee,

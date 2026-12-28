@@ -6,7 +6,7 @@ import type {
   PortfolioSourceSnapshot,
   PortfolioSourceStatus
 } from '@/core/portfolio'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 import type {
   ActiveBitcoinDiscoveryContext,
   BitcoinDiscoveryCoordinator,

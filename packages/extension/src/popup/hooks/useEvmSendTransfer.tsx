@@ -34,7 +34,7 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { createNativeTransferSource } from '@/services/send/transfer-maximum'
 import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { getEvmSendPrepareError } from '@/popup/lib/evm-send-feedback'
+import { getEvmSendPrepareError } from '@/popup/components/transaction/evm-send-feedback'
 import {
   getEvmTransferBalanceError,
   getEvmSendReviewError,
@@ -66,7 +66,7 @@ import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import {
   accountNetworksClient,
   getNetworkExecutionCapabilities,

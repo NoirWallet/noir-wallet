@@ -18,7 +18,7 @@ import {
   hasPersistedRecords,
   STORAGE_V2_DATABASE
 } from '@/infrastructure/persistence/repositories/indexed-db-storage-v2-database'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
 import { parseKeyDomainId, type CredentialSetManifest } from '@/core/keyring/domain'
@@ -59,7 +59,7 @@ import {
   readActiveHardwareCredential,
   verifyActiveHardwareCredentialInventory
 } from '@/infrastructure/keyring/active-hardware-credential-inventory'
-import type { EncryptedCredentialEnvelopeRecord } from '@/ports/repositories'
+import type { EncryptedCredentialEnvelopeRecord } from '@/core/keyring/ports/credential-repository-types'
 import { getEvmNetworkConfig, getNearNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {

@@ -11,7 +11,7 @@ import {
   type TransactionSegmentEvent,
   type TransactionSegmentId
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
 const STATUS_RANK: Readonly<Record<Exclude<TransactionLifecycleStatus, 'failed'>, number>> =
   Object.freeze({

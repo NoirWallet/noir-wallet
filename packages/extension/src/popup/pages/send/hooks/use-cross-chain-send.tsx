@@ -4,7 +4,7 @@ import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-
 import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { confidentialFeeCoverageAmounts } from '@/services/shield/near-confidential-send'
 import type { ConfidentialFeeCoverageMode } from '@/popup/components/transaction/ConfidentialFeeCoverage'
 import {

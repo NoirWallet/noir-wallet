@@ -17,7 +17,7 @@ import {
   parseStorageV2Snapshot,
   parseStorageV2SourceFingerprint
 } from '@/infrastructure/persistence/schema'
-import { STORAGE_V2_SCHEMA_VERSION, type StorageV2Snapshot } from '@/ports/repositories'
+import { STORAGE_V2_SCHEMA_VERSION, type StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { CompatibilityWorkerResult } from './compatibility-worker-protocol'
 import type { V1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 

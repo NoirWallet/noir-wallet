@@ -12,8 +12,7 @@ const restrictedLayers = new Map([
   ['services', runtimes],
   ['store', ['services', ...runtimes]],
   ['lib', ['services', 'store', ...runtimes]],
-  ['types', runtimes],
-  ['ports', runtimes]
+  ['types', runtimes]
 ])
 const nonReactLayers = new Set(['core', 'services', 'infrastructure'])
 const operationsModule = 'core/chains/registry/operations'
@@ -168,9 +167,15 @@ const chainNamespaceLiteral = /^(?:[a-z][a-z\d-]*:|(?:eip155|bip122|bitcoin|zcas
 const sendChainLiteral = /^(?:chain\.[\w-]+|evm|bitcoin|zcash|near|solana|tron|eip155|bip122)$/
 const chainPolicyReference = /^(?:resolve\w+FeatureRuntimePolicy|[A-Z\d]+_CHAIN_FEATURE_FLAG)$/
 const restrictedServiceDomains = new Map([
+  ['chains', ['swap', 'shield', 'workflows']],
   ['swap', ['shield', 'workflows']],
   ['shield', ['swap', 'workflows']]
 ])
+
+function forbiddenServiceDomain(from, target) {
+  if (from === 'clients') return target !== 'clients'
+  return restrictedServiceDomains.get(from)?.includes(target)
+}
 
 function staticString(node, sourceCode, seen = new Set()) {
   node = unwrapExpression(node)
@@ -264,6 +269,10 @@ function isTransactionExecution(targetModule) {
 }
 
 function forbidden(layer, target) {
+  if (layer.startsWith('services/') && layer !== publicChainEntry) {
+    const [targetLayer, domain] = target.split('/')
+    return targetLayer === 'services' && forbiddenServiceDomain(layer.split('/')[1], domain)
+  }
   if (target === 'react') return nonReactLayers.has(layer)
   const entry = modulePath(target)
   const targetModule = entry.replace(/\/index$/, '')
@@ -448,11 +457,7 @@ function boundaryVisitors(context, collect) {
     }
     if (layer !== 'services' || targetLayer !== 'services') return
     const from = directories[0]
-    if (
-      from === 'clients'
-        ? domain !== 'clients'
-        : restrictedServiceDomains.get(from)?.includes(domain)
-    ) {
+    if (forbiddenServiceDomain(from, domain)) {
       context.report({
         node,
         message: `services/${from} must not reference services/${domain} directly.`
@@ -504,6 +509,44 @@ function boundaryVisitors(context, collect) {
   }
 
   return {
+    ...(layer === 'store' && {
+      'Identifier[name="setInterval"]'(node) {
+        if (sourceCode.isGlobalReference(node)) {
+          context.report({ node, message: 'Schedule periodic refreshes in the owning runtime.' })
+        }
+      }
+    }),
+    ...(['services', 'store'].includes(layer) && {
+      MemberExpression(node) {
+        const owner = unwrapExpression(node.object)
+        if (owner.type !== 'Identifier' || !sourceCode.isGlobalReference(owner)) return
+        const key = propertyName(node, sourceCode)
+        if (
+          layer === 'store' &&
+          key === 'setInterval' &&
+          ['window', 'globalThis', 'self'].includes(owner.name)
+        ) {
+          context.report({ node, message: 'Schedule periodic refreshes in the owning runtime.' })
+        }
+        if (
+          layer === 'services' &&
+          ((owner.name === 'window' && ['close', 'focus', 'open'].includes(key)) ||
+            (owner.name === 'document' &&
+              [
+                'body',
+                'activeElement',
+                'querySelector',
+                'querySelectorAll',
+                'getElementById'
+              ].includes(key)))
+        ) {
+          context.report({
+            node,
+            message: 'Manage page elements and window interactions in Popup.'
+          })
+        }
+      }
+    }),
     ...((entry === 'popup/app' || entry === sendFamilyEntry) && {
       'Identifier, MemberExpression, Literal, TemplateLiteral, BinaryExpression[operator="+"]':
         checkSendAvailability
@@ -573,6 +616,9 @@ function boundaryVisitors(context, collect) {
       }
     },
     Program(node) {
+      if (layer === 'ports') {
+        context.report({ node, message: 'Keep shared contracts in their owning Core domain.' })
+      }
       if (obsoleteAdapterEntry.test(entry)) {
         context.report({ node, message: 'Use the capability-specific chain adapter entry points.' })
       }
@@ -622,7 +668,15 @@ export function extensionBoundaries(collect) {
       'packages/extension/src/lib/wasm-pkg/**',
       'packages/extension/src/infrastructure/generated/**/*.d.ts'
     ],
-    languageOptions: { parser: tseslint.parser },
+    languageOptions: {
+      parser: tseslint.parser,
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        self: 'readonly',
+        setInterval: 'readonly'
+      }
+    },
     plugins: { architecture: { rules: { 'direct-layer-references': rule } } },
     rules: { 'architecture/direct-layer-references': 'error' }
   }
@@ -630,7 +684,10 @@ export function extensionBoundaries(collect) {
 
 export function indirectViolations(graph) {
   const violations = []
-  for (const boundary of [...restrictedLayers.keys(), publicChainEntry]) {
+  const serviceDomains = ['clients', ...restrictedServiceDomains.keys()].map(
+    name => `services/${name}`
+  )
+  for (const boundary of [...restrictedLayers.keys(), ...serviceDomains, publicChainEntry]) {
     const roots = [...graph.keys()].filter(file =>
       boundary === publicChainEntry
         ? modulePath(file) === publicChainEntry

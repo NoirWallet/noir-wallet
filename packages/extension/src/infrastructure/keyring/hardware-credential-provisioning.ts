@@ -25,14 +25,16 @@ import {
 } from '@/infrastructure/persistence/schema'
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
   type CredentialTransactionId,
-  type CredentialTransactionJournal,
-  type StorageV2Repository,
+  type CredentialTransactionJournal
+} from '@/core/keyring/ports/credential-repository-types'
+import {
+  STORAGE_V2_SCHEMA_VERSION,
   type StorageV2Snapshot,
   type StorageV2ActivePointer
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import {
   authenticateHardwareCredentialEnvelope,
   unwrapHardwareCredentialEnvelope

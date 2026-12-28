@@ -4,7 +4,7 @@ import {
 } from '../../../core/wallet/local-zcash-activity.ts'
 import { mutateTransactions } from '../../../lib/indexed-db.ts'
 import type { Transaction } from '../../../types/wallet.ts'
-import type { TransactionRepository } from '../../../ports/repositories/transaction-repository'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import type { IndexedDbTransactionRepository } from './indexed-db-transaction-repository'
 
 type GraphWriteMethods = Pick<

@@ -3,7 +3,7 @@ import {
   LEGACY_CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
   parseCredentialEnvelopeAad
 } from '@/core/keyring/domain'
-import type { EncryptedCredentialEnvelopeRecord } from '@/ports/repositories'
+import type { EncryptedCredentialEnvelopeRecord } from '@/core/keyring/ports/credential-repository-types'
 import {
   decodeV1EncryptedCredentialEnvelope,
   type V1EncryptedCredentialEnvelope

@@ -5,21 +5,19 @@ import type {
   NearIntentsTransactionBinding,
   TransactionAccountScope
 } from '@/core/transactions/domain'
-import { parseSwapStatusResponse } from '@/services/clients/near-intents/one-click/response'
+import type { NearIntentsDestinationObservation } from '@/core/transactions/near-intents-settlement'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import {
   NearIntentsTransactionMonitor,
-  parseNearIntentsStatusObservation,
-  type NearIntentsDestinationObservation,
+  parseNearIntentsSettlementStatus,
   type NearIntentsTransactionMonitorResult
-} from '@/infrastructure/transactions'
+} from '@/services/swap/intents/near-intents-transaction-monitor'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { lookupTransaction } from '@/infrastructure/chains/zcash/zcash-node-rpc'
-import { parseConfidentialOneClickStatus } from '@/services/clients/near-intents/confidential/funding-api'
 import { queryOneClickOrderStatus } from './one-click/one-click-status'
 
 export const NEAR_INTENTS_TRANSACTION_MONITOR_ALARM = 'near-intents-transaction-monitor-alarm'
@@ -63,44 +61,7 @@ export class BackgroundNearIntentsTransactionMonitor {
             viewer
           }
         })
-        if (value === null) return null
-        if (binding.userAction === 'transfer') {
-          const status = parseConfidentialOneClickStatus(value, depositAddress, binding.depositMemo)
-          const normalized = status.status.toUpperCase()
-          return parseNearIntentsStatusObservation({
-            status:
-              normalized === 'SUCCESS' || normalized === 'COMPLETED'
-                ? 'SUCCESS'
-                : normalized === 'REFUNDED' || normalized === 'FAILED'
-                  ? normalized
-                  : 'PENDING',
-            ...(status.settledAmountOutRaw === undefined
-              ? {}
-              : { amountOutRaw: status.settledAmountOutRaw }),
-            originTransactionHashes: [],
-            destinationTransactionHashes: status.transactionHash ? [status.transactionHash] : []
-          })
-        }
-        const status = parseSwapStatusResponse(value)
-        return parseNearIntentsStatusObservation({
-          status:
-            status.status === 'SUCCESS' ||
-            status.status === 'REFUNDED' ||
-            status.status === 'FAILED'
-              ? status.status
-              : 'PENDING',
-          ...(status.originAsset === undefined ? {} : { originAsset: status.originAsset }),
-          ...(status.destinationAsset === undefined
-            ? {}
-            : { destinationAsset: status.destinationAsset }),
-          ...(status.swapDetails?.amountOutFormatted === undefined
-            ? {}
-            : { amountOutFormatted: status.swapDetails.amountOutFormatted }),
-          originTransactionHashes:
-            status.swapDetails?.originChainTxHashes?.map(transaction => transaction.hash) ?? [],
-          destinationTransactionHashes:
-            status.swapDetails?.destinationChainTxHashes?.map(transaction => transaction.hash) ?? []
-        })
+        return value === null ? null : parseNearIntentsSettlementStatus(value, binding)
       },
       observeDestination: (chainId, transactionHash) =>
         this.observeDestination(chainId, transactionHash)

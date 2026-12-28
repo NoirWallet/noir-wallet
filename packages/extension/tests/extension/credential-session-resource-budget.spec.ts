@@ -20,7 +20,7 @@ import { parseCredentialTransactionId } from '../../src/infrastructure/persisten
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
   type EncryptedCredentialEnvelopeRecord
-} from '../../src/ports/repositories'
+} from '../../src/core/keyring/ports/credential-repository-types'
 import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
 
 const MNEMONIC =

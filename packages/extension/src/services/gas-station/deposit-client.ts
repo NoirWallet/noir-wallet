@@ -12,14 +12,14 @@ import type {
 } from '@/services/chains/zcash/zcash-transaction-types'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { createOneClickOrder } from '@/core/transactions/one-click-order'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import {
   createNearIntentsSwapBinding,
   quoteDepositTransferClient,
   submitZcashQuoteDeposit,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositTransferClient,
-  type QuoteDepositTransferSubmission,
-  type WalletOwnedQuoteAsset
+  type QuoteDepositTransferSubmission
 } from '@/services/swap/quote-deposit-transfer-client'
 import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import {

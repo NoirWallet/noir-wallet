@@ -13,9 +13,9 @@ import type {
   StorageV2ActivePointer,
   StorageV2GenerationId,
   StorageV2GenerationManifest,
-  StorageV2Repository,
   StorageV2Snapshot
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import {
   parseStorageV2Account,
   parseStorageV2ActivePointer,

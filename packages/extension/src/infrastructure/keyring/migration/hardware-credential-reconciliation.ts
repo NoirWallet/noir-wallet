@@ -5,7 +5,8 @@ import { recoverActiveIncognitoCommit } from '../active-hardware-credential-inve
 import { parseChainAccountVerificationAnchorRef } from '@/core/keyring/application'
 import { unwrapHardwareCredentialEnvelope } from '@/infrastructure/keyring/credential-envelope-authentication'
 import type { V1MetadataDiscovery } from '@/infrastructure/persistence/migrations'
-import type { CredentialRepository, StorageV2Snapshot } from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import {
   hardwareCredentialMatchesMetadata,
   hardwareCredentialEnvelopeEquals,

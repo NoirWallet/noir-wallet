@@ -30,7 +30,7 @@ export {
   type StorageV2GenerationStatus,
   type StorageV2Snapshot,
   type StorageV2SourceFingerprint
-} from '@/ports/repositories/storage-v2-types'
+} from '@/core/storage/storage-v2-types'
 export {
   parseStorageV2Account,
   parseStorageV2Address,

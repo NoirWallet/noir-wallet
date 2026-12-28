@@ -1,7 +1,7 @@
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
 import type { ActivityScope } from '@/core/activity'
 import type { ChainFamily } from '@/core/chains/registry'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 
 export type ActivityStorageRepository = Pick<
   StorageV2ReadRepository,

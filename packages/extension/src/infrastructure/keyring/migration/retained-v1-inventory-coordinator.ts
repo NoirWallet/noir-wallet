@@ -1,7 +1,7 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { V1DiscoveredAccount } from '@/infrastructure/persistence/migrations'
-import type { CredentialSetRecord } from '@/ports/repositories'
+import type { CredentialSetRecord } from '@/core/keyring/ports/credential-repository-types'
 import {
   SoftwareWalletInventoryWriter,
   assertChainProfile,

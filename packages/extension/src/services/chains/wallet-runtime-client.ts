@@ -11,9 +11,7 @@ import {
 } from '@/core/transactions/domain'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
 import { parseOnchainTransferActivityResponse } from '@/services/activity/onchain-transfer-activity'
-import type { QuoteDepositInput } from '@/services/swap/quote-deposit-transfer-client'
-
-export type { QuoteDepositInput }
+import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
 
 export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>

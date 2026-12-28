@@ -6,7 +6,7 @@ import {
 } from '@/config/networks'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/core/gas-station/signing'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { Network } from '@/types'
 
 export type GasStationSigner =

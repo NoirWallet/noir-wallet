@@ -20,7 +20,7 @@ import {
 import { discoverV1Metadata } from '@/infrastructure/persistence/migrations'
 import { IndexedDbCredentialRepository } from '@/infrastructure/persistence/repositories'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import type { StorageV2ActivePointer, StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2ActivePointer, StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 const KEY_DOMAIN_ID = 'wallet:credential-repository-e2e'
 const GENERATION_ID = 'generation:credential-repository-e2e'

@@ -15,12 +15,12 @@ import { parseChainAccountId } from '@/core/accounts/domain'
 import { parseChainId } from '@/core/chains/registry'
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
-  STORAGE_V2_SCHEMA_VERSION,
-  type CredentialRepository,
   type CredentialTransactionJournal,
-  type CredentialTransactionPhase,
-  type StorageV2Repository
-} from '@/ports/repositories'
+  type CredentialTransactionPhase
+} from '@/core/keyring/ports/credential-repository-types'
+import { STORAGE_V2_SCHEMA_VERSION } from '@/core/storage/storage-v2-types'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import {
   parseCredentialArtifactRef,
   parseCredentialTransactionId,

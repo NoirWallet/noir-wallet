@@ -24,7 +24,7 @@ import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEsti
 import { type EvmFeeSelection, areEvmFeeSelectionsEqual } from '@/core/chains/evm/fee-selection'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
@@ -64,7 +64,9 @@ import {
   acceptConfidentialFundingReview,
   buildConfidentialGasStationDraft,
   buildConfidentialGasStationSubmission,
+  buildConfidentialSendPending,
   classifyConfidentialFundingPlan,
+  confidentialQuoteTerms,
   confirmConfidentialFundingReview,
   continueGasFundedConfidentialReview,
   matchesConfidentialSendReview
@@ -111,7 +113,6 @@ import {
   localizedQuoteAction,
   quoteAcceptanceLabelFor
 } from '@/popup/components/swap/swap-copy'
-import { confidentialQuoteTerms } from '@/services/workflows/shield-swap'
 import {
   createGasStationPreview,
   GasStationNetworkFee,
@@ -967,37 +968,26 @@ export function ConfidentialSendForm({
             destination: destination.asset.metadata.decimals
           })
             ? undefined
-            : t('send.reviewChanged')
+            : t('send.reviewChanged'),
+        candidate => {
+          confirmationAttempt.current = null
+          setUncertain(false)
+          return quoteReview.stage(submittedDraftKey, candidate)
+        }
       )
       if (!review) return
       if (review.phase !== 'prepared') {
         openActivity(review)
         return
       }
-      confirmationAttempt.current = null
-      setUncertain(false)
-      if (
-        !quoteReview.stage(submittedDraftKey, {
-          id: JSON.stringify([review.planId, review.payloadFingerprint]),
-          terms: confidentialQuoteTerms(review),
-          expiresAt: review.expiresAt
-        })
-      ) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        return
-      }
       cancelledPlanId.current = null
-      const pending = {
-        review,
+      const pending = buildConfidentialSendPending(review, {
         request,
         source,
         destination,
-        amount:
-          request.swapType === 'EXACT_OUTPUT'
-            ? formatBaseUnitDecimalAmount(review.sourceAmountRaw, source.asset.metadata.decimals)
-            : amount,
+        amount,
         sourcePriceUsd: findAssetPrice(pickerPrices, source.asset.asset.id)?.priceUsd
-      }
+      })
       preparedRef.current = pending
       setPrepared(pending)
     } catch (cause) {
@@ -1078,7 +1068,12 @@ export function ConfidentialSendForm({
             destination: current.destination.asset.metadata.decimals
           })
             ? undefined
-            : t('send.reviewChanged')
+            : t('send.reviewChanged'),
+        candidate => {
+          const reviewKey = nextFee ? draftKeyForFee(nextFee) : submittedDraftKey
+          if (nextFee) quoteReview.begin(reviewKey, confidentialQuoteTerms(current.review))
+          return quoteReview.stage(reviewKey, candidate)
+        }
       )
       if (!review) {
         if (reviewRequestId.current === requestId) {
@@ -1094,40 +1089,10 @@ export function ConfidentialSendForm({
         openActivity(review)
         return
       }
-      const reviewKey = nextFee ? draftKeyForFee(nextFee) : submittedDraftKey
-      if (nextFee) quoteReview.begin(reviewKey, confidentialQuoteTerms(current.review))
-      if (
-        !quoteReview.stage(reviewKey, {
-          id: JSON.stringify([review.planId, review.payloadFingerprint]),
-          terms: confidentialQuoteTerms(review),
-          expiresAt: review.expiresAt
-        })
-      ) {
-        void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        if (reviewRequestId.current === requestId) {
-          preparedRef.current = null
-          setPrepared(previous =>
-            previous?.review.planId === current.review.planId ? null : previous
-          )
-          quoteReview.reset()
-        }
-        return
-      }
       confirmationAttempt.current = null
       cancelledPlanId.current = null
       if (nextFee) setEvmMoveFee(nextFee)
-      const pending = {
-        ...current,
-        request,
-        review,
-        amount:
-          current.request.swapType === 'EXACT_OUTPUT'
-            ? formatBaseUnitDecimalAmount(
-                review.sourceAmountRaw,
-                current.source.asset.metadata.decimals
-              )
-            : current.amount
-      }
+      const pending = buildConfidentialSendPending(review, { ...current, request })
       preparedRef.current = pending
       setPrepared(pending)
     } catch (cause) {

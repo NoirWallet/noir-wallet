@@ -9,7 +9,7 @@ import {
   type StorageV2GenerationManifest,
   type StorageV2Snapshot,
   type StorageV2SourceFingerprint
-} from '@/ports/repositories/storage-v2-types'
+} from '@/core/storage/storage-v2-types'
 import {
   parseStorageV2Account,
   parseStorageV2Address,

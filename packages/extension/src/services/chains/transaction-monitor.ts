@@ -11,7 +11,7 @@ import {
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { DedupPromise } from '@/lib/async-utils'
 import { hasExactKeys, isPlainRecord } from '@/lib/record'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
 export interface TransactionMonitorResult {
   readonly checked: number

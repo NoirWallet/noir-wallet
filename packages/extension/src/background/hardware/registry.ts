@@ -28,7 +28,7 @@ import {
 import { readActiveLedgerHardwareCredential } from '@/infrastructure/keyring/active-hardware-credential-inventory'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
 import type { ChainId } from '@/core/chains/domain'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import type { DeviceAccount } from '@/infrastructure/keyring/multichain/native-signing-commands'
 import type { NearDevice } from '@/infrastructure/keyring/multichain/near-signing-client'
 import type { SolanaDevice } from '@/infrastructure/keyring/multichain/solana-signing-client'

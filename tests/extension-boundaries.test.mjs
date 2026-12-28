@@ -16,7 +16,8 @@ test('runtime and contract boundaries cover aliases, type references and static 
   for (const [file, source] of [
     ['core/test.ts', "import type { Quote } from '@/services/swap'"],
     ['types/test.d.ts', "export type Result = import('../background/index').Result"],
-    ['ports/test.ts', "export * from '@/popup/pages'"],
+    ['core/keyring/ports/test.ts', "export * from '@/popup/pages'"],
+    ['ports/test.ts', 'export interface Repository {}'],
     ['services/test.ts', "import '@/popup/pages'"],
     ['store/price/test.ts', "export { get } from '../../background/index'"],
     ['lib/test.mjs', "require.resolve('../services/' + 'api')"],
@@ -27,6 +28,11 @@ test('runtime and contract boundaries cover aliases, type references and static 
     ['core/test.ts', "import.meta.glob('../services/**/*.ts')"],
     ['popup/pages/services/test.ts', 'export {}'],
     ['services/shield/test.ts', "import '@/services/swap/router'"],
+    ['services/chains/test.ts', "export type { Quote } from '../swap/router'"],
+    ['services/swap/test.ts', 'window.close()'],
+    ['services/dapp/test.ts', 'document.activeElement'],
+    ['store/test.ts', 'setInterval(refresh, 1000)'],
+    ['store/test.ts', 'globalThis.setInterval(refresh, 1000)'],
     ['services/clients/test.ts', "import '@/services/workflows'"],
     ['core/test.ts', "import { request } from '../lib/fetch/index.ts'"],
     ['popup/test.ts', "import '@/services/api/noir-api-client'"],
@@ -64,6 +70,13 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
       "import '@/lib/fetch/errors'; const document = { version: 1 }; document.version"
     ],
     ['services/workflows/test.ts', "import '../swap'; import '../shield'; import '@/lib/fetch'"],
+    [
+      'services/chains/test.ts',
+      "import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'"
+    ],
+    ['services/test.ts', 'function read(document) { return document.body }'],
+    ['store/test.ts', 'document.addEventListener("visibilitychange", update)'],
+    ['popup/test.ts', 'setInterval(refresh, 1000); window.close()'],
     ['background/test.ts', "const name = 'wallet'; import(`@/services/${name}`)"],
     ['background/test.ts', "import.meta.glob('./wallet/v1-to-v2-migration.ts')"]
   ]) {
@@ -517,5 +530,22 @@ test('a type re-export through a cycle cannot bridge services to Background', as
   }
   assert.deepEqual(indirectViolations(graph), [
     ['services/test.ts', 'config/index.ts', 'config/bridge.ts', 'background/private.ts']
+  ])
+})
+
+test('shared services cannot bridge chain or funding code to provider workflows', () => {
+  const graph = new Map([
+    ['services/shield/funding.ts', new Set(['services/chains/index.ts'])],
+    ['services/chains/index.ts', new Set(['services/send/fees.ts'])],
+    ['services/send/fees.ts', new Set(['services/swap/quote.ts'])]
+  ])
+  assert.deepEqual(indirectViolations(graph), [
+    ['services/chains/index.ts', 'services/send/fees.ts', 'services/swap/quote.ts'],
+    [
+      'services/shield/funding.ts',
+      'services/chains/index.ts',
+      'services/send/fees.ts',
+      'services/swap/quote.ts'
+    ]
   ])
 })

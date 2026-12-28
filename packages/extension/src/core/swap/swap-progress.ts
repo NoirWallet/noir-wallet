@@ -2,7 +2,7 @@ import type { Network, Transaction } from '@/types'
 import type { ActivityItem } from '@/core/activity'
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
-import { getCrossChainCompletionStatus } from '@/lib/cross-chain-transaction'
+import { getCrossChainCompletionStatus } from '@/core/transactions/cross-chain-transaction'
 import type { TransactionResultData } from '@/core/transactions/transaction-result'
 import type {
   TransactionLifecycleStatus,

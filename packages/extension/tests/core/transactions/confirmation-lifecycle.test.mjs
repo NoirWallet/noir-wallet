@@ -13,7 +13,7 @@ import {
   isZcashDestination,
   isIntentsSettledTransaction,
   needsRelayStatusRecovery
-} from '../../../src/lib/cross-chain-transaction.ts'
+} from '../../../src/core/transactions/cross-chain-transaction.ts'
 import {
   getZcashConfirmationHeight,
   mergeTransactionUpdate,

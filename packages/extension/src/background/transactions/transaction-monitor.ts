@@ -13,7 +13,7 @@ import { safeBig } from '@/lib/big'
 import {
   getCrossChainCompletionStatus,
   needsRelayStatusRecovery
-} from '@/lib/cross-chain-transaction'
+} from '@/core/transactions/cross-chain-transaction'
 import type { QuoteBinding, Transaction } from '@/types'
 import type { AccountScope } from '@/core/wallet/account-scope'
 import { resolveAccountScope } from '@/core/wallet/account-scope'

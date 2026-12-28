@@ -17,6 +17,10 @@ import {
   toRheaSwapReviewView
 } from '@/services/swap/rhea/rhea-swap-review'
 import {
+  estimateRheaEvmReviewGasLimit,
+  type RheaEvmReviewSimulation
+} from '@/services/swap/rhea/rhea-evm-review-estimate'
+import {
   createRheaSwapReportRequest,
   readRheaSwapOrderStatus,
   reportRheaSwapOrder
@@ -64,21 +68,11 @@ import {
 import type { RheaOrderSettlement } from '@/services/swap/rhea/rhea-order-status'
 import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import type { FundingSource } from '@/types/wallet'
 import { assertZcashDepositSource } from '@/core/zcash/account-addresses'
 import type { OmniAccountAction } from '@/core/swap/rhea-swap-request'
 
 const MAXIMUM_SESSION_RECORDS = 16
-const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
-const RECOVERABLE_SWAP_GAS_ERRORS = new Set([
-  'unauthorized',
-  'network-unavailable',
-  'rate-limited',
-  'timeout',
-  'cancelled',
-  'invalid-response'
-])
 
 export interface RheaSwapQuoteSessionRecord {
   readonly schemaVersion: 1
@@ -453,10 +447,7 @@ export class RheaSwapSessionCoordinator {
   async estimateEvmTransactionPlan(
     quoteHandle: string,
     executionId: string,
-    estimate: (
-      plan: RheaSwapEvmTransactionPlan,
-      sender: string
-    ) => Promise<string | null | undefined>
+    simulate: RheaEvmReviewSimulation
   ): Promise<RheaSwapEvmTransactionPlan> {
     const handle = this.parseQuoteHandle(quoteHandle)
     return this.runSessionOperation(handle, async () => {
@@ -469,27 +460,12 @@ export class RheaSwapSessionCoordinator {
       if (!record.build || plan.executionId !== executionId) {
         throw new Error('RHEA Swap transaction changed. Get a new quote.')
       }
-      if (!plan.approval || plan.transaction.value !== '0' || plan.walletGasLimit !== undefined) {
-        return plan
-      }
-      let estimateResult: Awaited<ReturnType<typeof estimate>>
-      try {
-        estimateResult = await estimate(plan, record.build.request.sender)
-      } catch (error) {
-        if (
-          !(error instanceof EvmRpcError) ||
-          (!RECOVERABLE_SWAP_GAS_ERRORS.has(error.code) &&
-            !(error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601))
-        ) {
-          throw error
-        }
-        console.error(error)
-        estimateResult = null
-      }
-      if (estimateResult === undefined) return plan
-      const fallback = plan.transaction.chainId === 56 ? BNB_SWAP_REVIEW_GAS_LIMIT : null
-      const gasLimit = estimateResult ?? fallback
-      if (gasLimit === null) return plan
+      const gasLimit = await estimateRheaEvmReviewGasLimit(
+        plan,
+        record.build.request.sender,
+        simulate
+      )
+      if (gasLimit === undefined) return plan
       const updated = { ...record, build: { ...record.build, walletGasLimit: gasLimit } }
       const updatedPlan = toRheaEvmTransactionPlan(
         updated.quoteHandle,

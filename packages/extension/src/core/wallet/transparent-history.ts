@@ -6,7 +6,7 @@ import {
 import { safeBig } from '../../lib/big.ts'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
 import { isTransparentZcashAddress } from '../../lib/zcash-memo.ts'
-import { isIntentsSettledTransaction } from '../../lib/cross-chain-transaction.ts'
+import { isIntentsSettledTransaction } from '../transactions/cross-chain-transaction.ts'
 import type { VerboseTransaction, VerboseTxOutput } from './transparent-history-cache.ts'
 import type {
   AccountAddresses,

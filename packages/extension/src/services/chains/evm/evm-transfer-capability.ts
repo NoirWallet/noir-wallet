@@ -1,13 +1,13 @@
 import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { prepareScopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
 import { InsufficientBalanceError } from '@/lib/errors'
-import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
+import { selectEvmQuoteAssetExecution } from '@/core/chains/evm/quote-asset-execution'
 import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
+import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
 import {
   assertQuoteDepositAmount,
   nearIntentsDepositIntent,
   reviewedTransfer,
-  type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import {

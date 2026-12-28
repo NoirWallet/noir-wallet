@@ -1,7 +1,7 @@
 import { parseChainId } from '@/core/chains/registry'
 import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provider'
 import type { TransactionEventId, TransactionSegmentEvent } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
 import {
   OnchainTransactionMonitor,

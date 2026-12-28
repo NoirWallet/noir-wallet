@@ -3,7 +3,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import type { TaskFundingFamily } from '@/services/task'
 import { formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import { isDAppNetworkEnabled } from '../dapp-chain-account-catalog'
 import type { WorkbenchAccount } from './workbench-dapp-handler'
 

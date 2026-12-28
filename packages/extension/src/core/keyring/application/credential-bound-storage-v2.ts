@@ -1,11 +1,11 @@
-import type { CredentialRepository } from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { CredentialTransactionId } from '@/core/keyring/ports/credential-repository-types'
 import type {
-  CredentialTransactionId,
   StorageV2ActivePointer,
   StorageV2GenerationId,
-  StorageV2Repository,
   StorageV2Snapshot
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
+import type { StorageV2Repository } from '@/core/storage/storage-v2-repository'
 import { parseChainAccountVerificationAnchorRef } from './verification-anchor'
 import { hardwareCredentialMetadataEquals } from '@/core/keyring/domain'
 

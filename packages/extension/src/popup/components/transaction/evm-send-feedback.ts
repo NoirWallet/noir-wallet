@@ -4,7 +4,7 @@ import {
   formatInsufficientNativeAndGasStationBalance
 } from '@/lib/format'
 import { exceedsGasStationBalance } from '@/services/gas-station/fee-display'
-import { EvmWalletClientError } from '@/services/chains/evm/evm-wallet-client'
+import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 
 export function resolveEvmSendNetworkFeeNotice(
   input: {

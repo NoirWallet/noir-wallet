@@ -8,11 +8,11 @@ import {
   estimateRheaEvmReview,
   type PendingRheaEvmAfterApproval
 } from '@/services/swap/rhea/rhea-review'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   quoteDepositTransferClient,
-  type PreparedQuoteDepositTransfer,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
+  type PreparedQuoteDepositTransfer
 } from '@/services/swap/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
 import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'

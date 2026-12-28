@@ -11,11 +11,11 @@ import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmWalletClient } from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
 import { getRheaEvmQuoteOperations } from '@/services/chains/quote-transfers'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   quoteDepositTransferClient,
-  type PreparedQuoteDepositTransfer,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
+  type PreparedQuoteDepositTransfer
 } from '@/services/swap/quote-deposit-transfer-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
 import { rheaSwapClient, type RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'

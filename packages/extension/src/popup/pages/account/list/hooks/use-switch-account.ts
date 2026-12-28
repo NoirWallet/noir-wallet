@@ -1,4 +1,4 @@
-import { shouldSkipAccountListSwitch } from '@/popup/lib/effective-active-account'
+import { shouldSkipAccountListSwitch } from '@/popup/pages/account/list/utils/account-switch'
 import { useNavigate } from '@/popup/provider/Router'
 import type { AccountSwitchProps, AccountSwitchTarget } from '@/popup/hooks/useAccountSwitch'
 import type { AccountNetworksCatalogView } from '@/services/account/account-networks-client'

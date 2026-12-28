@@ -1,7 +1,7 @@
 import {
   resolveEffectiveActiveAccountIdentity,
   type ActiveAccountIdentity
-} from '@/popup/lib/effective-active-account'
+} from '@/core/accounts/active-account-identity'
 
 export type ReceiveEntryKind = 'shield' | 'listed' | 'active-public'
 

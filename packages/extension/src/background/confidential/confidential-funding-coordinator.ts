@@ -19,7 +19,6 @@ import {
   ConfidentialFundingQuotes,
   clusterDepositBinding,
   confidentialOwnerOrderMatches,
-  projectClusterFundingPreview,
   projectDepositFundingPreview,
   projectDirectFundingPreview,
   quoteDeadline
@@ -62,7 +61,6 @@ import { writeLocalActivity } from '@/infrastructure/persistence/repositories/lo
 import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import type { Network } from '@/types'
 import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
-import { NOIR_RECEIVE_REFERRAL } from '@/config/intents'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { developmentErrorArgs, logDevelopmentError, logger } from '@/lib/logger'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
@@ -154,7 +152,7 @@ import {
   type TransactionLifecycleStatus,
   type TransactionGraph
 } from '@/core/transactions/domain'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   broadcastSignedEvmTransaction,
   createConfiguredEvmRpcClient,
@@ -1789,20 +1787,6 @@ export class ConfidentialFundingCoordinator {
         ? requireConfidentialPea(destinationIdentity)
         : destinationIdentity.address)
     const principal = await this.resolveShieldAccountIdentity()
-    let depositQuote: ConfidentialQuote | undefined
-    if (input.sourceDomain !== 'shield') {
-      if (near) {
-        const binding = clusterDepositBinding(input, near.signerId, near.refundTo)
-        depositQuote = await this.quotes.quoteBound({
-          ...binding,
-          referral: NOIR_RECEIVE_REFERRAL,
-          dry: true
-        })
-        this.quotes.assertQuoteBinding(depositQuote, binding)
-      } else {
-        depositQuote = await this.clusterDepositQuote(input, sourceIdentity, 'prefetch', principal)
-      }
-    }
     let withdrawSigner = near?.signerId ?? principal.address
     if (input.sourceDomain === 'shield') {
       const preferred = this.isNearIncognitoCluster(input)
@@ -1825,18 +1809,16 @@ export class ConfidentialFundingCoordinator {
       })
       withdrawSigner = selected.identity.address
     }
-    const previews = await this.quotes.prepareWithdrawPreviews({
-      sourceAsset: input.source.protocolAssetId,
-      destinationAsset: input.destination.protocolAssetId,
-      spendRaw: depositQuote?.quote.amountOut ?? input.source.amountRaw,
+    return this.quotes.quoteClusterPreview(input, {
       signerId: withdrawSigner,
       recipient: destinationAddress,
-      slippageBps: input.slippageBps,
-      settlement: 'cluster'
+      nearDeposit: near ?? undefined,
+      quoteDeposit: () => this.clusterDepositQuote(input, sourceIdentity, 'prefetch', principal),
+      assertCurrentAccount: async () => {
+        const currentIdentity = await this.options.signer.resolveIdentity(sourceSigningChain)
+        this.assertSameAccount(sourceIdentity, currentIdentity)
+      }
     })
-    const currentIdentity = await this.options.signer.resolveIdentity(sourceSigningChain)
-    this.assertSameAccount(sourceIdentity, currentIdentity)
-    return projectClusterFundingPreview(depositQuote, previews, this.now())
   }
 
   private async previewDeposit(
@@ -1869,7 +1851,6 @@ export class ConfidentialFundingCoordinator {
           ? requireConfidentialPea(identity).toLowerCase()
           : identity.address)
     )
-    const referral = NOIR_RECEIVE_REFERRAL
     const principalViewer = shieldPrincipalViewer(principal)
     let depositViewer: OneClickViewer
     if (!near) {
@@ -1895,7 +1876,6 @@ export class ConfidentialFundingCoordinator {
       input,
       identity.addressIndex,
       binding,
-      referral,
       depositViewer,
       mode
     )
@@ -2339,17 +2319,12 @@ export class ConfidentialFundingCoordinator {
     const depositQuote = requiresDeposit
       ? await this.clusterDepositQuote(input, sourceIdentity, 'review')
       : undefined
-    const spendRaw = depositQuote?.quote.amountOut ?? input.source.amountRaw
     const clusterPrincipal = await this.resolveShieldAccountIdentity()
     const withdrawSigner = spendIdentity?.address ?? near?.signerId ?? clusterPrincipal.address
-    const previews = await this.quotes.prepareWithdrawPreviews({
-      sourceAsset: input.source.protocolAssetId,
-      destinationAsset: input.destination.protocolAssetId,
-      spendRaw,
+    const previews = await this.quotes.quoteClusterWithdrawPreviews(input, {
+      depositQuote,
       signerId: withdrawSigner,
-      recipient: destinationAddress,
-      slippageBps: input.slippageBps,
-      settlement: 'cluster'
+      recipient: destinationAddress
     })
     const preparedDeposit = depositQuote
       ? await this.prepareFundingDeposit(input, sourceIdentity, depositQuote)

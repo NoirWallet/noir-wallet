@@ -18,7 +18,7 @@ import {
   type NearEd25519PrivateKeyHoldInput
 } from '@/core/chains/near/imported-near-account'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import {
   NEAR_SHORT_ACCOUNT_INDEX,
   readNearDerivedPublicAccount

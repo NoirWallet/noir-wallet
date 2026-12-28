@@ -36,15 +36,15 @@ import {
 } from '@/lib/number-format'
 import { formatNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import {
   getQuoteDepositReviewFee,
   resolvePrivateQuoteAddress,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   selectWalletOwnedQuoteAssetExecution,
-  type PreparedQuoteDepositTransfer,
-  type QuoteDepositExecutionMode,
-  type WalletOwnedQuoteAsset
+  type PreparedQuoteDepositTransfer
 } from '@/services/swap/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
 import {
@@ -54,7 +54,7 @@ import {
 import type { AccountAddresses, FundingSource, Network } from '@/types'
 
 import { resolveAccountAvailableRaw } from '@/services/send/transfer-availability'
-import { readNearSwapBalanceRaw } from '@/services/swap/near-quote-asset-execution'
+import { readNearSwapBalanceRaw } from '@/core/chains/near/quote-asset-execution'
 import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
@@ -1063,12 +1063,4 @@ export function isSwapQuoteRefreshReady(
     target.scopeKey === request.scopeKey &&
     target.amount === request.amount
   )
-}
-
-/** Skip auto-focus when the user is already editing another text control. */
-export function shouldDeferSwapAmountFocus(activeElement: Element | null): boolean {
-  if (!activeElement || activeElement === document.body) return false
-  const tag = activeElement.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  return activeElement.getAttribute('contenteditable') === 'true'
 }

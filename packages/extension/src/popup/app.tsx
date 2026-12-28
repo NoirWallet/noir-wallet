@@ -26,7 +26,7 @@ import {
   connectExtensionPromptSurface,
   isExtensionPromptPath,
   reportExtensionPromptRoute
-} from '@/services/dapp/extension-prompt-surface'
+} from '@/popup/surface/extension-prompt-surface'
 import { resolveLegacyShieldFundsPath } from './pages/home/utils/home-navigation'
 import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 

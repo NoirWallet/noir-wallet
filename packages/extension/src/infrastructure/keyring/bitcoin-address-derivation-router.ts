@@ -14,11 +14,9 @@ import {
   deriveKeystoneBitcoinAccountAddress,
   deriveKeystoneMultiCoinBitcoinAddress
 } from '@/lib/keystone'
-import type {
-  CredentialRepository,
-  StorageV2ReadRepository,
-  StorageV2Snapshot
-} from '@/ports/repositories'
+import type { CredentialRepository } from '@/core/keyring/ports/credential-repository'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { readActiveHardwareCredential } from './active-hardware-credential-inventory'
 import type { BitcoinAddressDerivationPort } from './multichain/bitcoin-derivation-client'
 

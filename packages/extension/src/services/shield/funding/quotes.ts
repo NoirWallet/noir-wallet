@@ -1,8 +1,4 @@
-import {
-  NOIR_RECEIVE_REFERRAL,
-  NOIR_SEND_REFERRAL,
-  type NoirIntentsReferral
-} from '@/config/intents'
+import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
 import { isAddress } from 'viem'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
@@ -256,6 +252,55 @@ export class ConfidentialFundingQuotes {
         throw fallbackError
       }
     }
+  }
+
+  async quoteClusterPreview(
+    input: PrepareConfidentialFundingInput,
+    options: {
+      signerId: string
+      recipient: string
+      nearDeposit?: { signerId: string; refundTo: string }
+      quoteDeposit: () => Promise<ConfidentialQuote>
+      assertCurrentAccount: () => Promise<void>
+    }
+  ): Promise<ConfidentialFundingPreview> {
+    let depositQuote: ConfidentialQuote | undefined
+    if (input.sourceDomain !== 'shield') {
+      if (options.nearDeposit) {
+        const { signerId, refundTo } = options.nearDeposit
+        const binding = clusterDepositBinding(input, signerId, refundTo)
+        depositQuote = await this.quoteBound({
+          ...binding,
+          referral: NOIR_RECEIVE_REFERRAL,
+          dry: true
+        })
+        this.assertQuoteBinding(depositQuote, binding)
+      } else {
+        depositQuote = await options.quoteDeposit()
+      }
+    }
+    const previews = await this.quoteClusterWithdrawPreviews(input, {
+      depositQuote,
+      signerId: options.signerId,
+      recipient: options.recipient
+    })
+    await options.assertCurrentAccount()
+    return projectClusterFundingPreview(depositQuote, previews, this.now())
+  }
+
+  quoteClusterWithdrawPreviews(
+    input: PrepareConfidentialFundingInput,
+    options: { depositQuote: ConfidentialQuote | undefined; signerId: string; recipient: string }
+  ) {
+    return this.prepareWithdrawPreviews({
+      sourceAsset: input.source.protocolAssetId,
+      destinationAsset: input.destination.protocolAssetId,
+      spendRaw: options.depositQuote?.quote.amountOut ?? input.source.amountRaw,
+      signerId: options.signerId,
+      recipient: options.recipient,
+      slippageBps: input.slippageBps,
+      settlement: 'cluster'
+    })
   }
 
   async quoteDirectFundingPreview(
@@ -675,10 +720,10 @@ export class ConfidentialFundingQuotes {
     input: PrepareConfidentialFundingInput,
     addressIndex: number,
     binding: Omit<ConfidentialQuoteBinding, 'refundType'> & { readonly refundType: 'ORIGIN_CHAIN' },
-    referral: NoirIntentsReferral,
     depositViewer: OneClickViewer,
     mode: 'prefetch' | 'review'
   ): Promise<ConfidentialQuote> {
+    const referral = NOIR_RECEIVE_REFERRAL
     const key = await fingerprintConfidentialValue({
       network: input.network,
       keyDomainId: input.keyDomainId,
@@ -772,7 +817,7 @@ export function sumFundingQuoteOutputs(quotes: readonly ConfidentialQuote[]) {
   }
 }
 
-export function projectClusterFundingPreview(
+function projectClusterFundingPreview(
   depositQuote: ConfidentialQuote | undefined,
   previews: Readonly<{ quotes: readonly ConfidentialQuote[] }>,
   now: number

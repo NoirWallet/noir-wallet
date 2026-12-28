@@ -6,6 +6,7 @@ import type {
 import { nearGasStationReviewDraft } from '@/services/gas-station/review'
 import { runWalletConfirm } from '@/services/hardware/wallet-signing'
 import type {
+  ConfidentialFundingPreview,
   ConfidentialFundingPlan,
   ConfidentialFundingReview
 } from '@/services/shield/funding/model'
@@ -18,8 +19,11 @@ import {
   canOpenShieldActivity,
   hasShieldTransferStarted,
   isUnsignedShieldTerminal,
-  matchesExternalShieldWithdrawReview
+  matchesExternalShieldWithdrawReview,
+  type ShieldFundingAsset
 } from '@/services/shield/transfer'
+import type { QuoteReviewCandidate, QuoteTerms } from '@/services/swap/quote-review'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 export function buildConfidentialGasStationDraft(input: {
   intentKey: string
@@ -147,10 +151,28 @@ export function buildConfidentialSwapPayment(
   })
 }
 
+export function confidentialQuoteTerms(
+  quote: ConfidentialFundingPreview | ConfidentialFundingReview
+): QuoteTerms {
+  return 'planId' in quote
+    ? {
+        expected: quote.expectedOutputRaw,
+        minimum: quote.minimumOutputRaw,
+        appFeeBps: quote.quoteAppFeeBps,
+        withdrawFee: quote.quoteWithdrawFeeRaw
+      }
+    : {
+        expected: quote.amountOutRaw,
+        minimum: quote.minimumOutputRaw,
+        appFeeBps: quote.appFeeBps
+      }
+}
+
 export function acceptConfidentialFundingReview(
   review: ConfidentialFundingReview,
   isCurrent: boolean,
-  validate?: (review: ConfidentialFundingReview) => string | undefined
+  validate?: (review: ConfidentialFundingReview) => string | undefined,
+  stage?: (candidate: QuoteReviewCandidate) => boolean
 ) {
   if (!isCurrent) {
     if (review.phase === 'prepared')
@@ -163,8 +185,39 @@ export function acceptConfidentialFundingReview(
       void confidentialFundingClient.cancel(review.planId).catch(() => {})
       throw new Error(failure)
     }
+    if (
+      stage &&
+      !stage({
+        id: JSON.stringify([review.planId, review.payloadFingerprint]),
+        terms: confidentialQuoteTerms(review),
+        expiresAt: review.expiresAt
+      })
+    ) {
+      void confidentialFundingClient.cancel(review.planId).catch(() => {})
+      return
+    }
   }
   return review
+}
+
+export function buildConfidentialSendPending(
+  review: ConfidentialFundingReview,
+  draft: Readonly<{
+    request: PrepareConfidentialFundingRequest
+    source: ShieldFundingAsset
+    destination: ShieldFundingAsset
+    amount: string
+    sourcePriceUsd: string | undefined
+  }>
+) {
+  return {
+    ...draft,
+    review,
+    amount:
+      draft.request.swapType === 'EXACT_OUTPUT'
+        ? formatBaseUnitDecimalAmount(review.sourceAmountRaw, draft.source.asset.metadata.decimals)
+        : draft.amount
+  }
 }
 
 export function matchesConfidentialSendReview(

@@ -1,7 +1,7 @@
 import { parseActivityReadModel } from '@/core/activity'
 import type { ActivityReadOptions } from '@/core/chains/contracts/history'
 import { parseChainId } from '@/core/chains/registry'
-import { EvmWalletClientError, parseRuntimeError } from '@/ports/runtime/evm-wallet-response'
+import { EvmWalletClientError, parseRuntimeError } from '@/core/chains/evm/runtime-response'
 import {
   createWalletRuntimeClient,
   sendWalletRuntimeMessage,

@@ -14,7 +14,7 @@ import type {
   TransactionListQuery,
   TransactionMutationResult,
   TransactionRepository
-} from '@/ports/repositories'
+} from '@/core/transactions/transaction-repository'
 import {
   applyParsedTransactionMutation,
   backfillConfidentialEvmOrigin,

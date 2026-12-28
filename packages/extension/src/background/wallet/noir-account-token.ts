@@ -1,6 +1,6 @@
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { Network } from '@/types'
 import { AccountTokenClient } from '@/services/gas-station/api/account-token'
 import { credentialSession } from './credential-session'

@@ -132,7 +132,7 @@ import { shouldMarkSyncJobInterrupted, syncJobStore } from '@/lib/sync-job-store
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
-} from '@/core/wallet/spendability-recovery'
+} from './spendability-recovery'
 import { isSyncOccupyingWallet } from '../../sync/sync-status-policy'
 import { clearSyncAbort, signalSyncAbort } from '@/lib/sync-abort'
 import {

@@ -14,7 +14,7 @@ import type {
   TransactionListQuery,
   TransactionMutationResult,
   TransactionRepository
-} from '@/ports/repositories'
+} from '@/core/transactions/transaction-repository'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { ChainId } from '@/core/chains/domain'
 import {

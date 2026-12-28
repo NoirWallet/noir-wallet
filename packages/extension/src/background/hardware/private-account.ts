@@ -1,5 +1,5 @@
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { StorageV2Snapshot } from '@/ports/repositories'
+import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
 import { hexToBytes } from 'viem'
 import { ed25519 } from '@noble/curves/ed25519'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'

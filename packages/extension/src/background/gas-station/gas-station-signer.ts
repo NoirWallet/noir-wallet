@@ -11,7 +11,7 @@ import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToBase64 } from '@/lib/bytes'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { Network } from '@/types'
 import { credentialSession } from '../wallet/credential-session'
 import {

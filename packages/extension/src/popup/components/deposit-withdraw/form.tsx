@@ -45,7 +45,6 @@ import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEsti
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import {
-  clusterTransferEstimate,
   estimateDirectTransfer,
   formatBalanceTransferFee,
   formatTransferQuoteMinimumError
@@ -66,6 +65,13 @@ import {
   confirmConfidentialFundingReview,
   continueGasFundedConfidentialReview
 } from '@/services/workflows/confidential-funding-review'
+import {
+  estimateConfidentialMove,
+  estimateConfidentialMoveMaximum,
+  estimateDirectMoveMaximum,
+  moveEstimateFeeSelection,
+  previewConfidentialMoveFee
+} from '@/services/workflows/move-estimate'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -97,16 +103,11 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/popup/components/ui/dialog'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
-import { createNativeTransferSource } from '@/services/send/transfer-maximum'
-import { estimateRheaRouteMaximum } from '@/services/swap/rhea/route-maximum'
-import {
-  fallbackTransferMaximum,
-  spendableNativeMaximumRaw
-} from '@/core/transactions/transfer-maximum'
+import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import {
   listBalanceTransferAssetPickerRows,
@@ -1468,6 +1469,20 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
   const [stationPaysGas, setStationPaysGas] = useState(false)
   const nativeFeeFromAsset =
     from !== 'shield' && selected?.asset.asset.kind === 'native' && !stationPaysGas
+  const confidentialMoveRoute =
+    selected && effective && managedAsset
+      ? {
+          network: currentNetwork,
+          keyDomainId: effective.walletId,
+          accountId: effective.accountId,
+          from,
+          to,
+          asset: selected.asset,
+          chain: selected.chain,
+          managed: managedAsset,
+          slippageBps
+        }
+      : null
   const maximum = useMaximumSelection({
     scope: maximumScope,
     priceUsd: currentPriceUsd,
@@ -1522,66 +1537,26 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                 },
                 currentPriceUsd
               ),
-            estimate: async () => {
-              if (clusterSelected || fundingRoute) {
-                if (!managedAsset || !effective) {
-                  throw new Error('Cluster maximum is unavailable')
-                }
-                const probeRaw = (BigInt(maximumBalanceRaw) / 2n || 1n).toString()
-                const fee = clusterSelected
-                  ? await confidentialFundingClient.previewClusterNetworkFee({
-                      ...buildClusterPreviewRequest(probeRaw),
-                      feeSelection: evmMoveFee
-                    })
-                  : await confidentialFundingClient.previewSourceNetworkFee({
-                      ...buildDepositPreviewRequest(probeRaw),
-                      ...(selected.chain.chain.family === 'evm' ? { feeSelection: evmMoveFee } : {})
-                    })
-                if (!fee) throw new Error('Cluster network fee is unavailable')
-                return {
-                  amountRaw: spendableNativeMaximumRaw(maximumBalanceRaw, fee.raw),
-                  networkFeeRaw: fee.raw,
-                  networkFeeSymbol: fee.symbol,
-                  networkFeeDecimals: fee.decimals
-                }
-              }
-              const tokenIn = toWalletEvmQuoteToken(selected.asset)
-              const tokenOut = privateTransferDestination
-                ? toWalletEvmQuoteToken(privateTransferDestination.asset)
-                : tokenIn
-              if (
-                selected.chain.chain.family !== 'evm' ||
-                !source ||
-                !tokenIn ||
-                !tokenOut ||
-                !directRecipient
-              ) {
-                throw new Error('Transfer maximum is unavailable')
-              }
-              return estimateRheaRouteMaximum({
-                source: {
-                  ...createNativeTransferSource({
+            estimate: () =>
+              clusterSelected || fundingRoute
+                ? estimateConfidentialMoveMaximum(
+                    confidentialMoveRoute,
+                    clusterSelected ? 'cluster' : 'deposit',
+                    maximumBalanceRaw,
+                    evmMoveFee
+                  )
+                : estimateDirectMoveMaximum({
                     asset: selected.asset,
                     chain: selected.chain,
-                    availableRaw: maximumBalanceRaw
-                  }),
-                  family: 'evm',
-                  refundAddress: source.sender,
-                  sourceAssetId: selected.asset.asset.id
-                },
-                tokenIn,
-                tokenOut,
-                recipient: directRecipient,
-                confidential: true,
-                purpose: crossChainPrivateTransfer
-                  ? 'private-cross-chain-withdraw'
-                  : 'private-transfer',
-                executionMode: source.executionMode,
-                slippageBps,
-                quoteMode,
-                ...(evmMoveFee.kind === 'tier' ? { feeTier: evmMoveFee.tier } : {})
-              })
-            }
+                    destinationAsset: privateTransferDestination?.asset,
+                    balanceRaw: maximumBalanceRaw,
+                    source,
+                    recipient: directRecipient,
+                    crossChain: crossChainPrivateTransfer,
+                    slippageBps,
+                    quoteMode,
+                    feeSelection: evmMoveFee
+                  })
           }
         : undefined
   })
@@ -1613,20 +1588,6 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
           maximumRaw: null
         })
       : null
-  const buildClusterPreviewRequest = (amountRaw: string) =>
-    buildShieldTransferRequest({
-      network: currentNetwork,
-      keyDomainId: effective!.walletId,
-      accountId: effective!.accountId,
-      from,
-      to,
-      method: 'cluster',
-      amountRaw,
-      asset: selected!.asset,
-      chain: selected!.chain,
-      managed: managedAsset!,
-      slippageBps
-    })
   const amountDraft = maxSelected ? (selectedAmount ?? '') : manualAmount
   const amountDecimals = selected?.asset.metadata.decimals
   const currentAmount = isAmountDraft(
@@ -1729,7 +1690,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         executionMode: source!.executionMode,
         slippageBps,
         quoteMode,
-        feeSelection: evmMoveFee.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : evmMoveFee,
+        feeSelection: moveEstimateFeeSelection(evmMoveFee),
         ...(gasStationSupported ? { stationPaysGas: true } : {}),
         signal
       })
@@ -1738,30 +1699,12 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
   const clusterEstimate = useBalanceTransferEstimate({
     enabled: quoteClusterMethod,
     requestKey: clusterEstimateKey,
-    estimate: async signal => {
-      const preview = await confidentialFundingClient.preview(
-        buildClusterPreviewRequest(estimateAmountRaw!)
-      )
-      signal.throwIfAborted()
-      return clusterTransferEstimate(estimateAmountRaw!, preview)
-    }
+    estimate: signal =>
+      estimateConfidentialMove(confidentialMoveRoute!, 'cluster', estimateAmountRaw!, signal)
   })
   const clusterQuoted = clusterEstimate.value !== null
   const depositSelected = Boolean(shieldPair && from !== 'shield' && !clusterSelected)
   const depositEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${shieldAccountAddress}:${managedAsset?.protocolAssetId ?? ''}:deposit`
-  const buildDepositPreviewRequest = (amountRaw: string) =>
-    buildFixedShieldFundsRequest({
-      network: currentNetwork,
-      keyDomainId: effective!.walletId,
-      accountId: effective!.accountId,
-      amountRaw,
-      asset: selected!.asset,
-      chain: selected!.chain,
-      managed: managedAsset!,
-      slippageBps,
-      direction: 'shield',
-      accountDomain: from === 'private' ? 'private' : 'public'
-    })
   const depositEstimate = useBalanceTransferEstimate({
     enabled: Boolean(
       depositSelected &&
@@ -1774,13 +1717,8 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       !preparedShield
     ),
     requestKey: depositEstimateKey,
-    estimate: async signal => {
-      const preview = await confidentialFundingClient.preview(
-        buildDepositPreviewRequest(estimateAmountRaw!)
-      )
-      signal.throwIfAborted()
-      return clusterTransferEstimate(estimateAmountRaw!, preview)
-    }
+    estimate: signal =>
+      estimateConfidentialMove(confidentialMoveRoute!, 'deposit', estimateAmountRaw!, signal)
   })
   const depositQuoted = depositEstimate.value !== null
   const shieldReviewKeyForFee = (feeSelection: EvmFeeSelection) =>
@@ -1825,31 +1763,29 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
       (selected?.chain.chain.family === 'evm' || selected?.chain.chain.family === 'near'),
     requestKey: `${clusterEstimateKey}:${evmMoveFee.kind === 'tier' ? 'tier' : JSON.stringify(evmMoveFee)}:${gasStationSupported}`,
     estimate: () =>
-      confidentialFundingClient.previewClusterNetworkFee({
-        ...buildClusterPreviewRequest(estimateAmountRaw!),
-        ...(selected?.chain.chain.family === 'evm'
-          ? {
-              feeSelection:
-                evmMoveFee.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : evmMoveFee
-            }
-          : {}),
-        ...(gasStationSupported ? { stationPaysGas: true } : {})
-      })
+      previewConfidentialMoveFee(
+        confidentialMoveRoute!,
+        'cluster',
+        estimateAmountRaw!,
+        evmMoveFee,
+        {
+          stationPaysGas: gasStationSupported
+        }
+      )
   }).value
   const depositNetworkFeeEstimate = useBalanceTransferEstimate({
     enabled: depositQuoted && Boolean(estimateAmountRaw),
     requestKey: `${depositEstimateKey}:${evmMoveFee.kind === 'tier' ? 'tier' : JSON.stringify(evmMoveFee)}:${gasStationSupported}`,
     estimate: () =>
-      confidentialFundingClient.previewSourceNetworkFee({
-        ...buildDepositPreviewRequest(estimateAmountRaw!),
-        ...(selected?.chain.chain.family === 'evm'
-          ? {
-              feeSelection:
-                evmMoveFee.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : evmMoveFee
-            }
-          : {}),
-        ...(gasStationSupported ? { stationPaysGas: true } : {})
-      })
+      previewConfidentialMoveFee(
+        confidentialMoveRoute!,
+        'deposit',
+        estimateAmountRaw!,
+        evmMoveFee,
+        {
+          stationPaysGas: gasStationSupported
+        }
+      )
   })
   const depositNetworkFee = depositNetworkFeeEstimate.value
   const heldDepositNetworkFee = useRef(depositNetworkFee)

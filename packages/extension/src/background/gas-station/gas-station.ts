@@ -1,6 +1,10 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { GasStationWithdrawalIntent } from '@/core/gas-station/withdrawal-intent'
+import {
+  canWithdrawGasStationAmount,
+  gasStationWithdrawalIntentAmountRaw
+} from '@/core/gas-station/withdrawal-amount'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   getEvmNetworkConfigs,
@@ -19,7 +23,7 @@ import {
   resolveGasStationPrimaryAccountFromSnapshot
 } from '@/core/gas-station/signer-selection'
 import { supportsGasStationSigning } from '@/core/gas-station/signing'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 import type { FundingSource, Network } from '@/types'
 import { resolveZcashOneClickViewer } from '../swap/one-click/one-click-status-signing'
 import {
@@ -171,16 +175,6 @@ async function readRecovery(): Promise<Recovery | null> {
   const value: unknown = (await chrome.storage.session.get(RECOVERY_KEY))[RECOVERY_KEY]
   return isRecovery(value) ? value : null
 }
-const USD = /^-?(?:0|[1-9]\d*)(?:\.\d{1,6})?$/
-function units(value: string): bigint {
-  if (value.length > 80 || !USD.test(value)) throw new Error('Invalid withdrawal amount')
-  const [whole, fraction = ''] = value.split('.')
-  const negative = whole.startsWith('-')
-  const magnitude =
-    BigInt(negative ? whole.slice(1) : whole) * 1_000_000n +
-    BigInt((fraction + '000000').slice(0, 6))
-  return negative ? -magnitude : magnitude
-}
 function parseIntent(input: unknown): GasStationWithdrawalIntent {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new Error('Invalid withdrawal intent')
@@ -191,8 +185,7 @@ function parseIntent(input: unknown): GasStationWithdrawalIntent {
     (fields.token !== 'USDC' && fields.token !== 'USDT') ||
     typeof fields.recipient !== 'string' ||
     typeof fields.amount !== 'string' ||
-    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(fields.amount) ||
-    units(fields.amount) <= 0n
+    gasStationWithdrawalIntentAmountRaw(fields.amount) === null
   )
     throw new Error('Invalid withdrawal intent')
   const recipient = fields.chain === 'sol' ? fields.recipient : fields.recipient.toLowerCase()
@@ -257,7 +250,7 @@ async function validate(
     )
   )
     throw new Error('Withdrawal destination or asset unavailable')
-  if (units(balance.debt) !== 0n || units(balance.available) < units(amount))
+  if (!canWithdrawGasStationAmount(gasStationWithdrawalIntentAmountRaw(amount), balance, 'exact'))
     throw new Error('Insufficient available Gas Station balance')
   await assertScope(entry, dependencies)
 }

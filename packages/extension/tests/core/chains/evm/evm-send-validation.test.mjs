@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmSendPrepareError, resolveEvmSendNetworkFeeNotice } from '../../../../src/popup/lib/evm-send-feedback.ts'
+import { getEvmSendPrepareError, resolveEvmSendNetworkFeeNotice } from '../../../../src/popup/components/transaction/evm-send-feedback.ts'
 import { getEvmSendNativeFeeError, getEvmTokenFeeBalanceError, getEvmTransferBalanceError, resolveEvmNativeMaximumAmount } from '../../../../src/services/send/evm-send-validation.ts'
 import { buildAddToPrivateEvmPath, buildMoveToMainEvmPath, buildPrivateEvmTransferPath, buildPrivateGasFundingPath } from '../../../../src/services/send/evm-send-routing.ts'
 import {

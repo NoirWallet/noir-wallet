@@ -1,15 +1,15 @@
 import { nearTokenRegistrationDepositRaw } from '@/services/send/send-transfer-model'
 import { scopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
-import { selectNearQuoteAssetExecution } from '@/services/swap/near-quote-asset-execution'
+import { selectNearQuoteAssetExecution } from '@/core/chains/near/quote-asset-execution'
 import {
   balanceMaximum,
   maximumProbeIntent,
   type TransferMaximumInput
 } from '@/services/send/transfer-maximum'
+import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
 import {
   nearIntentsDepositIntent,
   reviewedTransfer,
-  type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import {

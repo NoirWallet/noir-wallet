@@ -4,7 +4,7 @@ import type { AccountNetworkFamily } from '@/core/wallet/account-network-selecti
 import type { TransactionAccountScope } from '@/core/transactions/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { isStoredAccountNetworkEnabledForSource } from '@/lib/wallet-metadata-storage'
-import type { StorageV2ReadRepository } from '@/ports/repositories'
+import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
 
 interface TransferAccountContext {
   readonly chainAccount: {

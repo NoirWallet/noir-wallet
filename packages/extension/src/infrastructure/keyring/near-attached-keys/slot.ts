@@ -12,7 +12,7 @@ import {
 import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
   type EncryptedCredentialEnvelopeRecord
-} from '@/ports/repositories'
+} from '@/core/keyring/ports/credential-repository-types'
 import { parseCredentialTransactionId } from '@/infrastructure/persistence/schema'
 import {
   authenticatePrivateKeyCredentialEnvelope,

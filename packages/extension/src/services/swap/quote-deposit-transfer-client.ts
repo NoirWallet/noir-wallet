@@ -1,3 +1,9 @@
+import type {
+  QuoteDepositInput,
+  QuoteFundingInput,
+  WalletOwnedQuoteAsset
+} from '@/core/chains/contracts/quote-deposit'
+import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
 import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
@@ -81,8 +87,6 @@ import {
   type TransferMaximumEstimator,
   type TransferMaximumInput
 } from '@/services/send/transfer-maximum'
-
-export type QuoteDepositExecutionMode = 'main' | 'private'
 
 export function getQuoteDepositCapabilities(
   account: AccountNetworksView | null | undefined,
@@ -220,24 +224,6 @@ export async function openQuoteDepositInteraction(
   return openMultichainHardwareSignTab(transactionId, family, fromSidePanel)
 }
 
-interface WalletOwnedQuoteAssetBase {
-  readonly sourceAssetId: string
-  readonly asset: PortfolioAssetView
-  readonly networkFeeAsset: PortfolioAssetView
-  readonly chain: PortfolioChainView
-  readonly refundAddress: string
-}
-
-export type WalletOwnedQuoteAsset = Readonly<
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'evm' })
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'solana' })
-  | (WalletOwnedQuoteAssetBase & { readonly family: 'near' })
-  | (WalletOwnedQuoteAssetBase & {
-      readonly family: 'bitcoin'
-      readonly bitcoinAddressType: BitcoinSupportedAddressType
-    })
->
-
 type DepositFamily = WalletOwnedQuoteAsset['family']
 type ReviewedAdapters = Pick<typeof quoteTransferAdapters, DepositFamily>
 type ReviewedTransferClients = {
@@ -300,24 +286,10 @@ export async function loadQuoteDepositEvmFeePreviews(
   return getEvmFeeTierPreviews(estimate, source.networkFeeAsset.metadata, reviewedTier)
 }
 
-interface QuoteFundingInput {
-  readonly source: WalletOwnedQuoteAsset
-  readonly depositAddress: string
-  readonly feeTier?: NetworkFeeTier
-  readonly executionMode?: QuoteDepositExecutionMode
-  readonly stationPaysGas?: boolean
-}
-
 export interface QuoteMaximumInput
   extends
     QuoteFundingInput,
     Pick<TransferMaximumInput, 'feeSelection' | 'evmTransaction' | 'quotedAmountRaw'> {}
-
-export interface QuoteDepositInput extends QuoteFundingInput {
-  readonly amountRaw: string
-  readonly nearIntentsBinding?: NearIntentsTransactionBinding
-  readonly rheaSwapBinding?: RheaSwapTransactionBinding
-}
 
 export interface QuoteDepositTransferClient {
   readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>

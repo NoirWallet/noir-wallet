@@ -1,6 +1,6 @@
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
-import type { StorageV2GenerationId } from '@/ports/repositories'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 type RuntimeMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
 

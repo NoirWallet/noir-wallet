@@ -2,29 +2,19 @@ import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from '@/i18n'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useSettingsStore } from '@/store/settings-store'
-import { isFundingSource } from '@/core/zcash/address'
-import { marginalFeeForTier } from '@/core/zcash/fee-policy'
-import type { FeeTier, QuotedFeeEstimate } from '@/config/fee'
-import type { AddressType } from '@/types/wallet'
-import { getResponseErrorMessage } from '@/lib/errors'
-import { hasEnoughTransparentBalanceToShield } from '@/core/zcash/shielding'
+import type { FeeTier } from '@/config/fee'
 import {
-  readBonsaiApprovalFee,
+  estimateApprovalFee,
+  loadEvmApprovalFeeTierPreviews,
   readShieldDepositFee,
+  readShieldDepositFeeDeadline,
+  readZcashApprovalFeePolicy,
+  recheckTieredApprovalFee,
   renewShieldDepositFee
 } from '@/services/dapp/dapp-approval-request'
-import {
-  estimateNetworkFeeTierPreviews,
-  type NetworkFeePreviews
-} from '@/services/send/network-fee-presentation'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import {
-  readDappEvmFeeSelection,
-  readDappNetworkFeeTier,
-  readFeePreviewRaw,
-  readNativeCurrency
-} from '../utils/fees'
+import { readDappEvmFeeSelection, readDappNetworkFeeTier, readNativeCurrency } from '../utils/fees'
 import type { ApprovalActionFlags } from '../utils/actions'
 import type { ApprovalRequestState } from './use-request'
 
@@ -33,13 +23,8 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
   const shieldFeeSubscription = useRef<AbortController | null>(null)
-  const requestData = input.request?.data
-  const hasShieldDepositFee =
-    input.request?.action === 'shieldReceive' &&
-    typeof requestData === 'object' &&
-    requestData !== null &&
-    'networkFeeExpiresAt' in requestData
-  const shieldFeeDeadline = hasShieldDepositFee ? Number(input.data.networkFeeExpiresAt) || 0 : null
+  const shieldFeeDeadline = readShieldDepositFeeDeadline(input.request, input.data)
+  const hasShieldDepositFee = shieldFeeDeadline !== null
   const applyShieldFee = useCallback(
     (fee: ReturnType<typeof readShieldDepositFee>) => {
       input.setData((previous: Record<string, unknown>) => ({
@@ -64,36 +49,13 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
     }
   }, [input.requestId, shieldFeeDeadline, input.isLoading, input.error, applyShieldFee])
 
-  const fundingSource: AddressType = isFundingSource(input.data.fundingSource)
-    ? input.data.fundingSource
-    : 'shielded'
-  const isBonsai = (isSend || isShield) && fundingSource === 'bonsai'
-  const bonsaiFee = isBonsai ? readBonsaiApprovalFee(input.data.bonsaiFeeZats) : null
-  const usesFeeTiers = (isSend || isShield) && !isBonsai
-  const hasEnoughShieldingBalance =
-    !isShield || isBonsai || hasEnoughTransparentBalanceToShield(input.data.amount)
+  const { fundingSource, isBonsai, bonsaiFee, usesFeeTiers, hasEnoughShieldingBalance } =
+    readZcashApprovalFeePolicy(input.data, { isSend, isShield })
 
-  const estimateApprovalFee = useCallback(
-    async (tier: FeeTier): Promise<QuotedFeeEstimate> => {
+  const estimate = useCallback(
+    async (tier: FeeTier) => {
       if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
-      const response = await chrome.runtime.sendMessage({
-        type: 'ESTIMATE_APPROVAL_FEE',
-        requestId: input.requestId,
-        feeTier: tier
-      })
-      if (
-        response?.error ||
-        typeof response?.fee !== 'string' ||
-        typeof response?.marginalFeeZats !== 'string' ||
-        !response.feeQuote
-      ) {
-        throw new Error(getResponseErrorMessage(response) || t('dapp.feeEstimateFailed'))
-      }
-      return {
-        feeZats: response.fee,
-        marginalFeeZats: response.marginalFeeZats,
-        feeQuote: response.feeQuote
-      }
+      return estimateApprovalFee(input.requestId, tier, t('dapp.feeEstimateFailed'))
     },
     [input.requestId, t]
   )
@@ -105,7 +67,7 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
     memo: input.data.memo,
     fundingSource,
     feeTier,
-    estimate: usesFeeTiers ? estimateApprovalFee : undefined,
+    estimate: usesFeeTiers ? estimate : undefined,
     enabled: usesFeeTiers && input.walletReady && hasEnoughShieldingBalance
   })
   const retryFee = usesFeeTiers && feeEstimate.error
@@ -126,25 +88,19 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
   const recheckTieredFee = async () => {
     const { feeQuote, feeZats } = feeEstimate
     if (!tieredFeeReady || !feeQuote || feeZats === null) return null
-    const marginalFeeZats = marginalFeeForTier(feeTier, feeQuote.standardMarginalFeeZats)
-    const approvalFee = await chrome.runtime.sendMessage({
-      type: 'ESTIMATE_APPROVAL_FEE',
-      requestId: input.requestId,
-      marginalFeeZats,
-      feeQuoteId: feeQuote.id
+    const approvalFee = await recheckTieredApprovalFee(input.requestId, {
+      feeQuote,
+      feeZats,
+      feeTier
     })
     if (
       latestFee.current.feeQuote?.id !== feeQuote.id ||
       latestFee.current.feeZats !== feeZats ||
-      latestFee.current.feeTier !== feeTier ||
-      approvalFee?.error ||
-      approvalFee?.marginalFeeZats !== String(marginalFeeZats) ||
-      approvalFee?.feeQuote?.id !== feeQuote.id ||
-      approvalFee?.fee !== String(feeZats)
+      latestFee.current.feeTier !== feeTier
     ) {
       return null
     }
-    return { marginalFeeZats, feeQuoteId: feeQuote.id, feeTier, feeZats }
+    return approvalFee
   }
 
   const updateFeeReview = async (...args: Parameters<ApprovalRequestState['updateReview']>) => {
@@ -159,47 +115,34 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
 
   const handleNetworkFeeTierChange = (feeTier: NetworkFeeTier) =>
     updateFeeReview(
-      { type: 'DAPP_NETWORK_FEE_TIER_CHANGE', feeTier },
+      { kind: 'network-fee-tier', feeTier },
       'send.updateFeeFailed',
       'dapp.invalidFeeReview'
     )
 
   const handleEvmApprovalAmountChange = (amountRaw: string) =>
     updateFeeReview(
-      { type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE', amountRaw },
+      { kind: 'evm-approval-amount', amountRaw },
       'dapp.capUpdateFailed',
       'dapp.invalidCapReview'
     )
 
   const handleEvmFeeSelectionChange = (feeSelection: EvmFeeSelection) =>
     updateFeeReview(
-      { type: 'DAPP_EVM_FEE_SELECTION_CHANGE', feeSelection },
+      { kind: 'evm-fee-selection', feeSelection },
       'send.updateFeeFailed',
       'dapp.invalidFeeReview'
     )
 
   const dappNetworkFeeTier = readDappNetworkFeeTier(input.data)
   const dappEvmFeeSelection = readDappEvmFeeSelection(input.data)
-  const loadEvmFeeTierPreviews = useCallback(async (): Promise<NetworkFeePreviews> => {
+  const loadEvmFeeTierPreviews = useCallback(async () => {
     if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
-    const response: unknown = await chrome.runtime.sendMessage({
-      type: 'DAPP_EVM_FEE_TIER_PREVIEWS',
-      requestId: input.requestId
-    })
-    if (!response || typeof response !== 'object' || Array.isArray(response)) {
-      throw new Error(t('dapp.feePreviewUnavailable'))
-    }
-    const error = Reflect.get(response, 'error')
-    if (typeof error === 'string') throw new Error(error)
-    const values = Reflect.get(response, 'previews')
-    if (!values || typeof values !== 'object' || Array.isArray(values)) {
-      throw new Error(t('dapp.invalidFeePreview'))
-    }
-    const { symbol, decimals } = readNativeCurrency(input.data)
-    return estimateNetworkFeeTierPreviews(
-      async tier => readFeePreviewRaw(values, tier),
-      { symbol, decimals },
-      dappEvmFeeSelection.kind === 'tier' ? dappEvmFeeSelection.tier : undefined
+    return loadEvmApprovalFeeTierPreviews(
+      input.requestId,
+      readNativeCurrency(input.data),
+      dappEvmFeeSelection,
+      { unavailable: t('dapp.feePreviewUnavailable'), invalid: t('dapp.invalidFeePreview') }
     )
   }, [
     input.requestId,

@@ -1,11 +1,8 @@
 import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
 import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import { scopedTransfer, type TransferScope } from '../account-transfer'
-import {
-  reviewedTransfer,
-  type QuoteDepositInput,
-  type ReviewedTransferClient
-} from '../wallet-runtime-client'
+import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
+import { reviewedTransfer, type ReviewedTransferClient } from '../wallet-runtime-client'
 import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 import {
   bitcoinWalletClient,

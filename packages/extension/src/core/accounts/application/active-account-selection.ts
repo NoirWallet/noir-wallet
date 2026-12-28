@@ -5,7 +5,7 @@ import {
   type StorageV2GenerationId,
   type StorageV2Snapshot,
   type StorageV2SourceFingerprint
-} from '@/ports/repositories'
+} from '@/core/storage/storage-v2-types'
 import { createWalletSetCatalog, switchActiveAccount } from './wallet-set-catalog'
 
 export interface BuildActiveAccountSelectionSnapshotInput {

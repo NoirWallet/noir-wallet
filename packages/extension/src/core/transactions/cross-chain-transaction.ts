@@ -1,6 +1,6 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { QuoteBinding, Transaction, TransactionStatus, TransactionType } from '@/types'
-import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
+import type { TransactionLifecycleStatus } from './domain'
 
 export interface CrossChainRoute {
   destinationAsset?: string

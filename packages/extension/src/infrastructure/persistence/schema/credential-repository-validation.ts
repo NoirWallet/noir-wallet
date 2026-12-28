@@ -20,9 +20,9 @@ import {
   type CredentialTransactionOperation,
   type CredentialTransactionPhase,
   type CredentialTransition,
-  type EncryptedCredentialEnvelopeRecord,
-  type StorageV2GenerationId
-} from '@/ports/repositories'
+  type EncryptedCredentialEnvelopeRecord
+} from '@/core/keyring/ports/credential-repository-types'
+import type { StorageV2GenerationId } from '@/core/storage/storage-v2-types'
 
 export const CREDENTIAL_REPOSITORY_LIMITS = Object.freeze({
   encryptedPayloadBytes: 16 * 1024 * 1024,

@@ -49,7 +49,7 @@ export function usePrivacy(
     input.setIsLoading(true)
     try {
       await input.updateReview(
-        { type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE', enabled },
+        { kind: 'evm-transfer-privacy', enabled },
         'dapp.updateRouteFailed',
         'dapp.invalidTransferReview'
       )

@@ -5,10 +5,10 @@ import {
   maximumProbeIntent,
   type TransferMaximumInput
 } from '@/services/send/transfer-maximum'
+import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
 import {
   nearIntentsDepositIntent,
   reviewedTransfer,
-  type QuoteDepositInput,
   type ReviewedTransferClient
 } from '../wallet-runtime-client'
 import {

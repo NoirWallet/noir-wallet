@@ -26,7 +26,7 @@ import type {
 } from '@/core/transactions/domain'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { TransactionRepository } from '@/ports/repositories'
+import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   persistPendingTransactionStatus,
   persistSignedTransactionGraph,
