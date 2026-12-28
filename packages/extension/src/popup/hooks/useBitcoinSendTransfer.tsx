@@ -1,3 +1,4 @@
+import { addressAdapters } from '@/core/chains/registry/addresses'
 import { transferAdapters } from '@/services/chains/transfer-adapters'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -107,7 +108,7 @@ export function useBitcoinSendTransfer({
   }, [manualAmount, asset.metadata.decimals])
   const parsedRecipient = useMemo(() => {
     try {
-      return transferAdapters.bitcoin.address.validateAddress(recipient, chain.chain)
+      return addressAdapters.bitcoin.validateAddress(recipient, chain.chain)
     } catch {
       return null
     }

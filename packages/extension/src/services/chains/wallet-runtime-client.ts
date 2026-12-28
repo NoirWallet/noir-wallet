@@ -9,7 +9,14 @@ import {
   type TransactionProtocolBinding
 } from '@/core/transactions/domain'
 import { hasExactKeys, isPlainRecord, isRecord } from '@/lib/record'
+import { InsufficientBalanceError } from '@/lib/errors'
 import { parseOnchainTransferActivityResponse } from '@/services/activity/onchain-transfer-activity'
+import type {
+  QuoteDepositInput,
+  QuoteMaximumInput
+} from '@/services/swap/quote-deposit-transfer-client'
+
+export type { QuoteDepositInput, QuoteMaximumInput }
 
 export type WalletRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>
@@ -20,14 +27,9 @@ export interface TransferReview {
   readonly review: { readonly payloadFingerprint: { readonly digestHex: string } }
 }
 
-export function sendTransaction<Submission>(
-  client: {
-    readonly approveTransfer: (id: TransactionId, fingerprint: string) => Promise<Submission>
-  },
-  review: TransferReview
-) {
-  return client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex)
-}
+export type ReviewedTransferClient<
+  Client extends { prepareTransfer: unknown; approveTransfer: unknown; rejectTransfer: unknown }
+> = Pick<Client, 'prepareTransfer' | 'approveTransfer' | 'rejectTransfer'>
 
 export function reviewedTransfer<
   Build extends unknown[],
@@ -40,7 +42,8 @@ export function reviewedTransfer<
 }) {
   return {
     buildTransaction: client.prepareTransfer,
-    sendTransaction: (review: Review) => sendTransaction(client, review),
+    sendTransaction: (review: Review) =>
+      client.approveTransfer(review.graph.root.id, review.review.payloadFingerprint.digestHex),
     reject: client.rejectTransfer,
     async probe<Result>(args: Build, read: (review: Review) => Result, bestEffort = false) {
       const review = await client.prepareTransfer(...args)
@@ -52,6 +55,61 @@ export function reviewedTransfer<
       }
     }
   }
+}
+
+export function assertQuoteDepositAmount(value: string): string {
+  if (!/^[1-9][0-9]{0,77}$/.test(value)) {
+    throw new Error('Quote deposit amount must be a positive base-unit integer')
+  }
+  return value
+}
+
+export function nearIntentsDepositIntent(input: QuoteDepositInput) {
+  if (!input.nearIntentsBinding) {
+    throw new Error('This transfer route is unavailable. Get a new quote.')
+  }
+  return {
+    assetId: input.source.asset.asset.id,
+    recipient: input.depositAddress,
+    amountRaw: input.amountRaw
+  }
+}
+
+export function maximumProbeIntent(input: QuoteMaximumInput, availableRaw: bigint) {
+  return {
+    assetId: input.source.asset.asset.id,
+    recipient: input.depositAddress,
+    amountRaw: input.source.asset.asset.kind === 'native' ? '1' : availableRaw.toString()
+  }
+}
+
+export function balanceMaximum(
+  input: QuoteMaximumInput,
+  availableRaw: bigint,
+  prepaidFeeRaw: string | undefined,
+  displayedFeeRaw: string | undefined,
+  reserveRaw = 0n
+) {
+  if (
+    prepaidFeeRaw === undefined ||
+    displayedFeeRaw === undefined ||
+    !/^(0|[1-9][0-9]*)$/.test(prepaidFeeRaw) ||
+    !/^(0|[1-9][0-9]*)$/.test(displayedFeeRaw)
+  ) {
+    throw new Error('The maximum estimate has no valid network fee')
+  }
+  const amountRaw =
+    input.source.asset.asset.kind === 'native'
+      ? availableRaw - BigInt(prepaidFeeRaw) - reserveRaw
+      : availableRaw
+  if (amountRaw <= 0n)
+    throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
+  return Object.freeze({
+    amountRaw: amountRaw.toString(),
+    networkFeeRaw: displayedFeeRaw,
+    networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
+    networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
+  })
 }
 
 const transferFingerprintPattern = /^[0-9a-f]{64}$/

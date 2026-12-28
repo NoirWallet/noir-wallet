@@ -2090,6 +2090,10 @@ test.describe('quote deposit transfer client', () => {
     mismatched.review.review.chainId = 'eip155:10'
     await expect(client.approve(mismatched)).rejects.toThrow(/unavailable/)
     await expect(client.reject(mismatched)).rejects.toThrow(/unavailable/)
+    const bitcoinOnly = createQuoteDepositTransferClient({ bitcoin: wallet })
+    await expect(bitcoinOnly.prepare({ ...input, nearIntentsBinding: binding })).rejects.toThrow(
+      /unavailable/
+    )
     await expect(client.prepare({ ...input, rheaSwapBinding: {} })).rejects.toThrow(/unavailable/)
     await expect(
       client.prepare({ ...input, nearIntentsBinding: binding, rheaSwapBinding: {} })

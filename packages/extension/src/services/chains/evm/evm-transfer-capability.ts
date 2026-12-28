@@ -1,0 +1,175 @@
+import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm'
+import { InsufficientBalanceError } from '@/lib/errors'
+import { selectEvmQuoteAssetExecution } from '@/services/swap/evm-quote-asset-execution'
+import {
+  assertQuoteDepositAmount,
+  nearIntentsDepositIntent,
+  reviewedTransfer,
+  type QuoteDepositInput,
+  type QuoteMaximumInput,
+  type ReviewedTransferClient
+} from '../wallet-runtime-client'
+import { evmWalletClient, type EvmTransferReview, type EvmWalletClient } from './evm-wallet-client'
+
+type FeeClient = Pick<
+  EvmWalletClient,
+  'estimateTransferFee' | 'estimateContractCallFee' | 'prepareContractCall'
+>
+
+function evmFeeOperations(client: FeeClient) {
+  return {
+    estimateFee: client.estimateTransferFee,
+    estimateContractCallFee: client.estimateContractCallFee,
+    prepareContractCall: client.prepareContractCall
+  }
+}
+
+export function evmTransferOperations(
+  client: FeeClient & Pick<EvmWalletClient, 'prepareTransfer'>
+) {
+  return { buildTransaction: client.prepareTransfer, ...evmFeeOperations(client) }
+}
+
+function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
+  return BigInt(addEvmL1FeeWei(estimate.maximumFeeWei, estimate.l1FeeWei))
+}
+
+async function calculateEvmMaximum(
+  evm: Pick<ReturnType<typeof evmFeeOperations>, 'estimateFee' | 'estimateContractCallFee'>,
+  input: QuoteMaximumInput,
+  availableRaw: bigint
+) {
+  const isNative = input.source.asset.asset.kind === 'native'
+  // A direct native fee probe must still fit when gas consumes most of the balance.
+  const probeAmountRaw = isNative ? '1' : availableRaw.toString()
+  const prepareOptions = {
+    ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
+    ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
+    ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),
+    ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+  }
+  const transaction = input.evmTransaction
+  const quotedAmountRaw =
+    input.quotedAmountRaw === undefined
+      ? null
+      : BigInt(assertQuoteDepositAmount(input.quotedAmountRaw))
+  if (
+    transaction &&
+    (!isNative ||
+      `eip155:${transaction.chainId}` !== input.source.chain.chain.id ||
+      quotedAmountRaw === null ||
+      !/^(0|[1-9][0-9]*)$/.test(transaction.value))
+  ) {
+    throw new Error('The EVM maximum plan does not match its native source amount')
+  }
+  const additionalValueRaw =
+    transaction && quotedAmountRaw !== null ? BigInt(transaction.value) - quotedAmountRaw : 0n
+  if (additionalValueRaw < 0n) {
+    throw new Error('The EVM maximum plan does not match its native source amount')
+  }
+  let estimate =
+    transaction && transaction.data !== '0x'
+      ? await evm.estimateContractCallFee(
+          {
+            chainId: input.source.chain.chain.id,
+            contractAddress: transaction.to,
+            valueRaw: transaction.value,
+            calldata: transaction.data
+          },
+          prepareOptions
+        )
+      : await evm.estimateFee(
+          {
+            assetId: input.source.asset.asset.id,
+            recipient: transaction?.to ?? input.depositAddress,
+            amountRaw: transaction?.value ?? probeAmountRaw
+          },
+          prepareOptions
+        )
+  if (isNative && !transaction && estimate.amountIndependent !== true) {
+    const initialFee = evmMaximumFeeRaw(estimate)
+    const initialMaximum = availableRaw - initialFee - (initialFee + 3n) / 4n
+    let candidate = initialMaximum < availableRaw / 2n ? initialMaximum : availableRaw / 2n
+    let settled = false
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (candidate <= 0n) break
+      const checked = await evm.estimateFee(
+        {
+          assetId: input.source.asset.asset.id,
+          recipient: input.depositAddress,
+          amountRaw: candidate.toString()
+        },
+        prepareOptions
+      )
+      const fee = evmMaximumFeeRaw(checked)
+      const next = availableRaw - fee - (fee + 3n) / 4n
+      if (next === candidate) {
+        estimate = checked
+        settled = true
+        break
+      }
+      candidate = next
+    }
+    if (!settled) throw new Error('Unable to calculate a spendable EVM maximum')
+  }
+  const feeRaw = evmMaximumFeeRaw(estimate)
+  // Max needs room for a fresh RHEA quote and EVM fee calculation before signing.
+  const feeHeadroomRaw = (feeRaw + 3n) / 4n
+  const amountRaw = isNative
+    ? availableRaw - feeRaw - feeHeadroomRaw - additionalValueRaw
+    : availableRaw
+  if (amountRaw <= 0n) {
+    throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
+  }
+  return Object.freeze({
+    amountRaw: amountRaw.toString(),
+    networkFeeRaw: feeRaw.toString(),
+    networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
+    networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals,
+    expiresAt: Date.now() + 30_000,
+    evmFeeEstimate: estimate
+  })
+}
+
+function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletClient> & FeeClient) {
+  const transfer = reviewedTransfer(client)
+  const fees = evmFeeOperations(client)
+  return {
+    ...transfer,
+    ...fees,
+    reviewFee: (review: EvmTransferReview) => {
+      const summary = review.review.summary
+      if (summary.schema !== 'evm.transaction.v1') return undefined
+      const { maximumFeeWei, valueWei } = summary.fields
+      return {
+        amountRaw: maximumFeeWei,
+        requiredNativeRaw: BigInt(valueWei) + BigInt(maximumFeeWei)
+      }
+    },
+    quote: {
+      selectExecution: selectEvmQuoteAssetExecution,
+      estimateMaximum: (input: QuoteMaximumInput, availableRaw: bigint) =>
+        calculateEvmMaximum(fees, input, availableRaw),
+      buildDeposit: (input: QuoteDepositInput) =>
+        transfer.buildTransaction(nearIntentsDepositIntent(input), {
+          nearIntentsBinding: input.nearIntentsBinding,
+          ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
+          ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode })
+        })
+    }
+  }
+}
+
+export const evmTransferCapability = {
+  ...createEvmTransferCapability(evmWalletClient),
+  withClient: createEvmTransferCapability,
+  getTokenAllowance: evmWalletClient.getTokenAllowance,
+  resumeBroadcast: evmWalletClient.resumeTransfer,
+  getConfirmationEstimate: evmWalletClient.getConfirmationEstimate,
+  getExternalSigningRequest: evmWalletClient.getExternalSigningRequest,
+  getNonceRecovery: evmWalletClient.getNonceRecovery,
+  prepareNonceRecovery: evmWalletClient.prepareNonceRecovery,
+  estimateReplacementFee: evmWalletClient.estimateReplacementFee,
+  prepareCancel: evmWalletClient.prepareCancel,
+  prepareSpeedUp: evmWalletClient.prepareSpeedUp
+}

@@ -1,0 +1,82 @@
+import { nearTokenRegistrationDepositRaw } from '@/services/send/send-transfer-model'
+import { selectNearQuoteAssetExecution } from '@/services/swap/near-quote-asset-execution'
+import {
+  balanceMaximum,
+  maximumProbeIntent,
+  nearIntentsDepositIntent,
+  reviewedTransfer,
+  type QuoteDepositInput,
+  type QuoteMaximumInput,
+  type ReviewedTransferClient
+} from '../wallet-runtime-client'
+import {
+  nearWalletClient,
+  type NearTransferReview,
+  type NearWalletClient
+} from './near-wallet-client'
+
+function createNearTransferCapability(client: ReviewedTransferClient<NearWalletClient>) {
+  const { probe, ...transfer } = reviewedTransfer(client)
+  const reviewFee = (review: NearTransferReview) => {
+    const intent = review.graph.root.intent
+    return intent?.networkFee ?? intent?.feeLimit
+  }
+  return {
+    ...transfer,
+    estimateFee: (...args: Parameters<typeof transfer.buildTransaction>) =>
+      probe(
+        args,
+        review => {
+          const amountRaw =
+            review.graph.root.intent?.networkFee?.amountRaw ?? review.debit.maximumFeeRaw
+          const registrationDepositRaw = nearTokenRegistrationDepositRaw(review)
+          return {
+            fee:
+              registrationDepositRaw === null
+                ? amountRaw
+                : { amountRaw, details: { registrationDepositRaw } },
+            debit: review.debit
+          }
+        },
+        true
+      ),
+    reviewFee,
+    quote: {
+      selectExecution: selectNearQuoteAssetExecution,
+      estimateMaximum: (input: QuoteMaximumInput, availableRaw: bigint) => {
+        const intent = maximumProbeIntent(input, availableRaw)
+        return probe([intent], review => {
+          const actions = review.review.summary.fields.actions
+          const actionDepositRaw = actions.reduce(
+            (total, action) =>
+              total + (action.kind === 'function-call' ? BigInt(action.depositYocto) : 0n),
+            0n
+          )
+          const attachedDepositRaw =
+            actionDepositRaw > BigInt(intent.amountRaw)
+              ? actionDepositRaw - BigInt(intent.amountRaw)
+              : 0n
+          const feeRaw = review.debit.maximumFeeRaw
+          return balanceMaximum(
+            input,
+            availableRaw,
+            feeRaw,
+            review.graph.root.intent?.networkFee?.amountRaw ?? feeRaw,
+            BigInt(review.debit.storageReserveRaw) + attachedDepositRaw
+          )
+        })
+      },
+      buildDeposit: (input: QuoteDepositInput) =>
+        transfer.buildTransaction(nearIntentsDepositIntent(input), {
+          nearIntentsBinding: input.nearIntentsBinding,
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+        })
+    }
+  }
+}
+
+export const nearTransferCapability = {
+  ...createNearTransferCapability(nearWalletClient),
+  withClient: createNearTransferCapability,
+  resumeBroadcast: nearWalletClient.resumeTransfer
+}
