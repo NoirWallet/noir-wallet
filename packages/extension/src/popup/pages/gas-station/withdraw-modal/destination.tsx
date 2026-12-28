@@ -1,3 +1,5 @@
+import { Icon } from '@iconify/react'
+import { useRef } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { Input } from '@/popup/components/ui/input'
@@ -21,6 +23,7 @@ export function GasStationWithdrawDestination({
   onDestinationChange
 }: GasStationWithdrawDestinationProps) {
   const { t } = useTranslation()
+  const inputRef = useRef<HTMLInputElement>(null)
   return (
     <section className="mt-[32px]">
       <div className="flex items-center justify-between gap-2 text-sm leading-[18px]">
@@ -33,6 +36,7 @@ export function GasStationWithdrawDestination({
       <div className="mt-[9px] px-1">
         {editable ? (
           <Input
+            ref={inputRef}
             value={destination}
             onChange={event => onDestinationChange(event.target.value)}
             placeholder={t('send.enterAddress')}
@@ -41,7 +45,23 @@ export function GasStationWithdrawDestination({
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="h-[54px] rounded-[10px] border-white/10 bg-white/5 px-[14px] font-mono text-sm text-white"
+            className="h-[54px] rounded-[10px] border-white/10 bg-white/5 px-[14px] pr-10 font-mono text-sm text-white"
+            endContent={
+              <button
+                type="button"
+                aria-label={t('send.clear')}
+                disabled={!destination}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => {
+                  onDestinationChange('')
+                  inputRef.current?.focus()
+                }}
+                className="flex size-6 items-center justify-center text-[#A7A9AF] enabled:hover:text-white disabled:invisible"
+              >
+                <Icon icon="lucide:x" width={16} height={16} aria-hidden="true" />
+              </button>
+            }
+            classNames={{ endContent: 'right-[14px]' }}
           />
         ) : (
           <div

@@ -1058,7 +1058,7 @@ test.describe('quote deposit transfer client', () => {
     }
     await expect(
       client.estimateMaximum({ source, depositAddress: 'alice.near' })
-    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5' })
+    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5', maximumFeeRaw: '700' })
     expect(rejected).toEqual(['near-max'])
   })
 
@@ -1096,6 +1096,52 @@ test.describe('quote deposit transfer client', () => {
       'valid network fee'
     )
     expect(rejected).toEqual(['sol-max', 'sol-max'])
+  })
+
+  test('checks the amount-dependent native Max without chasing moving fee quotes', async () => {
+    const amounts = []
+    const fees = ['100', '110', '110']
+    const client = createQuoteDepositTransferClient({
+      evm: {
+        estimateTransferFee: async intent => {
+          amounts.push(intent.amountRaw)
+          return { maximumFeeWei: fees[amounts.length - 1] }
+        }
+      }
+    })
+    const source = {
+      family: 'evm',
+      asset: { asset: { id: EVM_ASSET_ID, kind: 'native' }, balance: { availableRaw: '1000' } },
+      networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+    }
+    await expect(client.estimateMaximum({ source, depositAddress: 'recipient' })).resolves.toMatchObject({
+      amountRaw: '862',
+      networkFeeRaw: '110'
+    })
+    expect(amounts).toEqual(['1', '875', '862'])
+  })
+
+  test('keeps a payable native Max when the fee quote falls between checks', async () => {
+    const amounts = []
+    const fees = ['100', '90']
+    const client = createQuoteDepositTransferClient({
+      evm: {
+        estimateTransferFee: async intent => {
+          amounts.push(intent.amountRaw)
+          return { maximumFeeWei: fees[amounts.length - 1] }
+        }
+      }
+    })
+    const source = {
+      family: 'evm',
+      asset: { asset: { id: EVM_ASSET_ID, kind: 'native' }, balance: { availableRaw: '1000' } },
+      networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+    }
+    await expect(client.estimateMaximum({ source, depositAddress: 'recipient' })).resolves.toMatchObject({
+      amountRaw: '875',
+      networkFeeRaw: '90'
+    })
+    expect(amounts).toEqual(['1', '875'])
   })
 
   test('can estimate native Max even when the live fee consumes most of the source balance', async () => {

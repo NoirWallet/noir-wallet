@@ -73,7 +73,11 @@ import {
   resolveGasStationDepositZcashRefund,
   resolveGasStationZcashDepositSource
 } from '../deposit-modal/quote'
-import { provisionalGasStationZcashDepositMaximumRaw } from '../deposit-modal/maximum'
+import {
+  estimateGasStationNativeDepositMaximum,
+  gasStationDepositPaysFeeFromNativeAsset,
+  provisionalGasStationZcashDepositMaximumRaw
+} from '../deposit-modal/maximum'
 
 interface UseDepositOptions {
   open: boolean
@@ -89,7 +93,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [amountUnit, setAmountUnit] = useState<'usd' | 'token'>('usd')
   const [selectedAmount, setSelectedAmount] = useState<string | null>(null)
   const [maxSelected, setMaxSelected] = useState(false)
-  const [frozenZcashMaxRaw, setFrozenZcashMaxRaw] = useState<string | null>(null)
+  const [frozenMaxRaw, setFrozenMaxRaw] = useState<string | null>(null)
+  const [maxEstimating, setMaxEstimating] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [selectedAsset, setSelectedAsset] = useState<{
     asset: DepositAsset
@@ -158,6 +163,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     quoteInputKey: string
   } | null>(null)
   const busyRef = useRef(false)
+  const maxEstimateRef = useRef(0)
   const openRef = useRef(open)
   openRef.current = open
   const amountRef = useRef('')
@@ -218,6 +224,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const price = asset ? (findAssetPrice(prices, asset.assetId)?.priceUsd ?? null) : null
   const amountDecimals = amountUnit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
   const amountDraft = isAmountDraft(amount, amountDecimals) ? amount : null
+  const nativeFeeMaxAsset = Boolean(asset && gasStationDepositPaysFeeFromNativeAsset(asset))
   const zcashMaxAsset = Boolean(
     asset &&
     asset.chainId === getZcashChainId(network) &&
@@ -233,9 +240,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }
   const tokenAmount = asset
     ? maxSelected
-      ? zcashMaxAsset
-        ? frozenZcashMaxRaw
-          ? formatBaseUnitDecimalAmount(frozenZcashMaxRaw, asset.decimals)
+      ? nativeFeeMaxAsset
+        ? frozenMaxRaw
+          ? formatBaseUnitDecimalAmount(frozenMaxRaw, asset.decimals)
           : null
         : resolveDepositTokenAmount(asset.available, asset.decimals)
       : amountDraft !== null
@@ -320,7 +327,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     ownedSelection,
     asset?.assetId,
     asset?.fundingSource,
-    maxSelected && zcashMaxAsset ? frozenZcashMaxRaw : amount,
+    maxSelected && nativeFeeMaxAsset ? frozenMaxRaw : amount,
     amountUnit,
     maxSelected,
     normalizedRefund,
@@ -370,12 +377,16 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   )
   const quoteEligible = quoteInputsReady && Boolean(routePair) && !shownQuote && !quoteAttemptFailed
   const quoteLoading = Boolean(
-    !shownQuote &&
-    !quoteAttemptFailed &&
-    quoteError?.key !== quoteInputKey &&
-    ((family === 'zcash' && Boolean(normalizedRefund) && Boolean(quoteAmount) && !zcashViewer) ||
-      (needsZecCredit && Boolean(normalizedRefund) && Boolean(quoteAmount) && !zecCreditAddress) ||
-      (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey)))
+    maxEstimating ||
+    (!shownQuote &&
+      !quoteAttemptFailed &&
+      quoteError?.key !== quoteInputKey &&
+      ((family === 'zcash' && Boolean(normalizedRefund) && Boolean(quoteAmount) && !zcashViewer) ||
+        (needsZecCredit &&
+          Boolean(normalizedRefund) &&
+          Boolean(quoteAmount) &&
+          !zecCreditAddress) ||
+        (quoteEligible && (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey))))
   )
   const source =
     routePair && portfolio.model && receiveTargets?.scope === scope
@@ -660,6 +671,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   async function prepare() {
     if (
       busyRef.current ||
+      maxEstimating ||
       !scope ||
       !portfolio.model ||
       !asset ||
@@ -842,7 +854,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setAmountUnit('usd')
       setSelectedAmount(null)
       setMaxSelected(false)
-      setFrozenZcashMaxRaw(null)
+      setFrozenMaxRaw(null)
+      setMaxEstimating(false)
+      maxEstimateRef.current += 1
       setPickerOpen(false)
       setSelectedAsset(null)
       keepSendErrorRef.current = false
@@ -859,7 +873,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     setAmount(value)
     setSelectedAmount(null)
     setMaxSelected(false)
-    setFrozenZcashMaxRaw(null)
+    setFrozenMaxRaw(null)
+    maxEstimateRef.current += 1
   }
 
   function toggleAmountUnit() {
@@ -879,16 +894,27 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     }
     setSelectedAmount(null)
     setMaxSelected(false)
-    setFrozenZcashMaxRaw(null)
+    setFrozenMaxRaw(null)
+    maxEstimateRef.current += 1
   }
 
-  function selectMax() {
-    if (!asset) return
-    const zcashNative =
-      asset.chainId === getZcashChainId(network) &&
-      (asset.fundingSource === 'transparent' || asset.fundingSource === 'shielded')
-    let maximum = asset.available
-    if (zcashNative) {
+  function fillMaximum(maximum: string, maximumRaw: string | null) {
+    if (amountUnit === 'usd') {
+      const nextAmount = tokenToUsd(maximum, price)
+      if (nextAmount === null) return
+      setAmount(nextAmount)
+    } else {
+      setAmount(maximum)
+    }
+    setSelectedAmount(null)
+    setFrozenMaxRaw(maximumRaw)
+    setMaxSelected(true)
+  }
+
+  async function selectMax() {
+    if (!asset || maxEstimating) return
+    const generation = ++maxEstimateRef.current
+    if (zcashMaxAsset) {
       let availableRaw: string | null = null
       try {
         availableRaw = parseDisplayUnitAmount(asset.available, asset.decimals)
@@ -902,20 +928,33 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         setSendError('Insufficient ZEC balance for the deposit amount and network fee')
         return
       }
-      maximum = formatBaseUnitDecimalAmount(maximumRaw, asset.decimals)
-      setFrozenZcashMaxRaw(maximumRaw)
-    } else {
-      setFrozenZcashMaxRaw(null)
+      fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
+      return
     }
-    if (amountUnit === 'usd') {
-      const nextAmount = tokenToUsd(maximum, price)
-      if (nextAmount === null) return
-      setAmount(nextAmount)
-    } else {
-      setAmount(maximum)
+    if (!nativeFeeMaxAsset) {
+      fillMaximum(asset.available, null)
+      return
     }
-    setSelectedAmount(null)
-    setMaxSelected(true)
+    if (!boundSource || boundSource.family === 'zcash') {
+      setSendError('Unable to prepare deposit')
+      return
+    }
+    setMaxEstimating(true)
+    setSendError(null)
+    try {
+      const maximumRaw = await estimateGasStationNativeDepositMaximum(boundSource, { feeTier })
+      if (generation !== maxEstimateRef.current || !openRef.current) return
+      fillMaximum(formatBaseUnitDecimalAmount(maximumRaw, asset.decimals), maximumRaw)
+    } catch (error) {
+      if (generation !== maxEstimateRef.current || !openRef.current) return
+      setSendError(
+        error instanceof Error
+          ? error.message
+          : 'Insufficient balance for the deposit amount and network fee'
+      )
+    } finally {
+      if (generation === maxEstimateRef.current) setMaxEstimating(false)
+    }
   }
 
   function selectPreset(value: string) {
@@ -923,7 +962,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     setSelectedAmount(value)
     setAmount(Number(value).toFixed(2))
     setMaxSelected(false)
-    setFrozenZcashMaxRaw(null)
+    setFrozenMaxRaw(null)
+    maxEstimateRef.current += 1
   }
 
   function presetTokenAmount(value: string) {
@@ -939,7 +979,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     })
     setSelectedAmount(null)
     setMaxSelected(false)
-    setFrozenZcashMaxRaw(null)
+    setFrozenMaxRaw(null)
+    maxEstimateRef.current += 1
     if (amountUnit === 'token' && amount && !isAmountDraft(amount, item.asset.decimals)) {
       setAmount('')
     }
@@ -974,6 +1015,11 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     boundSource,
     network,
     busy,
+    maxEstimating,
+    maxDisabled:
+      !asset ||
+      maxEstimating ||
+      (nativeFeeMaxAsset && !zcashMaxAsset && (!boundSource || boundSource.family === 'zcash')),
     pendingReport,
     reviewActive,
     sendError,

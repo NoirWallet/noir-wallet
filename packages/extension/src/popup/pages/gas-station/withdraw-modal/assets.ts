@@ -103,13 +103,14 @@ function stablecoinBlockchain(chain: GasStationChain): string {
   return chain.chain
 }
 
-/** Bindable destination family for a 1Click catalog token, or null when the wallet cannot bind it. */
+/** Destination family for a 1Click catalog token, or null when Gas Station cannot withdraw it. */
 export function resolveGasStationWithdrawFamily(
   blockchain: string,
   network: Network
 ): GasStationWithdrawFamily | null {
   const normalized = blockchain.trim().toLowerCase()
-  if (normalized === 'sol' || normalized === 'solana') return 'solana'
+  // Gas Station currently operates NEAR and builtin EVM chains only.
+  if (normalized === 'sol' || normalized === 'solana') return null
   if (normalized === 'near') return 'near'
   return resolveIntentsEvmChainId(blockchain, getEvmNetworkConfigs(network)) ? 'evm' : null
 }
@@ -235,12 +236,7 @@ export function listGasStationWithdrawAssets(input: {
 }): GasStationWithdrawAsset[] {
   const assets: GasStationWithdrawAsset[] = []
   for (const chain of input.chains) {
-    if (
-      !chain.withdraw_enabled ||
-      (chain.chain_family !== 'evm' &&
-        chain.chain_family !== 'solana' &&
-        chain.chain_family !== 'near')
-    )
+    if (!chain.withdraw_enabled || (chain.chain_family !== 'evm' && chain.chain_family !== 'near'))
       continue
     for (const token of chain.tokens) {
       if (!token.withdraw_enabled || (token.symbol !== 'USDC' && token.symbol !== 'USDT')) continue

@@ -1,9 +1,19 @@
 import type { FeeTier } from '@/config/fee'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { marginalFeeForTier, previewFeeZats } from '@/core/zcash/fee-policy'
+import { inflateGasStationFunding } from '@/infrastructure/chains/evm/evm-fee-tier'
+import {
+  quoteDepositTransferClient,
+  type QuoteDepositMaximum,
+  type QuoteDepositTransferClient,
+  type WalletOwnedQuoteAsset
+} from '@/popup/services/quote-deposit-transfer-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import type { DepositAsset } from './deposit-assets'
 
 const RAW_AMOUNT = /^(0|[1-9]\d*)$/
+const INSUFFICIENT_NATIVE_DEPOSIT_FEE =
+  'Insufficient balance for the deposit amount and network fee'
 
 export interface GasStationZcashDepositMaximum {
   readonly maxAmountZats: string
@@ -59,4 +69,58 @@ export async function estimateGasStationZcashDepositMaximum(input: {
     throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
   }
   return { maxAmountZats: estimate.maxAmountZats, feeZats: estimate.feeZats }
+}
+
+/** Native NEAR and EVM gas tokens pay the deposit network fee from the same asset. */
+export function gasStationDepositPaysFeeFromNativeAsset(
+  asset: Pick<DepositAsset, 'chainId' | 'kind' | 'fundingSource'>
+): boolean {
+  if (asset.fundingSource === 'transparent' || asset.fundingSource === 'shielded') return true
+  if (asset.kind !== 'native') return false
+  return asset.chainId.startsWith('eip155:') || asset.chainId.startsWith('near:')
+}
+
+/**
+ * Spendable native Max for a Gas Station deposit. Probe the refund address until
+ * the 1Click deposit address exists; a later prepare still checks that destination.
+ */
+export async function estimateGasStationNativeDepositMaximum(
+  source: WalletOwnedQuoteAsset,
+  input: {
+    readonly depositAddress?: string
+    readonly feeTier?: FeeTier
+  } = {},
+  client: Pick<QuoteDepositTransferClient, 'estimateMaximum'> = quoteDepositTransferClient
+): Promise<string> {
+  if (source.family !== 'evm' && source.family !== 'near') {
+    throw new Error('Gas Station deposit route is unsupported')
+  }
+  if (source.asset.asset.kind !== 'native') return source.asset.balance.availableRaw
+  const maximum = await client.estimateMaximum({
+    source,
+    depositAddress: input.depositAddress ?? source.refundAddress,
+    executionMode: 'main',
+    ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
+  })
+  return reserveGasStationDepositMaximumRaw(source.asset.balance.availableRaw, maximum)
+}
+
+/** Keep 20% extra native gas so a later fee-price move cannot make the Max fill unpayable. */
+export function reserveGasStationDepositMaximumRaw(
+  availableRaw: string,
+  maximum: Pick<QuoteDepositMaximum, 'amountRaw' | 'networkFeeRaw' | 'maximumFeeRaw'>
+): string {
+  if (!RAW_AMOUNT.test(availableRaw) || !RAW_AMOUNT.test(maximum.amountRaw)) {
+    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+  }
+  const feeRaw = maximum.maximumFeeRaw ?? maximum.networkFeeRaw
+  if (!RAW_AMOUNT.test(feeRaw) || feeRaw === '0') {
+    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+  }
+  const extraReserveRaw = inflateGasStationFunding(BigInt(feeRaw)) - BigInt(feeRaw)
+  const amountRaw = BigInt(maximum.amountRaw) - extraReserveRaw
+  if (amountRaw <= 0n || amountRaw > BigInt(availableRaw)) {
+    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+  }
+  return amountRaw.toString()
 }

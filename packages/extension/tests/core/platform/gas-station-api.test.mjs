@@ -54,8 +54,12 @@ import {
   tokenToUsd,
   usdToToken
 } from '../../../src/popup/pages/gas-station/deposit-modal/deposit-assets.ts'
-const { provisionalGasStationZcashDepositMaximumRaw } =
-  await import('../../../src/popup/pages/gas-station/deposit-modal/maximum.ts')
+const {
+  estimateGasStationNativeDepositMaximum,
+  gasStationDepositPaysFeeFromNativeAsset,
+  provisionalGasStationZcashDepositMaximumRaw,
+  reserveGasStationDepositMaximumRaw
+} = await import('../../../src/popup/pages/gas-station/deposit-modal/maximum.ts')
 
 const origin = 'https://apinoir.refburrow.top'
 const balance = { balance: '1.5', frozen: '0.5', available: '1', debt: '0' }
@@ -1107,9 +1111,26 @@ test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens
       }
     ]
   }
+  const solUsdc = {
+    assetId: 'nep141:sol-usdc.omft.near',
+    blockchain: 'sol',
+    contractAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    symbol: 'USDC',
+    decimals: 6,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
+  const sol = {
+    assetId: 'nep141:sol.omft.near',
+    blockchain: 'sol',
+    symbol: 'SOL',
+    decimals: 9,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }
   const assets = listGasStationWithdrawAssets({
     chains: [chain],
-    catalog: [dai, ethUsdc, btc, deprecated],
+    catalog: [dai, ethUsdc, solUsdc, sol, btc, deprecated],
     network: 'mainnet'
   })
   assert.deepEqual(
@@ -1149,15 +1170,27 @@ test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens
     }),
     null
   )
-  const solUsdc = {
-    assetId: 'nep141:sol-usdc.omft.near',
-    blockchain: 'sol',
-    contractAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-    symbol: 'USDC',
-    decimals: 6,
-    price: 1,
-    priceUpdatedAt: new Date(0).toISOString()
-  }
+  assert.equal(
+    resolveGasStationWithdrawPair({
+      network: 'mainnet',
+      catalog: [
+        {
+          assetId: `nep141:${contract}`,
+          blockchain: 'near',
+          contractAddress: contract,
+          symbol: 'USDC',
+          decimals: 6,
+          price: 1,
+          priceUpdatedAt: new Date(0).toISOString()
+        },
+        sol
+      ],
+      origin: { recipient, protocolId: `nep141:${contract}` },
+      assetId: sol.assetId,
+      recipient: '11111111111111111111111111111111'
+    }),
+    null
+  )
   const mixed = listGasStationWithdrawAssets({
     chains: [
       chain,
@@ -1178,9 +1211,13 @@ test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens
         ]
       }
     ],
-    catalog: [dai, ethUsdc, solUsdc, btc, deprecated],
+    catalog: [dai, ethUsdc, solUsdc, sol, btc, deprecated],
     network: 'mainnet'
   })
+  assert.deepEqual(
+    mixed.map(asset => asset.key),
+    ['stable:eth:USDC', 'asset:nep141:eth-dai.omft.near']
+  )
   assert.deepEqual(
     filterGasStationWithdrawAssetsByBoundFamilies(
       mixed,
@@ -1225,7 +1262,18 @@ test('Gas Station withdrawal lists chain stablecoins and bindable catalog tokens
   assert.equal(isGasStationWithdrawRecipient('solana', 'not a solana address'), false)
   const daiAsset = mixed.find(asset => asset.key === 'asset:nep141:eth-dai.omft.near')
   const ethUsdcAsset = mixed.find(asset => asset.key === 'stable:eth:USDC')
-  const solUsdcAsset = mixed.find(asset => asset.key === 'stable:sol:USDC')
+  const solUsdcAsset = {
+    kind: 'stablecoin',
+    key: 'stable:sol:USDC',
+    family: 'solana',
+    chain: 'sol',
+    token: 'USDC',
+    symbol: 'USDC',
+    decimals: 6,
+    blockchain: 'sol',
+    chainLabel: 'Solana',
+    iconChain: 'solana'
+  }
   const evmAccount = {
     networks: [
       {
@@ -2211,6 +2259,157 @@ test('Gas Station ZEC Max leaves a network-fee reserve instead of the full balan
   assert.equal(provisionalGasStationZcashDepositMaximumRaw('560102', 'standard'), '542102')
   assert.equal(provisionalGasStationZcashDepositMaximumRaw('18000', 'standard'), null)
   assert.equal(provisionalGasStationZcashDepositMaximumRaw('0', 'standard'), null)
+})
+
+test('Gas Station native NEAR and EVM Max reserve the network fee', async () => {
+  assert.equal(
+    gasStationDepositPaysFeeFromNativeAsset({ chainId: 'near:mainnet', kind: 'native' }),
+    true
+  )
+  assert.equal(
+    gasStationDepositPaysFeeFromNativeAsset({ chainId: 'eip155:56', kind: 'native' }),
+    true
+  )
+  assert.equal(
+    gasStationDepositPaysFeeFromNativeAsset({ chainId: 'eip155:1', kind: 'token' }),
+    false
+  )
+  assert.equal(
+    gasStationDepositPaysFeeFromNativeAsset({
+      chainId: 'bip122:00040fe8ec8471911baa1db1266ea15d',
+      kind: 'native',
+      fundingSource: 'shielded'
+    }),
+    true
+  )
+
+  const nearSource = {
+    family: 'near',
+    sourceAssetId: 'near:mainnet/slip44:397',
+    asset: {
+      asset: { id: 'near:mainnet/slip44:397', chainId: 'near:mainnet', kind: 'native' },
+      balance: { availableRaw: '1000' }
+    },
+    networkFeeAsset: { metadata: { symbol: 'NEAR', decimals: 24 } },
+    chain: { chain: { id: 'near:mainnet' } },
+    refundAddress: 'alice.near'
+  }
+  const probed = []
+  assert.equal(
+    await estimateGasStationNativeDepositMaximum(
+      nearSource,
+      {},
+      {
+        estimateMaximum: async input => {
+          probed.push(input.depositAddress)
+          return {
+            amountRaw: '280',
+            networkFeeRaw: '5',
+            maximumFeeRaw: '700',
+            networkFeeSymbol: 'NEAR',
+            networkFeeDecimals: 24
+          }
+        }
+      }
+    ),
+    '140'
+  )
+  assert.equal(
+    reserveGasStationDepositMaximumRaw('100000', {
+      amountRaw: '73750',
+      networkFeeRaw: '21000'
+    }),
+    '69550'
+  )
+  assert.deepEqual(probed, ['alice.near'])
+
+  const address = '0x' + 'ab'.repeat(20)
+  const assetId = 'eip155:1/slip44:60'
+  const origin = {
+    assetId: 'nep141:eth.omft.near',
+    blockchain: 'eth',
+    decimals: 18
+  }
+  const destination = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    decimals: 6
+  }
+  const asset = {
+    asset: {
+      id: assetId,
+      chainId: 'eip155:1',
+      kind: 'native',
+      namespace: 'slip44',
+      reference: '60'
+    },
+    metadata: { decimals: 18, symbol: 'ETH' },
+    freshness: 'fresh',
+    balance: { availableRaw: '1000' }
+  }
+  const portfolio = { scope: { keyDomainId: 'wallet-1', accountId: 'account-1' }, assets: [asset] }
+  const source = {
+    family: 'evm',
+    sourceAssetId: origin.assetId,
+    asset,
+    networkFeeAsset: asset,
+    chain: { chain: { id: 'eip155:1' } },
+    refundAddress: address
+  }
+  const quote = {
+    quoteStatus: 'success',
+    quoteSuccessResult: {
+      quote: {
+        amountIn: '1000',
+        amountOut: '10',
+        minAmountOut: '9',
+        depositAddress: address,
+        deadline: new Date(Date.now() + 60_000).toISOString()
+      }
+    }
+  }
+  let prepared = 0
+  const client = {
+    estimateMaximum: async input => {
+      assert.equal(input.depositAddress, address)
+      return {
+        amountRaw: '700',
+        networkFeeRaw: '200',
+        networkFeeSymbol: 'ETH',
+        networkFeeDecimals: 18
+      }
+    },
+    prepare: async () => {
+      prepared++
+      throw new Error('unexpected prepare')
+    },
+    reject: async () => {}
+  }
+  await assert.rejects(
+    prepareGasStationDepositSend(
+      {
+        context: {
+          network: 'mainnet',
+          walletId: 'wallet-1',
+          accountId: 'account-1',
+          portfolio,
+          catalog: [origin, destination],
+          target: { recipient, protocolId: `nep141:${contract}` },
+          boundRefundAddress: address,
+          isActive: () => true,
+          feeTier: 'standard'
+        },
+        source,
+        assetId,
+        amountRaw: '1000',
+        quote
+      },
+      client
+    ),
+    /Insufficient/
+  )
+  assert.equal(prepared, 0)
 })
 
 test('Gas Station deposit intent stays current until amount, asset, account, wallet, or network changes', () => {

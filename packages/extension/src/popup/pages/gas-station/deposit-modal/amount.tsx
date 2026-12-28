@@ -17,6 +17,7 @@ interface GasStationDepositAmountProps {
   onSelectAsset: () => void
   onToggleAmountUnit: () => void
   onMax: () => void
+  maxDisabled?: boolean
 }
 
 export function GasStationDepositAmount({
@@ -30,7 +31,8 @@ export function GasStationDepositAmount({
   price,
   onSelectAsset,
   onToggleAmountUnit,
-  onMax
+  onMax,
+  maxDisabled = false
 }: GasStationDepositAmountProps) {
   const { t } = useTranslation()
   const usdMode = amountUnit === 'usd'
@@ -146,7 +148,7 @@ export function GasStationDepositAmount({
           <button
             type="button"
             onClick={onMax}
-            disabled={!asset}
+            disabled={!asset || maxDisabled}
             className="flex h-5 w-[39px] items-center justify-center rounded-[6px] bg-white/[0.06] text-xs font-medium leading-4 text-[#8B8E93] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#00D18A]"
             aria-label={t('gasStation.useMaxBalance')}
           >

@@ -21,6 +21,7 @@ import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import type { DepositEstimate } from '@/core/zcash/fee-policy'
 import { resolveGasStationDepositPair, type GasStationZcashDepositSource } from './quote'
 import {
+  estimateGasStationNativeDepositMaximum,
   estimateGasStationZcashDepositMaximum,
   type GasStationZcashDepositMaximum
 } from './maximum'
@@ -405,12 +406,29 @@ export async function prepareGasStationDepositSend(
   input: DepositSendRequest,
   client: Pick<
     QuoteDepositTransferClient,
-    'prepare' | 'approve' | 'reject'
+    'prepare' | 'approve' | 'reject' | 'estimateMaximum'
   > = quoteDepositTransferClient,
   zcash: ZcashDepositSendDependencies = {}
 ): Promise<PreparedDepositSend> {
   if (input.source.family === 'zcash') return prepareZcashDepositSend(input, zcash)
   const { pair, quote } = validate(input)
+  if (
+    (input.source.family === 'evm' || input.source.family === 'near') &&
+    input.source.asset.asset.kind === 'native'
+  ) {
+    // A full native balance cannot pay both the quoted deposit and the network fee.
+    const maximumRaw = await estimateGasStationNativeDepositMaximum(
+      input.source,
+      {
+        depositAddress: quote.depositAddress,
+        feeTier: input.context.feeTier
+      },
+      client
+    )
+    if (BigInt(input.amountRaw) > BigInt(maximumRaw)) {
+      throw new Error('Insufficient balance for the deposit amount and network fee')
+    }
+  }
   const binding = createNearIntentsSwapBinding({
     source: { ...input.source, sourceAssetId: pair.origin.assetId },
     tokenIn: pair.origin,

@@ -332,6 +332,8 @@ export interface QuoteDepositMaximum {
   readonly networkFeeRaw: string
   readonly networkFeeSymbol: string
   readonly networkFeeDecimals: number
+  /** Prepaid fee used for Max reservation when it differs from the displayed network fee. */
+  readonly maximumFeeRaw?: string
   readonly expiresAt?: number
   readonly evmFeeEstimate?: EvmFeeEstimate
 }
@@ -994,12 +996,13 @@ export function createQuoteDepositTransferClient(options: {
                 },
                 prepareOptions
               )
+        let payableNativeMaximumRaw: bigint | null = null
         if (isNative && !transaction && estimate.amountIndependent !== true) {
           const initialFee = evmMaximumFeeRaw(estimate)
-          const initialMaximum = availableRaw - initialFee - (initialFee + 3n) / 4n
-          let candidate = initialMaximum < availableRaw / 2n ? initialMaximum : availableRaw / 2n
-          let settled = false
-          for (let attempt = 0; attempt < 4; attempt += 1) {
+          let candidate = availableRaw - initialFee - (initialFee + 3n) / 4n
+          // Recheck the proposed value: Arbitrum gas can depend on transfer amount.
+          // A payable candidate need not equal a moving fee quote's theoretical maximum.
+          for (let attempt = 0; attempt < 6; attempt += 1) {
             if (candidate <= 0n) break
             const checked = await options.evm.estimateTransferFee(
               {
@@ -1010,21 +1013,35 @@ export function createQuoteDepositTransferClient(options: {
               prepareOptions
             )
             const fee = evmMaximumFeeRaw(checked)
-            const next = availableRaw - fee - (fee + 3n) / 4n
-            if (next === candidate) {
+            const affordable = availableRaw - fee - (fee + 3n) / 4n
+            if (affordable <= 0n) break
+            if (candidate <= affordable) {
               estimate = checked
-              settled = true
+              payableNativeMaximumRaw = candidate
               break
             }
-            candidate = next
+            // Small quote drift should not force an exact fixed point on every block.
+            // Leave a little room for the next check, but preserve the exact candidate
+            // when gas changes materially with the transfer value.
+            const shortfall = candidate - affordable
+            const driftReserve = (fee + 99n) / 100n
+            candidate =
+              shortfall <= driftReserve && affordable > driftReserve
+                ? affordable - driftReserve
+                : affordable
           }
-          if (!settled) throw new Error('Unable to calculate a spendable EVM maximum')
+          if (payableNativeMaximumRaw === null) {
+            throw new Error('Unable to calculate a spendable EVM maximum')
+          }
         }
         const feeRaw = evmMaximumFeeRaw(estimate)
         // Max needs room for a fresh RHEA quote and EVM fee calculation before signing.
         const feeHeadroomRaw = (feeRaw + 3n) / 4n
+        const computedNativeMaximumRaw = availableRaw - feeRaw - feeHeadroomRaw - additionalValueRaw
         const amountRaw = isNative
-          ? availableRaw - feeRaw - feeHeadroomRaw - additionalValueRaw
+          ? payableNativeMaximumRaw !== null && payableNativeMaximumRaw < computedNativeMaximumRaw
+            ? payableNativeMaximumRaw
+            : computedNativeMaximumRaw
           : availableRaw
         if (amountRaw <= 0n) {
           throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
@@ -1082,6 +1099,7 @@ export function createQuoteDepositTransferClient(options: {
           return Object.freeze({
             amountRaw: amountRaw.toString(),
             networkFeeRaw: displayedFeeRaw,
+            maximumFeeRaw: prepaidFeeRaw,
             networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
             networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
           })

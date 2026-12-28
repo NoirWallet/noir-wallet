@@ -106,7 +106,8 @@ export function GasStationDepositDialog({
                   onSelectAsset={() => setPickerOpen(true)}
                   onAmountChange={deposit.changeAmount}
                   onToggleAmountUnit={deposit.toggleAmountUnit}
-                  onMax={deposit.selectMax}
+                  onMax={() => void deposit.selectMax()}
+                  maxDisabled={deposit.maxDisabled}
                 />
                 <GasStationDepositPresets
                   amountUnit={amountUnit}
