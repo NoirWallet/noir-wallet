@@ -34,6 +34,9 @@ const transactionSubmission =
   /^(?:services\/chains\/[\w-]+\/[\w-]+-transfer-orchestrator|infrastructure\/(?:chains|zcash)\/(?:.*\/)?(?:base64-transaction-adapter|[\w-]*transaction-network-adapter))$/
 const rawBroadcast = 'infrastructure/chains/transaction-broadcast'
 const genericChainFlows = new Set([
+  'background/account/receive-targets',
+  'background/activity/activity',
+  'background/portfolio/portfolio',
   'background/bootstrap/chain-runtime',
   'background/bootstrap/startup',
   'background/bootstrap/lifecycle-listeners',
@@ -46,8 +49,12 @@ const genericChainFlows = new Set([
   'popup/components/transaction/NetworkSendForm',
   'popup/hooks/useSwapFormNetworkFee',
   'popup/pages/send/send-asset-form',
+  'popup/pages/send/send-page',
+  'popup/pages/transactions/onchain-result/page',
+  'services/account/receive-targets-client',
   'services/account/rpc-adapters',
   'services/chains/transfer-adapters',
+  'services/send/transfer-maximum',
   'services/portfolio/unified-portfolio-coordinator'
 ])
 
