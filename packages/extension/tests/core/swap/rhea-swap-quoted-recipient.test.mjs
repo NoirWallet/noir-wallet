@@ -8,6 +8,26 @@ import {
 import { parseRheaSwapQuoteView } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import { createRheaSwapBinding } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import { parseRheaSwapQuoteRequest } from '../../../src/core/swap/rhea-swap-request.ts'
+import {
+  getSlippageLimitBps,
+  parseSlippageDraftBps,
+  slippageBpsToPercent
+} from '../../../src/core/swap/slippage.ts'
+
+it('converts complete slippage drafts exactly and enforces each quote limit', () => {
+  const swapLimit = getSlippageLimitBps('swap')
+  const shieldLimit = getSlippageLimitBps('shield')
+  assert.equal(parseSlippageDraftBps('0', swapLimit), 0)
+  assert.equal(parseSlippageDraftBps('0.29', swapLimit), 29)
+  assert.equal(slippageBpsToPercent(29), 0.29)
+  for (const draft of ['', '1.', '0.001', '1e1']) {
+    assert.equal(parseSlippageDraftBps(draft, swapLimit), null)
+  }
+  assert.equal(parseSlippageDraftBps('50.00', swapLimit), 5_000)
+  assert.equal(parseSlippageDraftBps('50.01', swapLimit), null)
+  assert.equal(parseSlippageDraftBps('100', shieldLimit), 10_000)
+  assert.equal(parseSlippageDraftBps('100.01', shieldLimit), null)
+})
 
 it('returns the requested recipient with the quote and binds transfer activity to it', async () => {
   const request = parseRheaSwapQuoteRequest({
