@@ -1,7 +1,7 @@
+import { resolveEffectiveAccountNetworks } from '@/services/account/account-networks-client'
 import { getAccountDisplayName } from '@/lib/format'
 import type { AccountData, Network, WalletItem } from '@/types'
 import {
-  resolveEffectiveAccountNetworks,
   resolveEffectiveActiveAccountIdentity,
   type ActiveAccountIdentity
 } from '../../../lib/effective-active-account'

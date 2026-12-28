@@ -1,7 +1,7 @@
 import { readRecord } from '@/lib/record'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
-import { addressAdapters } from '@/core/chains/address-adapter'
-import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import { addressAdapters, type AdditionalReceiveTarget } from '@/core/chains/address-adapter'
+import { isAdapterFamily } from '@/config/multichain-feature-flags'
 import { parseBitcoinAddressType } from '@/infrastructure/chains/bitcoin'
 import {
   createBuildAddressGatedChainRegistry,
@@ -16,15 +16,7 @@ import type { StorageV2GenerationId } from '@/ports/repositories'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 
-export type AdditionalReceiveTargetView =
-  | Readonly<{ chain: ChainDefinition; kind: 'evm'; address: string }>
-  | Readonly<{
-      chain: ChainDefinition
-      kind: 'bitcoin'
-      address: string
-      addressType: BitcoinSupportedAddressType
-    }>
-  | Readonly<{ chain: ChainDefinition; kind: 'solana' | 'near'; address: string }>
+export type AdditionalReceiveTargetView = AdditionalReceiveTarget<{ chain: ChainDefinition }>
 
 export interface AdditionalReceiveTargetsView {
   readonly generationId: StorageV2GenerationId
@@ -80,7 +72,7 @@ function parseTarget(
     )
     return Object.freeze({ chain, kind: 'bitcoin', addressType, address })
   }
-  if (target.kind === 'evm' || target.kind === 'solana' || target.kind === 'near') {
+  if (isAdapterFamily(target.kind) && target.kind !== 'zcash' && target.kind !== 'bitcoin') {
     assertExactKeys(target, ['chainId', 'kind', 'address'], 'Receive target')
     const address = addressAdapters[target.kind].validateAddress(target.address, chain)
     return Object.freeze({ chain, kind: target.kind, address })

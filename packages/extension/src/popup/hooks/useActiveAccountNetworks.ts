@@ -6,7 +6,7 @@ import {
 } from '@/services/account/account-networks-client'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
-import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
+import { resolveEffectiveAccountNetworks } from '@/services/account/account-networks-client'
 import { getAccountDisplayName } from '@/lib/format'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 

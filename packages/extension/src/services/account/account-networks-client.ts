@@ -1,3 +1,4 @@
+import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { readRecord } from '@/lib/record'
 import {
   executionCapabilities,
@@ -595,3 +596,20 @@ export const accountNetworksClient = Object.freeze({
   }
 })
 import { isAdapterFamily } from '@/config/multichain-feature-flags'
+
+export function resolveEffectiveAccountNetworks(
+  accounts: readonly AccountNetworksView[],
+  currentWalletId: string | null,
+  currentAccountId: string | null
+): AccountNetworksView | null {
+  const identity = resolveEffectiveActiveAccountIdentity({
+    currentWalletId,
+    currentAccountId,
+    nativeAccount: accounts.find(account => account.active) ?? null
+  })
+  return (
+    accounts.find(
+      account => account.walletId === identity?.walletId && account.accountId === identity.accountId
+    ) ?? null
+  )
+}

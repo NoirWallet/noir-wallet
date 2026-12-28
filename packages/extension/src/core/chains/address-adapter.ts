@@ -1,10 +1,21 @@
 import { parseEvmAddress } from '@/core/dapp/eip1193'
 import { parseZcashAddress } from '@/core/zcash/address'
-import { BITCOIN_ADDRESS_POLICY, parseSupportedBitcoinAddress } from './bitcoin'
+import {
+  BITCOIN_ADDRESS_POLICY,
+  parseSupportedBitcoinAddress,
+  type BitcoinSupportedAddressType
+} from './bitcoin'
 import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
 import { parseNearAccountId } from './near/identifiers'
 import { parseSolanaPublicKey } from './solana/identifiers'
 import type { ChainDefinition } from './registry'
+
+export type AdditionalReceiveTarget<Scope> = Readonly<
+  Scope & { address: string } & (
+      | { kind: 'bitcoin'; addressType: BitcoinSupportedAddressType }
+      | { kind: Exclude<AdapterFamily, 'bitcoin' | 'zcash'> }
+    )
+>
 
 export interface AccountAddress {
   readonly value: string

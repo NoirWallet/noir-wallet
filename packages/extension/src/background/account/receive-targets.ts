@@ -4,8 +4,11 @@ import {
   parseSupportedBitcoinAddress,
   type BitcoinSupportedAddressType
 } from '@/core/chains/bitcoin'
-import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import {
+  addressAdapters,
+  type AdditionalReceiveTarget as ReceiveTarget
+} from '@/core/chains/address-adapter'
+import { isAdapterFamily, CHAIN_FAMILY_POLICY } from '@/config/multichain-feature-flags'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -26,23 +29,7 @@ import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 
 type ReceiveTargetsRepository = Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'>
 
-export type AdditionalReceiveTarget =
-  | Readonly<{
-      chainId: string
-      kind: 'evm'
-      address: string
-    }>
-  | Readonly<{
-      chainId: string
-      kind: 'bitcoin'
-      address: string
-      addressType: BitcoinSupportedAddressType
-    }>
-  | Readonly<{
-      chainId: string
-      kind: 'solana' | 'near'
-      address: string
-    }>
+export type AdditionalReceiveTarget = ReceiveTarget<{ chainId: string }>
 
 export interface AdditionalReceiveTargetsSnapshot {
   readonly generationId: StorageV2GenerationId
@@ -68,13 +55,6 @@ export interface AdditionalReceiveTargetsCoordinatorOptions {
     readonly chainId: string
     readonly nativeSegwitAddress?: string
   }) => Promise<Readonly<{ address: string; addressType: BitcoinSupportedAddressType }> | null>
-}
-
-function parseEvmReceiveAddress(value: string): string {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(value)) {
-    throw new Error('Active EVM receive Address is invalid')
-  }
-  return value
 }
 
 export class AdditionalReceiveTargetsCoordinator {
@@ -168,47 +148,22 @@ export class AdditionalReceiveTargetsCoordinator {
       const address = available.addresses.find(candidate => candidate.preferredForReceive)
       if (!address) throw new Error('Active ChainAccount has no preferred receive Address')
 
-      if (available.chain.family === 'evm') {
-        if (address.scheme !== 'evm') throw new Error('Active EVM receive scheme is unavailable')
-        targets.push(
-          Object.freeze({
-            chainId: available.chain.id,
-            kind: 'evm' as const,
-            address: parseEvmReceiveAddress(address.value)
-          })
+      const family = available.chain.family
+      if (!isAdapterFamily(family)) throw new Error('Enabled chain has no receive target adapter')
+      if (address.scheme !== family)
+        throw new Error(`Active ${CHAIN_FAMILY_POLICY[family].label} receive scheme is unavailable`)
+      let validated: string
+      try {
+        validated = addressAdapters[family].validateAddress(
+          address.value,
+          available.chain,
+          address.scheme
         )
-        continue
+      } catch (error) {
+        if (family === 'evm') throw new Error('Active EVM receive Address is invalid')
+        throw error
       }
-
-      if (available.chain.family === 'solana') {
-        if (address.scheme !== 'solana') {
-          throw new Error('Active Solana receive scheme is unavailable')
-        }
-        targets.push(
-          Object.freeze({
-            chainId: available.chain.id,
-            kind: 'solana' as const,
-            address: parseSolanaPublicKey(address.value)
-          })
-        )
-        continue
-      }
-
-      if (available.chain.family === 'near') {
-        if (address.scheme !== 'near') {
-          throw new Error('Active NEAR receive scheme is unavailable')
-        }
-        targets.push(
-          Object.freeze({
-            chainId: available.chain.id,
-            kind: 'near' as const,
-            address: parseNearAccountId(address.value)
-          })
-        )
-        continue
-      }
-
-      throw new Error('Enabled chain has no receive target adapter')
+      targets.push(Object.freeze({ chainId: available.chain.id, kind: family, address: validated }))
     }
 
     return Object.freeze({
