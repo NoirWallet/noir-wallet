@@ -35,7 +35,7 @@ Keep shared contracts with their domain. Use `types` and `ports` for shared shap
 ### Example: changing a funded transfer
 
 1. In `core`, define the amount, fee and reviewed-payload checks once. Reuse them during review and before submission.
-2. In `services`, assemble the estimate and funding plan. Keep provider clients in `services/clients`; they must not import higher-level services. Compose Swap and Shield in `services/workflows` instead of making them import each other or their caller.
+2. In `services`, assemble the estimate and funding plan. Keep domain-specific clients with their domain, such as `services/gas-station/api`. Put provider clients shared across domains in `services/clients`; they must not import other service domains. Compose Swap and Shield in `services/workflows` instead of making them import each other or their caller.
 3. In `popup`, render the plan and capture approval. Read existing local projections immediately. Do not wait for network or WASM initialization to display them.
 4. In `background`, recheck the active network, wallet, account, permission and reviewed payload. Bind the task to the original intent and idempotency key. Persist the information needed to resume before continuing. Never repeat a broadcast to recover a missing status report.
 5. Keep credential operations behind the Worker and keyring interfaces. Background owns balance and sync cache writes. Pages may persist changed portfolio projections for existing accounts under the shared lock. See [state and security](../../../AGENTS.md#state-persistence-and-security) and [transaction recovery](transaction-lifecycle.md).
@@ -61,7 +61,7 @@ node --test tests/extension-boundaries.test.mjs
 
 ESLint reports the importing file. The graph check resolves local imports and reports a path to a forbidden dependency. Fix the first misplaced responsibility on that path. When changing a boundary, exercise both a rejected import and a legitimate caller in the [policy tests](../../../tests/extension-boundaries.test.mjs).
 
-[Extension CI](../../../.github/workflows/extension-ci.yml) checks relevant pull requests targeting `main`, `release/**` and `prelease-*`. Architecture checks run even when a preview is reusable. The `prelease-*` path runs verification without requesting preview builds.
+[Extension CI](../../../.github/workflows/extension-ci.yml) runs these checks even when a preview is reusable. See the [release runbook](../../release-workflow.md#verification-and-build) for branch and preview conditions.
 
 ## Review checklist
 

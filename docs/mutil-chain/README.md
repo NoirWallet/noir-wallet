@@ -1,6 +1,6 @@
 # Multichain Maintenance Reference
 
-The extension separates UI, Background orchestration, chain adapters, and wallet computation. See [project architecture](../../AGENTS.md#architecture), [network mode](../../AGENTS.md#global-network-mode), and [state and security](../../AGENTS.md#state-persistence-and-security) for the maintained boundaries.
+Popup handles user interaction, Services coordinates business workflows, and Background owns trusted execution and recovery. See [project architecture](../../AGENTS.md#architecture), [network mode](../../AGENTS.md#global-network-mode), and [state and security](../../AGENTS.md#state-persistence-and-security) for the maintained boundaries.
 
 Chain availability comes from the product registry, enabled feature flags, and runtime capabilities. A chain identifier or adapter alone does not establish that every wallet type supports every operation. Global Mainnet/Testnet Mode applies to all enabled chains; accounts, transactions, caches, RPC settings, and explorer selections remain partitioned by network.
 
@@ -43,7 +43,7 @@ Device interaction runs in a full extension tab. Background code retains the rev
 
 Zcash signing preserves a retained V1 USB/Bluetooth preference. A later successful device signature saves the selected transport in wallet-scoped settings, which take precedence over that retained preference. Bluetooth is offered only for a compatible recorded device model; other models use USB.
 
-Shared device-signing contracts and boundary validation live in `src/core/keyring/protocol/ledger-signing.ts`; transport and vendor SDK adapters live in `src/lib/ledger/`. Credential provisioning and persistence belong to `src/infrastructure/keyring/`, with background orchestration in `src/background/hardware/wallet-provisioning.ts`. Popup pages delegate device and runtime interactions to `src/services/`; the shared provisioning client is `src/services/hardware/hardware-provisioning-client.ts`.
+Shared device-signing contracts and boundary validation live in `src/core/keyring/protocol/ledger-signing.ts`; transport and vendor SDK adapters live in `src/lib/ledger/`. Credential provisioning and persistence belong to `src/infrastructure/keyring/`. Background checks the active wallet and manages the unlock session during provisioning in `src/background/hardware/wallet-provisioning.ts`. Popup pages delegate device and runtime interactions to `src/services/`; the shared provisioning client is `src/services/hardware/hardware-provisioning-client.ts`.
 
 EVM adapters implement transaction, personal-message, and EIP-712 signing. Bitcoin adapters implement own-input PSBT signing and BIP-322 simple with the existing `smp` response format; BIP-322 requires Bitcoin App 2.1.3 or newer and displays a zero-value device transaction. Mainnet uses the `Bitcoin` device App and Testnet uses `Bitcoin Test`; the adapter requests and verifies the network-specific App before exporting or signing, then disables the Bitcoin SDK's automatic App switching to preserve that choice. Solana implements legacy/v0 transaction signing and preserves other signatures; Ledger accounts do not advertise ordinary `signMessage`. NEAR implements transaction and NEP-413 signing.
 

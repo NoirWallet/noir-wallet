@@ -13,7 +13,12 @@ On repeated PR pushes, SDK and documentation verification reuse a prior successf
 
 ## Verification and Build
 
-Extension CI installs dependencies, runs `pnpm test`, and builds the requested previews:
+For matching pull requests, [Extension CI](../.github/workflows/extension-ci.yml) runs the [extension boundary checks](mutil-chain/architecture/extension-boundaries.md#enforced-boundaries) even when a preview is reusable. The target branch determines the remaining steps:
+
+- `prelease-*`: Run `pnpm test` without building previews.
+- `main` and `release/**`: Run `pnpm test` when no preview can be reused for the tested merge commit. Build only missing requested previews.
+
+To run the offline suite and a default extension build locally:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -58,7 +63,7 @@ Develop and test the extension against the generated package, then submit its co
 
 ## Routine Previews
 
-Repository PRs default to production services. Apply `build:staging` to request only staging services or `build:both` to request both (`build:both` takes precedence). Changing either label requests missing builds. The [preview reporter](../.github/workflows/extension-preview-comment.yml) runs from trusted `main` and keeps matching downloads in one comment. Each service retains up to two recent packages. Forks receive a single public development preview. Neither label changes the wallet's Mainnet/Testnet setting.
+For [preview-eligible PRs](#verification-and-build) from this repository, previews default to production services. Apply `build:staging` to request only staging services or `build:both` to request both (`build:both` takes precedence). Changing either label requests missing builds. The [preview reporter](../.github/workflows/extension-preview-comment.yml) runs from trusted `main` and keeps matching downloads in one comment. Each service retains up to two recent packages. Forks receive a single public development preview. Neither label changes the wallet's Mainnet/Testnet setting.
 
 Create both labels and set `STAGING_RHEA_SEND_ACCESS_TOKEN` and `STAGING_RHEA_SWAP_ACCESS_TOKEN` as public-distribution Actions variables before requesting staging. They never fall back to production tokens. Only assign the same values if approved for both services. For local development, set `SERVICE_ENV=staging` and use the matching `RHEA_SEND_ACCESS_TOKEN` and `RHEA_SWAP_ACCESS_TOKEN` in `packages/extension/.env.local`. The public API and contract pairs are maintained in [service environments](../packages/extension/src/config/service-environments.ts).
 

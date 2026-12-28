@@ -27,7 +27,7 @@ generated packages and do not require that source checkout.
 - [Project rules and documentation ownership](./AGENTS.md), including [architecture](./AGENTS.md#architecture)
 - [Wallet user guide](./packages/docs/content/docs/wallet-guide/index.mdx)
 - [SDK integration guide](./packages/docs/content/docs/noir-sdk-integration.mdx) and [provider API](./packages/docs/content/docs/developers/provider-api.mdx)
-- [Multichain product and architecture index](./docs/mutil-chain/README.md)
+- [Multichain product and architecture index](./docs/mutil-chain/README.md) and [extension module boundaries](./docs/mutil-chain/architecture/extension-boundaries.md)
 - [Error messages](./docs/error-messages.md)
 - [Release operations](./docs/release-workflow.md) and [developer release history](./CHANGELOG.md)
 
@@ -128,6 +128,7 @@ Build the SDK before checking the whole workspace so its example can resolve the
 pnpm --filter @noir-wallet/sdk build
 pnpm type-check
 pnpm lint:eslint packages/extension/src
+pnpm lint:architecture
 pnpm knip --workspace @noir-wallet/extension
 pnpm test
 pnpm --filter @noir-wallet/sdk test
