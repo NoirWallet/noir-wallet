@@ -725,17 +725,17 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     symbol: 'NEAR',
     status: 'available',
     address: 'stays',
-    hint: { label: 'Live on NEAR', text: 'Not in Noir' },
+    hint: { label: 'Live on NEAR' },
     today:
       'any NEAR account can add a quantum-safe key and delete the old one, keeping its address.',
     next: 'quantum-safe checks for validators, starting early Feb 2027.',
-    noir: 'We plan to add native NEAR accounts. We haven’t announced when they’ll launch or which signing options they’ll support.',
+    noir: 'Noir supports native NEAR accounts. A compatible account can add a quantum-safe key and keep the same address.',
     meaning:
       'NEAR already lets compatible wallets add a quantum-safe key to an existing account. Using a NEAR-powered swap in Noir does not change your signing key.',
     facts: [
       ['Keeps your address', 'Yes. Add a quantum-safe key, remove the old one'],
       ['Action today', 'Optional, in a compatible wallet'],
-      ['In Noir', 'NEAR-powered swaps don’t change your key'],
+      ['In Noir', 'Native NEAR accounts; a quantum-safe key keeps the same address'],
       ['Validators', 'Hybrid checkpoints from early Feb 2027']
     ],
     done: [

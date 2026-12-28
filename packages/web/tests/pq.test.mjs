@@ -85,19 +85,20 @@ test('the RPC registry is read every fifteen minutes; a failure keeps the last f
 
 test('the chains in Noir and coming soon match the extension', () => {
   const read = path => readFileSync(new URL(`../../extension/src/${path}`, import.meta.url), 'utf8')
-  // The default build: Zcash and the EVM networks; Bitcoin, Solana and NEAR are flagged off
+  // The default build: Zcash, the EVM networks and NEAR; Bitcoin and Solana are flagged off
   const flags = read('config/multichain-feature-flags.ts')
   const defaults = flags.match(
     /DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS = Object\.freeze\(\[([^\]]*)\]/
   )[1]
   assert.deepEqual(
     [...defaults.matchAll(/([A-Z]+)_CHAIN_FEATURE_FLAG/g)].map(match => match[1]),
-    ['ZCASH', 'EVM']
+    ['ZCASH', 'EVM', 'NEAR']
   )
   for (const flag of ['BITCOIN', 'SOLANA', 'NEAR']) {
     assert.match(flags, new RegExp(`${flag}_CHAIN_FEATURE_FLAG = 'chain\\.`))
   }
-  assert.deepEqual([...COMING_SOON].sort(), ['bitcoin', 'near', 'solana'])
+  assert.deepEqual([...COMING_SOON].sort(), ['bitcoin', 'solana'])
+  assert.ok(NOIR_CHAINS.includes('near'))
   // The built-in EVM mainnets, by chain ID
   const networks = read('config/networks.ts')
   const mainnets = networks.slice(
