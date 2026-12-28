@@ -3550,7 +3550,7 @@ function DepositWithdrawForm({
             (
               fixedDirection
                 ? shieldHasQuote
-                : !receiveEntry || receiveProvider === 'near-confidential'
+                : !receiveEntry || (!externalReceive && receiveProvider === 'near-confidential')
             ) ? (
               <SwapSettingsButton
                 disabled={preparingShield || confirmingShield || nativeReceiveState.busy}
@@ -3632,7 +3632,6 @@ function DepositWithdrawForm({
               accountCatalog={catalog}
               asset={externalAsset}
               zcashAddress={zcashReceiveAddress}
-              slippageBps={slippageBps}
               enabled={Boolean(effective && receiveProvider)}
             />
           </div>

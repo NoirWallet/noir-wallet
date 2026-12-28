@@ -37,7 +37,6 @@ import {
   sortShieldReceiveTokens,
   type ShieldReceiveToken
 } from '@/popup/services/shield-receive'
-import { useSwapPreferences } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'
 
 function receiveTokenIcon(token: ShieldReceiveToken) {
@@ -249,7 +248,6 @@ function ShieldReceiveForm({
   readonly onBack: () => void
 }) {
   const { t } = useTranslation()
-  const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
   const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account))
   const tokens = useMemo(
     () => listShieldReceiveTokens(network, account, catalog.tokens),
@@ -361,7 +359,6 @@ function ShieldReceiveForm({
           accountCatalog={accountCatalog}
           asset={route.provider === 'near-confidential' ? route.asset : null}
           zcashAddress={route.provider === 'zcash-shield' ? route.address : undefined}
-          slippageBps={slippageBps}
         />
       )}
       <TokenSelectorDialog open={picker === 'token'} onOpenChange={open => !open && closePicker()}>
