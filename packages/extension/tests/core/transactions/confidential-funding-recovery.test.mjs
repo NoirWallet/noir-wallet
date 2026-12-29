@@ -1133,6 +1133,50 @@ async function nearEvmClusterConfirmHarness(direction) {
 }
 
 test.describe('confidential funding persisted recovery', () => {
+  async function reservedFunding(operation, phase) {
+    const harness = directPreparationHarness()
+    const request = {
+      ...harness.request('1000'),
+      operation,
+      sourceDomain: 'public',
+      destinationDomain: operation === 'deposit' ? 'shield' : 'private',
+      gasStationBuffer: true,
+      reservedPlanId: 'station-plan'
+    }
+    harness.plans.set(request.reservedPlanId, {
+      ...request,
+      phase,
+      planId: request.reservedPlanId,
+      transactionId: 'tx:confidential:station-plan',
+      dedupKey: `${operation === 'deposit' ? 'shield' : 'cluster'}:${await fingerprintConfidentialValue(request)}`,
+      approvalFingerprint: 'a'.repeat(64),
+      approvalExpiresAt: harness.state.now - 1,
+      withdraws: []
+    })
+    return { request, coordinator: harness.restart(), state: harness.state }
+  }
+
+  for (const operation of ['deposit', 'cluster']) {
+    test(`Gas Station replay preserves a completed ${operation} after restart`, async () => {
+      const { request, coordinator, state } = await reservedFunding(operation, 'ready')
+      await expect(coordinator.prepare(request)).resolves.toMatchObject({
+        planId: request.reservedPlanId,
+        transactionId: 'tx:confidential:station-plan',
+        phase: 'ready'
+      })
+      expect(state.quoteCalls).toHaveLength(0)
+      expect(state.preparedDeposits).toBe(0)
+      expect(state.signatures).toBe(0)
+    })
+  }
+
+  test('Gas Station cannot replace an in-flight plan with a different amount', async () => {
+    const { request, coordinator } = await reservedFunding('deposit', 'deposit-confirming')
+    await expect(
+      coordinator.prepare({ ...request, source: { ...request.source, amountRaw: '2000' } })
+    ).rejects.toThrow('Confidential funding reservation does not match')
+  })
+
   test('authorizes Ledger Shield swaps and resumes a signed order without another intent signature', async () => {
     const harness = directPreparationHarness()
     harness.state.hardware = true

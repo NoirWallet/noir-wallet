@@ -1781,6 +1781,9 @@ export class ConfidentialFundingCoordinator {
     dappSiteFingerprint?: string
   ): Promise<ConfidentialFundingReview> {
     const input = await this.parseInput(value)
+    if (value.reservedPlanId !== input.reservedPlanId) {
+      throw new Error('Confidential plan ID is invalid')
+    }
     if (
       input.externalRecipient !== undefined &&
       parseChainId(input.destination.chainId).namespace === 'solana' &&
@@ -1801,17 +1804,44 @@ export class ConfidentialFundingCoordinator {
         input.accountId !== sourceIdentity.context.chainAccount.scope.accountId
       )
         throw new Error('Confidential funding account or network changed')
-      return this.reservationQueue.run(() =>
-        input.operation === 'cluster'
-          ? this.prepareCluster(input, sourceIdentity, destinationIdentity)
+      return this.reservationQueue.run(async () => {
+        const dedupInput =
+          input.operation !== 'cluster' && dappSiteFingerprint
+            ? { ...input, dedupKey: `shield-dapp:${dappSiteFingerprint}` }
+            : input
+        const prefix = input.operation === 'cluster' ? 'cluster' : 'shield'
+        const dedupKey = `${prefix}:${await fingerprintConfidentialValue(dedupInput)}`
+        if (input.reservedPlanId) {
+          const reserved = await this.options.store.getPlan(input.reservedPlanId)
+          if (reserved) {
+            if (
+              reserved.planId !== input.reservedPlanId ||
+              reserved.network !== input.network ||
+              reserved.keyDomainId !== input.keyDomainId ||
+              reserved.accountId !== input.accountId ||
+              reserved.operation !== input.operation ||
+              reserved.dappSiteFingerprint !== dappSiteFingerprint ||
+              reserved.dedupKey !== dedupKey
+            ) {
+              throw new Error('Confidential funding reservation does not match the request')
+            }
+            return reviewFromPlan(reserved, this.options.assets)
+          }
+        }
+        return input.operation === 'cluster'
+          ? this.prepareCluster(input, sourceIdentity, destinationIdentity, dedupKey)
           : this.prepareDirect(
               input,
               sourceIdentity,
               destinationIdentity,
+              dedupKey,
               recoverSoftwareAuthorization,
               dappSiteFingerprint
             )
-      )
+      })
+    }
+    if (input.reservedPlanId && (await this.options.store.getPlan(input.reservedPlanId))) {
+      throw new Error('Confidential funding reservation does not match the request')
     }
 
     const accountPlans = (await this.options.store.listPlans()).filter(
@@ -1964,6 +1994,7 @@ export class ConfidentialFundingCoordinator {
     >,
     sourceIdentity: ConfidentialSigningIdentity,
     destinationIdentity: ConfidentialSigningIdentity,
+    dedupKey: string,
     recoverSoftwareAuthorization: boolean,
     dappSiteFingerprint?: string
   ): Promise<ConfidentialFundingReview> {
@@ -1993,10 +2024,6 @@ export class ConfidentialFundingCoordinator {
       plan => isUnsignedDirectWithdraw(plan) && !this.confirmingByPlan.has(plan.planId)
     ))
       await this.continuePlan(orphan.planId)
-    const dedupInput = dappSiteFingerprint
-      ? { ...input, dedupKey: `shield-dapp:${dappSiteFingerprint}` }
-      : input
-    const dedupKey = `shield:${await fingerprintConfidentialValue(dedupInput)}`
     const plans = (await this.options.store.listPlans()).filter(
       plan =>
         plan.network === input.network &&
@@ -2137,7 +2164,8 @@ export class ConfidentialFundingCoordinator {
   private async prepareCluster(
     input: ClusterFundingInput,
     sourceIdentity: ConfidentialSigningIdentity,
-    destinationIdentity: ConfidentialSigningIdentity
+    destinationIdentity: ConfidentialSigningIdentity,
+    dedupKey: string
   ): Promise<ConfidentialFundingReview> {
     const accountPlans = (await this.options.store.listPlans()).filter(
       plan =>
@@ -2145,7 +2173,6 @@ export class ConfidentialFundingCoordinator {
         plan.keyDomainId === input.keyDomainId &&
         plan.accountId === input.accountId
     )
-    const dedupKey = `cluster:${await fingerprintConfidentialValue(input)}`
     const duplicate = accountPlans.find(
       plan =>
         plan.operation === 'cluster' &&
