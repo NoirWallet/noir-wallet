@@ -1,6 +1,6 @@
 import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { syncScheduler } from '../sync/sync-scheduler'
-import { syncJobStore } from '@/lib/sync-job-store'
+import { syncJobStore } from '@/infrastructure/persistence/sync-job-store'
 import { logger } from '@/lib/logger'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types'
@@ -30,19 +30,7 @@ export async function markWalletNeedsCatchUp(walletId: string, accountId?: strin
   const resolvedAccountId =
     accountId || wallet?.accounts[0]?.id || useWalletStore.getState().currentAccountId
 
-  const job = await syncJobStore.get(walletId, network)
-  const status =
-    !job || job.status === 'completed'
-      ? 'paused'
-      : job.status === 'failed'
-        ? 'interrupted'
-        : undefined
-
-  await syncJobStore.upsert(walletId, network, {
-    accountId: resolvedAccountId || '',
-    ...(status === undefined ? {} : { status }),
-    resumeOnStartup: true
-  })
+  await syncJobStore.markCatchUp(walletId, network, resolvedAccountId || '')
 
   logger.log(
     'Marked wallet for catch-up on next foreground sync',

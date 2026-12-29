@@ -9,7 +9,7 @@ import {
 } from '@/core/chains/registry'
 import { getActiveChainEndpointSettings } from '@/infrastructure/chains/active-chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { syncJobStore } from '@/lib/sync-job-store'
+import { syncJobStore } from '@/infrastructure/persistence/sync-job-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'

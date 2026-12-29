@@ -12,7 +12,7 @@ import {
   getZcashRpcPoolKey
 } from '@/infrastructure/chains/runtime-network'
 import { hasWalletDb } from '@/lib/indexed-db'
-import { syncJobStore } from '@/lib/sync-job-store'
+import { syncJobStore } from '@/infrastructure/persistence/sync-job-store'
 import { SETTINGS_STORAGE_KEY } from '@/infrastructure/persistence/wallet-settings-storage'
 import { WALLET_STATE_KEY } from '@/lib/wallet-metadata-storage'
 import { invalidateVotingDrafts } from '@/infrastructure/persistence/voting-draft'

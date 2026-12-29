@@ -132,7 +132,8 @@ import {
   fetchMissingTransparentSendRecipients
 } from '@/services/chains/zcash/transparent-history'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import { shouldMarkSyncJobInterrupted, syncJobStore } from '@/lib/sync-job-store'
+import { shouldMarkSyncJobInterrupted } from '@/core/zcash/sync-job'
+import { syncJobStore } from '@/infrastructure/persistence/sync-job-store'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
@@ -5372,7 +5373,6 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
-      const syncThreshold = WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS
       const birthdayBase = Math.max(0, birthdayHeight - 1)
       const hasPreviousProgress =
         currentSyncState.currentHeight > 0 && currentSyncState.syncProgress < 100
@@ -5440,55 +5440,29 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
-      const staleCompletedJob = await syncJobStore.get(syncWalletId, syncNetwork)
       const journalManifestEarly = await getJournalManifest(syncNetwork, syncWalletId)
       const hasPendingJournal =
         !!journalManifestEarly &&
         journalManifestEarly.nextSeq > (journalManifestEarly.baseSnapshotSeq ?? 0)
-      if (!recoveredJournal) {
-        const savedHeight =
-          lastPersistedHeight ??
-          (!hasPendingJournal &&
-          (staleCompletedJob?.status === 'completed' || staleCompletedJob?.status === 'paused') &&
-          staleCompletedJob.lastPersistedHeight === fullyScannedHeight
-            ? staleCompletedJob.lastPersistedHeight
-            : undefined)
-        setLastPersistedHeight(
-          hasPersistedSnapshot &&
-            hasCleanScanSummary &&
-            savedHeight !== undefined &&
-            savedHeight <= fullyScannedHeight
-            ? savedHeight
-            : undefined
-        )
-      }
-      const canPauseBeforeScan =
-        hasPersistedSnapshot &&
-        !hasPendingJournal &&
-        staleCompletedJob?.status === 'completed' &&
-        staleCompletedJob.lastPersistedHeight === fullyScannedHeight &&
-        fullyScannedHeight >= latestHeight - syncThreshold
-      if (staleCompletedJob?.status === 'completed' && hasPendingJournal) {
+      const scan = await syncJobStore.prepareScan(syncWalletId, syncNetwork, {
+        hasPendingJournal,
+        recoveredJournal,
+        hasPersistedSnapshot,
+        hasCleanScanSummary,
+        fullyScannedHeight,
+        latestHeight,
+        lastPersistedHeight
+      })
+      if (!recoveredJournal) setLastPersistedHeight(scan.lastPersistedHeight)
+      const { canPauseBeforeScan } = scan
+      if (scan.interrupt) {
         logger.warn(
-          'Sync job marked completed but journal has uncommitted entries; replay required',
+          hasPendingJournal
+            ? 'Sync job marked completed but journal has uncommitted entries; replay required'
+            : `Sync job marked completed but wallet is behind (scanned=${fullyScannedHeight}, tip=${latestHeight}), resuming`,
           syncWalletId,
           syncAccountId
         )
-        await syncJobStore
-          .markInterrupted(syncWalletId, syncNetwork, lastPersistedHeight)
-          .catch(() => {})
-      } else if (
-        staleCompletedJob?.status === 'completed' &&
-        fullyScannedHeight < latestHeight - syncThreshold
-      ) {
-        logger.warn(
-          `Sync job marked completed but wallet is behind (scanned=${fullyScannedHeight}, tip=${latestHeight}), resuming`,
-          syncWalletId,
-          syncAccountId
-        )
-        await syncJobStore
-          .markInterrupted(syncWalletId, syncNetwork, lastPersistedHeight)
-          .catch(() => {})
       }
 
       // Journal replay: check if there are uncommitted journal entries to replay

@@ -1,5 +1,5 @@
 import { WALLET_CONFIG } from '@/config/wallet'
-import type { SyncJob } from '@/lib/sync-job-store'
+import type { SyncJob } from '@/core/zcash/sync-job'
 
 export interface PeriodicSyncActivityState {
   isWalletLocked: boolean

@@ -11,7 +11,7 @@ import {
   getPeriodicSyncGap,
   shouldResumeInterruptedSync
 } from '../../../src/background/sync/passive-sync-policy.ts'
-import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
+import { shouldMarkSyncJobInterrupted } from '../../../src/core/zcash/sync-job.ts'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 
 const metadataError = () => new Error('WALLET_SPENDABILITY_INCONSISTENT')
