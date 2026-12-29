@@ -52,7 +52,6 @@ export function usePublicSendDestinations(input: {
         ? getCrossChainSendDestinationCandidates({
             sourceChainId: input.selection.chain.chain.id,
             chains: publicSendRouteChains,
-            enabledChainIds: publicSendRouteChains.map(network => network.chain.id),
             capabilities: crossChainCapabilities,
             enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
           })

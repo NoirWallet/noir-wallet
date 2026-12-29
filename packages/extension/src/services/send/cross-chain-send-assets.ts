@@ -41,7 +41,6 @@ import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/swap/rhea-swap-request'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import type { SendAsset } from './send-asset-order'
 
-export { getCrossChainSendAssetGroup, getCrossChainSendDestinationAssetId }
 export type { CrossChainSendAssetGroup }
 export type CrossChainSendCapabilities = Readonly<{
   evm: boolean
@@ -163,30 +162,42 @@ export function listPublicSendRouteChains(
   ]
 }
 
+export function getSendDestinationDescriptor(
+  chain: ChainDefinition,
+  sourceChainId: string,
+  capabilities: CrossChainSendCapabilities,
+  enabledFlags: readonly ChainFeatureFlagValue[]
+) {
+  if (
+    chain.id === sourceChainId ||
+    !isSelectableChainFamily(chain.family, enabledFlags) ||
+    chain.capabilities.transaction.status !== 'available'
+  )
+    return null
+  const descriptor = getEnabledSwapChains([chain])[0]
+  return descriptor && crossChainFamilyEnabled(descriptor.walletFamily, capabilities)
+    ? descriptor
+    : null
+}
+
 export function getCrossChainSendDestinationCandidates<
   T extends { readonly chain: ChainDefinition }
 >(
   input: Readonly<{
     sourceChainId: string
     chains: readonly T[]
-    enabledChainIds: readonly string[]
     capabilities: CrossChainSendCapabilities
     enabledFlags: readonly ChainFeatureFlagValue[]
   }>
 ) {
-  const enabledChainIds = new Set(input.enabledChainIds)
   return input.chains.flatMap(chain => {
-    if (
-      chain.chain.id === input.sourceChainId ||
-      !enabledChainIds.has(chain.chain.id) ||
-      !isSelectableChainFamily(chain.chain.family, input.enabledFlags) ||
-      chain.chain.capabilities.transaction.status !== 'available'
+    const descriptor = getSendDestinationDescriptor(
+      chain.chain,
+      input.sourceChainId,
+      input.capabilities,
+      input.enabledFlags
     )
-      return []
-    const descriptor = getEnabledSwapChains([chain.chain])[0]
-    return descriptor && crossChainFamilyEnabled(descriptor.walletFamily, input.capabilities)
-      ? [{ chain, descriptor }]
-      : []
+    return descriptor ? [{ chain, descriptor }] : []
   })
 }
 

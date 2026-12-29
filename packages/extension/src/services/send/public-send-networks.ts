@@ -2,7 +2,15 @@ import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { isSelectableChainFamily } from '@/services/account/chain-selection-availability'
 import { sortTokenSelectorNetworks } from '@/services/tokens/token-selector-chain-order'
-import { isBridgeFamily } from './cross-chain-send-assets'
+import {
+  createCrossChainSendCapabilities,
+  getSendDestinationDescriptor,
+  isBridgeFamily,
+  type CrossChainSendDraft,
+  type listPublicSendRouteChains
+} from './cross-chain-send-assets'
+import { readEvmSendDestinationSupport } from './evm-send-catalog'
+import type { SendAsset } from './send-asset-order'
 import type { SendFamily } from './send-family'
 
 export interface PublicSendNetworkChain {
@@ -20,6 +28,53 @@ export interface PublicSendNetworkOption {
 }
 
 export type PublicSendNetworkAction = 'ignore' | 'zcash' | 'native' | 'cross-chain'
+
+type RouteChains = ReturnType<typeof listPublicSendRouteChains>
+
+export function resolvePublicSendDraft(input: {
+  change: 'network' | 'asset'
+  source: SendAsset
+  draft: Pick<CrossChainSendDraft, 'destinationChainId' | 'recipient' | 'amount'>
+  chains: RouteChains
+  enabledFlags: readonly ChainFeatureFlagValue[]
+  allowCrossChain: boolean
+}): CrossChainSendDraft | null {
+  const { source, draft, chains, enabledFlags } = input
+  const sourceAssetId = source.asset.asset.id
+  const sourceChain = source.chain.chain
+  const { destinationChainId, recipient, amount } = draft
+  const destination = chains.find(item => item.chain.id === destinationChainId)?.chain
+  const sameFamily = destination?.family === sourceChain.family
+  const capabilities = createCrossChainSendCapabilities(enabledFlags)
+  const canBridge =
+    input.allowCrossChain &&
+    destination &&
+    getSendDestinationDescriptor(destination, sourceChain.id, capabilities, enabledFlags)
+  if (canBridge) {
+    const support = readEvmSendDestinationSupport({
+      sourceAssetId,
+      destinationChainId,
+      capabilities
+    })
+    if (support.status !== 'unavailable') {
+      return {
+        sourceAssetId,
+        destinationChainId,
+        destinationAssetId: support.destinationAssetId,
+        recipient: input.change === 'asset' || sameFamily ? recipient : '',
+        amount
+      }
+    }
+  }
+  if (input.change === 'network') return null
+  return {
+    sourceAssetId,
+    destinationAssetId: sourceAssetId,
+    destinationChainId: sourceChain.id,
+    recipient: sameFamily ? recipient : '',
+    amount
+  }
+}
 
 const nativeSwitchTargets = new Map<string, readonly SendFamily[]>([
   ['evm', ['near']],

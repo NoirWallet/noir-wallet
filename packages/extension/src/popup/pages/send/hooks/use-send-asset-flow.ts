@@ -39,16 +39,9 @@ import { isSendFamily } from '@/services/send/send-family'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/services/workflows/send-privately'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
+import type { CrossChainSendDraft } from '@/services/send/cross-chain-send-assets'
 import {
-  createCrossChainSendCapabilities,
-  getCrossChainSendAssetGroup,
-  getCrossChainSendDestinationCandidates,
-  getCrossChainSendDestinationAssetId,
-  listPublicSendRouteChains,
-  type CrossChainSendDraft
-} from '@/services/send/cross-chain-send-assets'
-import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
-import {
+  resolvePublicSendDraft,
   canSwitchPublicSendToNative,
   resolvePublicSendNetworkAction,
   type PublicSendNetworkChain
@@ -60,10 +53,6 @@ import {
 } from '@/services/shield/transfer'
 import type { SendDomainSession, SendSourcePicker, SendSubmission } from '@/popup/pages/send/types'
 import { usePublicSendDestinations } from '@/popup/pages/send/hooks/use-public-send-destinations'
-
-const crossChainCapabilities = Object.freeze(
-  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
-)
 
 export function useSendAssetFlow(requestedSourceMode: string | null) {
   const [searchParams] = useSearchParams()
@@ -598,26 +587,15 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       return
     }
     if (action !== 'cross-chain') return
-    const sourceAssetId = selection.asset.asset.id
-    const availability = readEvmSendDestinationSupport({
-      sourceAssetId,
-      destinationChainId,
-      capabilities: crossChainCapabilities
+    const next = resolvePublicSendDraft({
+      change: 'network',
+      source: selection,
+      draft: { ...draft, destinationChainId },
+      chains: publicSendRouteChains,
+      enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+      allowCrossChain: currentNetwork === 'mainnet'
     })
-    if (availability.status === 'unavailable') return
-    const destinationChain = publicSendRouteChains.find(
-      network => network.chain.id === destinationChainId
-    )
-    startCrossChainSend({
-      ...draft,
-      recipient:
-        destinationChain && destinationChain.chain.family !== selection.chain.chain.family
-          ? ''
-          : draft.recipient,
-      sourceAssetId,
-      destinationChainId,
-      destinationAssetId: availability.destinationAssetId ?? null
-    })
+    if (next) startCrossChainSend(next)
   }
 
   const startCrossChainSend = (draft: CrossChainSendDraft) => {
@@ -709,84 +687,31 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       return
     }
 
-    const sourceAssetId = asset?.asset.asset.id ?? ZEC_ZCASH_ASSET
-    const requestedDestinationChainId = draft.destinationChainId
-    const destinationSupport =
-      asset && requestedDestinationChainId
-        ? readEvmSendDestinationSupport({
-            sourceAssetId,
-            destinationChainId: requestedDestinationChainId,
-            capabilities: crossChainCapabilities
-          })
-        : null
-    const destinationChainId =
-      destinationSupport?.status === 'unavailable'
-        ? asset?.chain.chain.id
-        : requestedDestinationChainId
-    const routeChains = listPublicSendRouteChains(storageV2Account?.networks ?? [])
-    const returnedDestinationCandidates =
-      asset && currentNetwork === 'mainnet'
-        ? getCrossChainSendDestinationCandidates({
-            sourceChainId: asset.chain.chain.id,
-            chains: routeChains,
-            enabledChainIds: routeChains.map(network => network.chain.id),
-            capabilities: crossChainCapabilities,
-            enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
-          })
-        : []
-    const destinationCandidate = returnedDestinationCandidates.find(
-      item => item.chain.chain.id === destinationChainId
-    )
-    const destinationChain = destinationCandidate?.chain ?? null
-    const group = asset ? getCrossChainSendAssetGroup(asset.asset.asset) : null
-    const matchingDestinationAssetId =
-      destinationChainId === requestedDestinationChainId &&
-      destinationSupport?.status === 'available'
-        ? destinationSupport.destinationAssetId
-        : destinationChainId && group
-          ? getCrossChainSendDestinationAssetId(destinationChainId, group)
-          : null
-    const validDestinationChain =
-      currentNetwork === 'mainnet' &&
-      asset &&
-      destinationChainId &&
-      storageV2Account?.networks.some(network => network.chain.id === asset.chain.chain.id) &&
-      destinationCandidate
-        ? destinationCandidate.chain
-        : null
-    const previousDestination = routeChains.find(
-      network => network.chain.id === requestedDestinationChainId
-    )
-    const recipient =
-      requestedDestinationChainId !== destinationChainId &&
-      previousDestination?.chain.family !== destinationChain?.chain.family
-        ? ''
-        : (draft.recipient ?? requestedRecipient ?? '')
-    const amount = draft?.amount ?? requestedAmount
     if (!asset) {
       selectZcash(zcashSource)
       return
     }
+    const next = resolvePublicSendDraft({
+      change: 'asset',
+      source: asset,
+      draft,
+      chains: publicSendRouteChains,
+      enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+      allowCrossChain:
+        currentNetwork === 'mainnet' &&
+        Boolean(
+          storageV2Account?.networks.some(network => network.chain.id === asset.chain.chain.id)
+        )
+    })
+    if (!next) return
     setSelection(asset)
     setDomainSession({ ...currentSession, source: 'main', publicVisited: true, publicZcash: false })
-    if (validDestinationChain && asset.chain.chain.id !== destinationChainId) {
-      startCrossChainSend({
-        sourceAssetId,
-        destinationChainId: validDestinationChain.chain.id,
-        destinationAssetId: matchingDestinationAssetId,
-        recipient,
-        amount
-      })
+    if (next.destinationChainId !== asset.chain.chain.id) {
+      startCrossChainSend(next)
       return
     }
     setAssetPickerOpen(false)
-    applyReturnedDraft({
-      sourceAssetId,
-      destinationAssetId: sourceAssetId,
-      destinationChainId: asset.chain.chain.id,
-      recipient: previousDestination?.chain.family === asset.chain.chain.family ? recipient : '',
-      amount
-    })
+    applyReturnedDraft(next)
   }
 
   const selectedChainId = selection?.chain.chain.id
