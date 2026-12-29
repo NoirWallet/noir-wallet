@@ -39,7 +39,8 @@ export function hasRetryablePortfolioPriceGap(
   return portfolio.assets.some(
     asset =>
       BigInt(asset.balance.totalRaw) !== 0n &&
-      isBundledWalletAsset(asset.asset.id) &&
+      (isBundledWalletAsset(asset.asset.id) ||
+        (asset.asset.kind === 'native' && prices?.missingAssetIds.includes(asset.asset.id))) &&
       findAssetPrice(prices, asset.asset.id) === null
   )
 }

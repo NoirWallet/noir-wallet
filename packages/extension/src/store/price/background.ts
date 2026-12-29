@@ -28,9 +28,6 @@ import {
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
-import type { AssetDefinitionInput } from '@/core/chains/registry'
-import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
-import type { EvmNetworkConfig } from '@/config/networks'
 import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
 import type { AssetMarketHistoryService } from './asset-market-history-service'
 import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
@@ -40,7 +37,8 @@ import type { Network } from '@/types'
 import {
   clearUserAssetPriceCaches,
   createBackgroundAssetMarketHistoryService,
-  createBackgroundAssetPriceService
+  createBackgroundAssetPriceService,
+  type AssetPriceStoreConfiguration
 } from '@/store/price/sources'
 import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
@@ -57,13 +55,6 @@ import {
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>
   refresh(assetId?: string): Promise<AssetPriceReadModel>
-}
-
-interface AssetPriceStoreConfiguration {
-  readonly userEvmAssets?: readonly AssetDefinitionInput[]
-  readonly protocolAssets?: readonly AssetDefinitionInput[]
-  readonly protocolPriceMappings?: readonly IntentsProtocolAssetPriceMapping[]
-  readonly customEvmNetworks?: readonly EvmNetworkConfig[]
 }
 
 interface AssetPriceStoreOptions {
@@ -280,8 +271,6 @@ export class AssetPriceStore {
 
   configure(configuration: AssetPriceStoreConfiguration): void {
     this.recovery.reset()
-    const { userEvmAssets, protocolAssets, protocolPriceMappings, customEvmNetworks } =
-      configuration
     const generation = this.generation + 1
     const isCurrent = () => generation === this.generation
     const scope = new ChromeAssetPriceCacheScope(this.network, isCurrent)
@@ -297,20 +286,11 @@ export class AssetPriceStore {
         this.network,
         scope,
         poolCache,
-        userEvmAssets,
-        protocolAssets,
-        protocolPriceMappings,
+        configuration,
         backgroundSwapTokenCatalog.readOneClickCatalog,
         batchRequests && (ids => batchRequests.read(ids))
       )
-    this.history = createBackgroundAssetMarketHistoryService(
-      this.network,
-      userEvmAssets,
-      protocolAssets,
-      protocolPriceMappings,
-      customEvmNetworks,
-      isCurrent
-    )
+    this.history = createBackgroundAssetMarketHistoryService(this.network, configuration, isCurrent)
     this.generation = generation
     this.sources = sources
     this.poolCache = poolCache
