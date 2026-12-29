@@ -4,9 +4,8 @@ import { isWalletLockedError } from '@/lib/errors'
 import type { SwitcherAccount } from '../services/account-list-model'
 import type { AccountNetworksCatalogView } from '../services/account-networks-client'
 import { useNavigate } from '../provider/Router'
-import { zcashWalletRuntimeClient } from '../services/zcash-wallet-runtime-client'
 import { useDialog } from './useDialog'
-import { synchronizeAccountContext } from './useActiveAccountNetworks'
+import { switchAccountContext } from './useActiveAccountNetworks'
 
 export type AccountSwitchTarget = Pick<SwitcherAccount, 'walletId' | 'accountId' | 'name'>
 
@@ -47,9 +46,7 @@ export function useAccountSwitch() {
     while (latest.current) {
       const target: SwitchSelection = latest.current
       try {
-        await synchronizeAccountContext(() =>
-          zcashWalletRuntimeClient.switchAccount(target.walletId, target.accountId)
-        )
+        await switchAccountContext(target)
         if (
           latest.current?.walletId !== target.walletId ||
           latest.current.accountId !== target.accountId

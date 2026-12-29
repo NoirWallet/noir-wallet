@@ -461,7 +461,7 @@ export function Home({
     navigate.replace(homeAssetDomainPath(location.search, domain))
   }
   const homeActions = selectHomeActions(storageV2Account, currentNetwork, nearMessageKey)
-  const shieldBalanceScope =
+  const activeAccountScope =
     !accountContextChanging &&
     effectiveWalletId &&
     effectiveAccountId &&
@@ -470,9 +470,9 @@ export function Home({
       ? { network: currentNetwork, keyDomainId: effectiveWalletId, accountId: effectiveAccountId }
       : null
   const shieldBalances = useShieldBalances({
-    active: isShieldView && shieldBalanceScope !== null,
+    active: isShieldView && activeAccountScope !== null,
     enabled: homeActions.canManageNear,
-    scope: shieldBalanceScope,
+    scope: activeAccountScope,
     hardware: interactionRequired,
     authorizationPath: '/shield-provider?provider=near-confidential'
   })
@@ -482,7 +482,6 @@ export function Home({
     shieldBalances.balances === null &&
     !shieldBalances.loading &&
     shieldBalances.errorCode === 'authorization_required'
-  const accountActionsReady = shieldBalanceScope !== null
   const canSwapShield = homeActions.providersFor('swap').length > 0
   const nativeZecSwapContext = {
     account: storageV2Account,
@@ -931,6 +930,7 @@ export function Home({
 
           <div
             data-testid="home-actions"
+            inert={activeAccountScope === null}
             data-wallet-action-domain={assetDomain}
             className={`wallet-action-row mb-6 grid auto-cols-fr grid-flow-col items-start gap-2 ${assetDomain === 'private' ? 'px-3' : 'px-2'}`}
           >
@@ -939,7 +939,7 @@ export function Home({
                 <WalletActionButton
                   icon={<WalletActionIcon action="deposit" />}
                   label={t('portfolio.deposit')}
-                  disabled={!accountActionsReady || !moveAndSwapActions.canDepositWithdraw}
+                  disabled={!moveAndSwapActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=deposit&mode=private&from=public&to=private'
@@ -949,7 +949,7 @@ export function Home({
                 <WalletActionButton
                   icon={<WalletActionIcon action="withdraw" />}
                   label={t('portfolio.withdraw')}
-                  disabled={!accountActionsReady || !moveAndSwapActions.canDepositWithdraw}
+                  disabled={!moveAndSwapActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=withdraw&mode=private&from=private&to=public'
@@ -963,10 +963,9 @@ export function Home({
                   icon={<WalletActionIcon action="send" shielded={isShieldView} />}
                   label={t('common.send')}
                   disabled={
-                    !accountActionsReady ||
-                    (isShieldView
+                    isShieldView
                       ? shieldSendProviders.length === 0
-                      : !homeActions.canSendPublic && !homeActions.sendFromNativeShield)
+                      : !homeActions.canSendPublic && !homeActions.sendFromNativeShield
                   }
                   onClick={openSend}
                 />
@@ -974,10 +973,9 @@ export function Home({
                   icon={<WalletActionIcon action="receive" shielded={isShieldView} />}
                   label={t('portfolio.receive')}
                   disabled={
-                    !accountActionsReady ||
-                    (isShieldView
+                    isShieldView
                       ? shieldReceiveProviders.length === 0
-                      : !homeActions.canReceivePublic)
+                      : !homeActions.canReceivePublic
                   }
                   onClick={() =>
                     navigate.navigate(
@@ -1000,7 +998,7 @@ export function Home({
               <WalletActionButton
                 icon={<WalletActionIcon action="shield" />}
                 label={t('portfolio.shield')}
-                disabled={!accountActionsReady || !homeActions.canShield}
+                disabled={!homeActions.canShield}
                 onClick={() => navigate.navigate('/shield')}
               />
             )}
@@ -1008,7 +1006,7 @@ export function Home({
               <WalletActionButton
                 icon={<WalletActionIcon action="unshield" />}
                 label={t('portfolio.unshield')}
-                disabled={!accountActionsReady || !homeActions.canUnshield}
+                disabled={!homeActions.canUnshield}
                 onClick={() => navigate.navigate('/unshield')}
               />
             )}
@@ -1017,7 +1015,6 @@ export function Home({
               label={t('portfolio.swap')}
               disabled={
                 !supportsSwap ||
-                !accountActionsReady ||
                 (assetDomain === 'public' && !moveAndSwapActions.canSwapPublic) ||
                 (assetDomain === 'private' && !moveAndSwapActions.canSwapPrivate) ||
                 (isShieldView && !canSwapShield && !canSwapNativeZec)

@@ -11,7 +11,7 @@ import { watchZcashBalance, watchZcashSyncProgress } from '@/store/balance'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { DAPP_EXECUTION_MODE_STORAGE_KEY } from '@/core/dapp/dapp-execution-mode'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
-import { synchronizeAccountContext } from './useActiveAccountNetworks'
+import { refreshAccountContext } from './useActiveAccountNetworks'
 
 const WALLET_STORAGE_KEY = 'wallet_state'
 
@@ -39,7 +39,7 @@ export function usePersistedExtensionContextSync(): void {
       )
         return
       if (message.type === 'ACCOUNT_CONTEXT_CHANGED') {
-        void synchronizeAccountContext(rehydrateWalletStore).catch(error => {
+        void refreshAccountContext(message.generationId).catch(error => {
           console.error('[Popup] Failed to refresh the active Account context:', error)
         })
         return

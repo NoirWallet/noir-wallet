@@ -73,6 +73,39 @@ export interface AccountNetworksCatalogView {
   readonly accounts: readonly AccountNetworksView[]
 }
 
+export function projectSelectedAccount(
+  catalog: AccountNetworksCatalogView,
+  target: { walletId: string; accountId: string },
+  selection: { sourceGenerationId: unknown; generationId: unknown }
+): AccountNetworksCatalogView | null {
+  if (
+    selection.sourceGenerationId !== catalog.generationId ||
+    selection.generationId === catalog.generationId
+  )
+    return null
+  const selected = catalog.accounts.find(
+    account => account.walletId === target.walletId && account.accountId === target.accountId
+  )
+  if (!selected || selected.active) return null
+  let generationId: StorageV2GenerationId
+  try {
+    generationId = parseStorageV2GenerationId(selection.generationId)
+  } catch {
+    return null
+  }
+  return Object.freeze({
+    ...catalog,
+    generationId,
+    accounts: Object.freeze(
+      catalog.accounts.map(account =>
+        account.active || account === selected
+          ? Object.freeze({ ...account, active: account === selected })
+          : account
+      )
+    )
+  })
+}
+
 export function getNetworkExecutionCapabilities(
   account: AccountNetworksView | null | undefined,
   chainId: string | undefined,

@@ -8491,8 +8491,9 @@ async function performKeyringRuntimesResetAfterCredentialChange(): Promise<void>
  * Notifies all connected dApps about the account change
  */
 async function handleAccountSwitched({
-  refreshPortfolio = true
-}: { refreshPortfolio?: boolean } = {}): Promise<void> {
+  refreshPortfolio = true,
+  generationId
+}: { refreshPortfolio?: boolean; generationId?: string } = {}): Promise<void> {
   await cancelDeviceInteractions('Account changed. Review this action again.')
   try {
     const account = backgroundZcashWalletRuntime.getCurrentAccount()
@@ -8523,7 +8524,9 @@ async function handleAccountSwitched({
     await nearDAppHandler?.notifyAccountsChanged().catch(() => {})
     await multichainSessionDAppHandler?.notifyAllSessionsChanged().catch(() => {})
   }
-  await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+  await chrome.runtime
+    .sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED', generationId })
+    .catch(() => {})
 }
 
 /**
@@ -8819,8 +8822,12 @@ async function selectNativeActiveAccount(walletId: string, accountId: string) {
   return accountContextTransition.runActiveOperation(async () => {
     const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
     if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
-    await synchronizeNativeActiveAccount(walletId, accountId)
-    return { selectionStatus: selection.status, generationId: selection.generationId }
+    await synchronizeNativeActiveAccount(walletId, accountId, selection.generationId)
+    return {
+      selectionStatus: selection.status,
+      generationId: selection.generationId,
+      sourceGenerationId: selection.sourceGenerationId
+    }
   })
 }
 
@@ -8866,23 +8873,31 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
     assertCurrent()
-    await handleAccountSwitched()
+    await handleAccountSwitched({ generationId: selection.generationId })
     assertCurrent()
     if (!reuseScan || !backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)) {
       syncScheduler.onAccountSwitched(walletId)
     }
-    return { selectionStatus: selection.status, generationId: selection.generationId }
+    return {
+      selectionStatus: selection.status,
+      generationId: selection.generationId,
+      sourceGenerationId: selection.sourceGenerationId
+    }
   }
   return reuseScan ? select() : withSyncPriority(select)
 }
 
-async function synchronizeNativeActiveAccount(walletId: string, accountId: string): Promise<void> {
+async function synchronizeNativeActiveAccount(
+  walletId: string,
+  accountId: string,
+  generationId?: string
+): Promise<void> {
   useWalletStore.getState().clearCurrentAccount()
   backgroundZcashWalletRuntime.synchronizeActiveWalletFromStore()
   await flushWalletStore()
   syncScheduler.onZcashAccountUnavailable()
   pendingRequestsManager.cancelExceptContext(walletId, accountId)
-  await handleAccountSwitched()
+  await handleAccountSwitched({ generationId })
 }
 
 async function handleImportPrivateKeyWallet(input: {

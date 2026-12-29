@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import {
   accountNetworksClient,
+  projectSelectedAccount,
   type AccountNetworksCatalogView,
   type AccountNetworksView
 } from '../services/account-networks-client'
@@ -11,6 +12,7 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
 import { getAccountDisplayName } from '@/lib/format'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
+import { zcashWalletRuntimeClient } from '../services/zcash-wallet-runtime-client'
 
 interface ActiveCatalog {
   key: string | null
@@ -30,7 +32,7 @@ const useActiveCatalog = create<ActiveCatalog>(() => ({
 
 let pending: { key: string; retry: boolean; promise: Promise<void> } | undefined
 
-export async function synchronizeAccountContext(operation: () => Promise<void>) {
+async function synchronizeAccountContext(operation: () => Promise<void>) {
   pending = undefined
   useActiveCatalog.setState(state => ({
     key: null,
@@ -44,6 +46,61 @@ export async function synchronizeAccountContext(operation: () => Promise<void>) 
   } finally {
     useActiveCatalog.setState(state => ({ pendingChanges: state.pendingChanges - 1 }))
   }
+}
+
+let lastChange: { generationId: unknown; hydration: Promise<void>; revision: number } | undefined
+
+export function refreshAccountContext(generationId: unknown) {
+  const hydration = synchronizeAccountContext(rehydrateWalletStore)
+  lastChange = { generationId, hydration, revision: useActiveCatalog.getState().revision }
+  return hydration
+}
+
+export async function switchAccountContext(target: { walletId: string; accountId: string }) {
+  const previous = useActiveCatalog.getState()
+  const wallet = useWalletStore.getState()
+  const endpoints = getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings)
+  await synchronizeAccountContext(async () => {
+    const revision = useActiveCatalog.getState().revision
+    const selection = await zcashWalletRuntimeClient.switchAccount(
+      target.walletId,
+      target.accountId
+    )
+    const change = lastChange
+    if (
+      !change ||
+      change.revision !== revision + 1 ||
+      !change.generationId ||
+      change.generationId !== selection.generationId ||
+      previous.status !== 'ready' ||
+      !previous.catalog ||
+      previous.key !== catalogKey(walletScope(wallet), endpoints)
+    )
+      return
+    const hydrated = await change.hydration.then(
+      () => true,
+      () => false
+    )
+    const current = useWalletStore.getState()
+    const native = current.currentWalletId === null && current.currentAccountId === null
+    if (
+      !hydrated ||
+      change.revision !== useActiveCatalog.getState().revision ||
+      current.currentNetwork !== wallet.currentNetwork ||
+      (!native &&
+        (current.currentWalletId !== target.walletId ||
+          current.currentAccountId !== target.accountId)) ||
+      getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings) !== endpoints
+    )
+      return
+    const catalog = projectSelectedAccount(previous.catalog, target, selection)
+    if (catalog)
+      useActiveCatalog.setState({
+        key: catalogKey(walletScope(current), endpoints),
+        catalog,
+        status: 'ready'
+      })
+  })
 }
 
 function walletScope({
