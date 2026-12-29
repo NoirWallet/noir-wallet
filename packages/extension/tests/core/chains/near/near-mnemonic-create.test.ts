@@ -52,6 +52,7 @@ import {
 } from '../../../../src/popup/pages/near/near-open-page-decision.ts'
 import {
   familiesAfterSkippingNear,
+  nearOnboardingSkipDisabled,
   nearOnboardingSkipVisible,
   type NearOnboardingSkipEntry
 } from '../../../../src/core/chains/near/near-onboarding-skip.ts'
@@ -631,6 +632,25 @@ describe('NEAR onboarding skip', () => {
     assert.throws(() => familiesAfterSkippingNear(['near']), {
       message: 'Select at least one supported network'
     })
+  })
+
+  it('disables Skip while create or continue is pending', () => {
+    assert.equal(
+      nearOnboardingSkipDisabled({ write: 'idle', skipping: false, pending: true }),
+      true
+    )
+    assert.equal(
+      nearOnboardingSkipDisabled({ write: 'idle', skipping: false, pending: false }),
+      false
+    )
+    assert.equal(
+      nearOnboardingSkipDisabled({ write: 'writing', skipping: false, pending: false }),
+      true
+    )
+    assert.equal(
+      nearOnboardingSkipDisabled({ write: 'idle', skipping: true, pending: false }),
+      true
+    )
   })
 })
 
