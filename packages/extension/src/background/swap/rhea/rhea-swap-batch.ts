@@ -42,11 +42,11 @@ import {
 } from '@/services/swap/rhea/rhea-swap-near-wrap'
 import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea/rhea-swap-near-private-route'
 import { getNearSwapTransactionLabel } from '@/services/swap/rhea/near-swap-transaction-label'
-import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import {
   nearDirectExpectedFeeYocto,
   parseNearDirectDepositTransaction,
   parsePlanTransactions,
+  resolveNearDirectDepositAddress,
   wrapExchangeTransactions
 } from '@/services/swap/rhea/rhea-swap-near-batch'
 import { nearMlDsaExtraExecutionGas } from '@/infrastructure/chains/near/near-network-fee'
@@ -659,7 +659,16 @@ export function createBatchExecution(options: BatchOptions) {
       }
       if (binding.origin.assetId !== NEAR_MAINNET_NATIVE_ASSET_ID) return
       try {
-        const directDeposit = await publicPrivateMoveDeposit(quoteHandle, sender, binding, plan)
+        const depositAddress = resolveNearDirectDepositAddress(
+          await options.service.readPreparedBuild(quoteHandle)
+        )
+        const directDeposit = await publicPrivateMoveDeposit(
+          quoteHandle,
+          sender,
+          binding,
+          plan,
+          depositAddress
+        )
         const requests =
           directDeposit ??
           (await nativeNearWrapBatch(plan, sender, parsePlanTransactions(plan), true))
@@ -861,26 +870,9 @@ export function createBatchExecution(options: BatchOptions) {
     prepareOptions?: Readonly<{ stationPaysGas?: boolean }>
   ) {
     const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
-    const build = await options.service.readPreparedBuild(quoteHandle)
-    if (
-      build.request?.confidentiality === 'basic' &&
-      build.fromChain === 'near' &&
-      build.toChain === 'near'
-    ) {
-      const rawDeposit =
-        build.raw.deposit && typeof build.raw.deposit === 'object'
-          ? (build.raw.deposit as { memo?: unknown; depositMemo?: unknown })
-          : undefined
-      const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
-      const executionAddress =
-        'depositAddress' in build.execution ? build.execution.depositAddress : undefined
-      const accepted = acceptNearDirectDeposit({
-        depositAddress: build.deposit?.depositAddress ?? executionAddress,
-        memo: text(rawDeposit?.memo) ?? text(build.raw.memo),
-        depositMemo: text(rawDeposit?.depositMemo) ?? text(build.raw.depositMemo)
-      })
-      if (!accepted.ok) throw new Error(accepted.error)
-    }
+    const depositAddress = resolveNearDirectDepositAddress(
+      await options.service.readPreparedBuild(quoteHandle)
+    )
     const identity = await resolveSigningIdentity(binding.sender)
     if ((mode === 'private') !== (identity.kind === 'pea-near-transaction')) {
       throw new Error('RHEA Swap NEAR sender does not match its execution mode')
@@ -889,7 +881,13 @@ export function createBatchExecution(options: BatchOptions) {
     assertBinding(plan, binding, sender, context.chainAccount.scope.chainId)
     const originalRequests = parsePlanTransactions(plan)
     await options.rpc.assertExpectedChain()
-    const directDeposit = await publicPrivateMoveDeposit(quoteHandle, sender, binding, plan)
+    const directDeposit = await publicPrivateMoveDeposit(
+      quoteHandle,
+      sender,
+      binding,
+      plan,
+      depositAddress
+    )
     let requests = originalRequests
     if (directDeposit) {
       requests = directDeposit
@@ -1110,39 +1108,20 @@ export function createBatchExecution(options: BatchOptions) {
     quoteHandle: string,
     sender: string,
     binding: RheaSwapTransactionBinding,
-    plan: RheaSwapNearTransactionBatchPlan
+    plan: RheaSwapNearTransactionBatchPlan,
+    depositAddress: string | null
   ): Promise<readonly NearTransactionRequest[] | null> {
-    const build = await options.service.readPreparedBuild(quoteHandle)
-    if (
-      build.request?.confidentiality !== 'basic' ||
-      build.fromChain !== 'near' ||
-      build.toChain !== 'near'
-    ) {
-      return null
-    }
+    if (depositAddress === null) return null
     const quote = await options.service.readQuoteSecurityContext(quoteHandle)
     const purpose = quote.scope?.purpose
     if (purpose !== 'public-private-move' && purpose !== 'public-private-send') return null
-    const rawDeposit =
-      build.raw.deposit && typeof build.raw.deposit === 'object'
-        ? (build.raw.deposit as { memo?: unknown; depositMemo?: unknown })
-        : undefined
-    const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
-    const executionAddress =
-      'depositAddress' in build.execution ? build.execution.depositAddress : undefined
-    const accepted = acceptNearDirectDeposit({
-      depositAddress: build.deposit?.depositAddress ?? executionAddress,
-      memo: text(rawDeposit?.memo) ?? text(build.raw.memo),
-      depositMemo: text(rawDeposit?.depositMemo) ?? text(build.raw.depositMemo)
-    })
-    if (!accepted.ok) throw new Error(accepted.error)
     const recipient = quote.request.recipient
     if (
       !recipient ||
       quote.request.sender !== sender ||
       quote.request.amountIn !== plan.amountIn ||
-      accepted.depositAddress === recipient ||
-      accepted.depositAddress === sender
+      depositAddress === recipient ||
+      depositAddress === sender
     ) {
       throw new Error('Confidential NEAR deposit does not match its quote')
     }
@@ -1157,24 +1136,18 @@ export function createBatchExecution(options: BatchOptions) {
       native || wrapped
         ? await wrapDepositActions(
             sender,
-            accepted.depositAddress,
+            depositAddress,
             plan.amountIn,
             native ? undefined : false
           )
         : await fungibleDepositActions(
             binding.origin.protocolAssetId,
             sender,
-            accepted.depositAddress,
+            depositAddress,
             plan.amountIn
           )
-    assertDirectDepositActions(
-      actions.actions,
-      accepted.depositAddress,
-      recipient,
-      sender,
-      plan.amountIn
-    )
-    if (actions.receiverId === recipient || actions.receiverId === accepted.depositAddress) {
+    assertDirectDepositActions(actions.actions, depositAddress, recipient, sender, plan.amountIn)
+    if (actions.receiverId === recipient || actions.receiverId === depositAddress) {
       throw new Error('Confidential NEAR deposit does not match its quote')
     }
     return parseNearDirectDepositTransaction(actions.receiverId, actions.actions)

@@ -32,11 +32,8 @@ import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import {
-  assertTransferReviewBinding,
-  isCurrentRheaSwapQuote,
-  lockedQuoteTerms
-} from '@/services/swap/quote-review'
+import { lockedQuoteTerms } from '@/services/swap/quote-review'
+import { prepareQuoteReview } from '@/services/swap/prepare-quote-review'
 import {
   canConfirmLockedQuoteReview,
   lockedQuoteAmountInsufficient,
@@ -47,7 +44,6 @@ import {
   type AdditionalReceiveTargetsView
 } from '@/services/account/receive-targets-client'
 import {
-  createRheaSwapBinding,
   getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
   quoteDepositTransferClient,
@@ -67,14 +63,12 @@ import {
   resolveSwapPrivateNetworks,
   type SwapSession
 } from '@/services/swap/swap-page-model'
-import { prepareWalletReview } from '@/services/swap/rhea/rhea-review'
 import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
 import {
   rheaSwapClient,
   getSwapSubmissionErrorMessage,
   getRheaSwapQuoteFailure
 } from '@/services/swap/rhea/rhea-swap-client'
-import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { handoffWalletConfirm, interactWithZcashQuoteSigner } from '@/popup/lib/wallet-signing'
 import { recoverFundedQuoteApproval } from '@/services/swap/quote-approval'
@@ -722,123 +716,54 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         (nextFeeEdit?.selection.kind === 'tier' ? nextFeeEdit.selection.tier : feeTier)
       patch({ preparing: true, preparationError: null })
       const requestSequence = ++sequence.current
-      let unclaimedHandle: string | undefined
       try {
-        if (state.preparedTransfer) {
-          await quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
-        }
-        if (state.signingReview) {
-          await rheaSwapClient
-            .cancelExecution(state.signingReview.review.quoteHandle)
-            .catch(() => {})
-        }
-        if (requestSequence !== sequence.current) return
-        patch({ preparedTransfer: null, pendingApproval: null, signingReview: null })
-        let resultToReview = state.quote
-        if (!isCurrentRheaSwapQuote(resultToReview, state.quoteKey, liveQuoteRequest.key)) {
-          resultToReview = await rheaSwapClient.quote(
-            liveQuoteRequest.request,
-            config.purpose,
-            swap.isZecSource ? fundingSource : undefined
-          )
-          unclaimedHandle = resultToReview.quoteHandle
-        }
-        if (requestSequence !== sequence.current || !resultToReview) return
-        if (!assertMinimumOutput(resultToReview.minAmountOut, swap.tokenOut)) return
-        const indicative =
-          state.quoteKey === liveQuoteRequest.key && state.quote ? state.quote : resultToReview
-        quoteReview.begin(
-          liveQuoteRequest.key,
-          lockedQuoteTerms(
-            indicative,
-            quotedDebitRaw(
-              liveQuoteRequest.request.swapType,
-              liveQuoteRequest.amount,
-              indicative.amountIn
-            )
-          ),
-          indicative.quoteHandle
-        )
-        const preparedReview = Object.freeze(
-          await rheaSwapClient.prepare(resultToReview.quoteHandle)
-        )
-        if (requestSequence !== sequence.current) return
-        assertSwapReviewMatchesRequest(preparedReview, {
-          quote: resultToReview,
-          swapType: liveQuoteRequest.request.swapType ?? 'EXACT_INPUT',
-          requestedAmount: liveQuoteRequest.amount
-        })
-        if (!assertMinimumOutput(preparedReview.minAmountOut, swap.tokenOut)) return
-        if (preparedReview.recipient !== liveQuoteRequest.request.recipient) {
-          throw new Error('Transfer recipient does not match the request')
-        }
-        if (!swap.isZecSource) {
-          if (!walletOwnedSource) throw new Error('The selected source asset is unavailable')
-          const binding = createRheaSwapBinding({
-            source: walletOwnedSource,
-            portfolio,
-            purpose: config.purpose,
-            tokenIn: swap.tokenIn,
-            tokenOut: swap.tokenOut,
-            quote: resultToReview,
-            review: preparedReview,
-            confidentiality: liveQuoteRequest.request.confidentiality
-          })
-          assertTransferReviewBinding(binding, preparedReview)
-          const action = await prepareWalletReview({
-            source: walletOwnedSource,
-            review: preparedReview,
-            binding,
-            executionMode: config.sourceMode,
-            capabilities: sourceCapabilities,
-            allowCombinedApproval: config.allowCombinedApproval === true,
-            feeTier: nextFeeTier,
-            feeEdit: nextFeeEdit,
-            customFee: nextFeeEdit ?? null,
-            stationPaysGas,
-            debugRequestId: `locked-prepare-${requestSequence}`,
-            isCurrent: () => requestSequence === sequence.current,
-            measure: async (_stage, operation) => operation(),
-            measureRead: async (_stage, operation) => operation()
-          })
-          if (requestSequence !== sequence.current) {
-            if (action.kind === 'prepared') {
-              void quoteDepositTransferClient.reject(action.transfer).catch(() => {})
-            } else if (action.kind === 'signing') {
-              void rheaSwapClient.cancelExecution(action.signing.review.quoteHandle).catch(() => {})
-            }
-            return
+        await prepareQuoteReview({
+          previous: state,
+          live: liveQuoteRequest,
+          policy: {
+            kind: 'locked',
+            checkMinimum: minimum => assertMinimumOutput(minimum, swap.tokenOut),
+            begin: indicative =>
+              quoteReview.begin(
+                liveQuoteRequest.key,
+                lockedQuoteTerms(
+                  indicative,
+                  quotedDebitRaw(
+                    liveQuoteRequest.request.swapType,
+                    liveQuoteRequest.amount,
+                    indicative.amountIn
+                  )
+                ),
+                indicative.quoteHandle
+              )
+          },
+          portfolio,
+          purpose: config.purpose,
+          tokenIn: swap.tokenIn,
+          tokenOut: swap.tokenOut,
+          source: walletOwnedSource,
+          isZecSource: swap.isZecSource,
+          fundingSource,
+          executionMode: config.sourceMode,
+          capabilities: sourceCapabilities,
+          allowCombinedApproval: config.allowCombinedApproval === true,
+          feeTier: nextFeeTier,
+          feeEdit: nextFeeEdit,
+          gas: () => ({ stationPaysGas, customFee: nextFeeEdit ?? null }),
+          debugRequestId: `locked-prepare-${requestSequence}`,
+          isCurrent: () => requestSequence === sequence.current,
+          onReleased: patch,
+          onReady: (prepared, expiresAt) => {
+            const { review, quoteKey } = prepared
+            quoteReview.stage(quoteKey, {
+              id: lockedQuoteReviewId(review)!,
+              quoteHandle: review.quoteHandle,
+              terms: lockedQuoteTerms(review, review.amountIn),
+              expiresAt
+            })
+            patch({ ...prepared, viewStep: 'review' })
           }
-          if (action.kind === 'cancelled') return
-          if (action.kind === 'blocked') patch({ preparationError: action.notice })
-          else if (action.kind === 'signing') patch({ signingReview: action.signing })
-          else if (action.kind === 'prepared') {
-            patch({ preparedTransfer: action.transfer, pendingApproval: action.afterApproval })
-          }
-        }
-        quoteReview.stage(liveQuoteRequest.key, {
-          id: lockedQuoteReviewId(preparedReview)!,
-          quoteHandle: preparedReview.quoteHandle,
-          terms: lockedQuoteTerms(preparedReview, preparedReview.amountIn),
-          expiresAt: getRheaSwapQuoteDeadline(resultToReview)
         })
-        patch({
-          quote: resultToReview,
-          quoteKey: liveQuoteRequest.key,
-          review: preparedReview,
-          amountOut: formatBaseUnitDecimalAmount(
-            preparedReview.estimatedOut,
-            swap.tokenOut.decimals
-          ),
-          depositAddress:
-            preparedReview.execution.kind === 'zcash-transfer' ||
-            preparedReview.execution.kind === 'bitcoin-transfer' ||
-            preparedReview.execution.kind === 'evm-transaction'
-              ? (preparedReview.execution.target ?? '')
-              : '',
-          viewStep: 'review'
-        })
-        unclaimedHandle = undefined
       } catch (error) {
         if (requestSequence !== sequence.current) return
         const failure = getRheaSwapQuoteFailure(error)
@@ -848,7 +773,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           viewStep: state.viewStep === 'review' ? 'review' : 'input'
         })
       } finally {
-        if (unclaimedHandle) void rheaSwapClient.discard(unclaimedHandle).catch(() => {})
         if (requestSequence === sequence.current) patch({ preparing: false })
       }
     },

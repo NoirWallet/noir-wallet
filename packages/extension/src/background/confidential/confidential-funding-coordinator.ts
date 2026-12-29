@@ -101,7 +101,7 @@ import {
 } from '@/services/shield/funding/recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
-import type { OneClickOrder, OneClickViewer } from '@/core/transactions/one-click-order'
+import type { OneClickViewer } from '@/core/transactions/one-click-order'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
 import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
@@ -404,15 +404,6 @@ function evmShieldAccountUnavailable(error: unknown): boolean {
   return (
     error instanceof Error &&
     error.message === 'Confidential funding requires a supported active EVM Account'
-  )
-}
-
-function logShieldDepositStatusCategory(
-  plan: Pick<ConfidentialFundingPlan, 'planId' | 'phase'>,
-  category: string
-): void {
-  logger.info(
-    `Shield deposit status planId=${plan.planId} phase=${plan.phase} category=${category}`
   )
 }
 
@@ -5842,18 +5833,15 @@ export class ConfidentialFundingCoordinator {
         order.viewer?.chainFamily === 'near' &&
         order.viewer.walletAddress === plan.source.address &&
         Boolean(plan.preparedDeposit?.transactionHash)
-      const status = await this.externalOrders.readOwnerStatus(
+      return await this.externalOrders.readPlanStatus(
         plan,
         order,
+        stage,
         needsOneClickOwnerStatus(plan) &&
           !optionalNearProof &&
           plan.phase !== 'needs-auth' &&
           !isTerminalPhase(plan.phase)
       )
-      if (this.shouldReadSavedEvmShieldDeposit(plan, stage, order, status)) {
-        return await this.readSavedEvmShieldDeposit(plan, order, status)
-      }
-      return status
     } catch (error) {
       if (error instanceof OneClickAuthorizationRequired) {
         const identity = await this.requirePlanIdentity(plan).catch(() => null)
@@ -5874,69 +5862,6 @@ export class ConfidentialFundingCoordinator {
       )
       return null
     }
-  }
-
-  private shouldReadSavedEvmShieldDeposit(
-    plan: ConfidentialFundingPlan,
-    stage: 'deposit' | 'before-submit' | 'submit-recovery' | 'settlement',
-    order: OneClickOrder,
-    status: ConfidentialStatus | null
-  ): status is ConfidentialStatus {
-    return (
-      stage === 'deposit' &&
-      plan.operation === 'deposit' &&
-      order.viewer?.chainFamily === 'near' &&
-      status?.code === 'unsupported_wallet_type' &&
-      isConfidentialEvmSigner(plan.signerId)
-    )
-  }
-
-  private async readSavedEvmShieldDeposit(
-    plan: ConfidentialFundingPlan,
-    order: OneClickOrder,
-    nearStatus: ConfidentialStatus
-  ): Promise<ConfidentialStatus | null> {
-    logShieldDepositStatusCategory(plan, 'evm-principal')
-    const evmStatus = await this.externalOrders
-      .readOwnerStatus(plan, {
-        depositAddress: order.depositAddress,
-        ...(order.depositMemo === undefined ? {} : { depositMemo: order.depositMemo }),
-        viewer: {
-          chainFamily: 'evm',
-          walletAddress: plan.signerId.toLowerCase(),
-          signingMode: 'public'
-        }
-      })
-      .catch(() => {
-        logShieldDepositStatusCategory(plan, 'evm-principal-unavailable')
-        return null
-      })
-    if (evmStatus && evmStatus.code !== 'unsupported_wallet_type') return evmStatus
-    return this.readArrivedShieldOrderStatus(plan, order.depositAddress, nearStatus)
-  }
-
-  private async readArrivedShieldOrderStatus(
-    plan: ConfidentialFundingPlan,
-    depositAddress: string,
-    fallback: ConfidentialStatus
-  ): Promise<ConfidentialStatus> {
-    logShieldDepositStatusCategory(plan, 'order-status')
-    try {
-      const status = await this.options.api.getStatus(depositAddress, plan.source.chainId)
-      if (
-        shieldDepositHasArrived({
-          protocolStatus: status.status,
-          settledAmountOutRaw: status.settledAmountOutRaw,
-          minimumOutputRaw: plan.minimumOutputRaw
-        })
-      ) {
-        return status
-      }
-      logShieldDepositStatusCategory(plan, 'order-status-pending')
-    } catch {
-      logShieldDepositStatusCategory(plan, 'order-status-unavailable')
-    }
-    return fallback
   }
 
   private isNearIncognitoCluster(value: {

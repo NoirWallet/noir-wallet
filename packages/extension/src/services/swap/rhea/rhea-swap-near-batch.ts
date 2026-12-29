@@ -1,5 +1,8 @@
 import type { NearIntentsDepositAction, NearWrapExchangePlan } from '@/core/chains/near'
 import { parseNearDAppTransactionBatch } from '@/core/chains/near/near-dapp-codecs'
+import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
+import { isPlainRecord } from '@/lib/record'
+import type { SwapBuild } from '@/services/clients/crosschain-dex/protocol'
 import {
   nearExpectedNetworkFeeFromConfig,
   nearFunctionCallArgBytes
@@ -7,6 +10,27 @@ import {
 import type { NearNativeTransferCostConfig } from '@/infrastructure/chains/near/near-rpc-types'
 import type { RheaSwapNearTransactionBatchPlan } from './rhea-swap-model'
 import type { NearWrapTransaction } from './rhea-swap-near-wrap'
+
+export function resolveNearDirectDepositAddress(build: SwapBuild): string | null {
+  if (
+    build.request?.confidentiality !== 'basic' ||
+    build.fromChain !== 'near' ||
+    build.toChain !== 'near'
+  ) {
+    return null
+  }
+  const deposit = isPlainRecord(build.raw.deposit) ? build.raw.deposit : undefined
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
+  const executionAddress =
+    'depositAddress' in build.execution ? build.execution.depositAddress : undefined
+  const accepted = acceptNearDirectDeposit({
+    depositAddress: build.deposit?.depositAddress ?? executionAddress,
+    memo: text(deposit?.memo) ?? text(build.raw.memo),
+    depositMemo: text(deposit?.depositMemo) ?? text(build.raw.depositMemo)
+  })
+  if (!accepted.ok) throw new Error(accepted.error)
+  return accepted.depositAddress
+}
 
 export function nearDirectExpectedFeeYocto(
   transactions: readonly NearWrapTransaction[],

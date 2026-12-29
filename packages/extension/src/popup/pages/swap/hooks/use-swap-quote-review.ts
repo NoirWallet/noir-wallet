@@ -9,29 +9,15 @@ import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteRevie
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
 import { useResumeRheaSwapReview } from '@/popup/hooks/useRheaSwapQuote'
-import {
-  rheaSwapClient,
-  getRheaSwapQuoteFailure,
-  resolveSwapProviderQuote,
-  retrySwapRead
-} from '@/services/swap/rhea/rhea-swap-client'
-import { assertSwapReviewMatchesRequest } from '@/services/swap/swap-network-fee'
-import { SWAP_PROVIDER_UNAVAILABLE } from '@/services/swap/swap-quote-error-message'
-import {
-  createRheaSwapBinding,
-  quoteDepositTransferClient
-} from '@/services/swap/quote-deposit-transfer-client'
-import { estimateRheaEvmReview, prepareWalletReview } from '@/services/swap/rhea/rhea-review'
+import { rheaSwapClient, getRheaSwapQuoteFailure } from '@/services/swap/rhea/rhea-swap-client'
+import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transfer-client'
+import { prepareQuoteReview } from '@/services/swap/prepare-quote-review'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
 import { acceptConfidentialFundingReview } from '@/services/workflows/confidential-funding-review'
-import {
-  isCurrentRheaSwapQuote,
-  nativeZecQuoteTerms,
-  rheaQuoteTerms
-} from '@/services/swap/quote-review'
+import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
 import { confidentialFundingClient } from '@/services/shield/funding/client'
 import { canOpenShieldActivity, isUnsignedShieldTerminal } from '@/services/shield/transfer'
 import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/swap-form'
@@ -172,197 +158,77 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         )
       }
       try {
-        if (state.preparedTransfer) {
-          await quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
-          if (!isCurrent()) return
-          patch({ preparedTransfer: null, pendingApproval: null })
-        }
-        if (
-          !finalized &&
-          (recovery
-            ? !recovery.reuseApprovedQuote ||
-              !isCurrentRheaSwapQuote(resultToReview, state.quoteKey, liveQuoteRequest.key)
-            : !resultToReview || !isRheaSwapQuoteFresh(resultToReview))
-        ) {
-          if (recovery) {
-            resultToReview = null
-            patch({ quote: null, quoteKey: null, review: null })
-          }
-          resultToReview = await retrySwapRead(
-            () =>
-              rheaSwapClient.quote(
-                liveQuoteRequest.request,
-                publicSwap.purpose,
-                publicSwap.swap.isZecSource ? publicSwap.fundingSource : undefined
-              ),
-            isCurrent
-          )
-          const provider = !recovery && publicSwap.selectedProvider.current
-          if (provider && isCurrent()) {
-            resultToReview = await resolveSwapProviderQuote(resultToReview, provider)
-            if (!resultToReview) throw new Error(SWAP_PROVIDER_UNAVAILABLE)
-          }
-        }
-        if (!isCurrent()) {
-          if (resultToReview)
-            void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
-          return
-        }
-        if (!resultToReview) {
-          if (recovery) patch({ approvalError: t('swap.checkDetails') })
-          return
-        }
-        const review =
-          finalized?.review ??
-          (!recovery && publicSwap.formFee.review?.quoteHandle === resultToReview.quoteHandle
-            ? publicSwap.formFee.review
-            : await rheaSwapClient.prepare(resultToReview.quoteHandle))
-        if (!isCurrent()) {
-          void rheaSwapClient.discard(review.quoteHandle).catch(() => {})
-          return
-        }
-        assertSwapReviewMatchesRequest(review, {
-          quote: resultToReview,
-          swapType: liveQuoteRequest.request.swapType ?? 'EXACT_INPUT',
-          requestedAmount: liveQuoteRequest.amount
-        })
-        if (!publicSwap.swap.isZecSource) {
-          if (!publicSwap.walletOwnedSource) {
-            throw new Error('The selected source asset is unavailable')
-          }
-          const binding = createRheaSwapBinding({
-            source: publicSwap.walletOwnedSource,
-            portfolio,
-            purpose: publicSwap.purpose,
-            tokenIn: publicSwap.swap.tokenIn,
-            tokenOut: publicSwap.swap.tokenOut,
-            quote: resultToReview,
-            review,
-            confidentiality: liveQuoteRequest.request.confidentiality
-          })
-          const current = getState()
-          const stationPaysGas = current.gasStationSupported && current.gasPayer === 'station'
-          const feePreview =
-            publicSwap.formFee.review?.quoteHandle === review.quoteHandle
-              ? publicSwap.formFee.evm
-              : null
-          const reviewInput = {
-            source: publicSwap.walletOwnedSource,
-            review,
-            binding,
-            executionMode: publicSwap.sourceMode,
-            capabilities: publicSwap.sourceCapabilities,
-            allowCombinedApproval: true,
-            feeTier,
-            feeEdit: undefined,
-            customFee: current.gasCustomFee,
-            debugRequestId: `swap-prepare-${sequence}`,
-            isCurrent,
-            measure: async <Result>(_stage: string, operation: () => Promise<Result>) =>
-              operation(),
-            measureRead: async <Result>(_stage: string, operation: () => Promise<Result>) =>
-              operation()
-          }
-          const action =
-            publicSwap.walletOwnedSource.family === 'evm' &&
-            review.execution.kind === 'evm-transaction' &&
-            stationPaysGas
-              ? feePreview && !recovery
-                ? {
-                    kind: 'estimated' as const,
-                    estimate: {
-                      maximumNetworkFee: feePreview.amountRaw,
-                      feeEstimate: feePreview.feeEstimate,
-                      feeSelection: feePreview.feeSelection,
-                      afterApproval: feePreview.afterApproval
-                    }
-                  }
-                : await estimateRheaEvmReview({
-                    ...reviewInput,
-                    source: publicSwap.walletOwnedSource,
-                    execution: review.execution.kind,
-                    stationPaysGas: true
-                  })
-              : await prepareWalletReview({
-                  ...reviewInput,
-                  ...(publicSwap.walletOwnedSource.family === 'near' &&
-                  review.execution.kind === 'near-transaction-batch' &&
-                  stationPaysGas
-                    ? { stationPaysGas: true }
-                    : {})
-                })
-          if (!isCurrent() || action.kind === 'cancelled') {
-            if (action.kind === 'prepared') {
-              void quoteDepositTransferClient.reject(action.transfer).catch(() => {})
-            } else if (action.kind === 'signing') {
-              void rheaSwapClient.cancelExecution(action.signing.review.quoteHandle).catch(() => {})
+        const ready = await prepareQuoteReview({
+          previous: state,
+          live: liveQuoteRequest,
+          policy: {
+            kind: 'swap',
+            finalized,
+            formFee: publicSwap.formFee,
+            selectedProvider: () => publicSwap.selectedProvider.current,
+            recovery: recovery && {
+              reuseApprovedQuote: recovery.reuseApprovedQuote,
+              onRefresh: () => {
+                resultToReview = null
+                patch({ quote: null, quoteKey: null, review: null })
+              }
+            },
+            onQuote: quote => {
+              resultToReview = quote
             }
-            if (recovery && isCurrent()) patch({ approvalError: t('swap.checkDetails') })
-            return
-          }
-          if (action.kind === 'signature-required') {
-            throw new Error('The source wallet does not support this swap route.')
-          }
-          if (action.kind === 'blocked') {
-            if (recovery) throw new Error(action.notice)
-            patch({ preparationError: action.notice, stationEvmEstimate: null })
-          } else if (action.kind === 'signing') {
-            patch({ signingReview: action.signing, stationEvmEstimate: null })
-          } else if (action.kind === 'estimated') {
-            patch({
-              stationEvmEstimate: action.estimate,
-              preparedTransfer: null,
-              pendingApproval: action.estimate.afterApproval
+          },
+          portfolio,
+          purpose: publicSwap.purpose,
+          tokenIn: publicSwap.swap.tokenIn,
+          tokenOut: publicSwap.swap.tokenOut,
+          source: publicSwap.walletOwnedSource,
+          isZecSource: publicSwap.swap.isZecSource,
+          fundingSource: publicSwap.fundingSource,
+          executionMode: publicSwap.sourceMode,
+          capabilities: publicSwap.sourceCapabilities,
+          allowCombinedApproval: true,
+          feeTier,
+          feeEdit: undefined,
+          gas: () => {
+            const current = getState()
+            return {
+              stationPaysGas: current.gasStationSupported && current.gasPayer === 'station',
+              customFee: current.gasCustomFee
+            }
+          },
+          debugRequestId: `swap-prepare-${sequence}`,
+          isCurrent,
+          onReleased: released => patch({ ...released, stationEvmEstimate: null }),
+          onReady: (prepared, expiresAt, stationEvmEstimate) => {
+            const { review, quoteKey, amountOut } = prepared
+            const terms = { ...rheaQuoteTerms(review), sourceAmount: review.amountIn }
+            quoteReview.begin(quoteKey, terms, review.quoteHandle)
+            quoteReview.stage(quoteKey, {
+              id: JSON.stringify([review.quoteHandle, review.executionId]),
+              quoteHandle: review.quoteHandle,
+              terms,
+              expiresAt
             })
-          } else if (action.kind === 'prepared') {
+            publicSwap.swap.setAmountOut(amountOut)
             patch({
-              preparedTransfer: action.transfer,
-              pendingApproval: action.afterApproval,
-              stationEvmEstimate: null
+              ...prepared,
+              stationEvmEstimate,
+              ...(recovery && {
+                recoveringApproval: false,
+                approvalRecoveryKey: null,
+                submittedApproval: null,
+                combinedProgress: null
+              }),
+              viewStep: 'review'
             })
           }
-        }
-        quoteReview.begin(
-          liveQuoteRequest.key,
-          { ...rheaQuoteTerms(review), sourceAmount: review.amountIn },
-          resultToReview.quoteHandle
-        )
-        quoteReview.stage(liveQuoteRequest.key, {
-          id: JSON.stringify([review.quoteHandle, review.executionId]),
-          quoteHandle: review.quoteHandle,
-          terms: { ...rheaQuoteTerms(review), sourceAmount: review.amountIn },
-          expiresAt: getRheaSwapQuoteDeadline(resultToReview)
         })
-        publicSwap.swap.setAmountOut(
-          formatBaseUnitDecimalAmount(review.estimatedOut, publicSwap.swap.tokenOut.decimals)
-        )
-        patch({
-          quote: resultToReview,
-          quoteKey: liveQuoteRequest.key,
-          review,
-          ...(recovery && {
-            recoveringApproval: false,
-            approvalRecoveryKey: null,
-            submittedApproval: null,
-            combinedProgress: null
-          }),
-          amountOut: formatBaseUnitDecimalAmount(
-            review.estimatedOut,
-            publicSwap.swap.tokenOut.decimals
-          ),
-          depositAddress:
-            review.execution.kind === 'zcash-transfer' ||
-            review.execution.kind === 'bitcoin-transfer' ||
-            review.execution.kind === 'evm-transaction'
-              ? (review.execution.target ?? '')
-              : '',
-          viewStep: 'review'
-        })
+        if (!ready && recovery && isCurrent()) patch({ approvalError: t('swap.checkDetails') })
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
         if (recovery) {
-          if (resultToReview)
+          if (resultToReview && resultToReview === state.quote)
             void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
           patch({ approvalError: failure.message, quote: null, quoteKey: null, review: null })
           return
