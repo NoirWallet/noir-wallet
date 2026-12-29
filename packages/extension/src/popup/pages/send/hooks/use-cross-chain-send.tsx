@@ -5,7 +5,7 @@ import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
-import { confidentialFeeCoverageAmounts } from '@/services/shield/near-confidential-send'
+import { confidentialFeeCoverageAmounts } from '@/services/send/fee-coverage'
 import type { ConfidentialFeeCoverageMode } from '@/popup/components/transaction/ConfidentialFeeCoverage'
 import {
   buildCrossChainSendNetworkOptions,

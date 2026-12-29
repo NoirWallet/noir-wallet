@@ -21,7 +21,7 @@ import {
 import { assertRoutableAssetId } from '@/services/send/asset-route'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { quotedDebitRaw } from '@/services/shield/near-confidential-send'
+import { quotedDebitRaw, type FeeCoverageSwapType } from '@/services/send/fee-coverage'
 import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import type { RheaSwapToken } from '@/services/swap/rhea'
@@ -198,7 +198,7 @@ export function buildZcashPublicPrivateSendPreviewRequest(input: {
   readonly recipient: string
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
-  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  readonly swapType?: FeeCoverageSwapType
 }): ReturnType<typeof buildLiveSwapQuoteRequest> {
   if (input.fundingSource === 'shielded') return null
   const tokenIn = input.sourceTokens.find(
@@ -222,32 +222,45 @@ export function buildZcashPublicPrivateSendPreviewRequest(input: {
   })
 }
 
-interface PublicPrivateSendPreviewIdentity {
+interface PublicPrivateSendPreviewContext {
   readonly network: 'mainnet' | 'testnet'
   readonly walletId: string
   readonly accountId: string
   readonly endpointKey: string
-  readonly portfolioWalletId: string
-  readonly portfolioAccountId: string
-  readonly assetId: string
-  readonly assetReference: string
-  readonly assetDecimals: number
-  readonly chainId: string
   readonly sender: string
   readonly recipient: string
   readonly amountRaw: string
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
-  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  readonly swapType?: FeeCoverageSwapType
   readonly feeSelectionKey: string
 }
 
-export interface PublicPrivateSendPreviewInputs extends PublicPrivateSendPreviewIdentity {
+export interface PublicPrivateSendPreviewInputs extends PublicPrivateSendPreviewContext {
   readonly amount: string
   readonly portfolio: PortfolioReadModel | null
   readonly chain: PortfolioChainView
   readonly asset: PortfolioAssetView
 }
+
+export function resolvePublicPrivateSendPreviewIdentity({
+  portfolio,
+  chain,
+  asset,
+  ...context
+}: PublicPrivateSendPreviewInputs) {
+  return {
+    ...context,
+    portfolioWalletId: portfolio?.scope.keyDomainId ?? '',
+    portfolioAccountId: portfolio?.scope.accountId ?? '',
+    assetId: asset.asset.id,
+    assetReference: asset.asset.reference,
+    assetDecimals: asset.metadata.decimals,
+    chainId: chain.chain.id
+  }
+}
+
+type PublicPrivateSendPreviewIdentity = ReturnType<typeof resolvePublicPrivateSendPreviewIdentity>
 
 export function createPublicPrivateSendPreviewKey(
   input: PublicPrivateSendPreviewIdentity
@@ -298,7 +311,6 @@ export function createPublicPrivateSendPreviewKey(
 
 export function buildPublicPrivateSendPreviewRequest(
   input: PublicPrivateSendPreviewIdentity & {
-    readonly amount: string
     readonly sourceToken: RheaSwapToken
     readonly destinationToken: RheaSwapToken
   }
@@ -347,6 +359,12 @@ export function discardPublicPrivateSendQuote(handle: string) {
   void rheaSwapClient.discard(handle).catch(() => {})
 }
 
+function matchesPreviewRecipient(chainId: string, quoted: string, recipient: string) {
+  return chainId === NEAR_MAINNET_CHAIN_ID
+    ? quoted === recipient
+    : quoted.toLowerCase() === recipient.toLowerCase()
+}
+
 export async function loadPublicPrivateSendPreview(
   input: PublicPrivateSendPreviewInputs,
   previewKey: string,
@@ -382,13 +400,7 @@ export async function loadPublicPrivateSendPreview(
     throw new Error(near ? unavailable : 'Wallet asset could not be mapped to a Swap quote.')
   const decimals = asset.metadata.decimals
   const request = buildPublicPrivateSendPreviewRequest({
-    ...input,
-    portfolioWalletId: portfolio.scope.keyDomainId,
-    portfolioAccountId: portfolio.scope.accountId,
-    assetId: asset.asset.id,
-    assetReference: asset.asset.reference,
-    assetDecimals: decimals,
-    chainId: chain.chain.id,
+    ...resolvePublicPrivateSendPreviewIdentity(input),
     ...pair
   })
   if (!request || request.key !== previewKey) throw new Error(unavailable)
@@ -400,9 +412,7 @@ export async function loadPublicPrivateSendPreview(
   try {
     if (
       !isRheaSwapQuoteFresh(quote) ||
-      (near
-        ? quote.recipient !== recipient
-        : quote.recipient.toLowerCase() !== recipient.toLowerCase()) ||
+      !matchesPreviewRecipient(chain.chain.id, quote.recipient, recipient) ||
       (swapType === 'EXACT_OUTPUT' && !quote.amountIn)
     ) {
       throw new Error('Quote expired. Try again.')
@@ -426,6 +436,22 @@ export async function loadPublicPrivateSendPreview(
     discardPublicPrivateSendQuote(quote.quoteHandle)
     throw cause
   }
+}
+
+export type PublicPrivateSendPreview = NonNullable<
+  Awaited<ReturnType<typeof loadPublicPrivateSendPreview>>
+>
+
+export function isPublicPrivateSendPreviewCurrent(
+  preview: PublicPrivateSendPreview,
+  input: PublicPrivateSendPreviewInputs
+) {
+  return (
+    preview.requestedAmount === input.amountRaw &&
+    (preview.swapType === 'EXACT_OUTPUT' || preview.sourceAmountRaw === input.amountRaw) &&
+    matchesPreviewRecipient(input.chain.chain.id, preview.quote.recipient, input.recipient) &&
+    isRheaSwapQuoteFresh(preview.quote)
+  )
 }
 
 export function getPublicPrivateSendRouteCost(input: {
@@ -469,11 +495,9 @@ type PublicPrivateSendScope = Readonly<{
   network: Network
   assetId: string
 }>
-type PublicPrivacySwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT'
-
 export function readPublicPrivacySwapType(
   searchParams: URLSearchParams
-): PublicPrivacySwapType | undefined | null {
+): FeeCoverageSwapType | undefined | null {
   const values = searchParams.getAll('swapType')
   if (values.length === 0) return undefined
   return values.length === 1 && (values[0] === 'EXACT_INPUT' || values[0] === 'EXACT_OUTPUT')
@@ -486,7 +510,7 @@ type PublicPrivateSendDraft = Readonly<{
   amount: string
   maximum: boolean
   sendPrivately: true
-  swapType?: PublicPrivacySwapType
+  swapType?: FeeCoverageSwapType
 }> &
   Readonly<PublicPrivateFunding>
 
@@ -506,7 +530,7 @@ export function buildPublicPrivateSendPath(
     readonly recipient: string
     readonly amount: string
     readonly maximum?: boolean
-    readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+    readonly swapType?: FeeCoverageSwapType
   } & PublicPrivateSendScope &
     PublicPrivateFunding
 ): string {

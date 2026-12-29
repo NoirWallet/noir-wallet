@@ -14,7 +14,7 @@ import {
 } from '@/popup/pages/gas-station/gas-panel'
 import type { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 import { getNearBatchNetworkFee, getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
-import { quotedDebitRaw } from '@/services/shield/near-confidential-send'
+import { quotedDebitRaw } from '@/services/send/fee-coverage'
 import { useSettingsStore } from '@/store/settings-store'
 
 export function usePublicSendFee(

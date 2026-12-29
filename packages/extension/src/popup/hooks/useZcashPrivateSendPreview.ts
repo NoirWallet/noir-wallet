@@ -5,7 +5,7 @@ import { buildZcashPublicPrivateSendPreviewRequest } from '@/services/workflows/
 import { rheaSwapClient, getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
 import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
-import type { NearIntentsSwapType } from '@/services/shield/near-confidential-send'
+import type { FeeCoverageSwapType } from '@/services/send/fee-coverage'
 
 export function useZcashPrivateSendPreview({
   enabled,
@@ -32,7 +32,7 @@ export function useZcashPrivateSendPreview({
   readonly feeTier: FeeTier
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
-  readonly swapType?: NearIntentsSwapType
+  readonly swapType?: FeeCoverageSwapType
 }) {
   const [preview, setPreview] = useState<{
     key: string

@@ -1,20 +1,18 @@
-export const NEAR_CONFIDENTIAL_PROVIDER_LABEL = 'NEAR Confidential'
+export type FeeCoverageSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT'
 
-export type NearIntentsSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT'
-
-export function feeCoverageSwapType(mode: 'cover' | 'deduct'): NearIntentsSwapType {
+export function feeCoverageSwapType(mode: 'cover' | 'deduct'): FeeCoverageSwapType {
   return mode === 'cover' ? 'EXACT_OUTPUT' : 'EXACT_INPUT'
 }
 
 export function swapTypeFeeCoverage(
-  swapType: NearIntentsSwapType | null | undefined
+  swapType: FeeCoverageSwapType | null | undefined
 ): 'cover' | 'deduct' {
   return swapType === 'EXACT_OUTPUT' ? 'cover' : 'deduct'
 }
 
 /** EXACT_OUTPUT debits the quoted amountIn. EXACT_INPUT debits the amount the user entered. */
 export function quotedDebitRaw(
-  swapType: NearIntentsSwapType | null | undefined,
+  swapType: FeeCoverageSwapType | null | undefined,
   requestedRaw: string,
   quotedDebit: string | null | undefined
 ): string {

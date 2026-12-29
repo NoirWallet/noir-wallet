@@ -4,7 +4,7 @@ import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { isCrossChainSendRecipientValid } from '@/services/send/cross-chain-send-assets'
 import { getZcashFundingReceivers } from '@/services/send/zcash-send-validation'
-import { quotedDebitRaw } from '@/services/shield/near-confidential-send'
+import { quotedDebitRaw } from '@/services/send/fee-coverage'
 import type { PrivateQuotePurpose, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,

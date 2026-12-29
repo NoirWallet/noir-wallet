@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 export type ConfidentialFeeCoverageMode = 'cover' | 'deduct'
 
-export interface ConfidentialFeeCoverageProps {
+interface ConfidentialFeeCoverageProps {
   readonly value: ConfidentialFeeCoverageMode
   readonly onValueChange: (value: ConfidentialFeeCoverageMode) => void
   readonly disabled?: boolean

@@ -17,7 +17,7 @@ import {
   ZcashTransferRoute,
   ZcashTransferSyncStatus
 } from '@/popup/components/zcash/ZcashTransferDetails'
-import { NearConfidentialFeeChoice } from '@/popup/components/transaction/NearConfidentialFeeChoice'
+import { ConfidentialFeeCoverage } from '@/popup/components/transaction/ConfidentialFeeCoverage'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { SendFormSlot } from '@/popup/components/transaction/SendFormLayout'
 import { SendFormActions } from '@/popup/components/transaction/SendInputCards'
@@ -242,9 +242,7 @@ export function ZcashSendForm({
             </>
           }
         >
-          {transfer.feeCoverage ? (
-            <NearConfidentialFeeChoice showProvider={false} {...transfer.feeCoverage} />
-          ) : null}
+          {transfer.feeCoverage ? <ConfidentialFeeCoverage {...transfer.feeCoverage} /> : null}
           <ZcashTransferRoute
             route={route}
             networkFeeNotice={showRouteNotices ? route.feeError : null}
