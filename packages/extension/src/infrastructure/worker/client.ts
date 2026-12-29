@@ -868,19 +868,9 @@ export class ZcashWorkerClient {
   // All methods automatically call ensureInitialized() internally
 
   // Mnemonic
-  async generateMnemonic(wordCount: number): Promise<string> {
-    await this.ensureInitialized()
-    return this.request('mnemonic.generate', { wordCount })
-  }
-
   async validateMnemonic(phrase: string): Promise<boolean> {
     await this.ensureInitialized()
     return this.request('mnemonic.validate', { phrase })
-  }
-
-  async mnemonicToSeed(phrase: string): Promise<Uint8Array> {
-    await this.ensureInitialized()
-    return this.request('mnemonic.toSeed', { phrase })
   }
 
   async mnemonicToAddresses(phrase: string, accountIndex: number, network: Network) {

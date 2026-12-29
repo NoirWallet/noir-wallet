@@ -700,7 +700,10 @@ test('first-party session reads connect every enabled network and synchronize ac
     }
     const updated = await read()
     expect(updated.scopes[ethereum].accounts).toHaveLength(2)
-    expect((await manager.getEvmAuthorization(origin)).accounts).toEqual([reference, other])
+    expect((await manager.getConnection(origin)).evmAuthorization.accounts).toEqual([
+      reference,
+      other
+    ])
     expect(await createAgain().request({ method: 'wallet_getSession' }, origin, top)).toEqual(
       updated
     )
@@ -811,7 +814,7 @@ test('notifications based on stored authorization update the mode address withou
       })
     })
   ])
-  expect((await manager.getEvmAuthorization(origin)).accounts).toEqual([reference])
+  expect((await manager.getConnection(origin)).evmAuthorization.accounts).toEqual([reference])
   expect(await manager.getAuthorizationRevision(origin)).toBe(revision)
   expect(getWrites()).toBe(writes)
 })

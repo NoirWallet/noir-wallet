@@ -13,10 +13,13 @@ import { readEvmSendDestinationSupport } from './evm-send-catalog'
 import type { SendAsset } from './send-asset-order'
 import type { SendFamily } from './send-family'
 
-export interface PublicSendNetworkChain {
+interface NetworkIdentity {
   readonly id: string
   readonly family: string
   readonly displayName: string
+}
+
+export interface PublicSendNetworkChain extends NetworkIdentity {
   readonly transactionAvailable: boolean
 }
 
@@ -95,7 +98,7 @@ export function canSwitchPublicSendToNative(
   )
 }
 
-function toOption(chain: PublicSendNetworkChain, switchesAsset: boolean): PublicSendNetworkOption {
+function toOption(chain: NetworkIdentity, switchesAsset: boolean): PublicSendNetworkOption {
   return {
     chainId: chain.id,
     name: chain.displayName,
@@ -110,9 +113,9 @@ function toOption(chain: PublicSendNetworkChain, switchesAsset: boolean): Public
  * candidate list, switch the form to that chain's public transfer instead.
  */
 export function buildPublicSendDestinationNetworks(input: {
-  readonly source: PublicSendNetworkChain
+  readonly source: NetworkIdentity
   readonly accountChains: readonly PublicSendNetworkChain[]
-  readonly crossChainChains: readonly PublicSendNetworkChain[]
+  readonly crossChainChains: readonly NetworkIdentity[]
   readonly zcash: Readonly<{ chainId: string; name: string; icon: string }> | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
 }): readonly PublicSendNetworkOption[] {

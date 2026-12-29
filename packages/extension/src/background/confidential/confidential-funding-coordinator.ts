@@ -242,8 +242,7 @@ export const CONFIDENTIAL_FUNDING_MONITOR_ALARM = 'confidential-funding-monitor'
 
 const CONFIDENTIAL_FUNDING_MONITOR_DELAY_MINUTES = 20 / 60
 const INTENT_QUOTE_EXPIRED = 'INTENT_QUOTE_EXPIRED'
-export type ClusterRejectionReason = 'APP_FEE_REJECTED_2002' | 'BACKEND_CONFIRMED_REJECTION'
-function isClusterRejectionReason(value: unknown): value is ClusterRejectionReason {
+function isClusterRejectionReason(value: unknown): boolean {
   return value === 'APP_FEE_REJECTED_2002' || value === 'BACKEND_CONFIRMED_REJECTION'
 }
 
@@ -2661,23 +2660,6 @@ export class ConfidentialFundingCoordinator {
     ) {
       denied()
     }
-  }
-
-  async finalizeRejectedCluster(
-    planId: string,
-    reason: ClusterRejectionReason
-  ): Promise<ConfidentialFundingPlan> {
-    if (!isClusterRejectionReason(reason)) throw new Error('Cluster rejection reason is invalid')
-    const inFlight = this.continuingByPlan.get(planId)
-    if (inFlight) await inFlight
-    let plan = await this.requirePlan(planId)
-    if (plan.phase === 'failed' && plan.errorStatus === reason) return plan
-    this.assertRejectedClusterCanFinalize(plan)
-    if (isClusterRejectionReason(plan.errorStatus) && plan.errorStatus !== reason) {
-      throw new Error('Cluster rejection reason cannot be changed')
-    }
-    if (plan.errorStatus !== reason) plan = await this.updatePlan(plan, { errorStatus: reason })
-    return this.continuePlan(planId)
   }
 
   async checkSubmission(planId: string): Promise<ConfidentialFundingPlan> {

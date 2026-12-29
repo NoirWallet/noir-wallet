@@ -16,7 +16,6 @@ import { formatWalletName } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, logger, traceDebugStage } from '@/lib/logger'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate, RPCSchema } from '@/core/worker/types'
-import { MnemonicGenerator } from '@/infrastructure/worker/mnemonic'
 import type {
   Network,
   SyncReason,
@@ -33,7 +32,6 @@ import type {
 } from '@/types'
 import type { Nu8PaymentReview, TransactionDetail } from '@/types/wallet'
 import {
-  loadWalletDb,
   hasWalletDb,
   getJournalManifest,
   loadJournalScanRanges,
@@ -154,6 +152,7 @@ import { backupSyncedBirthdays } from '@/services/birthday-registry/registry'
 import { withRetry, isRpcEndpointError } from '@/lib/errors'
 import {
   forwardKeyringRpcToOffscreen,
+  getOffscreenClient,
   getWorkerClient,
   markWalletWorkerUnhealthy,
   WorkerInitializationCancelledError
@@ -1368,14 +1367,6 @@ export class BackgroundZcashWalletRuntime {
     await core.persistDb(key)
   }
 
-  /**
-   * Load persisted wallet database from IndexedDB
-   * @param walletId - The wallet ID to load the database for
-   */
-  async loadPersistedDb(walletId: string): Promise<Uint8Array | null> {
-    const key = `${this.network}_${walletId}`
-    return loadWalletDb(key)
-  }
   private async persistWalletDbDuringSync(
     walletId: string,
     debugRequestId?: string
@@ -2024,7 +2015,7 @@ export class BackgroundZcashWalletRuntime {
     const passwordGeneration = this.passwordGeneration
 
     const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
-    if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) {
+    if (!(await getOffscreenClient().validateMnemonic(normalizedSeedPhrase))) {
       throw new Error('Invalid seed phrase')
     }
 
@@ -4159,10 +4150,6 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
-  async purgeWalletRemnants(walletId: string): Promise<void> {
-    await this.purgeWalletData(walletId)
-  }
-
   private async purgeWalletData(walletId: string): Promise<void> {
     // Tombstone first: blocks any in-flight sync checkpoint from persisting the
     // wallet DB back after we delete it (the resurrection race on mid-sync delete).
@@ -4470,7 +4457,7 @@ export class BackgroundZcashWalletRuntime {
     }
 
     const seedString = normalizeSupportedMnemonic(seedPhrase)
-    if (!(await MnemonicGenerator.validate(seedString))) {
+    if (!(await getOffscreenClient().validateMnemonic(seedString))) {
       throw new Error('Invalid seed phrase')
     }
 
@@ -4539,7 +4526,7 @@ export class BackgroundZcashWalletRuntime {
     const passwordGeneration = this.passwordGeneration
     if (!password || !this.isInitialized) return undefined
     const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
-    if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) return undefined
+    if (!(await getOffscreenClient().validateMnemonic(normalizedSeedPhrase))) return undefined
     const wallet = await this.findMatchingSoftwareWallet(
       normalizedSeedPhrase,
       password,
@@ -4574,7 +4561,7 @@ export class BackgroundZcashWalletRuntime {
     }
 
     const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
-    if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) {
+    if (!(await getOffscreenClient().validateMnemonic(normalizedSeedPhrase))) {
       throw new Error('Invalid seed phrase')
     }
 

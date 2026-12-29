@@ -205,13 +205,14 @@ test.describe('Additional receive targets coordinator', () => {
         }
       }
     })
-    expect((await coordinator.readCurrentActive()).targets.map(target => target.kind)).toEqual([
+    const scope = { keyDomainId, accountId }
+    expect((await coordinator.readActive(scope)).targets.map(target => target.kind)).toEqual([
       'solana',
       'near'
     ])
     expect(bitcoinReads).toBe(0)
     evmEnabled = true
-    expect((await coordinator.readCurrentActive()).targets.map(target => target.kind)).toEqual([
+    expect((await coordinator.readActive(scope)).targets.map(target => target.kind)).toEqual([
       'evm',
       'bitcoin',
       'solana',
@@ -265,11 +266,6 @@ test.describe('Additional receive targets coordinator', () => {
       keyDomainId,
       accountId,
       network: 'testnet'
-    })
-    await expect(coordinator.readCurrentActive()).resolves.toMatchObject({
-      generationId,
-      keyDomainId,
-      accountId
     })
   })
 

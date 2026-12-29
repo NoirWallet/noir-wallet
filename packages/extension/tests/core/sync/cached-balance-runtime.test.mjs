@@ -17,6 +17,7 @@ import { getZcashRpcPoolKey } from '../../../src/infrastructure/chains/runtime-n
 import { bonsaiQueryFailure } from '../../../src/core/zcash/wallet-rpc-errors.ts'
 import { ZcashSyncRequiredError } from '../../../src/core/zcash/transfer-result.ts'
 import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
+import { isSyncOccupyingWallet } from '../../../src/background/sync/sync-status-policy.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -129,10 +130,7 @@ function createRuntime(overrides = {}) {
       writeLocalActivity: async () => ({ transactions: [] })
     },
     './zcash-mempool-activity': { reconcileMempoolReceives: async () => [] },
-    '../../sync/sync-status-policy': {
-      isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
-        operationActive || persistedSyncing || preflight
-    },
+    '../../sync/sync-status-policy': { isSyncOccupyingWallet },
     '../../transactions/transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }

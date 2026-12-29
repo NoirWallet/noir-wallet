@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 
 import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task/task-pea.ts'
 import { parseSolanaPublicKey } from '../../../src/core/chains/solana/identifiers.ts'
-import { canTransitionTaskPeaLeg, parseTaskPeaTask } from '../../../src/core/accounts/task-pea.ts'
+import { parseTaskPeaTask, transitionTaskPeaLeg } from '../../../src/core/accounts/task-pea.ts'
 import { createTaskPeaAuthorization } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 
@@ -236,29 +236,25 @@ test('moves legs only through allowed states and keeps retired legs retired', as
   const service = createService()
   const task = await service.createTask({ scope: MAINNET, scene: 'gacha', legFamilies: evmLegs(2) })
 
-  await service.transitionLeg(MAINNET, task.taskSequence, 0, 'sweeping')
-  await service.transitionLeg(MAINNET, task.taskSequence, 0, 'retired')
-  await service.transitionLeg(MAINNET, task.taskSequence, 1, 'holding')
-  const latest = await service.transitionLeg(MAINNET, task.taskSequence, 1, 'active')
+  const retired = await service.retireLegs(MAINNET, task.taskSequence, [0], async () => true)
+  const holding = transitionTaskPeaLeg(retired, 1, 'holding', retired.updatedAt + 1)
+  const latest = transitionTaskPeaLeg(holding, 1, 'active', holding.updatedAt + 1)
 
   expect(latest.legs.map(leg => leg.state)).toEqual(['retired', 'active'])
   expect(latest.updatedAt).toBeGreaterThan(task.updatedAt)
-  await expect(service.transitionLeg(MAINNET, task.taskSequence, 0, 'active')).rejects.toThrow(
+  expect(() => transitionTaskPeaLeg(latest, 0, 'active', latest.updatedAt)).toThrow(
     'cannot move from retired to active'
   )
-  await expect(service.transitionLeg(MAINNET, task.taskSequence, 1, 'retired')).rejects.toThrow(
+  expect(() => transitionTaskPeaLeg(latest, 1, 'retired', latest.updatedAt)).toThrow(
     'cannot move from active to retired'
   )
-  await expect(service.transitionLeg(MAINNET, task.taskSequence, 5, 'holding')).rejects.toThrow()
-  await expect(service.transitionLeg(MAINNET, 99, 0, 'holding')).rejects.toThrow()
+  expect(() => transitionTaskPeaLeg(holding, 1, 'retired', latest.updatedAt)).toThrow()
+  expect(() => transitionTaskPeaLeg(latest, 0, 'sweeping', latest.updatedAt)).toThrow()
+  await expect(service.retireLegs(MAINNET, 99, [0], async () => true)).rejects.toThrow()
   expect((await service.listTasks(MAINNET))[0].legs.map(leg => leg.state)).toEqual([
     'retired',
     'active'
   ])
-  expect(canTransitionTaskPeaLeg('active', 'sweeping')).toBe(true)
-  expect(canTransitionTaskPeaLeg('sweeping', 'retired')).toBe(true)
-  expect(canTransitionTaskPeaLeg('holding', 'retired')).toBe(false)
-  expect(canTransitionTaskPeaLeg('retired', 'sweeping')).toBe(false)
 })
 
 test('never reuses a reserved sequence when derivation fails or mismatches', async () => {

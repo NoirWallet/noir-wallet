@@ -32,7 +32,6 @@ interface AddressBookStore {
   removeContact: (id: string) => void
   getContact: (chainId: string, address: string) => AddressBookContact | undefined
   getExactContact: (chainId: string, address: string) => AddressBookContact | undefined
-  getContactsForChain: (chainId: string) => readonly AddressBookContact[]
   importLegacyContacts: (
     contacts: readonly AddressBookContact[],
     skippedCount: number,
@@ -125,11 +124,6 @@ export const useAddressBookStore = create<AddressBookStore>()(
           contact => contact.chainId === chainId && contact.normalizedAddress === normalized
         )
       },
-
-      getContactsForChain: chainId =>
-        [...selectAddressBookContactsForChain(get().contacts, chainId, DEFAULT_NETWORK)].sort(
-          (left, right) => left.name.localeCompare(right.name)
-        ),
 
       importLegacyContacts: (contacts, skippedCount, completedAt = Date.now()) => {
         if (get().legacyMigration) return

@@ -529,8 +529,7 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
       ? {
           chainId: getZcashChainId(currentNetwork),
           name: currentNetwork === 'mainnet' ? 'Zcash' : 'Zcash Testnet',
-          icon: 'zcash',
-          switchesAsset: true
+          icon: 'zcash'
         }
       : null
   const accountSendChains: readonly PublicSendNetworkChain[] = (
@@ -561,7 +560,6 @@ export function useSendAssetFlow(requestedSourceMode: string | null) {
     shieldActive,
     assetPickerOpen,
     sendEntryKey,
-    mainSendChainIds,
     accountSendChains,
     zcashNetworkOption,
     publicZcash: currentSession.publicZcash

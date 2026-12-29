@@ -17,7 +17,6 @@ self.addEventListener('unhandledrejection', e => e.preventDefault())
 
 import init, {
   initThreadPool,
-  generate_mnemonic,
   validate_mnemonic,
   mnemonic_to_seed,
   mnemonic_to_addresses,
@@ -1413,11 +1412,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
 
       // --- Mnemonic ---
-      case 'mnemonic.generate': {
-        const { wordCount } = payload as RPCSchema['mnemonic.generate']['request']
-        result = generate_mnemonic(wordCount)
-        break
-      }
       case 'mnemonic.validate': {
         const { phrase } = payload as RPCSchema['mnemonic.validate']['request']
         try {
@@ -1426,11 +1420,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         } catch {
           result = false
         }
-        break
-      }
-      case 'mnemonic.toSeed': {
-        const { phrase } = payload as RPCSchema['mnemonic.toSeed']['request']
-        result = mnemonic_to_seed(phrase, '')
         break
       }
       case 'mnemonic.toAddresses': {

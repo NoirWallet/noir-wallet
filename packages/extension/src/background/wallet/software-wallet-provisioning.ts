@@ -32,7 +32,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
-import { MnemonicGenerator } from '@/infrastructure/worker/mnemonic'
+import { getOffscreenClient } from '@/infrastructure/worker/client'
 import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
   createBuildAddressGatedChainRegistry,
@@ -108,7 +108,7 @@ export async function previewSoftwareWalletAddresses(
 
   if (families.includes('zcash')) {
     const addresses = mapWasmAccountAddresses(
-      await MnemonicGenerator.toAddresses(mnemonic, 0, network)
+      await getOffscreenClient().mnemonicToAddresses(mnemonic.trim(), 0, network)
     )
     if (!addresses.transparent) throw new Error('Unable to derive Zcash transparent address')
     result.push({

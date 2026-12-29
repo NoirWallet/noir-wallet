@@ -14,7 +14,6 @@ export {
   type SavedSwapTokenSelection
 } from './saved-swap-selection'
 
-const MAX_RECENT_ADDRESSES = 5
 export const SWAP_PREFERENCES_STORAGE_KEY = 'swap_preferences'
 export type SwapQuoteSettings = Pick<SwapPreferences, 'slippage' | 'quoteMode'>
 
@@ -38,31 +37,14 @@ interface SwapPreferences {
 
   setQuoteSettings: (settings: SwapQuoteSettings) => void
   setAddressType: (type: AddressType) => void
-  addRecentRefundAddress: (chain: string, address: string) => void
-  addRecentRecipientAddress: (chain: string, address: string) => void
-  getRecentRefundAddresses: (chain: string) => string[]
-  getRecentRecipientAddresses: (chain: string) => string[]
   setSavedTokenSelection: (scope: string, selection: SavedSwapTokenSelection) => void
 }
 
 let tokenSelectionsAtHydrationStart: SwapPreferences['tokenSelections'] | undefined
 
-function addToRecent(
-  record: Record<string, string[]>,
-  chain: string,
-  address: string
-): Record<string, string[]> {
-  const list = record[chain] || []
-  const filtered = list.filter(a => a !== address)
-  return {
-    ...record,
-    [chain]: [address, ...filtered].slice(0, MAX_RECENT_ADDRESSES)
-  }
-}
-
 export const useSwapPreferences = create<SwapPreferences>()(
   persist(
-    (set, get) => ({
+    set => ({
       slippage: 1,
       quoteMode: 'best-price',
       addressType: 'shielded',
@@ -78,21 +60,7 @@ export const useSwapPreferences = create<SwapPreferences>()(
         set(state => ({
           tokenSelections: { ...state.tokenSelections, [scope]: normalized }
         }))
-      },
-      addRecentRefundAddress: (chain, address) => {
-        if (!address.trim()) return
-        set({ recentRefundAddresses: addToRecent(get().recentRefundAddresses, chain, address) })
-      },
-
-      addRecentRecipientAddress: (chain, address) => {
-        if (!address.trim()) return
-        set({
-          recentRecipientAddresses: addToRecent(get().recentRecipientAddresses, chain, address)
-        })
-      },
-
-      getRecentRefundAddresses: chain => get().recentRefundAddresses[chain] || [],
-      getRecentRecipientAddresses: chain => get().recentRecipientAddresses[chain] || []
+      }
     }),
     {
       name: SWAP_PREFERENCES_STORAGE_KEY,

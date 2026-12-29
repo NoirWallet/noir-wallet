@@ -264,17 +264,9 @@ export interface RPCSchema {
     response: true
   }
 
-  'mnemonic.generate': {
-    request: { wordCount: number }
-    response: string
-  }
   'mnemonic.validate': {
     request: { phrase: string }
     response: boolean
-  }
-  'mnemonic.toSeed': {
-    request: { phrase: string }
-    response: Uint8Array
   }
   'mnemonic.toAddresses': {
     request: { phrase: string; accountIndex: number; network: Network }

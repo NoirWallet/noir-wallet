@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import { withTimeout, waitForDelayOrAbort } from '../../../src/lib/async-utils.ts'
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '../../../src/lib/logger.ts'
-import { resolveSyncScan, shouldMarkSyncJobInterrupted } from '../../../src/core/zcash/sync-job.ts'
+import { shouldMarkSyncJobInterrupted } from '../../../src/core/zcash/sync-job.ts'
 import { syncJobStore } from '../../../src/infrastructure/persistence/sync-job-store.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
@@ -25,9 +25,10 @@ const { outputText } = typescript.transpileModule(
   }
 )
 
-function installJobStorage(context) {
+let storage
+test.beforeEach(context => {
   const original = globalThis.chrome
-  const storage = {}
+  storage = {}
   globalThis.chrome = {
     storage: {
       local: {
@@ -40,11 +41,9 @@ function installJobStorage(context) {
     if (original === undefined) delete globalThis.chrome
     else globalThis.chrome = original
   })
-  return storage
-}
+})
 
-test('concurrent sync starts preserve both wallet checkpoints', async context => {
-  const storage = installJobStorage(context)
+test('concurrent sync starts preserve both wallet checkpoints', async () => {
   await Promise.all([
     syncJobStore.markRunning('first', 'one', 'mainnet', 500, 100),
     syncJobStore.markRunning('second', 'two', 'mainnet', 500, 200)
@@ -52,8 +51,7 @@ test('concurrent sync starts preserve both wallet checkpoints', async context =>
   assert.deepEqual(Object.keys(storage.sync_jobs).sort(), ['mainnet_first', 'mainnet_second'])
 })
 
-test('a concurrent checkpoint cannot restore a removed wallet', async context => {
-  installJobStorage(context)
+test('a concurrent checkpoint cannot restore a removed wallet', async () => {
   await syncJobStore.markRunning('first', 'one', 'mainnet', 500, 100)
   await syncJobStore.markRunning('second', 'two', 'mainnet', 500, 200)
   await Promise.all([
@@ -64,8 +62,7 @@ test('a concurrent checkpoint cannot restore a removed wallet', async context =>
   assert.equal((await syncJobStore.get('second', 'mainnet')).lastPersistedHeight, 300)
 })
 
-test('catch-up after a concurrent failure resumes from the latest checkpoint', async context => {
-  installJobStorage(context)
+test('catch-up after a concurrent failure resumes from the latest checkpoint', async () => {
   await syncJobStore.markRunning('wallet', 'account', 'mainnet', 500, 100, false)
   await Promise.all([
     syncJobStore.checkpoint('wallet', 'mainnet', 300, 1),
@@ -78,8 +75,7 @@ test('catch-up after a concurrent failure resumes from the latest checkpoint', a
   assert.equal(job.lastPersistedHeight, 300)
 })
 
-test('startup recovery reconciles only its network without losing concurrent progress', async context => {
-  installJobStorage(context)
+test('startup recovery reconciles only its network without losing concurrent progress', async () => {
   await syncJobStore.markRunning('wallet', 'account', 'mainnet', 500, 100)
   await syncJobStore.markRunning('removed', 'other', 'mainnet', 500, 100)
   await syncJobStore.markRunning('wallet', 'account', 'testnet', 500, 100)
@@ -122,6 +118,10 @@ function createSync({
   const batchSizes = []
   const progressUpdates = []
   const cancellation = new AbortController()
+  storage.sync_jobs =
+    initialJobHeight === undefined
+      ? {}
+      : { mainnet_wallet: { status: 'completed', lastPersistedHeight: initialJobHeight } }
   const state = {
     snapshot,
     chainTip,
@@ -140,10 +140,9 @@ function createSync({
           detectedAt: 1
         }
       : null,
-    job:
-      initialJobHeight === undefined
-        ? null
-        : { status: 'completed', lastPersistedHeight: initialJobHeight },
+    get job() {
+      return storage.sync_jobs.mainnet_wallet ?? null
+    },
     sync: { isSyncing: false, syncProgress: 0, currentHeight: 0, latestHeight: 0 },
     persistCalls: 0
   }
@@ -160,31 +159,6 @@ function createSync({
     currentAccountId: 'account',
     getWallet: () => wallet,
     getAccount: (_walletId, accountId) => wallet.accounts.find(account => account.id === accountId)
-  }
-  const jobs = {
-    async prepareScan(walletId, network, input) {
-      const scan = resolveSyncScan(state.job, input)
-      if (scan.interrupt) await this.markInterrupted(walletId, network, scan.lastPersistedHeight)
-      return scan
-    },
-    async markRunning(_walletId, _accountId, _network, _targetHeight, lastPersistedHeight) {
-      state.job = { status: 'running', lastPersistedHeight }
-    },
-    async checkpoint(_walletId, _network, lastPersistedHeight, batchCount) {
-      state.job = { ...state.job, lastPersistedHeight, batchCount }
-    },
-    async upsert(_walletId, _network, patch) {
-      state.job = { ...state.job, ...patch }
-    },
-    async markFailed() {
-      state.job = { status: 'failed' }
-    },
-    async markInterrupted(_walletId, _network, lastPersistedHeight) {
-      state.job = { ...state.job, status: 'interrupted', lastPersistedHeight }
-    },
-    async markCompleted(_walletId, _network, lastPersistedHeight, targetHeight) {
-      state.job = { ...state.job, status: 'completed', lastPersistedHeight, targetHeight }
-    }
   }
   function persistSnapshot() {
     if (++state.persistCalls === failPersistAt) throw new Error('Storage write failed')
@@ -209,7 +183,6 @@ function createSync({
     },
     '@/lib/indexed-db-quarantine': { isRecoverableSyncJournal },
     '@/infrastructure/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
-    '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
     '@/lib/logger': {
       createDebugRequestId,
@@ -260,7 +233,7 @@ function createSync({
       }
     },
     '@/core/zcash/sync-job': { shouldMarkSyncJobInterrupted },
-    '@/infrastructure/persistence/sync-job-store': { syncJobStore: jobs },
+    '@/infrastructure/persistence/sync-job-store': { syncJobStore },
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/infrastructure/worker/client': {
       getWorkerClient: () => ({
@@ -444,8 +417,7 @@ test('keeps recovery data and reports a wallet state error when the checkpoint c
 })
 
 test('cancellation ends the chain-tip polling delay without waiting for the next poll', async () => {
-  const { state, run } = createSync({ snapshot: true, chainTip: 99 })
-  state.job = { status: 'completed', lastPersistedHeight: 99 }
+  const { state, run } = createSync({ snapshot: true, chainTip: 99, initialJobHeight: 99 })
   Object.assign(state.sync, { currentHeight: 99, latestHeight: 99, syncProgress: 100 })
   const controller = new AbortController()
   const operation = run({ signal: controller.signal, waitForTipAdvance: true })
@@ -456,7 +428,8 @@ test('cancellation ends the chain-tip polling delay without waiting for the next
     assert.equal(state.persistCalls, 0)
     assert.equal(state.sync.isSyncing, false)
     assert.equal(state.sync.syncProgress, 100)
-    assert.deepEqual(state.job, { status: 'paused', lastPersistedHeight: 99 })
+    assert.equal(state.job.status, 'paused')
+    assert.equal(state.job.lastPersistedHeight, 99)
   } finally {
     clearTimeout(timer)
   }

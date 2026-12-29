@@ -9,8 +9,6 @@ import { DEFAULT_FEE_TIER, type FeeTier } from '@/config/fee'
 import { createWalletSettingsPersistStorage } from '@/lib/wallet-settings-persist-storage'
 import {
   DEFAULT_BLOCK_EXPLORER_PREFERENCES,
-  type BlockExplorerChain,
-  type BlockExplorerId,
   type BlockExplorerPreferences
 } from '@/config/block-explorers'
 import { setActiveBlockExplorerPreferences } from '@/lib/block-explorer-preferences'
@@ -163,7 +161,6 @@ interface SettingsStore {
   isLoaded: boolean
   setAutoLockMs: (ms: AutoLockMs) => void
   setTaskPauseAfterMs: (ms: TaskPauseAfterMs) => void
-  setBlockExplorerPreference: (chain: BlockExplorerChain, explorerId: BlockExplorerId) => void
   setChainEndpointSettings: (settings: ChainEndpointSettings) => void
   setFeeTier: (tier: FeeTier) => void
   setBalancesHidden: (hidden: boolean) => void
@@ -327,15 +324,6 @@ export const useSettingsStore = create<SettingsStore>()(
         }
         if (revision === sidePanelModeRevision && sequence === sidePanelModeLoadSequence)
           set({ sidePanelMode: response.sidePanelMode, isSidePanelModeLoaded: true })
-      },
-
-      setBlockExplorerPreference: (chain, explorerId) => {
-        const blockExplorerPreferences = {
-          ...get().blockExplorerPreferences,
-          [chain]: explorerId
-        }
-        set({ blockExplorerPreferences })
-        setActiveBlockExplorerPreferences(blockExplorerPreferences)
       },
 
       setChainEndpointSettings: settings => {

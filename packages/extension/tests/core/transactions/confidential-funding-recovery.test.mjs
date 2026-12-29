@@ -5236,17 +5236,24 @@ test.describe('confidential funding persisted recovery', () => {
       await h.store.putPlan({
         ...h.initial,
         batchSubmissionAttemptedAt: now,
+        errorStatus: 'BACKEND_CONFIRMED_REJECTION',
         withdraws: h.initial.withdraws.map((row, index) =>
           index === 0 ? { ...row, ...evidence } : row
         )
       })
-      await expect(
-        h.restart().finalizeRejectedCluster(h.initial.planId, 'BACKEND_CONFIRMED_REJECTION')
-      ).rejects.toThrow('not eligible')
+      const pending = await h.restart().continuePlan(h.initial.planId)
       const retained = await h.store.getPlan(h.initial.planId)
+      expect(pending).toEqual(retained)
       expect(retained.phase).toBe('submitting')
-      expect(retained.errorStatus).toBeUndefined()
+      expect(retained.errorStatus).toBe('BACKEND_CONFIRMED_REJECTION')
+      expect(retained.withdraws[0]).toMatchObject(evidence)
       expect(h.state.batchSubmissions).toBe(0)
+      expect(h.state.monitoring).toBeGreaterThan(0)
+      const balance = directPreparationHarness()
+      balance.plans.set(retained.planId, retained)
+      await expect(balance.coordinator.prepare(balance.request('100'))).rejects.toThrow(
+        'insufficient'
+      )
     }
   })
 

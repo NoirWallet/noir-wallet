@@ -619,47 +619,39 @@ test.describe('dApp account reference cleanup', () => {
     }
     const manager = new DAppManager(storage)
     const origin = 'https://connected.example'
+    const legacy = 'https://other.example'
     const account = { walletId: 'wallet-1', accountId: 'account-1' }
     const otherAccount = { walletId: 'wallet-2', accountId: 'account-2' }
-    await manager.setChainAuthorizedAccounts(origin, {}, 'eip155:1', [account], account)
-    await manager.setChainAuthorizedAccounts(origin, {}, 'eip155:10', [otherAccount], otherAccount)
-    await manager.setChainAuthorizedAccounts(
-      'https://other.example',
-      {},
-      'eip155:1',
-      [otherAccount],
-      otherAccount
-    )
+    await manager.setEvmAuthorizedAccounts(origin, {}, [account], account, 0, 'eip155:1')
+    await manager.setChainAuthorizedAccounts(legacy, {}, 'eip155:1', [account], account)
+    await manager.setChainAuthorizedAccounts(legacy, {}, 'eip155:137', [otherAccount], otherAccount)
 
-    await manager.carryEvmAuthorizationToChain(origin, 'eip155:1', 'eip155:56')
+    await manager.setEvmActiveChain(origin, 'eip155:56', { approve: true, account })
     const reloaded = new DAppManager(storage)
+    await expect(reloaded.getEvmNetworkState(origin)).resolves.toMatchObject({
+      activeChainId: 'eip155:56'
+    })
     await expect(reloaded.getChainAuthorization(origin, 'eip155:56')).resolves.toEqual({
       chainId: 'eip155:56',
       accounts: [account],
       binding: account
     })
+    await expect(reloaded.getChainAuthorization(legacy, 'eip155:56')).resolves.toBeNull()
+    await reloaded.setEvmActiveChain(legacy, 'eip155:1', { approve: false })
     await expect(
-      reloaded.getChainAuthorization('https://other.example', 'eip155:56')
-    ).resolves.toBeNull()
-
-    await reloaded.setChainAuthorizedAccounts(
-      origin,
-      {},
-      'eip155:137',
-      [otherAccount],
-      otherAccount
-    )
-    await reloaded.carryEvmAuthorizationToChain(origin, 'eip155:1', 'eip155:137')
-    await expect(reloaded.getChainAuthorization(origin, 'eip155:137')).resolves.toEqual({
+      reloaded.setEvmActiveChain(legacy, 'eip155:137', { approve: true, account })
+    ).rejects.toThrow(/not authorized/)
+    await expect(reloaded.getChainAuthorization(legacy, 'eip155:137')).resolves.toEqual({
       chainId: 'eip155:137',
       accounts: [otherAccount],
       binding: otherAccount
     })
-    await reloaded.carryEvmAuthorizationToChain(
-      'https://unconnected.example',
-      'eip155:1',
-      'eip155:56'
-    )
+    await expect(
+      reloaded.setEvmActiveChain('https://unconnected.example', 'eip155:56', {
+        approve: true,
+        account
+      })
+    ).rejects.toThrow(/Reconnect/)
     await expect(reloaded.getConnection('https://unconnected.example')).resolves.toBeNull()
   })
 

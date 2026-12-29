@@ -554,48 +554,37 @@ test('persists detected inventory and exact hidden AssetIds in network-isolated 
 
     const visibility = new ChromeTokenVisibilityRepository('mainnet')
     await visibility.setHidden(ASSET_ID, true)
-    await expect(visibility.list()).resolves.toEqual([ASSET_ID])
+    const solanaAssetId =
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
     await visibility.synchronizeProtocolDefaults([
       { assetId: 'near:mainnet/nep141:usdt.tether-token.near', visibleByDefault: true },
-      {
-        assetId:
-          'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-        visibleByDefault: false
-      }
-    ])
-    await expect(visibility.list()).resolves.toEqual([
-      ASSET_ID,
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-    ])
-    await visibility.revealHeldProtocolAssets([
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+      { assetId: solanaAssetId, visibleByDefault: false }
     ])
     await visibility.revealUserSelectedAsset(ASSET_ID)
-    await expect(visibility.list()).resolves.toEqual([ASSET_ID])
-    await visibility.setHidden(
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-      true
-    )
-    await visibility.revealHeldProtocolAssets([
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+    await expect(visibility.readUserOverrides()).resolves.toEqual({
+      hiddenAssetIds: [ASSET_ID],
+      visibleAssetIds: []
+    })
+    await visibility.setHidden(solanaAssetId, true)
+    await visibility.synchronizeProtocolDefaults([
+      { assetId: solanaAssetId, visibleByDefault: true }
     ])
-    await expect(visibility.list()).resolves.toEqual([
-      ASSET_ID,
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-    ])
-    await visibility.setHidden(
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-      false
-    )
+    expect((await visibility.readUserOverrides()).hiddenAssetIds).toEqual([ASSET_ID, solanaAssetId])
+    await visibility.setHidden(solanaAssetId, false)
     await visibility.setHidden(ASSET_ID, false)
-    await expect(visibility.list()).resolves.toEqual([])
     await expect(visibility.readUserOverrides()).resolves.toEqual({
       hiddenAssetIds: [],
-      visibleAssetIds: expect.arrayContaining([ASSET_ID])
+      visibleAssetIds: [ASSET_ID, solanaAssetId]
     })
     const futureChainAssetId = 'tron:mainnet/trc20:TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj'
     await visibility.setHidden(futureChainAssetId, true)
-    await expect(visibility.list()).resolves.toEqual([futureChainAssetId])
+    expect((await visibility.readUserOverrides()).hiddenAssetIds).toEqual([futureChainAssetId])
+    await expect(
+      new ChromeTokenVisibilityRepository('testnet').readUserOverrides()
+    ).resolves.toEqual({
+      hiddenAssetIds: [],
+      visibleAssetIds: []
+    })
     expect(memory.storage.has(getDetectedEvmAssetCatalogStorageKey('mainnet'))).toBe(true)
     expect(memory.storage.has(getDetectedEvmAssetCatalogStorageKey('testnet'))).toBe(false)
     expect(memory.storage.has(getTokenVisibilityStorageKey('mainnet'))).toBe(true)
@@ -626,9 +615,6 @@ test('migrates legacy protocol defaults without overriding an explicit hidden pr
       { assetId: nearAssetId, visibleByDefault: true },
       { assetId: ASSET_ID, visibleByDefault: false }
     ])
-    await visibility.revealHeldProtocolAssets([solanaAssetId, nearAssetId])
-
-    await expect(visibility.list()).resolves.toEqual([ASSET_ID, nearAssetId].sort())
     await expect(visibility.readUserOverrides()).resolves.toEqual({
       hiddenAssetIds: [nearAssetId],
       visibleAssetIds: []
@@ -636,7 +622,8 @@ test('migrates legacy protocol defaults without overriding an explicit hidden pr
     expect(memory.storage.get(getTokenVisibilityStorageKey('mainnet'))).toMatchObject({
       version: 2,
       preferences: expect.arrayContaining([
-        { assetId: solanaAssetId, visible: true, source: 'balance' },
+        { assetId: solanaAssetId, visible: false, source: 'default' },
+        { assetId: ASSET_ID, visible: false, source: 'default' },
         { assetId: nearAssetId, visible: false, source: 'user' }
       ])
     })

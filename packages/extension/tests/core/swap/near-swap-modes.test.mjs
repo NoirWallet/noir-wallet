@@ -768,7 +768,6 @@ test('signs an Incognito NEAR swap with the PEA and refuses a public fallback', 
     swapBinding(PEA, true),
     'private'
   )
-  expect(unregistered.prepared).toHaveLength(2)
   expect(unregistered.prepared.map(payload => payload.kind)).toEqual([
     'pea-near-transaction',
     'pea-near-transaction'

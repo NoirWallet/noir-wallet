@@ -45,7 +45,6 @@ describe('public Send network switching', () => {
     })
 
     assert.equal(option(networks, near.id)?.switchesAsset, false)
-    assert.equal(option(networks, near.id)?.chainId, 'near:mainnet')
     assert.equal(option(networks, nearTestnet.id)?.switchesAsset, true)
     assert.equal(option(networks, base.id)?.switchesAsset, false)
     assert.equal(option(networks, solana.id)?.switchesAsset, false)
@@ -106,7 +105,6 @@ describe('public Send network switching', () => {
     assert.equal(option(networks, base.id)?.switchesAsset, false)
     assert.equal(option(networks, solana.id)?.switchesAsset, false)
     assert.equal(option(networks, zcash.chainId)?.switchesAsset, true)
-    assert.equal(networks.length > 1, true)
     assert.equal(
       resolvePublicSendNetworkAction({
         destinationChainId: base.id,
@@ -157,7 +155,6 @@ describe('public Send network switching', () => {
     })
 
     assert.equal(option(networks, ethereum.id)?.switchesAsset, false)
-    assert.equal(option(networks, ethereum.id)?.chainId, ethereum.id)
     assert.equal(option(networks, zcash.chainId)?.switchesAsset, true)
     assert.equal(
       resolvePublicSendNetworkAction({

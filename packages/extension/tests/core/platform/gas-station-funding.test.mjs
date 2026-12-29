@@ -898,16 +898,6 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
       }
     }),
     signGasRequest: signedGasRequest,
-    continuation: {
-      now: () => 1_000,
-      isUnlocked: async () => true,
-      readActiveScope: async () => scope,
-      router: () => null,
-      rhea: null,
-      combined: null,
-      confidential: () => null,
-      openHardwareSignTab: async () => {}
-    },
     now: () => 1_000,
     createId: () => `task-${++createdIds}`,
     storage,
@@ -924,14 +914,7 @@ async function verifyGasStationFundingContinuation(failWriteAt) {
     amount: '20',
     intentKey: 'send:1',
     expiresAt: 2_000,
-    continuation: {
-      kind: 'public-send',
-      assetId: 'eip155:1/slip44:60',
-      recipient: '0xdef',
-      amountRaw: '1',
-      feeSelection: { kind: 'tier', tier: 'fast' },
-      sourceAddress: '0xabc'
-    },
+    continuation: { ...stationContinuation, recipient: '0xdef' },
     activity: stationActivity
   }
   const [started, duplicate] = failWriteAt
@@ -1020,16 +1003,6 @@ test('Request gas signs an unbound recipient instead of checking or binding the 
       assert.equal(input.chain, 'eth')
       return { time: 1, signature: 'unbound-sig' }
     },
-    continuation: {
-      now: () => 1_000,
-      isUnlocked: async () => true,
-      readActiveScope: async () => scope,
-      router: () => null,
-      rhea: null,
-      combined: null,
-      confidential: () => null,
-      openHardwareSignTab: async () => {}
-    },
     now: () => 1_000,
     createId: () => crypto.randomUUID(),
     storage,
@@ -1050,8 +1023,8 @@ test('Request gas signs an unbound recipient instead of checking or binding the 
     activity: stationActivity
   })
   await coordinator.resume()
-  const failed = await coordinator.get(task.id)
-  assert.equal(failed.status, 'completed')
+  const completed = await coordinator.get(task.id)
+  assert.equal(completed.status, 'completed')
   assert.equal(submitted, 1)
   assert.equal(submittedRecipient, '0x' + 'ab'.repeat(20))
   assert.equal(submittedSignature, 'unbound-sig')
@@ -1072,6 +1045,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
       for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
     }
   }
+  let continued = false
   let createdIds = 0
   const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
   const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
@@ -1087,15 +1061,9 @@ test('Request gas marks the same Activity record failed when gas is released', a
       gasRequest: async () => ({ id: 'gas-2', status: 'RELEASED', error: null })
     }),
     signGasRequest: signedGasRequest,
-    continuation: {
-      now: () => 1_000,
-      isUnlocked: async () => true,
-      readActiveScope: async () => scope,
-      router: () => null,
-      rhea: null,
-      combined: null,
-      confidential: () => null,
-      openHardwareSignTab: async () => {}
+    continueTask: async () => {
+      continued = true
+      assert.fail('Released gas must not continue the transaction')
     },
     now: () => 1_000,
     createId: () => `task-fail-${++createdIds}`,
@@ -1113,6 +1081,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
   })
   await coordinator.resume()
   const task = await coordinator.get(started.id)
+  assert.equal(continued, false)
   assert.equal(task.status, 'failed')
   const graphs = await repository.list({ scope: activityScope })
   assert.equal(graphs.length, 1)

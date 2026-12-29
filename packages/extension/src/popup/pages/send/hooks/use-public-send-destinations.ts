@@ -24,13 +24,11 @@ export function usePublicSendDestinations(input: {
   readonly shieldActive: boolean
   readonly assetPickerOpen: boolean
   readonly sendEntryKey: string
-  readonly mainSendChainIds: ReadonlySet<string>
   readonly accountSendChains: readonly PublicSendNetworkChain[]
   readonly zcashNetworkOption: {
     readonly chainId: string
     readonly name: string
     readonly icon: string
-    readonly switchesAsset: boolean
   } | null
   readonly publicZcash: boolean
 }) {
@@ -95,19 +93,9 @@ export function usePublicSendDestinations(input: {
   ])
   const destinationNetworks = input.selection
     ? buildPublicSendDestinationNetworks({
-        source: {
-          id: input.selection.chain.chain.id,
-          family: input.selection.chain.chain.family,
-          displayName: input.selection.chain.chain.displayName,
-          transactionAvailable: input.mainSendChainIds.has(input.selection.chain.chain.id)
-        },
+        source: input.selection.chain.chain,
         accountChains: input.accountSendChains,
-        crossChainChains: destinationCandidates.map(item => ({
-          id: item.chain.chain.id,
-          family: item.chain.chain.family,
-          displayName: item.chain.chain.displayName,
-          transactionAvailable: item.chain.chain.capabilities.transaction.status === 'available'
-        })),
+        crossChainChains: destinationCandidates.map(item => item.chain.chain),
         zcash: input.zcashNetworkOption,
         enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
       })
@@ -118,8 +106,7 @@ export function usePublicSendDestinations(input: {
           source: {
             id: input.zcashNetworkOption.chainId,
             family: 'zcash',
-            displayName: input.zcashNetworkOption.name,
-            transactionAvailable: true
+            displayName: input.zcashNetworkOption.name
           },
           accountChains: input.accountSendChains,
           crossChainChains: [],

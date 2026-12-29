@@ -125,13 +125,11 @@ test('account-data migration preserves portfolio and runtime data while expiring
     }
     const portfolioValues = { account: { totalUsd: '100', updatedAt: 123, complete: true } }
     const transactionsCache = new Map([['account', [{ id: 'tx' }]]])
-    const transactionsLoaded = new Set(['account'])
     const persisted = {
       balances: new Map([['account', balance]]),
       syncStates: { wallet: { isSyncing: true, currentHeight: 100, lastSyncTime: 123 } },
       portfolioValues,
-      transactionsCache,
-      transactionsLoaded
+      transactionsCache
     }
     const migrated = migrateAccountDataState(persisted, version)
 
@@ -142,7 +140,6 @@ test('account-data migration preserves portfolio and runtime data while expiring
     assert.equal(migrated.syncStates.wallet.lastSyncTime, null)
     assert.strictEqual(migrated.portfolioValues, portfolioValues)
     assert.strictEqual(migrated.transactionsCache, transactionsCache)
-    assert.strictEqual(migrated.transactionsLoaded, transactionsLoaded)
     assert.strictEqual(migrateAccountDataState(persisted, 3), persisted)
   }
 
