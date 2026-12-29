@@ -25,7 +25,7 @@ import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
-import type { EvmFeeDefaults } from '@/services/send/network-fee-presentation'
+import type { EvmFeeDefaults, liveFeePolicy } from '@/services/send/network-fee-presentation'
 import type { ConfidentialSwapPayment } from '@/services/workflows/confidential-funding-review'
 import { buildZcashSwapRows, type NativeZecSwapRow } from '@/services/shield/swap-zec-sources'
 import {
@@ -103,7 +103,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   feeByTier: Record<'standard' | 'fast', number | null> | null
   feeLoadingByTier: Record<'standard' | 'fast', boolean> | null
   feeFastAvailable: boolean
-  feeFamily: 'evm' | 'bitcoin' | 'near' | 'zcash' | null
+  feePicker: keyof typeof liveFeePolicy | null
   feeIsApproximate: boolean
   gasFeeDetails: EvmFeeEstimate | EvmFeeDefaults | null
   appFee: { readonly sourceAmountRaw: string; readonly bps: number } | null
@@ -117,7 +117,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   confidentialStationPayment: ConfidentialSwapPayment | null
   gasStationSupported: boolean
   gasChainId: string
-  gasFamily: 'evm' | 'near' | null
   gasFeeAmountRaw: string | null
   gasDisplayTierFeeWei: Partial<Record<NetworkFeeTier, string>> | null
   gasFeeLoading: boolean
@@ -198,7 +197,7 @@ const initialState: SwapPageState = {
   feeByTier: null,
   feeLoadingByTier: null,
   feeFastAvailable: false,
-  feeFamily: null,
+  feePicker: null,
   feeIsApproximate: false,
   gasFeeDetails: null,
   appFee: null,
@@ -212,7 +211,6 @@ const initialState: SwapPageState = {
   confidentialStationPayment: null,
   gasStationSupported: false,
   gasChainId: '',
-  gasFamily: null,
   gasFeeAmountRaw: null,
   gasDisplayTierFeeWei: null,
   gasFeeLoading: false,

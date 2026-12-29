@@ -1,7 +1,5 @@
 import { useEffect } from 'react'
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
-import { ZEC_DECIMALS } from '@/config/wallet'
+import { previewDepositFee } from '@/services/swap/quote-payment'
 import { useSettingsStore } from '@/store/settings-store'
 import { DEFAULT_NETWORK_FEE_TIER } from '@/core/transactions/domain/network-fee-tier'
 import { swapFormEvmTierMaximumFeeWei } from '@/services/swap/swap-network-fee'
@@ -22,21 +20,15 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
 
   useEffect(() => {
     if (isZecSource && feeEstimate) {
-      const selected = selectDepositFee(feeEstimate, feeTier)
-      const feeZats =
-        selected.feeZats ?? previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier] ?? null)
+      const { selected, amount, symbol } = previewDepositFee(feeTier, feeEstimate)
       patch({
-        networkFee: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS),
-        sourceNetworkFee: {
-          amount: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS),
-          symbol: 'ZEC'
-        },
+        networkFee: amount,
+        sourceNetworkFee: { amount, symbol },
         feeUnavailable: !selected.ready,
         feeError: feeEstimate.error,
         feeByTier: feeEstimate.feeByTier,
         feeLoadingByTier: feeEstimate.loadingByTier,
         feeFastAvailable: feeEstimate.fastAvailable,
-        feeFamily: 'zcash',
         feeIsApproximate:
           !feeEstimate.loading &&
           feeEstimate.feeByTier.standard === null &&
@@ -46,48 +38,17 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
       })
       return
     }
-    if (formFee?.evm) {
+    if (formFee?.preview) {
+      const { amount, symbol } = formFee.preview
+      const gas = formFee.preview.kind === 'gas' ? formFee.preview : null
       patch({
-        networkFee: `${formFee.evm.amount} ${formFee.evm.symbol}`,
-        sourceNetworkFee: { amount: formFee.evm.amount, symbol: formFee.evm.symbol },
+        networkFee: `${amount} ${symbol}`,
+        sourceNetworkFee: { amount, symbol },
         feeUnavailable: !formFee.ready,
         feeError: Boolean(formFee.error),
-        feeFamily: 'evm',
         feeIsApproximate: false,
-        gasFeeDetails: formFee.evm.feeEstimate,
-        gasFeeAmountRaw: formFee.evm.amountRaw,
-        gasDisplayTierFeeWei: swapFormEvmTierMaximumFeeWei(formFee.evm) ?? null,
-        gasFeeLoading: formFee.loading,
-        gasFeeSelection: formFee.evm.feeSelection
-      })
-      return
-    }
-    if (formFee?.bitcoin) {
-      patch({
-        networkFee: `${formFee.bitcoin.amount} ${formFee.bitcoin.symbol}`,
-        sourceNetworkFee: { amount: formFee.bitcoin.amount, symbol: formFee.bitcoin.symbol },
-        feeUnavailable: !formFee.ready,
-        feeError: Boolean(formFee.error),
-        feeFamily: 'bitcoin',
-        feeIsApproximate: false,
-        gasFeeDetails: null,
-        gasDisplayTierFeeWei: null,
-        gasFeeLoading: formFee.loading
-      })
-      return
-    }
-    if (formFee?.near) {
-      patch({
-        networkFee: `${formFee.near.amount} ${formFee.near.symbol}`,
-        sourceNetworkFee: { amount: formFee.near.amount, symbol: formFee.near.symbol },
-        feeUnavailable: !formFee.ready,
-        feeError: Boolean(formFee.error),
-        feeFamily: 'near',
-        feeIsApproximate: false,
-        gasFeeDetails: null,
-        gasFeeAmountRaw: formFee.near.amountRaw,
-        gasDisplayTierFeeWei: null,
-        gasFeeLoading: formFee.loading
+        gasFeeDetails: gas?.feeEstimate ?? null,
+        gasDisplayTierFeeWei: gas ? (swapFormEvmTierMaximumFeeWei(gas) ?? null) : null
       })
       return
     }
@@ -100,7 +61,6 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
       feeByTier: null,
       feeLoadingByTier: null,
       feeFastAvailable: false,
-      feeFamily: null,
       feeIsApproximate: false,
       gasFeeDetails: null,
       gasDisplayTierFeeWei: null

@@ -10,8 +10,12 @@ import {
   TransactionModeDropdown
 } from '@/popup/components/transaction/TransactionModeDropdown'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
-import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
+import {
+  formTierLoader,
+  reviewFeeControls,
+  swapFeeControls
+} from '@/services/swap/swap-fee-workflow'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import {
   LockedQuoteApprovalStatus,
@@ -61,7 +65,8 @@ function CrossChainNetworkFee({ send }: { readonly send: ReturnType<typeof useCr
   if (send.formFee.loading && !send.sourceNetworkFee) {
     return <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
   }
-  const evm = send.previewFormEvmFee ?? send.formFee.evm
+  const { gas: evm, controls, funding } = send.fees
+  const preview = send.formFee.preview
   const source = send.flow.walletOwnedSource
   const feeSelection = send.formFeeEdit?.selection ??
     evm?.feeSelection ?? { kind: 'tier' as const, tier: send.feeTier }
@@ -76,7 +81,7 @@ function CrossChainNetworkFee({ send }: { readonly send: ReturnType<typeof useCr
         ...(evm.feeEstimate.l1FeeWei ? { l1FeeWei: evm.feeEstimate.l1FeeWei } : {})
       }
     : null
-  if (evm && source?.family === 'evm') {
+  if (evm && source && controls.picker) {
     if (send.flow.gasStationSupported) {
       return (
         <GasStationNetworkFee
@@ -106,22 +111,17 @@ function CrossChainNetworkFee({ send }: { readonly send: ReturnType<typeof useCr
           loading={send.formFee.loading}
           onTierChange={tier => send.selectFormFee({ kind: 'tier', tier })}
           onSelectionChange={send.selectFormFee}
-          loadTierPreviews={() =>
-            Promise.resolve(
-              swapFormEvmTierPreviews(
-                evm,
-                source.networkFeeAsset.metadata.decimals,
-                source.networkFeeAsset.metadata.symbol,
-                feeSelection.kind === 'tier' ? feeSelection.tier : undefined
-              )
-            )
-          }
+          loadTierPreviews={formTierLoader(
+            evm,
+            source,
+            feeSelection.kind === 'tier' ? feeSelection.tier : undefined
+          )}
         />
       )
     }
     return (
       <NetworkFeeTierPicker
-        chainFamily="evm"
+        chainFamily={controls.picker}
         tier={send.feeTier}
         selection={
           send.formFeeEdit?.selection.kind === 'custom' ? send.formFeeEdit.selection : undefined
@@ -133,32 +133,23 @@ function CrossChainNetworkFee({ send }: { readonly send: ReturnType<typeof useCr
         disabled={send.formFee.loading}
         onTierChange={tier => send.selectFormFee({ kind: 'tier', tier })}
         onSelectionChange={send.selectFormFee}
-        loadTierPreviews={() =>
-          Promise.resolve(
-            swapFormEvmTierPreviews(
-              evm,
-              source.networkFeeAsset.metadata.decimals,
-              source.networkFeeAsset.metadata.symbol,
-              send.feeTier
-            )
-          )
-        }
+        loadTierPreviews={formTierLoader(evm, source, send.feeTier)}
       />
     )
   }
-  if (send.formFee.bitcoin) {
+  if (preview && controls.picker && !controls.customGas) {
     return (
       <NetworkFeeTierPicker
-        chainFamily="bitcoin"
+        chainFamily={controls.picker}
         tier={send.feeTier}
-        amount={send.formFee.bitcoin.amount}
-        symbol={send.formFee.bitcoin.symbol}
+        amount={preview.amount}
+        symbol={preview.symbol}
         disabled={send.formFee.loading}
         onTierChange={tier => send.selectFormFee({ kind: 'tier', tier })}
       />
     )
   }
-  if (send.formFee.near && source?.family === 'near' && send.flow.gasStationSupported) {
+  if (preview?.kind === 'batch' && source && controls.gasStation && send.flow.gasStationSupported) {
     return (
       <GasStationNetworkFee
         preview={createGasStationPreview({
@@ -168,8 +159,8 @@ function CrossChainNetworkFee({ send }: { readonly send: ReturnType<typeof useCr
           chainId: source.chain.chain.id,
           feeSelection,
           feePreview: {
-            amountRaw: send.formFee.near.amountRaw,
-            fundingAmountRaw: send.previewFormNearFundingAmount,
+            amountRaw: preview.amountRaw,
+            fundingAmountRaw: funding,
             loading: send.formFee.loading,
             details: null
           },
@@ -205,33 +196,29 @@ function CrossChainReviewFeeControl({
   const sourceNetworkFee = send.sourceNetworkFee
   const source = send.flow.walletOwnedSource
   if (!sourceNetworkFee) return null
-  if (
-    send.flow.gasStationSupported &&
-    source &&
-    (source.family === 'evm' || source.family === 'near')
-  ) {
-    const evmFeeFields =
-      prepared?.family === 'evm' && prepared.review.review.summary.schema === 'evm.transaction.v1'
-        ? {
-            gasLimit: prepared.review.review.summary.fields.gasLimit,
-            maxFeePerGasWei: prepared.review.review.summary.fields.maxFeePerGasWei ?? null,
-            maxPriorityFeePerGasWei:
-              prepared.review.review.summary.fields.maxPriorityFeePerGasWei ?? null,
-            gasPriceWei: prepared.review.review.summary.fields.gasPriceWei,
-            transactionType:
-              prepared.review.review.summary.fields.transactionType === 'legacy'
-                ? ('legacy' as const)
-                : ('eip1559' as const)
-          }
-        : undefined
-    const feeSelection =
-      send.flow.reviewedFeeSelection ??
-      (send.flow.reviewedFeeTier
-        ? { kind: 'tier' as const, tier: send.flow.reviewedFeeTier }
-        : { kind: 'tier' as const, tier: send.feeTier })
-    const reviewingApproval = send.state.pendingApproval !== null
+  const tier = send.flow.reviewedFeeTier ?? send.feeTier
+  const { picker, details, amountRaw, loadTierPreviews } = reviewFeeControls(prepared, tier)
+  const feeSelection = send.flow.reviewedFeeSelection ?? { kind: 'tier' as const, tier }
+  const applyTier = (next: NetworkFeeTier) => {
+    if (next !== 'low') setFeeTier(next)
+    void send.flow.review({ feeTier: next })
+  }
+  const applySelection = (selection: EvmFeeSelection) => {
+    void send.flow.review({ feeEdit: { approval: send.state.pendingApproval !== null, selection } })
+  }
+  const feeProps = {
+    amount: sourceNetworkFee.amount,
+    symbol: sourceNetworkFee.symbol,
+    onTierChange: applyTier,
+    onSelectionChange: details ? applySelection : undefined,
+    loadTierPreviews
+  }
+  if (send.flow.gasStationSupported && source && send.fees.controls.gasStation) {
+    const batch =
+      send.state.signingReview?.kind === 'batch' ? send.state.signingReview.review : null
     return (
       <GasStationNetworkFee
+        {...feeProps}
         preview={createGasStationPreview({
           walletId: send.walletId,
           accountId: send.accountId,
@@ -239,115 +226,34 @@ function CrossChainReviewFeeControl({
           chainId: source.chain.chain.id,
           feeSelection,
           feePreview: {
-            amountRaw:
-              source.family === 'near' && send.state.signingReview?.kind === 'batch'
-                ? send.state.signingReview.review.networkFeeYocto
-                : prepared?.family === 'evm' &&
-                    prepared.review.review.summary.schema === 'evm.transaction.v1'
-                  ? prepared.review.review.summary.fields.maximumFeeWei
-                  : (send.previewFormEvmFee?.amountRaw ?? null),
-            fundingAmountRaw:
-              source.family === 'near' && send.state.signingReview?.kind === 'batch'
-                ? send.previewFormNearFundingAmount
-                : undefined,
+            amountRaw: batch?.networkFeeYocto ?? amountRaw ?? send.fees.gas?.amountRaw ?? null,
+            fundingAmountRaw: batch ? send.fees.funding : undefined,
             loading: send.state.preparing,
-            details: evmFeeFields ?? null
+            details: details ?? null
           },
           nativeDecimals: source.networkFeeAsset.metadata.decimals,
           nativeSymbol: source.networkFeeAsset.metadata.symbol,
           payer: send.flow.gas.payer,
           onPayerChange: send.flow.gas.setPayer,
-          onSelectSpeed: tier => {
-            if (tier !== 'low') setFeeTier(tier)
-            void send.flow.review({ feeTier: tier })
-          },
-          onFeeSelectionChange: selection => {
-            void send.flow.review({
-              feeEdit: { approval: reviewingApproval, selection }
-            })
-          }
+          onSelectSpeed: applyTier,
+          onFeeSelectionChange: applySelection
         })}
-        amount={sourceNetworkFee.amount}
-        symbol={sourceNetworkFee.symbol}
         usd={send.stationFee.displayUsd}
         feeSelection={feeSelection}
-        details={evmFeeFields ?? null}
+        details={details ?? null}
         loading={send.state.preparing}
-        onTierChange={(tier: NetworkFeeTier) => {
-          if (tier !== 'low') setFeeTier(tier)
-          void send.flow.review({ feeTier: tier })
-        }}
-        loadTierPreviews={
-          prepared?.family === 'evm'
-            ? () =>
-                loadQuoteDepositEvmFeePreviews(
-                  prepared,
-                  'main',
-                  send.flow.reviewedFeeTier ?? send.feeTier
-                )
-            : undefined
-        }
-        onSelectionChange={
-          evmFeeFields
-            ? selection => {
-                void send.flow.review({
-                  feeEdit: { approval: reviewingApproval, selection }
-                })
-              }
-            : undefined
-        }
       />
     )
   }
-  // Zcash, NEAR, and Solana reviews show the prepared amount. EVM and Bitcoin
-  // expose the same fee-tier controls the previous cross-chain review used.
-  if (prepared?.family !== 'evm' && prepared?.family !== 'bitcoin') return null
-  const evmFeeFields =
-    prepared.family === 'evm' && prepared.review.review.summary.schema === 'evm.transaction.v1'
-      ? prepared.review.review.summary.fields
-      : undefined
-  const reviewingApproval = send.state.pendingApproval !== null
+  if (!picker) return null
   return (
     <NetworkFeeTierPicker
-      chainFamily={prepared.family === 'bitcoin' ? 'bitcoin' : 'evm'}
-      tier={send.flow.reviewedFeeTier ?? send.feeTier}
-      selection={evmFeeFields ? send.flow.reviewedFeeSelection : undefined}
-      feeModel={evmFeeFields?.transactionType === 'legacy' ? 'legacy' : 'eip1559'}
-      amount={sourceNetworkFee.amount}
-      symbol={sourceNetworkFee.symbol}
-      onTierChange={(tier: NetworkFeeTier) => {
-        if (tier !== 'low') setFeeTier(tier)
-        void send.flow.review({ feeTier: tier })
-      }}
-      loadTierPreviews={
-        prepared.family === 'evm'
-          ? () =>
-              loadQuoteDepositEvmFeePreviews(
-                prepared,
-                'main',
-                send.flow.reviewedFeeTier ?? send.feeTier
-              )
-          : undefined
-      }
-      onSelectionChange={
-        evmFeeFields
-          ? selection => {
-              void send.flow.review({
-                feeEdit: { approval: reviewingApproval, selection }
-              })
-            }
-          : undefined
-      }
-      customDefaults={
-        evmFeeFields
-          ? {
-              gasLimit: evmFeeFields.gasLimit,
-              maxFeePerGasWei: evmFeeFields.maxFeePerGasWei ?? null,
-              maxPriorityFeePerGasWei: evmFeeFields.maxPriorityFeePerGasWei ?? null,
-              gasPriceWei: evmFeeFields.gasPriceWei
-            }
-          : undefined
-      }
+      {...feeProps}
+      chainFamily={picker}
+      tier={tier}
+      selection={details ? send.flow.reviewedFeeSelection : undefined}
+      feeModel={details?.transactionType ?? 'eip1559'}
+      customDefaults={details}
       disabled={send.state.sending || send.state.preparing}
     />
   )
@@ -400,8 +306,7 @@ export function CrossChainSendAdapter(options: CrossChainSendOptions) {
           combinedNetworkFee={send.combinedNetworkFee}
           sourceFeeControl={
             send.flow.gasStationSupported ||
-            send.state.preparedTransfer?.family === 'evm' ||
-            send.state.preparedTransfer?.family === 'bitcoin' ? (
+            swapFeeControls(send.state.preparedTransfer?.family).picker ? (
               <CrossChainReviewFeeControl send={send} />
             ) : undefined
           }

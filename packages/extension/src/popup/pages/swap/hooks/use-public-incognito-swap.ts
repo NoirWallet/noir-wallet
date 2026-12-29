@@ -80,7 +80,7 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
 import { buildZcashSwapRows, selectZcashSwapSource } from '@/services/shield/swap-zec-sources'
-import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
+import { swapFeeControls, swapFeeFundingAmount } from '@/services/swap/swap-fee-workflow'
 import {
   resolveGasPayerBalanceNotice,
   useGasStationCatalog,
@@ -713,10 +713,8 @@ export function usePublicIncognitoSwap(
     sourceMode,
     currentNetwork
   )
-  const gasStationChainId =
-    walletOwnedSource?.family === 'evm' || walletOwnedSource?.family === 'near'
-      ? walletOwnedSource.chain.chain.id
-      : ''
+  const { picker, gasStation } = swapFeeControls(walletOwnedSource?.family)
+  const gasStationChainId = gasStation && walletOwnedSource ? walletOwnedSource.chain.chain.id : ''
   const gasStationCatalog = useGasStationCatalog({
     chainId: gasStationChainId,
     family: walletOwnedSource?.family
@@ -819,21 +817,12 @@ export function usePublicIncognitoSwap(
     onAmountChange: amount => swap.updateAmountIn(amount)
   })
   const gasPayer = useSwapWorkflowState(state => state.gasPayer)
-  const previewFormNearFundingAmount =
-    formFee.near && walletOwnedSource?.family === 'near'
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: walletOwnedSource.networkFeeAsset.balance.availableRaw,
-          nativePrincipal:
-            walletOwnedSource.asset.asset.kind === 'native' ? (walletAmountRaw ?? '0') : '0',
-          maximumNetworkFee: formFee.near.maximumNetworkFee,
-          storageReserve: formFee.near.storageReserve,
-          attachedDeposits: formFee.near.attachedDeposits
-        })
-      : null
+  const preview = formFee.preview
+  const gasPreview = preview?.kind === 'gas' ? preview : null
+  const gasFeeAmountRaw = preview && 'amountRaw' in preview ? preview.amountRaw : null
   const swapStationFeeAmountRaw =
-    walletOwnedSource?.family === 'near'
-      ? (previewFormNearFundingAmount ?? formFee.near?.amountRaw ?? null)
-      : (formFee.evm?.amountRaw ?? null)
+    swapFeeFundingAmount(preview, walletOwnedSource, walletAmountRaw ?? undefined) ??
+    gasFeeAmountRaw
   const swapStationFee = useGasStationFormFeeBalance({
     enabled: active && gasStationCatalog.supported && Boolean(swapStationFeeAmountRaw),
     walletId,
@@ -842,12 +831,13 @@ export function usePublicIncognitoSwap(
     feeAmountRaw: swapStationFeeAmountRaw,
     feeLoading: formFee.loading,
     nativeDecimals: walletOwnedSource?.networkFeeAsset.metadata.decimals,
-    l1FeeWei: formFee.evm?.feeEstimate.l1FeeWei,
+    l1FeeWei: gasPreview?.feeEstimate.l1FeeWei,
     payer: gasPayer
   })
   const swapGasBalanceNotice =
-    ((walletOwnedSource?.family === 'evm' && formFee.evm) ||
-      (walletOwnedSource?.family === 'near' && formFee.near)) &&
+    gasStation &&
+    walletOwnedSource &&
+    swapStationFeeAmountRaw !== null &&
     !formFee.loading &&
     formFee.review?.quoteHandle === quote?.quoteHandle
       ? resolveGasPayerBalanceNotice(
@@ -855,11 +845,8 @@ export function usePublicIncognitoSwap(
             payer: gasStationCatalog.supported ? gasPayer : 'token',
             nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
             nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
-            feeRaw:
-              walletOwnedSource.family === 'near'
-                ? (previewFormNearFundingAmount ?? formFee.near!.amountRaw)
-                : formFee.evm!.amountRaw,
-            l1FeeWei: formFee.evm?.feeEstimate.l1FeeWei,
+            feeRaw: swapStationFeeAmountRaw,
+            l1FeeWei: gasPreview?.feeEstimate.l1FeeWei,
             stationAvailable: swapStationFee.available,
             stationFreezeUsd: swapStationFee.freezeUsd
           },
@@ -1268,15 +1255,12 @@ export function usePublicIncognitoSwap(
       connectRequired: false,
       gasStationSupported: gasStationCatalog.supported,
       gasChainId: gasStationChainId,
-      gasFamily:
-        walletOwnedSource?.family === 'evm' || walletOwnedSource?.family === 'near'
-          ? walletOwnedSource.family
-          : null,
-      gasFeeAmountRaw: formFee.evm?.amountRaw ?? formFee.near?.amountRaw ?? null,
+      feePicker: picker,
+      gasFeeAmountRaw,
       gasFeeLoading: formFee.loading,
       gasNativeDecimals: walletOwnedSource?.networkFeeAsset.metadata.decimals ?? 18,
       gasNativeSymbol: walletOwnedSource?.networkFeeAsset.metadata.symbol ?? '',
-      gasFeeSelection: formFee.evm?.feeSelection ?? null
+      gasFeeSelection: gasPreview?.feeSelection ?? null
     })
   }, [
     accountId,
@@ -1322,6 +1306,9 @@ export function usePublicIncognitoSwap(
     feeEstimate,
     feeTier,
     formFee,
+    picker,
+    gasFeeAmountRaw,
+    gasPreview,
     gasStationCatalog.supported,
     gasStationChainId,
     walletId,

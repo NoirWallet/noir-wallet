@@ -5,6 +5,7 @@ import {
   useGasStationFormFeeBalance
 } from '@/popup/pages/gas-station/gas-panel'
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
+import { liveFeePolicy } from '@/services/send/network-fee-presentation'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
@@ -18,10 +19,10 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
   const feeFastAvailable = useSwapWorkflowState(state => state.feeFastAvailable)
   const feeUnavailable = useSwapWorkflowState(state => state.feeUnavailable)
   const sourceNetworkFee = useSwapWorkflowState(state => state.sourceNetworkFee)
-  const feeFamily = useSwapWorkflowState(state => state.feeFamily)
+  const feePicker = useSwapWorkflowState(state => state.feePicker)
+  const customGas = feePicker !== null && liveFeePolicy[feePicker].customGas
   const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
   const gasChainId = useSwapWorkflowState(state => state.gasChainId)
-  const gasFamily = useSwapWorkflowState(state => state.gasFamily)
   const gasFeeAmountRaw = useSwapWorkflowState(state => state.gasFeeAmountRaw)
   const gasDisplayTierFeeWei = useSwapWorkflowState(state => state.gasDisplayTierFeeWei)
   const gasFeeLoading = useSwapWorkflowState(state => state.gasFeeLoading)
@@ -70,7 +71,7 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
     )
   }
 
-  if (gasStationSupported && gasFamily && (gasFeeAmountRaw || gasFeeLoading)) {
+  if (gasStationSupported && gasChainId && (gasFeeAmountRaw || gasFeeLoading)) {
     return (
       <div className="mt-3 flex items-center justify-between gap-3 text-xs">
         <span className="text-muted">Network fee</span>
@@ -91,12 +92,10 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
             nativeSymbol: gasNativeSymbol,
             payer: gasPayer,
             onPayerChange: payer => actions.setGasPayer(payer),
-            onSelectSpeed:
-              gasFamily === 'evm'
-                ? tier => actions.applyGasFeeSelection({ kind: 'tier', tier })
-                : () => undefined,
-            onFeeSelectionChange:
-              gasFamily === 'evm' ? actions.applyGasFeeSelection : () => undefined
+            onSelectSpeed: customGas
+              ? tier => actions.applyGasFeeSelection({ kind: 'tier', tier })
+              : () => undefined,
+            onFeeSelectionChange: customGas ? actions.applyGasFeeSelection : () => undefined
           })}
           amount={sourceNetworkFee?.amount}
           symbol={sourceNetworkFee?.symbol ?? gasNativeSymbol}
@@ -109,13 +108,16 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
     )
   }
 
-  if (feeFamily === 'evm' && sourceNetworkFee) {
-    const selection = gasFeeSelection ?? { kind: 'tier' as const, tier: networkFeeTier }
+  if (feePicker && sourceNetworkFee) {
+    const selection = (customGas ? gasFeeSelection : null) ?? {
+      kind: 'tier' as const,
+      tier: networkFeeTier
+    }
     return (
       <div className="mt-3 flex items-center justify-between gap-3 text-xs">
         <span className="text-muted">Network fee</span>
         <NetworkFeeTierPicker
-          chainFamily="evm"
+          chainFamily={feePicker}
           tier={selection.kind === 'tier' ? selection.tier : networkFeeTier}
           selection={selection.kind === 'tier' ? undefined : selection}
           feeModel={
@@ -125,12 +127,12 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
           }
           amount={sourceNetworkFee.amount}
           symbol={sourceNetworkFee.symbol}
-          customDefaults={gasFeeDetails}
+          customDefaults={customGas ? gasFeeDetails : undefined}
           disabled={gasFeeLoading}
           onTierChange={tier => actions.applyGasFeeSelection({ kind: 'tier', tier })}
-          onSelectionChange={actions.applyGasFeeSelection}
+          onSelectionChange={customGas ? actions.applyGasFeeSelection : undefined}
           loadTierPreviews={
-            gasFeeDetails && 'chainId' in gasFeeDetails
+            customGas && gasFeeDetails && 'chainId' in gasFeeDetails
               ? () =>
                   Promise.resolve(
                     swapFormEvmTierPreviews(
@@ -149,22 +151,6 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
                   )
               : undefined
           }
-        />
-      </div>
-    )
-  }
-
-  if (feeFamily === 'bitcoin' && sourceNetworkFee) {
-    return (
-      <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted">Network fee</span>
-        <NetworkFeeTierPicker
-          chainFamily="bitcoin"
-          tier={networkFeeTier}
-          amount={sourceNetworkFee.amount}
-          symbol={sourceNetworkFee.symbol}
-          disabled={gasFeeLoading}
-          onTierChange={tier => actions.applyGasFeeSelection({ kind: 'tier', tier })}
         />
       </div>
     )
