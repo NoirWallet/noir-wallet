@@ -40,6 +40,14 @@ export function resolveEvmSendRoute(
   return support === 'unsupported' ? 'onchain' : 'confidential'
 }
 
+/** Many tokens accept a transfer to their own contract, where it is usually stuck for good. */
+export function isEvmTokenContractRecipient(
+  recipient: string,
+  asset: { readonly kind: string; readonly reference: string }
+): boolean {
+  return asset.kind === 'token' && recipient.toLowerCase() === asset.reference.toLowerCase()
+}
+
 export function getEvmSendRecipientError(
   sourceMode: 'main' | 'private',
   recipientRole: EvmAddressRole,

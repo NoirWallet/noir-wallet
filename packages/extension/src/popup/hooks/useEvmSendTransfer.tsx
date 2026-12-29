@@ -54,6 +54,7 @@ import {
 import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
+  isEvmTokenContractRecipient,
   getEvmSendPrivacyWarning,
   resolveEvmSendAvailableRaw,
   resolveEvmSendRoute
@@ -318,12 +319,9 @@ export function useEvmSendTransfer({
     isCurrentAccountPrivateEvmAddress(recipient, chain.chain.id, activeAccount)
   const recipientContactName =
     selectedRecipient?.address === recipient ? selectedRecipient.name : undefined
-  const recipientPolicyError = getEvmSendRecipientError(
-    sourceMode,
-    recipientRole,
-    sendPrivately,
-    canMoveRecipient
-  )
+  const recipientPolicyError = isEvmTokenContractRecipient(recipient, asset.asset)
+    ? t('transaction.tokenContractRecipient', { symbol: asset.metadata.symbol })
+    : getEvmSendRecipientError(sourceMode, recipientRole, sendPrivately, canMoveRecipient)
   const validRecipient =
     /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
   const isNative = asset.asset.kind === 'native'
