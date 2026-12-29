@@ -24,6 +24,116 @@ export function isTransportDestinationRejection(error: unknown): boolean {
   return error instanceof Error && error.message.includes(TRANSPORT_DESTINATION_REJECTED_ERROR)
 }
 
+/**
+ * A destination that stayed silent while the same tunnel carried the answer of another one it
+ * was compared with. The tunnel works and this destination cannot be reached through it, for
+ * example because the network's exits may not connect to its address.
+ */
+export const TRANSPORT_DESTINATION_UNREACHABLE_ERROR =
+  'Private broadcast destination did not answer through the tunnel'
+
+const DESTINATION_FAILURES = [
+  TRANSPORT_DESTINATION_REJECTED_ERROR,
+  TRANSPORT_DESTINATION_UNREACHABLE_ERROR
+] as const
+
+/**
+ * The wording of a failure that is the destination's while the tunnel works, or null for any
+ * other failure. Another destination is the remedy, not another tunnel.
+ */
+export function transportDestinationFailure(error: unknown): string | null {
+  if (!(error instanceof Error)) return null
+  return DESTINATION_FAILURES.find(wording => error.message.includes(wording)) ?? null
+}
+
+/**
+ * More controls than are asked at once: the tunnel's host passes over those it has itself set
+ * aside, such as the node a user just switched away from.
+ */
+const MAX_DESTINATION_CONTROLS = 4
+
+/**
+ * What the tunnel's host is told about a destination a user is waiting on, so it can judge a
+ * silence: the chain whose RPC node the destination is, if any, and other destinations that
+ * answer through a working tunnel.
+ */
+export interface TransportDestinationContext {
+  readonly chainId: string | null
+  readonly controls: readonly string[]
+}
+
+export function isTransportDestinationChainId(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && /^[A-Za-z0-9:_-]{1,64}$/.test(value))
+}
+
+export function parseTransportDestinationContext(value: unknown): TransportDestinationContext {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid private request destination')
+  }
+  const { chainId, controls } = value as Record<string, unknown>
+  if (!isTransportDestinationChainId(chainId) || !Array.isArray(controls)) {
+    throw new Error('Invalid private request destination')
+  }
+  return {
+    chainId,
+    controls: transportPrewarmOrigins(controls).slice(0, MAX_DESTINATION_CONTROLS)
+  }
+}
+
+/** One chain's RPC nodes: the built-in pool with the nodes the user selected or saved. */
+export interface TransportDestinationChain {
+  readonly chainId: string
+  readonly urls: readonly string[]
+}
+
+/** The longest path of `nodeUrl` that `url` lies under, or -1 when it is another node's URL. */
+function nodePathMatch(url: URL, nodeUrl: string): number {
+  let node: URL
+  try {
+    node = new URL(nodeUrl)
+  } catch {
+    return -1
+  }
+  if (node.origin !== url.origin) return -1
+  const base = node.pathname.replace(/\/+$/, '')
+  return url.pathname === base || url.pathname.startsWith(`${base}/`) ? base.length : -1
+}
+
+/**
+ * Names the chain whose RPC node `url` addresses and picks the destinations to compare it with:
+ * other nodes of that chain, since one of them answering also shows that switching nodes
+ * helps. A chain with no other node, and a service that is no chain's node, are compared with
+ * `fallbackControls`.
+ */
+export function describeTransportDestination(
+  url: string,
+  chains: readonly TransportDestinationChain[],
+  fallbackControls: readonly string[]
+): TransportDestinationContext {
+  let destination: URL
+  try {
+    destination = new URL(url)
+  } catch {
+    return { chainId: null, controls: [] }
+  }
+  let match: { chain: TransportDestinationChain; length: number } | null = null
+  for (const chain of chains) {
+    for (const nodeUrl of chain.urls) {
+      const length = nodePathMatch(destination, nodeUrl)
+      if (length > (match?.length ?? -1)) match = { chain, length }
+    }
+  }
+  const others = (candidates: readonly string[]) =>
+    transportPrewarmOrigins(candidates)
+      .filter(origin => origin !== destination.origin)
+      .slice(0, MAX_DESTINATION_CONTROLS)
+  const sameChain = match ? others(match.chain.urls) : []
+  return {
+    chainId: match?.chain.chainId ?? null,
+    controls: sameChain.length ? sameChain : others(fallbackControls)
+  }
+}
+
 export interface TransportFetchRequest {
   url: string
   method: string

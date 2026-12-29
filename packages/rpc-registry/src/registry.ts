@@ -38,6 +38,7 @@ export interface RpcRegistryChain {
 export interface RpcRegistryDocument {
   version: typeof RPC_REGISTRY_SCHEMA_VERSION
   updatedAt: string
+  nymRecommended?: boolean
   chains: RpcRegistryChain[]
 }
 
@@ -72,7 +73,8 @@ const TESTNET = 'testnet'
 
 export const RPC_REGISTRY: RpcRegistryDocument = {
   version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-17T00:00:00.000Z',
+  updatedAt: '2026-12-28T00:00:00.000Z',
+  nymRecommended: false,
   chains: [
     {
       id: 'zcash-mainnet',
@@ -312,7 +314,8 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
 }
 
 export const ZCASH_RPC_REGISTRY: RpcRegistryDocument = {
-  ...RPC_REGISTRY,
+  version: RPC_REGISTRY.version,
+  updatedAt: RPC_REGISTRY.updatedAt,
   chains: RPC_REGISTRY.chains.filter(chain => chain.id === 'zcash-mainnet')
 }
 

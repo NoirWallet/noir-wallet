@@ -192,7 +192,7 @@ pnpm --filter @noir-wallet/rpc-registry verify # Type checking, core tests, and 
 pnpm --filter @noir-wallet/rpc-registry dev   # Local API at http://localhost:8787
 ```
 
-Set `SLACK_WEBHOOK_URL` as a Worker secret for notifications. Local scheduled runs also probe external RPCs and can send notifications when this secret is configured. Failed deliveries remain pending and are retried on a later scheduled run.
+Set `SLACK_WEBHOOK_URL` as a Worker secret for notifications. To mention members only on recurring outage reminders, set the optional `SLACK_REMINDER_USER_IDS` Worker secret to a comma-separated list of Slack member IDs. Local scheduled runs also probe external RPCs and can send notifications when the webhook is configured. Failed deliveries remain pending and are retried on a later scheduled run.
 
 The monitor automatically removes a managed Zcash RPC endpoint after three consecutive failed rounds for the same check. It keeps probing the endpoint and restores it after two clean rounds and two clean results for each check that triggered removal. The first configured endpoint on each network always stays published. If the service cannot read monitoring state, it serves the configured list for that request.
 

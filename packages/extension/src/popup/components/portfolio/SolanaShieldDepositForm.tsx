@@ -5,6 +5,7 @@ import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
@@ -308,12 +309,13 @@ export function SolanaShieldDepositForm({
           <span className="text-muted">
             {t('send.amount')} ({symbol})
           </span>
-          <Input
-            inputMode="decimal"
+          <AmountInput
+            as={Input}
+            decimals={decimals}
             placeholder="0.0"
             value={amount}
             disabled={busy}
-            onChange={event => setAmount(event.target.value.trim())}
+            onValueChange={setAmount}
           />
         </label>
         <div className="flex items-center justify-between text-xs text-muted">

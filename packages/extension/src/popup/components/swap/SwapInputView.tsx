@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
+import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
@@ -11,7 +12,8 @@ import {
   formatBaseUnitDecimalAmount,
   formatFeeAmount,
   formatFiatAmount,
-  formatTokenQuantity
+  formatTokenQuantity,
+  isAmountDraft
 } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
@@ -26,6 +28,7 @@ import { safeBig } from '@/lib/big'
 import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
@@ -159,6 +162,7 @@ interface SwapInputViewProps {
   onSelectToken: (type: 'in' | 'out') => void
   onSwitchTokens: () => void
   onRetryTokenCatalog: () => void
+  onAdjustSlippage?: () => void
   onRetryQuote?: () => void
   retryQuoteLabel?: string
   onGetQuote: () => void
@@ -173,6 +177,7 @@ interface SwapAssetCardProps {
   tokenNetworkLabel?: string
   zcashFundingSource?: FundingSource
   amount: string
+  decimals?: number
   fiatValue: string
   accountAddress?: string
   accountBadge?: string
@@ -257,6 +262,7 @@ export function SwapAssetCard({
   tokenNetworkLabel,
   zcashFundingSource,
   amount,
+  decimals = token?.decimals,
   fiatValue,
   accountAddress,
   accountBadge,
@@ -284,6 +290,8 @@ export function SwapAssetCard({
   const hasAccountDetails = Boolean(accountAddress || accountFallbackLabel || accountBadge)
   const amountField = useRef<HTMLInputElement>(null)
   const amountInputId = useId()
+  const invalidDraft = !isReadOnly && !isAmountDraft(amount, decimals)
+  const errorId = invalidDraft ? `${amountInputId}-format` : amountErrorId
   const [amountFontSize, setAmountFontSize] = useState(20)
   useLayoutEffect(() => {
     if (isReadOnly || amountFocusToken === undefined) return
@@ -463,18 +471,17 @@ export function SwapAssetCard({
           </div>
         ) : (
           <label htmlFor={amountInputId} className="min-w-0 flex-1 cursor-text text-right">
-            <input
+            <AmountInput
               id={amountInputId}
               ref={amountField}
-              type="text"
               autoFocus={autoFocusAmount}
-              inputMode="decimal"
               value={amount}
-              onChange={event => onAmountChange?.(event.target.value.replace(/[^0-9.]/g, ''))}
+              decimals={decimals}
+              onValueChange={value => onAmountChange?.(value)}
               placeholder="0"
               aria-label={direction === 'From' ? t('swap.fromAmount') : t('swap.toAmount')}
-              aria-invalid={amountErrorId ? true : undefined}
-              aria-describedby={amountErrorId}
+              aria-invalid={errorId ? true : undefined}
+              aria-describedby={errorId}
               style={{ fontSize: amountFontSize }}
               className="w-full min-w-0 bg-transparent text-right font-sans font-semibold leading-[26px] outline-none placeholder:text-muted/60"
             />
@@ -484,6 +491,9 @@ export function SwapAssetCard({
           </label>
         )}
       </div>
+      {invalidDraft && (
+        <TransactionNotice presentation="field" id={errorId} message={t('swap.invalidAmount')} />
+      )}
       {pendingBalance != null && safeBig(pendingBalance).gt(0) && (
         <div className="mt-1 flex items-center justify-end gap-1 text-xs text-muted">
           <span title={t('portfolio.pendingAssetAmount', { amount: `${pendingBalance} ZEC` })}>
@@ -623,6 +633,7 @@ export function SwapInputView({
   onSelectToken,
   onSwitchTokens,
   onRetryTokenCatalog,
+  onAdjustSlippage,
   onRetryQuote,
   retryQuoteLabel,
   onGetQuote
@@ -912,6 +923,14 @@ export function SwapInputView({
           <TransactionNotice
             message={t('swap.loadTokensFailed')}
             onRetry={onRetryTokenCatalog}
+            className="mt-2"
+          />
+        ) : !isQuoting && quoteError === EVM_MINIMUM_RETURN_NOTICE ? (
+          <TransactionNotice
+            message={t('swap.slippageExceeded')}
+            tone="error"
+            onRetry={onAdjustSlippage}
+            retryLabel={t('swap.adjustSlippage')}
             className="mt-2"
           />
         ) : !isQuoting && quoteError ? (

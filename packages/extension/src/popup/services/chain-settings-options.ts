@@ -62,6 +62,19 @@ export interface NetworkSettingsOption {
   readonly currencySymbol: string
 }
 
+export const NETWORK_SETTINGS_PATH = '/networks'
+
+/** Router state that opens the network settings on one chain's details. */
+export function networkDetailsRouteState(chainId: string): { readonly networkDetails: string } {
+  return { networkDetails: chainId }
+}
+
+export function requestedNetworkDetails(routeState: unknown): string | null {
+  if (!routeState || typeof routeState !== 'object') return null
+  const { networkDetails } = routeState as Record<string, unknown>
+  return typeof networkDetails === 'string' ? networkDetails : null
+}
+
 export function buildNetworkSettingsOptions(
   settings: ChainEndpointSettings
 ): readonly NetworkSettingsOption[] {

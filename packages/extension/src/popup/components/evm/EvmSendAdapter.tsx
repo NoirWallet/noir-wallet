@@ -171,7 +171,8 @@ function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormA
   return {
     amount: {
       ariaLabel: t('send.assetAmount', { symbol }),
-      value: state.amount,
+      value: state.amountDraft,
+      decimals: asset.metadata.decimals,
       invalid: insufficientBalance,
       onChange: state.setInputAmount,
       notice: insufficientBalance

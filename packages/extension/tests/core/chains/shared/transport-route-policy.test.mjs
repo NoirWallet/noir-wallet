@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NETWORKS } from '../../../../src/config/networks.ts'
-import { transportRequestLabel } from '../../../../src/core/transport/protocol.ts'
+import {
+  describeTransportDestination,
+  parseTransportDestinationContext,
+  transportRequestLabel
+} from '../../../../src/core/transport/protocol.ts'
 import {
   TRANSPORT_KIND_GROUPS,
   classifyTransportRequest,
@@ -95,6 +99,7 @@ test('a transaction request is routed with its kind and group', () => {
     [post(`${ONE_CLICK}/quote`, '{"dry":false}'), 'swapQuote', 'estimate'],
     [post(`${RHEA}/crosschain/swap/swap`, '{}'), 'swapPreparation', 'broadcast'],
     [post(`${RHEA}/crosschain/swap/report`, '{}'), 'swapPreparation', 'broadcast'],
+    [post(`${RHEA}/api/swap/report`, '{}'), 'swapPreparation', 'broadcast'],
     [post(`${RHEA}/api/swap/order-submit`, '{}'), 'swapOrder', 'broadcast'],
     // A Confidential account's swap is an intent the wallet prepares, signs and submits.
     [post(`${ONE_CLICK}/generate-intent`, '{}'), 'swapPreparation', 'broadcast'],
@@ -300,4 +305,74 @@ test('a log names the node and its RPC, and nothing else of the request', () => 
     'api.example'
   )
   assert.equal(transportRequestLabel('not a url'), 'unknown host')
+})
+
+test('a destination is matched to the chain whose node it addresses and to nodes to compare with', () => {
+  const shared = 'https://rpc.provider.example'
+  const chains = [
+    { chainId: 'eip155:1', urls: [`${shared}/eth`, 'https://eth.example', 'not a url'] },
+    {
+      chainId: 'eip155:56',
+      urls: [
+        `${shared}/bsc?key=secret`,
+        'https://bsc-a.example/v1',
+        'https://bsc-b.example',
+        'https://bsc-c.example',
+        'http://insecure.example'
+      ]
+    },
+    { chainId: 'solana:mainnet', urls: ['https://solana.example'] }
+  ]
+  const fallback = ['https://fallback.example/path']
+  const describe = url => describeTransportDestination(url, chains, fallback)
+
+  // Providers that serve every chain from one origin tell the chains apart by path.
+  assert.deepEqual(describe(`${shared}/bsc`), {
+    chainId: 'eip155:56',
+    controls: ['https://bsc-a.example', 'https://bsc-b.example', 'https://bsc-c.example']
+  })
+  assert.deepEqual(describe(`${shared}/eth/`), {
+    chainId: 'eip155:1',
+    controls: ['https://eth.example']
+  })
+  assert.equal(describe(`${shared}/ethereum`).chainId, null)
+  // The node's own origin is no comparison, and only origins leave the wallet's settings.
+  assert.deepEqual(describe('https://bsc-a.example/v1/extra?x=1').controls, [
+    shared,
+    'https://bsc-b.example',
+    'https://bsc-c.example'
+  ])
+  // A chain with one node, and a service that is no chain's node, use the fallback.
+  assert.deepEqual(describe('https://solana.example/'), {
+    chainId: 'solana:mainnet',
+    controls: ['https://fallback.example']
+  })
+  assert.deepEqual(describe('https://quotes.example/v0/quote'), {
+    chainId: null,
+    controls: ['https://fallback.example']
+  })
+  assert.deepEqual(describe('not a url'), { chainId: null, controls: [] })
+
+  // What crosses between extension contexts is checked again on arrival.
+  assert.deepEqual(
+    parseTransportDestinationContext({
+      chainId: 'eip155:56',
+      controls: [
+        'https://a.example/rpc?key=secret',
+        'http://b.example',
+        'https://c.example',
+        'https://d.example',
+        'https://e.example',
+        'https://f.example'
+      ],
+      url: 'https://ignored.example'
+    }),
+    {
+      chainId: 'eip155:56',
+      controls: ['https://a.example', 'https://c.example', 'https://d.example', 'https://e.example']
+    }
+  )
+  for (const invalid of [null, [], { chainId: 'eip155:56' }, { chainId: 'a b', controls: [] }]) {
+    assert.throws(() => parseTransportDestinationContext(invalid), /Invalid private request/)
+  }
 })

@@ -89,7 +89,8 @@ export async function fundFourMemeReceivingAddress(input: {
     input.direction,
     input.referenceId,
     input.stage,
-    input.requestId
+    input.requestId,
+    input.amount
   )
   const created = await api.createGasRequest({
     idempotency_key: idempotencyKey,

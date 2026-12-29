@@ -8,7 +8,11 @@ import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import { transportProvider } from '@/config/private-transport'
 import { waitForSharedPromise } from '@/lib/async-utils'
 import { FetchError } from '../../lib/fetch/errors.ts'
-import { TRANSPORT_UNAVAILABLE_ERROR } from './protocol'
+import {
+  parseTransportDestinationContext,
+  TRANSPORT_UNAVAILABLE_ERROR,
+  type TransportDestinationContext
+} from './protocol'
 import { isSubmissionKind, isTransportRequestKind, type TransportRequestKind } from './route-policy'
 
 export const TRANSPORT_PRIVATE_FETCH_MESSAGE = 'TRANSPORT_PRIVATE_FETCH'
@@ -31,6 +35,11 @@ export interface TransportRelayRequest {
   /** A body that is not UTF-8 text; `bodyText` is then empty. */
   bodyBase64?: string
   kind: TransportRequestKind
+  /**
+   * Added by the background for a request a user is waiting on, so the tunnel's host can judge
+   * a destination that stays silent.
+   */
+  destination?: TransportDestinationContext
 }
 
 export interface TransportRelayResponse {
@@ -86,10 +95,8 @@ function parseTransportRelayRequest(value: unknown): TransportRelayRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Invalid private request')
   }
-  const { providerId, url, method, headers, bodyText, bodyBase64, kind } = value as Record<
-    string,
-    unknown
-  >
+  const { providerId, url, method, headers, bodyText, bodyBase64, kind, destination } =
+    value as Record<string, unknown>
   if (typeof providerId !== 'string' || !transportProvider(providerId))
     throw new Error(TRANSPORT_UNAVAILABLE_ERROR)
   if (typeof url !== 'string' || new URL(url).protocol !== 'https:') {
@@ -123,6 +130,9 @@ function parseTransportRelayRequest(value: unknown): TransportRelayRequest {
       throw new Error('Invalid private request body')
     }
     request.bodyBase64 = bodyBase64
+  }
+  if (destination !== undefined) {
+    request.destination = parseTransportDestinationContext(destination)
   }
   return request
 }

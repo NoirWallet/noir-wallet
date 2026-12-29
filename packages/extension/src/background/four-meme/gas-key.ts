@@ -7,12 +7,15 @@ export async function fourMemeGasIdempotencyKey(
   direction: FourMemeDirection,
   referenceId: string,
   stage: 'mca' | 'execute' = 'execute',
-  requestId?: string
+  requestId?: string,
+  amount?: string
 ): Promise<string> {
-  const material =
+  const requestMaterial =
     stage === 'execute' && requestId
       ? `${stage}:${referenceId}:${requestId}`
       : `${stage}:${referenceId}`
+  // Include the funded amount so a later top-up is not stuck on a smaller settled request.
+  const material = amount ? `${requestMaterial}:${amount}` : requestMaterial
   const digest = bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 32)
   return `${direction === 'unshield' ? 'fu' : 'fm'}:${digest}`
 }

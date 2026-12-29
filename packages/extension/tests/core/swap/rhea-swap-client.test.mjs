@@ -167,7 +167,7 @@ test('shows the minimum-return failure when preparing a recovered EVM Swap', asy
   const failure = await retrySwapRead(prepare, () => true).catch(error => error)
   expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
   expect(attempts).toBe(1)
-  const notice = 'Refresh quote or adjust slippage.'
+  const notice = 'Adjust slippage.'
   expect(getRheaSwapErrorMessage(failure)).toBe(notice)
   const sequentialFailure = new RheaSwapClientError(failure.message)
   expect(

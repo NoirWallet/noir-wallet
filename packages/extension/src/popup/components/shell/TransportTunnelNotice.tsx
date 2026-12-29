@@ -8,7 +8,13 @@ import {
   transportTunnelNotice
 } from '@/core/transport/tunnel-status'
 import { useTranslation } from '@/i18n'
+import { useSettingsStore } from '@/store/settings-store'
 import { useLocation, useNavigate } from '../../provider/Router'
+import {
+  NETWORK_SETTINGS_PATH,
+  buildNetworkSettingsOptions,
+  networkDetailsRouteState
+} from '../../services/chain-settings-options'
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
@@ -23,6 +29,7 @@ export function TransportTunnelNotice() {
   const [status, setStatus] = useState(IDLE_TRANSPORT_TUNNEL_STATUS)
   const [now, setNow] = useState(() => Date.now())
   const [dismissedFailedAt, setDismissedFailedAt] = useState<number | null>(null)
+  const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
 
   useEffect(() => {
     let active = true
@@ -50,7 +57,7 @@ export function TransportTunnelNotice() {
     }
   }, [])
 
-  const { kind, nextChangeAt } = transportTunnelNotice(status, now, dismissedFailedAt)
+  const { kind, destination, nextChangeAt } = transportTunnelNotice(status, now, dismissedFailedAt)
 
   useEffect(() => {
     if (nextChangeAt === null) return
@@ -79,7 +86,20 @@ export function TransportTunnelNotice() {
   }
 
   const dismiss = () => setDismissedFailedAt(status.failedAt)
-  const showSettings = !inPrompt && pathname !== SETTINGS_PATH
+  // The node of a chain the settings list can be switched there; any other destination cannot.
+  const network =
+    kind === 'unreachable' && destination?.chainId
+      ? buildNetworkSettingsOptions(chainEndpointSettings).find(
+          option => option.chainId === destination.chainId
+        )
+      : undefined
+  const message = network
+    ? t('transport.nodeUnreachable', { ...values, network: network.label })
+    : t(kind === 'unreachable' ? 'transport.serviceUnreachable' : 'transport.failed', values)
+  const action = network
+    ? { label: t('transport.switchNode'), path: NETWORK_SETTINGS_PATH }
+    : { label: t('settings.settings'), path: SETTINGS_PATH }
+  const showAction = !inPrompt && pathname !== action.path
 
   return (
     <aside
@@ -88,20 +108,21 @@ export function TransportTunnelNotice() {
       className="flex shrink-0 items-center gap-3 border-b border-warning/25 bg-warning-surface px-3 py-2"
     >
       <Icon icon="lucide:triangle-alert" width={18} height={18} className="shrink-0 text-warning" />
-      <p className="min-w-0 flex-1 break-words text-xs leading-4 text-warning">
-        {t('transport.failed', values)}
-      </p>
-      {showSettings && (
+      <p className="min-w-0 flex-1 break-words text-xs leading-4 text-warning">{message}</p>
+      {showAction && (
         <button
           type="button"
           className="shrink-0 rounded bg-warning px-2 py-1.5 text-xs font-medium text-warning-foreground"
           onClick={() => {
             if (isExtensionPromptOpen()) return
             dismiss()
-            navigate(SETTINGS_PATH)
+            navigate(
+              action.path,
+              network ? { state: networkDetailsRouteState(network.chainId) } : undefined
+            )
           }}
         >
-          {t('settings.settings')}
+          {action.label}
         </button>
       )}
       <button

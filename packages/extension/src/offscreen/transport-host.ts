@@ -4,6 +4,7 @@ import {
   TRANSPORT_RESET_MESSAGE as RESET_MESSAGE,
   TRANSPORT_TUNNEL_PORT_MESSAGE,
   TRANSPORT_UNAVAILABLE_ERROR,
+  type TransportDestinationContext,
   type TransportFetchRequest,
   type TransportFetchResponse,
   type TransportTunnelCommand,
@@ -199,13 +200,16 @@ const tunnelStatus = createTransportTunnelStatusReporter({
 
 /**
  * Sends a request and, when a user is waiting on its kind, follows it for the pages' notice.
- * An estimate or quote also gives up on a tunnel that is not ready in time.
+ * An estimate or quote also gives up on a tunnel that is not ready in time. `destination` comes
+ * with a request whose caller has no other destination to turn to: a destination that stays
+ * silent is then judged, so the notice can tell it from a tunnel that does not work.
  */
 export async function sendThroughTunnel(
   request: TransportFetchRequest,
   withdrawn: AbortSignal,
   providerId: string,
-  kind: TransportRequestKind
+  kind: TransportRequestKind,
+  destination?: TransportDestinationContext
 ): Promise<TransportFetchResponse> {
   if (active?.providerId !== providerId) {
     const previous = active
@@ -225,12 +229,24 @@ export async function sendThroughTunnel(
     return host.fetch(request, withdrawn, proveFirst)
   }
   const estimate = TRANSPORT_KIND_GROUPS[kind] === 'estimate'
-  return tunnelStatus.track(sent => {
-    const wait: TransportTunnelWait = { onSent: sent }
-    // The Zcash Worker bounds its own fee quote and withdraws it.
-    if (estimate && kind !== 'feeQuote') wait.limitMs = PRIVATE_TRANSPORT.estimateTunnelWaitMs
-    return host.fetch(request, withdrawn, proveFirst, wait)
-  }, estimate)
+  return tunnelStatus.track(
+    sent => {
+      const wait: TransportTunnelWait = { onSent: sent }
+      // The Zcash Worker bounds its own fee quote and withdraws it.
+      if (estimate && kind !== 'feeQuote') wait.limitMs = PRIVATE_TRANSPORT.estimateTunnelWaitMs
+      if (destination) {
+        wait.judge = {
+          limitMs: PRIVATE_TRANSPORT.destinationAnswerLimitMs,
+          comparisonDelayMs: PRIVATE_TRANSPORT.destinationComparisonDelayMs,
+          graceMs: PRIVATE_TRANSPORT.destinationGraceMs,
+          controls: destination.controls
+        }
+      }
+      return host.fetch(request, withdrawn, proveFirst, wait)
+    },
+    estimate,
+    destination && { chainId: destination.chainId }
+  )
 }
 
 /** Drops the tunnel and its record, when the user turns private routing off. */
@@ -250,7 +266,13 @@ export async function transportTunnelRelayFetch(
     headers: request.headers,
     body: decodeTransportRelayBody(request)
   }
-  const response = await sendThroughTunnel(tunnelRequest, signal, request.providerId, request.kind)
+  const response = await sendThroughTunnel(
+    tunnelRequest,
+    signal,
+    request.providerId,
+    request.kind,
+    request.destination
+  )
   return {
     status: response.status,
     statusText: response.statusText,

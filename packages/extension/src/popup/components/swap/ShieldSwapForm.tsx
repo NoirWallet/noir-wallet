@@ -15,7 +15,11 @@ import type { RheaSwapToken } from '@/core/services/rhea-swap'
 import type { FundingSource } from '@/types'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitAmount,
+  formatBaseUnitDecimalAmount,
+  isAmountDraft
+} from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
@@ -139,7 +143,7 @@ interface ShieldSwapProps {
 }
 
 export function ShieldSwapForm({
-  amount,
+  amount: amountDraft,
   onChange,
   nativeZecDestination,
   portfolio: model,
@@ -327,6 +331,8 @@ export function ShieldSwapForm({
         options.find(asset => asset.asset.asset.id !== from?.asset.asset.id) ??
         null)
   const fromToken = tokens.find(token => token.assetId === from?.managed.protocolAssetId) ?? null
+  const decimals = from?.asset.metadata.decimals ?? fromToken?.decimals
+  const amount = isAmountDraft(amountDraft, decimals) ? amountDraft : ''
   const toToken = tokens.find(token => token.assetId === to?.managed.protocolAssetId) ?? null
   const fromPriceId = fromToken
     ? resolveCatalogPriceAssetId(fromToken, network, 'confidential')
@@ -1530,7 +1536,8 @@ export function ShieldSwapForm({
           }
           tokenBadgeBlockchain={fromPickerChain?.badgeBlockchain}
           tokenNetworkLabel="NEAR Confidential"
-          amount={amount}
+          amount={amountDraft}
+          decimals={decimals}
           fiatValue={fromPrice ? fromFiat : ''}
           balance={hidden ? '••••' : (balance ?? '—')}
           balanceLoading={!hidden && balanceLoading}

@@ -19,20 +19,14 @@ Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
   configurable: true
 })
 
-const { prepareGasStationDepositSend } = await import(
-  '../../../src/popup/pages/gas-station/deposit-modal/send.ts'
-)
-const { resolveGasStationDepositPair, fetchGasStationDepositQuote } = await import(
-  '../../../src/popup/pages/gas-station/deposit-modal/quote.ts'
-)
-const {
-  fetchGasStationWithdrawQuote,
-  gasStationWithdrawAmountRaw,
-  resolveGasStationWithdrawPair
-} = await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+const { prepareGasStationDepositSend } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/send.ts')
+const { resolveGasStationDepositPair, fetchGasStationDepositQuote } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
+const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
+  await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
 import {
-  isDepositTokenAmountInput,
   resolveDepositTokenAmount,
   tokenToUsd,
   usdToToken
@@ -360,6 +354,8 @@ test('Gas Station withdrawal quote matches NEAR USDC to the selected destination
   }
   assert.equal(gasStationWithdrawAmountRaw('10.5'), '10500000')
   assert.equal(gasStationWithdrawAmountRaw('0'), null)
+  assert.equal(gasStationWithdrawAmountRaw('01'), null)
+  assert.equal(gasStationWithdrawAmountRaw('1.'), null)
   assert.deepEqual(resolveGasStationWithdrawPair(input), {
     origin: catalog[0],
     destination: catalog[1],
@@ -783,8 +779,7 @@ test('Gas Station deposit amount conversion keeps Max fills exact and USD input 
   assert.equal(usdToToken('10.00', '1250', 18), '0.008')
   assert.equal(tokenToUsd('0.008', '1250'), '10.00')
   assert.equal(resolveDepositTokenAmount('0.009123456789123456', 18), '0.009123456789123456')
-  assert.equal(isDepositTokenAmountInput('0.0091234567891234567', 18), false)
-  assert.equal(isDepositTokenAmountInput('0.00', 18), true)
+  assert.equal(resolveDepositTokenAmount('0.0091234567891234567', 18), null)
 })
 
 test('Gas Station deposit intent stays current until amount, asset, account, wallet, or network changes', () => {

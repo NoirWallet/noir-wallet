@@ -46,3 +46,39 @@ test('Shield session failures stay specific without exposing secrets', () => {
   assert.equal(isShieldUnlockRetryError(locked), true)
   assert.equal(toShieldProviderErrorShape(locked).code, 4100)
 })
+
+test('Shield maps a receiving-address BNB shortfall to a clear retry hint', () => {
+  const error = new Error('EVM RPC request failed')
+  error.rpcMessage =
+    'insufficient funds for gas * price + value: address 0x8e4 have 0 want 21986236619347'
+  assert.deepEqual(toShieldProviderErrorShape(error), {
+    code: 4900,
+    message:
+      'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+  })
+  const outOfFunds = new Error('EVM RPC request failed')
+  outOfFunds.rpcMessage = 'EVM error: OutOfFunds'
+  assert.deepEqual(toShieldProviderErrorShape(outOfFunds), {
+    code: 4900,
+    message:
+      'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+  })
+})
+
+test('Shield returns the node rpcMessage when execution fails for another reason', () => {
+  const error = new Error('EVM RPC request failed')
+  error.rpcMessage = 'execution reverted: invalid fee'
+  assert.deepEqual(toShieldProviderErrorShape(error), {
+    code: 4900,
+    message: 'execution reverted: invalid fee'
+  })
+  const longRevert = new Error('EVM RPC request failed')
+  longRevert.rpcMessage = `execution reverted: BEP20: transfer amount exceeds allowance: 0x${'ab'.repeat(160)}`
+  const mapped = toShieldProviderErrorShape(longRevert)
+  assert.equal(mapped.code, 4900)
+  assert.equal(mapped.message.length, 240)
+  assert.equal(
+    mapped.message.startsWith('execution reverted: BEP20: transfer amount exceeds allowance:'),
+    true
+  )
+})

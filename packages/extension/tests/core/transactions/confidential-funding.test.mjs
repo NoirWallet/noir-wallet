@@ -1201,6 +1201,36 @@ test.describe('confidential funding safety rules', () => {
     ).toBeNull()
   })
 
+  test('retries a transient minimum probe once without replaying address creation', async context => {
+    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+    const walletAddress = '0x1111111111111111111111111111111111111111'
+    const input = {
+      originAsset: 'nep141:bnb.omdep.near',
+      signerId: walletAddress,
+      refundTo: walletAddress,
+      slippageBps: 100,
+      viewer: { chainFamily: 'evm', walletAddress, signingMode: 'public' }
+    }
+    const attempts = []
+    const unavailable = () => Response.json({ message: 'Unavailable' }, { status: 503 })
+    const fetch = context.mock.method(globalThis, 'fetch', async (_url, init) => {
+      attempts.push(JSON.parse(init.body).dry)
+      if (attempts.length === 1) throw new TypeError('Failed to fetch')
+      if (attempts.length === 2) {
+        return Response.json(
+          { message: 'Amount is too low for bridge, try at least 1000' },
+          { status: 400 }
+        )
+      }
+      return unavailable()
+    })
+    await expect(api.quoteFlexibleDeposit(input)).rejects.toMatchObject({ status: 503 })
+    expect(attempts).toEqual([true, true, false])
+    fetch.mock.resetCalls()
+    await expect(api.quoteFlexibleDeposit(input)).rejects.toMatchObject({ status: 503 })
+    expect(fetch.mock.callCount()).toBe(2)
+  })
+
   test('adds a rounded-up 10% buffer to the discovered external deposit minimum', async () => {
     const originalFetch = globalThis.fetch
     const requests = []

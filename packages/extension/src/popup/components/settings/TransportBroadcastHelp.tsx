@@ -20,6 +20,11 @@ export function TransportBroadcastHelp({ provider }: { provider: string }) {
         collisionPadding={16}
         className="max-h-[min(28rem,70vh)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto space-y-3 text-xs leading-5"
       >
+        <div>
+          <p className="font-medium">{t('transport.aboutTitle', { provider })}</p>
+          <p>{t('transport.about', { provider })}</p>
+          <p>{t('transport.aboutRouting', { provider })}</p>
+        </div>
         <p>{t('transport.privacy', { provider })}</p>
         <p>{t('transport.routing')}</p>
         <p>{t('transport.failurePolicy')}</p>

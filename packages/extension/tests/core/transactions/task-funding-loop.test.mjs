@@ -54,6 +54,10 @@ import { taskPeaAppId } from '../../../src/infrastructure/keyring/multichain/raw
 import { SOLANA_USDC_MINT } from '../../../src/core/chains/solana/identifiers.ts'
 import { interpretSolanaInstruction } from '../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
 import { VersionedTransaction } from '@solana/web3.js'
+import {
+  buildTaskFundingRequest,
+  DEFAULT_TASK_FUNDING_FORM
+} from '../../../src/popup/services/task-funding-presentation.ts'
 
 const SOL = Object.freeze({
   assetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
@@ -389,6 +393,20 @@ test('one task address returns to Shield while the others keep trading', () => {
   for (const stored of [early, leftOut]) {
     expect(() => parseTaskFundingLoop(stored)).toThrow('unwind early')
   }
+})
+
+test('task funding requires an explicit decimal slippage before creating a review', () => {
+  const form = { ...DEFAULT_TASK_FUNDING_FORM, total: '1' }
+  const translate = key => key
+  for (const slippagePercent of ['', '0x1', '1e-2']) {
+    assert.deepEqual(buildTaskFundingRequest({ ...form, slippagePercent }, translate), {
+      error: 'tasks.slippageRange'
+    })
+  }
+  const zero = buildTaskFundingRequest({ ...form, slippagePercent: '0' }, translate)
+  assert.equal(zero.request?.slippageBps, 0)
+  const fractional = buildTaskFundingRequest({ ...form, slippagePercent: '0.125' }, translate)
+  assert.equal(fractional.request?.slippageBps, 13)
 })
 
 test('task funding splits stay within the spread, distinct and never round', () => {

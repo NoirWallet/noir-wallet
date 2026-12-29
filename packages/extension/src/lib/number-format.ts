@@ -38,6 +38,18 @@ function isAssetPrecision(decimals: number): boolean {
   return Number.isSafeInteger(decimals) && decimals >= 0 && decimals <= 255
 }
 
+export function isAmountDraft(value: unknown, decimals?: number, maxLength = 512): value is string {
+  if (typeof value !== 'string' || value.length > maxLength) return false
+  if (!value) return true
+  if (!DISPLAY_AMOUNT.test(value)) return false
+  if (decimals === undefined) return true
+  const point = value.indexOf('.')
+  return (
+    isAssetPrecision(decimals) &&
+    (point < 0 || (decimals > 0 && value.length - point - 1 <= decimals))
+  )
+}
+
 /** Exact base-unit conversion for calculations and transaction inputs, without rounding. */
 export function formatBaseUnitDecimalAmount(rawAmount: string | bigint, decimals: number): string {
   const raw = typeof rawAmount === 'bigint' ? rawAmount.toString() : rawAmount
@@ -59,11 +71,9 @@ export function formatBaseUnitDecimalAmount(rawAmount: string | bigint, decimals
 /** Parse an unsigned transaction input; reject excess precision instead of rounding it. */
 export function parseDisplayUnitAmount(value: string, decimals: number): string {
   if (
-    typeof value !== 'string' ||
-    value.length === 0 ||
-    value.length > 512 ||
-    value.trim() !== value ||
-    !DISPLAY_AMOUNT.test(value) ||
+    !value ||
+    !isAmountDraft(value) ||
+    (decimals === 0 && value.endsWith('.')) ||
     !isAssetPrecision(decimals)
   ) {
     throw new Error('Invalid display-unit amount')
@@ -73,6 +83,16 @@ export function parseDisplayUnitAmount(value: string, decimals: number): string 
     throw new Error('Display-unit amount exceeds asset precision')
   }
   return `${whole}${fraction.padEnd(decimals, '0')}`.replace(/^0+(?=\d)/, '')
+}
+
+export function parsePositiveDisplayUnitAmount(value: string, decimals: number): string | null {
+  if (!value) return null
+  try {
+    const raw = parseDisplayUnitAmount(value, decimals)
+    return raw === '0' ? null : raw
+  } catch {
+    return null
+  }
 }
 
 /** Grouped base-unit display. Transaction inputs must use the exact conversion above. */
@@ -99,11 +119,15 @@ export function formatBaseUnitAmount(
   return `${groupDecimal(whole)}.${visibleFraction}…`
 }
 
+function ungroupDecimal(text: string): string {
+  return GROUPED_DECIMAL.test(text) ? text.replace(/,/g, '') : text
+}
+
 function parseNumericValue(value: NumericValue): Big | null {
   if (value === null || value === undefined || value === '') return null
   const text = String(value)
   if (text.length > 1_024) return null
-  const normalized = GROUPED_DECIMAL.test(text) ? text.replace(/,/g, '') : text
+  const normalized = ungroupDecimal(text)
   if (!DECIMAL.test(normalized)) return null
   try {
     const parsed = new Big(normalized)
@@ -211,6 +235,16 @@ export function formatFiatAmount(value: NumericValue, options?: { showSign?: boo
   const sign = parsed.lt(0) ? '-' : ''
   if (!parsed.eq(0) && parsed.abs().lt('0.01')) return `${sign}${prefix}<${minimumAt(2)}`
   return `${sign}${prefix}${groupDecimal(parsed.abs().toFixed(2, Big.roundHalfUp))}`
+}
+
+export function formatSendFiatValue(amount: string, priceUsd: NumericValue): string | null {
+  const quantity = ungroupDecimal(amount || '0')
+  const price = String(priceUsd ?? '')
+  const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)$/
+  if (!decimal.test(quantity) || !decimal.test(price)) return null
+  const unitPrice = new Big(price)
+  if (unitPrice.lte(0)) return null
+  return formatFiatAmount(unitPrice.times(quantity).toFixed(), { showSign: true })
 }
 
 /** Only unit prices compact runs of fractional zeroes into a subscript count. */

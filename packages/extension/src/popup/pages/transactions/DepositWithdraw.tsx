@@ -17,7 +17,9 @@ import {
   formatBaseUnitDecimalAmount,
   formatTokenQuantity,
   formatFiatAmount,
-  parseDisplayUnitAmount
+  isAmountDraft,
+  parseDisplayUnitAmount,
+  parsePositiveDisplayUnitAmount
 } from '@/lib/number-format'
 import {
   formatSortAddress,
@@ -119,7 +121,7 @@ import {
 } from '@/popup/components/ui/dropdown-menu'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
+import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import {
@@ -194,7 +196,6 @@ import {
   buildCrossChainPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
   fixedTransferSide,
-  normalizePrivateBalanceTransferInput,
   getPrivateTransferChainIds,
   getTransferDomainBalanceRaw,
   resolvePrivateBalanceTransferAmount,
@@ -209,6 +210,7 @@ import {
   getEvmTokenFeeBalanceError
 } from '@/popup/services/evm-send-validation'
 import {
+  BALANCE_TRANSFER_AMOUNT_MAX_LENGTH,
   initialBalanceTransferDraft,
   readBalanceTransferAssetHint,
   readBalanceTransferDraft
@@ -1952,7 +1954,15 @@ function DepositWithdrawForm({
       managed: managedAsset!,
       slippageBps
     })
-  const currentAmount = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amountDraft = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amountDecimals = selected?.asset.metadata.decimals
+  const currentAmount = isAmountDraft(
+    amountDraft,
+    amountDecimals,
+    BALANCE_TRANSFER_AMOUNT_MAX_LENGTH
+  )
+    ? amountDraft
+    : ''
   useEffect(() => {
     if (fixedDirection || !effective || draftScope !== scopeKey) return
     const previousState =
@@ -2012,15 +2022,9 @@ function DepositWithdrawForm({
         })
       : null
   const amountError = fundingRoute ? shieldAmountState?.error : amountState?.error
-  const estimateAmountRaw = useMemo(() => {
-    if (!selected || currentAmount.length === 0 || currentAmount === '.') return null
-    try {
-      const raw = parseDisplayUnitAmount(currentAmount, selected.asset.metadata.decimals)
-      return BigInt(raw) > 0n ? raw : null
-    } catch {
-      return null
-    }
-  }, [selected, currentAmount])
+  const estimateAmountRaw = selected
+    ? parsePositiveDisplayUnitAmount(currentAmount, selected.asset.metadata.decimals)
+    : null
   const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}`
   const canEstimateMethods = Boolean(
     draftScope === scopeKey &&
@@ -2154,7 +2158,7 @@ function DepositWithdrawForm({
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
   }).value
-  const depositNetworkFee = useBalanceTransferEstimate({
+  const depositNetworkFeeEstimate = useBalanceTransferEstimate({
     enabled: depositQuoted && Boolean(estimateAmountRaw) && !preparingShield,
     requestKey: `${depositEstimateKey}:${evmMoveFee.kind === 'tier' ? 'tier' : JSON.stringify(evmMoveFee)}:${gasStationSupported}`,
     estimate: () =>
@@ -2163,7 +2167,8 @@ function DepositWithdrawForm({
         feeSelection: evmMoveFee.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : evmMoveFee,
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
-  }).value
+  })
+  const depositNetworkFee = depositNetworkFeeEstimate.value
   const tierSnapshot = clusterSelected
     ? clusterNetworkFee
     : depositSelected
@@ -3546,7 +3551,7 @@ function DepositWithdrawForm({
             (
               fixedDirection
                 ? shieldHasQuote
-                : !receiveEntry || receiveProvider === 'near-confidential'
+                : !receiveEntry || (!externalReceive && receiveProvider === 'near-confidential')
             ) ? (
               <SwapSettingsButton
                 disabled={preparingShield || confirmingShield || nativeReceiveState.busy}
@@ -3628,7 +3633,6 @@ function DepositWithdrawForm({
               accountCatalog={catalog}
               asset={externalAsset}
               zcashAddress={zcashReceiveAddress}
-              slippageBps={slippageBps}
               enabled={Boolean(effective && receiveProvider)}
             />
           </div>
@@ -3642,18 +3646,17 @@ function DepositWithdrawForm({
               balanceLoading={from === 'shield' && !currentShieldBalances && loadingShieldBalances}
               amount={{
                 id: 'transfer-amount',
+                maxLength: BALANCE_TRANSFER_AMOUNT_MAX_LENGTH,
+                decimals: amountDecimals,
                 label: t('swap.transferAmount'),
-                value: currentAmount,
+                value: amountDraft,
                 disabled: !selected,
                 onChange: value => {
-                  const next = normalizePrivateBalanceTransferInput(value)
-                  if (next !== null) {
-                    userEditedMove.current = true
-                    if (selected) setSelectedAssetId(selected.asset.asset.id)
-                    setAmount(next)
-                    setShieldError(null)
-                    clearMaximum()
-                  }
+                  userEditedMove.current = true
+                  if (selected) setSelectedAssetId(selected.asset.asset.id)
+                  setAmount(value)
+                  setShieldError(null)
+                  clearMaximum()
                 }
               }}
               max={{
@@ -3913,6 +3916,11 @@ function DepositWithdrawForm({
               disabled={fundingRoute ? !canReviewShield || preparingShield : !canReview}
               isLoading={
                 preparingShield ||
+                (!transferError &&
+                  depositSelected &&
+                  from === 'public' &&
+                  selected?.chain.chain.family === 'evm' &&
+                  (depositEstimate.loading || depositNetworkFeeEstimate.loading)) ||
                 (shieldPair &&
                   from === 'shield' &&
                   (shieldConnecting ||

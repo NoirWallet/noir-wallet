@@ -1,6 +1,15 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.2": {
+      "notifyUpdate": false,
+      "changes": [
+        "Enter .25 or 0.25 for the same amount.",
+        "In Swap, search by token name and adjust slippage from the warning.",
+        "Swap slippage no longer affects Shield Receive.",
+        "View your recovery phrase again after a failed check. Nym connection alerts are clearer."
+      ]
+    },
     "2.3.1": {
       "notifyUpdate": false,
       "changes": [

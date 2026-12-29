@@ -1,8 +1,9 @@
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { formatSortAddress } from '@/lib/format'
-import { formatTokenQuantity } from '@/lib/number-format'
+import { formatTokenQuantity, isAmountDraft } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { Input } from '../ui/input'
@@ -52,7 +53,17 @@ export function TransferMaximumButton({
 }
 
 export interface SendFormAdapter {
-  readonly amount: ComponentProps<typeof SendAmountInput> & {
+  readonly amount: {
+    readonly ariaLabel: string
+    readonly value: string
+    readonly onChange: (value: string) => void
+    readonly onFocus?: () => void
+    readonly onBlur?: () => void
+    readonly invalid?: boolean
+    readonly testId?: string
+    readonly disabled?: boolean
+    readonly maxLength?: number
+    readonly decimals?: number
     readonly fiatValue?: string
     readonly notice?: TransactionNoticeContent | null
   }
@@ -222,15 +233,22 @@ function SendRecipientSection({
 }
 
 export function SendAmountRow({
-  amount: { fiatValue, notice, ...amount },
+  amount,
   asset,
   balance,
   maximum
 }: Pick<SendFormAdapter, 'amount' | 'asset' | 'balance' | 'maximum'>) {
   const { t } = useTranslation()
-  const noticeId = notice ? `${amount.testId ?? 'send-amount-card'}-error` : undefined
+  const { fiatValue, testId = 'send-amount-card' } = amount
+  const invalidDraft = !isAmountDraft(amount.value, amount.decimals, amount.maxLength)
+  const notice =
+    invalidDraft && !(amount.invalid && amount.notice && isAmountDraft(amount.value))
+      ? { message: t('swap.invalidAmount') }
+      : amount.notice
+  const noticeId = notice ? `${testId}-error` : undefined
   const twoLineAsset = Boolean(asset.sourceLabel)
-  const hasFiat = fiatValue !== undefined && (!twoLineAsset || Boolean(amount.value))
+  const hasFiat =
+    !invalidDraft && fiatValue !== undefined && (!twoLineAsset || Boolean(amount.value))
   return (
     <div className="space-y-2">
       <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
@@ -269,11 +287,25 @@ export function SendAmountRow({
             twoLineAsset ? 'flex-1 py-1.5' : hasFiat ? 'col-span-2 h-7' : 'h-12 flex-1'
           )}
         >
-          <SendAmountInput
-            {...amount}
-            compact={twoLineAsset}
-            describedBy={[amount.describedBy, noticeId].filter(Boolean).join(' ') || undefined}
-          />
+          <div data-testid={testId} className="size-full min-w-0">
+            <AmountInput
+              aria-label={amount.ariaLabel}
+              aria-invalid={amount.invalid || undefined}
+              aria-describedby={noticeId}
+              disabled={amount.disabled}
+              value={amount.value}
+              decimals={amount.decimals}
+              maxLength={amount.maxLength}
+              onFocus={amount.onFocus}
+              onBlur={amount.onBlur}
+              onValueChange={amount.onChange}
+              placeholder="0"
+              className={cn(
+                'size-full min-w-0 bg-transparent font-sans font-medium tabular-nums text-foreground outline-none placeholder:text-muted/45',
+                twoLineAsset ? 'h-6 text-base max-[350px]:text-sm' : 'text-xl'
+              )}
+            />
+          </div>
           {twoLineAsset && hasFiat && (
             <div className="truncate text-xs text-muted tabular-nums">{fiatValue}</div>
           )}
@@ -518,51 +550,6 @@ export function SendRecipientAddress({
         {formatSortAddress(address)}
       </span>
     </span>
-  )
-}
-
-function SendAmountInput({
-  ariaLabel,
-  value,
-  onChange,
-  onFocus,
-  onBlur,
-  invalid,
-  describedBy,
-  testId = 'send-amount-card',
-  disabled,
-  compact
-}: {
-  readonly ariaLabel: string
-  readonly value: string
-  readonly onChange: (value: string) => void
-  readonly onFocus?: () => void
-  readonly onBlur?: () => void
-  readonly invalid?: boolean
-  readonly describedBy?: string
-  readonly testId?: string
-  readonly disabled?: boolean
-  readonly compact?: boolean
-}) {
-  return (
-    <div data-testid={testId} className="size-full min-w-0">
-      <input
-        aria-label={ariaLabel}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        disabled={disabled}
-        inputMode="decimal"
-        value={value}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onChange={event => onChange(event.target.value)}
-        placeholder="0"
-        className={cn(
-          'size-full min-w-0 bg-transparent font-sans font-medium tabular-nums text-foreground outline-none placeholder:text-muted/45',
-          compact ? 'h-6 text-base max-[350px]:text-sm' : 'text-xl'
-        )}
-      />
-    </div>
   )
 }
 

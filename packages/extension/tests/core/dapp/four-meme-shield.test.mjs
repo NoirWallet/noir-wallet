@@ -21,7 +21,12 @@ import {
 import { fourMemeGasIdempotencyKey } from '../../../src/background/four-meme/gas-key.ts'
 import {
   estimateFourMemeReceivingGasFee,
+  estimateFourMemeTransactionGasLimit,
+  fourMemeFundedNativeCost,
   fourMemeGasShortfall,
+  fourMemePublicRpcMessage,
+  fourMemeShieldFailure,
+  fourMemeSignedNativeCost,
   fourMemeTransactionValue,
   isFourMemeInsufficientNativeFunds
 } from '../../../src/background/four-meme/gas-estimate.ts'
@@ -29,10 +34,13 @@ import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-clie
 import { fourMemeBuildDigest } from '../../../src/background/four-meme/digest.ts'
 import { isBlockingFourMemeRequest } from '../../../src/background/four-meme/store.ts'
 import {
-  hasFourMemeDestinationReceive,
-  isFourMemeShieldSettled,
-  isFourMemeUnshieldSettled
-} from '../../../src/background/four-meme/status.ts'
+  FOUR_MEME_OMNI_TRADE_REPORT_PATH,
+  fourMemeOmniTradeReportBody,
+  isFourMemeOmniTradeFailed,
+  readFourMemeOmniTradeHistoryRecordId,
+  readFourMemeOmniTradeReportRecordId
+} from '../../../src/background/four-meme/order-status.ts'
+import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { FeeQuoteRegistry } from '../../../src/core/zcash/fee-quotes.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
@@ -87,15 +95,24 @@ test('Gas Station idempotency keys stay within 64 characters', async () => {
   const next = await fourMemeGasIdempotencyKey('shield', 'x'.repeat(128), 'execute', 'req-2')
   const unshield = await fourMemeGasIdempotencyKey('unshield', 'x'.repeat(128), 'execute', 'req-1')
   const mca = await fourMemeGasIdempotencyKey('shield', 'x'.repeat(128), 'mca')
+  const topUp = await fourMemeGasIdempotencyKey(
+    'shield',
+    'x'.repeat(128),
+    'execute',
+    'req-1',
+    '21986236619347'
+  )
   assert.equal(shield.startsWith('fm:'), true)
   assert.equal(unshield.startsWith('fu:'), true)
   assert.equal(shield.length <= 64, true)
   assert.equal(unshield.length <= 64, true)
   assert.equal(mca.length <= 64, true)
+  assert.equal(topUp.length <= 64, true)
   assert.equal(shield, retry)
   assert.equal(shield === next, false)
   assert.equal(shield === unshield, false)
   assert.equal(shield === mca, false)
+  assert.equal(shield === topUp, false)
 })
 
 test('Shield execution requires a request id', () => {
@@ -201,11 +218,92 @@ test('Gas Station native cost includes the Omni Bridge relayer fee', () => {
     ]),
     21986236619347n
   )
+  assert.equal(fourMemeFundedNativeCost(1000n, 21986236619347n), 1200n + 21986236619347n)
   const error = new Error('EVM RPC request failed')
   error.rpcMessage =
     'insufficient funds for gas * price + value: address 0x8e4 have 0 want 21986236619347'
   assert.equal(isFourMemeInsufficientNativeFunds(error), true)
   assert.equal(isFourMemeInsufficientNativeFunds(new Error('execution reverted')), false)
+  const outOfFunds = new Error('EVM RPC request failed')
+  outOfFunds.rpcMessage = 'EVM error: OutOfFunds'
+  assert.equal(isFourMemeInsufficientNativeFunds(outOfFunds), true)
+})
+
+test('funding and signing use the larger of estimateGas and sequential gas', async () => {
+  const from = '0x1111111111111111111111111111111111111111'
+  const approve = { to: '0x2222222222222222222222222222222222222222', data: '0x095ea7b3', value: '0' }
+  const bridge = {
+    to: '0x3333333333333333333333333333333333333333',
+    data: '0xdeb915b8',
+    value: '5'
+  }
+  const rpc = {
+    getGasPrice: async () => '2',
+    getNativeBalance: async () => '0',
+    estimateGas: async call => (call.data === '0xdeb915b8' ? '150539' : '51235'),
+    estimateGasAfterCall: async () => '165654'
+  }
+  const approveLimit = ((51235n * 12n + 9n) / 10n * 11n + 9n) / 10n
+  const estimatedBridge = (150539n * 12n + 9n) / 10n
+  const bridgeLimit = ((estimatedBridge > 165654n ? estimatedBridge : 165654n) * 11n + 9n) / 10n
+  assert.equal(await estimateFourMemeTransactionGasLimit(rpc, from, bridge, approve), bridgeLimit)
+  assert.equal(
+    await estimateFourMemeReceivingGasFee(rpc, from, [approve, bridge]),
+    (approveLimit + bridgeLimit) * 2n
+  )
+  assert.equal(fourMemeSignedNativeCost(bridgeLimit, 2n, 5n), bridgeLimit * 2n + 5n)
+
+  const sequentialWins = {
+    ...rpc,
+    estimateGas: async () => '100000',
+    estimateGasAfterCall: async () => '132000'
+  }
+  assert.equal(
+    await estimateFourMemeTransactionGasLimit(sequentialWins, from, bridge, approve),
+    ((132000n * 11n + 9n) / 10n)
+  )
+
+  const allowancePending = {
+    ...rpc,
+    estimateGas: async call => {
+      if (call.data === '0xdeb915b8') {
+        throw new EvmRpcError('rpc-error', 'EVM RPC request failed', {
+          code: 3,
+          message:
+            'execution reverted: BEP20: transfer amount exceeds allowance: 0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000002842455032303a207472616e7366657220616d6f756e74206578636565647320616c6c6f77616e6365000000000000000000000000000000000000000000000000'
+        })
+      }
+      return '51235'
+    },
+    estimateGasAfterCall: async () => '165654'
+  }
+  assert.equal(
+    await estimateFourMemeTransactionGasLimit(allowancePending, from, bridge, approve),
+    ((165654n * 11n + 9n) / 10n)
+  )
+  assert.equal(
+    await estimateFourMemeReceivingGasFee(allowancePending, from, [approve, bridge]),
+    (approveLimit + ((165654n * 11n + 9n) / 10n)) * 2n
+  )
+})
+
+test('Shield execution returns the node rpcMessage instead of the generic RPC wrapper', () => {
+  const reverted = new Error('EVM RPC request failed')
+  reverted.rpcMessage = 'execution reverted: invalid fee'
+  assert.equal(fourMemePublicRpcMessage(reverted), 'execution reverted: invalid fee')
+  const mapped = fourMemeShieldFailure(reverted)
+  assert.equal(mapped instanceof ShieldProviderError, true)
+  assert.equal(mapped.code, 4900)
+  assert.equal(mapped.message, 'execution reverted: invalid fee')
+
+  const outOfFunds = new Error('EVM RPC request failed')
+  outOfFunds.rpcMessage = 'EVM error: OutOfFunds'
+  const hinted = fourMemeShieldFailure(outOfFunds)
+  assert.equal(hinted instanceof ShieldProviderError, true)
+  assert.equal(
+    hinted.message,
+    'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+  )
 })
 
 test('pre-funding gas estimates use a temporary native balance before the fixed fallback', async () => {
@@ -309,9 +407,13 @@ test('MCA channel parsers accept scoped approval, signing, and funding payloads'
   )
 })
 
-test('leftover approval or MCA setup does not block the next Shield request', () => {
+test('leftover approval, gas wait, or MCA setup does not block the next Shield request', () => {
   assert.equal(
     isBlockingFourMemeRequest({ status: 'awaiting-approval', requestId: 'shield-1' }, 'shield-2'),
+    false
+  )
+  assert.equal(
+    isBlockingFourMemeRequest({ status: 'awaiting-gas', requestId: 'shield-1' }, 'shield-2'),
     false
   )
   assert.equal(isBlockingFourMemeRequest({ status: 'setting-up-account' }, 'shield-2'), false)
@@ -416,46 +518,84 @@ test('four.meme signing payloads keep gas and value as keyring-safe strings', as
   assert.equal(deriveFourMemeAddress(seed, 0, 0).startsWith('0x'), true)
 })
 
-test('Shield completes after the destination receive even if leftover ZEC remains', () => {
-  const confirmedAt = 1_767_000_000_000
+test('four.meme reports Omni Trade delivery and maps order status', () => {
+  assert.equal(FOUR_MEME_OMNI_TRADE_REPORT_PATH, '/crosschain/swap/report')
   assert.equal(
-    hasFourMemeDestinationReceive(
-      [{ kind: 'receive', amount_zatoshis: 198_000, timestamp: 1_767_000_100 }],
-      confirmedAt
-    ),
-    true
-  )
-  assert.equal(
-    hasFourMemeDestinationReceive(
-      [{ kind: 'receive', amount_zatoshis: 198_000, timestamp: 1_766_000_000 }],
-      confirmedAt
-    ),
-    false
-  )
-  assert.equal(
-    isFourMemeShieldSettled({ sourceSucceeded: true, destinationReceived: true }),
-    true
-  )
-  assert.equal(
-    isFourMemeShieldSettled({ sourceSucceeded: true, destinationReceived: false }),
-    false
-  )
-  assert.equal(
-    isFourMemeUnshieldSettled({
-      currentBalanceRaw: '1915162918773645',
-      previousBalanceRaw: '1915162918773645',
-      depositAfterStart: true
+    readFourMemeOmniTradeReportRecordId({
+      id: 18056,
+      from_hash: '0x7ef0d5f10ec208b7b30e41024942ef7d8560846c74d8f6fc45e683c0514ffe28'
     }),
+    '18056'
+  )
+  assert.equal(readFourMemeOmniTradeReportRecordId(null), undefined)
+  assert.equal(
+    readFourMemeOmniTradeHistoryRecordId(
+      {
+        record_list: [
+          {
+            id: 18071,
+            from_hash: '0xf372d1ae95999fc647b0834595d9267db5792ffc1c88de6660606f05c07dbe30'
+          }
+        ]
+      },
+      '0xf372d1ae95999fc647b0834595d9267db5792ffc1c88de6660606f05c07dbe30'
+    ),
+    '18071'
+  )
+
+  const shieldReport = fourMemeOmniTradeReportBody({
+    direction: 'shield',
+    amount: '0.002',
+    sender: '0x85de3268ec1bf7a8d675d9f339b0f88dd3b3cd95',
+    recipient: 'u1shielded',
+    sourceHash: '0x1c45ef306e72254fc16feec24ee9901de0c715b4baa5bfff33e459502e9874c1',
+    estimatedOut: '146349',
+    quoteId: 'quote-1',
+    depositAddress: '0x3333333333333333333333333333333333333333'
+  })
+  assert.equal(shieldReport.router, 'omniTrade')
+  assert.equal(shieldReport.from_token, '0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb')
+  assert.equal(shieldReport.to_token, 'zec')
+  assert.equal(shieldReport.from_chain, '56')
+  assert.equal(shieldReport.to_chain, 'zcash')
+  assert.equal(shieldReport.amount_in, '2000000000000000')
+  assert.equal(shieldReport.estimated_out, '146349')
+  assert.equal(shieldReport.deposit_address, '0x3333333333333333333333333333333333333333')
+  assert.equal(shieldReport.confidentiality, 'basic')
+  assert.equal(shieldReport.omniTradeConfidentiality, 'basic')
+  assert.equal(shieldReport.swapId, 'quote-1')
+  assert.equal(
+    'swapId' in
+      fourMemeOmniTradeReportBody({
+        direction: 'shield',
+        sender: '0x85de3268ec1bf7a8d675d9f339b0f88dd3b3cd95',
+        recipient: 'u1shielded',
+        sourceHash: '0x1c45ef306e72254fc16feec24ee9901de0c715b4baa5bfff33e459502e9874c1',
+        quoteId: 'fourmeme:order-1:1'
+      }),
     false
   )
-  assert.equal(
-    isFourMemeUnshieldSettled({
-      currentBalanceRaw: '3915162918773645',
-      previousBalanceRaw: '1915162918773645',
-      depositAfterStart: false
-    }),
-    true
-  )
+
+  const unshieldReport = fourMemeOmniTradeReportBody({
+    direction: 'unshield',
+    sender: 'u1shielded',
+    recipient: '0x85de3268ec1bf7a8d675d9f339b0f88dd3b3cd95',
+    sourceHash: 'e644e243bed4790cdcf69aa022ab8b29513f5487fa9f66f8cc9be555e4764f2f',
+    depositAddress: 't1fc2ms67Pzw4V5eVdTQbrX1DfnZdTXJ8s6'
+  })
+  assert.equal(unshieldReport.from_token, 'zec')
+  assert.equal(unshieldReport.to_token, '0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb')
+  assert.equal(unshieldReport.from_chain, 'zcash')
+  assert.equal(unshieldReport.to_chain, '56')
+  assert.equal(unshieldReport.deposit_address, 't1fc2ms67Pzw4V5eVdTQbrX1DfnZdTXJ8s6')
+  assert.equal('amount_in' in unshieldReport, false)
+
+  assert.equal(normalizeOrderStatus({ status: 'SUCCESS' }), 'completed')
+  assert.equal(normalizeOrderStatus({ status: 'PROCESSING' }), 'processing')
+  assert.equal(isFourMemeOmniTradeFailed(normalizeOrderStatus({ status: 'FAILED' })), true)
+  assert.equal(isFourMemeOmniTradeFailed(normalizeOrderStatus({ status: 'REFUNDED' })), true)
+  assert.equal(isFourMemeOmniTradeFailed(normalizeOrderStatus({ status: 'EXPIRED' })), true)
+  assert.equal(isFourMemeOmniTradeFailed(normalizeOrderStatus({ status: 'PENDING' })), false)
 })
 
 test('Unshield uses the approved standard Zcash fee tier', async () => {
@@ -515,6 +655,25 @@ test('Privacy Mode finalize keeps a signed bridge transaction', () => {
     '0.10'
   )
   assert.equal(finalized.transaction?.data.startsWith('0xdeb915b8'), true)
+  assert.equal(finalized.depositAddress, undefined)
+  assert.equal(finalized.zcashTransfer, undefined)
+
+  const shieldDeposit = '0x3333333333333333333333333333333333333333'
+  const shieldedDeposit = readFinalizedFourMemeExecution(
+    {
+      deposit: { depositAddress: shieldDeposit },
+      tx: {
+        to: '0x073C8a225c8Cf9d3f9157F5C1a1DbE02407f5720',
+        input: encodeBridge(signedBridge),
+        value: '1',
+        from: '0x8e4F2E7b394e63f75A212638e8311D622249650D'
+      }
+    },
+    '0.10'
+  )
+  assert.equal(shieldedDeposit.transaction?.data.startsWith('0xdeb915b8'), true)
+  assert.equal(shieldedDeposit.depositAddress, shieldDeposit)
+  assert.equal(shieldedDeposit.zcashTransfer, undefined)
   assert.throws(
     () =>
       readFinalizedFourMemeExecution(
@@ -548,6 +707,7 @@ test('Privacy Mode unshield finalize keeps the Zcash deposit', () => {
   )
   assert.equal(wrapped.transaction, undefined)
   assert.equal(wrapped.zcashTransfer?.to, depositAddress)
+  assert.equal(wrapped.depositAddress, depositAddress)
   assert.equal(wrapped.zcashTransfer?.amount, '0.0016')
 
   const nestedDeposit = readFinalizedFourMemeExecution(
@@ -558,6 +718,7 @@ test('Privacy Mode unshield finalize keeps the Zcash deposit', () => {
     '0.0016'
   )
   assert.equal(nestedDeposit.zcashTransfer?.to, depositAddress)
+  assert.equal(nestedDeposit.depositAddress, depositAddress)
 
   const liveDeposit = 't1ck3w7tWBPdu2sKH3umfNo9AyQcK7HsSLG'
   const liveBuild = readFinalizedFourMemeExecution(
@@ -586,6 +747,7 @@ test('Privacy Mode unshield finalize keeps the Zcash deposit', () => {
   )
   assert.equal(liveBuild.transaction, undefined)
   assert.equal(liveBuild.zcashTransfer?.to, liveDeposit)
+  assert.equal(liveBuild.depositAddress, liveDeposit)
   assert.equal(liveBuild.zcashTransfer?.amount, '0.00138')
 })
 

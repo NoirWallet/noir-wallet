@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import type { FeeTier } from '@/config/fee'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Input } from '@/popup/components/ui/input'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { DetailRow } from '@/popup/components/common/DetailRow'
@@ -579,13 +580,14 @@ function NetworkFeeTierEditContent({
                   className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,138px)] items-center gap-2 px-3 py-2 text-xs font-medium"
                 >
                   <span>{label}</span>
-                  <Input
-                    inputMode={isLimit ? 'numeric' : 'decimal'}
+                  <AmountInput
+                    as={Input}
+                    decimals={isLimit ? 0 : 9}
                     aria-label={isLimit ? label : `${label} (Gwei)`}
                     value={draft[field]}
                     readOnly={readOnly}
-                    onChange={event => {
-                      setDraft({ ...draft, [field]: event.target.value })
+                    onValueChange={value => {
+                      setDraft({ ...draft, [field]: value })
                       setFailure(null)
                     }}
                     disabled={updating}
