@@ -4,7 +4,7 @@ import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runti
 import { registerZcashOneClickSync } from '../chains/zcash/zcash-one-click-access'
 import { credentialSession } from '../wallet/credential-session'
 import { logger } from '@/lib/logger'
-import { syncJobStore } from '@/lib/sync-job-store'
+import { syncJobStore } from '@/infrastructure/persistence/sync-job-store'
 import { getWalletPersistenceQuarantine, hasWalletDb } from '@/lib/indexed-db'
 import { clearSyncAbort, signalSyncAbort } from '@/lib/sync-abort'
 import { waitForSharedPromise } from '@/lib/async-utils'
@@ -430,31 +430,9 @@ export class SyncScheduler {
         .map(wallet => getWorkerClient(wallet.id).reconcileWallet())
     )
 
-    const allJobs = await chrome.storage.local.get('sync_jobs')
-    const jobs: Record<string, any> = allJobs['sync_jobs'] || {}
-    for (const [key, job] of Object.entries(jobs)) {
-      if (job.status === 'running' && job.network === network) {
-        console.log(`[Background] Marking orphaned running job as interrupted: ${key}`)
-        job.status = 'interrupted'
-        job.updatedAt = Date.now()
-      }
-    }
-    await chrome.storage.local.set({ sync_jobs: jobs })
-
-    const resumableJobs = await syncJobStore.getResumable(network)
-    if (resumableJobs.length === 0) return
-
     const activeWalletIds = new Set(wallets.map(w => w.id))
-    for (const job of resumableJobs) {
-      if (!activeWalletIds.has(job.walletId)) {
-        await syncJobStore.remove(job.walletId, network).catch(() => {})
-        logger.log(`Removed orphaned sync job for deleted wallet`, job.walletId)
-      }
-    }
-
-    const remaining = resumableJobs.filter(
-      j => activeWalletIds.has(j.walletId) && isZcashSyncEnabled(j.walletId)
-    )
+    const resumableJobs = await syncJobStore.recover(network, activeWalletIds)
+    const remaining = resumableJobs.filter(job => isZcashSyncEnabled(job.walletId))
     if (remaining.length === 0) return
 
     const staleMs = 24 * 60 * 60 * 1000
