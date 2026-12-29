@@ -8,9 +8,11 @@ import {
 import {
   discoverLedger,
   exportLedgerAccount,
+  exportLedgerZcashShieldedAddresses,
   type LedgerSessionOptions,
   type LedgerTransport
 } from '@/lib/ledger/device'
+import { ledgerZcashPreviewMatches, type LedgerZcashPreviewIdentity } from './ledger-connect-model'
 import { exportLedgerEvmAccount } from '@/lib/ledger/evm'
 import { exportLedgerBitcoinAccount } from '@/lib/ledger/bitcoin'
 import { exportLedgerSolanaAccount } from '@/lib/ledger/solana'
@@ -43,6 +45,87 @@ export function ledgerCredentialAccounts(
     }
   ]
 }
+
+export type LedgerConfirmInteraction = 'verify-address' | 'register-wallet'
+
+export type LedgerConfirmStep = {
+  readonly family: LedgerChainFamily
+  readonly app: string
+  readonly interaction: LedgerConfirmInteraction
+}
+
+function ledgerFamilyImported(
+  accounts: readonly LedgerPublicAccount[],
+  family: LedgerChainFamily,
+  accountIndex: number,
+  network: Network
+): boolean {
+  return accounts.some(
+    account =>
+      account.family === family &&
+      account.accountIndex === accountIndex &&
+      (!('network' in account) || account.network === network)
+  )
+}
+
+function ledgerConfirmStep(family: LedgerChainFamily, network: Network): LedgerConfirmStep {
+  return {
+    family,
+    app: ledgerAppName(family, network),
+    interaction: ledgerConfirmInteraction(family)
+  }
+}
+
+export function ledgerConfirmInteraction(family: LedgerChainFamily): LedgerConfirmInteraction {
+  switch (family) {
+    case 'zcash':
+      return 'register-wallet'
+    case 'evm':
+    case 'bitcoin':
+    case 'solana':
+    case 'near':
+      return 'verify-address'
+  }
+}
+
+export function ledgerImportConfirmFamily(input: {
+  readonly families: readonly LedgerChainFamily[]
+  readonly existing?: LedgerHardwareCredential
+  readonly accountIndex: number
+  readonly network: Network
+}): LedgerChainFamily {
+  const existing = input.existing ? ledgerCredentialAccounts(input.existing) : []
+  const anchor = existing[0]
+  if (anchor) return anchor.family
+  for (const family of input.families) {
+    if (!ledgerFamilyImported(existing, family, input.accountIndex, input.network)) return family
+  }
+  const first = input.families[0]
+  if (!first) throw new Error('Select at least one Ledger chain account')
+  return first
+}
+
+export function ledgerImportConfirmSteps(input: {
+  readonly families: readonly LedgerChainFamily[]
+  readonly existing?: LedgerHardwareCredential
+  readonly accountIndex: number
+  readonly network: Network
+}): readonly LedgerConfirmStep[] {
+  const existing = input.existing ? ledgerCredentialAccounts(input.existing) : []
+  const steps: LedgerConfirmStep[] = []
+  const anchor = existing[0]
+  if (anchor) {
+    steps.push(
+      ledgerConfirmStep(anchor.family, 'network' in anchor ? anchor.network : input.network)
+    )
+  }
+  for (const family of input.families) {
+    if (ledgerFamilyImported(existing, family, input.accountIndex, input.network)) continue
+    steps.push(ledgerConfirmStep(family, input.network))
+  }
+  return steps
+}
+
 export async function exportLedgerWalletAccounts(input: {
   readonly transport: LedgerTransport
   readonly network: Network
@@ -52,34 +135,47 @@ export async function exportLedgerWalletAccounts(input: {
   readonly device?: LedgerSessionOptions['device']
   readonly derivationPaths?: Partial<Record<LedgerChainFamily, string>>
   readonly expectedAccounts?: readonly LedgerPublicAccount[]
+  readonly zcashPreview?: LedgerZcashPreviewIdentity
   readonly nearAccountIds?: readonly string[]
   readonly alignedIndex?: LedgerDerivationIndex
   readonly existing?: LedgerHardwareCredential
   readonly signal: AbortSignal
-  readonly onStep: (app: string, interaction?: string) => void
+  readonly onStep: (app: string, interaction?: string, confirmIndex?: number) => void
 }) {
   input.signal.throwIfAborted()
   const device = input.device ?? (await discoverLedger(input.transport, input.signal))
   let metadata: { deviceModel: string; deviceName: string } | undefined
+  let confirmIndex = 0
   const exportAccount = async (
     family: LedgerChainFamily,
     path?: string,
     network = input.network
   ): Promise<LedgerPublicAccount> => {
     const app = ledgerAppName(family, network)
-    input.onStep(app)
+    confirmIndex += 1
+    const stepIndex = confirmIndex
+    input.onStep(app, ledgerConfirmInteraction(family), stepIndex)
     input.signal.throwIfAborted()
     const options = {
       transport: input.transport,
       device,
       signal: input.signal,
-      onInteraction: (interaction: string) => input.onStep(app, interaction)
+      onInteraction: (interaction: string) => input.onStep(app, interaction, stepIndex)
+    }
+    if (!path) {
+      throw new Error(
+        family === 'zcash'
+          ? 'Select a Zcash account'
+          : family === 'near'
+            ? 'Select a NEAR account'
+            : 'Select a Ledger account'
+      )
     }
     if (family === 'evm') {
       const result = await exportLedgerEvmAccount({
         ...options,
         accountIndex: input.deviceAccountIndex,
-        ...(path ? { derivationPath: path } : {})
+        derivationPath: path
       })
       metadata = result
       return {
@@ -95,7 +191,7 @@ export async function exportLedgerWalletAccounts(input: {
         ...options,
         network,
         accountIndex: input.deviceAccountIndex,
-        ...(path ? { derivationPath: path } : {})
+        derivationPath: path
       })
       metadata = result
       return {
@@ -110,10 +206,7 @@ export async function exportLedgerWalletAccounts(input: {
       }
     }
     if (family === 'solana') {
-      const result = await exportLedgerSolanaAccount(
-        path ?? `m/44'/501'/${input.deviceAccountIndex}'/0'`,
-        options
-      )
+      const result = await exportLedgerSolanaAccount(path, options)
       metadata = result
       return {
         family,
@@ -124,10 +217,7 @@ export async function exportLedgerWalletAccounts(input: {
       }
     }
     if (family === 'near') {
-      const result = await exportLedgerNearAccount(
-        path ?? `m/44'/397'/${input.deviceAccountIndex}'/0'/1'`,
-        options
-      )
+      const result = await exportLedgerNearAccount(path, options)
       metadata = result
       return {
         family,
@@ -152,6 +242,25 @@ export async function exportLedgerWalletAccounts(input: {
     }
   }
   const existing = input.existing ? ledgerCredentialAccounts(input.existing) : []
+  if (
+    input.families.includes('zcash') &&
+    !ledgerFamilyImported(existing, 'zcash', input.accountIndex, input.network)
+  ) {
+    const preview = input.zcashPreview
+    if (!preview) throw new Error('Select a Zcash account')
+    const hdIndex = getZcashAccountIndexFromPath(input.network, preview.derivationPath)
+    if (hdIndex === null) throw new Error('Select a Zcash account')
+    const [live] = await exportLedgerZcashShieldedAddresses({
+      transport: input.transport,
+      device,
+      signal: input.signal,
+      network: input.network,
+      accountIndexes: [hdIndex]
+    })
+    if (!live || !ledgerZcashPreviewMatches(preview, live)) {
+      throw new Error('Ledger account changed. Select the account again.')
+    }
+  }
   let anchorProof: LedgerPublicAccount | undefined
   if (existing.length) {
     const anchor = existing[0]
@@ -172,16 +281,24 @@ export async function exportLedgerWalletAccounts(input: {
   const additions: LedgerPublicAccount[] = []
   for (const family of input.families) {
     input.signal.throwIfAborted()
-    if (
-      existing.some(
-        account =>
-          account.family === family &&
-          account.accountIndex === input.accountIndex &&
-          (!('network' in account) || account.network === input.network)
+    if (ledgerFamilyImported(existing, family, input.accountIndex, input.network)) continue
+    const path = input.derivationPaths?.[family]
+    if (!path) {
+      throw new Error(
+        family === 'zcash'
+          ? 'Select a Zcash account'
+          : family === 'near'
+            ? 'Select a NEAR account'
+            : 'Select a Ledger account'
       )
-    )
-      continue
-    const fresh = await exportAccount(family, input.derivationPaths?.[family])
+    }
+    if (
+      family === 'near' &&
+      (input.nearAccountIds === undefined || input.nearAccountIds.length === 0)
+    ) {
+      throw new Error('Select a NEAR account')
+    }
+    const fresh = await exportAccount(family, path)
     if (!metadata) throw new Error('Ledger device metadata is unavailable')
     const normalized = createLedgerMultichainHardwareCredential({
       ...metadata,
@@ -192,8 +309,8 @@ export async function exportLedgerWalletAccounts(input: {
       throw new Error('Ledger account changed. Select the account again.')
     }
     const recorded = withAlignedIndex(normalized, input.alignedIndex)
-    if (recorded.family === 'near' && input.nearAccountIds !== undefined) {
-      const selected = ledgerNearFanOutSelection(input.nearAccountIds)
+    if (recorded.family === 'near') {
+      const selected = ledgerNearFanOutSelection(input.nearAccountIds ?? [])
       if (!selected) throw new Error('Select a NEAR account')
       additions.push(
         ...ledgerNearAccountFanOut({
