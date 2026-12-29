@@ -38,6 +38,7 @@ import {
   spendRheaSwapWrappedNear,
   type NearWrapTransaction
 } from '@/core/services/rhea-swap/rhea-swap-near-wrap'
+import { skipRegisteredNearSwapStorage } from '@/core/services/rhea-swap/near-swap-skip-registered-storage'
 import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/services/rhea-swap/rhea-swap-near-private-route'
 import { getNearSwapTransactionLabel } from '@/core/services/rhea-swap/near-swap-transaction-label'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
@@ -449,6 +450,7 @@ export interface BatchOptions {
     | 'getFungibleTokenBalance'
     | 'isFungibleTokenAccountRegistered'
     | 'isTransferRecipientRegistered'
+    | 'viewFunction'
   > &
     Pick<NearCommitBroadcastRpc, 'broadcastSignedTransactionAndWait'>
   readonly pending: RheaSwapPendingStore<PendingNearExecution>
@@ -719,9 +721,12 @@ export function createBatchExecution(options: BatchOptions) {
       if (binding.origin.assetId !== NEAR_MAINNET_NATIVE_ASSET_ID) return
       try {
         const directDeposit = await publicPrivateMoveDeposit(quoteHandle, sender, binding, plan)
-        const requests =
+        const requests = await skipRegisteredNearSwapStorage(
           directDeposit ??
-          (await nativeNearWrapBatch(plan, sender, parsePlanTransactions(plan), true))
+            (await nativeNearWrapBatch(plan, sender, parsePlanTransactions(plan), true)),
+          sender,
+          options.rpc
+        )
         await assertNativeNearBalance(sender, requests)
       } catch (error) {
         if (!lifecycle.hasProgress(pending)) {
@@ -961,24 +966,16 @@ export function createBatchExecution(options: BatchOptions) {
     await options.rpc.assertExpectedChain()
     const directDeposit = await publicPrivateMoveDeposit(quoteHandle, sender, binding, plan)
     let requests = originalRequests
+    const nativeSource = isNearWrapSwapSource(
+      context.chainAccount.scope.chainId,
+      binding.origin.assetId,
+      binding.origin.protocolAssetId,
+      plan.tokenIn
+    )
     if (directDeposit) {
       requests = directDeposit
-      if (
-        binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
-        prepareOptions?.stationPaysGas !== true
-      ) {
-        await assertNativeNearBalance(sender, requests)
-      }
-    } else if (
-      isNearWrapSwapSource(
-        context.chainAccount.scope.chainId,
-        binding.origin.assetId,
-        binding.origin.protocolAssetId,
-        plan.tokenIn
-      )
-    ) {
+    } else if (nativeSource) {
       requests = await nativeNearWrapBatch(plan, sender, originalRequests, true)
-      if (prepareOptions?.stationPaysGas !== true) await assertNativeNearBalance(sender, requests)
     } else if (binding.origin.assetId === NEAR_MAINNET_WRAPPED_ASSET_ID) {
       const balance = await options.rpc.getFungibleTokenBalance('wrap.near', sender)
       if (
@@ -993,6 +990,14 @@ export function createBatchExecution(options: BatchOptions) {
         throw new Error('wNEAR balance is insufficient')
       }
       requests = spent.transactions
+    }
+    requests = await skipRegisteredNearSwapStorage(requests, sender, options.rpc)
+    if (
+      (directDeposit !== null || nativeSource) &&
+      binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
+      prepareOptions?.stationPaysGas !== true
+    ) {
+      await assertNativeNearBalance(sender, requests)
     }
     const signed = await prepareNearSigningBatch(identity, requests)
     const [account, costs] = await Promise.all([
@@ -1527,7 +1532,11 @@ export function createBatchExecution(options: BatchOptions) {
     if (plan.chain !== 'near' || !isNearNativeHoldToken(plan.tokenIn)) {
       throw new Error('RHEA Swap NEAR quote source does not match its asset')
     }
-    const transactions = parsePlanTransactions(plan)
+    const transactions = await skipRegisteredNearSwapStorage(
+      parsePlanTransactions(plan),
+      sender,
+      options.rpc
+    )
     await options.rpc.assertExpectedChain()
     const [account, registered, gasPriceRaw, costs] = await Promise.all([
       options.rpc.getAccount(sender),

@@ -246,6 +246,10 @@ function createHarness(overrides = {}) {
       calls.push('wrapped-registration')
       return true
     },
+    async viewFunction() {
+      calls.push('view-function')
+      return [true]
+    },
     async getAccount(accountId) {
       calls.push('native-balance')
       return {
@@ -714,7 +718,9 @@ test('keeps the quote after cancelling an unsigned review so signing can be prep
   await harness.client.cancelExecution(binding().quoteHandle)
 
   expect(harness.store.values.size).toBe(0)
-  await expect(harness.coordinator.prepare(binding().quoteHandle, binding())).resolves.toMatchObject({
+  await expect(
+    harness.coordinator.prepare(binding().quoteHandle, binding())
+  ).resolves.toMatchObject({
     quoteHandle: binding().quoteHandle
   })
 })
@@ -1023,12 +1029,242 @@ test('wNEAR drops native funding and keeps the fungible transfer at one yocto', 
   expect(harness.preparedTransactions).toHaveLength(1)
   expect(harness.preparedTransactions[0].receiverId).toBe('wrap.near')
   expect(harness.preparedTransactions[0].actions.map(action => action.methodName)).toEqual([
-    'storage_deposit',
     'ft_transfer'
   ])
-  expect(harness.preparedTransactions[0].actions[0].depositYocto).toBe('1250000000000000000000')
-  expect(harness.preparedTransactions[0].actions[1].depositYocto).toBe('1')
+  expect(harness.preparedTransactions[0].actions[0].depositYocto).toBe('1')
   expect(harness.calls).not.toContain('broadcast:0')
+})
+
+function aggregatorSwapPlan() {
+  return {
+    quoteHandle: binding().quoteHandle,
+    executionId: binding().executionId,
+    chain: 'near',
+    tokenIn: 'wrap.near',
+    amountIn: '1000',
+    transactions: [
+      {
+        signerId: sender,
+        receiverId: 'token.rhealab.near',
+        actions: [
+          {
+            type: 'FunctionCall',
+            params: {
+              methodName: 'storage_deposit',
+              args: { account_id: sender, registration_only: true },
+              gas: '50000000000000',
+              deposit: '1250000000000000000000'
+            }
+          }
+        ]
+      },
+      {
+        signerId: sender,
+        receiverId: 'wrap.near',
+        actions: [
+          {
+            type: 'FunctionCall',
+            params: {
+              methodName: 'storage_deposit',
+              args: { account_id: 'aggregatedex.near', registration_only: true },
+              gas: '50000000000000',
+              deposit: '1250000000000000000000'
+            }
+          }
+        ]
+      },
+      {
+        signerId: sender,
+        receiverId: 'aggregatedex.near',
+        actions: [
+          {
+            type: 'FunctionCall',
+            params: {
+              methodName: 'tokens_storage_deposit',
+              args: { tokens: ['token.rhealab.near'], user: sender },
+              gas: '30000000000000',
+              deposit: '5000000000000000000000'
+            }
+          }
+        ]
+      },
+      {
+        signerId: sender,
+        receiverId: 'wrap.near',
+        actions: [
+          {
+            type: 'FunctionCall',
+            params: {
+              methodName: 'ft_transfer_call',
+              args: { amount: '1000', receiver_id: 'aggregatedex.near', msg: '{}' },
+              gas: '300000000000000',
+              deposit: '1'
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+
+test('NEAR swap skips storage registration that is already complete', async () => {
+  const harness = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return aggregatorSwapPlan()
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(harness.preparedTransactions).toHaveLength(1)
+  expect(harness.preparedTransactions[0].receiverId).toBe('wrap.near')
+  expect(harness.preparedTransactions[0].actions.map(action => action.methodName)).toEqual([
+    'ft_transfer_call'
+  ])
+  expect(review.attachedDepositsYocto).toBe('1')
+})
+
+test('NEAR swap keeps storage registration when the account is not registered', async () => {
+  const harness = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return aggregatorSwapPlan()
+      }
+    },
+    rpc: {
+      async isFungibleTokenAccountRegistered() {
+        return false
+      },
+      async viewFunction() {
+        return [false]
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(harness.preparedTransactions.map(transaction => transaction.receiverId)).toEqual([
+    'token.rhealab.near',
+    'wrap.near',
+    'aggregatedex.near',
+    'wrap.near'
+  ])
+  expect(
+    harness.preparedTransactions.map(transaction =>
+      transaction.actions.map(action => action.methodName)
+    )
+  ).toEqual([
+    ['storage_deposit'],
+    ['storage_deposit'],
+    ['tokens_storage_deposit'],
+    ['ft_transfer_call']
+  ])
+})
+
+test('NEAR swap keeps storage registration when the registration query fails', async () => {
+  const harness = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return aggregatorSwapPlan()
+      }
+    },
+    rpc: {
+      async isFungibleTokenAccountRegistered() {
+        throw new Error('NEAR RPC request failed')
+      },
+      async viewFunction() {
+        throw new Error('NEAR RPC request failed')
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(harness.preparedTransactions).toHaveLength(4)
+  expect(harness.preparedTransactions[0].actions[0].methodName).toBe('storage_deposit')
+  expect(harness.preparedTransactions[2].actions[0].methodName).toBe('tokens_storage_deposit')
+})
+
+test('NEAR swap drops only the completed storage action from a mixed transaction', async () => {
+  const mixed = aggregatorSwapPlan()
+  mixed.transactions = [
+    {
+      signerId: sender,
+      receiverId: 'wrap.near',
+      actions: [
+        {
+          type: 'FunctionCall',
+          params: {
+            methodName: 'storage_deposit',
+            args: { account_id: 'intents.near', registration_only: true },
+            gas: '50000000000000',
+            deposit: '1250000000000000000000'
+          }
+        },
+        {
+          type: 'FunctionCall',
+          params: {
+            methodName: 'ft_transfer_call',
+            args: { amount: '1000', receiver_id: 'aggregatedex.near', msg: '{}' },
+            gas: '300000000000000',
+            deposit: '1'
+          }
+        }
+      ]
+    }
+  ]
+  const harness = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return mixed
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(harness.preparedTransactions).toHaveLength(1)
+  expect(harness.preparedTransactions[0].actions.map(action => action.methodName)).toEqual([
+    'ft_transfer_call'
+  ])
+})
+
+test('native NEAR hold ignores quote storage that is already registered', async () => {
+  const nativePlan = aggregatorSwapPlan()
+  nativePlan.tokenIn = 'native'
+  const registered = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return nativePlan
+      },
+      async readQuoteSecurityContext() {
+        return { request: { sender } }
+      }
+    },
+    rpc: {
+      async getFungibleTokenBalance() {
+        return { contractId: 'wrap.near', accountId: sender, amountRaw: '0' }
+      }
+    }
+  })
+  const withoutStorage = aggregatorSwapPlan()
+  withoutStorage.tokenIn = 'native'
+  withoutStorage.transactions = [withoutStorage.transactions[3]]
+  const baseline = createHarness({
+    service: {
+      async readNearTransactionBatchPlan() {
+        return withoutStorage
+      },
+      async readQuoteSecurityContext() {
+        return { request: { sender } }
+      }
+    },
+    rpc: {
+      async getFungibleTokenBalance() {
+        return { contractId: 'wrap.near', accountId: sender, amountRaw: '0' }
+      }
+    }
+  })
+  const nativeBinding = binding(true)
+  await expect(
+    registered.coordinator.readNearDirectNativeHold(nativeBinding.quoteHandle, sender)
+  ).resolves.toBe(
+    await baseline.coordinator.readNearDirectNativeHold(nativeBinding.quoteHandle, sender)
+  )
 })
 
 test('wNEAR fails before signing when the fungible balance cannot cover the transfer', async () => {
