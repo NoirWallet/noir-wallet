@@ -4,12 +4,14 @@
     "2.4.0": {
       "notifyUpdate": false,
       "changes": [
-        "Add a NEAR account, send and receive tokens, swap assets and connect to NEAR apps.",
-        "Keep NEAR balances and recent activity available when a network data source is temporarily unavailable.",
-        "Use Max for native NEAR and EVM deposits in Gas Station while leaving enough for network fees.",
-        "Track Ledger ZEC swaps in Activity after signing.",
-        "Back up your Zcash sync start height to help restore your wallet.",
-        "Check for extension updates in Settings under About."
+        "Add a NEAR account, connect to apps, and send, receive, swap or shield NEAR and supported tokens.",
+        "NEAR balances and recent activity stay visible during data outages.",
+        "Choose networks for new software accounts and approve more EVM networks for apps without reconnecting.",
+        "Top up Gas Station with Legacy or Shield ZEC and withdraw supported tokens to an external address.",
+        "Gas Station Max now reserves network fees for native NEAR and EVM deposits.",
+        "Search Swap by token name and get fresh quotes automatically. Fixed a freeze when quoting private ZEC swaps.",
+        "Track signed Ledger ZEC swaps in Activity and see Quantum-Safe balances in ZEC details.",
+        "Back up your Zcash sync start height and check for extension updates in Settings under About."
       ]
     },
     "2.3.1": {
