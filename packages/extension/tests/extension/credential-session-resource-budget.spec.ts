@@ -98,24 +98,17 @@ async function readTestBrowserRssSnapshot(): Promise<BrowserRssSnapshot> {
     maxBuffer: 4 * MIB
   })
   const processes = parseProcessTable(stdout)
-  const testProcesses = processes.filter(process =>
-    process.command.includes('playwright_chromiumdev_profile')
+  const browsers = processes.filter(
+    entry =>
+      entry.parentPid === process.pid &&
+      entry.command.includes('playwright_chromiumdev_profile') &&
+      readChromiumProcessType(entry.command) === 'browser'
   )
-  const profiles = new Set(
-    testProcesses
-      .map(process => process.command.match(/--user-data-dir=([^\s]+)/)?.[1])
-      .filter((profile): profile is string => profile !== undefined)
-  )
-  if (profiles.size !== 1) {
-    throw new Error('The resource gate requires exactly one Playwright Chromium profile')
+  if (browsers.length !== 1) {
+    throw new Error('The resource gate requires exactly one Chromium browser in this test worker')
   }
-  const [profile] = profiles
-  const roots = testProcesses.filter(process =>
-    process.command.includes(`--user-data-dir=${profile}`)
-  )
-  if (roots.length === 0) throw new Error('Unable to identify the Playwright Chromium process')
 
-  const included = new Set(roots.map(process => process.pid))
+  const included = new Set([browsers[0].pid])
   let previousSize = -1
   while (included.size !== previousSize) {
     previousSize = included.size
