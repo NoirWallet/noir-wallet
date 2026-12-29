@@ -205,6 +205,11 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     done: [
       {
+        date: '28 Dec 2026',
+        title: 'Validator design on a test network',
+        text: 'orb-devnet-1 runs PQ Orbit from its first block, to collect speed data for the Izar upgrade.'
+      },
+      {
         date: '22 Dec 2026',
         title: 'Validator path chosen',
         text: 'Core developers pick PQ Orbit for the Izar upgrade. One validator penalty that a quantum attacker could misuse will be paused from 7 Jan 2027 until Izar.'
@@ -267,6 +272,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         label: 'Core developer call, 22 Dec: PQ Orbit chosen',
         url: 'https://ethereum-magicians.org/t/30736'
+      },
+      {
+        label: 'orb-devnet-1 spec',
+        url: 'https://notes.ethereum.org/@ethpandaops/orb-devnet-1'
       },
       {
         label: 'EIP-8560: the validator penalty pause',
@@ -864,22 +873,27 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
   'x-layer': {
     name: 'X Layer',
     symbol: 'OKB',
-    status: 'testing',
+    status: 'available',
     address: 'planned',
-    hint: { text: 'Test tokens only' },
+    hint: { label: 'Live on X Layer', text: 'Smart accounts only' },
     today:
-      'nothing live on mainnet. The X Layer testnet checks quantum-safe signatures, and a demo sends test tokens with one.',
-    next: 'tests of new accounts and of upgrading existing ones, then a mainnet release. X Layer says the mainnet date is still to be confirmed.',
+      'smart accounts and apps can check quantum-safe signatures on mainnet since 23 Dec 2026. Ordinary accounts, and OKX Wallet, can’t sign with one yet.',
+    next: 'new quantum-safe accounts, and an upgrade for existing ones that keeps the address. X Layer has not given a mainnet date for them.',
     noir: 'Use Swap or add X Layer under Settings → Networks. Your existing key still signs payments.',
     meaning:
-      'You can try a quantum-safe transfer with test tokens on X Layer’s demo page. Your account on X Layer mainnet has not changed.',
+      'X Layer’s network can now check quantum-safe signatures, but only for smart accounts and apps built to use them. Your own account has not changed.',
     facts: [
       ['Keeps your address', 'Planned. X Layer is still testing how'],
       ['Action today', 'None'],
-      ['Schemes on testnet', 'ML-DSA-65 and SLH-DSA-SHA2-128s'],
+      ['Schemes on mainnet', 'ML-DSA-65 and SLH-DSA-SHA2-128s'],
       ['Run by', 'OKX']
     ],
     done: [
+      {
+        date: '23 Dec 2026',
+        title: 'Signature checks on mainnet',
+        text: 'X Layer turns on the same checks for real funds. Its block explorer labels transactions that use them.'
+      },
       {
         date: '12 Dec 2026',
         title: 'Signature checks on testnet',
@@ -889,11 +903,19 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ahead: [
       {
         when: 'No date',
-        title: 'Mainnet',
-        text: 'Quantum-safe signatures for real funds on X Layer.'
+        title: 'Quantum-safe accounts',
+        text: 'New accounts and a same-address upgrade for existing ones, on X Layer and in OKX Wallet.'
       }
     ],
     sources: [
+      {
+        label: 'X Layer: Mainnet announcement',
+        url: 'https://x.com/XLayerOfficial/status/2135683767448858902'
+      },
+      {
+        label: 'X Layer node release: mainnet block',
+        url: 'https://github.com/okx/xlayer-reth/releases/tag/v0.0.8.2'
+      },
       {
         label: 'X Layer: Testnet announcement',
         url: 'https://x.com/XLayerOfficial/status/2131581096143855624'

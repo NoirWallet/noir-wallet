@@ -66,7 +66,7 @@ export const CHECKED_ON: Readonly<Record<string, string>> = {
   sei: '2026-12-28',
   skale: '2026-12-28',
   solana: '2026-12-28',
-  sonic: '2026-12-28',
+  sonic: '2026-12-29',
   stable: '2026-12-28',
   stacks: '2026-12-28',
   starknet: '2026-12-28',
@@ -80,7 +80,7 @@ export const CHECKED_ON: Readonly<Record<string, string>> = {
   unichain: '2026-12-28',
   vechain: '2026-12-28',
   'world-chain': '2026-12-28',
-  'x-layer': '2026-12-28',
+  'x-layer': '2026-12-29',
   'xrp-ledger': '2026-12-28',
   zcash: '2026-12-28',
   zksync: '2026-12-28'
