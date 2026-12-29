@@ -13,41 +13,44 @@ import {
   GasStationFundingCoordinator
 } from './gas-station-funding-coordinator'
 import { signGasStationGasRequest } from './gas-station-signer'
+import {
+  continueGasStationFunding,
+  type GasStationFundingContinuationDeps
+} from './gas-station-funding-continuation'
 
 export function createGasStationFundingCoordinator(): GasStationFundingCoordinator {
   const gasStationFundingRepository = new IndexedDbTransactionRepository()
+  const isUnlocked = () =>
+    backgroundState.walletLockCleanupPending
+      ? Promise.resolve(false)
+      : credentialSession.hasUnlockSession()
+  const continuation: GasStationFundingContinuationDeps = {
+    now: Date.now,
+    isUnlocked,
+    readActiveScope: readActiveWalletScope,
+    router: () => evmState.router,
+    near: () => nearState.controller,
+    rhea: backgroundServices.rheaSwapSessions,
+    rheaActions: () => backgroundState.swapActions,
+    combined: backgroundServices.combinedEvmSwap,
+    confidential: () => backgroundState.confidentialFundingCoordinator,
+    openHardwareSignTab: async transactionId => {
+      const request = await evmState.router?.getExternalSigningRequest(transactionId)
+      await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
+    }
+  }
   return new GasStationFundingCoordinator({
     network: DEFAULT_NETWORK,
     repository: gasStationFundingRepository,
     readActiveScope: readActiveWalletScope,
     readUnlockEpoch: async keyDomainId =>
       (await credentialSession.getCredentialBinding(keyDomainId)).globalUnlockEpoch,
-    isUnlocked: () =>
-      backgroundState.walletLockCleanupPending
-        ? Promise.resolve(false)
-        : credentialSession.hasUnlockSession(),
+    isUnlocked,
     isUnavailable: () =>
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
     apiFor: scopedGasStationApi,
     signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
-    continuation: {
-      now: Date.now,
-      isUnlocked: () =>
-        backgroundState.walletLockCleanupPending
-          ? Promise.resolve(false)
-          : credentialSession.hasUnlockSession(),
-      readActiveScope: readActiveWalletScope,
-      router: () => evmState.router,
-      near: () => nearState.controller,
-      rhea: backgroundServices.rheaSwapSessions,
-      rheaActions: () => backgroundState.swapActions,
-      combined: backgroundServices.combinedEvmSwap,
-      confidential: () => backgroundState.confidentialFundingCoordinator,
-      openHardwareSignTab: async transactionId => {
-        const request = await evmState.router?.getExternalSigningRequest(transactionId)
-        await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
-      }
-    },
+    continueTask: task => continueGasStationFunding(task, continuation),
     scheduleAlarm: async () => {
       if (!(await chrome.alarms.get(GAS_STATION_FUNDING_ALARM))) {
         await chrome.alarms.create(GAS_STATION_FUNDING_ALARM, { delayInMinutes: 0.5 })

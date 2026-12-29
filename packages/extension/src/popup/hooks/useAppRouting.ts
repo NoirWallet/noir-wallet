@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from '../provider/Router'
 import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
-import { useAccountDataStore } from '@/store/account-data-store'
+import { notifyPendingZcashTransactions } from '@/services/activity/zcash-transaction-notifications'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
@@ -45,7 +45,6 @@ export function useAppRouting() {
 
   const { currentWalletId, currentAccountId } = useWalletStore()
   const { autoLockMs, loadSettings } = useSettingsStore()
-  const { getPendingNotifications, markAsNotified } = useAccountDataStore()
 
   // Detect if this is a dApp-triggered window
   const isDApp = useRef(
@@ -247,20 +246,12 @@ export function useAppRouting() {
 
   // Show transaction notifications
   useEffect(() => {
-    const showNotifications = async () => {
-      const pendingNotifications = getPendingNotifications()
-      for (const tx of pendingNotifications) {
-        if (tx.status === 'success' && (await markAsNotified(tx.id, tx.status))) {
-          const copy = getTransactionToastCopy('success', tx.amount)
-          toast.success(copy.title, copy.message)
-        } else if (tx.status === 'failed' && (await markAsNotified(tx.id, tx.status))) {
-          const copy = getTransactionToastCopy('failed', tx.amount)
-          toast.error(copy.title, copy.message)
-        }
-      }
-    }
-    showNotifications()
-  }, [getPendingNotifications, markAsNotified])
+    void notifyPendingZcashTransactions((status, amount) => {
+      const copy = getTransactionToastCopy(status, amount)
+      if (status === 'success') toast.success(copy.title, copy.message)
+      else toast.error(copy.title, copy.message)
+    })
+  }, [])
 
   // Initialize wallet
   useEffect(() => {

@@ -151,17 +151,6 @@ export class ChromeTokenVisibilityRepository {
     await chrome.storage.local.set({ [this.storageKey]: snapshot })
   }
 
-  async list(): Promise<readonly string[]> {
-    await this.mutationQueue
-    const preferences = await this.readSnapshot()
-    return Object.freeze(
-      [...preferences]
-        .filter(([, preference]) => !preference.visible)
-        .map(([assetId]) => assetId)
-        .sort()
-    )
-  }
-
   async readUserOverrides(): Promise<
     Readonly<{ hiddenAssetIds: readonly string[]; visibleAssetIds: readonly string[] }>
   > {
@@ -254,27 +243,6 @@ export class ChromeTokenVisibilityRepository {
           preferences.set(assetId, Object.freeze({ assetId, visible, source: 'default' as const }))
           changed = true
         }
-      }
-      if (changed) await this.writeSnapshot(preferences)
-    })
-  }
-
-  revealHeldProtocolAssets(assetIds: readonly string[]): Promise<void> {
-    if (assetIds.length > MAXIMUM_TOKEN_PREFERENCE_COUNT) {
-      return Promise.reject(new Error('Too many held Intents Tokens'))
-    }
-    const normalizedAssetIds = new Set(assetIds.map(normalizeManagedTokenAssetId))
-    return this.enqueue(async () => {
-      const preferences = await this.readSnapshot()
-      let changed = false
-      for (const assetId of normalizedAssetIds) {
-        const current = preferences.get(assetId)
-        if (!current || current.visible || current.source !== 'default') continue
-        preferences.set(
-          assetId,
-          Object.freeze({ assetId, visible: true, source: 'balance' as const })
-        )
-        changed = true
       }
       if (changed) await this.writeSnapshot(preferences)
     })

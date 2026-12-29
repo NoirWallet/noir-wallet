@@ -143,16 +143,6 @@ async function runNearMnemonicKeyEffect<T>(
             implicitAddress
           })
         )
-      },
-      pinAccount(address, implicitAddress) {
-        return pins.write(
-          createNearIdentityPin({
-            walletId,
-            accountId,
-            address,
-            implicitAddress
-          })
-        )
       }
     })
     try {

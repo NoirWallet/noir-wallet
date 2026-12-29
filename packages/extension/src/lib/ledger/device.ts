@@ -385,7 +385,7 @@ function patchWebBlePermittedDevices(): void {
   })
 }
 
-export function getLedgerDmk(): DeviceManagementKit {
+function getLedgerDmk(): DeviceManagementKit {
   patchWebBlePermittedDevices()
   if (!dmkInstance) {
     dmkInstance = new DeviceManagementKitBuilder()
@@ -397,8 +397,6 @@ export function getLedgerDmk(): DeviceManagementKit {
   }
   return dmkInstance
 }
-
-const getDmk = getLedgerDmk
 
 function transportIdentifier(transport: LedgerTransport) {
   return transport === 'usb' ? webHidIdentifier : webBleIdentifier
@@ -618,7 +616,7 @@ export async function discoverLedger(
   signal?: AbortSignal
 ): Promise<DiscoveredDevice> {
   signal?.throwIfAborted()
-  const dmk = getDmk()
+  const dmk = getLedgerDmk()
   try {
     const discovery = dmk
       .startDiscovering({ transport: transportIdentifier(transport) })
@@ -660,7 +658,7 @@ export async function withLedgerSession<T>(
 ): Promise<T> {
   const connect = async () => {
     options.signal?.throwIfAborted()
-    const dmk = getDmk()
+    const dmk = getLedgerDmk()
     const device = options.device ?? (await discoverLedger(options.transport, options.signal))
     const sessionId = await dmk.connect({
       device,

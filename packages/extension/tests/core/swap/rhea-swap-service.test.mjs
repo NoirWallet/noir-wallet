@@ -5,6 +5,7 @@ import { ConfidentialFundingApi } from '../../../src/services/clients/near-inten
 import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/near-dapp-codecs.ts'
 import { OneClickSwapProvider } from '../../../src/services/swap/providers/one-click/provider.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalog } from '../../../src/services/swap/rhea/rhea-swap-catalog.ts'
 import { resolveSwapProviderQuote } from '../../../src/services/swap/rhea/rhea-swap-client.ts'
 import {
   createSwapBuildRequest,
@@ -1882,13 +1883,9 @@ test('catalog loading limits concurrency and isolates a failed chain', async () 
           raw: {}
         }
       ]
-    },
-    getCrossChainToTokens() {
-      throw new Error('unexpected')
     }
   }
-  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
-  const result = await service.catalog.listTokens({
+  const result = await new RheaSwapCatalog(client).listTokens({
     direction: 'from',
     tokenListChainIds: [1, 10, 56, 137, 8453, 42161]
   })
@@ -1922,14 +1919,12 @@ test('catalog loading deduplicates native EVM address aliases after canonicaliza
         nativeBnb('0x0000000000000000000000000000000000000000'),
         nativeBnb('0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
       ]
-    },
-    getCrossChainToTokens() {
-      throw new Error('unexpected')
     }
   }
-  const service = new RheaSwapSessionCoordinator(client, new MemoryRheaSwapQuoteSessionStore())
-
-  const result = await service.catalog.listTokens({ direction: 'from', tokenListChainIds: [56] })
+  const result = await new RheaSwapCatalog(client).listTokens({
+    direction: 'from',
+    tokenListChainIds: [56]
+  })
 
   expect(result.tokens).toHaveLength(1)
   expect(result.tokens[0]).toMatchObject({
@@ -1956,19 +1951,12 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     sources: ['nearintents'],
     raw: { address: 'wrap.near', assetId: 'nep141:wrap.near' }
   }
-  const serviceFor = rows =>
-    new RheaSwapSessionCoordinator(
-      {
-        async getFromTokens() {
-          return rows
-        },
-        async getCrossChainToTokens() {
-          return rows
-        }
-      },
-      new MemoryRheaSwapQuoteSessionStore()
-    )
-  const persisted = await serviceFor([wrapRow]).catalog.listTokens({
+  const catalogFor = rows =>
+    new RheaSwapCatalog({
+      getFromTokens: async () => rows,
+      getCrossChainToTokens: async () => rows
+    })
+  const persisted = await catalogFor([wrapRow]).listTokens({
     direction: 'from',
     tokenListChainIds: [900001]
   })
@@ -2011,7 +1999,7 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     })
   ).toThrow('RHEA Swap catalog contains duplicates')
 
-  const destination = await serviceFor([wrapRow]).catalog.listTokens({
+  const destination = await catalogFor([wrapRow]).listTokens({
     direction: 'cross-chain-to',
     tokenListChainIds: [900001]
   })
@@ -2023,18 +2011,17 @@ test('persists one NEAR wrap row and derives native NEAR only as a from view', a
     rheaAddress: 'wrap.near'
   })
 
-  const existing = await serviceFor([
+  const existing = await catalogFor([
     wrapRow,
     { ...wrapRow, symbol: 'NEAR', isNative: true, contractAddress: null }
-  ]).catalog.listTokens({ direction: 'from', tokenListChainIds: [900001] })
-  expect(existing.tokens).toHaveLength(2)
+  ]).listTokens({ direction: 'from', tokenListChainIds: [900001] })
   expect(parseRheaSwapCatalogResult(existing)).toEqual(existing)
   expect(existing.tokens.map(token => [token.symbol, token.isNative])).toEqual([
     ['wNEAR', false],
     ['NEAR', true]
   ])
 
-  const coarse = await serviceFor([{ ...wrapRow, decimals: 18 }]).catalog.listTokens({
+  const coarse = await catalogFor([{ ...wrapRow, decimals: 18 }]).listTokens({
     direction: 'from',
     tokenListChainIds: [900001]
   })

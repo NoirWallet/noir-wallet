@@ -224,14 +224,6 @@ export class SecureStorage {
     await chrome.storage.session.remove(['session_password', 'session_key_material'])
   }
 
-  // ==================== Secure Memory ====================
-
-  /** Zero out Uint8Array contents - most reliable way to clear sensitive data */
-  static secureZeroArray(arr: Uint8Array): void {
-    if (!arr || arr.length === 0) return
-    arr.fill(0)
-  }
-
   // ==================== Private Helpers ====================
 
   private static bufferToBase64(buffer: ArrayBuffer): string {

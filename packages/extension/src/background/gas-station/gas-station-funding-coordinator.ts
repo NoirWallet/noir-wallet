@@ -20,12 +20,7 @@ import {
   createGasStationFundingActivity,
   failGasStationFundingActivity
 } from './gas-station-funding-activity'
-import {
-  continueGasStationFunding,
-  GasStationFundingLockedError,
-  reservedEvmIds,
-  type GasStationFundingContinuationDeps
-} from './gas-station-funding-continuation'
+import { GasStationFundingLockedError, reservedEvmIds } from './gas-station-funding-continuation'
 import {
   GAS_STATION_FUNDING_ALARM,
   readGasStationFundingTasks,
@@ -57,8 +52,7 @@ export interface GasStationFundingCoordinatorOptions {
     readonly amount: string
     readonly idempotency_key: string
   }) => Promise<Pick<CreateGasRequest, 'time' | 'signature' | 'signer_family' | 'signer_address'>>
-  readonly continuation: GasStationFundingContinuationDeps
-  readonly continueTask?: (task: GasStationFundingTask) => Promise<GasStationFundingResult>
+  readonly continueTask: (task: GasStationFundingTask) => Promise<GasStationFundingResult>
   readonly now?: () => number
   readonly createId?: () => string
   readonly storage?: Pick<typeof chrome.storage.local, 'get' | 'set'>
@@ -212,9 +206,7 @@ export class GasStationFundingCoordinator {
       if (current.status !== 'submitting') return
     }
     if (current.status === 'submitting') {
-      const continued = this.options.continueTask
-        ? await this.options.continueTask(current)
-        : await continueGasStationFunding(current, this.options.continuation)
+      const continued = await this.options.continueTask(current)
       const result =
         continued.kind === 'public-send'
           ? {

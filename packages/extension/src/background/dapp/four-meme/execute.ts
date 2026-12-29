@@ -4,11 +4,7 @@ import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { fourMemeKeyringTransaction } from '@/infrastructure/keyring/multichain/four-meme-key'
 import { backgroundZcashWalletRuntime } from '../../chains/zcash/zcash-wallet-runtime'
-import {
-  fourMemeBuildDigest,
-  type FourMemeBuild,
-  type FourMemeUnsignedTx
-} from '@/core/dapp/four-meme/digest'
+import type { FourMemeBuild, FourMemeUnsignedTx } from '@/core/dapp/four-meme/digest'
 import { signFourMemeReceivingPayload } from './keyring'
 import { createFourMemeBscRpc, type FourMemeBscRpc } from '@/services/dapp/four-meme/bsc'
 import { finalizeFourMemeOmniTrade } from '@/services/dapp/four-meme/finalize'
@@ -25,9 +21,6 @@ import {
 import { fourMemeGasFunding } from './gas'
 import type { FourMemeDirection } from '@/core/dapp/four-meme/params'
 import type { Network } from '@/types'
-
-export type { FourMemeUnsignedTx }
-export { fourMemeBuildDigest }
 
 function readTxValue(value: unknown): string {
   if (typeof value === 'string' && value.length > 0) return value

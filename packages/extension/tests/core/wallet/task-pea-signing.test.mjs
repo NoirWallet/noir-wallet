@@ -366,8 +366,7 @@ test('disconnecting a site revokes its task authorizations in every account', as
 
 test('refuses legs that cannot sign before preparing anything', async () => {
   const { task, tasks, calls, sign } = await setup()
-  await tasks.transitionLeg(SCOPE, task.taskSequence, 0, 'sweeping')
-  await tasks.transitionLeg(SCOPE, task.taskSequence, 0, 'retired')
+  await tasks.retireLegs(SCOPE, task.taskSequence, [0], async () => true)
 
   await expect(sign(0, '1')).rejects.toThrow('cannot sign')
   await expect(sign(5, '1')).rejects.toThrow('cannot sign')

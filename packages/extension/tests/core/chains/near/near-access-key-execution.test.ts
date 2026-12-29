@@ -149,7 +149,6 @@ function world(options: WorldOptions = {}) {
     readonly signature: string
   }> = []
   const statusRequests: Array<{ readonly transactionHash: string; readonly signerId: string }> = []
-  let listedKeys = options.keys
 
   const rpc: NearAccessKeyRpc = {
     getAccount: async () => {
@@ -172,7 +171,7 @@ function world(options: WorldOptions = {}) {
       calls.push('list')
       const action = transactions.at(-1)?.transaction.actions[0]
       const keys =
-        listedKeys ?? (action?.type === 'addKey' ? [listedKey(chainKey(action.publicKey))] : [])
+        options.keys ?? (action?.type === 'addKey' ? [listedKey(chainKey(action.publicKey))] : [])
       return Object.freeze({
         accountId,
         blockHash: BLOCK_HASH,
@@ -244,10 +243,7 @@ function world(options: WorldOptions = {}) {
     messageRequests,
     verifications,
     statusRequests,
-    sleeps,
-    setListedKeys(keys: readonly NearAccessKeyListSnapshot['keys'][number][]) {
-      listedKeys = keys
-    }
+    sleeps
   }
 }
 

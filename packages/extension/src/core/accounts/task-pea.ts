@@ -254,10 +254,6 @@ export function mergeRecoveredTaskPeaTasks(
   return Object.freeze({ tasks: Object.freeze(tasks), restored: Object.freeze(restored) })
 }
 
-export function canTransitionTaskPeaLeg(from: TaskPeaLegState, to: TaskPeaLegState): boolean {
-  return TASK_PEA_LEG_TRANSITIONS[from].includes(to)
-}
-
 export function transitionTaskPeaLeg(
   task: TaskPeaTask,
   legIndex: number,
@@ -266,7 +262,7 @@ export function transitionTaskPeaLeg(
 ): TaskPeaTask {
   const leg = task.legs[legIndex]
   if (!leg) throw new Error('task PEA leg does not exist')
-  if (!canTransitionTaskPeaLeg(leg.state, to)) {
+  if (!TASK_PEA_LEG_TRANSITIONS[leg.state].includes(to)) {
     throw new Error(`task PEA leg cannot move from ${leg.state} to ${to}`)
   }
   const changedAt = Math.max(now, task.updatedAt)

@@ -138,10 +138,6 @@ export class ZcashWalletCore {
     this.isInitialized = true
   }
 
-  async reconcileRuntime(): Promise<boolean> {
-    return this.client.reconcileWallet()
-  }
-
   clearSession(): void {
     this.seedPhrase = null
     this.sessionCredentialBound = false

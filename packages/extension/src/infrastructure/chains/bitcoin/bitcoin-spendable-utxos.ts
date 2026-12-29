@@ -1,4 +1,5 @@
 import type { BitcoinAddressObservation, BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import { outpointKey } from '@/core/chains/bitcoin/address-balances'
 import {
   BITCOIN_MAXIMUM_MONEY_SATS,
   BITCOIN_MAXIMUM_SELECTION_UTXOS,
@@ -149,7 +150,7 @@ export function collectBitcoinSpendableUtxos(
     }
     for (const utxo of observation.utxos) {
       if (!utxo?.status?.confirmed) continue
-      const key = `${utxo.transactionId}:${utxo.outputIndex}`
+      const key = outpointKey(utxo)
       if (seen.has(key)) failInvalidBitcoinTransaction('Duplicate Bitcoin UTXO')
       seen.add(key)
       candidates.push(

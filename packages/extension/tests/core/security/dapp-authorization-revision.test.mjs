@@ -1412,18 +1412,21 @@ test('shared EVM authorization projects onto custom chains and revokes without r
     accounts: [account, other],
     binding: other
   })
-  assert.deepEqual((await new DAppManager(storage).getEvmAuthorization(origin))?.accounts, [
-    account,
-    other
-  ])
+  assert.deepEqual(
+    (await new DAppManager(storage).getConnection(origin))?.evmAuthorization?.accounts,
+    [account, other]
+  )
 
   setFailWrites(true)
   await assert.rejects(manager.removeEvmAuthorization(origin), /storage unavailable/)
-  assert.deepEqual((await manager.getEvmAuthorization(origin))?.accounts, [account, other])
+  assert.deepEqual((await manager.getConnection(origin))?.evmAuthorization?.accounts, [
+    account,
+    other
+  ])
   setFailWrites(false)
   const staleRevision = await manager.getAuthorizationRevision(origin)
   await manager.removeEvmAuthorization(origin)
-  assert.equal(await manager.getEvmAuthorization(origin), null)
+  assert.equal((await manager.getConnection(origin))?.evmAuthorization, undefined)
   assert.equal(await manager.getChainAuthorization(origin, 'eip155:1'), null)
   assert.deepEqual(await manager.getAuthorizedAccounts(origin), [account])
   assert.equal(await manager.getAuthorizationRevision(origin), staleRevision + 1)
@@ -1598,7 +1601,7 @@ test('removing a custom chain drops its session scope but retains the shared EVM
     (await manager.getCaip25Session(origin))?.scopes.map(scope => scope.chainId),
     ['eip155:1']
   )
-  assert.deepEqual((await manager.getEvmAuthorization(origin))?.accounts, [account])
+  assert.deepEqual((await manager.getConnection(origin))?.evmAuthorization?.accounts, [account])
   assert.deepEqual(await manager.getEvmNetworkState(origin), {
     activeChainId: 'eip155:56',
     approvedChainIds: ['eip155:56', 'eip155:1']
@@ -1621,7 +1624,7 @@ test('removing the only approved EVM chain does not approve the fallback chain o
 
   const reloaded = new DAppManager(storage)
   await initializeEvmSiteNetworks(reloaded, 'eip155:1')
-  assert.deepEqual(await reloaded.getEvmAuthorization(origin), {
+  assert.deepEqual((await reloaded.getConnection(origin)).evmAuthorization, {
     accounts: [account],
     binding: account
   })
@@ -1662,10 +1665,10 @@ test('identical legacy EVM grants migrate with their session account snapshot', 
   ])
   const manager = new DAppManager(storage)
   setFailWrites(true)
-  await assert.rejects(manager.getEvmAuthorization(origin), /storage unavailable/)
+  await assert.rejects(manager.getConnection(origin), /storage unavailable/)
   assert.equal(values.get('connectedDApps')[0].evmAuthorization, undefined)
   setFailWrites(false)
-  assert.deepEqual((await manager.getEvmAuthorization(origin))?.accounts, [account])
+  assert.deepEqual((await manager.getConnection(origin))?.evmAuthorization?.accounts, [account])
   assert.deepEqual(values.get('connectedDApps')[0].caip25Session.scopes[0].accounts, [account])
   assert.deepEqual(values.get('connectedDApps')[0].chainAuthorizations, [])
   assert.deepEqual(await manager.getEvmNetworkState(origin), {
@@ -1818,7 +1821,7 @@ test('automatic sessions respect exact origins, old manual grants, and explicit 
     /authorization changed/
   )
   await reloaded.setEvmAuthorizedAccounts(site, {}, [account], account)
-  assert.deepEqual((await reloaded.getEvmAuthorization(site)).accounts, [account])
+  assert.deepEqual((await reloaded.getConnection(site)).evmAuthorization.accounts, [account])
   assert.equal(await new DAppManager(storage).canAutoConnectSession(site), false)
 })
 
@@ -1874,7 +1877,7 @@ test('account deletion cannot widen a CAIP-25 scope to another shared EVM accoun
   const manager = new DAppManager(storage)
   assert.deepEqual((await manager.getChainAuthorization(origin, 'eip155:1'))?.accounts, [account])
   await manager.removeAccountReferences(account.walletId, account.accountId)
-  assert.deepEqual((await manager.getEvmAuthorization(origin))?.accounts, [other])
+  assert.deepEqual((await manager.getConnection(origin))?.evmAuthorization?.accounts, [other])
   assert.deepEqual((await manager.getCaip25Session(origin))?.scopes[0].accounts, [])
   assert.equal(await manager.getChainAuthorization(origin, 'eip155:1'), null)
   assert.deepEqual((await manager.getChainAuthorization(origin, 'eip155:56'))?.accounts, [other])
@@ -1887,7 +1890,7 @@ test('account deletion retains network consent only for surviving EVM grants', a
   await manager.setChainAuthorizedAccounts(origin, {}, 'eip155:1', [other], other)
   await manager.setEvmActiveChain(origin, 'eip155:56', { approve: true })
   await manager.removeAccountReferences(account.walletId, account.accountId)
-  assert.equal(await manager.getEvmAuthorization(origin), null)
+  assert.equal((await manager.getConnection(origin))?.evmAuthorization, undefined)
   assert.deepEqual(await new DAppManager(storage).getEvmNetworkState(origin), {
     activeChainId: 'eip155:1',
     approvedChainIds: ['eip155:1']

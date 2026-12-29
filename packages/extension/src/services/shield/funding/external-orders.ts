@@ -1,6 +1,7 @@
 import type { ConfidentialFundingPlan, ConfidentialQuote } from './model'
 import { isPositiveRaw, isRawAmount } from '@/core/transactions/confidential-funding-binding'
-import { normalizeStatus } from '@/core/transactions/confidential-balance'
+import { isConfidentialEvmSigner, normalizeStatus } from '@/core/transactions/confidential-balance'
+import { logger } from '@/lib/logger'
 import {
   getZcashChainId,
   parseAssetId,
@@ -179,6 +180,15 @@ export function buildExternalShieldDeposit(details: {
   })
 }
 
+function logShieldDepositStatusCategory(
+  plan: Pick<ConfidentialFundingPlan, 'planId' | 'phase'>,
+  category: string
+): void {
+  logger.info(
+    `Shield deposit status planId=${plan.planId} phase=${plan.phase} category=${category}`
+  )
+}
+
 export class ConfidentialExternalOrders {
   private readonly oneClickStatusQueries = new Map<string, Promise<ConfidentialStatus | null>>()
 
@@ -189,7 +199,7 @@ export class ConfidentialExternalOrders {
   >()
 
   constructor(
-    private readonly api: Pick<ConfidentialFundingApi, 'quoteFlexibleDeposit'>,
+    private readonly api: Pick<ConfidentialFundingApi, 'quoteFlexibleDeposit' | 'getStatus'>,
     private readonly quotes: ConfidentialFundingQuotes,
     private readonly queryStatus: (input: {
       network: Network
@@ -282,7 +292,64 @@ export class ConfidentialExternalOrders {
     return { quote, amountRaw, expiresAt }
   }
 
-  async readOwnerStatus(
+  async readPlanStatus(
+    plan: ConfidentialFundingPlan,
+    order: OneClickOrder,
+    stage: 'deposit' | 'before-submit' | 'submit-recovery' | 'settlement',
+    requireAuthorization: boolean
+  ): Promise<ConfidentialStatus | null> {
+    const status = await this.readOwnerStatus(plan, order, requireAuthorization)
+    if (
+      stage !== 'deposit' ||
+      plan.operation !== 'deposit' ||
+      order.viewer?.chainFamily !== 'near' ||
+      status?.code !== 'unsupported_wallet_type' ||
+      !isConfidentialEvmSigner(plan.signerId)
+    ) {
+      return status
+    }
+    logShieldDepositStatusCategory(plan, 'evm-principal')
+    const evmStatus = await this.readOwnerStatus(plan, {
+      depositAddress: order.depositAddress,
+      ...(order.depositMemo === undefined ? {} : { depositMemo: order.depositMemo }),
+      viewer: {
+        chainFamily: 'evm',
+        walletAddress: plan.signerId.toLowerCase(),
+        signingMode: 'public'
+      }
+    }).catch(() => {
+      logShieldDepositStatusCategory(plan, 'evm-principal-unavailable')
+      return null
+    })
+    if (evmStatus && evmStatus.code !== 'unsupported_wallet_type') return evmStatus
+    return this.readArrivedShieldOrderStatus(plan, order.depositAddress, status)
+  }
+
+  private async readArrivedShieldOrderStatus(
+    plan: ConfidentialFundingPlan,
+    depositAddress: string,
+    fallback: ConfidentialStatus
+  ): Promise<ConfidentialStatus> {
+    logShieldDepositStatusCategory(plan, 'order-status')
+    try {
+      const status = await this.api.getStatus(depositAddress, plan.source.chainId)
+      if (
+        shieldDepositHasArrived({
+          protocolStatus: status.status,
+          settledAmountOutRaw: status.settledAmountOutRaw,
+          minimumOutputRaw: plan.minimumOutputRaw
+        })
+      ) {
+        return status
+      }
+      logShieldDepositStatusCategory(plan, 'order-status-pending')
+    } catch {
+      logShieldDepositStatusCategory(plan, 'order-status-unavailable')
+    }
+    return fallback
+  }
+
+  private async readOwnerStatus(
     scope: ExternalShieldDepositScope,
     order?: OneClickOrder,
     requireAuthorization = false

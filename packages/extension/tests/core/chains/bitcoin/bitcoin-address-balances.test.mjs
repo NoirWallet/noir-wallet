@@ -53,31 +53,39 @@ function observation(addressType, change, addressIndex, used, values) {
 }
 
 test('projects only the active Bitcoin address and excludes other derived balances', () => {
-  const catalog = projectBitcoinAddressBalanceCatalog(
-    {
-      chainAccount: {
-        scope: {
-          keyDomainId: 'key-domain:wallet',
-          accountId: 'account:0',
-          chainId
-        },
-        derivation: { scheme: 'bip84', path: "m/84'/0'/0'/0/0" }
+  const state = {
+    chainAccount: {
+      scope: {
+        keyDomainId: 'key-domain:wallet',
+        accountId: 'account:0',
+        chainId
       },
-      accountIndex: 0,
-      updatedAt: 123,
-      observations: [
-        observation('p2wpkh', false, 0, true, [{ valueRaw: '23910', confirmed: true }]),
-        observation('p2wpkh', false, 3, true, [{ valueRaw: '804', confirmed: true }]),
-        observation('p2sh-p2wpkh', false, 2, true, [{ valueRaw: '1299', confirmed: true }]),
-        observation('p2tr', false, 1, true, [{ valueRaw: '560', confirmed: true }]),
-        observation('p2pkh', false, 0, true, [{ valueRaw: '5000', confirmed: true }]),
-        observation('p2wpkh', true, 0, false, []),
-        observation('p2tr', false, 0, false, []),
-        observation('p2tr', false, 4, false, [])
-      ]
+      derivation: { scheme: 'bip84', path: "m/84'/0'/0'/0/0" }
     },
+    accountIndex: 0,
+    updatedAt: 123,
+    observations: [
+      observation('p2wpkh', false, 0, true, [{ valueRaw: '23910', confirmed: true }]),
+      observation('p2wpkh', false, 3, true, [{ valueRaw: '804', confirmed: true }]),
+      observation('p2sh-p2wpkh', false, 2, true, [{ valueRaw: '1299', confirmed: true }]),
+      observation('p2tr', false, 1, true, [{ valueRaw: '560', confirmed: true }]),
+      observation('p2pkh', false, 0, true, [{ valueRaw: '5000', confirmed: true }]),
+      observation('p2wpkh', true, 0, false, []),
+      observation('p2tr', false, 0, false, []),
+      observation('p2tr', false, 4, false, [])
+    ]
+  }
+  const catalog = projectBitcoinAddressBalanceCatalog(
+    state,
     new Set(['1111111111111111111111111111111111111111111111111111111111111111:0'])
   )
+  const active = state.observations[0]
+  expect(() =>
+    projectBitcoinAddressBalanceCatalog({
+      ...state,
+      observations: [{ ...active, utxos: [...active.utxos, ...active.utxos] }]
+    })
+  ).toThrow(/duplicate outpoint/)
 
   expect(catalog).toMatchObject({
     walletId: 'key-domain:wallet',

@@ -1,4 +1,8 @@
-import type { BitcoinAddressBalanceCatalog } from '@/core/chains/bitcoin/address-balances'
+import {
+  calculateBitcoinBalances,
+  reservedBitcoinOutpoints,
+  type BitcoinAddressBalanceCatalog
+} from '@/core/chains/bitcoin/address-balances'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
@@ -26,35 +30,6 @@ import {
 } from './bitcoin-account-preferences'
 import { scanBackgroundBitcoinAddressType } from './bitcoin-transfer'
 
-function outpointKey(transactionId: string, outputIndex: number): string {
-  return `${transactionId}:${outputIndex}`
-}
-
-function observationTotals(
-  observation: BitcoinDiscoveryState['observations'][number],
-  unavailableOutpoints: ReadonlySet<string>,
-  seenOutpoints?: Set<string>
-) {
-  let confirmed = 0n
-  let available = 0n
-  let pending = 0n
-  for (const utxo of observation.utxos) {
-    const outpoint = outpointKey(utxo.transactionId, utxo.outputIndex)
-    if (seenOutpoints?.has(outpoint)) {
-      throw new Error('Bitcoin balance contains a duplicate outpoint')
-    }
-    seenOutpoints?.add(outpoint)
-    const value = BigInt(utxo.valueRaw)
-    if (utxo.status.confirmed) {
-      confirmed += value
-      if (!unavailableOutpoints.has(outpoint)) {
-        available += value
-      }
-    } else pending += value
-  }
-  return { confirmed, available, pending }
-}
-
 export function projectBitcoinAddressBalanceCatalog(
   state: BitcoinDiscoveryState,
   unavailableOutpoints: ReadonlySet<string> = new Set(),
@@ -73,36 +48,25 @@ export function projectBitcoinAddressBalanceCatalog(
   ) {
     throw new Error('Bitcoin balance scope does not match the active account')
   }
-  let confirmed = 0n
-  let available = 0n
-  let pending = 0n
-  const seenOutpoints = accountRoot === undefined ? undefined : new Set<string>()
-  const entries = state.observations
-    .filter(observation =>
+  const { confirmed, available, pending, entries } = calculateBitcoinBalances(
+    state.observations.filter(observation =>
       isActiveBitcoinAddressObservation(observation, activeAddressType, accountRoot)
-    )
-    .map(observation => {
-      const totals = observationTotals(observation, unavailableOutpoints, seenOutpoints)
-      confirmed += totals.confirmed
-      available += totals.available
-      pending += totals.pending
-      return { observation, totals }
+    ),
+    unavailableOutpoints
+  )
+  const addresses = entries.map(({ observation, ...totals }) =>
+    Object.freeze({
+      value: observation.derived.address,
+      addressType: observation.derived.addressType,
+      addressScheme: observation.derived.addressScheme,
+      change: observation.derived.change,
+      addressIndex: observation.derived.addressIndex,
+      derivationPath: observation.derived.derivationPath,
+      used: observation.activity.used,
+      ...totals,
+      utxoCount: observation.utxos.length
     })
-    .map(({ observation, totals }) =>
-      Object.freeze({
-        value: observation.derived.address,
-        addressType: observation.derived.addressType,
-        addressScheme: observation.derived.addressScheme,
-        change: observation.derived.change,
-        addressIndex: observation.derived.addressIndex,
-        derivationPath: observation.derived.derivationPath,
-        used: observation.activity.used,
-        confirmedRaw: totals.confirmed.toString(),
-        availableRaw: totals.available.toString(),
-        pendingRaw: totals.pending.toString(),
-        utxoCount: observation.utxos.length
-      })
-    )
+  )
 
   return Object.freeze({
     walletId: state.chainAccount.scope.keyDomainId,
@@ -115,7 +79,7 @@ export function projectBitcoinAddressBalanceCatalog(
     confirmedRaw: confirmed.toString(),
     availableRaw: available.toString(),
     pendingRaw: pending.toString(),
-    addresses: Object.freeze(entries)
+    addresses: Object.freeze(addresses)
   })
 }
 
@@ -186,17 +150,11 @@ export class BitcoinAddressBalancesCoordinator {
       keyDomainId: context.chainAccount.scope.keyDomainId,
       accountId: context.chainAccount.scope.accountId
     })
-    const unavailableOutpoints = new Set<string>()
     const reservations = await this.inputReservations.list({
       chainAccount: context.chainAccount,
       accountIndex: context.accountIndex,
       addressType: activeAddressType
     })
-    for (const reservation of reservations) {
-      for (const outpoint of reservation.outpoints) {
-        unavailableOutpoints.add(outpointKey(outpoint.transactionId, outpoint.outputIndex))
-      }
-    }
     const accountRoot = bitcoinDiscoveryAccountRoot(context)
     if (
       accountRoot !== undefined &&
@@ -207,7 +165,7 @@ export class BitcoinAddressBalancesCoordinator {
     if (!(await this.accountNetworkEnabled(context))) return null
     return projectBitcoinAddressBalanceCatalog(
       state,
-      unavailableOutpoints,
+      reservedBitcoinOutpoints(reservations),
       activeAddressType,
       accountRoot
     )

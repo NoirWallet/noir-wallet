@@ -52,26 +52,15 @@ export interface AdditionalReceiveTargetsCoordinatorOptions {
 export class AdditionalReceiveTargetsCoordinator {
   constructor(private readonly options: AdditionalReceiveTargetsCoordinatorOptions) {}
 
-  readCurrentActive(): Promise<AdditionalReceiveTargetsSnapshot | null> {
-    return this.read()
-  }
-
-  readActive(scope: ReceiveAccountScope): Promise<AdditionalReceiveTargetsSnapshot | null> {
-    return this.read(scope)
-  }
-
-  private async read(
-    scope?: ReceiveAccountScope
-  ): Promise<AdditionalReceiveTargetsSnapshot | null> {
+  async readActive(scope: ReceiveAccountScope): Promise<AdditionalReceiveTargetsSnapshot | null> {
     const active = await loadActiveReceiveWalletSet({
       repository: this.options.repository,
       chainRegistry: this.options.chains
     })
     if (!active?.activeAccount) return null
     if (
-      scope &&
-      (active.activeAccount.keyDomainId !== scope.keyDomainId ||
-        active.activeAccount.id !== scope.accountId)
+      active.activeAccount.keyDomainId !== scope.keyDomainId ||
+      active.activeAccount.id !== scope.accountId
     ) {
       return null
     }

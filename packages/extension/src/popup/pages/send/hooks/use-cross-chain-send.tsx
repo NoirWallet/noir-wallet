@@ -71,7 +71,6 @@ export function useCrossChainSend(options: {
       getCrossChainSendDestinationCandidates({
         sourceChainId: options.draft.sourceAssetId.split('/')[0],
         chains: publicSendRouteChains,
-        enabledChainIds: publicSendRouteChains.map(network => network.chain.id),
         capabilities: CROSS_CHAIN_SEND_CAPABILITIES,
         enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
       }),

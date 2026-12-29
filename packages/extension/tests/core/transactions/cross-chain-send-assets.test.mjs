@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   getCrossChainSendAssetGroup,
-  getCrossChainSendDestinationAssetId,
+  getCrossChainSendDestinationAssetId
+} from '../../../src/core/chains/cross-chain-asset-group.ts'
+import { resolvePublicSendDraft } from '../../../src/services/send/public-send-networks.ts'
+import {
   getCrossChainSendDestinationCandidates,
   getCrossChainSendRouteCost,
   getCrossChainSendTokenGroup,
@@ -454,9 +457,7 @@ test('cross-chain Send identifies official USDT0 contracts without trusting a ma
   expect(getCrossChainSendTokenGroup(polygon)).toBe('protocol:usdt')
   expect(getCrossChainSendTokenGroup(base)).toBe('protocol:usdt')
   expect(getCrossChainSendTokenGroup(bnb)).toBe('protocol:usdt')
-  expect(getCrossChainSendWalletAssetId(near)).toBe(
-    'near:mainnet/nep141:usdt.tether-token.near'
-  )
+  expect(getCrossChainSendWalletAssetId(near)).toBe('near:mainnet/nep141:usdt.tether-token.near')
   expect(getCrossChainSendTokenGroup(near)).toBe('protocol:usdt')
   expect(isCrossChainSendDestination(polygon, ethereum, enabledChains)).toBe(true)
   expect(isCrossChainSendDestination(polygon, arbitrum, enabledChains)).toBe(true)
@@ -723,7 +724,6 @@ test('Public Send route chains include product destinations a NEAR-only account 
   const destinations = getCrossChainSendDestinationCandidates({
     sourceChainId: near.id,
     chains: routeChains,
-    enabledChainIds: routeIds,
     capabilities,
     enabledFlags: ALL_CHAIN_FEATURE_FLAGS
   })
@@ -733,9 +733,28 @@ test('Public Send route chains include product destinations a NEAR-only account 
   const accountOnlyDestinations = getCrossChainSendDestinationCandidates({
     sourceChainId: near.id,
     chains: nearOnlyAccount,
-    enabledChainIds: nearOnlyAccount.map(item => item.chain.id),
     capabilities,
     enabledFlags: ALL_CHAIN_FEATURE_FLAGS
   })
   expect(accountOnlyDestinations.some(item => item.chain.chain.id === ethereum.id)).toBe(false)
+})
+
+test('Send never carries a recipient across incompatible destination families on asset fallback', () => {
+  const ethereum = createInitialProductChainRegistry('mainnet').resolve('eip155:1')
+  const sourceAssetId = 'eip155:1/slip44:60'
+  const input = {
+    source: { asset: { asset: { id: sourceAssetId } }, chain: { chain: ethereum } },
+    draft: { destinationChainId: 'near:mainnet', recipient: 'alice.near', amount: '1' },
+    chains: listPublicSendRouteChains([{ chain: ethereum }]),
+    enabledFlags: ['chain.evm'],
+    allowCrossChain: true
+  }
+  expect(resolvePublicSendDraft({ ...input, change: 'network' })).toBeNull()
+  expect(resolvePublicSendDraft({ ...input, change: 'asset' })).toEqual({
+    sourceAssetId,
+    destinationChainId: ethereum.id,
+    destinationAssetId: sourceAssetId,
+    recipient: '',
+    amount: '1'
+  })
 })

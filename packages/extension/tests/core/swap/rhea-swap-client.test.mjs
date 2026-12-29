@@ -21,6 +21,7 @@ import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import { createEvmWalletClient } from '../../../src/services/chains/evm/evm-wallet-client.ts'
 import { EvmWalletClientError } from '../../../src/core/chains/evm/runtime-response.ts'
 import { isSwapQuotePriceMoved } from '../../../src/services/swap/swap-quote-error-message.ts'
+import { prepareQuoteReview } from '../../../src/services/swap/prepare-quote-review.ts'
 import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
@@ -71,6 +72,72 @@ function nearReview(quoteHandle, executionId) {
     ]
   }
 }
+
+test('cancels a signing authorization returned after the quote review was abandoned', async t => {
+  const signing = nearReview('rhea-quote:late', 'execution:late')
+  const quote = {
+    quoteHandle: signing.quoteHandle,
+    recipient: signing.sender,
+    router: 'nearintents',
+    amountIn: '1000',
+    estimatedOut: '990',
+    minAmountOut: '970',
+    receivedAt: Date.now(),
+    expiresAt: signing.expiresAt
+  }
+  const review = {
+    ...quote,
+    executionId: signing.executionId,
+    isCrossChain: false,
+    execution: { kind: 'near-transaction-batch', target: 'wrap.near' }
+  }
+  const previousChrome = globalThis.chrome
+  t.after(() => {
+    globalThis.chrome = previousChrome
+  })
+  let current = true
+  const cancelled = []
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        if (message.type === 'PREPARE_RHEA_SWAP_EXECUTION') {
+          current = false
+          return { result: { kind: 'batch', review: signing } }
+        }
+        if (message.type === 'CANCEL_RHEA_SWAP_EXECUTION') cancelled.push(message.quoteHandle)
+        return { success: true }
+      }
+    }
+  }
+  const ready = await prepareQuoteReview({
+    previous: { quote, quoteKey: 'current' },
+    live: { key: 'current', amount: quote.amountIn, request: { recipient: quote.recipient } },
+    policy: { kind: 'swap', formFee: { review }, onQuote() {} },
+    purpose: 'wallet-swap',
+    source: {
+      family: 'near',
+      refundAddress: signing.sender,
+      chain: { chain: { id: signing.chainId } },
+      asset: { asset: { id: 'near:mainnet/slip44:397' } }
+    },
+    tokenIn: { rheaChainId: 'near', assetId: 'nep141:wrap.near' },
+    tokenOut: {
+      rheaChainId: 'near',
+      assetId: 'nep141:wrap.near',
+      rheaAddress: 'wrap.near',
+      decimals: 24
+    },
+    portfolio: null,
+    gas: () => ({ stationPaysGas: false, customFee: null }),
+    isCurrent: () => current,
+    onReleased() {},
+    onReady() {
+      throw new Error('Stale authorization reached the review')
+    }
+  })
+  expect(ready).toBe(false)
+  expect(cancelled).toEqual([signing.quoteHandle])
+})
 
 test('keeps quoted NEAR batches separate from direct exchanges through confirmation and cancellation', async () => {
   const exchangeId = 'near-wrap:direct'

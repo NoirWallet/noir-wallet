@@ -1529,11 +1529,6 @@ export class DAppManager {
     })
   }
 
-  async getEvmAuthorization(origin: string): Promise<DAppAccountAuthorization | null> {
-    await this.waitForStableState()
-    return this.connectedDApps.get(origin)?.evmAuthorization ?? null
-  }
-
   async getEvmNetworkState(origin: string): Promise<EvmNetworkState | null> {
     await this.waitForStableState()
     const connection = this.connectedDApps.get(origin)
@@ -1867,39 +1862,6 @@ export class DAppManager {
         lastActiveAt: nextActivityTime(existing)
       })
       await this.commitConnections(next, this.advanceAuthorizationRevision(origin, 'explicit'))
-    })
-  }
-
-  async carryEvmAuthorizationToChain(
-    origin: string,
-    sourceChainId: string,
-    targetChainId: string
-  ): Promise<void> {
-    if (
-      parseChainId(sourceChainId).namespace !== 'eip155' ||
-      parseChainId(targetChainId).namespace !== 'eip155'
-    ) {
-      throw new Error('EVM authorization can only be carried between EVM chains')
-    }
-    return this.enqueueMutation(async () => {
-      await this.initialize()
-      const existing = this.connectedDApps.get(origin)
-      if (!existing || getConnectionChainAuthorization(existing, targetChainId)) return
-      const source = getConnectionChainAuthorization(existing, sourceChainId)
-      if (!source) return
-      const next = new Map(this.connectedDApps)
-      next.set(
-        origin,
-        replaceDAppChainAuthorization(existing, {
-          origin,
-          id: existing.id,
-          chainId: targetChainId,
-          accounts: source.accounts,
-          binding: source.binding,
-          now: Date.now()
-        })
-      )
-      await this.commitConnections(next)
     })
   }
 

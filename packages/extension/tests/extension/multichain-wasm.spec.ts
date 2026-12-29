@@ -381,6 +381,18 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       )
       expect(zcashValidation).toEqual({ result: true })
 
+      if (wordCount === 12) {
+        const denied = await popup.evaluate(async phrase => {
+          const response = await chrome.runtime.sendMessage({
+            type: 'WORKER_RPC',
+            method: 'mnemonic.toSeed',
+            payload: { phrase }
+          })
+          return typeof response?.error === 'string' && !('result' in response)
+        }, created.mnemonic)
+        expect(denied).toBe(true)
+      }
+
       const zcashAddresses = await popup.evaluate(
         phrase =>
           chrome.runtime.sendMessage({

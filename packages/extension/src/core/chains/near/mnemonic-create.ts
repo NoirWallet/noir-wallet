@@ -63,7 +63,6 @@ export interface NearMnemonicCreateEffect {
   save(record: NearMnemonicSavedKey): Promise<void>
   setPrimary(scheme: NearMnemonicKeyScheme, publicKey: string): Promise<void>
   pinImplicit(implicitAddress: string): Promise<void>
-  pinAccount?(address: string, implicitAddress: string): Promise<void>
 }
 
 export interface NamedAccountRecovery {

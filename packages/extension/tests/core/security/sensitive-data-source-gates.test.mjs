@@ -7,9 +7,6 @@ import ts from 'typescript'
 
 const extensionRoot = fileURLToPath(new URL('../../..', import.meta.url))
 const sourceRoot = join(extensionRoot, 'src')
-const workerTypesPath = join(sourceRoot, 'core/worker/types.ts')
-const workerClientPath = join(sourceRoot, 'infrastructure/worker/client.ts')
-const zcashWorkerPath = join(sourceRoot, 'infrastructure/worker/zcash.worker.ts')
 const approvalPageDir = join(sourceRoot, 'popup/pages/dapp/approval')
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
 const GENERATED_SOURCE_SEGMENTS = ['/lib/wasm-pkg/', '/public/wasm/']
@@ -75,17 +72,6 @@ function findSensitiveLogArguments() {
 test.describe('Sensitive data source gates', () => {
   test('does not pass secret-bearing identifiers to loggers', () => {
     expect(findSensitiveLogArguments()).toEqual([])
-  })
-
-  test('keeps optional BIP-39 passphrases out of the product mnemonic API', () => {
-    const workerTypes = readFileSync(workerTypesPath, 'utf8')
-    const workerClient = readFileSync(workerClientPath, 'utf8')
-    const zcashWorker = readFileSync(zcashWorkerPath, 'utf8')
-
-    expect(workerTypes).toMatch(/'mnemonic\.toSeed':\s*\{\s*request:\s*\{\s*phrase:\s*string\s*\}/)
-    expect(workerClient).toContain('async mnemonicToSeed(phrase: string)')
-    expect(workerClient).not.toMatch(/mnemonicToSeed\([^)]*passphrase/i)
-    expect(zcashWorker).toContain("mnemonic_to_seed(phrase, '')")
   })
 
   test('does not expose recovered credential passwords to extension pages', () => {

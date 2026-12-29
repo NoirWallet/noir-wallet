@@ -18,9 +18,7 @@ import {
   type NetworkFeeTier
 } from '@/core/transactions/domain'
 import {
-  parseBitcoinAddress,
   parseBitcoinAddressType,
-  parseBitcoinPublicKey,
   parseBitcoinTransferIntent
 } from '@/infrastructure/chains/bitcoin'
 import type { OnchainTransferActivity } from '@/services/activity/onchain-transfer-activity'
@@ -86,15 +84,7 @@ export interface BitcoinTransferPrepareOptions {
   readonly bitcoinAddressType?: BitcoinSupportedAddressType
 }
 
-export interface BitcoinWalletIdentity {
-  readonly chainId: string
-  readonly address: string
-  readonly publicKey: string
-  readonly addressType: BitcoinSupportedAddressType
-}
-
 export interface BitcoinWalletClient {
-  readonly getActiveIdentity: () => Promise<BitcoinWalletIdentity>
   readonly prepareTransfer: (
     intent: BitcoinTransferIntent,
     options?: BitcoinTransferPrepareOptions
@@ -259,25 +249,6 @@ function parseExternalSigningRequest(
   })
 }
 
-function parseWalletIdentity(value: unknown): BitcoinWalletIdentity {
-  const record = readRecord(value, 'Bitcoin wallet identity')
-  assertExactKeys(
-    record,
-    ['chainId', 'address', 'publicKey', 'addressType'],
-    'Bitcoin wallet identity'
-  )
-  if (record.chainId !== chainId) {
-    throw new Error('Bitcoin wallet identity belongs to another chain')
-  }
-  const addressType = parseBitcoinAddressType(record.addressType)
-  return Object.freeze({
-    chainId,
-    address: parseBitcoinAddress(record.address, chainId, addressType),
-    publicKey: parseBitcoinPublicKey(record.publicKey),
-    addressType
-  })
-}
-
 export function createBitcoinWalletClient(
   sendMessage: BitcoinRuntimeMessenger
 ): BitcoinWalletClient {
@@ -288,7 +259,6 @@ export function createBitcoinWalletClient(
     })
 
   return Object.freeze({
-    getActiveIdentity: () => send({ type: 'GET_BITCOIN_WALLET_IDENTITY' }, parseWalletIdentity),
     prepareTransfer: async (
       intent: BitcoinTransferIntent,
       options?: BitcoinTransferPrepareOptions

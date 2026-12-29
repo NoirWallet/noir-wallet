@@ -11,7 +11,6 @@ import {
   taskPeaAccountKey,
   transitionTaskPeaLeg,
   type TaskPeaLegFamily,
-  type TaskPeaLegState,
   type TaskPeaScene,
   type TaskPeaScope,
   type TaskPeaLeg,
@@ -483,17 +482,6 @@ export class TaskPeaService {
         })
       ),
       nextSequence
-    )
-  }
-
-  transitionLeg(
-    scope: TaskPeaScope,
-    taskSequence: number,
-    legIndex: number,
-    to: TaskPeaLegState
-  ): Promise<TaskPeaTask> {
-    return this.store.updateTask(parseTaskPeaScope(scope), taskSequence, task =>
-      transitionTaskPeaLeg(task, legIndex, to, this.now())
     )
   }
 

@@ -25,7 +25,6 @@ import {
   supportsLedgerBitcoinBip322
 } from './bitcoin-model'
 
-export { deriveLedgerBitcoinAddress, verifyLedgerBitcoinBip322Signature } from './bitcoin-model'
 export type {
   LedgerBitcoinSigningRequest,
   LedgerBitcoinSigningResponse

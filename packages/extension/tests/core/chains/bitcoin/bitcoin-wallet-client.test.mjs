@@ -197,40 +197,6 @@ test('sends only a public Bitcoin intent and strictly binds the prepared review'
   expect(JSON.stringify(messages)).not.toContain('commandId')
 })
 
-test('reads the selected Bitcoin account identity from the trusted extension route', async () => {
-  const sender = keyMaterial(1)
-  const messages = []
-  const client = createBitcoinWalletClient(async message => {
-    messages.push(message)
-    return {
-      result: {
-        chainId,
-        address: sender.address,
-        publicKey: `0x${sender.publicKey.toString('hex')}`,
-        addressType: 'p2wpkh'
-      }
-    }
-  })
-
-  await expect(client.getActiveIdentity()).resolves.toEqual({
-    chainId,
-    address: sender.address,
-    publicKey: `0x${sender.publicKey.toString('hex')}`,
-    addressType: 'p2wpkh'
-  })
-  expect(messages).toEqual([{ type: 'GET_BITCOIN_WALLET_IDENTITY' }])
-
-  const forged = createBitcoinWalletClient(async () => ({
-    result: {
-      chainId,
-      address: sender.address,
-      publicKey: `0x04${'11'.repeat(32)}`,
-      addressType: 'p2wpkh'
-    }
-  }))
-  await expect(forged.getActiveIdentity()).rejects.toMatchObject({ code: 'invalid-response' })
-})
-
 test('accepts a prepared self-transfer only when sender and recipient are the requested address', async () => {
   const value = context(true)
   const selfReview = review(true)

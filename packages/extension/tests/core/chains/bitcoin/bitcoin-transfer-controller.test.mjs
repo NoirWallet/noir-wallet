@@ -5,7 +5,6 @@ import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 import { testDevice } from '../../hardware/test-device.mjs'
 
 import { BackgroundBitcoinTransferController } from '../../../../src/background/chains/bitcoin/bitcoin-transfer-controller.ts'
-import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
 import { parseTransactionRepositoryScope } from '../../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 
 initEccLib(secp256k1)
@@ -74,9 +73,6 @@ function harness(options = {}) {
   const preparation = {
     prepare: async input => {
       calls.push(['preparation', input])
-      if (options.insufficientTypes?.includes(input.addressType)) {
-        throw new BitcoinTransactionBuildError('insufficient-funds', 'Insufficient Bitcoin funds')
-      }
       return {
         prepared: { marker: 'prepared' },
         signerAddress: sender,
