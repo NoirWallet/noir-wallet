@@ -186,6 +186,7 @@ interface AccountDataStore {
   // Computed getters (use current wallet/account/network from wallet-store)
   getCurrentBalance: () => ZcashBalance | null
   getCurrentSyncState: () => SyncState
+  getCurrentAccountKey: () => string | null
   getCurrentTransactions: () => Transaction[]
   getTransactions: (accountKey: string) => Transaction[]
 
@@ -210,8 +211,6 @@ interface AccountDataStore {
   // Transaction management (with IndexedDB persistence)
   loadTransactions: () => Promise<void>
   reloadTransactions: (accountKey: string) => Promise<void>
-  markAsNotified: (id: string, status: 'success' | 'failed') => Promise<boolean>
-  getPendingNotifications: () => Transaction[]
 
   // Explicit setters with account key (for non-current accounts)
   setBalanceFor: (
@@ -260,7 +259,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
       transactionsLoaded: new Set(),
 
       // Get current account key from wallet-store
-      _getCurrentKey: (): string | null => {
+      getCurrentAccountKey: () => {
         const { currentWalletId, currentAccountId, currentNetwork } = useWalletStore.getState()
         if (!currentWalletId || !currentAccountId) return null
         return buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
@@ -273,7 +272,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
       },
 
       getCurrentBalance: () => {
-        const key = (get() as any)._getCurrentKey()
+        const key = get().getCurrentAccountKey()
         if (!key) return null
         return get().balances.get(key) || null
       },
@@ -285,7 +284,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
       },
 
       getCurrentTransactions: () => {
-        const key = (get() as any)._getCurrentKey()
+        const key = get().getCurrentAccountKey()
         if (!key) return EMPTY_TRANSACTIONS
         const transactions = get().transactionsCache.get(key)
         return Array.isArray(transactions) ? transactions : EMPTY_TRANSACTIONS
@@ -317,7 +316,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
       },
 
       setBalance: balance => {
-        const key = (get() as any)._getCurrentKey()
+        const key = get().getCurrentAccountKey()
         if (!key) return
 
         set(state => {
@@ -356,7 +355,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
       },
 
       loadTransactions: async () => {
-        const key = (get() as any)._getCurrentKey()
+        const key = get().getCurrentAccountKey()
         if (!key) return
 
         if (get().transactionsLoaded.has(key)) {
@@ -402,34 +401,6 @@ export const useAccountDataStore = create<AccountDataStore>()(
         } catch (error) {
           console.error('[AccountDataStore] Failed to reload transactions:', error)
         }
-      },
-
-      markAsNotified: async (id, status) => {
-        const accountKey = (get() as any)._getCurrentKey()
-        if (
-          !accountKey ||
-          !get()
-            .transactionsCache.get(accountKey)
-            ?.some(tx => tx.id === id)
-        ) {
-          return false
-        }
-        const response = await chrome.runtime
-          .sendMessage({
-            type: 'MARK_ZCASH_TRANSACTION_NOTIFIED',
-            accountKey,
-            transactionId: id,
-            status
-          })
-          .catch(() => null)
-        if (!response?.success) return false
-        await get().reloadTransactions(accountKey)
-        return response.newlyNotified === true
-      },
-
-      getPendingNotifications: () => {
-        const txs = get().getCurrentTransactions()
-        return txs.filter(tx => (tx.status === 'success' || tx.status === 'failed') && !tx.notified)
       },
 
       setBalanceFor: (network, walletId, accountId, balance, balanceHeight) => {
