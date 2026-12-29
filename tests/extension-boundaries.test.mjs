@@ -257,6 +257,52 @@ test('send availability uses registered capabilities while EVM settings keep the
   )
 })
 
+test('shared Send and Shield UI dispatch through registered capabilities', async () => {
+  const form = 'popup/components/transaction/NetworkSendForm.tsx'
+  const configured = 'popup/components/transaction/ConfiguredSendTransfer.tsx'
+  const transfer = 'popup/hooks/useSendTransfer.tsx'
+  const review = 'popup/hooks/useSendReview.ts'
+  const shield = 'popup/pages/shield/form.tsx'
+  for (const [file, source] of [
+    [form, "switch (selection.chain.chain.family) { case 'solana': break }"],
+    [configured, "if ('eip155' === chain.namespace) prepare()"],
+    [transfer, "const { chainId: id } = input; if (id.startsWith('bip122:')) send()"],
+    [review, "const { family: kind } = config; if (['evm', 'near'].includes(kind)) show()"],
+    [review, "const custom = ['eip155:1'].includes(intent.chainId)"],
+    [shield, "const custom = props.assetId?.startsWith('solana:')"],
+    [
+      shield,
+      "const prefix = 'near:' as const; const id = props.assetId; if (id?.['startsWith'](prefix)) show()"
+    ],
+    [shield, "if ('eip155:1/slip44:60' === props.sourceAssetId) show()"],
+    [
+      'popup/components/transaction/NetworkFeeTierPicker.tsx',
+      "if (props.chainFamily === 'zcash') show()"
+    ]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], `${file}: ${source}`)
+  }
+  for (const [file, source] of [
+    [form, 'const Form = networkSendForms[selection.chain.chain.family]'],
+    [configured, 'if (selection.chain.chain.family !== family) reject()'],
+    [transfer, 'if (asset.chainId === network.chainId) send()'],
+    [transfer, "if (asset.namespace === 'erc20') show()"],
+    [review, "if (review.kind === 'near' || label.startsWith('solana:')) show()"],
+    [
+      shield,
+      "if (props.provider === 'near-confidential' && props.assetId?.startsWith('local:')) show()"
+    ],
+    [shield, 'if (props.assetId?.startsWith(`${chainId}/`)) show()'],
+    [
+      'popup/components/transaction/network-send-forms.ts',
+      "const forms = { solana: props => useStandardSend('solana', props) }"
+    ],
+    ['popup/hooks/useEvmSendTransfer.tsx', "if (chain.family !== 'evm') reject()"]
+  ]) {
+    assert.deepEqual(await rules(file, source), [], `${file}: ${source}`)
+  }
+})
+
 test('shared Max, activity and result flows delegate chain-specific decisions', async () => {
   const maximum = 'core/transactions/transfer-maximum.ts'
   const evidence = 'services/activity/onchain-transfer-activity.ts'
