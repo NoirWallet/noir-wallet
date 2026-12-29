@@ -16,6 +16,11 @@ import type { BitcoinDiscoveryState } from './bitcoin-discovery-repository'
 import { BitcoinDiscoveryError } from './bitcoin-gap-limit-scanner'
 import type { BitcoinInputReservationRepository } from './bitcoin-input-reservation-model'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import {
+  calculateBitcoinBalances,
+  outpointKey,
+  reservedBitcoinOutpoints
+} from '@/core/chains/bitcoin/address-balances'
 import { BitcoinRpcError } from './bitcoin-esplora-client'
 import {
   bitcoinDiscoveryAccountRoot,
@@ -95,10 +100,6 @@ function mapError(error: unknown): PortfolioReadErrorCode {
     return 'network-unavailable'
   }
   return 'unknown'
-}
-
-function outpointKey(transactionId: string, outputIndex: number): string {
-  return `${transactionId}:${outputIndex}`
 }
 
 const DEFAULT_BITCOIN_ACCOUNT_TYPE = 'p2wpkh'
@@ -231,46 +232,26 @@ export class BitcoinPortfolioCoordinator {
         ...(errorCode === undefined ? {} : { errorCode })
       })
     }
-    const unavailable = new Set<string>()
-    for (const reservation of await this.options.inputReservations.list({
+    const reservations = await this.options.inputReservations.list({
       chainAccount: context.chainAccount,
       accountIndex: context.accountIndex,
       addressType
-    })) {
-      for (const outpoint of reservation.outpoints) {
-        unavailable.add(outpointKey(outpoint.transactionId, outpoint.outputIndex))
-      }
-    }
-    const seen = new Set<string>()
-    let total = 0n
-    let spendable = 0n
-    let available = 0n
-    let pending = 0n
+    })
     const accountRoot = bitcoinDiscoveryAccountRoot(context)
-    for (const observation of state.observations) {
-      if (!isActiveBitcoinAddressObservation(observation, addressType, accountRoot)) continue
-      for (const utxo of observation.utxos) {
-        const key = outpointKey(utxo.transactionId, utxo.outputIndex)
-        if (seen.has(key)) throw new Error('Duplicate Bitcoin Portfolio UTXO')
-        seen.add(key)
-        const value = BigInt(utxo.valueRaw)
-        total += value
-        if (utxo.status.confirmed) {
-          spendable += value
-          if (!unavailable.has(key)) available += value
-        } else {
-          pending += value
-        }
-      }
-    }
+    const { confirmed, available, pending } = calculateBitcoinBalances(
+      state.observations.filter(observation =>
+        isActiveBitcoinAddressObservation(observation, addressType, accountRoot)
+      ),
+      reservedBitcoinOutpoints(reservations)
+    )
     return Object.freeze({
       chainAccount: context.chainAccount,
       status,
       balances: Object.freeze([
         Object.freeze({
           assetId: asset.asset.id,
-          totalRaw: total.toString(),
-          spendableRaw: spendable.toString(),
+          totalRaw: (confirmed + pending).toString(),
+          spendableRaw: confirmed.toString(),
           availableRaw: available.toString(),
           pendingRaw: pending.toString(),
           updatedAt: state.updatedAt
@@ -296,9 +277,7 @@ export class BitcoinPortfolioCoordinator {
         .filter(observation =>
           isActiveBitcoinAddressObservation(observation, addressType, accountRoot)
         )
-        .flatMap(observation =>
-          observation.utxos.map(utxo => outpointKey(utxo.transactionId, utxo.outputIndex))
-        )
+        .flatMap(observation => observation.utxos.map(outpointKey))
     )
     if (cachedOutpoints.size === 0) return false
     const reservations = await this.options.inputReservations.list({
@@ -309,9 +288,7 @@ export class BitcoinPortfolioCoordinator {
     return reservations.some(
       reservation =>
         reservation.state === 'committed' &&
-        reservation.outpoints.some(outpoint =>
-          cachedOutpoints.has(outpointKey(outpoint.transactionId, outpoint.outputIndex))
-        )
+        reservation.outpoints.some(outpoint => cachedOutpoints.has(outpointKey(outpoint)))
     )
   }
 
