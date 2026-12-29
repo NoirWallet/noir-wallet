@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index.ts'
 import { resolveNearTransferSigner } from '../../../src/core/chains/near/transfer-signer.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
+import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/identifiers.ts'
 import { getNearNetworkConfig } from '../../../src/config/networks.ts'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
@@ -484,6 +485,23 @@ test('a named-only private key uses the access-key primary and software still re
       }),
     /Active NEAR Account has no derived implicit address/
   )
+
+  let hardwareWallet = null
+  const hardware = await resolveNearTransferSigner({
+    chainId: CHAIN_ID,
+    walletAccountId: 'account-1',
+    identityKind: 'account-identifier',
+    walletKind: 'hardware',
+    implicitAddress: IMPLICIT,
+    resolveSigner: (walletAccountId, chainId, wallet) => {
+      hardwareWallet = wallet
+      return store.resolveSigner('wallet-1', walletAccountId, chainId, wallet)
+    }
+  })
+  const implicitPublicKey = nearPublicKeyFromImplicitAccountId(IMPLICIT)
+  assert.deepEqual(hardwareWallet, { kind: 'hardware', ed25519PublicKey: implicitPublicKey })
+  assert.equal(hardware.publicKey, implicitPublicKey)
+  assert.equal(hardware.resolved.scheme, 'ed25519')
 
   const transfer = readFileSync(
     new URL('../../../src/background/near-transfer.ts', import.meta.url),

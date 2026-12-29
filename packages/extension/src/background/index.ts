@@ -123,6 +123,7 @@ import { hasWalletDb, loadTransactions, observeLegacyTransactionCommits } from '
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import {
+  IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
@@ -582,6 +583,7 @@ import {
 import { createNearWalletRuntimeError } from '@/core/chains/near'
 import { mapNearWalletRuntimeError } from './near-wallet-runtime-error'
 import { createBackgroundNearTransferController } from './near-transfer'
+import { repairLedgerNamedNearImplicitAddresses } from '@/infrastructure/keyring/ledger-hardware-provisioning-coordinator'
 import {
   configureLedgerSigningCoordinator,
   registerLedgerSigningTabLifecycle,
@@ -2593,6 +2595,18 @@ async function startChosenNearAccount(input: {
           nearAccountId: input.nearAccountId
         })
   return result.status === 'created'
+}
+
+async function repairImportedLedgerNamedNearImplicitAddresses(password: string): Promise<void> {
+  try {
+    await repairLedgerNamedNearImplicitAddresses({
+      storageRepository: walletStorageRepository,
+      credentialRepository: new IndexedDbCredentialRepository(),
+      password
+    })
+  } catch {
+    // Unlock must succeed even if a named Ledger snapshot cannot be repaired yet.
+  }
 }
 
 async function synchronizeCurrentSoftwareWalletNetworkMetadata(): Promise<void> {
@@ -8321,6 +8335,7 @@ async function unlockV2(password: string, mark?: UnlockMark) {
       multichainSessionDAppHandler?.notifyAllSessionsChanged()
     ])
     if (unlockPath.restoreZcashRuntime) restoreZcashDAppPermissionsAfterUnlock()
+    await repairImportedLedgerNamedNearImplicitAddresses(password)
     return { success: true, credentialStatus, nativeV2Only: true }
   }
 
@@ -8361,6 +8376,7 @@ async function unlockV2(password: string, mark?: UnlockMark) {
   }
   mark?.('zcash-binding-check')
   await synchronizeCurrentSoftwareWalletNetworkMetadata()
+  await repairImportedLedgerNamedNearImplicitAddresses(password)
   mark?.('network-metadata')
 
   restoreZcashDAppPermissionsAfterUnlock()

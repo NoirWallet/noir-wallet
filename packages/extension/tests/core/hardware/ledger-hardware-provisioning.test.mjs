@@ -12,7 +12,8 @@ import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   LedgerHardwareProvisioningCoordinator,
-  newLedgerZcashIdentity
+  newLedgerZcashIdentity,
+  repairLedgerNamedNearImplicitAddresses
 } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
 import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
@@ -622,6 +623,13 @@ function nearChain(snapshot, accountId) {
   return snapshot.chainAccounts.find(item => item.identity.value === accountId)
 }
 
+function nearAddresses(snapshot, accountId) {
+  const chain = nearChain(snapshot, accountId)
+  return snapshot.addresses.filter(
+    item => item.chainAccountId === chain.id && item.scheme === 'near'
+  )
+}
+
 it('names a new NEAR-only account with its chain identity and keeps other names', async () => {
   const storageRepository = new MemoryStorage()
   const coordinator = new LedgerHardwareProvisioningCoordinator({
@@ -634,9 +642,15 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
   const namedSnapshot = await storageRepository.getSnapshot(created.generationId)
   assert.equal(namedSnapshot.accounts[0].displayName, 'alice.near')
   assert.equal(nearChain(namedSnapshot, 'alice.near').identity.value, 'alice.near')
-  assert.equal(
-    namedSnapshot.addresses.find(item => item.value === 'alice.near').value,
-    'alice.near'
+  assert.deepEqual(
+    nearAddresses(namedSnapshot, 'alice.near').map(item => ({
+      value: item.value,
+      preferredForReceive: item.preferredForReceive
+    })),
+    [
+      { value: 'alice.near', preferredForReceive: true },
+      { value: nearAccount.address, preferredForReceive: false }
+    ]
   )
   assert.equal(nearChain(namedSnapshot, 'alice.near').derivation.path, named.derivationPath)
 
@@ -652,6 +666,10 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
   const mixedSnapshot = await mixedStorage.getSnapshot(mixed.generationId)
   assert.equal(mixedSnapshot.accounts[0].displayName, 'Account 1')
   assert.equal(nearChain(mixedSnapshot, 'alice.near').identity.value, 'alice.near')
+  assert.deepEqual(
+    nearAddresses(mixedSnapshot, 'alice.near').map(item => item.value),
+    ['alice.near', nearAccount.address]
+  )
   assert.equal(
     mixedSnapshot.chainAccounts.find(item => item.identity.value === solanaKey).identity.value,
     solanaKey
@@ -676,6 +694,10 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
   const addedSnapshot = await extendStorage.getSnapshot(added.generationId)
   assert.equal(addedSnapshot.accounts[0].displayName, 'Account 1')
   assert.equal(nearChain(addedSnapshot, 'bob.near').identity.value, 'bob.near')
+  assert.deepEqual(
+    nearAddresses(addedSnapshot, 'bob.near').map(item => item.value),
+    ['bob.near', nearAccount.address]
+  )
   assert.equal(nearChain(addedSnapshot, 'bob.near').derivation.path, nearAccount.derivationPath)
 
   const implicitStorage = new MemoryStorage()
@@ -686,12 +708,62 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
   }).provision(input(credential([nearAccount])))
   const implicitSnapshot = await implicitStorage.getSnapshot(implicit.generationId)
   assert.equal(nearChain(implicitSnapshot, nearAccount.address).identity.value, nearAccount.address)
-  assert.equal(
-    implicitSnapshot.addresses.find(
-      item => item.chainAccountId === nearChain(implicitSnapshot, nearAccount.address).id
-    ).value,
-    nearAccount.address
+  assert.deepEqual(
+    nearAddresses(implicitSnapshot, nearAccount.address).map(item => ({
+      value: item.value,
+      preferredForReceive: item.preferredForReceive
+    })),
+    [{ value: nearAccount.address, preferredForReceive: true }]
   )
+})
+
+it('backfills a named Ledger NEAR implicit address and stays idempotent', async () => {
+  const storageRepository = new MemoryStorage()
+  const credentialRepository = new InMemoryCredentialRepository()
+  const coordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository,
+    storageRepository,
+    now: () => 1_700_000_000_000
+  })
+  const named = { ...nearAccount, nearAccountId: 'alice.near' }
+  const created = await coordinator.provision(input(credential([named])))
+  const stripped = structuredClone(await storageRepository.getSnapshot(created.generationId))
+  const chain = nearChain(stripped, 'alice.near')
+  stripped.addresses = stripped.addresses.filter(
+    item => !(item.chainAccountId === chain.id && item.value === nearAccount.address)
+  )
+  stripped.manifest.counts.addresses = stripped.addresses.length
+  storageRepository.snapshots.set(created.generationId, stripped)
+
+  const repaired = await repairLedgerNamedNearImplicitAddresses({
+    storageRepository,
+    credentialRepository,
+    password: 'test-ledger-password',
+    now: () => 1_700_000_000_001
+  })
+  assert.equal(repaired.repaired, true)
+  assert.notEqual(repaired.generationId, created.generationId)
+  const repairedSnapshot = await storageRepository.getSnapshot(repaired.generationId)
+  assert.deepEqual(
+    nearAddresses(repairedSnapshot, 'alice.near').map(item => ({
+      value: item.value,
+      preferredForReceive: item.preferredForReceive
+    })),
+    [
+      { value: 'alice.near', preferredForReceive: true },
+      { value: nearAccount.address, preferredForReceive: false }
+    ]
+  )
+
+  const repeated = await repairLedgerNamedNearImplicitAddresses({
+    storageRepository,
+    credentialRepository,
+    password: 'test-ledger-password',
+    now: () => 1_700_000_000_002
+  })
+  assert.equal(repeated.repaired, false)
+  assert.equal(repeated.generationId, repaired.generationId)
+  assert.equal(storageRepository.pointer.generationId, repaired.generationId)
 })
 
 function ledgerCoordinator(storageRepository = new MemoryStorage()) {

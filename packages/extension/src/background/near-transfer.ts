@@ -22,11 +22,17 @@ import {
   type NearMultichainSigningClient
 } from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
+  IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
+import {
+  repairLedgerNamedNearImplicitAddresses,
+  storageNeedsLedgerNamedNearImplicitRepair
+} from '@/infrastructure/keyring/ledger-hardware-provisioning-coordinator'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 
+import { credentialSession } from './credential-session'
 import { createNearSigner } from './native-signing'
 import { NEAR_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
 import {
@@ -43,10 +49,25 @@ type NearTransferStorageRepository = Pick<
   'getActivePointer' | 'getSnapshot'
 >
 
+async function repairUnlockedLedgerNamedNearImplicitAddresses(
+  repository: NearTransferStorageRepository
+): Promise<void> {
+  if (!globalThis.chrome?.storage?.session) return
+  if (!(await credentialSession.hasUnlockSession())) return
+  const snapshot = await readActiveStorageV2Snapshot(repository)
+  if (!snapshot || !storageNeedsLedgerNamedNearImplicitRepair(snapshot)) return
+  await repairLedgerNamedNearImplicitAddresses({
+    storageRepository: new IndexedDbStorageV2Repository(),
+    credentialRepository: new IndexedDbCredentialRepository(),
+    password: await credentialSession.getProvisioningPassword()
+  })
+}
+
 export async function loadActiveNearTransferContext(
   repository: NearTransferStorageRepository,
   chainId: string
 ): Promise<ActiveNearTransferContext | null> {
+  await repairUnlockedLedgerNamedNearImplicitAddresses(repository)
   const snapshot = await readActiveStorageV2Snapshot(repository)
   if (!snapshot) return null
   const active = snapshot.manifest.activeAccount
