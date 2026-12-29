@@ -59,7 +59,11 @@ async function shieldingRuntime(context, shieldable) {
   const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
 
   const wallet = { keySource: 'software' }
-  const account = { derivationIndex: 0, networkSelections: { mainnet: ['zcash'] } }
+  const account = {
+    derivationIndex: 0,
+    addresses: { shielded: 'zs-test', transparent: 't-test' },
+    networkSelections: { mainnet: ['zcash'] }
+  }
   const core = {
     syncSessionSetup: async () => {},
     getBalance: async () => ({ transparent: '0.01', shieldable }),
@@ -82,7 +86,90 @@ async function shieldingRuntime(context, shieldable) {
   return { core, messages, wallet, runtime, transactionRecorder, handleBackgroundZcashTx }
 }
 
-describe('Shielding minimum balance regressions', () => {
+async function approvedShieldRuntime(context, shieldable) {
+  const { core, messages, wallet, runtime, transactionRecorder } = await shieldingRuntime(
+    context,
+    shieldable
+  )
+  const { DAppHandler } = await import('../../../src/background/dapp/dapp-handler.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const handler = new DAppHandler()
+  const { mock } = context
+  mock.method(handler, 'waitForReady', async () => {})
+  mock.method(handler, 'syncFirstPartyAccounts', async () => {})
+  mock.method(handler, 'ensurePermission', async () => ({ walletId, accountId, wallet }))
+  mock.method(handler, 'ensureApprovedAccountContext', async () => {})
+  mock.method(runtime, 'prepareDAppAccount', async () => {})
+  mock.method(useAccountDataStore, 'getState', () => ({
+    getBalance: () => ({ transparent: '0.01', shieldable: '0.01' })
+  }))
+  mock.method(handler, 'requestUserApprovalWithId', async (_origin, _action, review) => {
+    assert.equal(review.amount, '0.01')
+    return {
+      requestId: 'shield-request',
+      approved: true,
+      walletId,
+      accountId,
+      feeQuoteId: 'reviewed-fee',
+      feeTier: 'standard',
+      marginalFeeZats: 5000,
+      feeZats: 10000
+    }
+  })
+  core.estimateShieldFee = mock.fn(async () => ({
+    feeQuote: { id: 'reviewed-fee' },
+    feeZats: '10000'
+  }))
+  const submit = () =>
+    handler.handleRequest({ method: 'zcash_shieldFunds', origin: 'https://connected.example' })
+  return { core, messages, transactionRecorder, submit }
+}
+
+describe('Shielding regressions', () => {
+  it('records and monitors the approved account and actual shield amount after dApp broadcast', async context => {
+    const { core, messages, transactionRecorder, submit } = await approvedShieldRuntime(
+      context,
+      '0.01'
+    )
+    const { zcashTxMonitor } =
+      await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
+    const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
+    const { mock } = context
+    const txHash = 'ab'.repeat(32)
+    const amount = '0.0035'
+    core.shieldFunds = mock.fn(async () => ({ txid: txHash, amount }))
+    core.getLatestBlock = async () => 1000
+    mock.method(syncScheduler, 'runTransactionCatchUp', async () => 'completed')
+    const record = mock.method(transactionRecorder, 'addTransaction', async () => ({
+      id: transactionId
+    }))
+    const update = mock.method(transactionRecorder, 'updateTransaction', async () => {})
+    const monitor = mock.method(zcashTxMonitor, 'addTransaction', async () => {})
+
+    assert.equal(await submit(), txHash)
+    const [pending] = record.mock.calls[0].arguments
+    assert.equal(pending.accountKey, accountKey)
+    assert.equal(pending.transaction.type, 'shield')
+    assert.equal(pending.transaction.status, 'pending')
+    assert.partialDeepStrictEqual(update.mock.calls[0].arguments, [
+      accountKey,
+      transactionId,
+      { txHash, amount }
+    ])
+    assert.partialDeepStrictEqual(monitor.mock.calls[0].arguments[0], {
+      accountKey,
+      walletId,
+      accountId,
+      transactionId,
+      txHash,
+      amount,
+      type: 'shield'
+    })
+    assert.deepEqual(messages, [
+      { type: 'DAPP_TX_RESULT', requestId: 'shield-request', success: true, txHash }
+    ])
+  })
+
   it('excludes pending transparent funds from the shield amount', () => {
     const balance = mapWasmAccountBalanceToZcashBalance({
       unshielded_balance: 328_475,
@@ -145,41 +232,9 @@ describe('Shielding minimum balance regressions', () => {
   })
 
   it('rejects an approved dApp shield when refreshed shieldable funds fall below the minimum', async context => {
-    const { core, messages, wallet, runtime } = await shieldingRuntime(context, '0.00099999')
-    const { DAppHandler } = await import('../../../src/background/dapp/dapp-handler.ts')
-    const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
-    const handler = new DAppHandler()
-    const { mock } = context
-    mock.method(handler, 'waitForReady', async () => {})
-    mock.method(handler, 'syncFirstPartyAccounts', async () => {})
-    mock.method(handler, 'ensurePermission', async () => ({ walletId, accountId, wallet }))
-    mock.method(handler, 'ensureApprovedAccountContext', async () => {})
-    mock.method(runtime, 'prepareDAppAccount', async () => {})
-    mock.method(useAccountDataStore, 'getState', () => ({
-      getBalance: () => ({ transparent: '0.01', shieldable: '0.01' })
-    }))
-    mock.method(handler, 'requestUserApprovalWithId', async (_origin, _action, review) => {
-      assert.equal(review.amount, '0.01')
-      return {
-        requestId: 'shield-request',
-        approved: true,
-        walletId,
-        accountId,
-        feeQuoteId: 'reviewed-fee',
-        feeTier: 'standard',
-        marginalFeeZats: 5000,
-        feeZats: 10000
-      }
-    })
-    core.estimateShieldFee = mock.fn(async () => ({
-      feeQuote: { id: 'reviewed-fee' },
-      feeZats: '10000'
-    }))
+    const { core, messages, submit } = await approvedShieldRuntime(context, '0.00099999')
 
-    await assert.rejects(
-      handler.handleRequest({ method: 'zcash_shieldFunds', origin: 'https://connected.example' }),
-      { message: MIN_SHIELDING_BALANCE_MESSAGE }
-    )
+    await assert.rejects(submit(), { message: MIN_SHIELDING_BALANCE_MESSAGE })
     assert.equal(core.estimateShieldFee.mock.callCount(), 0)
     assert.equal(core.shieldFunds.mock.callCount(), 0)
     assert.deepEqual(messages, [

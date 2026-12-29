@@ -290,7 +290,8 @@ test('additional software wallet provision succeeds after selecting a native acc
 test('software account creation cannot commit after a lock and same-password unlock', async ({
   mock
 }) => {
-  const { credentialLifecycle } = await import('../../../src/background/wallet/credential-lifecycle.ts')
+  const { credentialLifecycle } =
+    await import('../../../src/background/wallet/credential-lifecycle.ts')
   const originalState = useWalletStore.getState()
   const runtime = new BackgroundZcashWalletRuntime()
   const walletId = 'software-wallet'
@@ -636,7 +637,8 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
 })
 
 test('a bound software session derives public addresses for both the active and target networks', async context => {
-  const { getWorkerClient, removeWorkerClient } = await import('../../../src/infrastructure/worker/client.ts')
+  const { getWorkerClient, removeWorkerClient } =
+    await import('../../../src/infrastructure/worker/client.ts')
   const runtime = new BackgroundZcashWalletRuntime()
   const originalState = useWalletStore.getState()
   const walletId = 'wallet-network-selection'
@@ -838,19 +840,28 @@ const lockFunctionNames = [
 ]
 const accountOperationsSource = ts.createSourceFile(
   'background/account/account-operations.ts',
-  readFileSync(new URL('../../../src/background/account/account-operations.ts', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../../../src/background/account/account-operations.ts', import.meta.url),
+    'utf8'
+  ),
   ts.ScriptTarget.Latest,
   true
 )
 const sessionTransitionsSource = ts.createSourceFile(
   'background/wallet/session-transitions.ts',
-  readFileSync(new URL('../../../src/background/wallet/session-transitions.ts', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../../../src/background/wallet/session-transitions.ts', import.meta.url),
+    'utf8'
+  ),
   ts.ScriptTarget.Latest,
   true
 )
 const deviceInteractionsSource = ts.createSourceFile(
   'background/bootstrap/device-interactions.ts',
-  readFileSync(new URL('../../../src/background/bootstrap/device-interactions.ts', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../../../src/background/bootstrap/device-interactions.ts', import.meta.url),
+    'utf8'
+  ),
   ts.ScriptTarget.Latest,
   true
 )
@@ -981,6 +992,7 @@ function lockHarness({
     keystoneSigningCancelled: false,
     ledgerSigningCancelled: false,
     swapsInvalidated: false,
+    notifiedListeners: new Set(),
     zcashLocked: false,
     sessionLocked: false,
     workerRecreateAttempted: false,
@@ -1009,18 +1021,25 @@ function lockHarness({
           state.swapsInvalidated = true
         }
       },
-      bitcoinDAppHandler: { async notifyAccountsChanged() {} },
-      solanaDAppHandler: null,
-      nearDAppHandler: null,
-      multichainSessionDAppHandler: null
-    },
-    async notifyEvmAccountsChanged() {},
-    swapActions: {
-      async invalidate() {
-        state.swapsInvalidated = true
+      multichainSessionDAppHandler: {
+        async notifyAllSessionsChanged() {
+          state.sessionsNotified = true
+        }
       }
     },
-    pendingRequestsManager: { cancelAll() {} },
+    async notifyEvmAccountsChanged() {
+      state.evmNotified = true
+    },
+    accountNotifications: ['first', 'second'].map(listener => ({
+      async notify() {
+        state.notifiedListeners.add(listener)
+      }
+    })),
+    pendingRequestsManager: {
+      cancelAll() {
+        state.approvalsCancelled = true
+      }
+    },
     syncScheduler: {
       abortSync() {},
       pauseForTx() {
@@ -1065,12 +1084,14 @@ function lockHarness({
         }
       }
     },
-    dappHandler: { async notifyAccountsChanged() {}, clearPermissions() {} },
-    evmDAppHandler: { async notifyAccountsChanged() {} },
-    bitcoinDAppHandler: { async notifyAccountsChanged() {} },
-    solanaDAppHandler: null,
-    nearDAppHandler: null,
-    multichainSessionDAppHandler: null
+    dappHandler: {
+      async notifyAccountsChanged(accounts) {
+        state.zcashAccounts = accounts
+      },
+      clearPermissions() {
+        state.permissionsCleared = true
+      }
+    }
   }
   const functions = new Function(
     ...Object.keys(dependencies),
@@ -1078,6 +1099,17 @@ function lockHarness({
   )(...Object.values(dependencies))
   return { functions, state, zcashError }
 }
+
+test('wallet lock cancels pending approvals and notifies all registered account and session listeners', async () => {
+  const { functions, state } = lockHarness()
+  await functions.performWalletLockState()
+  assert.equal(state.approvalsCancelled, true)
+  assert.equal(state.permissionsCleared, true)
+  assert.deepEqual(state.zcashAccounts, [])
+  assert.equal(state.evmNotified, true)
+  assert.deepEqual(state.notifiedListeners, new Set(['first', 'second']))
+  assert.equal(state.sessionsNotified, true)
+})
 
 test('wallet lock drains active sync before recreating workers when Zcash cleanup fails', async () => {
   let releaseDrain

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import ts from 'typescript'
-
-import { resolveSoftwareNearAccount } from '../../../src/background/wallet/software-ed25519-metadata.ts'
+import { MultichainCommandClient } from '../../../src/infrastructure/keyring/multichain/command-client.ts'
+import { credentialSession } from '../../../src/background/wallet/credential-session.ts'
+import {
+  deriveSoftwareEd25519NetworkMetadata,
+  resolveSoftwareNearAccount
+} from '../../../src/background/wallet/software-ed25519-metadata.ts'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const implicitAccountId = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'
@@ -103,70 +105,33 @@ test('a new pinned NEAR account does not call FastNEAR', async () => {
   assert.deepEqual(resolved[0].accountIds, ['carol.near', implicitAccountId])
 })
 
-test('a failed Solana derivation waits for the NEAR derivation before closing the client', async () => {
-  const source = ts.transpileModule(
-    readFileSync(
-      new URL('../../../src/background/wallet/software-ed25519-metadata.ts', import.meta.url),
-      'utf8'
-    ),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-  ).outputText
+test('a failed Solana derivation waits for the NEAR derivation before closing the client', async ({
+  mock
+}) => {
   let nearFinished = false
-  let destroyedWhileNearPending = false
-  let clientCount = 0
-  let bindingCount = 0
-  class FakeClient {
-    constructor() {
-      clientCount += 1
+  const binding = mock.method(credentialSession, 'getCredentialBinding', async () => ({
+    kind: 'credential',
+    keyDomainId: 'wallet-1'
+  }))
+  const clients = new Set()
+  mock.method(MultichainCommandClient.prototype, 'execute', async function (request) {
+    clients.add(this)
+    if (request.payload.family === 'solana') {
+      assert.equal(nearFinished, false)
+      throw new Error('solana failed')
     }
-    async execute(request) {
-      if (request.payload.family === 'solana') {
-        assert.equal(nearFinished, false)
-        throw new Error('solana failed')
-      }
-      await new Promise(resolve => setImmediate(resolve))
-      nearFinished = true
-      return derivedAccount()
-    }
-    async destroy() {
-      if (!nearFinished) destroyedWhileNearPending = true
-    }
-  }
-  const dependencies = {
-    '@/infrastructure/keyring/multichain/command-client': { MultichainCommandClient: FakeClient },
-    '@/config/networks': {
-      getNearNetworkConfig: () => ({ chainId })
-    },
-    '@/core/wallet/software-network-accounts': {
-      softwareNetworkAccounts: { solana: { chainId: () => 'solana:mainnet' } }
-    },
-    '@/core/chains/near': {},
-    '@/core/chains/solana': {},
-    '@/infrastructure/keyring/network-account-metadata-coordinator': {},
-    '@/infrastructure/chains/near': {},
-    '@/infrastructure/keyring/multichain/background-transport': {
-      BackgroundMultichainTransport: class {}
-    },
-    '@/lib/logger': { formatWalletLogPrefix: () => '' },
-    '@/core/keyring/protocol/raw-wallet-engine': {},
-    './credential-session': {
-      credentialSession: {
-        getCredentialBinding: async () => {
-          bindingCount += 1
-          return { kind: 'credential', keyDomainId: 'wallet-1' }
-        }
-      }
-    }
-  }
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', source)(
-    specifier => dependencies[specifier] ?? {},
-    module,
-    module.exports
-  )
+    assert.equal(request.payload.family, 'near')
+    await new Promise(resolve => setImmediate(resolve))
+    nearFinished = true
+    return derivedAccount()
+  })
+  const destroy = mock.method(MultichainCommandClient.prototype, 'destroy', async function () {
+    assert.equal(nearFinished, true)
+    assert.ok(clients.has(this))
+  })
 
   await assert.rejects(
-    module.exports.deriveSoftwareEd25519NetworkMetadata({
+    deriveSoftwareEd25519NetworkMetadata({
       keyDomainId: 'wallet-1',
       accountIndex: 0,
       network: 'mainnet',
@@ -176,7 +141,7 @@ test('a failed Solana derivation waits for the NEAR derivation before closing th
     /solana failed/
   )
   assert.equal(nearFinished, true)
-  assert.equal(destroyedWhileNearPending, false)
-  assert.equal(clientCount, 1)
-  assert.equal(bindingCount, 1)
+  assert.equal(destroy.mock.callCount(), 1)
+  assert.equal(clients.size, 1)
+  assert.equal(binding.mock.callCount(), 1)
 })

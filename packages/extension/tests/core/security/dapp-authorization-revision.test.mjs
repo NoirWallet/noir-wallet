@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import {
-  connectionAuthorizesAccount,
+  connectionHasEvmAuthorization,
   DAppManager,
   evmNetworkAuthorizationSnapshot,
   getConnectionAccountRefs,
@@ -441,7 +441,7 @@ function balanceHandlerFixture(manager) {
     },
     './dapp-runtime': { dappManager: manager },
     '../../core/dapp/dapp-manager': {
-      connectionAuthorizesAccount,
+      connectionHasEvmAuthorization,
       getConnectionAccountRefs,
       getConnectionChainAuthorization
     },
