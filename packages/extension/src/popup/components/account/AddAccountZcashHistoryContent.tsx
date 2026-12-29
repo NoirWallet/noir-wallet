@@ -15,6 +15,7 @@ import { LatestAttempt } from '@/lib/async-utils'
 import dayjs from '@/lib/dayjs'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
+  findLatestHeightIfBeyondTip,
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
 } from '@/popup/services/import-zcash-history-selection'
@@ -65,6 +66,14 @@ export function AddAccountZcashHistoryContent({
           parsed.error === 'format'
             ? t('onboarding.invalidHeight')
             : t('account.minimumHeight', { height: fullRecoveryHeight.toLocaleString() })
+        )
+      }
+      const latestHeight = await findLatestHeightIfBeyondTip(parsed.height, timestamp =>
+        zcashWalletRuntimeClient.getBlockByTime(timestamp)
+      )
+      if (latestHeight !== null) {
+        throw new ZcashAccountHistoryValidationError(
+          t('onboarding.heightBeyondTip', { height: latestHeight.toLocaleString() })
         )
       }
       return parsed.height

@@ -4,6 +4,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { DatePicker } from '../ui/date-picker'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { findLatestHeightIfBeyondTip } from '@/popup/services/import-zcash-history-selection'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import dayjs from '@/lib/dayjs'
 import {
@@ -127,6 +128,16 @@ export function ResyncZcashContent({
       if (!isValidZcashBirthdayHeight(height)) {
         setError(t('account.invalidHeight'))
         return
+      }
+
+      if (editMode === 'height') {
+        const latestHeight = await findLatestHeightIfBeyondTip(height, timestamp =>
+          zcashWalletRuntimeClient.getBlockByTime(timestamp)
+        )
+        if (latestHeight !== null) {
+          setError(t('onboarding.heightBeyondTip', { height: latestHeight.toLocaleString() }))
+          return
+        }
       }
 
       await onConfirm(height)
