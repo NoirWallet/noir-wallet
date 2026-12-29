@@ -26,6 +26,7 @@ import {
 import { NearAccountCreationVaultError } from '../../../../src/background/chains/near/near-account-creation-key.ts'
 import { createNearAccountCreationController } from '../../../../src/background/chains/near/near-named-account.ts'
 import type { NearAccountCreationIntent } from '@/core/chains/near/account-creation'
+import { NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY } from '@/infrastructure/persistence/near-account-creation-intent-reader'
 import {
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState
@@ -589,6 +590,99 @@ describe('NEAR open page entry', () => {
 })
 
 describe('NEAR onboarding skip', () => {
+  it('binds abandonment to the requested account and rejects missing targets before mutation', async () => {
+    const first = { walletId: 'wallet', accountId: 'first' }
+    const second = { walletId: 'wallet', accountId: 'second' }
+    const messages: { type: string; walletId?: string; accountId?: string }[] = []
+    const intents = [first, { ...second, walletId: 'other' }, second].map(scope => ({
+      ...scope,
+      version: 2,
+      network: 'mainnet',
+      kind: 'named',
+      nearAccountId: `${scope.accountId}.near`,
+      keys: [{ scheme: 'ed25519', publicKey: PUBLIC_KEY, signer: { kind: 'account' } }],
+      implicitAddress: null,
+      phase: 'unsent',
+      transactionHash: null,
+      signerId: null,
+      startedAt: 1,
+      submittedAt: null
+    }))
+    const previous = globalThis.chrome
+    Object.assign(globalThis, {
+      chrome: {
+        storage: {
+          local: {
+            get: async () => ({
+              [NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY]: { version: 1, intents }
+            }),
+            set: async () => {}
+          },
+          session: {},
+          onChanged: { addListener() {} }
+        },
+        runtime: {
+          async sendMessage(message: (typeof messages)[number]) {
+            messages.push(message)
+            return { result: { status: 'unavailable' } }
+          }
+        }
+      }
+    })
+    try {
+      const { persistNearOnboardingSkip } =
+        await import('@/services/chains/near/near-onboarding-skip-persist')
+      const { useWalletStore } = await import('@/store/wallet-store')
+      const original = useWalletStore.getState()
+      const accounts = [first, second].map(({ accountId }, derivationIndex) => ({
+        id: accountId,
+        derivationIndex,
+        networkSelections: { mainnet: ['zcash', 'near'] }
+      }))
+      try {
+        useWalletStore.setState({
+          currentWalletId: first.walletId,
+          currentAccountId: first.accountId,
+          wallets: [{ id: first.walletId, accounts }] as typeof original.wallets
+        })
+        for (const [target, expected] of [
+          [second, second],
+          [{}, first]
+        ] as const) {
+          messages.length = 0
+          await assert.rejects(
+            persistNearOnboardingSkip({ status: 'written', ...target }),
+            /could not abandon/
+          )
+          assert.deepEqual(
+            messages.filter(message => message.type !== 'NEAR_CHAIN_OPEN_ABORT'),
+            [nearNamedAccountAbandonMessage(expected)]
+          )
+        }
+        messages.length = 0
+        await assert.rejects(
+          persistNearOnboardingSkip({ status: 'written', ...second, accountId: 'missing' }),
+          /missing the wallet account/
+        )
+        assert.deepEqual(messages, [])
+        intents.pop()
+        await assert.rejects(
+          persistNearOnboardingSkip({ status: 'written', ...second }),
+          /Account switch failed/
+        )
+        assert.deepEqual(
+          messages.filter(message => message.type !== 'NEAR_CHAIN_OPEN_ABORT'),
+          [{ type: 'SWITCH_ACCOUNT', ...second }]
+        )
+      } finally {
+        useWalletStore.setState(original, true)
+      }
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, 'chrome')
+      else globalThis.chrome = previous
+    }
+  })
+
   const otherFamily = ['evm', 'near'] as const
   const nearOnly = ['near'] as const
   const skippable: NearOnboardingSkipEntry[] = [

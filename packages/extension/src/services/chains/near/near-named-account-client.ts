@@ -8,7 +8,10 @@ import {
   recoverableNamedAccount,
   type NamedAccountRecovery
 } from '@/core/chains/near/mnemonic-create'
-import { readNearAccountCreationIntents } from '@/infrastructure/persistence/near-account-creation-intent-reader'
+import {
+  matchesNearAccountCreationScope,
+  readNearAccountCreationIntents
+} from '@/infrastructure/persistence/near-account-creation-intent-reader'
 import { initializeRuntimeNetwork } from '@/infrastructure/chains/runtime-network'
 
 export interface NearNamedAccountCreateMessage extends NearAccountScope {
@@ -132,7 +135,9 @@ export function nearImplicitAccountCreateMessage(
   }
 }
 
-export async function readRecoverableNamedAccount(): Promise<NamedAccountRecovery | null> {
+export async function readRecoverableNamedAccount(
+  scope?: NearAccountScope
+): Promise<NamedAccountRecovery | null> {
   try {
     const network = await initializeRuntimeNetwork()
     if (network !== 'mainnet') return null
@@ -142,7 +147,9 @@ export async function readRecoverableNamedAccount(): Promise<NamedAccountRecover
         return Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : undefined
       }
     })
-    return recoverableNamedAccount(intents)
+    return recoverableNamedAccount(
+      scope ? intents.filter(intent => matchesNearAccountCreationScope(intent, scope)) : intents
+    )
   } catch {
     return null
   }
