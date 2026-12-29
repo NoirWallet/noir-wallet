@@ -44,16 +44,26 @@ export function Welcome() {
         <h1 className="text-lg font-semibold text-center mb-3">{t('onboarding.welcome')}</h1>
 
         <div className="w-full mt-auto mb-8 space-y-3">
-          <Button onClick={handleCreateWallet} className="w-full h-[45px]">
+          <Button onClick={handleCreateWallet} className="w-full h-[45px] gap-1.5">
+            <Icon icon="lucide:plus" className="size-4" aria-hidden="true" />
             {t('onboarding.createWalletButton')}
           </Button>
 
-          <Button variant="outline" onClick={handleImportWallet} className="w-full h-[45px]">
+          <Button
+            variant="outline"
+            onClick={handleImportWallet}
+            className="w-full h-[45px] gap-1.5"
+          >
+            <Icon icon="lucide:download" className="size-4" aria-hidden="true" />
             {t('onboarding.importWallet')}
           </Button>
 
-          <Button variant="ghost" onClick={handleConnectHardware} className="w-full h-[45px]">
-            <Icon icon="lucide:shield" width={16} height={16} className="mr-2" />
+          <Button
+            variant="outline"
+            onClick={handleConnectHardware}
+            className="w-full h-[45px] gap-1.5"
+          >
+            <Icon icon="lucide:plug" className="size-4" aria-hidden="true" />
             {t('onboarding.connectHardwareWallet')}
           </Button>
         </div>
