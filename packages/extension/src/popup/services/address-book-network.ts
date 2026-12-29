@@ -3,6 +3,7 @@ import { resolveEvmChainIconAlias } from '@/config/icons'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
+import { isEvmRecipientAddress } from '@/core/chains/evm/recipient-address'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
@@ -80,7 +81,7 @@ export function resolveAddressBookNetwork(
   const value = address.trim()
   for (const network of networks) {
     if (network.family === 'evm') {
-      if (/^0x[0-9a-fA-F]{40}$/.test(value)) return ALL_EVM_NETWORKS_CHOICE
+      if (isEvmRecipientAddress(value)) return ALL_EVM_NETWORKS_CHOICE
       continue
     }
     try {

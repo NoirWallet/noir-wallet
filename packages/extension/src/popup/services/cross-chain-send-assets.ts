@@ -4,6 +4,7 @@ import {
   type RheaSwapCatalogResult,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
+import { isEvmRecipientAddress } from '@/core/chains/evm/recipient-address'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import {
   createAssetRegistry,
@@ -411,5 +412,5 @@ export function isCrossChainSendRecipientValid(
       return false
     }
   }
-  return /^0x[0-9a-fA-F]{40}$/.test(address)
+  return isEvmRecipientAddress(address)
 }
