@@ -1,6 +1,8 @@
 import { getZcashChainId } from '@/core/chains/registry'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
 import { accountNotifications } from '../bootstrap/chain-runtime'
 import { evmState } from '../chains/evm/runtime-state'
+import { nearState } from '../chains/near/runtime-state'
 import { dappManager, getCurrentTabDAppForWallet } from './dapp-runtime'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { rehydrateWalletStore } from '@/store/wallet-store'
@@ -16,9 +18,14 @@ export function createWalletDAppConnection(): WalletDAppConnectionCoordinator {
     loadActiveAccount: () => backgroundState.accountNetworksCoordinator.readActiveAccount(),
     getEvmChainId: async dapp => (await evmState.origins.get(dapp.origin)).getCaip2ChainId(),
     getZcashChainId: () => getZcashChainId(DEFAULT_NETWORK),
+    getNearChainId: () => resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId,
     connectEvm: async origin =>
       (await evmState.origins.get(origin)).connectCurrentAccountToDApp(origin),
     connectZcash: origin => dappHandler.connectCurrentAccountToDApp(origin),
+    connectNear: async origin => {
+      if (!nearState.dapp) throw new Error('NEAR dApp runtime is unavailable')
+      await nearState.dapp.connectCurrentAccountToDApp(origin)
+    },
     connectSession: (origin, chainIds, account) =>
       dappManager.addCaip25AuthorizedAccount(origin, chainIds, account),
     notifyChainAccountsChanged: async (origin, chainIds) => {

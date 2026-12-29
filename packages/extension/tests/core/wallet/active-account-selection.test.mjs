@@ -133,6 +133,7 @@ test.describe('Active Account selection coordinator', () => {
     })
 
     expect(result.status).toBe('selected')
+    expect(result.sourceGenerationId).toBe(SOURCE_GENERATION_ID)
     expect(result.generationId).toMatch(/^storage-v2:active-account:[a-f0-9]{64}$/)
     expect(repository.staged).toHaveLength(1)
     const target = repository.staged[0]

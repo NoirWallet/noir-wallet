@@ -13,6 +13,7 @@ import {
   type SoftwareAccountPathNetwork
 } from '@/core/wallet/software-account-path'
 import { availableSoftwareAccountFamilies } from '@/services/account/account-network-selection-client'
+import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
 import { cn } from '@/lib/utils'
 
@@ -64,6 +65,7 @@ function AddSoftwareAccountForm(props: {
   readonly defaultSelectedFamilies: readonly AccountNetworkFamily[]
   readonly onContinue: (selection: SoftwareAccountFormSelection) => void
 }) {
+  const { t } = useTranslation()
   const nameEdited = useRef(false)
   const [index, setIndex] = useState(props.derivationIndex)
   const [name, setName] = useState(defaultAccountName(props.derivationIndex))
@@ -138,6 +140,9 @@ function AddSoftwareAccountForm(props: {
           />
         </div>
       </div>
+      {selectedFamilies.includes('zcash') && (
+        <p className="-mb-4 text-xs text-muted">{t('onboarding.zcashBirthdayLookupPrivacy')}</p>
+      )}
       <Button
         type="button"
         size="wallet"

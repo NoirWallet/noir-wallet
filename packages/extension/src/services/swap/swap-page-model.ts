@@ -59,6 +59,7 @@ import {
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
 import { getCrossChainSendWalletAssetId } from '@/services/send/cross-chain-send-assets'
+import { findSwapTokenInCatalog } from '@/services/swap/swap-catalog-loading'
 import type { RheaSwapQuoteRequest } from '@/core/swap/rhea-swap-request'
 
 const ERC20_TRANSFER_ABI = parseAbi([
@@ -720,24 +721,16 @@ export function isPrivateSwapDestinationSupported(
 }
 
 export function resolveLockedWalletSwapSourceToken(input: {
-  readonly requestedToken: RheaSwapToken | null
+  readonly requestedAssetId: string | null
   readonly sourceTokens: readonly RheaSwapToken[]
   readonly walletSourceTokens: readonly RheaSwapToken[]
 }): RheaSwapToken | null {
-  if (!input.requestedToken) return null
-  const sourceIdentity = (token: RheaSwapToken) =>
-    `${token.assetId}:${token.rheaAddress}:${token.isNative}`
-  const walletSourceIds = new Set(input.walletSourceTokens.map(sourceIdentity))
-  return (
-    input.sourceTokens.find(
-      token =>
-        walletSourceIds.has(sourceIdentity(token)) &&
-        token.assetId === input.requestedToken?.assetId &&
-        token.rheaChainId === input.requestedToken.rheaChainId &&
-        token.rheaAddress === input.requestedToken.rheaAddress &&
-        token.isNative === input.requestedToken.isNative
-    ) ?? null
-  )
+  const { requestedAssetId, sourceTokens, walletSourceTokens } = input
+  if (!requestedAssetId) return null
+  const requested =
+    sourceTokens.find(token => getCrossChainSendWalletAssetId(token) === requestedAssetId) ??
+    sourceTokens.find(token => token.assetId === requestedAssetId)
+  return requested && findSwapTokenInCatalog(walletSourceTokens, requested) ? requested : null
 }
 
 function matchesCatalogDestinationAsset(token: RheaSwapToken, destinationAsset: string): boolean {

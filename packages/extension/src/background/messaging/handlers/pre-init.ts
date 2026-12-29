@@ -6,12 +6,17 @@ import { handleEvmWalletChoiceMessage } from '../../chains/evm/evm-wallet-choice
 import { deliverDappEvent } from '../../dapp/dapp-document'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
 import { handleExtensionUpdateMessage } from '../../surface/extension-update'
+import { accountContextTransition } from '../../account/account-context-transition'
+import { pendingRequestsManager } from '../../surface/pending-requests'
+import { hasPendingLedgerSigning } from '../../hardware/ledger-signing-coordinator'
+import { syncScheduler } from '../../sync/sync-scheduler'
 import { waitForHydration } from '@/store/wallet-store'
 import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { enqueueWalletSessionTransition } from '../../wallet/session-transitions'
 import {
   cancelKeystoneEvmSigning,
   getKeystoneEvmSigningRequest,
+  hasPendingKeystoneSigning,
   submitKeystoneEvmSigningResponse
 } from '../../hardware/keystone-evm-message-signing'
 import {
@@ -22,6 +27,18 @@ import {
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 
 type RuntimeSendResponse = (response?: unknown) => void
+
+function canRestartForUpdate(): boolean {
+  return (
+    !backgroundState.networkRestartRequired &&
+    !backgroundState.walletLockCleanupPending &&
+    !accountContextTransition.isPending &&
+    !pendingRequestsManager.isPending &&
+    !hasPendingLedgerSigning() &&
+    !hasPendingKeystoneSigning() &&
+    !syncScheduler.isTxPaused()
+  )
+}
 
 export function handlePreInitRuntimeMessage(
   message: unknown,
@@ -112,15 +129,7 @@ export function handlePreInitRuntimeMessage(
       )
     return true
   }
-  if (
-    handleExtensionUpdateMessage(
-      message,
-      sender,
-      sendResponse,
-      () => !backgroundState.networkRestartRequired && !backgroundState.walletLockCleanupPending
-    )
-  )
-    return true
+  if (handleExtensionUpdateMessage(message, sender, sendResponse, canRestartForUpdate)) return true
 
   if (mempool.handleMessage(message, sender, sendResponse)) return true
 

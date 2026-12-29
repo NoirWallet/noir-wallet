@@ -107,7 +107,7 @@ export function usePortfolio({
     ? 'loading'
     : portfolioSnapshotStatus
 
-  const shieldBalanceScope =
+  const activeAccountScope =
     !accountContextChanging &&
     effectiveWalletId &&
     effectiveAccountId &&
@@ -116,9 +116,9 @@ export function usePortfolio({
       ? { network: currentNetwork, keyDomainId: effectiveWalletId, accountId: effectiveAccountId }
       : null
   const shieldBalances = useShieldBalances({
-    active: isShieldView && shieldBalanceScope !== null,
+    active: isShieldView && activeAccountScope !== null,
     enabled: homeActions.canManageNear,
-    scope: shieldBalanceScope,
+    scope: activeAccountScope,
     hardware: interactionRequired,
     authorizationPath: '/shield-provider?provider=near-confidential'
   })
@@ -128,7 +128,6 @@ export function usePortfolio({
     shieldBalances.balances === null &&
     !shieldBalances.loading &&
     shieldBalances.errorCode === 'authorization_required'
-  const accountActionsReady = shieldBalanceScope !== null
   const canSwapShield = homeActions.providersFor('swap').length > 0
   const nativeZecSwapContext = {
     account: storageV2Account,
@@ -281,7 +280,7 @@ export function usePortfolio({
     showShieldBalanceLoading,
     showNearConfidentialSetup,
     availability: {
-      accountActionsReady,
+      activeAccountScope,
       canSwapShield,
       canSwapNativeZec,
       shieldSendProviders,

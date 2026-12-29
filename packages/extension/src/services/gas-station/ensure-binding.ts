@@ -103,12 +103,14 @@ export function isBoundAddress(
 async function bindGasStationAddress(
   family: GasStationBindingFamily,
   address: string,
-  failureMessage: string
+  failureMessage: string,
+  primary: boolean
 ): Promise<void> {
   const response: unknown = await chrome.runtime.sendMessage({
     type: 'GAS_STATION_BIND_ADDRESS',
     family,
-    address
+    address,
+    ...(primary ? { primary: true } : {})
   })
   if (
     !response ||
@@ -123,11 +125,8 @@ async function bindGasStationAddress(
   }
 }
 
-/** Reuse a verified popup-session binding, otherwise query and bind the active address. */
-export async function ensureGasStationAddressBound(input: {
+interface BindingContext {
   readonly scope: string
-  readonly family: GasStationBindingFamily
-  readonly address: string
   readonly api: Pick<GasStationApi, 'bindings'>
   readonly signal?: AbortSignal
   readonly isCurrent?: () => boolean
@@ -135,9 +134,19 @@ export async function ensureGasStationAddressBound(input: {
   readonly bindAddress?: (
     family: GasStationBindingFamily,
     address: string,
-    failureMessage: string
+    failureMessage: string,
+    primary: boolean
   ) => Promise<void>
-}): Promise<string> {
+}
+
+interface BindingAddress {
+  readonly family: GasStationBindingFamily
+  readonly address: string
+}
+
+export async function ensureGasStationAddressBound(
+  input: BindingContext & BindingAddress & { readonly primary?: boolean }
+): Promise<string> {
   const address = normalizeGasStationBindingAddress(input.family, input.address)
   if (!address) throw new GasStationBindingError('Gas Station address is unavailable')
   if (input.family === 'zec' && !isGasStationZecBindingAddress(address)) {
@@ -162,37 +171,29 @@ export async function ensureGasStationAddressBound(input: {
   const bindings = await input.api.bindings([`${input.family}:${address}`], input.signal)
   assertCurrent()
   if (!bindings.items.some(item => isBoundAddress(input.family, address, item))) {
-    await (input.bindAddress ?? bindGasStationAddress)(input.family, address, failureMessage)
+    await (input.bindAddress ?? bindGasStationAddress)(
+      input.family,
+      address,
+      failureMessage,
+      input.primary === true
+    )
     assertCurrent()
   }
   store.setVerifiedBinding(input.scope, input.family, address)
   return address
 }
 
-/** Bind refund addresses from the Gas Station signing wallet, including later derived accounts. */
-export async function ensureGasStationDepositRefundBound(input: {
-  readonly mainKeyDomainId: string | null | undefined
-  readonly keyDomainId: string
-  readonly scope: string
-  readonly family: GasStationBindingFamily
-  readonly address: string
-  readonly api: Pick<GasStationApi, 'bindings'>
-  readonly signal?: AbortSignal
-  readonly isCurrent?: () => boolean
-  readonly bindFailureMessage?: string
-  readonly bindAddress?: (
-    family: GasStationBindingFamily,
-    address: string,
-    failureMessage: string
-  ) => Promise<void>
-}): Promise<void> {
-  if (
-    !isMainWalletWithdrawalAccount({
-      mainKeyDomainId: input.mainKeyDomainId,
-      keyDomainId: input.keyDomainId
-    })
-  ) {
-    return
+export async function ensureGasStationDepositBindings(
+  input: BindingContext & {
+    readonly mainKeyDomainId: string | null | undefined
+    readonly keyDomainId: string
+    readonly refund: BindingAddress | null
+    readonly credit: BindingAddress
   }
-  await ensureGasStationAddressBound(input)
+): Promise<void> {
+  const { mainKeyDomainId, keyDomainId, refund, credit, ...context } = input
+  if (refund && isMainWalletWithdrawalAccount({ mainKeyDomainId, keyDomainId })) {
+    await ensureGasStationAddressBound({ ...context, ...refund })
+  }
+  await ensureGasStationAddressBound({ ...context, ...credit, primary: true })
 }

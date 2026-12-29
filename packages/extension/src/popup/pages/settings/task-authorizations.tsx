@@ -106,7 +106,7 @@ function AuthorizationCard({
         </Row>
         {authorization.chain === 'bsc'
           ? authorization.tokens.map(token => (
-              <Row key={token.mint} label={t('tasks.mayBuy')}>
+              <Row key={token.mint} label={t('tasks.tradesWithoutAsking')}>
                 <span className="font-mono text-xs" title={token.mint}>
                   {formatSortAddress(token.mint)}
                 </span>

@@ -97,13 +97,13 @@ async function calculateEvmMaximum(
           },
           prepareOptions
         )
+  const affordableAmount = (fee: bigint) =>
+    availableRaw - fee - (fee + 3n) / 4n - additionalValueRaw
+  let amountRaw = isNative ? affordableAmount(evmMaximumFeeRaw(estimate)) : availableRaw
   if (isNative && !transaction && estimate.amountIndependent !== true) {
-    const initialFee = evmMaximumFeeRaw(estimate)
-    const initialMaximum = availableRaw - initialFee - (initialFee + 3n) / 4n
-    let candidate = initialMaximum < availableRaw / 2n ? initialMaximum : availableRaw / 2n
-    let settled = false
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (candidate <= 0n) break
+    let candidate = amountRaw
+    amountRaw = 0n
+    for (let attempt = 0; attempt < 6 && candidate > 0n; attempt += 1) {
       const checked = await evm.estimateFee(
         {
           assetId: input.source.asset.asset.id,
@@ -113,28 +113,26 @@ async function calculateEvmMaximum(
         prepareOptions
       )
       const fee = evmMaximumFeeRaw(checked)
-      const next = availableRaw - fee - (fee + 3n) / 4n
-      if (next === candidate) {
+      const affordable = affordableAmount(fee)
+      if (candidate <= affordable) {
         estimate = checked
-        settled = true
+        amountRaw = candidate
         break
       }
-      candidate = next
+      const driftReserve = (fee + 99n) / 100n
+      candidate =
+        candidate - affordable <= driftReserve && affordable > driftReserve
+          ? affordable - driftReserve
+          : affordable
     }
-    if (!settled) throw new Error('Unable to calculate a spendable EVM maximum')
+    if (amountRaw === 0n) throw new Error('Unable to calculate a spendable EVM maximum')
   }
-  const feeRaw = evmMaximumFeeRaw(estimate)
-  // Max needs room for a fresh RHEA quote and EVM fee calculation before signing.
-  const feeHeadroomRaw = (feeRaw + 3n) / 4n
-  const amountRaw = isNative
-    ? availableRaw - feeRaw - feeHeadroomRaw - additionalValueRaw
-    : availableRaw
   if (amountRaw <= 0n) {
     throw new InsufficientBalanceError(input.source.networkFeeAsset.metadata.symbol)
   }
   return Object.freeze({
     amountRaw: amountRaw.toString(),
-    networkFeeRaw: feeRaw.toString(),
+    networkFeeRaw: evmMaximumFeeRaw(estimate).toString(),
     networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
     networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals,
     expiresAt: Date.now() + 30_000,

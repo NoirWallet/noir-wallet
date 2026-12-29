@@ -42,7 +42,7 @@ test('native Max checks the candidate amount when a contract changes gas use', a
   assert.ok(amounts.includes(maximum.amountRaw))
 })
 
-test('native Max refuses a value-sensitive gas estimate that does not settle', async () => {
+test('native Max keeps the checked value when a smaller amount lowers the fee', async () => {
   const balanceRaw = 1_000n
   const transfer = createQuoteDepositTransferClient({
     evm: {
@@ -52,6 +52,31 @@ test('native Max refuses a value-sensitive gas estimate that does not settle', a
       })
     }
   })
+  const maximum = await transfer.estimateMaximum(maximumInput(balanceRaw))
+  assert.equal(maximum.amountRaw, '750')
+  assert.equal(maximum.networkFeeRaw, '100')
+  assert.equal(maximum.evmFeeEstimate.maximumFeeWei, '100')
+})
+
+test('native Max tolerates small Arbitrum fee drift but rejects unchecked values', async () => {
+  const amounts = []
+  let increment = 1n
+  const transfer = createQuoteDepositTransferClient({
+    evm: {
+      estimateTransferFee: async (intent, options) => {
+        assert.equal(options.feeTier, 'standard')
+        amounts.push(intent.amountRaw)
+        return { maximumFeeWei: (21_428n + increment * BigInt(amounts.length)).toString() }
+      }
+    }
+  })
+  const balanceRaw = 1_000_000n
+  const maximum = await transfer.estimateMaximum(maximumInput(balanceRaw, 'eip155:42161'))
+  assert.equal(maximum.amountRaw, amounts.at(-1))
+  assert.equal(maximum.networkFeeRaw, '21431')
+  assert.ok(BigInt(maximum.amountRaw) > balanceRaw / 2n)
+  assert.ok(BigInt(maximum.amountRaw) + 26_789n <= balanceRaw)
+  increment = 10_000n
   await assert.rejects(
     transfer.estimateMaximum(maximumInput(balanceRaw)),
     /Unable to calculate a spendable EVM maximum/

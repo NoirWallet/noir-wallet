@@ -17,6 +17,7 @@ import { NearNamedAccountForm } from '@/popup/components/near/NearNamedAccountFo
 import {
   nearAccountNamePrefixValidation,
   nearCalculatedImplicitAddress,
+  nearNamedAccountErrorText,
   nearNamedAccountErrorView,
   type NearAccountKind
 } from '@/popup/components/near/near-account-ui-model'
@@ -28,6 +29,10 @@ import { accountNetworksClient } from '@/services/account/account-networks-clien
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { createOnboardingWallet } from '@/services/wallet/onboarding'
+import {
+  accountNetworkFamiliesWithoutSelection,
+  type AccountNetworkFamily
+} from '@/core/wallet/account-network-selection'
 import { useWalletStore } from '@/store/wallet-store'
 import { NearImportAccountPage } from './near-import-account-page'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
@@ -108,6 +113,9 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
   const [commitCreated, setCommitCreated] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const phraseInMemory = useOnboardingStore(state => state.seedPhrase.length > 0)
+  const onboardingFamilies = useOnboardingStore(state => state.selectedNetworkFamilies)
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const wallets = useWalletStore(state => state.wallets)
   const scope = useRef<NearAccountScope | null>(null)
   const left = useRef(false)
   const skippingRef = useRef(false)
@@ -167,7 +175,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       if (view.type === 'confirming') dispatch({ type: 'confirming' })
       else if (view.type === 'pending') {
         dispatch({ type: 'resume', namePrefix: nearAccountNamePrefix(view.nearAccountId) })
-      } else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+      } else if (view.type === 'failure') dispatch(view)
       if (!cancelled) setReady(true)
     })().catch(() => {
       if (!cancelled && !left.current) {
@@ -317,10 +325,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
       if (left.current || skippingRef.current) return
       if (opened.status !== 'created') {
         const view = namedAccountCreationView(opened)
-        dispatch({
-          type: 'failure',
-          error: view.type === 'failure' ? view.error : 'unavailable'
-        })
+        dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
         return
       }
       setChainCreated(true)
@@ -368,7 +373,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         return
       }
       if (view.type === 'failure') {
-        dispatch({ type: 'failure', error: view.error })
+        dispatch(view)
         return
       }
       dispatch({ type: 'ended' })
@@ -377,7 +382,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     const view = namedAccountCreationView(result)
     if (view.type === 'success') finish()
     else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-    else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+    else if (view.type === 'failure') dispatch(view)
   }
 
   const confirmDeferredImplicit = () => {
@@ -400,10 +405,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         if (left.current || skippingRef.current) return
         if (opened.status !== 'created') {
           const view = namedAccountCreationView(opened)
-          dispatch({
-            type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
-          })
+          dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
           return
         }
         setChainCreated(true)
@@ -441,10 +443,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         if (left.current) return
         if (created.status !== 'created') {
           const view = namedAccountCreationView(created)
-          dispatch({
-            type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
-          })
+          dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
           return
         }
         const dropped = await requestNearNamedMlDsaDelete(current)
@@ -502,10 +501,22 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     : addAccountScope
       ? { kind: 'choice' }
       : { kind: 'recovery-create' }
-  const skipVisible = nearOnboardingSkipVisible(skipEntry)
+  const recoveryScope = skipEntry.kind === 'recovery-create' ? scope.current : null
+  const recoveryAccount = recoveryScope
+    ? (wallets
+        .find(wallet => wallet.id === recoveryScope.walletId)
+        ?.accounts.find(item => item.id === recoveryScope.accountId) ?? null)
+    : null
+  const skipSelected: readonly AccountNetworkFamily[] | null = deferred
+    ? onboardingFamilies
+    : recoveryAccount
+      ? (recoveryAccount.networkSelections?.[currentNetwork] ??
+        accountNetworkFamiliesWithoutSelection())
+      : null
+  const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
   const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const busy = skipping || form.phase !== 'idle'
-  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+  const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
   const kindSelector = (
     <div className="mb-5">
       <NearAccountKindSelector
@@ -553,12 +564,10 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
                       replace(skipped.path)
                       return
                     }
-                    const seedLength = useOnboardingStore.getState().seedPhrase.length
                     await persistNearOnboardingSkip({
                       status: 'written',
                       walletId: scope.current?.walletId,
-                      accountId: scope.current?.accountId,
-                      wordCount: seedLength === 12 || seedLength === 24 ? seedLength : null
+                      accountId: scope.current?.accountId
                     })
                     if (!scope.current) rememberWalletScope()
                     finish()
@@ -585,6 +594,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
           availability={form.availability}
           phase={form.phase}
           error={form.error}
+          message={form.message}
           canAbandon={form.canAbandon}
           leading={kindSelector}
           onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
@@ -600,7 +610,7 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
             {kindSelector}
             {errorView && (
               <p role="alert" className="text-sm text-danger">
-                {t(`onboarding.${errorView.messageKey}`)}
+                {nearNamedAccountErrorText(errorView, t)}
               </p>
             )}
           </div>

@@ -9,6 +9,7 @@ export interface NearNamedAccountFormState {
   readonly availability: NearNamedAccountAvailability
   readonly phase: NearNamedAccountPhase
   readonly error: NearNamedAccountError | null
+  readonly message: string | null
   readonly canAbandon: boolean
 }
 
@@ -22,7 +23,11 @@ export type NearNamedAccountFormAction =
   | { readonly type: 'confirming' }
   | { readonly type: 'idle' }
   | { readonly type: 'ended' }
-  | { readonly type: 'failure'; readonly error: NearNamedAccountError }
+  | {
+      readonly type: 'failure'
+      readonly error: NearNamedAccountError
+      readonly message?: string | null
+    }
   | { readonly type: 'resume'; readonly namePrefix: string }
 
 const STICKY_CREATION_ERRORS = new Set<NearNamedAccountError>([
@@ -43,6 +48,7 @@ export const INITIAL_NEAR_NAMED_ACCOUNT_FORM: NearNamedAccountFormState = Object
   availability: 'idle',
   phase: 'idle',
   error: null,
+  message: null,
   canAbandon: true
 })
 
@@ -52,7 +58,13 @@ export function reduceNearNamedAccountForm(
 ): NearNamedAccountFormState {
   if (action.type === 'prefix') {
     if (state.phase !== 'idle') return state
-    return { ...state, namePrefix: action.namePrefix, availability: 'idle', error: null }
+    return {
+      ...state,
+      namePrefix: action.namePrefix,
+      availability: 'idle',
+      error: null,
+      message: null
+    }
   }
   if (
     state.phase !== 'idle' &&
@@ -68,10 +80,10 @@ export function reduceNearNamedAccountForm(
   switch (action.type) {
     case 'checking':
       if (nearNamedAccountCreationFailureSticks(state.error)) return state
-      return { ...state, availability: 'checking', error: null }
+      return { ...state, availability: 'checking', error: null, message: null }
     case 'available':
       if (nearNamedAccountCreationFailureSticks(state.error)) return state
-      return { ...state, availability: 'available', error: null }
+      return { ...state, availability: 'available', error: null, message: null }
     case 'taken':
       return { ...state, availability: 'taken' }
     case 'check-unavailable':
@@ -82,7 +94,7 @@ export function reduceNearNamedAccountForm(
         canAbandon: true
       }
     case 'creating':
-      return { ...state, phase: 'creating', error: null, canAbandon: false }
+      return { ...state, phase: 'creating', error: null, message: null, canAbandon: false }
     case 'confirming':
       return { ...state, phase: 'confirming', canAbandon: false }
     case 'idle':
@@ -91,6 +103,7 @@ export function reduceNearNamedAccountForm(
         phase: 'idle',
         availability: 'idle',
         error: null,
+        message: null,
         canAbandon: true
       }
     case 'ended':
@@ -102,6 +115,7 @@ export function reduceNearNamedAccountForm(
         phase: 'idle',
         availability: 'idle',
         error: null,
+        message: null,
         canAbandon: true
       }
     case 'failure':
@@ -109,6 +123,7 @@ export function reduceNearNamedAccountForm(
         ...state,
         phase: 'idle',
         error: action.error,
+        message: action.message ?? null,
         canAbandon: true,
         availability: action.error === 'taken' ? 'taken' : 'idle'
       }

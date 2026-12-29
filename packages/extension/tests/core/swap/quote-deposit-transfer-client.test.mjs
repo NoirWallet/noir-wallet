@@ -7,6 +7,7 @@ import {
   createRheaSwapBinding,
   getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
+  resolveSelectedWalletOwnedQuoteAsset,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
@@ -14,12 +15,16 @@ import {
   selectWalletOwnedQuoteAssetExecution,
   submitZcashQuoteDeposit
 } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
+import {
+  cancelLedgerWalletSession,
+  completeRemoteLedgerWalletWork,
+  listLedgerWalletWork,
+  markLedgerWalletHostMounted,
+  subscribeLedgerWalletSession,
+  unmarkLedgerWalletHostMounted
+} from '../../../src/services/hardware/ledger-wallet-session.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import {
-  nearDirectCatalogToken,
-  nearDirectQuoteAsset
-} from '../../../src/core/chains/near/near-incognito-move.ts'
 import { mergeTokenCatalogs } from '../../../src/services/swap/swap-catalog-loading.ts'
 import {
   buildPublicPrivateSendPreviewRequest,
@@ -161,6 +166,131 @@ test('ZEC deposits bind the reviewed account and never fall back from PCZT to lo
   expect(sent).toEqual([
     { ...payment, txType: 'swap', expectedAccountKey: 'mainnet_wallet_account' }
   ])
+})
+
+test('Ledger ZEC swap submission returns the local transaction id created for the broadcast', async () => {
+  const accountKey = 'mainnet_wallet_account'
+  const transactionId = 'tx-ledger-swap'
+  const txHash = 'ledger-swap-hash'
+  const sessionStore = new Map()
+  const originalChrome = globalThis.chrome
+  const originalIndexedDb = globalThis.indexedDB
+  globalThis.chrome = {
+    storage: {
+      session: {
+        async set(values) {
+          for (const [key, value] of Object.entries(values)) sessionStore.set(key, value)
+        },
+        async get(key) {
+          if (typeof key === 'string') {
+            return sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {}
+          }
+          return {}
+        }
+      }
+    }
+  }
+  globalThis.indexedDB = {
+    open() {
+      const request = {}
+      queueMicrotask(() => {
+        request.result = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            return {
+              objectStore() {
+                return {
+                  get() {
+                    const read = {}
+                    queueMicrotask(() => {
+                      read.result = [
+                        {
+                          id: transactionId,
+                          txHash,
+                          status: 'pending',
+                          type: 'swap',
+                          amount: '1',
+                          to: 'deposit',
+                          from: 'source',
+                          fromType: 'shielded',
+                          fee: '0.0001',
+                          timestamp: 1,
+                          network: 'mainnet',
+                          quoteBinding: {
+                            provider: 'rhea-cross-chain-dex',
+                            depositAddress: 'deposit',
+                            quoteHandle: 'rhea-quote:ledger'
+                          }
+                        }
+                      ]
+                      read.onsuccess()
+                    })
+                    return read
+                  }
+                }
+              }
+            }
+          },
+          close() {}
+        }
+        request.onsuccess()
+      })
+      return request
+    }
+  }
+
+  markLedgerWalletHostMounted()
+  const completed = new Set()
+  const stop = subscribeLedgerWalletSession(() => {
+    queueMicrotask(() => {
+      for (const work of listLedgerWalletWork()) {
+        if (completed.has(work.id)) continue
+        completed.add(work.id)
+        completeRemoteLedgerWalletWork(work.id, txHash)
+      }
+    })
+  })
+
+  try {
+    const ledger = depositAccount({
+      kind: 'hardware',
+      hardware: { vendor: 'ledger', capabilities: ['zcash'] }
+    })
+    await expect(
+      submitZcashQuoteDeposit(
+        { network: 'mainnet', walletId: 'wallet', accountId: 'account', account: ledger },
+        {
+          to: 'deposit',
+          amount: '1',
+          from: 'source',
+          fromType: 'shielded',
+          fee: '0.0001',
+          marginalFeeZats: 5000,
+          feeQuoteId: 'fee-1',
+          quoteBinding: {
+            provider: 'rhea-cross-chain-dex',
+            depositAddress: 'deposit',
+            quoteHandle: 'rhea-quote:ledger'
+          }
+        },
+        async () => {
+          throw new Error('software send must not run')
+        }
+      )
+    ).resolves.toEqual({
+      step: 'success',
+      txHash,
+      transactionId,
+      accountKey,
+      monitored: true
+    })
+  } finally {
+    stop()
+    cancelLedgerWalletSession()
+    unmarkLedgerWalletHostMounted()
+    globalThis.chrome = originalChrome
+    globalThis.indexedDB = originalIndexedDb
+  }
 })
 
 function portfolio() {
@@ -608,28 +738,6 @@ test.describe('quote deposit transfer client', () => {
     return model
   }
 
-  function directQuotePrefersNativeIdentity(native, wrapped) {
-    const nativeQuote = nearDirectQuoteAsset({
-      id: NEAR_ASSET_ID,
-      chainId: NEAR_CHAIN_ID,
-      kind: 'native',
-      reference: '397'
-    })
-    const wrappedQuote = nearDirectQuoteAsset({
-      id: WNEAR_ASSET_ID,
-      chainId: NEAR_CHAIN_ID,
-      kind: 'token',
-      reference: 'wrap.near'
-    })
-    const prefers = (quote, expected) =>
-      Boolean(
-        quote &&
-        nearDirectCatalogToken([native, wrapped], quote) === expected &&
-        nearDirectCatalogToken([wrapped, native], quote) === expected
-      )
-    return prefers(nativeQuote, native) && prefers(wrappedQuote, wrapped)
-  }
-
   test('selects the native NEAR confidential destination when a wNEAR row shares its asset id', () => {
     const model = portfolioWithWrappedNear()
     const native = nearWrapCatalogRow(true)
@@ -646,7 +754,7 @@ test.describe('quote deposit transfer client', () => {
     expect(select([wrapped, native])).toBe(native)
   })
 
-  test('selects the wNEAR confidential destination when it shares the native NEAR asset id', t => {
+  test('selects the wNEAR confidential destination when it shares the native NEAR asset id', () => {
     const model = portfolioWithWrappedNear()
     const native = nearWrapCatalogRow(true)
     const wrapped = nearWrapCatalogRow(false)
@@ -658,21 +766,8 @@ test.describe('quote deposit transfer client', () => {
         portfolio: model,
         receiveTargets
       })
-    const selected = select([native, wrapped])
-    const reversed = select([wrapped, native])
-    if (
-      (selected !== wrapped || reversed !== wrapped) &&
-      !directQuotePrefersNativeIdentity(native, wrapped)
-    ) {
-      // nearDirectQuoteAsset still rejects near:mainnet/nep141:wrap.near, and
-      // nearDirectCatalogToken returns the first shared nep141:wrap.near row.
-      t.skip(
-        'nearDirectQuoteAsset/nearDirectCatalogToken do not yet prefer isNative for native NEAR and wNEAR'
-      )
-      return
-    }
-    expect(selected).toBe(wrapped)
-    expect(reversed).toBe(wrapped)
+    expect(select([native, wrapped])).toBe(wrapped)
+    expect(select([wrapped, native])).toBe(wrapped)
   })
 
   test('keeps native NEAR and wNEAR as NEAR-family confidential funding sources', () => {
@@ -690,28 +785,28 @@ test.describe('quote deposit transfer client', () => {
 
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: native,
+        requestedAssetId: NEAR_ASSET_ID,
         sourceTokens: [wrapped, native],
         walletSourceTokens: [wrapped, native]
       })
     ).toBe(native)
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: wrapped,
+        requestedAssetId: WNEAR_ASSET_ID,
         sourceTokens: [native, wrapped],
         walletSourceTokens: [native, wrapped]
       })
     ).toBe(wrapped)
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: native,
+        requestedAssetId: NEAR_ASSET_ID,
         sourceTokens: [native, wrapped],
         walletSourceTokens: [wrapped]
       })
     ).toBeNull()
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: wrapped,
+        requestedAssetId: WNEAR_ASSET_ID,
         sourceTokens: [native, wrapped],
         walletSourceTokens: [native]
       })
@@ -736,14 +831,14 @@ test.describe('quote deposit transfer client', () => {
 
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: bnb,
+        requestedAssetId: bnb.assetId,
         sourceTokens: [usdc, bnb],
         walletSourceTokens: [usdc, bnb]
       })
     ).toBe(bnb)
     expect(
       resolveLockedWalletSwapSourceToken({
-        requestedToken: bnb,
+        requestedAssetId: bnb.assetId,
         sourceTokens: [usdc],
         walletSourceTokens: [usdc]
       })
@@ -1016,7 +1111,7 @@ test.describe('quote deposit transfer client', () => {
     }
     await expect(
       client.estimateMaximum({ source, depositAddress: 'alice.near' })
-    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5' })
+    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5', maximumFeeRaw: '700' })
     expect(rejected).toEqual(['near-max'])
   })
 
@@ -1404,6 +1499,61 @@ test.describe('quote deposit transfer client', () => {
         mappings
       }).map(candidate => candidate.blockchain)
     ).toEqual(['eth', 'btc', 'eth'])
+  })
+
+  test('resolves a selected NEAR catalog token at zero when the portfolio omitted it', () => {
+    const eth = {
+      ...token('nep141:eth.bridge.near', 'near', 18),
+      rheaChainId: 'near',
+      contractAddress: 'eth.bridge.near',
+      symbol: 'ETH'
+    }
+    const model = portfolio()
+    expect(resolveWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)).toBeNull()
+    expect(
+      listWalletSwapSourceTokens([eth], model, receiveTargets, {
+        includeZcash: false,
+        mappings
+      })
+    ).toEqual([])
+    expect(
+      resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)
+    ).toMatchObject({
+      family: 'near',
+      sourceAssetId: 'nep141:eth.bridge.near',
+      refundAddress: 'alice.near',
+      asset: {
+        asset: { id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near` },
+        metadata: { decimals: 18 },
+        balance: {
+          availableRaw: '0',
+          mainRaw: '0',
+          privateOnchainRaw: '0'
+        }
+      },
+      networkFeeAsset: { asset: { id: NEAR_ASSET_ID } }
+    })
+
+    const held = {
+      asset: {
+        id: `${NEAR_CHAIN_ID}/nep141:eth.bridge.near`,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'eth.bridge.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'ETH', decimals: 18 },
+      balance: {
+        availableRaw: '2963',
+        mainRaw: '2963',
+        privateOnchainRaw: '0'
+      }
+    }
+    model.assets.push(held)
+    expect(
+      resolveSelectedWalletOwnedQuoteAsset(eth, model, receiveTargets, mappings)?.asset.balance
+        .availableRaw
+    ).toBe('2963')
   })
 
   test('resolves a managed destination address even when the destination Token is not enabled', () => {

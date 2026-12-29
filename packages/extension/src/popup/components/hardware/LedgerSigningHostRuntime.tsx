@@ -32,6 +32,7 @@ import {
   enqueueIncognitoLedgerWork,
   failLedgerWalletWork,
   getLedgerWalletSession,
+  ledgerClusterSigningLocked,
   ledgerInlineHostMatches,
   listLedgerWalletWork,
   readLedgerWalletWork,
@@ -678,7 +679,12 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         ),
         t
       })
-      await enqueueCoordinatorLedgerWork({ requestId, title, network })
+      await enqueueCoordinatorLedgerWork({
+        requestId,
+        title,
+        network,
+        clusterTransfer: view.clusterTransfer
+      })
     } catch (cause) {
       if (cause instanceof Error && cause.message === 'Ledger signing was cancelled') return
       setError(cause instanceof Error ? cause.message : t('ledgerApproval.signingCouldNotStart'))
@@ -831,6 +837,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
   }, [chainEndpointSettings, networkMode, t])
 
   async function cancelActive(): Promise<void> {
+    if (ledgerClusterSigningLocked(getLedgerWalletSession())) return
     const active = getLedgerWalletSession().steps.find(
       step => step.status === 'waiting' || step.status === 'signing' || step.status === 'failed'
     )
@@ -959,6 +966,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
             : undefined
         }
         onClose={() => void cancelActive()}
+        rejectDisabled={ledgerClusterSigningLocked(session)}
       />
       <LedgerDeviceSheets
         state={handoffActive ? initialLedgerApprovalState() : approval}

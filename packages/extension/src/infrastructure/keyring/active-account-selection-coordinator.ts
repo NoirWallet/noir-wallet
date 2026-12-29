@@ -32,6 +32,7 @@ export interface SelectActiveAccountInput {
 export interface SelectActiveAccountResult {
   readonly status: 'selected' | 'already-selected' | 'storage-v2-inactive'
   readonly generationId?: StorageV2GenerationId
+  readonly sourceGenerationId?: StorageV2GenerationId
 }
 
 const TEXT_ENCODER = new TextEncoder()
@@ -112,6 +113,11 @@ export class ActiveAccountSelectionCoordinator {
       }
 
       const target = await deriveGeneration(pointer, input)
+      const selected = Object.freeze({
+        status: 'selected' as const,
+        generationId: target.generationId,
+        sourceGenerationId: pointer.generationId
+      })
       const createdAt = Math.max(source.manifest.verifiedAt, pointer.committedAt)
       const snapshot = buildActiveAccountSelectionSnapshot({
         source,
@@ -135,12 +141,12 @@ export class ActiveAccountSelectionCoordinator {
         )
       } catch (error) {
         if (await this.resolveOrDiscardTarget(target.generationId)) {
-          return Object.freeze({ status: 'selected', generationId: target.generationId })
+          return selected
         }
         throw error
       }
       if (commitStatus === 'committed') {
-        return Object.freeze({ status: 'selected', generationId: target.generationId })
+        return selected
       }
       if (commitStatus !== 'active-generation-changed') {
         await this.resolveOrDiscardTarget(target.generationId)
@@ -148,7 +154,7 @@ export class ActiveAccountSelectionCoordinator {
       }
 
       if (await this.resolveOrDiscardTarget(target.generationId)) {
-        return Object.freeze({ status: 'selected', generationId: target.generationId })
+        return selected
       }
     }
     throw new Error('Active Account selection changed concurrently too many times')

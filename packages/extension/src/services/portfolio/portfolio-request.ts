@@ -46,9 +46,16 @@ export async function readPortfolioRequest(
   const matches = async () =>
     current === readCurrentCoordinator() &&
     (scope
-      ? current.isActiveAccount(scope)
-      : message.expectedWalletId === undefined && message.expectedAccountId === undefined)
-  if (!(await matches())) throw new Error('Portfolio Account changed')
+      ? await current.isActiveAccount(scope)
+      : message.expectedWalletId === undefined && message.expectedAccountId === undefined) &&
+    current === readCurrentCoordinator()
+  const adoptReplacement = async () => {
+    const next = readCurrentCoordinator()
+    if (!scope || !next || next === current) throw new Error('Portfolio Account changed')
+    current = next
+    if (!(await matches())) throw new Error('Portfolio Account changed')
+  }
+  if (!(await matches())) await adoptReplacement()
 
   const channel = message.channel
   const refresh = message.action === 'refresh'
@@ -57,46 +64,52 @@ export async function readPortfolioRequest(
     : undefined
   const refreshAll = refresh && channel === undefined && !chainIds
   const waitForDiscovery = refreshAll && message.waitForTokenDiscovery === true && scope !== null
-  let model: PortfolioReadModel | null
-  if (channel === 'confidential') {
-    const source = dependencies.readConfidentialSource()
-    if (
-      !refresh ||
-      !scope ||
-      !source ||
-      !(await dependencies.hasUnlockSession()) ||
-      !(await matches())
-    ) {
-      throw Object.assign(new Error('Shield balance unavailable'), {
-        balanceErrorCode: 'account_unavailable'
-      })
-    }
-    await dependencies.refreshConfidentialBalance(
-      {
-        coordinator: source,
-        isCurrentBalanceScope: async () =>
-          source === dependencies.readConfidentialSource() &&
-          (await dependencies.hasUnlockSession()) &&
-          (await matches())
-      },
-      {
-        scope: { network: DEFAULT_NETWORK, ...scope },
-        authorize: message.authorize === true,
-        automatic: message.automatic === true
-      }
-    )
-    model = await coordinator.readCachedActive()
-  } else {
-    model = refresh
-      ? await coordinator.refreshActive(chainIds, {
-          automatic: message.automatic === true,
-          refreshConfidential: message.refreshConfidential !== false
+  const readActive = async () => {
+    if (channel === 'confidential') {
+      const source = dependencies.readConfidentialSource()
+      if (
+        !refresh ||
+        !scope ||
+        !source ||
+        !(await dependencies.hasUnlockSession()) ||
+        !(await matches())
+      ) {
+        throw Object.assign(new Error('Shield balance unavailable'), {
+          balanceErrorCode: 'account_unavailable'
         })
-      : await coordinator.readCachedActive()
+      }
+      await dependencies.refreshConfidentialBalance(
+        {
+          coordinator: source,
+          isCurrentBalanceScope: async () =>
+            source === dependencies.readConfidentialSource() &&
+            (await dependencies.hasUnlockSession()) &&
+            (await matches())
+        },
+        {
+          scope: { network: DEFAULT_NETWORK, ...scope },
+          authorize: message.authorize === true,
+          automatic: message.automatic === true
+        }
+      )
+      return current.readCachedActive()
+    } else {
+      return refresh
+        ? current.refreshActive(chainIds, {
+            automatic: message.automatic === true,
+            refreshConfidential: message.refreshConfidential !== false
+          })
+        : current.readCachedActive()
+    }
   }
-  if (!(await matches())) throw new Error('Portfolio Account changed')
+  let model = await readActive()
+  if (!(await matches())) {
+    await adoptReplacement()
+    model = await readActive()
+    if (!(await matches())) throw new Error('Portfolio Account changed')
+  }
 
-  if (waitForDiscovery && model && coordinator.supportsTokenDiscovery(model)) {
+  if (waitForDiscovery && model && current.supportsTokenDiscovery(model)) {
     await withTimeout(
       dependencies.discoverTokens(model.scope, message.forceDiscovery === true),
       DEFAULT_REQUEST_TIMEOUT_MS,
@@ -116,11 +129,11 @@ export async function readPortfolioRequest(
     scope && typeof message.detailAssetId === 'string'
       ? parseAssetId(message.detailAssetId).id
       : undefined
+  if (!(await matches())) await adoptReplacement()
   if (
-    !(await matches()) ||
-    (scope &&
-      model &&
-      (model.scope.keyDomainId !== scope.keyDomainId || model.scope.accountId !== scope.accountId))
+    scope &&
+    model &&
+    (model.scope.keyDomainId !== scope.keyDomainId || model.scope.accountId !== scope.accountId)
   ) {
     throw new Error('Portfolio Account changed')
   }

@@ -38,7 +38,10 @@ import type {
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { getActivityAddressAlias } from '@/services/activity/activity-address-alias'
-import { getActivityAddressMode } from '@/services/activity/activity-balance-route'
+import {
+  getActivityAddressMode,
+  type ActivityExecutionAddressModes
+} from '@/services/activity/activity-balance-route'
 import { SMALL_TRANSFER_WARNING } from '@/services/activity/activity-small-transfer-warning'
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
@@ -58,16 +61,16 @@ interface MultichainActivityRowProps {
   readonly networkName: string
   readonly chainIconAlias?: string
   readonly chainId?: string
-  readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
+  readonly executionAddressModes?: ActivityExecutionAddressModes
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
   readonly settledDestination?: TransactionAssetAmount
 }
 
 function activityPartyMode(
-  modes: ReadonlyMap<string, 'Public' | 'Confidential'> | undefined,
+  modes: ActivityExecutionAddressModes | undefined,
   party: { readonly chainId: string; readonly address: string } | undefined
-): 'Public' | 'Confidential' | undefined {
+): 'Public' | 'Confidential' | 'Shield' | undefined {
   if (!modes || !party) return undefined
   return (
     getActivityAddressMode(modes, party.chainId, party.address) ??

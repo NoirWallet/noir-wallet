@@ -1,62 +1,25 @@
 import { isRecord } from '@/lib/record'
 import { DedupPromise } from '@/lib/async-utils'
 import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
+import {
+  parseHomeAdList,
+  parseLoadedHomeAdList,
+  type HomeAd,
+  type LoadedHomeAd
+} from './home-ad-jump'
+
+type DecodeImage = (blob: Blob) => Promise<string>
 
 const HOME_AD_URL = `${__SERVICE_CONFIG__.noirApiUrl}/v1/ad`
 const CACHE_KEY =
-  __SERVICE_CONFIG__.environment === 'staging' ? 'home_ad_cache_staging_v1' : 'home_ad_cache_v1'
+  __SERVICE_CONFIG__.environment === 'staging' ? 'home_ad_cache_staging_v2' : 'home_ad_cache_v2'
 const REQUEST_OPTIONS = { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 10_000 }
 
-interface HomeAd {
-  title: string
-  text: string
-  imageUrl: string
-  jumpUrl: string
-}
-
-export interface LoadedHomeAd extends HomeAd {
-  imageSrc: string
-}
-
-const refresh = new DedupPromise<LoadedHomeAd | null>()
+const refresh = new DedupPromise<readonly LoadedHomeAd[]>()
 let cacheReady: Promise<void> | undefined
-let cachedAd: LoadedHomeAd | null = null
+let cachedAds: readonly LoadedHomeAd[] = []
 
-function readHttpsUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string') return
-  try {
-    const url = new URL(value)
-    if (url.protocol === 'https:' && !url.username && !url.password) return url.href
-  } catch {
-    return undefined
-  }
-}
-
-function readAd(
-  value: Record<string, unknown>,
-  imageUrl: unknown,
-  jumpUrl: unknown
-): HomeAd | null {
-  const title = typeof value.title === 'string' ? value.title.trim() : ''
-  const text = typeof value.text === 'string' ? value.text.trim() : ''
-  const image = readHttpsUrl(imageUrl)
-  const jump = readHttpsUrl(jumpUrl)
-  return title && text && image && jump ? { title, text, imageUrl: image, jumpUrl: jump } : null
-}
-
-function readCachedAd(value: unknown): LoadedHomeAd | null {
-  if (
-    !isRecord(value) ||
-    typeof value.imageSrc !== 'string' ||
-    !value.imageSrc.startsWith('data:image/')
-  ) {
-    return null
-  }
-  const ad = readAd(value, value.imageUrl, value.jumpUrl)
-  return ad ? { ...ad, imageSrc: value.imageSrc } : null
-}
-
-async function fetchHomeAd(): Promise<HomeAd | null> {
+async function fetchHomeAds(): Promise<HomeAd[]> {
   const response = await request(HOME_AD_URL, {
     ...REQUEST_OPTIONS,
     maxBytes: 256 * 1024
@@ -64,13 +27,7 @@ async function fetchHomeAd(): Promise<HomeAd | null> {
   if (!isRecord(response) || response.code !== 0 || !Array.isArray(response.data)) {
     throw new Error('Invalid home banner response')
   }
-  for (const entry of response.data) {
-    if (!isRecord(entry)) continue
-    const ad = readAd(entry, entry.image_url, entry.jump_url)
-    if (ad) return ad
-  }
-  if (response.data.length) throw new Error('Invalid home banner data')
-  return null
+  return parseHomeAdList(response.data, undefined, __APP_VERSION__)
 }
 
 async function fetchImage(url: string): Promise<Blob> {
@@ -85,41 +42,56 @@ async function fetchImage(url: string): Promise<Blob> {
   return blob
 }
 
+async function loadAdImages(
+  ads: readonly HomeAd[],
+  decodeImage: DecodeImage
+): Promise<LoadedHomeAd[]> {
+  const loaded = await Promise.all(
+    ads.map(async ad => {
+      try {
+        return { ...ad, imageSrc: await decodeImage(await fetchImage(ad.imageUrl)) }
+      } catch {
+        return null
+      }
+    })
+  )
+  return loaded.filter((ad): ad is LoadedHomeAd => ad !== null)
+}
+
 async function restoreCache(): Promise<void> {
   try {
     const values = await chrome.storage.local.get(CACHE_KEY)
-    cachedAd = readCachedAd(values[CACHE_KEY])
+    cachedAds = parseLoadedHomeAdList(values[CACHE_KEY], __APP_VERSION__)
   } catch {
-    cachedAd = null
+    cachedAds = []
   }
 }
 
-async function storeCache(ad: LoadedHomeAd | null): Promise<void> {
-  cachedAd = ad
+async function storeCache(ads: readonly LoadedHomeAd[]): Promise<void> {
+  cachedAds = ads
   try {
-    if (ad) await chrome.storage.local.set({ [CACHE_KEY]: ad })
+    if (ads.length) await chrome.storage.local.set({ [CACHE_KEY]: ads })
     else await chrome.storage.local.remove(CACHE_KEY)
   } catch {
     return
   }
 }
 
-export function readCachedHomeAd(): LoadedHomeAd | null {
-  return cachedAd
+export function readCachedHomeAds(): readonly LoadedHomeAd[] {
+  return cachedAds
 }
 
-export async function loadHomeAd(
-  decodeImage: (blob: Blob) => Promise<string>,
-  onUpdate: (ad: LoadedHomeAd | null) => void
+export async function loadHomeAds(
+  decodeImage: DecodeImage,
+  onUpdate: (ads: readonly LoadedHomeAd[]) => void
 ): Promise<void> {
   await (cacheReady ??= restoreCache())
-  onUpdate(cachedAd)
+  onUpdate(cachedAds)
 
-  const nextAd = await refresh.run(async () => {
-    const ad = await fetchHomeAd()
-    const next = ad ? { ...ad, imageSrc: await decodeImage(await fetchImage(ad.imageUrl)) } : null
-    await storeCache(next)
-    return next
+  const nextAds = await refresh.run(async () => {
+    const ads = await loadAdImages(await fetchHomeAds(), decodeImage)
+    await storeCache(ads)
+    return ads
   })
-  onUpdate(nextAd)
+  onUpdate(nextAds)
 }

@@ -22,6 +22,7 @@ import { forwardTransportPrivateFetchToOffscreen } from '@/infrastructure/worker
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import { setTransportPrivateFetchRelay } from '@/infrastructure/transport/private-fetch-relay'
 import { credentialLifecycle } from './wallet/credential-lifecycle'
+import { publishNearIdentityChange } from './chains/near/near-identity-change'
 import { credentialSession } from './wallet/credential-session'
 import {
   configureLedgerSigningCoordinator,
@@ -34,6 +35,7 @@ import { registerKeystoneEvmSigningTabLifecycle } from './hardware/keystone-evm-
 if (PRIVATE_TRANSPORT.available)
   setTransportPrivateFetchRelay(forwardTransportPrivateFetchToOffscreen)
 
+credentialLifecycle.bindNearIdentityChangePublisher(publishNearIdentityChange)
 mountBackgroundServices()
 observeBackgroundTransactionCommits()
 registerAccountContextInvalidators()

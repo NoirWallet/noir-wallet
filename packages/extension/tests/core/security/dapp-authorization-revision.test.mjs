@@ -427,10 +427,6 @@ function balanceHandlerFixture(manager) {
     requestPassiveSync() {},
     onRequestSync() {}
   }
-  const withSyncPriority = operation => {
-    sync.pauses += 1
-    return operation()
-  }
   const balance = {
     transparent: '1',
     shielded: '2',
@@ -475,8 +471,10 @@ function balanceHandlerFixture(manager) {
     // Requests in these tests come from no window, so prompts open without a source window.
     '../sync/sync-scheduler': {
       syncScheduler: sync,
-      withSyncPriority,
-      withTxSyncPause: (_walletId, operation) => withSyncPriority(operation)
+      withTxSyncPause(_walletId, operation) {
+        sync.pauses += 1
+        return operation()
+      }
     },
     '../chains/index': { getTrustedChainAdapter },
     '../surface/extension-prompt-surface': { readPromptSourceWindowId },

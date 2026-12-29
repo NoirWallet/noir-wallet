@@ -33,6 +33,7 @@ import {
 } from '@/core/prices/asset-market-mappings'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { buildAccountKey } from '@/core/wallet/account-scope'
+import { loadTransactions } from '@/lib/indexed-db'
 import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { signWalletPczt, usesWalletSigning } from '@/services/hardware/wallet-signing'
@@ -188,7 +189,22 @@ export async function submitZcashQuoteDeposit(
       title: 'Swap',
       network: network === 'testnet' ? 'Zcash Testnet' : 'Zcash'
     })
-    return { step: 'success', txHash, accountKey: expectedAccountKey, monitored: true }
+    const records = await loadTransactions(expectedAccountKey)
+    const recorded =
+      records.find(transaction => transaction.txHash === txHash) ??
+      records.find(
+        transaction =>
+          quoteBinding.quoteHandle !== undefined &&
+          transaction.quoteBinding?.quoteHandle === quoteBinding.quoteHandle &&
+          (transaction.txHash === '' || transaction.txHash === txHash)
+      )
+    return {
+      step: 'success',
+      txHash,
+      transactionId: recorded?.id,
+      accountKey: expectedAccountKey,
+      monitored: true
+    }
   }
   if (!interact) throw new Error('Swap signing interaction is unavailable')
   const result = await interact(request)
@@ -476,18 +492,65 @@ function receiveTargetsMatchPortfolio(
   )
 }
 
+function selectedNearCatalogAsset(
+  token: SwapToken,
+  assetId: string,
+  portfolio: PortfolioReadModel
+): PortfolioAssetView | null {
+  if (!assetId.startsWith('near:') || !Number.isInteger(token.decimals) || token.decimals < 0)
+    return null
+  try {
+    const parsed = parseAssetId(assetId)
+    const native = portfolio.assets.find(
+      candidate => candidate.asset.chainId === parsed.chainId && candidate.asset.kind === 'native'
+    )
+    if (!native || parsed.namespace !== 'nep141') return null
+    return Object.freeze({
+      asset: Object.freeze({
+        id: parsed.id,
+        chainId: parsed.chainId,
+        namespace: parsed.namespace,
+        reference: parsed.reference,
+        kind: 'token' as const
+      }),
+      metadata: Object.freeze({
+        name: token.name || token.symbol,
+        symbol: token.symbol,
+        decimals: token.decimals
+      }),
+      source: 'protocol' as const,
+      balance: Object.freeze({
+        totalRaw: '0',
+        spendableRaw: '0',
+        availableRaw: '0',
+        pendingRaw: '0',
+        mainRaw: '0',
+        privateRaw: '0',
+        privateOnchainRaw: '0',
+        confidentialRaw: '0'
+      }),
+      chainAccountIds: native.chainAccountIds,
+      freshness: 'fresh' as const,
+      updatedAt: native.updatedAt
+    })
+  } catch {
+    return null
+  }
+}
+
 function resolveMappedPortfolioAsset(
   token: SwapToken,
   portfolio: PortfolioReadModel,
-  mappings: readonly AssetProtocolSourceMapping[]
+  mappings: readonly AssetProtocolSourceMapping[],
+  selected = false
 ): Pick<WalletOwnedQuoteAsset, 'asset' | 'networkFeeAsset' | 'chain' | 'sourceAssetId'> | null {
   const mapping = mappings.find(candidate => candidate.protocolAssetId === token.assetId)
   const protocolAsset = resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
-  const asset = mapping
-    ? portfolio.assets.find(candidate => candidate.asset.id === mapping.assetId)
-    : protocolAsset
-      ? portfolio.assets.find(candidate => candidate.asset.id === protocolAsset.assetId)
-      : resolveUserEvmPortfolioAsset(token, portfolio)
+  const assetId = mapping?.assetId ?? protocolAsset?.assetId
+  const asset = assetId
+    ? (portfolio.assets.find(candidate => candidate.asset.id === assetId) ??
+      (selected ? selectedNearCatalogAsset(token, assetId, portfolio) : null))
+    : resolveUserEvmPortfolioAsset(token, portfolio)
   if (
     !asset ||
     asset.metadata.decimals !== token.decimals ||
@@ -517,16 +580,26 @@ function resolveMappedPortfolioAsset(
   })
 }
 
-export function resolveWalletOwnedQuoteAsset(
+export function resolveSelectedWalletOwnedQuoteAsset(
   token: SwapToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
   mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
 ): WalletOwnedQuoteAsset | null {
+  return resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets, mappings, true)
+}
+
+export function resolveWalletOwnedQuoteAsset(
+  token: SwapToken,
+  portfolio: PortfolioReadModel,
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings,
+  selected = false
+): WalletOwnedQuoteAsset | null {
   if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) {
     return null
   }
-  const resolved = resolveMappedPortfolioAsset(token, portfolio, mappings)
+  const resolved = resolveMappedPortfolioAsset(token, portfolio, mappings, selected)
   if (!resolved) return null
   const receiveTarget = resolveReceiveTarget(resolved.chain, receiveTargets)
   if (

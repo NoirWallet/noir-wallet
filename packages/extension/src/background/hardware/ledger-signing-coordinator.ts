@@ -32,6 +32,10 @@ interface WaitingRequest {
   readonly abort: () => void
 }
 const waiting = new Map<string, WaitingRequest>()
+export function hasPendingLedgerSigning(): boolean {
+  return waiting.size > 0
+}
+
 const storageKey = (id: string) => `ledger_signing_${id}`
 function ledgerSignTabUrl(requestId: string): string {
   return chrome.runtime.getURL(

@@ -25,7 +25,7 @@ import {
   type GasStationDepositCreditFamily
 } from './deposit-quote'
 import {
-  ensureGasStationDepositRefundBound,
+  ensureGasStationDepositBindings,
   resolveGasStationPrimaryZecCreditAddress,
   resolveGasStationZecBindingAddress
 } from './ensure-binding'
@@ -90,25 +90,23 @@ export async function prepareGasStationDeposit(
     throw new Error('Gas Station deposit credit account has changed')
   }
   if (!isCurrent() || !isActiveDepositAccount(context)) return null
-  const binding =
+  const refund =
     source.family === 'zcash'
       ? mainKeyDomainId === context.walletId && context.account?.walletSource.kind === 'software'
         ? { family: 'zec' as const, address: await resolveGasStationZecBindingAddress() }
         : null
       : { family: source.family, address: source.refundAddress }
-  for (const identity of [binding, { family: credit.chainFamily, address: credit.address }]) {
-    if (!isCurrent() || !isActiveDepositAccount(context)) return null
-    if (!identity) continue
-    await ensureGasStationDepositRefundBound({
-      mainKeyDomainId,
-      keyDomainId: context.walletId,
-      scope: gasStationBalanceScope(context.network, context.walletId, context.accountId),
-      ...identity,
-      api: gasStationApi,
-      isCurrent: () => isCurrent() && isActiveDepositAccount(context)
-    })
-  }
-  if (!isCurrent()) return null
+  if (!isCurrent() || !isActiveDepositAccount(context)) return null
+  await ensureGasStationDepositBindings({
+    mainKeyDomainId,
+    keyDomainId: context.walletId,
+    scope: gasStationBalanceScope(context.network, context.walletId, context.accountId),
+    refund,
+    credit: { family: credit.chainFamily, address: credit.address },
+    api: gasStationApi,
+    isCurrent: () => isCurrent() && isActiveDepositAccount(context)
+  })
+  if (!isCurrent() || !isActiveDepositAccount(context)) return null
 
   return prepareGasStationDepositSend({
     context: {

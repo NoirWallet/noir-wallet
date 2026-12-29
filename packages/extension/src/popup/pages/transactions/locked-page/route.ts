@@ -1,3 +1,21 @@
+import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
+
+export function readTransferFeeState(state: unknown): {
+  readonly gasPayer: 'token' | 'station' | null
+  readonly feeSelection: EvmFeeSelection | null
+} {
+  if (!state || typeof state !== 'object') return { gasPayer: null, feeSelection: null }
+  const record = state as { gasPayer?: unknown; feeSelection?: unknown }
+  const gasPayer =
+    record.gasPayer === 'token' || record.gasPayer === 'station' ? record.gasPayer : null
+  if (record.feeSelection === undefined) return { gasPayer, feeSelection: null }
+  try {
+    return { gasPayer, feeSelection: parseEvmFeeSelection(record.feeSelection) }
+  } catch {
+    return { gasPayer, feeSelection: null }
+  }
+}
+
 export function readIncognitoTransferRoute(params: URLSearchParams): {
   readonly privateTransfer: boolean
   readonly crossChainWithdraw: boolean

@@ -570,29 +570,11 @@ export function resolveShieldManagedAsset(
   if (catalogAsset) return catalogAsset
   if (
     nearShieldEnabled() &&
-    asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID &&
-    asset.metadata.decimals === 24
-  ) {
-    const token = tokens.find(
-      item =>
-        item.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
-        item.decimals === 24 &&
-        !isDeprecatedIntentsToken(item)
-    )
-    if (!token) return null
-    return Object.freeze({
-      assetId: asset.asset.id,
-      chainId: asset.asset.chainId,
-      protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
-      blockchain: token.blockchain
-    })
-  }
-  if (
-    nearShieldEnabled() &&
-    asset.asset.chainId === NEAR_MAINNET_CHAIN_ID &&
     asset.metadata.decimals === 24 &&
-    isNearWrappedProtocolAsset(asset.asset.id, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID) &&
-    decodeNearContractId(asset.asset.reference) === 'wrap.near'
+    (asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+      (asset.asset.chainId === NEAR_MAINNET_CHAIN_ID &&
+        isNearWrappedProtocolAsset(asset.asset.id, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID) &&
+        decodeNearContractId(asset.asset.reference) === 'wrap.near'))
   ) {
     const token = tokens.find(
       item =>

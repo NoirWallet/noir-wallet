@@ -197,6 +197,7 @@ export type ResolvedBirthdayHeight = {
 }
 
 const OPTIONAL_NEW_WALLET_CHAIN_TIP_TIMEOUT_MS = 10_000
+const PREWARM_WALLET_ID = '__init__'
 
 export type SyncOutcome = {
   status: 'completed' | 'aborted' | 'failed' | 'skipped' | 'partial'
@@ -1335,9 +1336,9 @@ export class BackgroundZcashWalletRuntime {
             logger.error('Background initialization failed:', walletId, undefined, err)
           }
         })
-    } else {
+    } else if (!getWorkerClient(PREWARM_WALLET_ID).getInitStatus().isLoading) {
       logger.log('No wallet found, pre-initializing WASM for new installation...')
-      const tempCore = this.getOrCreateWalletCore('__init__')
+      const tempCore = this.getOrCreateWalletCore(PREWARM_WALLET_ID)
       tempCore.initialize().catch(error => {
         if (error instanceof WorkerInitializationCancelledError) return
         logger.error(
@@ -4986,7 +4987,7 @@ export class BackgroundZcashWalletRuntime {
     if (this.currentWalletId) walletIds.add(this.currentWalletId)
     const storeCurrentWalletId = this.store.currentWalletId
     if (storeCurrentWalletId) walletIds.add(storeCurrentWalletId)
-    walletIds.delete('__init__')
+    walletIds.delete(PREWARM_WALLET_ID)
 
     const logPrefix = mode === 'rpc_switch' ? 'RPC SWITCH' : 'ROUTING SWITCH'
     logger.log(`[${logPrefix}] applying endpoint to ${walletIds.size} wallet(s)`)

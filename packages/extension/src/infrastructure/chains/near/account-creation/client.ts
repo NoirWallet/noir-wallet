@@ -1,7 +1,8 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
-import type {
-  NearAccountCreationKind,
-  NearAccountCreationRejectionReason
+import {
+  parseNearAccountCreateServerMessage,
+  type NearAccountCreationKind,
+  type NearAccountCreationRejectionReason
 } from '@/core/chains/near/account-creation'
 export type {
   NearAccountCreationKind,
@@ -37,11 +38,13 @@ export class NearAccountCreationRequestError extends Error {
 
 export class NearAccountCreateResponseError extends Error {
   readonly httpStatus: number
+  readonly serverMessage: string | null
 
-  constructor(httpStatus: number) {
+  constructor(httpStatus: number, serverMessage: string | null = null) {
     super('NEAR account create failed')
     this.name = 'NearAccountCreateResponseError'
     this.httpStatus = httpStatus
+    this.serverMessage = serverMessage
   }
 }
 
@@ -53,9 +56,12 @@ export class NearAccountCreateInvalidResponseError extends Error {
 }
 
 export class NearAccountCreateUnavailableError extends Error {
-  constructor() {
+  readonly serverMessage: string | null
+
+  constructor(serverMessage: string | null = null) {
     super('NEAR account create is unavailable')
     this.name = 'NearAccountCreateUnavailableError'
+    this.serverMessage = serverMessage
   }
 }
 
@@ -140,7 +146,9 @@ export function parseNearAccountCreateResponse(
     !exactKeys(body, ['code', 'data']) ||
     !isRecord(body.data)
   ) {
-    if (isNumericCreateError(body)) throw new NearAccountCreateResponseError(200)
+    if (isNumericCreateError(body)) {
+      throw new NearAccountCreateResponseError(200, readNearAccountCreateBodyMessage(body))
+    }
     throw new NearAccountCreateInvalidResponseError()
   }
   const data = body.data
@@ -175,7 +183,7 @@ export function parseNearAccountCreateResponse(
 
 export async function submitNearAccountCreation(
   input: SubmitNearAccountCreationInput,
-  send: JsonRequest = request
+  send: JsonRequest = requestNearAccountCreate
 ): Promise<NearAccountCreateReceipt> {
   const target = assertNearAccountCreationTarget(input)
   const url = `${__SERVICE_CONFIG__.noirApiUrl}/v1/near/accounts/create`
@@ -196,10 +204,11 @@ export async function submitNearAccountCreation(
     if (error instanceof FetchResponseTooLargeError)
       throw new NearAccountCreateInvalidResponseError()
     if (error instanceof FetchHttpError) {
+      const serverMessage = readNearAccountCreateHttpMessage(error)
       if (error.status === 408 || error.status === 429 || error.status >= 500) {
-        throw new NearAccountCreateUnavailableError()
+        throw new NearAccountCreateUnavailableError(serverMessage)
       }
-      throw new NearAccountCreateResponseError(error.status)
+      throw new NearAccountCreateResponseError(error.status, serverMessage)
     }
     if (error instanceof FetchTimeoutError || error instanceof TypeError) {
       throw new NearAccountCreateUnavailableError()
@@ -281,14 +290,44 @@ function canonicalCreationPublicKeys(value: unknown): readonly string[] {
   return [ed25519Key.publicKey, ...mlDsa.map(key => key.publicKey)]
 }
 
+async function requestNearAccountCreate(
+  input: RequestInfo | URL,
+  init?: RequestOptions
+): Promise<unknown> {
+  const decoded = await request(input, {
+    ...init,
+    responseType: 'jsonResponse',
+    acceptHttpErrors: true
+  })
+  if (decoded.ok) {
+    if (decoded.parseError) throw decoded.parseError
+    return decoded.body
+  }
+  const serverMessage = readNearAccountCreateBodyMessage(decoded.body)
+  if (decoded.status === 408 || decoded.status === 429 || decoded.status >= 500) {
+    throw new NearAccountCreateUnavailableError(serverMessage)
+  }
+  throw new NearAccountCreateResponseError(decoded.status, serverMessage)
+}
+
+function readNearAccountCreateBodyMessage(body: unknown): string | null {
+  return parseNearAccountCreateServerMessage(isRecord(body) ? body.message : null)
+}
+
+function readNearAccountCreateHttpMessage(error: FetchHttpError): string | null {
+  if (typeof error.detail !== 'string') return null
+  try {
+    const parsed: unknown = JSON.parse(error.detail)
+    if (isRecord(parsed)) return readNearAccountCreateBodyMessage(parsed)
+  } catch {
+    return parseNearAccountCreateServerMessage(error.detail)
+  }
+  return parseNearAccountCreateServerMessage(error.detail)
+}
+
 function isNumericCreateError(body: unknown): boolean {
-  if (!isRecord(body) || !exactKeys(body, ['code', 'message'])) return false
-  return (
-    typeof body.message === 'string' &&
-    typeof body.code === 'number' &&
-    Number.isInteger(body.code) &&
-    body.code !== 0
-  )
+  if (!isRecord(body)) return false
+  return typeof body.code === 'number' && Number.isInteger(body.code) && body.code !== 0
 }
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {

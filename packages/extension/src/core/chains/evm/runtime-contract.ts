@@ -19,7 +19,7 @@ export interface EvmContractCallIntent {
   readonly calldata: string
 }
 
-export const EVM_MINIMUM_RETURN_NOTICE = 'Refresh quote or adjust slippage.'
+export const EVM_MINIMUM_RETURN_NOTICE = 'Adjust slippage.'
 
 export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',

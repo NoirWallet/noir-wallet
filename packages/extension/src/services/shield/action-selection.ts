@@ -2,7 +2,7 @@ import type { KeySource, Network } from '@/types'
 import type { ChainDefinition } from '@/core/chains/registry'
 import { matchesWalletNetwork } from '@/core/chains/registry/capabilities'
 import { isSendFamily } from '@/services/send/send-family'
-import { isAdapterFamily } from '@/config/multichain-feature-flags'
+import { CHAIN_FAMILY_POLICY, isAdapterFamily } from '@/config/multichain-feature-flags'
 import {
   getNetworkExecutionCapabilities,
   type AccountNetworksView
@@ -88,7 +88,7 @@ export function buildShieldActionPath(
 function hasPublicAddress(chain: ChainDefinition, network: Network) {
   return (
     isAdapterFamily(chain.family) &&
-    chain.family !== 'zcash' &&
+    CHAIN_FAMILY_POLICY[chain.family].portfolio.publicTransfer &&
     matchesWalletNetwork(chain.network.kind, network) &&
     chain.capabilities.address.status === 'available'
   )

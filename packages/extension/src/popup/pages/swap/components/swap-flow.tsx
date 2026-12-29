@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { PageHeader } from '@/popup/components/common/PageHeader'
-import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
+import { SwapSettingsButton, useOpenSwapSettings } from '@/popup/components/swap/SwapSettings'
 import {
   swapModeLabels,
   TransactionModeDropdown
@@ -58,6 +58,7 @@ export function SwapFlow({
   const patch = useSwapWorkflowState(state => state.patch)
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const busy = preparing || sending
+  const openSwapSettings = useOpenSwapSettings({ onChange: actions.invalidateQuote })
 
   if (hardwarePath) {
     return (
@@ -125,7 +126,10 @@ export function SwapFlow({
       ) : viewStep === 'review' ? (
         <OrdinarySwapReview actions={actions} />
       ) : (
-        <OrdinarySwapInput actions={actions} />
+        <OrdinarySwapInput
+          actions={actions}
+          onAdjustSlippage={busy ? undefined : openSwapSettings}
+        />
       )}
       {omniDialog && tokenIn && tokenOut && (
         <OmniTradeAccountDialog

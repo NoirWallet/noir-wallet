@@ -28,6 +28,17 @@ export function privateKeyFooterAction(input: {
   return 'reveal'
 }
 
+export function defaultPrivateKeyExportChainId(
+  networks: readonly { readonly chain: { readonly id: string; readonly family: string } }[],
+  requestedChain: string | null
+): string {
+  if (requestedChain === 'near') {
+    const near = networks.find(network => network.chain.family === 'near')
+    if (near) return near.chain.id
+  }
+  return networks[0]?.chain.id ?? ''
+}
+
 function isNearAccessKeyCopyKey(value: string): value is keyof typeof nearAccessKeyMessages {
   return Object.prototype.hasOwnProperty.call(nearAccessKeyMessages, value)
 }

@@ -40,10 +40,12 @@ test('serializes active operations with Account invalidation and pointer commit'
     }
   })
   const afterSwitch = coordinator.runActiveOperation(async () => {
+    expect(coordinator.isPending).toBe(true)
     events.push(['after-switch', current])
   })
 
   await operationStarted
+  expect(coordinator.isPending).toBe(true)
   expect(events).toEqual([['operation-start', account0]])
   releaseOperation()
   await expect(Promise.all([active, switched, afterSwitch])).resolves.toEqual([
@@ -51,6 +53,7 @@ test('serializes active operations with Account invalidation and pointer commit'
     'switched',
     undefined
   ])
+  expect(coordinator.isPending).toBe(false)
   expect(events).toEqual([
     ['operation-start', account0],
     ['operation-end', account0],

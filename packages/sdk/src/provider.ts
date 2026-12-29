@@ -4,6 +4,7 @@ import type { ZcashProvider } from './chains/zcash/types'
 import type { BitcoinProvider } from './chains/bitcoin/types'
 import type { EvmProvider } from './chains/evm/types'
 import type { SolanaProvider } from './chains/solana/types'
+import { isNearProvider } from './chains/near/provider'
 import type { NearProvider } from './chains/near/types'
 import type { MultichainProvider, MultichainRequestArguments } from './chains/multichain/types'
 
@@ -45,7 +46,7 @@ export function getNoirWallet(): NoirWalletProvider | null {
     ...(rawWallet.ethereum ? { ethereum: rawWallet.ethereum } : {}),
     ...(rawWallet.bitcoin ? { bitcoin: rawWallet.bitcoin } : {}),
     ...(rawWallet.solana ? { solana: rawWallet.solana } : {}),
-    ...(rawWallet.near ? { near: rawWallet.near } : {})
+    ...(isNearProvider(rawWallet.near) ? { near: rawWallet.near } : {})
   }
 }
 

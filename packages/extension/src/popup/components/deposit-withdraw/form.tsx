@@ -1535,7 +1535,8 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                   asset: selected.asset,
                   networkFeeAsset: nativeFeeAsset ?? selected.asset
                 },
-                currentPriceUsd
+                currentPriceUsd,
+                maximumBalanceRaw
               ),
             estimate: () =>
               clusterSelected || fundingRoute
@@ -3696,6 +3697,13 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
               }
               isLoading={
                 preparingShield ||
+                (depositSelected &&
+                  !transferError &&
+                  (maximumPending ||
+                    depositEstimate.loading ||
+                    (from === 'public' &&
+                      selected?.chain.chain.family === 'evm' &&
+                      depositNetworkFeeEstimate.loading))) ||
                 ((shieldPair || connectShieldRequired) &&
                   from === 'shield' &&
                   (shieldConnecting || shieldConnection === 'checking')) ||

@@ -1,3 +1,5 @@
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
+
 export type LedgerHostBinding =
   | { readonly kind: 'tab'; readonly tabId: number }
   | { readonly kind: 'document'; readonly documentId: string }
@@ -10,6 +12,7 @@ export type LedgerDrawerStep = {
   readonly network: string
   readonly status: LedgerDrawerStepStatus
   readonly hash?: string
+  readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
 }
 
 export type LedgerWalletSession = {
@@ -24,6 +27,7 @@ export type LedgerWalletSessionAction =
       readonly id: string
       readonly title: string
       readonly network: string
+      readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
     }
   | { readonly type: 'signing'; readonly id: string }
   | { readonly type: 'confirmed'; readonly id: string; readonly hash?: string }
@@ -65,7 +69,15 @@ export function reduceLedgerWalletSession(
       id: action.id,
       title: action.title,
       network: action.network,
-      status: 'waiting'
+      status: 'waiting',
+      ...(action.clusterTransfer === undefined
+        ? {}
+        : {
+            clusterTransfer: {
+              sequence: action.clusterTransfer.sequence,
+              total: action.clusterTransfer.total
+            }
+          })
     }
     return {
       open: true,
@@ -129,6 +141,12 @@ export function ledgerDrawerStepInFlight(session: LedgerWalletSession): boolean 
   return session.steps.some(step => step.status === 'waiting' || step.status === 'signing')
 }
 
+export function ledgerClusterSigningLocked(session: LedgerWalletSession): boolean {
+  if (session.steps.some(step => step.status !== 'confirmed')) return false
+  const last = session.steps.at(-1)?.clusterTransfer
+  return last !== undefined && last.sequence === last.total
+}
+
 export type LedgerDurableTransferRequest = {
   readonly family: 'evm' | 'bitcoin'
   readonly transactionId: string
@@ -160,6 +178,7 @@ export type LedgerWalletWork =
       readonly requestId: string
       readonly title: string
       readonly network: string
+      readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
     }
   | {
       readonly kind: 'durable'
@@ -339,7 +358,10 @@ function enqueueWork(work: LedgerWalletWork): Promise<string | undefined> {
     type: 'append',
     id: work.id,
     title: work.title,
-    network: work.network
+    network: work.network,
+    ...(work.kind === 'coordinator' && work.clusterTransfer !== undefined
+      ? { clusterTransfer: work.clusterTransfer }
+      : {})
   })
   return new Promise((resolve, reject) => {
     waiters.set(work.id, { resolve, reject })
@@ -387,13 +409,15 @@ export async function enqueueCoordinatorLedgerWork(input: {
   readonly requestId: string
   readonly title: string
   readonly network: string
+  readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
 }): Promise<string | undefined> {
   return enqueueWork({
     kind: 'coordinator',
     id: input.requestId,
     requestId: input.requestId,
     title: input.title,
-    network: input.network
+    network: input.network,
+    ...(input.clusterTransfer === undefined ? {} : { clusterTransfer: input.clusterTransfer })
   })
 }
 

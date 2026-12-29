@@ -14,6 +14,7 @@ import {
 import {
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
+  NearAccountCreateUnavailableError,
   NearAccountCreationRequestError,
   submitNearAccountCreation,
   type NearAccountCreationRejectionReason
@@ -337,8 +338,8 @@ describe('NEAR account creation client', () => {
     }
   })
 
-  it('hides the server message when the create endpoint rejects the account', async () => {
-    const serverMessage = 'invalid name alice.near'
+  it('keeps the server message when the create endpoint rejects the account', async () => {
+    const serverMessage = 'invalid ed25519 public key'
     await assert.rejects(
       () =>
         submitNearAccountCreation({
@@ -350,8 +351,61 @@ describe('NEAR account creation client', () => {
         }),
       (error: unknown) => {
         assert.ok(error instanceof NearAccountCreateResponseError)
+        assert.equal(error.serverMessage, serverMessage)
         assert.equal(error.message.includes(serverMessage), false)
-        assert.equal(error.message.includes('alice'), false)
+        return true
+      }
+    )
+  })
+
+  it('keeps the rate-limit message when create returns HTTP 429', async () => {
+    const serverMessage = 'Per-minute request limit exceeded'
+    await assert.rejects(
+      () =>
+        submitNearAccountCreation({
+          kind: 'named',
+          accountId: 'alice.near',
+          publicKeys: [PUBLIC_KEY],
+          privateExecutionAddress: null,
+          fetchImpl: async () =>
+            successResponse(
+              {
+                code: 429,
+                message: serverMessage,
+                time_stamp: 1798459219216
+              },
+              429
+            )
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof NearAccountCreateUnavailableError)
+        assert.equal(error.serverMessage, serverMessage)
+        assert.equal(error.message.includes(serverMessage), false)
+        return true
+      }
+    )
+  })
+
+  it('keeps a non-zero HTTP 200 create message and ignores extra fields', async () => {
+    const serverMessage = 'invalid ed25519 public key'
+    await assert.rejects(
+      () =>
+        submitNearAccountCreation({
+          kind: 'named',
+          accountId: 'alice.near',
+          publicKeys: [PUBLIC_KEY],
+          privateExecutionAddress: null,
+          fetchImpl: async () =>
+            successResponse({
+              code: -400,
+              message: `  ${serverMessage}  `,
+              time_stamp: 1798459219216
+            })
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof NearAccountCreateResponseError)
+        assert.equal(error.httpStatus, 200)
+        assert.equal(error.serverMessage, serverMessage)
         return true
       }
     )
@@ -707,6 +761,55 @@ describe('NEAR account creation orchestration', () => {
     const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
     assert.deepEqual(result, { status: 'unsupported' })
     assert.equal(harness.fetchCalls.length, 0)
+  })
+
+  it('returns the create API message and retries after HTTP 429', async () => {
+    const serverMessage = 'Per-minute request limit exceeded'
+    let posts = 0
+    const harness = createHarness({
+      view: async () => (posts >= 2 ? 'full-access' : 'missing-account'),
+      createResponse: () => {
+        posts += 1
+        if (posts === 1) {
+          return successResponse(
+            {
+              code: 429,
+              message: serverMessage,
+              time_stamp: 1798459219216
+            },
+            429
+          )
+        }
+        return successResponse({
+          code: 0,
+          data: {
+            account_id: 'alice.near',
+            new_public_keys: [PUBLIC_KEY],
+            tx_hash: TRANSACTION_HASH,
+            signer_id: SIGNER_ID
+          }
+        })
+      }
+    })
+    const limited = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(limited, { status: 'unavailable', message: serverMessage })
+    const stored = harness.records.snapshot()[NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY] as {
+      intents?: readonly { phase?: string }[]
+    }
+    assert.equal(stored.intents?.[0]?.phase === 'rejected', false)
+    const retried = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.equal(retried.status === 'created' || retried.status === 'confirming', true)
+    assert.equal(harness.fetchCalls.length, 2)
+  })
+
+  it('returns the create API message when HTTP 400 rejects a named create', async () => {
+    const serverMessage = 'invalid ed25519 public key'
+    const harness = createHarness({
+      view: async () => 'missing-account',
+      createResponse: () => successResponse({ code: -400, message: serverMessage }, 400)
+    })
+    const rejected = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(rejected, { status: 'rejected', message: serverMessage })
   })
 
   it('posts again after a rejected implicit create when the account is still missing', async () => {
@@ -1139,6 +1242,7 @@ function createHarness(input: {
   material?: NearAccountCreationKeyMaterial
   network?: string
   onSleep?: () => Promise<void>
+  createResponse?: (request: { accountId: string; publicKeys: readonly string[] }) => Response
 }) {
   const records = memoryRecordStorage()
   const access = memoryAccessStorage()
@@ -1177,6 +1281,7 @@ function createHarness(input: {
         ...request,
         fetchImpl: async (_url, init) => {
           fetchCalls.push({ body: JSON.parse(String(init?.body ?? '{}')) })
+          if (input.createResponse) return input.createResponse(request)
           return successResponse({
             code: 0,
             data: {
@@ -1278,6 +1383,42 @@ describe('NEAR chain open before a local wallet', () => {
     }
   })
 
+  it('keeps the create API message when chain open is rejected or rate limited', async () => {
+    const rejectedMessage = 'invalid ed25519 public key'
+    const limitedMessage = 'Per-minute request limit exceeded'
+    const rejected = openHarness({
+      view: () => 'missing-account',
+      createResponse: () => successResponse({ code: -400, message: rejectedMessage }, 400)
+    })
+    try {
+      const result = await rejected.opener.open(namedKeys)
+      assert.deepEqual(result, { status: 'rejected', message: rejectedMessage })
+      assert.equal(rejected.receipt(), undefined)
+    } finally {
+      rejected.restore()
+    }
+
+    const limited = openHarness({
+      view: () => 'missing-account',
+      createResponse: () =>
+        successResponse(
+          {
+            code: 429,
+            message: limitedMessage,
+            time_stamp: 1798459219216
+          },
+          429
+        )
+    })
+    try {
+      const result = await limited.opener.open(namedKeys)
+      assert.deepEqual(result, { status: 'unavailable', message: limitedMessage })
+      assert.equal(limited.receipt(), undefined)
+    } finally {
+      limited.restore()
+    }
+  })
+
   it('stops the poll on abort and keeps the receipt so the same name does not post twice', async () => {
     let seen = 0
     const controller = new AbortController()
@@ -1355,6 +1496,10 @@ function openHarness(input: {
   readonly view: (calls: number, accountId: string) => NearAccountAccessObservation
   readonly rejectSubmit?: boolean
   readonly onSleep?: (posts: number) => void
+  readonly createResponse?: (request: {
+    accountId: string
+    publicKeys: readonly string[]
+  }) => Response
 }) {
   const localWrites: string[] = []
   const globalChrome = globalThis as { chrome?: unknown }
@@ -1416,6 +1561,7 @@ function openHarness(input: {
               new_public_keys?: readonly string[]
             }
           })
+          if (input.createResponse) return input.createResponse(request)
           return successResponse({
             code: 0,
             data: {

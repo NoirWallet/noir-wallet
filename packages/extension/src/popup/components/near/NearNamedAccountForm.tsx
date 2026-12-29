@@ -6,6 +6,7 @@ import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import { cn } from '@/lib/utils'
 import {
+  nearNamedAccountErrorText,
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState,
   type NearNamedAccountViewState
@@ -17,6 +18,7 @@ export function NearNamedAccountForm({
   availability,
   phase,
   error,
+  message,
   canAbandon,
   onNamePrefixChange,
   onSuggestName,
@@ -36,14 +38,17 @@ export function NearNamedAccountForm({
   const inputId = useId()
   const hintId = useId()
   const submit = nearNamedAccountSubmitState({ validation, availability, phase })
-  const errorView = nearNamedAccountErrorView(error, availability)
+  const errorView = nearNamedAccountErrorView(error, availability, message)
   const invalid = validation === 'invalid'
   const checking = availability === 'checking'
   const busy = phase !== 'idle'
   const availableAccount =
     validation === 'valid' && availability === 'available' && !error ? `${namePrefix}.near` : null
   const taken = error === 'taken' || (error === null && availability === 'taken')
-  const otherError = errorView && errorView.messageKey !== 'nearNameTaken' ? errorView : null
+  const otherError =
+    errorView && !(errorView.kind === 'i18n' && errorView.messageKey === 'nearNameTaken')
+      ? errorView
+      : null
 
   return (
     <form
@@ -133,7 +138,7 @@ export function NearNamedAccountForm({
         {otherError && (
           <InlineError
             className="mt-2"
-            message={t(`onboarding.${otherError.messageKey}`)}
+            message={nearNamedAccountErrorText(otherError, t)}
             retryLabel={t('common.retry')}
             onRetry={otherError.retry ? onRetry : undefined}
           />

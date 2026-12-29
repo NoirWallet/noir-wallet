@@ -59,6 +59,7 @@ export interface TransferMaximumInput {
 export interface TransferMaximum {
   readonly amountRaw: string
   readonly networkFeeRaw: string
+  readonly maximumFeeRaw?: string
   readonly networkFeeSymbol: string
   readonly networkFeeDecimals: number
   readonly expiresAt?: number
@@ -113,6 +114,7 @@ export function balanceMaximum(
   return Object.freeze({
     amountRaw: amountRaw.toString(),
     networkFeeRaw: displayedFeeRaw,
+    maximumFeeRaw: prepaidFeeRaw,
     networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
     networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
   })

@@ -22,12 +22,13 @@ export function ActionRow({
 }) {
   const { t } = useTranslation()
   const isShieldView = assetDomain === 'shield'
-  const { accountActionsReady, shieldSendProviders, shieldReceiveProviders } = availability
-  const moveDisabled = !accountActionsReady || !moveAndSwapActions.canDepositWithdraw
+  const { activeAccountScope, shieldSendProviders, shieldReceiveProviders } = availability
+  const moveDisabled = !moveAndSwapActions.canDepositWithdraw
 
   return (
     <div
       data-testid="home-actions"
+      inert={activeAccountScope === null}
       data-wallet-action-domain={assetDomain}
       className={`wallet-action-row mb-6 grid auto-cols-fr grid-flow-col items-start gap-2 ${assetDomain === 'private' ? 'px-3' : 'px-2'}`}
     >
@@ -52,10 +53,9 @@ export function ActionRow({
             icon={<WalletActionIcon action="send" shielded={isShieldView} />}
             label={t('common.send')}
             disabled={
-              !accountActionsReady ||
-              (isShieldView
+              isShieldView
                 ? shieldSendProviders.length === 0
-                : !homeActions.canSendPublic && !homeActions.sendFromNativeShield)
+                : !homeActions.canSendPublic && !homeActions.sendFromNativeShield
             }
             onClick={actions.onSend}
           />
@@ -63,8 +63,7 @@ export function ActionRow({
             icon={<WalletActionIcon action="receive" shielded={isShieldView} />}
             label={t('portfolio.receive')}
             disabled={
-              !accountActionsReady ||
-              (isShieldView ? shieldReceiveProviders.length === 0 : !homeActions.canReceivePublic)
+              isShieldView ? shieldReceiveProviders.length === 0 : !homeActions.canReceivePublic
             }
             onClick={actions.onReceive}
           />
@@ -74,7 +73,7 @@ export function ActionRow({
         <WalletActionButton
           icon={<WalletActionIcon action="shield" />}
           label={t('portfolio.shield')}
-          disabled={!accountActionsReady || !homeActions.canShield}
+          disabled={!homeActions.canShield}
           onClick={actions.onShield}
         />
       )}
@@ -82,7 +81,7 @@ export function ActionRow({
         <WalletActionButton
           icon={<WalletActionIcon action="unshield" />}
           label={t('portfolio.unshield')}
-          disabled={!accountActionsReady || !homeActions.canUnshield}
+          disabled={!homeActions.canUnshield}
           onClick={actions.onUnshield}
         />
       )}
@@ -91,7 +90,6 @@ export function ActionRow({
         label={t('portfolio.swap')}
         disabled={
           !supportsSwap ||
-          !accountActionsReady ||
           (assetDomain === 'public' && !moveAndSwapActions.canSwapPublic) ||
           (assetDomain === 'private' && !moveAndSwapActions.canSwapPrivate) ||
           (isShieldView && !availability.canSwapShield && !availability.canSwapNativeZec)

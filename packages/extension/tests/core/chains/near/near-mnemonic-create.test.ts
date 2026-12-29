@@ -38,7 +38,8 @@ import {
   nearNamedAccountAbandonMessage,
   nearNamedAccountCheckMessage,
   nearNamedAccountCreateMessage,
-  nearNamedAccountStatusMessage
+  nearNamedAccountStatusMessage,
+  readNearNamedAccountResult
 } from '@/services/chains/near/near-named-account-client'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
@@ -53,7 +54,6 @@ import {
   nearOnboardingSkipVisible,
   type NearOnboardingSkipEntry
 } from '../../../../src/core/chains/near/near-onboarding-skip.ts'
-import { parseSelectedNetworkFamilies } from '../../../../src/core/wallet/account-network-selection.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -283,6 +283,41 @@ describe('NEAR mnemonic account creation', () => {
     assert.deepEqual(namedAccountCreationView({ status: 'created' }), { type: 'success' })
     assert.deepEqual(namedAccountCreationView({ status: 'abandoned' }), { type: 'ignore' })
     assert.deepEqual(namedAccountCreationView({ status: 'idle' }), { type: 'ignore' })
+    assert.deepEqual(
+      namedAccountCreationView({
+        status: 'rejected',
+        message: 'invalid ed25519 public key'
+      }),
+      { type: 'failure', error: 'rejected', message: 'invalid ed25519 public key' }
+    )
+    assert.deepEqual(
+      namedAccountCreationView({
+        status: 'unavailable',
+        message: 'Per-minute request limit exceeded'
+      }),
+      { type: 'failure', error: 'unavailable', message: 'Per-minute request limit exceeded' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: { status: 'rejected', message: 'invalid ed25519 public key' }
+      }),
+      { status: 'rejected', message: 'invalid ed25519 public key' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: {
+          status: 'unavailable',
+          message: 'Per-minute request limit exceeded'
+        }
+      }),
+      { status: 'unavailable', message: 'Per-minute request limit exceeded' }
+    )
+    assert.deepEqual(
+      readNearNamedAccountResult({
+        result: { status: 'unavailable', message: '   ' }
+      }),
+      { status: 'unavailable' }
+    )
   })
 
   it('lets a failed name stay editable and still be abandoned', () => {
@@ -348,6 +383,23 @@ describe('NEAR mnemonic account creation', () => {
         error !== 'rejected'
       )
     }
+    const serverFailed = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
+      type: 'failure',
+      error: 'unavailable',
+      message: 'Per-minute request limit exceeded'
+    })
+    assert.equal(serverFailed.error, 'unavailable')
+    assert.equal(serverFailed.message, 'Per-minute request limit exceeded')
+    const serverEnded = reduceNearNamedAccountForm(serverFailed, { type: 'ended' })
+    assert.equal(serverEnded.message, 'Per-minute request limit exceeded')
+    assert.deepEqual(
+      nearNamedAccountErrorView(serverEnded.error, serverEnded.availability, serverEnded.message),
+      {
+        kind: 'server',
+        text: 'Per-minute request limit exceeded',
+        retry: true
+      }
+    )
     const creating = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
       type: 'creating'
     })
@@ -537,17 +589,26 @@ describe('NEAR open page entry', () => {
 })
 
 describe('NEAR onboarding skip', () => {
-  const available = ['zcash', 'evm', 'bitcoin', 'near'] as const
+  const otherFamily = ['evm', 'near'] as const
+  const nearOnly = ['near'] as const
+  const skippable: NearOnboardingSkipEntry[] = [
+    { kind: 'deferred-import' },
+    { kind: 'deferred-create' },
+    { kind: 'recovery-import' },
+    { kind: 'recovery-create' },
+    { kind: 'add-account' }
+  ]
 
-  it('shows Skip for mnemonic import and create onboarding entries', () => {
-    const visible: NearOnboardingSkipEntry[] = [
-      { kind: 'deferred-import' },
-      { kind: 'deferred-create' },
-      { kind: 'recovery-import' },
-      { kind: 'recovery-create' }
-    ]
-    for (const entry of visible) {
-      assert.equal(nearOnboardingSkipVisible(entry), true)
+  it('shows Skip when another family remains selected', () => {
+    for (const entry of skippable) {
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: otherFamily }), true)
+    }
+  })
+
+  it('hides Skip when the selection is NEAR-only or not known yet', () => {
+    for (const entry of skippable) {
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: nearOnly }), false)
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: null }), false)
     }
   })
 
@@ -558,45 +619,15 @@ describe('NEAR onboarding skip', () => {
       { kind: 'private-key' }
     ]
     for (const entry of hidden) {
-      assert.equal(nearOnboardingSkipVisible(entry), false)
+      assert.equal(nearOnboardingSkipVisible({ entry, selected: otherFamily }), false)
     }
   })
 
-  it('falls back to non-NEAR default families when Skip drops a NEAR-only selection', () => {
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['near'],
-        available,
-        wordCount: 24
-      }),
-      ['zcash', 'evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['near'],
-        available,
-        wordCount: 12
-      }),
-      ['evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      parseSelectedNetworkFamilies(
-        familiesAfterSkippingNear({
-          selected: ['near'],
-          available,
-          wordCount: 24
-        })
-      ),
-      ['zcash', 'evm', 'bitcoin']
-    )
-    assert.deepEqual(
-      familiesAfterSkippingNear({
-        selected: ['evm', 'near'],
-        available,
-        wordCount: 24
-      }),
-      ['evm']
-    )
+  it('drops NEAR and rejects a NEAR-only selection', () => {
+    assert.deepEqual(familiesAfterSkippingNear(['evm', 'near']), ['evm'])
+    assert.throws(() => familiesAfterSkippingNear(['near']), {
+      message: 'Select at least one supported network'
+    })
   })
 })
 

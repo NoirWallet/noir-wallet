@@ -1,10 +1,12 @@
 import { useTranslation } from '@/i18n'
+import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { ReactNode } from 'react'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { Button } from '@/popup/components/ui/button'
 import { SwapInputView } from '@/popup/pages/swap/components/swap-input-view'
 import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
 import { LockedQuoteApprovalStatus, showsLockedQuoteApproval } from './approval-status'
+import { BalanceTransferReview } from './balance-transfer-review'
 import type { useLockedQuoteFlow } from '../hooks/use-locked-quote-flow'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
@@ -99,8 +101,17 @@ export function LockedQuoteShell({
   const { t } = useTranslation()
   const { state, quoteExpired, quoteAccepted, quoteAcceptanceLabel, quoteChanges } = flow
   const review = onReview ?? (() => void flow.review())
-  const reviewAmountIn = amountIn ?? state.amountIn
-  const reviewAmountOut = amountOut ?? state.amountOut
+  const reviewAmountIn =
+    amountIn ??
+    (state.review && state.tokenIn
+      ? formatBaseUnitAmount(state.review.amountIn, state.tokenIn.decimals)
+      : state.amountIn)
+  const reviewAmountOut =
+    amountOut ??
+    (state.review && state.tokenOut
+      ? formatBaseUnitAmount(state.review.estimatedOut, state.tokenOut.decimals)
+      : state.amountOut)
+  const recipient = state.review?.recipient ?? state.recipientAddress
   const reviewInsufficient = insufficient ?? state.insufficient
   const approvalClose = onApprovalClose ?? onBack
   const balanceAction = flow.privateBalanceTransfer
@@ -125,6 +136,17 @@ export function LockedQuoteShell({
   }
 
   if (state.viewStep === 'review' && state.tokenIn && state.tokenOut) {
+    if (balanceAction && state.review && flow.walletOwnedSource) {
+      return (
+        <BalanceTransferReview
+          flow={flow}
+          title={balanceAction}
+          accountName={sourceAccountName}
+          networkFee={sourceNetworkFee}
+          onCancel={onBack}
+        />
+      )
+    }
     return (
       <div className="page-container">
         <PageHeader title={title} showBack onBack={onBack} />
@@ -139,7 +161,7 @@ export function LockedQuoteShell({
           toFiat=""
           rate=""
           slippage={slippage}
-          recipient={state.recipientAddress}
+          recipient={recipient}
           recipientLabel={recipientLabel}
           sourceAccount={{
             ...(sourceAccountName ? { name: sourceAccountName } : {}),
@@ -157,10 +179,14 @@ export function LockedQuoteShell({
               ? t('swap.signSubmit')
               : t('swap.signOrder'))
           }
-          destinationAccount={{ address: state.recipientAddress }}
+          destinationAccount={{ address: recipient }}
           provider={state.review?.router ?? ''}
           sendMethod={sendMethod}
-          appFee={appFee}
+          appFee={
+            state.review?.appFeeBps
+              ? { sourceAmountRaw: state.review.amountIn, bps: state.review.appFeeBps }
+              : appFee
+          }
           sourceNetworkFee={sourceNetworkFee}
           sourceFeeControl={sourceFeeControl}
           preparationError={

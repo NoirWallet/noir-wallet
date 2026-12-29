@@ -7,12 +7,22 @@ export function IncognitoTransferPage() {
   const { goBack } = useNavigate()
   const transfer = useIncognitoTransfer()
   const approval = useLockedQuoteApproval(transfer.flow)
+  const cancel = () => {
+    if (transfer.flow.readState().sending) return
+    transfer.flow.returnToInput()
+    goBack()
+  }
 
   return (
     <LockedQuoteShell
       flow={transfer.flow}
       title={transfer.title}
-      onBack={goBack}
+      sourceAccountName={transfer.accountName}
+      onBack={cancel}
+      onApprovalClose={goBack}
+      sourceNetworkFee={transfer.sourceNetworkFee}
+      insufficient={transfer.flow.state.insufficient || transfer.flow.preparedFeeUnaffordable}
+      insufficientSymbol={transfer.flow.reviewBalanceSymbol}
       onContinueApproval={approval.continueAfterApproval}
     />
   )

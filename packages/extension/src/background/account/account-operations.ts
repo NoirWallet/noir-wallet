@@ -317,8 +317,12 @@ export async function selectNativeActiveAccount(walletId: string, accountId: str
   return accountContextTransition.runActiveOperation(async () => {
     const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
     if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
-    await synchronizeNativeActiveAccount(walletId, accountId)
-    return { selectionStatus: selection.status, generationId: selection.generationId }
+    await synchronizeNativeActiveAccount(walletId, accountId, selection.generationId)
+    return {
+      selectionStatus: selection.status,
+      generationId: selection.generationId,
+      sourceGenerationId: selection.sourceGenerationId
+    }
   })
 }
 
@@ -364,26 +368,31 @@ export async function handleSwitchWalletAccount(walletId: string, accountId: str
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
     assertCurrent()
-    await handleAccountSwitched()
+    await handleAccountSwitched({ generationId: selection.generationId })
     assertCurrent()
     if (!reuseScan || !backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)) {
       syncScheduler.onAccountSwitched(walletId)
     }
-    return { selectionStatus: selection.status, generationId: selection.generationId }
+    return {
+      selectionStatus: selection.status,
+      generationId: selection.generationId,
+      sourceGenerationId: selection.sourceGenerationId
+    }
   }
   return reuseScan ? select() : withSyncPriority(select)
 }
 
 export async function synchronizeNativeActiveAccount(
   walletId: string,
-  accountId: string
+  accountId: string,
+  generationId?: string
 ): Promise<void> {
   useWalletStore.getState().clearCurrentAccount()
   backgroundZcashWalletRuntime.synchronizeActiveWalletFromStore()
   await flushWalletStore()
   syncScheduler.onZcashAccountUnavailable()
   pendingRequestsManager.cancelExceptContext(walletId, accountId)
-  await handleAccountSwitched()
+  await handleAccountSwitched({ generationId })
 }
 
 export async function handleImportPrivateKeyWallet(input: {

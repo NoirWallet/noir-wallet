@@ -65,7 +65,12 @@ export function canAuthorizeNearConfidentialShield(
   if (!mainnet || !account) return false
   const kind = accountShieldLoginKind(account, facts)
   if (kind === 'near') return hasPreferredNearMainnetAddress(account)
-  if (kind === 'evm') return getShieldTransferChainIds(account, true).length > 0
+  if (kind === 'evm') {
+    return (
+      account.walletSource.kind === 'software' ||
+      getShieldTransferChainIds(account, true).length > 0
+    )
+  }
   return false
 }
 

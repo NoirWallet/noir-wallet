@@ -31,6 +31,7 @@ import {
   nearImportPageButtonKey,
   nearImportPageView,
   nearImportRequestsImplicitCreation,
+  nearNamedAccountErrorText,
   nearNamedAccountErrorView,
   type NearDiscoveryBalanceView,
   type NearImportPageSelection
@@ -42,6 +43,10 @@ import { useNavigate } from '@/popup/provider/Router'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { importOnboardingWallet } from '@/services/wallet/onboarding'
+import {
+  accountNetworkFamiliesWithoutSelection,
+  type AccountNetworkFamily
+} from '@/core/wallet/account-network-selection'
 import { useWalletStore } from '@/store/wallet-store'
 
 import { nearEnableFinishHistorySteps } from './near-enable-return'
@@ -96,6 +101,7 @@ export function NearImportAccountPage({
   const [data, setData] = useState<NearImportAccountPageData | null>(null)
   const [selection, setSelection] = useState<NearImportPageSelection | null>(null)
   const [failed, setFailed] = useState(false)
+  const [failedMessage, setFailedMessage] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [skipping, setSkipping] = useState(false)
@@ -105,6 +111,13 @@ export function NearImportAccountPage({
   const scope = useRef<NearAccountScope | null>(null)
   const localWriteRef = useRef<NearOpenPageWrite>('idle')
   const phraseInMemory = useOnboardingStore(state => state.importedSeedPhrase.trim().length > 0)
+  const onboardingFamilies = useOnboardingStore(state => state.selectedNetworkFamilies)
+  const currentWalletId = useWalletStore(state => state.currentWalletId)
+  const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const wallets = useWalletStore(state => state.wallets)
+  const [addAccountSkipFamilies, setAddAccountSkipFamilies] = useState<
+    readonly AccountNetworkFamily[] | null
+  >(null)
   const successPath = useRef<string | null>(null)
   const wordCount = useRef<12 | 24 | null>(null)
   const left = useRef(false)
@@ -117,12 +130,62 @@ export function NearImportAccountPage({
     setLocalWrite(write)
   }
 
-  const skipEntry: NearOnboardingSkipEntry = choice
-    ? { kind: 'choice' }
-    : deferred
-      ? { kind: 'deferred-import' }
-      : { kind: 'recovery-import' }
-  const skipVisible = nearOnboardingSkipVisible(skipEntry)
+  useEffect(() => {
+    if (!choice || choice === 'invalid' || choice.kind !== 'add-account') {
+      setAddAccountSkipFamilies(null)
+      return
+    }
+    let cancelled = false
+    void readNearAddAccountChoice()
+      .then(stored => {
+        if (cancelled) return
+        if (
+          stored &&
+          stored.walletId === choice.walletId &&
+          stored.derivationIndex === choice.derivationIndex &&
+          stored.selectedNetworkFamilies
+        ) {
+          setAddAccountSkipFamilies(stored.selectedNetworkFamilies)
+          return
+        }
+        setAddAccountSkipFamilies(null)
+      })
+      .catch(() => {
+        if (!cancelled) setAddAccountSkipFamilies(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [choice])
+
+  const skipEntry: NearOnboardingSkipEntry =
+    choice === 'invalid' || choice?.kind === 'enable'
+      ? { kind: 'choice' }
+      : choice?.kind === 'add-account'
+        ? { kind: 'add-account' }
+        : deferred
+          ? { kind: 'deferred-import' }
+          : { kind: 'recovery-import' }
+  const recoveryWallet =
+    skipEntry.kind === 'recovery-import' && currentWalletId
+      ? wallets.find(wallet => wallet.id === currentWalletId)
+      : undefined
+  const recoveryAccount =
+    recoveryWallet?.accounts.find(item => item.derivationIndex === 0) ??
+    recoveryWallet?.accounts[0] ??
+    null
+  const skipSelected: readonly AccountNetworkFamily[] | null =
+    skipEntry.kind === 'deferred-import'
+      ? onboardingFamilies
+      : skipEntry.kind === 'add-account'
+        ? addAccountSkipFamilies
+        : skipEntry.kind === 'recovery-import'
+          ? recoveryAccount
+            ? (recoveryAccount.networkSelections?.[currentNetwork] ??
+              accountNetworkFamiliesWithoutSelection())
+            : null
+          : null
+  const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
   const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const pageSurface =
     choice && choice !== 'invalid' ? 'choice' : deferred ? 'new-wallet' : 'recovery'
@@ -183,6 +246,11 @@ export function NearImportAccountPage({
           if (opened.status !== 'created') {
             setData(discovered)
             setFailed(true)
+            setFailedMessage(
+              opened.status === 'rejected' || opened.status === 'unavailable'
+                ? (opened.message ?? null)
+                : null
+            )
             setReady(true)
             return
           }
@@ -236,6 +304,11 @@ export function NearImportAccountPage({
         if (opened.status !== 'created') {
           setData(discovered)
           setFailed(true)
+          setFailedMessage(
+            opened.status === 'rejected' || opened.status === 'unavailable'
+              ? (opened.message ?? null)
+              : null
+          )
           setReady(true)
           return
         }
@@ -264,6 +337,7 @@ export function NearImportAccountPage({
       if (discovered.matchingWallet) {
         setData(discovered)
         setFailed(false)
+        setFailedMessage(null)
         setSelection(view.defaultSelection)
         setReady(true)
         return
@@ -443,7 +517,7 @@ export function NearImportAccountPage({
         })
       : null
   const busy = submitting || skipping || form.phase !== 'idle'
-  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+  const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
 
   const suggestName = () => {
     if (form.phase !== 'idle') return
@@ -458,7 +532,7 @@ export function NearImportAccountPage({
       return
     }
     if (creation.type === 'confirming') dispatch({ type: 'confirming' })
-    else if (creation.type === 'failure') dispatch({ type: 'failure', error: creation.error })
+    else if (creation.type === 'failure') dispatch(creation)
     else dispatch({ type: 'ended' })
   }
 
@@ -526,10 +600,7 @@ export function NearImportAccountPage({
       if (stopped()) return
       if (opened.status !== 'created') {
         const view = namedAccountCreationView(opened)
-        dispatch({
-          type: 'failure',
-          error: view.type === 'failure' ? view.error : 'unavailable'
-        })
+        dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
         return
       }
       setChainCreated(true)
@@ -631,13 +702,10 @@ export function NearImportAccountPage({
           nearAccountId: message.nearAccountId,
           wordCount: wordCount.current
         })
-        if (left.current) return
+        if (stopped()) return
         if (opened.status !== 'created') {
           const view = namedAccountCreationView(opened)
-          dispatch({
-            type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
-          })
+          dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
           return
         }
         setChainCreated(true)
@@ -803,10 +871,7 @@ export function NearImportAccountPage({
         if (stopped()) return
         if (opened.status !== 'created') {
           const view = namedAccountCreationView(opened)
-          dispatch({
-            type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
-          })
+          dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
           return
         }
         setChainCreated(true)
@@ -874,10 +939,7 @@ export function NearImportAccountPage({
         if (left.current) return 'failed'
         if (opened.status !== 'created') {
           const view = namedAccountCreationView(opened)
-          dispatch({
-            type: 'failure',
-            error: view.type === 'failure' ? view.error : 'unavailable'
-          })
+          dispatch(view.type === 'failure' ? view : { type: 'failure', error: 'unavailable' })
           return 'failed'
         }
         setChainCreated(true)
@@ -1073,6 +1135,17 @@ export function NearImportAccountPage({
                 setSkipping(true)
                 void (async () => {
                   try {
+                    if (choice && choice !== 'invalid' && choice.kind === 'add-account') {
+                      await persistNearOnboardingSkip({
+                        status: 'add-account',
+                        walletId: choice.walletId,
+                        derivationIndex: choice.derivationIndex
+                      })
+                      if (left.current) return
+                      left.current = true
+                      replace('/')
+                      return
+                    }
                     const written = !deferred || localWriteRef.current === 'written'
                     if (!written) {
                       const skipped = await persistNearOnboardingSkip({
@@ -1087,8 +1160,7 @@ export function NearImportAccountPage({
                     await persistNearOnboardingSkip({
                       status: 'written',
                       walletId: scope.current?.walletId,
-                      accountId: scope.current?.accountId,
-                      wordCount: wordCount.current
+                      accountId: scope.current?.accountId
                     })
                     await finish()
                   } catch {
@@ -1112,10 +1184,11 @@ export function NearImportAccountPage({
       {ready && failed && (
         <div className="page-content">
           <InlineError
-            message={t('onboarding.addressesFailed')}
+            message={failedMessage ?? t('onboarding.addressesFailed')}
             retryLabel={t('common.retry')}
             onRetry={() => {
               setFailed(false)
+              setFailedMessage(null)
               setReady(false)
               setAttempt(value => value + 1)
             }}
@@ -1129,6 +1202,7 @@ export function NearImportAccountPage({
           availability={form.availability}
           phase={form.phase}
           error={form.error}
+          message={form.message}
           canAbandon={false}
           leading={choices}
           onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
@@ -1144,7 +1218,7 @@ export function NearImportAccountPage({
             {choices}
             {errorView && (
               <InlineError
-                message={t(`onboarding.${errorView.messageKey}`)}
+                message={nearNamedAccountErrorText(errorView, t)}
                 retryLabel={t('common.retry')}
                 onRetry={errorView.retry ? continueSelection : undefined}
               />

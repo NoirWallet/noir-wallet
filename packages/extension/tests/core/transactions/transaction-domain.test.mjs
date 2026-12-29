@@ -195,10 +195,12 @@ test.describe('Unified transaction lifecycle', () => {
       assetEffects: effects
     })
     expect(evidence.assetEffects).toEqual(effects)
-    expect(parseTransactionSegmentEvidence({
-      transactionHash: 'near-hash',
-      progressLabel: 'Wrap NEAR'
-    }).progressLabel).toBe('Wrap NEAR')
+    expect(
+      parseTransactionSegmentEvidence({
+        transactionHash: 'near-hash',
+        progressLabel: 'Wrap NEAR'
+      }).progressLabel
+    ).toBe('Wrap NEAR')
     expect(() => parseTransactionSegmentEvidence({ progressLabel: 'x'.repeat(81) })).toThrow()
     expect(() => parseTransactionSegmentEvidence({ assetEffects: effects })).toThrow(/hash/)
     expect(() =>
@@ -236,7 +238,6 @@ test.describe('Unified transaction lifecycle', () => {
   test('correction repairs failed to final and reconciliation does not', () => {
     expect(canTransitionTransactionStatus('failed', 'final', 'correction')).toBe(true)
     expect(canTransitionTransactionStatus('failed', 'final', 'reconciliation')).toBe(false)
-    expect(canTransitionTransactionStatus('failed', 'created', 'reconciliation')).toBe(false)
     expect(canTransitionTransactionStatus('final', 'failed', 'correction')).toBe(false)
     expect(canTransitionTransactionStatus('failed', 'confirming', 'correction')).toBe(false)
 

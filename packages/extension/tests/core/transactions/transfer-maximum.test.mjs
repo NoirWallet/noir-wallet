@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { estimateDirectMoveMaximum } from '../../../src/services/workflows/move-estimate.ts'
 import {
   estimateNearNativeSwapMaximum,
   estimateRheaRouteMaximum
@@ -241,6 +242,70 @@ test('fee-estimate fallback uses the same USD reserve and requires a quote for n
       expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
     }
   }
+})
+
+test('NEAR Move Max probes and falls back within the selected Incognito balance', async () => {
+  const balanceRaw = '210100000000000000000000'
+  const sender = 'ab'.repeat(32)
+  const asset = {
+    asset: { id: 'near:mainnet/slip44:397', chainId: 'near:mainnet', kind: 'native' },
+    metadata: { symbol: 'NEAR', decimals: 24 },
+    balance: { availableRaw: '1000000000000000000000000' }
+  }
+  const fallback = fallbackTransferMaximum(
+    { family: 'near', asset, networkFeeAsset: asset },
+    '2.10',
+    balanceRaw
+  )
+  expect(BigInt(fallback.amountRaw) <= BigInt(balanceRaw)).toBe(true)
+  const result = await estimateDirectMoveMaximum(
+    {
+      asset,
+      chain: { chain: { family: 'near', id: 'near:mainnet' } },
+      balanceRaw,
+      source: { sender, executionMode: 'private' },
+      recipient: 'alice.near',
+      crossChain: false,
+      slippageBps: 100,
+      quoteMode: 'best-price',
+      feeSelection: { kind: 'tier', tier: 'standard' }
+    },
+    {
+      listTokens: async () => ({
+        tokens: [
+          {
+            assetId: 'nep141:wrap.near',
+            rheaChainId: 'near',
+            rheaAddress: 'wrap.near',
+            isNative: true,
+            ...asset.metadata
+          }
+        ]
+      }),
+      quote: async (request, purpose) => {
+        expect(request).toMatchObject({
+          sender,
+          recipient: 'alice.near',
+          tokenIn: { chain: 'near' },
+          amountIn: '105050000000000000000000'
+        })
+        expect(purpose).toBe('private-transfer')
+        return { quoteHandle: 'probe' }
+      },
+      prepare: async () => ({}),
+      readNearDirectNativeHold: async (handle, owner) => {
+        expect(owner).toBe(sender)
+        return '50000000000000000000000'
+      },
+      discard: async () => {}
+    }
+  )
+  expect(result).toEqual({
+    amountRaw: '160100000000000000000000',
+    networkFeeRaw: '50000000000000000000000',
+    networkFeeSymbol: 'NEAR',
+    networkFeeDecimals: 24
+  })
 })
 
 test('a 0.09991 NEAR fallback of zero is not a send amount', () => {

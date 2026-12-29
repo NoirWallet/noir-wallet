@@ -16,18 +16,14 @@ import { useSwapPreferences } from '@/store/swap-store'
 import { openModal } from '@/popup/provider/ModalManager'
 import { AmountInput } from '@/popup/components/ui/amount-input'
 
-export function SwapSettingsButton({
-  onChange,
-  disabled = false,
-  shieldDraft
-}: {
+interface SwapSettingsOptions {
   readonly onChange?: () => void
-  readonly disabled?: boolean
   readonly shieldDraft?: { slippageBps: number; onChange: (slippageBps: number) => void }
-}) {
+}
+
+export function useOpenSwapSettings({ onChange, shieldDraft }: SwapSettingsOptions) {
   const { t } = useTranslation()
-  const label = shieldDraft ? t('swap.shieldSettings') : t('swap.settings')
-  const openSettings = () => {
+  return () => {
     const { slippage, quoteMode, setQuoteSettings } = useSwapPreferences.getState()
     void openModal({
       title: shieldDraft ? t('swap.shieldSettingsTitle') : t('swap.settingsTitle'),
@@ -55,6 +51,15 @@ export function SwapSettingsButton({
       )
     })
   }
+}
+
+export function SwapSettingsButton({
+  disabled = false,
+  ...options
+}: SwapSettingsOptions & { readonly disabled?: boolean }) {
+  const { t } = useTranslation()
+  const label = options.shieldDraft ? t('swap.shieldSettings') : t('swap.settings')
+  const openSettings = useOpenSwapSettings(options)
   return (
     <button
       type="button"

@@ -24,6 +24,7 @@ export interface DepositAsset {
   readonly iconUrl?: string
   readonly decimals: number
   readonly available: string
+  readonly kind: PortfolioAssetView['asset']['kind']
   readonly fundingSource?: FundingSource
 }
 
@@ -74,6 +75,7 @@ function depositAssetFromView(
     iconUrl: view.metadata.iconUrl,
     decimals: view.metadata.decimals,
     available: resolveDepositAssetAvailable(view, context),
+    kind: view.asset.kind,
     fundingSource
   }
 }

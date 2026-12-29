@@ -1,3 +1,4 @@
+import { parseNearAccountCreateServerMessage } from '@/core/chains/near/account-creation'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
   nearNamedAvailabilityAccountId,
@@ -9,11 +10,12 @@ export type NamedAccountPageView =
   | { readonly type: 'success' }
   | { readonly type: 'confirming' }
   | { readonly type: 'pending'; readonly nearAccountId: string }
-  | { readonly type: 'failure'; readonly error: NearNamedAccountError }
+  | { readonly type: 'failure'; readonly error: NearNamedAccountError; readonly message?: string }
   | { readonly type: 'ignore' }
 
 export function namedAccountCreationView(result: {
   readonly status: string
+  readonly message?: unknown
   readonly nearAccountId?: string
 }): NamedAccountPageView {
   if (result.status === 'created') return { type: 'success' }
@@ -21,14 +23,14 @@ export function namedAccountCreationView(result: {
   if (result.status === 'pending' && typeof result.nearAccountId === 'string') {
     return { type: 'pending', nearAccountId: result.nearAccountId }
   }
-  if (result.status === 'taken' || result.status === 'rejected' || result.status === 'timeout') {
+  if (result.status === 'rejected' || result.status === 'unavailable') {
+    const message = parseNearAccountCreateServerMessage(result.message)
+    return { type: 'failure', error: result.status, ...(message ? { message } : {}) }
+  }
+  if (result.status === 'taken' || result.status === 'timeout') {
     return { type: 'failure', error: result.status }
   }
-  if (
-    result.status === 'unavailable' ||
-    result.status === 'invalid' ||
-    result.status === 'unsupported'
-  ) {
+  if (result.status === 'invalid' || result.status === 'unsupported') {
     return { type: 'failure', error: 'unavailable' }
   }
   return { type: 'ignore' }

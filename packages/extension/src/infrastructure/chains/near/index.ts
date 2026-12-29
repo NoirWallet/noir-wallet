@@ -1,7 +1,8 @@
 export { readNearBalances } from './near-balance-reader'
 export {
   createNearActivityHistorySource,
-  type NearActivityHistorySource
+  type NearActivityHistorySource,
+  type NearAddressActivityResult
 } from './near-activity-history-source'
 export type {
   NearBalanceReadModel,

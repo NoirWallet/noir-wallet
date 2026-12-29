@@ -266,7 +266,7 @@ function sameTransferRecipient(actual: string, expected: string, chain: string):
   }
 }
 
-function resolveCrossChainQuoteToken(
+export function resolveCrossChainQuoteToken(
   asset: PortfolioAssetView,
   tokens: readonly RheaSwapToken[]
 ): RheaSwapToken | null {
@@ -439,21 +439,7 @@ async function estimateNearDirectTransfer(
     .listTokens({ direction: 'from', tokenListChainIds: [NEAR_DIRECT_RHEA_TOKEN_LIST_CHAIN_ID] })
     .catch(() => null)
   input.signal.throwIfAborted()
-  const contractId =
-    input.asset.asset.kind === 'token' && input.asset.asset.reference
-      ? decodeNearContractId(input.asset.asset.reference)
-      : ''
-  const quoteAsset = nearDirectQuoteAsset({
-    ...input.asset.asset,
-    catalogProtocolAssetId: contractId
-      ? nearQuoteCatalogProtocolAssetId(
-          contractId,
-          (catalog?.tokens ?? []).map(token => token.assetId)
-        )
-      : null
-  })
-  if (!quoteAsset) throw new Error('This asset is unavailable for the transfer')
-  const token = nearDirectCatalogToken(catalog?.tokens ?? [], quoteAsset)
+  const token = resolveCrossChainQuoteToken(input.asset, catalog?.tokens ?? [])
   if (!token) throw new Error('This asset is unavailable for the transfer')
   const asset = {
     chain: token.rheaChainId,

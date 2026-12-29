@@ -245,6 +245,11 @@ export const gasStationMessages = {
     '입금 금액과 네트워크 수수료를 내기에 ZEC 잔액이 부족합니다',
     'ZEC 餘額不足以支付存入金額與網路手續費'
   ],
+  insufficientNativeDepositFee: [
+    'Insufficient balance for the deposit amount and network fee',
+    '입금 금액과 네트워크 수수료를 내기에 잔액이 부족합니다',
+    '餘額不足以支付存入金額與網路手續費'
+  ],
   awaitingBroadcast: [
     'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.',
     '전송이 서명 또는 브로드캐스트를 기다리고 있습니다. 다시 시도하기 전에 활동을 확인하고 다시 보내지 마세요.',

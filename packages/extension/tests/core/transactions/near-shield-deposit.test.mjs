@@ -647,7 +647,8 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
             expectedFeeYocto: '541000000000000000000',
             maximumFeeYocto: '2100000000000000000000',
             storageReserveYocto: '1000000000000000000000',
-            attachedDepositsYocto: '0'
+            attachedDepositsYocto: '1250000000000000000001',
+            storageFeeYocto: '1250000000000000000000'
           }
         },
         async confirmDeposit() {
@@ -755,7 +756,8 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       symbol: 'NEAR',
       decimals: 24,
       storageReserveRaw: '1000000000000000000000',
-      attachedDepositsRaw: '0'
+      attachedDepositsRaw: '1250000000000000000001',
+      storageFeeRaw: '1250000000000000000000'
     })
     expect(state.prepared).toBe(0)
     expect(state.plans).toBe(0)

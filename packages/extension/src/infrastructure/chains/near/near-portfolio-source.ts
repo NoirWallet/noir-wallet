@@ -111,14 +111,15 @@ async function readInventory(
   client: NearAccountTokenInventoryClient | undefined,
   accountId: string,
   signal: AbortSignal | undefined
-): Promise<readonly NearIndexedFungibleTokenBalance[]> {
-  if (!client) return []
+): Promise<readonly NearIndexedFungibleTokenBalance[] | null> {
+  if (!client) return null
   try {
     const rows = await client.getFungibleTokenBalances(accountId, signal)
     return Array.isArray(rows) ? rows.slice(0, NEAR_PORTFOLIO_INVENTORY_LIMIT) : []
   } catch (error) {
-    if (signal?.aborted) throw error
-    return []
+    if (signal?.aborted || (error instanceof NearRpcError && error.code === 'cancelled'))
+      throw error
+    return null
   }
 }
 
@@ -251,7 +252,10 @@ export async function readNearPortfolioSource(
     const peaInventory = privateAccountId
       ? await readInventory(input.tokenInventory, privateAccountId, input.signal)
       : []
-    const inventories = [...mainInventory, ...peaInventory].slice(0, NEAR_PORTFOLIO_INVENTORY_LIMIT)
+    const inventories = [...(mainInventory ?? []), ...(peaInventory ?? [])].slice(
+      0,
+      NEAR_PORTFOLIO_INVENTORY_LIMIT
+    )
     const plans: Array<{
       contractId: string
       known: NearPortfolioTokenCandidate | null
@@ -309,7 +313,7 @@ export async function readNearPortfolioSource(
       if (!metadata) continue
       holdings.push(tokenCandidate(chainId, plan.contractId, metadata, true))
     }
-    const inventoryPresent = input.tokenInventory !== undefined
+    const inventoryPresent = mainInventory !== null && peaInventory !== null
     // A null indexed amount is not a holding. Registered tokens with that row still
     // need one ft_balance_of. Tokens a successful index omitted stay at zero.
     const nullAmountContracts = new Set(
@@ -336,14 +340,17 @@ export async function readNearPortfolioSource(
         decimals: token.decimals
       })
     )
-    const readAccount = (nextAccountId: string, rows: readonly NearIndexedFungibleTokenBalance[]) =>
+    const readAccount = (
+      nextAccountId: string,
+      rows: readonly NearIndexedFungibleTokenBalance[] | null
+    ) =>
       readNearBalances({
         chainId,
         accountId: nextAccountId,
         rpc: input.rpc,
         allowMissingAccount: true,
         trustedTokens,
-        ...(input.tokenInventory === undefined
+        ...(rows === null
           ? {}
           : {
               tokenInventory: {
@@ -366,6 +373,16 @@ export async function readNearPortfolioSource(
     const peaTokens = new Map(
       (pea?.tokens ?? []).map(token => [token.assetId, BigInt(token.amountRaw)])
     )
+    if (
+      input.tokenInventory &&
+      selected.some(
+        token =>
+          (mainInventory === null && !mainTokens.has(token.assetId)) ||
+          (peaInventory === null && !peaTokens.has(token.assetId))
+      )
+    ) {
+      throw new Error('NEAR portfolio token balances are unavailable')
+    }
     const native = splitRaw(
       BigInt(main.native.amountRaw) + BigInt(main.native.lockedRaw),
       pea ? BigInt(pea.native.amountRaw) + BigInt(pea.native.lockedRaw) : 0n,

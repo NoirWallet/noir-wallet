@@ -40,7 +40,7 @@ export function pollNamedAccountStatus(
         const view = namedAccountCreationView(result)
         if (view.type === 'success') void finish()
         else if (view.type === 'confirming') dispatch({ type: 'confirming' })
-        else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+        else if (view.type === 'failure') dispatch(view)
       })
       .catch(() => undefined)
   }, 1_000)

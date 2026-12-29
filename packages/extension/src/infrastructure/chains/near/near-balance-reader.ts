@@ -3,7 +3,7 @@ import { getNearNetworkConfigs } from '@/config/networks'
 import { NEAR_PORTFOLIO_INVENTORY_LIMIT } from '@/core/chains/near/near-portfolio-assets'
 import { createAssetId, parseChainId } from '@/core/chains/registry'
 
-import type { NearReadRpc } from './near-rpc-types'
+import { NearRpcError, type NearReadRpc } from './near-rpc-types'
 import { readNearAccountId } from './near-rpc-codecs'
 import type {
   NearAccountTokenInventoryClient,
@@ -197,11 +197,18 @@ export async function readNearBalances(
           blockHeight: indexedBalance?.lastUpdateBlockHeight ?? native.blockHeight
         })
       }
-      const balance = await input.rpc.getFungibleTokenBalance(
-        definition.contractId,
-        accountId,
-        input.signal
-      )
+      let balance
+      try {
+        balance = await input.rpc.getFungibleTokenBalance(
+          definition.contractId,
+          accountId,
+          input.signal
+        )
+      } catch (error) {
+        if (input.signal?.aborted || (error instanceof NearRpcError && error.code === 'cancelled'))
+          throw error
+        return null
+      }
       if (balance.contractId !== definition.contractId || balance.accountId !== accountId) {
         throw new Error('NEAR fungible token response identity mismatch')
       }
@@ -236,7 +243,9 @@ export async function readNearBalances(
       blockHeight: native.blockHeight
     }),
     tokens: Object.freeze(
-      [...tokens].sort((left, right) => left.assetId.localeCompare(right.assetId))
+      tokens
+        .filter(token => token !== null)
+        .sort((left, right) => left.assetId.localeCompare(right.assetId))
     ),
     updatedAt
   })

@@ -26,9 +26,11 @@ import {
   shieldTokenSelectionItem
 } from '../../../src/popup/components/tokens/ShieldTokenPicker.tsx'
 import {
+  assertTransferReviewBinding,
   canReviewQuote,
   compareQuoteTerms,
   isQuoteReviewAccepted,
+  lockedQuoteTerms,
   stageQuoteReview
 } from '../../../src/services/swap/quote-review.ts'
 import {
@@ -1111,6 +1113,44 @@ it('refuses locked-quote confirmation unless the reviewed quote still matches an
   assert.equal(canConfirmLockedQuoteReview({ ...accepted, viewStep: 'input' }), false)
 })
 
+it('rejects a prepared transfer that differs from its reviewed execution or destination', () => {
+  const review = {
+    quoteHandle: 'quote-a',
+    executionId: 'execution-a',
+    amountIn: '4404099793',
+    estimatedOut: '4403987654',
+    minAmountOut: '4400000000',
+    recipient: 'recipient',
+    execution: { target: 'contract' }
+  }
+  const destination = {
+    recipient: review.recipient,
+    expectedAmountRaw: review.estimatedOut,
+    minimumAmountRaw: review.minAmountOut
+  }
+  const binding = {
+    quoteHandle: review.quoteHandle,
+    executionId: review.executionId,
+    originAmountRaw: review.amountIn,
+    destination
+  }
+  assertTransferReviewBinding(binding, review)
+  for (const change of [
+    { quoteHandle: 'quote-b' },
+    { executionId: 'execution-b' },
+    { originAmountRaw: '1' },
+    { destination: { ...destination, expectedAmountRaw: '1' } },
+    { destination: { ...destination, minimumAmountRaw: '1' } },
+    { destination: { ...destination, recipient: review.execution.target } },
+    { destination: { ...destination, recipient: '' } }
+  ]) {
+    assert.throws(
+      () => assertTransferReviewBinding({ ...binding, ...change }, review),
+      /does not match/
+    )
+  }
+})
+
 it('judges exact-output insufficiency from the quoted debit rather than the receive amount', () => {
   assert.equal(
     lockedQuoteAmountInsufficient({
@@ -1191,6 +1231,17 @@ it('establishes the first executable price only when building the same indicativ
   const changedRoute = { ...candidate, terms: { ...candidate.terms, route: 'other' } }
   const differentRoute = stageQuoteReview(preview, preview.scope, changedRoute)
   assert.equal(isQuoteReviewAccepted(differentRoute, preview.scope, changedRoute.id, 10_000), false)
+
+  for (const appFeeBps of [undefined, 25]) {
+    const quote = { amountIn: '100', appFeeBps }
+    const changedFee = { ...candidate, terms: lockedQuoteTerms({ ...quote, appFeeBps: 30 }, '100') }
+    const session = stageQuoteReview(
+      { ...preview, baseline: lockedQuoteTerms(quote, '100') },
+      preview.scope,
+      changedFee
+    )
+    assert.equal(isQuoteReviewAccepted(session, preview.scope, changedFee.id, 10_000), false)
+  }
 })
 
 it('keeps an explicit preview baseline across replacement quotes with a lower minimum', () => {
@@ -1803,6 +1854,21 @@ it('keeps private Swap approval amounts after a signer return and honors manual 
   const switchedBack = swapSearchWithDomain(switched, 'private', 'manual')
   assert.equal(switchedBack.has('resumeApproval'), false)
   assert.equal(resolveSwapBalanceDomain(switchedBack), 'private')
+})
+
+it('preserves the original funding choice when redirecting legacy Shield links', () => {
+  for (const query of [
+    'fundingSource=transparent',
+    'balanceDomain=shield&fundingSource=transparent',
+    'shieldZecSource=native-bonsai&fundingSource=transparent'
+  ]) {
+    const params = new URLSearchParams(query)
+    const redirected = swapSearchWithDomain(params, 'shield', 'legacy-shield')
+    assert.deepEqual(
+      resolveSwapEntry('/swap', redirected),
+      resolveSwapEntry('/shield-swap', params)
+    )
+  }
 })
 
 it('keeps Shield native ZEC routes on their selected funding source', () => {

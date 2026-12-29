@@ -701,6 +701,63 @@ test.describe('dApp account reference cleanup', () => {
     ).rejects.toThrow('Wallet-side account connection requires an EVM network')
   })
 
+  test('adds a wallet-side account only to an existing non-EVM chain grant', async () => {
+    let stored
+    const storage = {
+      get: async () => ({ connectedDApps: stored }),
+      set: async items => {
+        stored = structuredClone(items.connectedDApps)
+      }
+    }
+    const manager = new DAppManager(storage)
+    const origin = 'https://near-connect.example'
+    const previous = { walletId: 'wallet-1', accountId: 'account-1' }
+    const active = { walletId: 'wallet-1', accountId: 'account-2' }
+    await manager.setChainAuthorizedAccounts(origin, {}, 'near:mainnet', [previous], previous)
+
+    await manager.addChainAuthorizedAccount(origin, 'near:mainnet', active)
+    const reloaded = new DAppManager(storage)
+    await expect(reloaded.getChainAuthorization(origin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous, active],
+      binding: active
+    })
+    await reloaded.addChainAuthorizedAccount(origin, 'near:mainnet', active)
+    await expect(reloaded.getChainAuthorization(origin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous, active],
+      binding: active
+    })
+    await expect(
+      reloaded.addChainAuthorizedAccount(origin, 'near:testnet', active)
+    ).rejects.toThrow('Reconnect from the site to update this network permission')
+    await expect(reloaded.getChainAuthorization(origin, 'near:testnet')).resolves.toBeNull()
+
+    const sessionOrigin = 'https://near-session.example'
+    await reloaded.setCaip25Session(
+      sessionOrigin,
+      {},
+      [{ chainId: 'near:mainnet', accounts: [previous], binding: previous }],
+      {
+        scopes: [
+          {
+            chainId: 'near:mainnet',
+            methods: ['getAccounts'],
+            notifications: ['accountsChanged']
+          }
+        ]
+      }
+    )
+    await expect(
+      reloaded.addChainAuthorizedAccount(sessionOrigin, 'near:mainnet', active)
+    ).rejects.toThrow('Reconnect from the site to update this network permission')
+    await expect(reloaded.getChainAuthorization(sessionOrigin, 'near:mainnet')).resolves.toEqual({
+      chainId: 'near:mainnet',
+      accounts: [previous],
+      binding: previous
+    })
+  })
+
   test('removes only legacy Zcash authorization and preserves chain-scoped permissions', async () => {
     let stored
     const storage = {

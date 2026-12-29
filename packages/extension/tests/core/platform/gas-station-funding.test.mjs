@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { calculateGasFunding, calculateNearGasFunding } from '../../../src/services/gas-station/requirement.ts'
+import {
+  calculateGasFunding,
+  calculateNearGasFunding
+} from '../../../src/services/gas-station/requirement.ts'
 import {
   defaultGasPayer,
   resolveGasStationFamily,
@@ -29,7 +32,7 @@ import { confirmWithGasStation } from '../../../src/services/gas-station/confirm
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
 import {
   ensureGasStationAddressBound,
-  ensureGasStationDepositRefundBound
+  ensureGasStationDepositBindings
 } from '../../../src/services/gas-station/ensure-binding.ts'
 import {
   gasStationBalanceScope,
@@ -716,75 +719,66 @@ test('Gas Station reuses a cached address binding and binds only when the accoun
   }
 })
 
-test('Gas Station deposit binds refund addresses from the signing wallet only', async () => {
-  const scope = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
-  const address = '0xAbCd000000000000000000000000000000000001'
-  const normalized = address.toLowerCase()
+test('Gas Station deposits bind primary credit for every payer and only bind refunds for the signing wallet', async () => {
+  const refund = { family: 'evm', address: '0x' + 'ab'.repeat(20) }
+  const credit = { family: 'evm', address: '0x' + '12'.repeat(20) }
   const store = useGasStationBindingStore.getState()
+  const requests = []
+  const bind = (walletId, source) =>
+    ensureGasStationDepositBindings({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: walletId,
+      scope: gasStationBalanceScope('mainnet', walletId, 'account-1'),
+      refund: source,
+      credit,
+      api: { bindings: async () => ({ supported_families: ['evm'], items: [] }) },
+      bindAddress: async (family, address, _failure, primary) => {
+        requests.push({ family, address, primary })
+      }
+    })
   try {
     store.clearVerifiedBindings()
-    let lookups = 0
-    let binds = 0
-    const api = {
-      bindings: async () => {
-        lookups += 1
-        return {
-          supported_families: ['evm'],
-          items: [{ chain_family: 'evm', address: normalized, bound: false }]
-        }
-      }
-    }
-    const bindAddress = async () => {
-      binds += 1
-    }
+    await bind('wallet-other', refund)
+    assert.deepEqual(requests.splice(0), [{ ...credit, primary: true }])
+    await bind('wallet-1', refund)
+    assert.deepEqual(requests.splice(0), [
+      { ...refund, primary: false },
+      { ...credit, primary: true }
+    ])
+    store.clearVerifiedBindings()
+    await bind('wallet-1', credit)
+    assert.deepEqual(requests, [{ ...credit, primary: false }])
+  } finally {
+    store.clearVerifiedBindings()
+  }
+})
 
-    await ensureGasStationDepositRefundBound({
+test('a stale Gas Station credit check cannot authorize or cache a binding', async () => {
+  const scope = gasStationBalanceScope('mainnet', 'wallet-other', 'account-1')
+  const credit = { family: 'near', address: 'primary.near' }
+  let current = true
+  await assert.rejects(
+    ensureGasStationDepositBindings({
       mainKeyDomainId: 'wallet-1',
       keyDomainId: 'wallet-other',
       scope,
-      family: 'evm',
-      address,
-      api,
-      bindAddress
-    })
-    assert.equal(lookups, 0)
-    assert.equal(binds, 0)
-
-    await ensureGasStationDepositRefundBound({
-      mainKeyDomainId: 'wallet-1',
-      keyDomainId: 'wallet-1',
-      scope,
-      family: 'evm',
-      address,
-      api,
-      bindAddress
-    })
-    assert.equal(lookups, 1)
-    assert.equal(binds, 1)
-
-    store.clearVerifiedBindings()
-    await ensureGasStationDepositRefundBound({
-      mainKeyDomainId: 'wallet-1',
-      keyDomainId: 'wallet-1',
-      scope,
-      family: 'evm',
-      address,
+      credit,
+      refund: null,
+      isCurrent: () => current,
       api: {
         bindings: async () => {
-          lookups += 1
-          return {
-            supported_families: ['evm'],
-            items: [{ chain_family: 'evm', address: normalized, bound: true }]
-          }
+          current = false
+          return { supported_families: ['near'], items: [] }
         }
       },
-      bindAddress
-    })
-    assert.equal(lookups, 2)
-    assert.equal(binds, 1)
-  } finally {
-    useGasStationBindingStore.getState().clearVerifiedBindings()
-  }
+      bindAddress: async () => assert.fail('stale binding')
+    }),
+    /Active account changed/
+  )
+  assert.equal(
+    useGasStationBindingStore.getState().hasVerifiedBinding(scope, credit.family, credit.address),
+    false
+  )
 })
 
 test('Gas Station ZEC binding queries the lowercase compressed identity pubkey', async () => {
@@ -795,9 +789,7 @@ test('Gas Station ZEC binding queries the lowercase compressed identity pubkey',
   try {
     store.clearVerifiedBindings()
     let queried = ''
-    await ensureGasStationDepositRefundBound({
-      mainKeyDomainId: 'wallet-1',
-      keyDomainId: 'wallet-1',
+    await ensureGasStationAddressBound({
       scope,
       family: 'zec',
       address,
@@ -817,9 +809,7 @@ test('Gas Station ZEC binding queries the lowercase compressed identity pubkey',
     assert.equal(queried, `zec:${normalized}`)
     assert.equal(store.hasVerifiedBinding(scope, 'zec', normalized), true)
     await assert.rejects(
-      ensureGasStationDepositRefundBound({
-        mainKeyDomainId: 'wallet-1',
-        keyDomainId: 'wallet-1',
+      ensureGasStationAddressBound({
         scope,
         family: 'zec',
         address: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',

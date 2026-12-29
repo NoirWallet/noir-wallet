@@ -124,7 +124,7 @@ function parseState(saved: unknown): BackupState {
   }
   return {
     enabled: saved.enabled,
-    notified: true,
+    notified: 'notified' in saved && saved.notified === true,
     ...('confirmedHeight' in saved && isValidZcashBirthdayHeight(saved.confirmedHeight)
       ? { confirmedHeight: saved.confirmedHeight }
       : {})

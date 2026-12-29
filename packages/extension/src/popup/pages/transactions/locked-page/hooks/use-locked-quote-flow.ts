@@ -4,6 +4,7 @@ import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { isCrossChainSendRecipientValid } from '@/services/send/cross-chain-send-assets'
 import { getZcashFundingReceivers } from '@/services/send/zcash-send-validation'
+import { quotedDebitRaw } from '@/services/shield/near-confidential-send'
 import type { PrivateQuotePurpose, RheaSwapToken } from '@/services/swap/rhea'
 import {
   isRheaSwapQuoteFresh,
@@ -25,18 +26,22 @@ import {
   getNetworkExecutionCapabilities
 } from '@/services/account/account-networks-client'
 import { useSwapSession, useSwapState } from '@/popup/hooks/useSwapState'
+import { isSameSwapTokenRouteIdentity } from '@/services/swap/swap-catalog-loading'
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
-import { isCurrentRheaSwapQuote, rheaQuoteTerms } from '@/services/swap/quote-review'
+import {
+  assertTransferReviewBinding,
+  isCurrentRheaSwapQuote,
+  lockedQuoteTerms
+} from '@/services/swap/quote-review'
 import {
   canConfirmLockedQuoteReview,
   lockedQuoteAmountInsufficient,
   lockedQuoteReviewId
 } from '@/popup/pages/transactions/locked-page/quote-confirm'
-import { isPreparedSwapFeeUnaffordable } from '@/services/swap/swap-page-model'
 import {
   receiveTargetsClient,
   type AdditionalReceiveTargetsView
@@ -56,7 +61,9 @@ import { resolveSwapResultReturnPaths } from '@/services/workflows/shield-swap'
 import {
   buildLiveSwapQuoteRequest,
   filterConfidentialFundingSourceTokens,
+  isPreparedSwapFeeUnaffordable,
   resolveLockedWalletSwapSourceToken,
+  swapTokenBalanceKey,
   resolveSwapPrivateNetworks,
   type SwapSession
 } from '@/services/swap/swap-page-model'
@@ -127,6 +134,7 @@ export interface LockedQuoteFlowConfig {
   readonly publicPrivacySend?: boolean
   readonly privateTransfer?: boolean
   readonly privateBalanceTransfer?: boolean
+  readonly activityDomain?: 'public' | 'private'
   readonly privateFundingRequestId?: string | null
   readonly minimumOutputRaw?: string | null
   readonly filterConfidentialFunding?: boolean
@@ -274,18 +282,17 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   }, [accountId, active, walletId])
 
   const walletSourceTokens = useMemo(() => {
+    if (!config.filterConfidentialFunding) return swap.sourceTokens
     const tokens = listWalletSwapSourceTokens(swap.sourceTokens, portfolio, receiveTargets, {
       includeZcash: Boolean(currentAccount?.addresses)
     })
-    return config.filterConfidentialFunding
-      ? filterConfidentialFundingSourceTokens(
-          tokens,
-          portfolio,
-          receiveTargets,
-          config.destinationChain,
-          config.sourceAssetId
-        )
-      : tokens
+    return filterConfidentialFundingSourceTokens(
+      tokens,
+      portfolio,
+      receiveTargets,
+      config.destinationChain,
+      config.sourceAssetId
+    )
   }, [
     config.destinationChain,
     config.sourceAssetId,
@@ -295,16 +302,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     receiveTargets,
     swap.sourceTokens
   ])
-  const requestedSourceToken =
-    swap.sourceTokens.find(token => token.assetId === config.sourceAssetId) ??
-    walletSourceTokens.find(token => token.assetId === config.sourceAssetId) ??
-    null
-  const sourceToken =
-    resolveLockedWalletSwapSourceToken({
-      requestedToken: requestedSourceToken,
-      sourceTokens: swap.sourceTokens,
-      walletSourceTokens
-    }) ?? (config.filterConfidentialFunding ? null : requestedSourceToken)
+  const sourceToken = resolveLockedWalletSwapSourceToken({
+    requestedAssetId: config.sourceAssetId,
+    sourceTokens: swap.sourceTokens,
+    walletSourceTokens
+  })
   const destinationToken = resolveLockedDestinationToken({
     match: config.destinationMatch,
     sourceToken,
@@ -317,10 +319,16 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
 
   useEffect(() => {
     if (!active || !sourceToken || config.resumeApproval) return
-    const scope = [walletSourcesScope, sourceToken.assetId, destinationToken?.assetId].join(':')
+    const scope = [
+      walletSourcesScope,
+      swapTokenBalanceKey(sourceToken),
+      destinationToken && swapTokenBalanceKey(destinationToken)
+    ].join(':')
     if (initialized.current === scope) return
-    if (swap.tokenIn?.assetId !== sourceToken.assetId) swap.selectTokenIn(sourceToken, false)
-    if (destinationToken && swap.tokenOut?.assetId !== destinationToken.assetId) {
+    if (!isSameSwapTokenRouteIdentity(swap.tokenIn, sourceToken)) {
+      swap.selectTokenIn(sourceToken, false)
+    }
+    if (destinationToken && !isSameSwapTokenRouteIdentity(swap.tokenOut, destinationToken)) {
       swap.selectTokenOutForFlow(destinationToken)
     }
     if (config.amount && !swap.amountDraft) swap.updateAmountIn(config.amount)
@@ -436,6 +444,15 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
 
   const liveQuoteRequest = useMemo(() => {
     if (!active || currentNetwork !== 'mainnet') return null
+    if (
+      config.privateBalanceTransfer &&
+      (!sourceToken ||
+        !destinationToken ||
+        !isSameSwapTokenRouteIdentity(swap.tokenIn, sourceToken) ||
+        !isSameSwapTokenRouteIdentity(swap.tokenOut, destinationToken))
+    ) {
+      return null
+    }
     return buildLiveSwapQuoteRequest({
       tokenIn: swap.tokenIn,
       tokenOut: swap.tokenOut,
@@ -469,8 +486,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     active,
     config.confidentiality,
     config.filterConfidentialFunding,
+    config.privateBalanceTransfer,
     config.swapType,
     currentNetwork,
+    destinationToken,
     fundingSource,
     recipientAddress,
     recipientError,
@@ -563,6 +582,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   })
   const stationPaysGas =
     Boolean(config.allowGasStation) && gasStationCatalog.supported && gas.payer === 'station'
+  const stationRequired = config.privateBalanceTransfer && config.initialGasPayer === 'station'
+  const stationUnavailable = Boolean(stationRequired && !stationPaysGas)
   const availableRaw = swap.isZecSource
     ? (() => {
         try {
@@ -659,6 +680,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         return
       }
       if (config.quoteBlocked && state.viewStep === 'input') return
+      if (stationUnavailable) {
+        if (!gasStationCatalog.loading)
+          patch({ preparationError: t('gasStation.unavailableOnChain') })
+        return
+      }
       if (options?.feeTier && !options.feeEdit) {
         reviewedFeeEdit.current = undefined
         reviewedFeeTier.current = options.feeTier
@@ -696,6 +722,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         (nextFeeEdit?.selection.kind === 'tier' ? nextFeeEdit.selection.tier : feeTier)
       patch({ preparing: true, preparationError: null })
       const requestSequence = ++sequence.current
+      let unclaimedHandle: string | undefined
       try {
         if (state.preparedTransfer) {
           await quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
@@ -714,10 +741,27 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             config.purpose,
             swap.isZecSource ? fundingSource : undefined
           )
+          unclaimedHandle = resultToReview.quoteHandle
         }
         if (requestSequence !== sequence.current || !resultToReview) return
         if (!assertMinimumOutput(resultToReview.minAmountOut, swap.tokenOut)) return
-        const preparedReview = await rheaSwapClient.prepare(resultToReview.quoteHandle)
+        const indicative =
+          state.quoteKey === liveQuoteRequest.key && state.quote ? state.quote : resultToReview
+        quoteReview.begin(
+          liveQuoteRequest.key,
+          lockedQuoteTerms(
+            indicative,
+            quotedDebitRaw(
+              liveQuoteRequest.request.swapType,
+              liveQuoteRequest.amount,
+              indicative.amountIn
+            )
+          ),
+          indicative.quoteHandle
+        )
+        const preparedReview = Object.freeze(
+          await rheaSwapClient.prepare(resultToReview.quoteHandle)
+        )
         if (requestSequence !== sequence.current) return
         assertSwapReviewMatchesRequest(preparedReview, {
           quote: resultToReview,
@@ -725,6 +769,9 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           requestedAmount: liveQuoteRequest.amount
         })
         if (!assertMinimumOutput(preparedReview.minAmountOut, swap.tokenOut)) return
+        if (preparedReview.recipient !== liveQuoteRequest.request.recipient) {
+          throw new Error('Transfer recipient does not match the request')
+        }
         if (!swap.isZecSource) {
           if (!walletOwnedSource) throw new Error('The selected source asset is unavailable')
           const binding = createRheaSwapBinding({
@@ -737,6 +784,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             review: preparedReview,
             confidentiality: liveQuoteRequest.request.confidentiality
           })
+          assertTransferReviewBinding(binding, preparedReview)
           const action = await prepareWalletReview({
             source: walletOwnedSource,
             review: preparedReview,
@@ -768,15 +816,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             patch({ preparedTransfer: action.transfer, pendingApproval: action.afterApproval })
           }
         }
-        const reviewTerms = {
-          ...rheaQuoteTerms(preparedReview),
-          sourceAmount: preparedReview.amountIn
-        }
-        quoteReview.begin(liveQuoteRequest.key, reviewTerms, resultToReview.quoteHandle)
         quoteReview.stage(liveQuoteRequest.key, {
           id: lockedQuoteReviewId(preparedReview)!,
           quoteHandle: preparedReview.quoteHandle,
-          terms: reviewTerms,
+          terms: lockedQuoteTerms(preparedReview, preparedReview.amountIn),
           expiresAt: getRheaSwapQuoteDeadline(resultToReview)
         })
         patch({
@@ -795,6 +838,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
               : '',
           viewStep: 'review'
         })
+        unclaimedHandle = undefined
       } catch (error) {
         if (requestSequence !== sequence.current) return
         const failure = getRheaSwapQuoteFailure(error)
@@ -804,6 +848,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           viewStep: state.viewStep === 'review' ? 'review' : 'input'
         })
       } finally {
+        if (unclaimedHandle) void rheaSwapClient.discard(unclaimedHandle).catch(() => {})
         if (requestSequence === sequence.current) patch({ preparing: false })
       }
     },
@@ -822,6 +867,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       portfolio,
       quoteReview.begin,
       quoteReview.stage,
+      gasStationCatalog.loading,
+      stationUnavailable,
       readState,
       setFeeTier,
       sourceCapabilities,
@@ -869,11 +916,18 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
 
   const acceptQuote = useCallback(() => {
     const state = readState()
-    if (state.preparing || state.sending) return
-    if (!quoteReview.accept(state.quoteKey, lockedQuoteReviewId(state.review))) {
+    if (state.preparing || state.sending || state.viewStep !== 'review') return
+    if (
+      !reviewedQuote ||
+      state.review !== reviewedQuote ||
+      state.quoteKey !== liveQuoteRequest?.key
+    ) {
+      return
+    }
+    if (!quoteReview.accept(state.quoteKey, reviewId)) {
       void review()
     }
-  }, [quoteReview.accept, readState, review])
+  }, [liveQuoteRequest?.key, quoteReview.accept, readState, review, reviewId, reviewedQuote])
 
   const returnToInput = useCallback(() => {
     const state = readState()
@@ -890,6 +944,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     if (state.signingReview) {
       void rheaSwapClient.cancelExecution(state.signingReview.review.quoteHandle).catch(() => {})
     }
+    if (state.quote) void rheaSwapClient.discard(state.quote.quoteHandle).catch(() => {})
     patch({
       viewStep: 'input',
       review: null,
@@ -906,6 +961,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   useEffect(() => {
     if (!config.autoReview || config.quoteBlocked || config.resumeApproval || viewStep !== 'input')
       return
+    if (stationUnavailable && gasStationCatalog.loading) return
     const state = readState()
     if (!state.canGetQuote || state.quoting || state.preparing) return
     const scope = [
@@ -921,6 +977,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     config.autoReview,
     config.quoteBlocked,
     config.resumeApproval,
+    gasStationCatalog.loading,
+    stationUnavailable,
     readState,
     review,
     swap.amountIn,
@@ -951,7 +1009,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       setResult(
         {
           type: 'swap',
-          activityDomain: config.sourceMode === 'private' ? 'private' : 'public',
+          activityDomain:
+            config.activityDomain ?? (config.sourceMode === 'private' ? 'private' : 'public'),
           depositAddress: state.depositAddress,
           status: null,
           tokenInSymbol: state.tokenIn?.symbol || '',
@@ -983,9 +1042,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     quote.quoteHandle === reviewedQuote?.quoteHandle
   )
   const confirm = useCallback(async () => {
+    if (readState().viewStep !== 'review' || !reviewedQuote) return
     if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
     const state = readState()
+    if (state.review !== reviewedQuote || state.preparedTransfer !== preparedTransfer) return
     const requestKey = liveQuoteRequest?.key ?? null
     const reviewId = lockedQuoteReviewId(state.review)
     const deadline = signingDeadline(state)
@@ -1018,7 +1079,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       }
       return
     }
-    if (state.insufficient) return
+    if (state.insufficient || stationUnavailable) return
     if (!stationPaysGas && isPreparedSwapFeeUnaffordable(state.preparedTransfer)) return
     submitting.current = true
     patch({ sending: true, preparationError: null })
@@ -1169,12 +1230,15 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     navigateToResult,
     patch,
     portfolio,
+    preparedTransfer,
     quoteReview.isAccepted,
     readState,
     review,
+    reviewedQuote,
     sendTransaction,
     sourceCapabilities,
     stationPaysGas,
+    stationUnavailable,
     swap.isZecSource,
     walletId,
     walletOwnedSource,
@@ -1199,6 +1263,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     maximum,
     navigateToResult,
     walletOwnedSource,
+    destinationTarget,
+    stationUnavailable,
     sourceMode: config.sourceMode,
     privateBalanceTransfer: config.privateBalanceTransfer,
     requiresRecipientAddress: recipientEditable && customRecipient,

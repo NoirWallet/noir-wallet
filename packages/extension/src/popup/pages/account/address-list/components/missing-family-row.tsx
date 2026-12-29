@@ -15,6 +15,7 @@ export function MissingFamilyRow({
 }) {
   const { t } = useTranslation()
   const name = missingFamilyRowLabel(family)
+  const actionName = family === 'evm' ? 'EVM' : name
   return (
     <div className="flex min-h-[64px] min-w-0 items-center gap-3 border-b border-border/40 py-2">
       {family === 'evm' ? (
@@ -27,12 +28,12 @@ export function MissingFamilyRow({
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={t('portfolio.addNamedNetwork', { network: name })}
+        aria-label={t('portfolio.addNamedNetwork', { network: actionName })}
         className="shrink-0"
         onClick={onAdd}
       >
         <Icon icon="lucide:plus" width={16} height={16} />
-        {t('portfolio.addNetwork', { network: name })}
+        {t('portfolio.addNetwork', { network: actionName })}
       </Button>
     </div>
   )

@@ -1,4 +1,5 @@
-import type { RheaSwapQuoteView } from '@/services/swap/rhea'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea'
+import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 
 import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
@@ -26,6 +27,31 @@ export function rheaQuoteTerms(quote: RheaSwapQuoteView): QuoteTerms {
     minimum: quote.minAmountOut,
     route: quote.router,
     ...(quote.appFeeBps !== undefined ? { appFeeBps: quote.appFeeBps } : {})
+  }
+}
+
+export function lockedQuoteTerms(quote: RheaSwapQuoteView, sourceAmount: string): QuoteTerms {
+  return {
+    ...rheaQuoteTerms(quote),
+    sourceAmount,
+    appFeeBps: quote.appFeeBps ?? 0
+  }
+}
+
+export function assertTransferReviewBinding(
+  binding: RheaSwapTransactionBinding,
+  review: RheaSwapReviewView
+): void {
+  if (
+    binding.quoteHandle !== review.quoteHandle ||
+    binding.executionId !== review.executionId ||
+    binding.originAmountRaw !== review.amountIn ||
+    binding.destination.expectedAmountRaw !== review.estimatedOut ||
+    binding.destination.minimumAmountRaw !== review.minAmountOut ||
+    !binding.destination.recipient ||
+    binding.destination.recipient !== review.recipient
+  ) {
+    throw new Error('Transfer review does not match the prepared quote')
   }
 }
 

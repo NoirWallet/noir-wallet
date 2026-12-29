@@ -387,6 +387,7 @@ export interface ConfidentialFundingCoordinatorOptions {
         readonly maximumFeeYocto: string
         readonly storageReserveYocto: string
         readonly attachedDepositsYocto: string
+        readonly storageFeeYocto: string
       }>
     }
     broadcastSignedTransaction(rawTransaction: string): Promise<string>

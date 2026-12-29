@@ -19,7 +19,13 @@ import {
   presentSwapReviewAmounts
 } from '@/popup/pages/swap/utils/swap-view-model'
 
-export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteractions }) {
+export function OrdinarySwapInput({
+  actions,
+  onAdjustSlippage
+}: {
+  readonly actions: SwapInteractions
+  readonly onAdjustSlippage?: () => void
+}) {
   const state = useSwapWorkflowState()
   const { navigate } = useNavigate()
   const provider = presentSwapProvider(state)
@@ -97,6 +103,7 @@ export function OrdinarySwapInput({ actions }: { readonly actions: SwapInteracti
       onSelectToken={actions.selectToken}
       onSwitchTokens={actions.switchTokens}
       onRetryTokenCatalog={actions.retryCatalog}
+      onAdjustSlippage={onAdjustSlippage}
       onEnableReceiveNetwork={
         state.canEnableReceiveNetwork && currentWalletId && currentAccountId
           ? () =>

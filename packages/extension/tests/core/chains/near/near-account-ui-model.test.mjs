@@ -129,25 +129,46 @@ test('named-account failures explain the result and retry only a repeatable requ
   assert.equal(nearNamedAccountErrorView(null, 'idle'), null)
   assert.equal(nearNamedAccountErrorView(null, 'available'), null)
   assert.deepEqual(nearNamedAccountErrorView(null, 'taken'), {
+    kind: 'i18n',
     messageKey: 'nearNameTaken',
     retry: false
   })
   assert.deepEqual(nearNamedAccountErrorView('taken', 'idle'), {
+    kind: 'i18n',
     messageKey: 'nearNameTaken',
     retry: false
   })
   assert.deepEqual(nearNamedAccountErrorView('rejected', 'available'), {
+    kind: 'i18n',
     messageKey: 'nearNameRejected',
     retry: false
   })
   assert.deepEqual(nearNamedAccountErrorView('unavailable', 'available'), {
+    kind: 'i18n',
     messageKey: 'nearNameUnavailable',
     retry: true
   })
   assert.deepEqual(nearNamedAccountErrorView('timeout', 'taken'), {
+    kind: 'i18n',
     messageKey: 'nearConfirmTimeout',
     retry: true
   })
+  assert.deepEqual(
+    nearNamedAccountErrorView('rejected', 'available', 'invalid ed25519 public key'),
+    {
+      kind: 'server',
+      text: 'invalid ed25519 public key',
+      retry: false
+    }
+  )
+  assert.deepEqual(
+    nearNamedAccountErrorView('unavailable', 'available', 'Per-minute request limit exceeded'),
+    {
+      kind: 'server',
+      text: 'Per-minute request limit exceeded',
+      retry: true
+    }
+  )
 })
 
 test('discovery empty actions follow the flow, network, and key', () => {
@@ -1249,10 +1270,7 @@ test('a held index-0 key offers create-named under an added account and selects 
 test('a held index-0 key keeps an unimported named account selected', () => {
   const view = heldImportView({
     indexZeroKeyHeldByPrivateKey: true,
-    namedAccounts: [
-      nearImportAccount('boblili.near', true),
-      nearImportAccount('alice.near', false)
-    ]
+    namedAccounts: [nearImportAccount('boblili.near', true), nearImportAccount('alice.near', false)]
   })
   assert.deepEqual(
     view.rows.map(row => row.selection),
