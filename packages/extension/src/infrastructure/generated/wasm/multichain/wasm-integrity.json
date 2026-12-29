@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "engine": "multichain",
   "packageVersion": "0.1.0",
-  "abiVersion": "wallet-engine-6fd4a4e-v1",
-  "sourceCommit": "6fd4a4e95decbe58d9bfe40d122ff052ce00c7a3",
+  "abiVersion": "wallet-engine-e7c601c-v1",
+  "sourceCommit": "e7c601c3fbafa382245ad8f67a23377efde325ce",
   "artifacts": [
     {
       "path": "package.json",
@@ -27,7 +27,7 @@
       "path": "wallet_wasm_bg.wasm",
       "role": "binary",
       "bytes": 2540586,
-      "sha256": "ff025825efe4b160d369d0efd46850814f400980ad792fd912bc3d40bd052135"
+      "sha256": "83880f26ad2501ae3a832e11f77b9da459005c700df7aaf770d70b20779f1e6b"
     },
     {
       "path": "wallet_wasm_bg.wasm.d.ts",
