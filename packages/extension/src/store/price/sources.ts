@@ -372,28 +372,48 @@ export class BackgroundAssetPriceService {
   }
 }
 
+export interface AssetPriceStoreConfiguration {
+  readonly userEvmAssets?: readonly AssetDefinitionInput[]
+  readonly protocolAssets?: readonly AssetDefinitionInput[]
+  readonly protocolPriceMappings?: readonly IntentsProtocolAssetPriceMapping[]
+  readonly customEvmNetworks?: readonly EvmNetworkConfig[]
+}
+
+function createPriceAssetRegistry(
+  network: Network,
+  { customEvmNetworks, protocolAssets = [] }: AssetPriceStoreConfiguration,
+  userAssets: readonly AssetDefinitionInput[] = []
+) {
+  const chains = createBuildFeatureGatedChainRegistry(
+    createInitialProductChainRegistry(network, customEvmNetworks)
+  )
+  return createAssetRegistry(
+    chains,
+    filterAssetDefinitionsForChains(
+      [
+        ...getBundledInitialProductAssetDefinitions(network, customEvmNetworks),
+        ...protocolAssets,
+        ...userAssets
+      ],
+      chains
+    )
+  )
+}
+
 export function createBackgroundAssetPriceService(
   network: Network,
   scope: ChromeAssetPriceCacheScope,
   poolCache: UserAssetDexPoolCacheRepository,
-  userEvmAssets: readonly AssetDefinitionInput[] = [],
-  protocolAssets: readonly AssetDefinitionInput[] = [],
-  protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
+  configuration: AssetPriceStoreConfiguration,
   readCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog'],
   readPrices = readBatchPrices
 ): BackgroundAssetPriceService {
-  const chains = createBuildFeatureGatedChainRegistry(createInitialProductChainRegistry(network))
+  const { userEvmAssets = [], protocolPriceMappings = [] } = configuration
   const userAssetIds = userEvmAssets.map(
     asset => `${asset.chainId}/${asset.namespace}:${asset.reference}`
   )
   const oneClickMappings = getUserAssetOneClickPriceMappings(userEvmAssets)
-  const assets = createAssetRegistry(
-    chains,
-    filterAssetDefinitionsForChains(
-      [...getBundledInitialProductAssetDefinitions(network), ...protocolAssets],
-      chains
-    )
-  )
+  const assets = createPriceAssetRegistry(network, configuration)
   const registeredAssetIds = new Set<string>(assets.list().map(entry => entry.asset.id))
   const priceMappings = new Map<string, AssetPriceSourceMapping>(
     getAssetPriceSourceMappings(network, assets).map(mapping => [mapping.assetId, mapping])
@@ -501,28 +521,16 @@ export function clearUserAssetPriceCaches(): Promise<void> {
 
 export function createBackgroundAssetMarketHistoryService(
   network: Network,
-  userEvmAssets: readonly AssetDefinitionInput[] = [],
-  protocolAssets: readonly AssetDefinitionInput[] = [],
-  protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
-  customEvmNetworks: readonly EvmNetworkConfig[] = [],
+  configuration: AssetPriceStoreConfiguration,
   isCurrent?: () => boolean
 ): AssetMarketHistoryService {
-  const chains = createBuildFeatureGatedChainRegistry(
-    createInitialProductChainRegistry(network, customEvmNetworks)
-  )
-  const assets = createAssetRegistry(
-    chains,
-    filterAssetDefinitionsForChains(
-      [
-        ...getBundledInitialProductAssetDefinitions(network, customEvmNetworks),
-        ...protocolAssets,
-        ...userEvmAssets
-      ],
-      chains
-    )
-  )
+  const assets = createPriceAssetRegistry(network, configuration, configuration.userEvmAssets)
   return new AssetMarketHistoryService({
-    mappings: getAssetMarketHistorySourceMappings(network, assets, protocolPriceMappings),
+    mappings: getAssetMarketHistorySourceMappings(
+      network,
+      assets,
+      configuration.protocolPriceMappings
+    ),
     cache: new ChromeMarketHistoryCacheRepository(isCurrent)
   })
 }
