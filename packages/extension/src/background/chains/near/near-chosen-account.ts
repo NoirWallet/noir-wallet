@@ -2,11 +2,7 @@ import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { credentialSession } from '../../wallet/credential-session'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
-import { parseKeyDomainId } from '@/core/keyring/domain'
-import { parseAccountId } from '@/core/accounts/domain'
-import { parseChainId, getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
-import { networkSwitchBitcoinDerivation } from '../../bootstrap/context'
-import { deriveSoftwareEd25519NetworkMetadata } from '../../wallet/software-ed25519-metadata'
+import { deriveSoftwareAccountMetadata } from '../software-network-accounts'
 import { backgroundZcashWalletRuntime } from '../zcash/zcash-wallet-runtime'
 import { credentialLifecycle } from '../../wallet/credential-lifecycle'
 import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
@@ -68,36 +64,16 @@ export async function writeChosenNearChainAccount(input: {
     input.walletId,
     target
   )
-  const zcash = zcashAddresses[input.accountId]
-  if (!zcash) throw new Error('Unable to derive the target Zcash Account')
-  const bitcoin = await networkSwitchBitcoinDerivation.deriveAddress(
-    parseKeyDomainId(input.walletId),
+  const metadata = await deriveSoftwareAccountMetadata(
+    input.walletId,
+    target,
     {
-      chainId: parseChainId(getBitcoinChainId(target)).id,
-      addressType: 'p2wpkh',
-      accountIndex: account.derivationIndex,
-      change: false,
-      addressIndex: 0
-    }
+      account,
+      nearEnabled: true,
+      nearIdentity: { address: input.identity, implicitAddress: input.implicitAddress }
+    },
+    zcashAddresses[input.accountId]
   )
-  const ed25519 = await deriveSoftwareEd25519NetworkMetadata({
-    keyDomainId: input.walletId,
-    accountIndex: account.derivationIndex,
-    network: target,
-    nearEnabled: true,
-    nearIdentity: { address: input.identity, implicitAddress: input.implicitAddress }
-  })
-  if (!ed25519.near) throw new Error('NEAR account is unavailable')
-  await credentialLifecycle.synchronizeNetworkAccountMetadata([
-    {
-      keyDomainId: parseKeyDomainId(input.walletId),
-      accountId: parseAccountId(input.accountId),
-      accountIndex: account.derivationIndex,
-      zcashNetwork: target,
-      zcashChainId: getZcashChainId(target),
-      zcashAddresses: zcash,
-      bitcoin,
-      near: ed25519.near
-    }
-  ])
+  if (!metadata.near) throw new Error('NEAR account is unavailable')
+  await credentialLifecycle.synchronizeNetworkAccountMetadata([metadata])
 }

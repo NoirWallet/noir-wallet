@@ -1,4 +1,4 @@
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import { zcashAccounts } from '../bootstrap/chain-runtime'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
 import { accountContextTransition } from './account-context-transition'
@@ -11,16 +11,13 @@ async function commitSelection(
   previous: WalletAccountContext | null
 ) {
   const { walletId, accountId } = target
-  await backgroundZcashWalletRuntime.switchAccountAuthoritatively(walletId, accountId)
+  await zcashAccounts.switchAccountAuthoritatively(walletId, accountId)
   try {
     return await credentialLifecycle.selectActiveAccount(walletId, accountId)
   } catch (error) {
     if (previous && (previous.walletId !== walletId || previous.accountId !== accountId)) {
       try {
-        await backgroundZcashWalletRuntime.switchAccountAuthoritatively(
-          previous.walletId,
-          previous.accountId
-        )
+        await zcashAccounts.switchAccountAuthoritatively(previous.walletId, previous.accountId)
       } catch {
         throw new Error('Active Account selection failed and the V1 pointer rollback failed')
       }
@@ -45,7 +42,7 @@ export async function switchActiveAccountPersistently(
   reuseScan = false
 ) {
   await rehydrateWalletStore()
-  await backgroundZcashWalletRuntime.initialize()
+  await zcashAccounts.initialize()
 
   const target = Object.freeze({ walletId, accountId })
   let previous: WalletAccountContext | null = null
@@ -71,8 +68,8 @@ export async function switchActiveAccountPersistently(
       if (
         reuseScan &&
         (useWalletStore.getState().currentWalletId !== walletId ||
-          (backgroundZcashWalletRuntime.isWalletSyncing(walletId) &&
-            !backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)))
+          (zcashAccounts.isWalletSyncing(walletId) &&
+            !zcashAccounts.canSwitchDuringSync(walletId, accountId)))
       ) {
         throw new Error('Account switch was superseded. Please try again.')
       }

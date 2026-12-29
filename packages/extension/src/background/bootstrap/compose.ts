@@ -24,7 +24,7 @@ import { createTaskAuthorizations } from '../task/create-task-authorizations'
 import { transactionMonitor } from '../transactions/transaction-monitor'
 import { createAutoLockCoordinator } from '../wallet/create-auto-lock'
 import { createWalletCleanupCoordinator } from '../wallet/create-wallet-cleanup'
-import { registeredRuntimes } from './chain-runtime'
+import { registeredRuntimes, zcashSession } from './chain-runtime'
 import { backgroundState } from './runtime-state'
 import { backgroundServices } from './services'
 
@@ -47,7 +47,7 @@ export function mountNetworkBackgroundServices(): void {
 }
 
 export function mountAutoLockCoordinator(): void {
-  backgroundServices.backgroundAutoLock = createAutoLockCoordinator()
+  backgroundServices.backgroundAutoLock = createAutoLockCoordinator(zcashSession)
 }
 
 export function observeBackgroundTransactionCommits(): void {

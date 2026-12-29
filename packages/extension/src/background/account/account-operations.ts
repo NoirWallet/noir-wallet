@@ -5,7 +5,7 @@ import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../wallet/softw
 import { walletStorageRepository } from '../bootstrap/context'
 import { restoreBackgroundZcashRuntimeFromSession } from '../dapp/dapp-entry'
 import { handleAccountSwitched } from '../wallet/session-transitions'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import { zcashAccounts as backgroundZcashWalletRuntime } from '../bootstrap/chain-runtime'
 import { credentialLifecycle } from '../wallet/credential-lifecycle'
 import { credentialSession } from '../wallet/credential-session'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'

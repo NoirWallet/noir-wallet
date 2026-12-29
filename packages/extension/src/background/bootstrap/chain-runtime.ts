@@ -19,6 +19,14 @@ export const chainRuntimes = defineChainCapabilities('runtime', {
   near: nearRuntime
 } satisfies RuntimeBindings)
 
+export const {
+  accounts: zcashAccounts,
+  session: zcashSession,
+  provisioning: zcashProvisioning,
+  cleanup: zcashCleanup,
+  networkMetadata: zcashNetworkMetadata
+} = chainRuntimes.zcash
+
 export const registeredRuntimes: readonly RegisteredRuntime[] = Object.freeze(
   Object.values(chainRuntimes)
 )

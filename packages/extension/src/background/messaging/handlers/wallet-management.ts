@@ -2,6 +2,7 @@ import { respondToAction } from '../types'
 import { backgroundServices } from '../../bootstrap/services'
 import { scheduleMultichainRuntimeReload } from '../../bootstrap/multichain-runtime'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from '../../wallet/software-network-metadata'
+import { zcashProvisioning } from '../../bootstrap/chain-runtime'
 import { enqueueWalletSessionTransition } from '../../wallet/session-transitions'
 import {
   finishReimportedAccountSwitch,
@@ -62,6 +63,7 @@ const handleProvisionPrimarySoftwareWallet: RuntimeHandler = (message, _sender, 
                 )
               })
         },
+        zcashProvisioning,
         synchronizeCurrentSoftwareWalletNetworkMetadata
       )
     )
@@ -101,6 +103,7 @@ const handleAddSoftwareWallet: RuntimeHandler = (message, _sender, sendResponse)
                       )
                     })
               },
+              zcashProvisioning,
               synchronizeCurrentSoftwareWalletNetworkMetadata
             )
           )
@@ -272,10 +275,13 @@ export const wallet_managementHandlers: RuntimeHandlerMap = {
   PROVISION_PRIMARY_SOFTWARE_WALLET: handleProvisionPrimarySoftwareWallet,
   ADD_SOFTWARE_WALLET: handleAddSoftwareWallet,
   PREVIEW_SOFTWARE_WALLET_ADDRESSES: (message, _sender, sendResponse) => {
-    previewSoftwareWalletAddresses({
-      mnemonic: message.mnemonic as string,
-      selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
-    })
+    previewSoftwareWalletAddresses(
+      {
+        mnemonic: message.mnemonic as string,
+        selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
+      },
+      { matchExistingMnemonic: zcashProvisioning.findMatchingUnlockedMnemonic }
+    )
       .then(result =>
         sendResponse({
           success: true,

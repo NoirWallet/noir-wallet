@@ -224,7 +224,6 @@ test('additional software wallet provision succeeds after selecting a native acc
     '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
-    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
       useWalletStore: { getState: () => state }
@@ -267,21 +266,27 @@ test('additional software wallet provision succeeds after selecting a native acc
     }
   }
   const { addSoftwareWallet } = provisionWithDependencies(dependencies)
-  const result = await addSoftwareWallet({
-    mode: 'import',
-    mnemonic: IMPORT_MNEMONIC,
-    accountName: 'Imported'
-  })
+  const result = await addSoftwareWallet(
+    {
+      mode: 'import',
+      mnemonic: IMPORT_MNEMONIC,
+      accountName: 'Imported'
+    },
+    runtime
+  )
 
   assert.equal(result.walletId, 'imported-wallet')
   assert.equal(credentialLocked, false)
 
-  const created = await addSoftwareWallet({
-    mode: 'create',
-    mnemonic: IMPORT_MNEMONIC,
-    accountName: 'Created',
-    selectedNetworkFamilies: ['evm', 'bitcoin']
-  })
+  const created = await addSoftwareWallet(
+    {
+      mode: 'create',
+      mnemonic: IMPORT_MNEMONIC,
+      accountName: 'Created',
+      selectedNetworkFamilies: ['evm', 'bitcoin']
+    },
+    runtime
+  )
   assert.equal(created.walletId, 'created-wallet')
   assert.deepEqual(createdFamilies, ['evm', 'bitcoin'])
   assert.equal(syncRequests, 1)
@@ -365,7 +370,6 @@ function loadSoftwareWalletProvisioning(options = {}) {
     '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
-    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
       useWalletStore: { getState: () => state }
@@ -424,7 +428,7 @@ function loadSoftwareWalletProvisioning(options = {}) {
     },
     '@/lib/logger': { logger: { warn() {} } }
   }
-  return { module: provisionWithDependencies(dependencies), observed, state, walletId }
+  return { module: provisionWithDependencies(dependencies), runtime, observed, state, walletId }
 }
 
 test('imported wallet stays unlocked when network metadata sync fails after the session is committed', async () => {
@@ -435,6 +439,7 @@ test('imported wallet stays unlocked when network metadata sync fails after the 
       mnemonic: IMPORT_MNEMONIC,
       accountName: 'Imported'
     },
+    loaded.runtime,
     async () => {
       loaded.observed.metadataAttempts++
       throw new Error('metadata unavailable')
@@ -457,6 +462,7 @@ test('primary import stays unlocked when network metadata sync fails after the s
       password: 'synthetic-password',
       accountName: 'Imported'
     },
+    loaded.runtime,
     async () => {
       loaded.observed.metadataAttempts++
       throw new Error('metadata unavailable')
@@ -475,11 +481,14 @@ test('NEAR setup failure keeps the imported wallet unlocked and stages the accou
       throw new Error('NEAR setup failed')
     }
   })
-  const result = await loaded.module.addSoftwareWallet({
-    mode: 'import',
-    mnemonic: IMPORT_MNEMONIC,
-    accountName: 'Imported'
-  })
+  const result = await loaded.module.addSoftwareWallet(
+    {
+      mode: 'import',
+      mnemonic: IMPORT_MNEMONIC,
+      accountName: 'Imported'
+    },
+    loaded.runtime
+  )
 
   assert.equal(result.nearCreateRoute, 'named')
   assert.equal(loaded.observed.credentialLocked, false)
@@ -489,11 +498,14 @@ test('NEAR setup failure keeps the imported wallet unlocked and stages the accou
 test('Zcash bind failure still locks the wallet after import', async () => {
   const loaded = loadSoftwareWalletProvisioning({ bindZcashCredential: false })
   await assert.rejects(
-    loaded.module.addSoftwareWallet({
-      mode: 'import',
-      mnemonic: IMPORT_MNEMONIC,
-      accountName: 'Imported'
-    }),
+    loaded.module.addSoftwareWallet(
+      {
+        mode: 'import',
+        mnemonic: IMPORT_MNEMONIC,
+        accountName: 'Imported'
+      },
+      loaded.runtime
+    ),
     /Unable to bind the Zcash credential session/
   )
   assert.equal(loaded.observed.credentialLocked, true)
@@ -508,6 +520,7 @@ test('a changed unlock epoch still locks the wallet when metadata sync fails', a
         mnemonic: IMPORT_MNEMONIC,
         accountName: 'Imported'
       },
+      loaded.runtime,
       async () => {
         throw new Error('metadata unavailable')
       }
