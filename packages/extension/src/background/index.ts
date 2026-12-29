@@ -190,6 +190,7 @@ import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import { routesThroughTunnel, transportPrewarmOrigins } from '@/core/transport/protocol'
 import { readTransportRouting, transportSendTimeout } from '@/core/transport/preferences'
 import { createTransportRoutingSettings } from './transport-routing-settings'
+import { withTransportDestination } from './transport-destination'
 import {
   TRANSPORT_TUNNEL_STATUS_MESSAGE,
   TRANSPORT_TUNNEL_STATUS_STORAGE_KEY,
@@ -648,9 +649,14 @@ import {
 
 credentialLifecycle.bindNearIdentityChangePublisher(publishNearIdentityChange)
 
+/** Hands a routed request to the offscreen tunnel, with its destination described for the host. */
+const forwardTransportPrivateFetch: typeof forwardTransportPrivateFetchToOffscreen = async (
+  request,
+  signal
+) => forwardTransportPrivateFetchToOffscreen(await withTransportDestination(request), signal)
+
 // Background txid lookups reach the offscreen tunnel directly instead of messaging themselves.
-if (PRIVATE_TRANSPORT.available)
-  setTransportPrivateFetchRelay(forwardTransportPrivateFetchToOffscreen)
+if (PRIVATE_TRANSPORT.available) setTransportPrivateFetchRelay(forwardTransportPrivateFetch)
 
 const MULTICHAIN_WORKER_RPC_METHODS = new Set(['multichain.execute', 'multichain.abort'])
 if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
@@ -4326,7 +4332,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       reply({ ok: false, error: 'Unauthorized private request sender' })
       return true
     }
-    void handleTransportRelayMessage(runtimeMessage, forwardTransportPrivateFetchToOffscreen).then(
+    void handleTransportRelayMessage(runtimeMessage, forwardTransportPrivateFetch).then(
       sendResponse
     )
     return true

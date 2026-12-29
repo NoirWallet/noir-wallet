@@ -23,7 +23,10 @@ import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import { isTransportRouteGroup } from '@/core/transport/protocol'
 import { transportProvider } from '@/config/private-transport'
-import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
+import {
+  isTransportFailedDestination,
+  isTransportTunnelStatusTime
+} from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { parseOmniAccountAction } from '@/core/services/rhea-swap/rhea-swap-runtime'
 import { isDiagnosticContextId } from './logger'
@@ -812,7 +815,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   TRANSPORT_TUNNEL_STATUS: {
     required: {
       connectingSince: isTransportTunnelStatusTime,
-      failedAt: isTransportTunnelStatusTime
+      failedAt: isTransportTunnelStatusTime,
+      failedDestination: isTransportFailedDestination
     }
   },
   GET_ZERO_INDEXER_NODE_STATUS: { optional: { refresh: isBoolean } },
