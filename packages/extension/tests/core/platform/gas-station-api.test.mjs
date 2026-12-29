@@ -58,6 +58,7 @@ import { isCurrentGasStationDepositIntent } from '../../../src/core/gas-station/
 import {
   listDepositPickerAssets,
   resolveDepositAssetAvailable,
+  resolveDepositAmountSnapshot,
   resolveDepositTokenAmount,
   tokenToUsd,
   usdToToken
@@ -2218,6 +2219,28 @@ test('Gas Station deposit amount conversion keeps Max fills exact and USD input 
   assert.equal(tokenToUsd('0.008', '1250'), '10.00')
   assert.equal(resolveDepositTokenAmount('0.009123456789123456', 18), '0.009123456789123456')
   assert.equal(resolveDepositTokenAmount('0.0091234567891234567', 18), null)
+})
+
+test('Gas Station USD deposits display the exact quoted quantity across price changes', () => {
+  const input = {
+    amount: '10.00',
+    unit: 'usd',
+    asset: { decimals: 18 },
+    price: '1250',
+    maximumRaw: null,
+    quotedRaw: null
+  }
+  const initial = resolveDepositAmountSnapshot(input)
+  assert.equal(initial.amountRaw, '8000000000000000')
+  const updated = { ...input, price: '2500' }
+  const quoted = resolveDepositAmountSnapshot({ ...updated, quotedRaw: initial.amountRaw })
+  assert.equal(quoted.tokenAmount, '0.008')
+  assert.equal(quoted.amountRaw, initial.amountRaw)
+  assert.equal(resolveDepositAmountSnapshot(updated).tokenAmount, '0.004')
+  assert.equal(
+    resolveDepositAmountSnapshot({ ...updated, maximumRaw: '9123456789123456' }).tokenAmount,
+    '0.009123456789123456'
+  )
 })
 
 test('Gas Station ZEC Max leaves a network-fee reserve instead of the full balance', () => {
