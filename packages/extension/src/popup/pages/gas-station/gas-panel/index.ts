@@ -20,14 +20,19 @@ export {
   useGasStationSupport
 } from './use-gas-station-payment'
 export { useGasStationFormFeeBalance } from './use-form-fee-balance'
-export { resolveGasPayerBalanceNotice } from './balance-notice'
+export {
+  resolveContinueGasPayer,
+  resolveFormGasPayerBalanceNotice,
+  resolveGasPayerBalanceNotice
+} from './balance-notice'
 export { confirmWithGasStation } from './confirm'
 export { gasStationSubmissionCopy } from './submission'
 export {
   GasStationFeeControl,
   GasStationFeeDisplay,
   GasStationFeeUsd,
-  GasStationNetworkFee
+  GasStationNetworkFee,
+  NetworkFee
 } from './fee-control'
 export { formatGasStationFeeUsd } from './fee-display'
 export { GasStationPanelPreview, type GasStationPanelPreviewModel } from './preview'

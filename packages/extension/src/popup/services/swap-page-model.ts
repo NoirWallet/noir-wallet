@@ -680,6 +680,48 @@ export function nearNativeSwapShortageMessage(input: {
   return formatNearBalanceShortage(input.availableRaw, required.toString())
 }
 
+/** Wallet-paid NEAR swaps must hold prepaid gas, storage, and attached deposits. */
+export function nearSwapWalletFeeRaw(input: {
+  readonly maximumFeeYocto: string
+  readonly storageReserveYocto?: string | null
+  readonly attachedDepositsYocto?: string | null
+}): string | null {
+  const maximumFeeYocto = input.maximumFeeYocto
+  const storageReserveYocto = input.storageReserveYocto ?? '0'
+  const attachedDepositsYocto = input.attachedDepositsYocto ?? '0'
+  if (
+    !NEAR_SWAP_RAW_AMOUNT.test(maximumFeeYocto) ||
+    !NEAR_SWAP_RAW_AMOUNT.test(storageReserveYocto) ||
+    !NEAR_SWAP_RAW_AMOUNT.test(attachedDepositsYocto)
+  ) {
+    return null
+  }
+  return (
+    BigInt(maximumFeeYocto) +
+    BigInt(storageReserveYocto) +
+    BigInt(attachedDepositsYocto)
+  ).toString()
+}
+
+/** Native NEAR pays swap principal and prepaid gas from the same account balance. */
+export function nearNativeSwapFeeBalanceRaw(input: {
+  readonly nativeSource: boolean
+  readonly availableRaw: string | null
+  readonly amountRaw: string | null
+}): string | null {
+  if (!input.nativeSource) return input.availableRaw
+  if (
+    input.availableRaw === null ||
+    !NEAR_SWAP_RAW_AMOUNT.test(input.availableRaw) ||
+    input.amountRaw === null ||
+    !NEAR_SWAP_RAW_AMOUNT.test(input.amountRaw)
+  ) {
+    return input.availableRaw
+  }
+  const remaining = BigInt(input.availableRaw) - BigInt(input.amountRaw)
+  return remaining > 0n ? remaining.toString() : '0'
+}
+
 export function resolveSwapExecutionSourceMode(input: {
   readonly requestedMode: 'main' | 'private'
   readonly isPrivateFunding: boolean

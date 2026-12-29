@@ -1877,7 +1877,7 @@ test('reads the direct NEAR network fee separately from the native hold', async 
   }
   const gasPrice = 100_000_000n
   const prepaidGas = 1_000_000_000_000n + 30_000_000_000_000n
-  const displayedGas = 1_000_000_000_000n
+  const displayedGas = 2_000_000_000_000n
   const harness = createHarness({ service: quoteContext })
   await expect(
     harness.coordinator.readNearDirectNetworkFee(binding().quoteHandle, sender)
@@ -2041,7 +2041,60 @@ test('NEAR batch review prices the transactions that will be signed', async () =
     sender
   )
   expect(review.networkFeeYocto).toBe(quotedFee)
-  expect(review.networkFeeYocto).toBe((1_000_000_000_000n * 100_000_000n).toString())
+  expect(review.networkFeeYocto).toBe((2_000_000_000_000n * 100_000_000n).toString())
+  expect(BigInt(review.maximumFeeYocto) >= BigInt(review.networkFeeYocto)).toBe(true)
+  const prepaid = createHarness({
+    service: quoteSenderService(),
+    rpc: {
+      async getGasPrice() {
+        return '100000000'
+      },
+      async getNativeTransferCostConfig() {
+        return nearCostConfig('1000000000')
+      }
+    }
+  })
+  const prepaidReview = await prepaid.coordinator.prepare(usdtBinding().quoteHandle, usdtBinding())
+  expect(BigInt(prepaidReview.maximumFeeYocto) > BigInt(prepaidReview.networkFeeYocto)).toBe(true)
+})
+
+test('token NEAR swaps cap attached gas before signing', async () => {
+  const oversized = {
+    ...plan(),
+    tokenIn: 'usdt.tether-token.near',
+    transactions: [
+      {
+        signerId: sender,
+        receiverId: 'usdt.tether-token.near',
+        actions: [
+          {
+            type: 'FunctionCall',
+            params: {
+              methodName: 'ft_transfer_call',
+              args: { receiver_id: 'router.near', amount: '1000', msg: '' },
+              gas: '400000000000000',
+              deposit: '1'
+            }
+          }
+        ]
+      }
+    ]
+  }
+  const harness = createHarness({
+    service: {
+      async readQuoteSecurityContext() {
+        return { request: { sender } }
+      },
+      async readNearTransactionBatchPlan() {
+        return oversized
+      }
+    }
+  })
+  await harness.coordinator.prepare(usdtBinding().quoteHandle, usdtBinding())
+  expect(harness.preparedTransactions[0].actions[0]).toMatchObject({
+    methodName: 'ft_transfer_call',
+    gas: '300000000000000'
+  })
 })
 
 test('public-private-send prices the rewritten deposit instead of the quote plan', async () => {
@@ -2122,6 +2175,7 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
     summaries: [{}],
     payloadFingerprint: 'a'.repeat(64),
     expiresAt: 5_000,
+    maximumFeeYocto: '500',
     storageReserveYocto: '1000',
     attachedDepositsYocto: '1'
   }
@@ -2131,6 +2185,13 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
       /network fee/
     )
   }
+  expect(() =>
+    parseRheaSwapNearTransactionBatchReview({
+      ...review,
+      networkFeeYocto: '500',
+      maximumFeeYocto: '01'
+    })
+  ).toThrow(/maximum fee/)
 })
 
 test('formats a NEAR batch network fee for the confirmation page', () => {

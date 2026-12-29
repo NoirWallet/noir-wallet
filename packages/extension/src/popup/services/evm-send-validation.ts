@@ -176,16 +176,14 @@ export function resolveEvmSendNetworkFeeNotice(
   t: Translator = english
 ): string | null {
   if (!input.nativeFeeError) return null
-  if (
-    input.gasStationSupported &&
-    input.stationAvailable !== null &&
-    (input.stationAvailable === '0' ||
-      (input.stationFreezeUsd !== null &&
-        exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable)))
-  ) {
-    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
-  }
-  return input.nativeFeeError
+  if (!input.gasStationSupported) return input.nativeFeeError
+  const stationInsufficient =
+    input.stationAvailable === '0' ||
+    (input.stationAvailable !== null &&
+      input.stationFreezeUsd !== null &&
+      exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable))
+  if (!stationInsufficient) return null
+  return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
 }
 
 export function resolveEvmNativeMaximumAmount(

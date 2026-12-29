@@ -13,6 +13,7 @@ import {
   defaultGasPayer,
   resolveGasStationFamily,
   supportsGasStation,
+  supportsGasStationAccount,
   swapFormStationPaysGas
 } from '../../../src/popup/pages/gas-station/gas-panel/dispatch.ts'
 import { previewGasFunding } from '../../../src/popup/pages/gas-station/gas-panel/funding.ts'
@@ -28,7 +29,11 @@ import {
   indicativeFreezeUsd,
   referenceTierFreezeUsd
 } from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
-import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
+import {
+  resolveContinueGasPayer,
+  resolveFormGasPayerBalanceNotice,
+  resolveGasPayerBalanceNotice
+} from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
 import {
   openEvmGasStationReview,
   createEvmGasStationPreview
@@ -137,6 +142,64 @@ test('fee payer balance notices distinguish native gas from Gas Station funding'
       stationAvailable: '0'
     }),
     'No balance in the Gas Station'
+  )
+})
+
+test('form fee notices block Continue only when neither payer can cover the fee', () => {
+  const base = {
+    nativeSymbol: 'BNB',
+    nativeAvailableRaw: '0',
+    feeRaw: '100',
+    stationAvailable: '1',
+    stationFreezeUsd: '0.6',
+    gasStationSupported: true
+  }
+  assert.equal(resolveFormGasPayerBalanceNotice(base), null)
+  assert.equal(resolveFormGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100' }), null)
+  assert.equal(
+    resolveFormGasPayerBalanceNotice({
+      ...base,
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveFormGasPayerBalanceNotice({ ...base, gasStationSupported: false }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '0',
+      feeRaw: '100',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    'station'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'station',
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '0',
+      stationFreezeUsd: null
+    }),
+    'token'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    'token'
   )
 })
 
@@ -355,6 +418,30 @@ test('Gas Station funds the full network fee regardless of native balance and ne
     supportsGasStation({ chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' }, null),
     false
   )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'software' }
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'hardware' }
+    ),
+    false
+  )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'private-key', chainFamily: 'eip155' }
+    ),
+    true
+  )
   assert.equal(defaultGasPayer({ priority: false, supported: true }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: true }), 'station')
@@ -472,6 +559,7 @@ test('Gas Station confirm continues token payers and funds station payers only w
   const station = await confirmWithGasStation({
     payer: 'station',
     chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
     review,
     openReview: () => ({ ok: true, review }),
     fund: async request => {
@@ -498,6 +586,7 @@ test('Gas Station confirm continues token payers and funds station payers only w
   const stale = await confirmWithGasStation({
     payer: 'station',
     chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
     review,
     openReview: () => ({ ok: true, review }),
     fund: async request => {
@@ -516,8 +605,67 @@ test('Gas Station confirm continues token payers and funds station payers only w
     },
     describeError: () => 'failed'
   })
-  assert.equal(stale.error, 'The transaction changed. Refresh the Gas Station quote.')
+  assert.equal(stale.error, 'Gas Station is unavailable on this chain')
   assert.equal(continued, 2)
+
+  const refreshedReview = { ...review, feeRaw: '30', feeKey: 'send:1:standard' }
+  const refreshed = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
+    review,
+    draft: {
+      intentKey: 'send:1',
+      sourceAddress: '0xabc',
+      nativeBalance: '100',
+      nativePrincipal: '0',
+      maximumNetworkFee: '30',
+      scope: 'scope',
+      chainId: 'eip155:1',
+      feeKey: 'send:1:standard'
+    },
+    openReview: () => ({ ok: true, review: refreshedReview }),
+    fund: async request => {
+      funded.push(request.feeKey)
+      if (request.review.feeKey !== request.feeKey) {
+        return { error: 'The transaction changed. Refresh the Gas Station quote.' }
+      }
+      await request.continue()
+      return { error: null }
+    },
+    feeKey: 'send:1:standard',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(refreshed.error, null)
+  assert.equal(continued, 3)
+  assert.deepEqual(funded, ['send:1:fast', 'send:1:standard'])
+
+  const hardware = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    walletSource: { kind: 'hardware' },
+    review,
+    openReview: () => ({ ok: true, review }),
+    fund: async () => {
+      throw new Error('hardware wallets must not fund Gas Station')
+    },
+    feeKey: 'send:1:fast',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(hardware.error, 'Gas Station is unavailable on this chain')
+  assert.equal(continued, 3)
   assert.deepEqual(gasStationSubmissionCopy('funding', 'SENT'), {
     submissionTitle: 'Requesting gas',
     submissionDescription: 'Sent, waiting for confirmation'

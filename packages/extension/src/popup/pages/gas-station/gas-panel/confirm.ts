@@ -1,7 +1,8 @@
 import { english, type Translator } from '@/i18n/translator'
 import { currentGasStationChains } from '@/store/gas-station-store'
 import { localizeGasStationMessage } from '../localize'
-import { supportsGasStation } from './dispatch'
+import { supportsGasStationAccount } from './dispatch'
+import type { GasStationSigningSource } from '@/lib/gas-station-signing'
 import { openEvmGasStationReview, type GasStationReview } from './evm'
 import { openNearGasStationReview } from './near'
 
@@ -19,6 +20,7 @@ type OpenReviewResult = { ok: true; review: GasStationReview } | { ok: false; er
 export async function confirmWithGasStation(input: {
   readonly payer: 'token' | 'station'
   readonly chainId: string
+  readonly walletSource?: GasStationSigningSource
   readonly review: GasStationReview | null
   readonly openReview: (draft: GasStationReviewDraft) => OpenReviewResult
   readonly draft?: GasStationReviewDraft
@@ -44,11 +46,17 @@ export async function confirmWithGasStation(input: {
     await input.continue()
     return { error: null }
   }
-  if (!supportsGasStation({ chainId: input.chainId }, currentGasStationChains())) {
+  if (
+    !supportsGasStationAccount(
+      { chainId: input.chainId },
+      currentGasStationChains(),
+      input.walletSource
+    )
+  ) {
     return { error: t('gasStation.unavailableOnChain') }
   }
   let review = input.review
-  if (!review) {
+  if (!review || review.feeKey !== input.feeKey) {
     if (!input.draft) return { error: t('gasStation.unavailableOnChain') }
     const opened = input.openReview(input.draft)
     if (!opened.ok) return { error: localizeGasStationMessage(opened.error, t) }

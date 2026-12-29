@@ -14,6 +14,9 @@ import type { DepositAsset } from './deposit-assets'
 const RAW_AMOUNT = /^(0|[1-9]\d*)$/
 const INSUFFICIENT_NATIVE_DEPOSIT_FEE =
   'Insufficient balance for the deposit amount and network fee'
+/** Another implicit account: prepaid Max includes create-account gas that a self-transfer omits. */
+const NEAR_IMPLICIT_DEPOSIT_PROBE = '0'.repeat(64)
+const NEAR_IMPLICIT_DEPOSIT_PROBE_ALT = 'f'.repeat(64)
 
 export interface GasStationZcashDepositMaximum {
   readonly maxAmountZats: string
@@ -81,8 +84,25 @@ export function gasStationDepositPaysFeeFromNativeAsset(
 }
 
 /**
- * Spendable native Max for a Gas Station deposit. Probe the refund address until
- * the 1Click deposit address exists; a later prepare still checks that destination.
+ * Probe destination for a native Max fill. NEAR 1Click deposits pay implicit
+ * create-account gas, so a refund-address self-transfer under-reserves the fee.
+ */
+export function gasStationNativeDepositMaximumProbeAddress(
+  source: Pick<WalletOwnedQuoteAsset, 'family' | 'refundAddress'>,
+  depositAddress?: string
+): string {
+  if (depositAddress) return depositAddress
+  if (source.family !== 'near') return source.refundAddress
+  const refund = source.refundAddress.toLowerCase()
+  return refund === NEAR_IMPLICIT_DEPOSIT_PROBE
+    ? NEAR_IMPLICIT_DEPOSIT_PROBE_ALT
+    : NEAR_IMPLICIT_DEPOSIT_PROBE
+}
+
+/**
+ * Spendable native Max for a Gas Station deposit. Probe a destination-priced
+ * address until the 1Click deposit address exists; a later prepare still checks
+ * that destination.
  */
 export async function estimateGasStationNativeDepositMaximum(
   source: WalletOwnedQuoteAsset,
@@ -98,7 +118,7 @@ export async function estimateGasStationNativeDepositMaximum(
   if (source.asset.asset.kind !== 'native') return source.asset.balance.availableRaw
   const maximum = await client.estimateMaximum({
     source,
-    depositAddress: input.depositAddress ?? source.refundAddress,
+    depositAddress: gasStationNativeDepositMaximumProbeAddress(source, input.depositAddress),
     executionMode: 'main',
     ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
   })

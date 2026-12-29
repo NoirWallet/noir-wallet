@@ -73,6 +73,10 @@ export function GasStationPanelPreview({
               balanceScope={balanceScope}
               fee={{
                 ...fee,
+                onSelectSpeed: async speed => {
+                  await fee.onSelectSpeed(speed)
+                  setOpen(false)
+                },
                 onEditCustom: () => {
                   setOpen(false)
                   setCustomGasOpen(true)

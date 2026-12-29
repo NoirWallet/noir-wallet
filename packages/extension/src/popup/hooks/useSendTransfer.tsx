@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
@@ -20,7 +20,6 @@ import type {
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNativeTransferSource,
@@ -36,7 +35,8 @@ import {
   createNearGasStationPreview,
   nearGasStationPreviewFundingAmount,
   nearGasStationReviewDraft,
-  resolveGasPayerBalanceNotice,
+  resolveContinueGasPayer,
+  resolveFormGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport
@@ -316,76 +316,49 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     onDraftChange?.({ recipient, amount })
   }, [amount, onDraftChange, recipient])
 
-  const estimateFee = useCallback(async () => {
-    if (publicBlock) throw new Error(publicBlock)
-    if (!amountWithinBalance || !amountRaw || !parsedRecipient) {
-      throw new Error(`Incomplete ${config.feeSymbol} transfer`)
-    }
-    let value: R | null = null
-    try {
-      value = await config.prepare(
-        {
-          assetId: asset.asset.id,
-          recipient: parsedRecipient,
-          amountRaw
-        },
-        stationPaysGas ? { stationPaysGas: true } : undefined
-      )
-      lastNearDebit.current = nearGasStation ? nearDebit(value) : null
-      return config.estimateFeeRaw(value, chain.chain.id)
-    } finally {
-      if (value) await config.reject(value.graph.root.id).catch(() => {})
-    }
-  }, [
-    amountRaw,
-    amountWithinBalance,
-    asset.asset.id,
-    chain.chain.id,
-    config,
-    parsedRecipient,
-    publicBlock,
-    stationPaysGas
-  ])
-  const feePreview = useTransferFeePreview<{ readonly registrationDepositRaw: string }>({
-    enabled:
-      publicBlock === null &&
-      amountWithinBalance &&
-      parsedRecipient !== null &&
-      !preparing &&
-      !maximum.loading &&
-      review === null,
-    requestKey: `${asset.asset.id}:${parsedRecipient ?? ''}:${amountRaw ?? ''}`,
-    estimate: estimateFee
-  })
-
   const rejectPrepared = async (value: R) => {
     pendingReview.current = null
     await config.reject(value.graph.root.id).catch(() => {})
   }
   const nearDebit = (value: R) =>
     'debit' in value ? (value as unknown as NearTransferReview).debit : null
-  const continueTransfer = async () => {
-    if (publicBlock) return
-    if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
-    if (stationPaysGas && gas.payer === 'station') {
-      setPreparing(true)
-      setError(null)
-      let value: R | null = null
-      try {
-        value = await config.prepare(
-          {
-            assetId: asset.asset.id,
-            recipient: parsedRecipient,
-            amountRaw
-          },
-          { stationPaysGas: true }
-        )
-        const debit = nearDebit(value)
-        if (!debit) throw new Error(config.reviewMismatchMessage)
+  const reviewFeeRaw =
+    review?.value.graph.root.intent?.networkFee?.amountRaw ??
+    review?.value.graph.root.intent?.feeLimit?.amountRaw ??
+    gas.review?.feeRaw ??
+    null
+  const nearFundingAmount =
+    nearGasStation && lastNearDebit.current && reviewFeeRaw
+      ? nearGasStationPreviewFundingAmount({
+          nativeBalance: nativeAvailableRaw,
+          nativePrincipal: isNative ? (amountRaw ?? '0') : '0',
+          maximumNetworkFee: lastNearDebit.current.maximumFeeRaw,
+          storageReserve: lastNearDebit.current.storageReserveRaw,
+          attachedDeposits: lastNearDebit.current.attachedDepositsRaw
+        })
+      : null
+  const stationFee = useGasStationFormFeeBalance({
+    enabled: stationPaysGas && Boolean(nearFundingAmount ?? reviewFeeRaw) && !preparing,
+    walletId,
+    networkMode: network,
+    chainId: chain.chain.id,
+    feeAmountRaw: nearFundingAmount ?? reviewFeeRaw,
+    nativeDecimals: config.feeDecimals,
+    feeLoading: preparing,
+    payer: gas.payer
+  })
+  const openNearStationReview = async (reuseCurrentReview = false) => {
+    if (!amountRaw || !parsedRecipient) return
+    let value: R | null = null
+    try {
+      const current = reuseCurrentReview ? review : null
+      const debit = current ? (lastNearDebit.current ?? nearDebit(current.value)) : null
+      if (current && debit) {
+        lastNearDebit.current = debit
         const opened = gas.openReview(
           nearGasStationReviewDraft({
             intentKey,
-            sourceAddress: config.reviewSender(value),
+            sourceAddress: config.reviewSender(current.value),
             nativeBalance: nativeAvailableRaw,
             nativePrincipal: isNative ? amountRaw : '0',
             maximumNetworkFee: debit.maximumFeeRaw,
@@ -396,21 +369,46 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
             feeKey: intentKey
           })
         )
-        await config.reject(value.graph.root.id).catch(() => {})
-        value = null
+        setReview(null)
+        await rejectPrepared(current.value)
         if (!opened.ok) setError({ message: opened.error })
-      } catch (prepareError) {
-        if (value) await rejectPrepared(value)
-        setError(
-          asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol))
-        )
-      } finally {
-        setPreparing(false)
+        return
       }
-      return
+      value = await config.prepare(
+        {
+          assetId: asset.asset.id,
+          recipient: parsedRecipient,
+          amountRaw
+        },
+        { stationPaysGas: true }
+      )
+      const preparedDebit = nearDebit(value)
+      if (!preparedDebit) throw new Error(config.reviewMismatchMessage)
+      lastNearDebit.current = preparedDebit
+      const opened = gas.openReview(
+        nearGasStationReviewDraft({
+          intentKey,
+          sourceAddress: config.reviewSender(value),
+          nativeBalance: nativeAvailableRaw,
+          nativePrincipal: isNative ? amountRaw : '0',
+          maximumNetworkFee: preparedDebit.maximumFeeRaw,
+          storageReserve: preparedDebit.storageReserveRaw,
+          attachedDeposits: preparedDebit.attachedDepositsRaw,
+          scope: JSON.stringify([network, walletId, accountId, chain.chain.id]),
+          chainId: chain.chain.id,
+          feeKey: intentKey
+        })
+      )
+      await config.reject(value.graph.root.id).catch(() => {})
+      value = null
+      if (!opened.ok) setError({ message: opened.error })
+    } catch (prepareError) {
+      if (value) await rejectPrepared(value)
+      setError(asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol)))
     }
-    setPreparing(true)
-    setError(null)
+  }
+  const prepareWalletReview = async () => {
+    if (!amountRaw || !parsedRecipient) return
     let value: R | null = null
     try {
       value = await config.prepare({
@@ -424,10 +422,31 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
         return
       }
       pendingReview.current = value
+      lastNearDebit.current = nearGasStation ? nearDebit(value) : null
       setReview({ recipient: parsedRecipient, amountRaw, value })
+      gas.dismiss()
     } catch (prepareError) {
       if (value) await rejectPrepared(value)
       setError(asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol)))
+    }
+  }
+  const continueTransfer = async () => {
+    if (publicBlock) return
+    if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
+    if (stationPaysGas && gas.payer === 'station') {
+      setPreparing(true)
+      setError(null)
+      try {
+        await openNearStationReview()
+      } finally {
+        setPreparing(false)
+      }
+      return
+    }
+    setPreparing(true)
+    setError(null)
+    try {
+      await prepareWalletReview()
     } finally {
       setPreparing(false)
     }
@@ -438,8 +457,35 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     setReview(null)
     if (current) await rejectPrepared(current.value)
   }
+  const handleReviewGasPayerChange = async (next: 'token' | 'station') => {
+    if (!stationPaysGas || next === gas.payer || preparing || approving) return
+    gas.setPayer(next)
+    setPreparing(true)
+    setError(null)
+    try {
+      if (next === 'station') {
+        await openNearStationReview(Boolean(review))
+        return
+      }
+      await prepareWalletReview()
+    } finally {
+      setPreparing(false)
+    }
+  }
   const approveTransfer = async () => {
-    if (gas.review && !review && amountRaw && parsedRecipient) {
+    if (stationPaysGas && gas.payer === 'station' && amountRaw && parsedRecipient) {
+      const sourceAddress = review ? config.reviewSender(review.value) : gas.review?.sourceAddress
+      const feeLimitRaw = reviewFeeRaw
+      if (!sourceAddress || !feeLimitRaw) return
+      if (!gas.review) {
+        await openNearStationReview(Boolean(review))
+        return
+      }
+      if (review) {
+        const current = review
+        setReview(null)
+        await rejectPrepared(current.value)
+      }
       setApproving(true)
       setError(null)
       try {
@@ -461,17 +507,17 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
             assetId: asset.asset.id,
             recipient: parsedRecipient,
             amountRaw,
-            sourceAddress: gas.review.sourceAddress
+            sourceAddress
           },
           activity: {
             kind: 'transfer',
-            senderAddress: gas.review.sourceAddress,
+            senderAddress: sourceAddress,
             recipientAddress: parsedRecipient,
             recipientChainId: chain.chain.id,
             assetId: asset.asset.id,
             amountRaw,
             feeAssetId: nativeFeeAsset?.asset.id ?? asset.asset.id,
-            feeLimitRaw: gas.review.feeRaw
+            feeLimitRaw
           },
           continue: async task => {
             if (task?.result?.kind === 'public-send' && task.result.graph) {
@@ -491,63 +537,76 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       }
       return
     }
-    if (!review) return
+    const currentReview = review
+    if (!currentReview) {
+      if (!amountRaw || !parsedRecipient) return
+      setApproving(true)
+      setError(null)
+      try {
+        await prepareWalletReview()
+      } finally {
+        setApproving(false)
+      }
+      return
+    }
     setApproving(true)
     setError(null)
     try {
       const submission = await config.approve(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
+        currentReview.value.graph.root.id,
+        currentReview.value.review.payloadFingerprint.digestHex
       )
       pendingReview.current = null
       setReview(null)
       config.onSubmitted(submission)
     } catch (approvalError) {
       if (isWalletPopupHandoff(approvalError)) return
-      const current = review
       pendingReview.current = null
       setReview(null)
       setError({ message: config.approvalError(approvalError) })
-      void config.reject(current.value.graph.root.id).catch(() => {})
+      void config.reject(currentReview.value.graph.root.id).catch(() => {})
     } finally {
       setApproving(false)
     }
   }
 
-  const nearFundingAmount =
-    nearGasStation && lastNearDebit.current
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: nativeAvailableRaw,
-          nativePrincipal: isNative ? (amountRaw ?? '0') : '0',
-          maximumNetworkFee: lastNearDebit.current.maximumFeeRaw,
-          storageReserve: lastNearDebit.current.storageReserveRaw,
-          attachedDeposits: lastNearDebit.current.attachedDepositsRaw
-        })
-      : null
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: stationPaysGas && Boolean(nearFundingAmount) && !feePreview.loading,
-    walletId,
-    networkMode: network,
-    chainId: chain.chain.id,
-    feeAmountRaw: nearFundingAmount,
-    nativeDecimals: config.feeDecimals,
-    feeLoading: feePreview.loading,
-    payer: gas.payer
-  })
   const gasStationNotice =
-    stationPaysGas && feePreview.amountRaw && !feePreview.loading
-      ? resolveGasPayerBalanceNotice(
+    stationPaysGas && reviewFeeRaw && !preparing
+      ? resolveFormGasPayerBalanceNotice(
           {
-            payer: gas.payer,
+            gasStationSupported: true,
             nativeSymbol: config.feeSymbol,
             nativeAvailableRaw,
-            feeRaw: nearFundingAmount ?? feePreview.amountRaw,
+            feeRaw: nearFundingAmount ?? reviewFeeRaw,
             stationAvailable: stationFee.available,
             stationFreezeUsd: stationFee.freezeUsd
           },
           t
         )
       : null
+  useEffect(() => {
+    if (!stationPaysGas || preparing || approving || !reviewFeeRaw) return
+    if (stationFee.freezeUsd === null && stationFee.available !== '0') return
+    const next = resolveContinueGasPayer({
+      supported: true,
+      payer: gas.payer,
+      nativeAvailableRaw,
+      feeRaw: nearFundingAmount ?? reviewFeeRaw,
+      stationAvailable: stationFee.available,
+      stationFreezeUsd: stationFee.freezeUsd
+    })
+    if (next !== gas.payer) void handleReviewGasPayerChange(next)
+  }, [
+    approving,
+    gas.payer,
+    nativeAvailableRaw,
+    nearFundingAmount,
+    preparing,
+    reviewFeeRaw,
+    stationFee.available,
+    stationFee.freezeUsd,
+    stationPaysGas
+  ])
   const registrationRaw = review ? (config.registrationDepositRaw?.(review.value) ?? null) : null
   const reviewAmounts = review
     ? formatSendReviewAmounts(
@@ -563,6 +622,9 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
 
   return {
     family: config.family,
+    chainId: chain.chain.id,
+    chainFamily: chain.chain.family,
+    sourceDomain: 'public',
     asset: {
       assetId: asset.asset.id,
       symbol: asset.metadata.symbol,
@@ -591,29 +653,18 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       ? BigInt(asset.balance.availableRaw) <= 0n || !parsedRecipient || maximum.loading
       : selectableAmount === null,
     continueDisabled:
-      publicBlock !== null ||
-      !amountWithinBalance ||
-      !parsedRecipient ||
-      maximumPending ||
-      feePreview.loading,
-    continueLoading: preparing || (maxSelected && maximum.loading) || feePreview.loading,
-    feePreviewLoading: feePreview.loading,
-    previewFee: feePreview.amountRaw
-      ? formatBaseUnitAmount(feePreview.amountRaw, config.feeDecimals)
-      : '—',
-    previewRegistration: feePreview.details?.registrationDepositRaw
-      ? formatBaseUnitAmount(feePreview.details.registrationDepositRaw, config.feeDecimals)
-      : null,
+      publicBlock !== null || !amountWithinBalance || !parsedRecipient || maximumPending,
+    continueLoading: preparing || (maxSelected && maximum.loading),
+    feePreviewLoading: false,
+    previewFee: '—',
+    previewRegistration: null,
     approving: approving || gas.fundingPhase !== null,
     fundingPhase: gas.fundingPhase,
     fundingStatus: gas.fundingStatus,
     stationReview: Boolean(gas.review && !review),
     accountDisplayName,
     privacy: config.privacy,
-    error:
-      publicBlock === null
-        ? (error ?? maximumNotice ?? (gasStationNotice ? { message: gasStationNotice } : null))
-        : { message: publicBlock },
+    error: publicBlock === null ? (error ?? maximumNotice) : { message: publicBlock },
     setInputAmount,
     setInputRecipient,
     selectRecipient,
@@ -621,6 +672,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     continueTransfer,
     closeReview,
     approveTransfer,
+    handleReviewGasPayerChange,
     ...(stationPaysGas
       ? {
           gasStation: {
@@ -631,13 +683,13 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
               networkMode: network,
               chainId: chain.chain.id,
               feePreview: {
-                amountRaw: feePreview.amountRaw,
+                amountRaw: reviewFeeRaw,
                 fundingAmountRaw: nearFundingAmount,
-                loading: feePreview.loading
+                loading: preparing
               },
               nativeDecimals: config.feeDecimals,
               payer: gas.payer,
-              onPayerChange: gas.setPayer,
+              onPayerChange: next => void handleReviewGasPayerChange(next),
               onSelectSpeed: () => undefined
             }),
             notice: gasStationNotice
@@ -645,22 +697,22 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
         }
       : {}),
     review:
-      gas.review && !review
+      review && reviewAmounts
         ? {
-            recipient: parsedRecipient ?? recipient,
-            sender: gas.review.sourceAddress,
-            amount: amount,
-            fee: formatBaseUnitAmount(gas.review.feeRaw, config.feeDecimals),
-            total: null
+            recipient: review.recipient,
+            sender: config.reviewSender(review.value),
+            registration: registrationRaw
+              ? formatBaseUnitAmount(registrationRaw, config.feeDecimals)
+              : null,
+            ...reviewAmounts
           }
-        : review && reviewAmounts
+        : gas.review
           ? {
-              recipient: review.recipient,
-              sender: config.reviewSender(review.value),
-              registration: registrationRaw
-                ? formatBaseUnitAmount(registrationRaw, config.feeDecimals)
-                : null,
-              ...reviewAmounts
+              recipient: parsedRecipient ?? recipient,
+              sender: gas.review.sourceAddress,
+              amount: amount,
+              fee: formatBaseUnitAmount(gas.review.feeRaw, config.feeDecimals),
+              total: null
             }
           : null
   }

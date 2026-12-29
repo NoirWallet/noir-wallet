@@ -17,6 +17,7 @@ import {
 import { NearConfidentialProviderLabel } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
+import { NetworkFee } from '@/popup/pages/gas-station/gas-panel'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -56,13 +57,6 @@ export function ZcashTransferRoute({
             Zcash
           </span>
         )
-      }
-      networkFee={
-        route.fixedFee ? (
-          <FixedNetworkFee {...route.fixedFee} />
-        ) : route.feeControl ? (
-          <NetworkFeeTierPicker chainFamily="zcash" {...route.feeControl} hideLabel />
-        ) : undefined
       }
       networkFeeNotice={networkFeeNotice}
       fee={
@@ -192,7 +186,16 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             content: review.fixedFee ? (
               <FixedNetworkFee {...review.fixedFee} />
             ) : (
-              <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />
+              <NetworkFee
+                family="zcash"
+                sourceDomain="public"
+                amount={review.fee}
+                symbol="ZEC"
+                loading={review.preparing}
+                fallback={
+                  <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />
+                }
+              />
             )
           }
         ]}

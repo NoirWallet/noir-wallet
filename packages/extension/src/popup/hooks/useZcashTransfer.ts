@@ -586,8 +586,9 @@ export function useZcashTransfer({
     fundingSource,
     feeTier,
     enabled: usesNu8Transfer
-      ? receiverQuoteEnabled
-      : active &&
+      ? receiverQuoteEnabled && (showReview || maxSelected)
+      : showReview &&
+        active &&
         balanceKnown &&
         !syncBlocked &&
         !sendPrivately &&
@@ -755,7 +756,7 @@ export function useZcashTransfer({
         : getFundingAmountError(
             amount,
             sourceBalance,
-            isNu8 || sendPrivately ? null : feeAdjustedAvailable
+            isNu8 || sendPrivately || !feeReady ? null : feeAdjustedAvailable
           )
   const amountErrorCopy =
     (coverDebitExceedsBalance ? t('swap.insufficientAsset', { symbol: 'ZEC' }) : undefined) ??
@@ -792,6 +793,10 @@ export function useZcashTransfer({
     setReviewedTransfer(isConfidentialMove ? null : { amount, fee: selectedFeeZec, quoteKey })
     setReviewFeeRefreshed(false)
   }
+  useEffect(() => {
+    if (!showReview || isConfidentialMove || !feeReady || reviewedTransfer) return
+    captureTransferReview()
+  }, [feeReady, isConfidentialMove, reviewedTransfer, showReview])
   const confirmationKey = JSON.stringify([
     privacyScope,
     routeIdentity,
@@ -958,9 +963,9 @@ export function useZcashTransfer({
       )
       return
     }
-    if (recipientReady && !moveUnavailable && isValidAmount && feeReady && !memoUnsupported) {
+    if (recipientReady && !moveUnavailable && isValidAmount && !memoUnsupported) {
       if (isConfidentialMove) beginMoveReview()
-      captureTransferReview()
+      else if (feeReady) captureTransferReview()
       setShowReview(true)
     }
   }
@@ -1305,9 +1310,7 @@ export function useZcashTransfer({
     (moveQuoteLoading ||
       (sendPrivately
         ? Boolean(previewKey && !privatePreviewReady && !privatePreviewError)
-        : feeCalculating ||
-          (maxSelected && maxTransfer.loading) ||
-          (isValidAmount && resolvingRecipientName)))
+        : (maxSelected && maxTransfer.loading) || (isValidAmount && resolvingRecipientName)))
   const actionDisabled =
     !active ||
     !recipientReady ||
@@ -1316,7 +1319,7 @@ export function useZcashTransfer({
     (isConfidentialMove && !moveQuoteReady) ||
     !isValidAmount ||
     memoUnsupported ||
-    (sendPrivately ? !privatePreviewReady : !feeReady) ||
+    (sendPrivately ? !privatePreviewReady : false) ||
     syncBlocked ||
     (isTransparentToShieldMove && !hasEnoughTransparentBalanceToShield(shieldableBalance))
   const reviewDisplay = useReviewSnapshot(showReview && isConfirming ? privacyScope : null, {
@@ -1587,7 +1590,7 @@ export function useZcashTransfer({
           : null,
       feeError:
         waitingNotice ??
-        (!sendPrivately && !amountErrorCopy && feeError
+        (!sendPrivately && !showReview && maxSelected && feeError
           ? { message: feeErrorMessage, onRetry: feeErrorRetry }
           : null),
       error:
@@ -1623,6 +1626,7 @@ export function useZcashTransfer({
         { showSign: true }
       ),
       memo: effectiveMemo,
+      fee: isConfidentialMove ? selectedFeeZec : (reviewedTransfer?.fee ?? selectedFeeZec),
       feeControl,
       fixedFee: isNu8
         ? { amount: fixedFee ?? reviewedTransfer?.fee ?? null, loading: false }

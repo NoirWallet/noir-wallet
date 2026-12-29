@@ -1,4 +1,3 @@
-import { Icon } from '@iconify/react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
@@ -369,18 +368,11 @@ function BitcoinTransfer({
   onSubmitted
 }: Pick<NetworkSendFormProps, 'selection' | 'onSubmitted'>) {
   const { t } = useTranslation()
-  const {
-    input,
-    feeTier,
-    bitcoinAddressType,
-    changeFeeTier,
-    review,
-    updatingFee,
-    changeReviewFeeTier
-  } = useBitcoinSendTransfer({
-    selection,
-    onSubmitted: value => onSubmitted({ family: 'bitcoin', value })
-  })
+  const { input, feeTier, bitcoinAddressType, review, updatingFee, changeReviewFeeTier } =
+    useBitcoinSendTransfer({
+      selection,
+      onSubmitted: value => onSubmitted({ family: 'bitcoin', value })
+    })
 
   return (
     <SendTransferView
@@ -405,26 +397,6 @@ function BitcoinTransfer({
         }
       }}
       routeInfo={{
-        fee: (
-          <div className="flex min-w-0 items-center gap-1.5">
-            {input.feePreviewLoading && (
-              <Icon
-                icon="lucide:loader-circle"
-                width={14}
-                height={14}
-                className="animate-spin text-muted"
-              />
-            )}
-            <NetworkFeeTierPicker
-              chainFamily="bitcoin"
-              tier={feeTier}
-              amount={input.previewFee}
-              symbol="BTC"
-              layout="inline"
-              onTierChange={changeFeeTier}
-            />
-          </div>
-        ),
         time: estimateBitcoinSendTime(feeTier),
         extra: (
           <div className="border-t border-white/10 pt-3 text-muted">

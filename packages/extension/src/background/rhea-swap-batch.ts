@@ -31,9 +31,11 @@ import type {
 } from '@/core/services/rhea-swap'
 import type { RheaSwapService } from './rhea-swap-service'
 import {
+  capRheaSwapAttachedGas,
   isNearWrapSwapSource,
   nearDirectNativeHoldYocto,
   nearSwapNativeRequiredYocto,
+  nearSwapPrepaidGasYocto,
   prepareRheaSwapNativeNearBatch,
   spendRheaSwapWrappedNear,
   type NearWrapTransaction
@@ -1012,6 +1014,7 @@ export function createBatchExecution(options: BatchOptions) {
       requests = spent.transactions
     }
     requests = await skipRegisteredNearSwapStorage(requests, sender, options.rpc)
+    requests = capRheaSwapAttachedGas(requests)
     if (
       (directDeposit !== null || nativeSource) &&
       binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
@@ -1075,6 +1078,7 @@ export function createBatchExecution(options: BatchOptions) {
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
         networkFeeYocto: signed.networkFeeYocto,
+        maximumFeeYocto: signed.maximumFeeYocto,
         storageReserveYocto: nearAccountStorageReserveYocto(
           BigInt(account.storageUsage),
           BigInt(costs.storageAmountPerByteRaw)
@@ -1102,6 +1106,7 @@ export function createBatchExecution(options: BatchOptions) {
     readonly payloadFingerprint: string
     readonly expiresAt: number
     readonly networkFeeYocto: string
+    readonly maximumFeeYocto: string
   }> {
     const { context, sender } = identity
     if (
@@ -1126,6 +1131,21 @@ export function createBatchExecution(options: BatchOptions) {
       costs,
       nearMlDsaExtraExecutionGas(identity.publicKey)
     )
+    if (
+      !/^(?:0|[1-9][0-9]*)$/.test(gasPriceRaw) ||
+      !/^(?:0|[1-9][0-9]*)$/.test(costs.minGasPurchasePriceRaw)
+    ) {
+      throw new Error('RHEA Swap NEAR gas price is unavailable')
+    }
+    const spot = BigInt(gasPriceRaw)
+    const minimum = BigInt(costs.minGasPurchasePriceRaw)
+    const maximumFeeYocto = nearSwapPrepaidGasYocto(
+      requests,
+      spot > minimum ? spot : minimum,
+      sender,
+      costs,
+      nearMlDsaExtraExecutionGas(identity.publicKey)
+    ).toString()
     if (!accessKey || accessKey.permission.kind !== 'full-access') {
       throw new Error(
         identity.kind === 'pea-near-transaction'
@@ -1198,7 +1218,8 @@ export function createBatchExecution(options: BatchOptions) {
       summaries: Object.freeze(prepared.map(command => command.summary)),
       payloadFingerprint: await fingerprintBatch(fingerprints),
       expiresAt: Math.min(...prepared.map(command => command.expiresAt)),
-      networkFeeYocto
+      networkFeeYocto,
+      maximumFeeYocto
     })
   }
 
@@ -1610,9 +1631,11 @@ export function createBatchExecution(options: BatchOptions) {
     }
     const parsed = parsePlanTransactions(plan)
     await options.rpc.assertExpectedChain()
-    const transactions = isNearNativeHoldToken(plan.tokenIn)
-      ? await nativeNearWrapBatch(plan, sender, parsed, quote.request.tokenIn?.isNative === true)
-      : parsed
+    const transactions = capRheaSwapAttachedGas(
+      isNearNativeHoldToken(plan.tokenIn)
+        ? await nativeNearWrapBatch(plan, sender, parsed, quote.request.tokenIn?.isNative === true)
+        : parsed
+    )
     const [gasPriceRaw, costs] = await Promise.all([
       options.rpc.getGasPrice(),
       options.rpc.getNativeTransferCostConfig()
@@ -1712,6 +1735,7 @@ export function createBatchExecution(options: BatchOptions) {
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
         networkFeeYocto: signed.networkFeeYocto,
+        maximumFeeYocto: signed.maximumFeeYocto,
         storageReserveYocto: '0',
         attachedDepositsYocto: requests
           .reduce(

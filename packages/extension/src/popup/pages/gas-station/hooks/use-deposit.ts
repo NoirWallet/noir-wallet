@@ -302,7 +302,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const needsZecCredit = Boolean(
     (family === 'evm' || family === 'solana' || family === 'near' || family === 'zcash') &&
     !catalogCredit &&
-    gasStationPrimaryNeedsZecDepositCredit(accountCatalog)
+    gasStationPrimaryNeedsZecDepositCredit(accountCatalog, family, asset?.chainId ?? '')
   )
   const creditAccount = catalogCredit
     ? catalogCredit

@@ -943,20 +943,9 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
       signal: new AbortController().signal
     }
     await expect(estimateDirectTransfer(input)).resolves.toMatchObject({
-      routeFeeRaw: null,
-      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+      routeFeeRaw: null
     })
-    expect(estimated).toEqual([
-      {
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
-        intent: {
-          assetId: ethereum.asset.asset.id,
-          recipient,
-          amountRaw: amountIn
-        },
-        executionMode: 'main'
-      }
-    ])
+    expect(estimated).toEqual([])
     expect(request).toMatchObject({
       fromChain: '1',
       toChain: '42161',
@@ -973,20 +962,9 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
     estimated.length = 0
     const withdraw = { ...input, executionMode: 'private' }
     await expect(estimateDirectTransfer(withdraw)).resolves.toMatchObject({
-      routeFeeRaw: null,
-      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+      routeFeeRaw: null
     })
-    expect(estimated).toEqual([
-      {
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
-        intent: {
-          assetId: ethereum.asset.asset.id,
-          recipient,
-          amountRaw: amountIn
-        },
-        executionMode: 'private'
-      }
-    ])
+    expect(estimated).toEqual([])
     transactionChain = 42161
     await expect(estimateDirectTransfer(withdraw)).rejects.toThrow('Cross-chain transfer execution')
     isCrossChain = false
@@ -997,7 +975,7 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
   }
 })
 
-test('estimates a same-chain native value transfer and keeps token calldata on the contract estimator', async () => {
+test('quotes a same-chain Direct transfer without estimating source gas', async () => {
   const ethereum = nativeDepositAsset('eip155:1')
   const sender = `0x${'1'.repeat(40)}`
   const recipient = `0x${'2'.repeat(40)}`
@@ -1122,17 +1100,15 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
   }
   try {
     await expect(estimateDirectTransfer(input)).resolves.toMatchObject({
-      routeFeeRaw: '100000000000000',
-      sourceNetworkFee: { raw: '21000', symbol: 'ETH', decimals: 18 }
+      routeFeeRaw: '100000000000000'
     })
-    expect(feeTypes).toEqual(['ESTIMATE_EVM_TRANSFER_FEE'])
+    expect(feeTypes).toEqual([])
 
     calldata = '0x1234'
     feeTypes.length = 0
-    await expect(estimateDirectTransfer({ ...input, asset: token.asset })).resolves.toMatchObject({
-      sourceNetworkFee: { raw: '21000', symbol: 'ETH', decimals: 18 }
-    })
-    expect(feeTypes).toEqual(['ESTIMATE_EVM_CONTRACT_CALL_FEE'])
+    const tokenQuote = await estimateDirectTransfer({ ...input, asset: token.asset })
+    expect(tokenQuote.sourceNetworkFee).toBeUndefined()
+    expect(feeTypes).toEqual([])
 
     executionKind = 'evm-signature'
     calldata = '0x'
@@ -1152,7 +1128,7 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
   }
 })
 
-test('shows NEAR prepaid gas on direct transfers without using the native hold as the fee', async () => {
+test('quotes same-chain Direct NEAR native and NEP-141 without source gas', async () => {
   const sender = 'alice.near'
   const recipient = 'bob.near'
   const amountIn = '1000'
@@ -1208,7 +1184,6 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
     sources: ['nearintents']
   })
   const messages = []
-  let quoted = null
   const originalChrome = globalThis.chrome
   globalThis.chrome = {
     runtime: {
@@ -1226,7 +1201,6 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
           }
         }
         if (message.type === 'QUOTE_RHEA_SWAP') {
-          quoted = message.request
           return {
             result: {
               quoteHandle,
@@ -1238,39 +1212,6 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
               expiresAt: null
             }
           }
-        }
-        if (message.type === 'PREPARE_RHEA_SWAP') {
-          return {
-            result: {
-              quoteHandle,
-              recipient,
-              estimatedOut: '900',
-              minAmountOut: '850',
-              router: 'nearintents',
-              receivedAt: 1,
-              expiresAt: null,
-              executionId: 'near-direct-execution',
-              isCrossChain: false,
-              fromChain: 'near',
-              toChain: 'near',
-              tokenIn: quoted.tokenIn,
-              tokenOut: quoted.tokenOut,
-              amountIn,
-              execution: {
-                kind: 'near-transaction-batch',
-                chain: 'near',
-                approvalRequired: false,
-                target: null,
-                amountRaw: amountIn
-              }
-            }
-          }
-        }
-        if (message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD') {
-          return { result: { holdRaw: '2500' } }
-        }
-        if (message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE') {
-          return { result: { networkFeeRaw: '3100' } }
         }
         if (message.type === 'DISCARD_RHEA_SWAP') return { success: true }
         throw new Error(`Unexpected runtime message ${message.type}`)
@@ -1290,36 +1231,21 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
   try {
     const native = await estimateDirectTransfer({ ...input, ...near })
     expect(native).toMatchObject({
-      routeFeeRaw: '100',
-      nativeHoldRaw: '2500',
-      sourceNetworkFee: { raw: '3100', symbol: 'NEAR', decimals: 24 }
+      routeFeeRaw: '100'
     })
-    expect(native.nativeHoldRaw).not.toBe(native.sourceNetworkFee.raw)
-    expect(messages).toEqual([
-      'GET_RHEA_SWAP_TOKENS',
-      'QUOTE_RHEA_SWAP',
-      'PREPARE_RHEA_SWAP',
-      'READ_RHEA_SWAP_NEAR_NATIVE_HOLD',
-      'READ_RHEA_SWAP_NEAR_NETWORK_FEE',
-      'DISCARD_RHEA_SWAP'
-    ])
+    expect(native.sourceNetworkFee).toBeUndefined()
+    expect(messages).toEqual(['GET_RHEA_SWAP_TOKENS', 'QUOTE_RHEA_SWAP', 'DISCARD_RHEA_SWAP'])
 
     messages.length = 0
     const token = await estimateDirectTransfer({ ...input, ...usdt })
-    expect(token.nativeHoldRaw).toBeUndefined()
-    expect(token.sourceNetworkFee).toEqual({ raw: '3100', symbol: 'NEAR', decimals: 24 })
-    expect(messages).toEqual([
-      'QUOTE_RHEA_SWAP',
-      'PREPARE_RHEA_SWAP',
-      'READ_RHEA_SWAP_NEAR_NETWORK_FEE',
-      'DISCARD_RHEA_SWAP'
-    ])
+    expect(token.sourceNetworkFee).toBeUndefined()
+    expect(messages).toEqual(['QUOTE_RHEA_SWAP', 'DISCARD_RHEA_SWAP'])
   } finally {
     globalThis.chrome = originalChrome
   }
 })
 
-test('estimates same-chain Direct source gas for native and ERC-20 withdrawals', async () => {
+test('quotes same-chain Direct native and ERC-20 withdrawals without source gas', async () => {
   const ethereum = nativeDepositAsset('eip155:1')
   const usdcAddress = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
   const usdc = {
@@ -1451,48 +1377,23 @@ test('estimates same-chain Direct source gas for native and ERC-20 withdrawals',
       quoteMode: 'fast',
       signal: new AbortController().signal
     }
-    await expect(estimateDirectTransfer(nativeInput)).resolves.toMatchObject({
-      routeFeeRaw: '0',
-      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
-    })
-    expect(estimated).toEqual([
-      {
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
-        intent: {
-          assetId: ethereum.asset.asset.id,
-          recipient,
-          amountRaw: nativeAmount
-        },
-        executionMode: 'private'
-      }
-    ])
+    const nativeQuote = await estimateDirectTransfer(nativeInput)
+    expect(nativeQuote).toMatchObject({ routeFeeRaw: '0' })
+    expect(nativeQuote.sourceNetworkFee).toBeUndefined()
+    expect(estimated).toEqual([])
 
     estimated.length = 0
     planTo = usdcAddress
     planValue = '0'
     planData = erc20TransferData
-    await expect(
-      estimateDirectTransfer({
-        ...nativeInput,
-        asset: usdc.asset,
-        amountRaw: tokenAmount
-      })
-    ).resolves.toMatchObject({
-      routeFeeRaw: '0',
-      sourceNetworkFee: { raw: tokenFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    const tokenQuote = await estimateDirectTransfer({
+      ...nativeInput,
+      asset: usdc.asset,
+      amountRaw: tokenAmount
     })
-    expect(estimated).toEqual([
-      {
-        type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
-        intent: {
-          chainId: 'eip155:1',
-          contractAddress: usdcAddress,
-          valueRaw: '0',
-          calldata: erc20TransferData
-        },
-        executionMode: 'private'
-      }
-    ])
+    expect(tokenQuote).toMatchObject({ routeFeeRaw: '0' })
+    expect(tokenQuote.sourceNetworkFee).toBeUndefined()
+    expect(estimated).toEqual([])
   } finally {
     globalThis.chrome = originalChrome
   }

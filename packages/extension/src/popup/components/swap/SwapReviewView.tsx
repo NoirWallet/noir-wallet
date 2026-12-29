@@ -15,10 +15,8 @@ import {
   formatTokenQuantity
 } from '@/lib/number-format'
 
-import type { FeeTier } from '@/config/fee'
 import { isSwapAwaitingBroadcastMessage } from '@/popup/services/rhea-swap-client'
 import { insufficientBalanceLabel, localizedQuoteAction } from './swap-copy'
-import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '../transaction/QuoteFeeAmount'
 import { RouteProviderLabel } from '../transaction/RouteProviderLabel'
 import { ReviewDownTriangle } from '../transaction/TransactionReviewView'
@@ -28,6 +26,8 @@ import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { ChainIcon } from '../common/ChainIcon'
 import { AmountDisplay } from '../common/AmountDisplay'
+import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
+import type { FeeTier } from '@/config/fee'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import {
   presentNearBalanceShortage,
@@ -80,7 +80,6 @@ interface SwapReviewViewProps {
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
   onRetryPreparation?: () => void
-  /** Selected fee tier (read-only display on review). */
   feeTier?: FeeTier
   onFeeTierChange?: (tier: FeeTier) => void
   feeByTier?: Record<FeeTier, number | null>
@@ -629,6 +628,7 @@ export function QuoteAssetRow({
                 prefix={direction === 'pay' ? '-' : '+'}
                 className="max-w-full justify-start gap-1 font-sans tabular-nums"
               />
+              1
             </div>
             <p className="mt-0.5 text-sm text-muted">
               {fiatValue === undefined

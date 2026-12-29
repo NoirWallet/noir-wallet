@@ -124,7 +124,7 @@ test.describe('EVM send validation', () => {
         stationAvailable: '12.5',
         stationFreezeUsd: '0.40'
       })
-    ).toBe('Insufficient BNB balance')
+    ).toBeNull()
   })
 
   test('rejects a native send that spends the full balance without leaving the network fee', () => {

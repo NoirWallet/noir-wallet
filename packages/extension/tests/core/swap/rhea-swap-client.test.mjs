@@ -41,6 +41,7 @@ function nearReview(quoteHandle, executionId) {
     payloadFingerprint: 'b'.repeat(64),
     expiresAt: Date.now() + 60_000,
     networkFeeYocto: '500',
+    maximumFeeYocto: '500',
     storageReserveYocto: '1000',
     attachedDepositsYocto: '1',
     summaries: [

@@ -11,6 +11,7 @@ import type { RheaSwapService } from './rhea-swap-service'
 import type { BackgroundNearTransferController } from './near-transfer-controller'
 import type { createRheaSwapActions } from './rhea-swap-actions'
 import { saveSwapApprovalContinuation } from './swap-approval-continuation'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import type { GasStationFundingResult, GasStationFundingTask } from './gas-station-funding-task'
 
 export class GasStationFundingLockedError extends Error {
@@ -218,11 +219,15 @@ async function continueNearSwap(
   }
   await rhea.readQuoteView(continuation.quoteHandle)
   await actions.cancel(continuation.quoteHandle).catch(() => {})
-  const prepared = await actions.prepare(
-    continuation.quoteHandle,
-    continuation.binding,
-    continuation.executionMode
-  )
+  const prepare = () =>
+    actions.prepare(continuation.quoteHandle, continuation.binding, continuation.executionMode)
+  let prepared
+  try {
+    prepared = await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !readNearBalanceShortage(cause.message)) throw cause
+    prepared = await prepare()
+  }
   const confirmed = await actions.confirm(
     continuation.quoteHandle,
     prepared.review.payloadFingerprint,

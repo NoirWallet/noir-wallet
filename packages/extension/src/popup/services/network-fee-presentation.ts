@@ -20,6 +20,24 @@ import {
 export type NetworkFeePreview = Readonly<{ amount: string; symbol: string; approximate?: boolean }>
 export type NetworkFeePreviews = Partial<Record<NetworkFeeTier, NetworkFeePreview>>
 
+export function displayedEvmMaximumFeeWei(
+  selection: EvmFeeSelection,
+  details:
+    | {
+        readonly maximumFeeWei?: string
+        readonly tierMaximumFeeWei?: Partial<Record<NetworkFeeTier, string>>
+      }
+    | null
+    | undefined,
+  fallbackRaw: string | null
+): string | null {
+  if (selection.kind === 'tier') {
+    const tierFee = details?.tierMaximumFeeWei?.[selection.tier]
+    if (tierFee) return tierFee
+  }
+  return details?.maximumFeeWei ?? fallbackRaw
+}
+
 export function getEvmFeeTierPreviews(
   estimate: EvmFeeEstimate,
   currency: Readonly<{ symbol: string; decimals: number }>,

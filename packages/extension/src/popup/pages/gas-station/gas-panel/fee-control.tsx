@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import type { EvmFeeDefaults, NetworkFeePreviews } from '@/popup/services/network-fee-presentation'
 import { formatGasStationFeeUsd } from './fee-display'
 import { GasStationPanelPreview, type GasStationPanelPreviewModel } from './preview'
+import { useGasStationSupport } from './use-gas-station-payment'
+import type { GasStationTransactionSupport } from './dispatch'
 
 export function GasStationFeeUsd({
   usd,
@@ -98,6 +101,7 @@ export function GasStationFeeDisplay({
   readonly onSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
 }) {
+  const usdReady = !loading && formatGasStationFeeUsd(usd) !== '—'
   return (
     <NetworkFeeTierPicker
       chainFamily="evm"
@@ -107,7 +111,13 @@ export function GasStationFeeDisplay({
       feeModel={details?.transactionType ?? (feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')}
       amount={amount}
       symbol={symbol}
-      displayValue={<GasStationFeeUsd usd={usd} loading={loading} />}
+      displayValue={
+        usdReady ? (
+          <GasStationFeeUsd usd={usd} />
+        ) : (
+          <AmountDisplay value={amount} symbol={symbol} profile="fee" />
+        )
+      }
       layout="inline"
       presentation="display"
       disabled={loading}
@@ -116,4 +126,57 @@ export function GasStationFeeDisplay({
       loadTierPreviews={details ? loadTierPreviews : undefined}
     />
   )
+}
+
+type NetworkFeeDetails = EvmFeeDefaults & {
+  readonly transactionType?: 'legacy' | 'eip1559'
+}
+
+/** Review-page network fee: Gas Station panel when supported, otherwise the chain fallback. */
+export function NetworkFee({
+  chainId,
+  family,
+  sourceDomain,
+  usd = null,
+  amount,
+  symbol = '',
+  loading = false,
+  preview,
+  feeSelection,
+  details,
+  onTierChange,
+  onSelectionChange,
+  loadTierPreviews,
+  fallback
+}: GasStationTransactionSupport & {
+  readonly usd?: string | null
+  readonly amount?: string | null
+  readonly symbol?: string
+  readonly loading?: boolean
+  readonly preview?: GasStationPanelPreviewModel
+  readonly feeSelection?: EvmFeeSelection
+  readonly details?: NetworkFeeDetails | null
+  readonly onTierChange?: (tier: NetworkFeeTier) => void | Promise<void>
+  readonly onSelectionChange?: (selection: EvmFeeSelection) => void | Promise<void>
+  readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
+  readonly fallback?: ReactNode
+}) {
+  const supported = useGasStationSupport({ chainId, family, sourceDomain })
+  if (supported && preview) {
+    return (
+      <GasStationNetworkFee
+        preview={preview}
+        usd={usd}
+        loading={loading}
+        amount={amount ?? '—'}
+        symbol={symbol}
+        feeSelection={feeSelection}
+        details={details}
+        onTierChange={onTierChange}
+        onSelectionChange={onSelectionChange}
+        loadTierPreviews={loadTierPreviews}
+      />
+    )
+  }
+  return fallback ?? <AmountDisplay value={amount} symbol={symbol} profile="fee" />
 }

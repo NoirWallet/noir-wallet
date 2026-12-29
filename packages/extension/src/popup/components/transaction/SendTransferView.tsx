@@ -1,5 +1,4 @@
 import { useTranslation } from '@/i18n'
-import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { formatInsufficientBalance } from '@/lib/format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -11,8 +10,9 @@ import {
 } from './TransactionReviewView'
 import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
+import { TransactionNotice } from './TransactionNotice'
 import { TransactionReviewParty } from './TransactionReviewParty'
-import { GasStationNetworkFee, gasStationSubmissionCopy } from '@/popup/pages/gas-station/gas-panel'
+import { gasStationSubmissionCopy, NetworkFee } from '@/popup/pages/gas-station/gas-panel'
 
 type DestinationPicker = Pick<
   ComponentProps<typeof ChainSelector>,
@@ -105,6 +105,10 @@ export interface SendTransferViewState {
   readonly continueTransfer: () => Promise<void>
   readonly closeReview: () => Promise<void>
   readonly approveTransfer: () => Promise<void>
+  readonly handleReviewGasPayerChange?: (payer: 'token' | 'station') => Promise<void>
+  readonly chainId?: string | null
+  readonly chainFamily?: string | null
+  readonly sourceDomain?: string | null
   readonly gasStation?: {
     readonly preview: import('@/popup/pages/gas-station/gas-panel').GasStationPanelPreviewModel
     readonly notice: string | null
@@ -131,13 +135,18 @@ function buildSendReviewRows(input: {
       }
     />
   )
-  const feeContent =
-    review.feeContent ??
-    (state.gasStation ? (
-      <GasStationNetworkFee preview={state.gasStation.preview} usd={state.gasStation.feeUsd} />
-    ) : (
-      <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
-    ))
+  const feeContent = review.feeContent ?? (
+    <NetworkFee
+      chainId={state.chainId}
+      family={state.chainFamily ?? family}
+      sourceDomain={state.sourceDomain ?? 'public'}
+      preview={state.gasStation?.preview}
+      usd={state.gasStation?.feeUsd}
+      amount={review.fee}
+      symbol={feeSymbol}
+      loading={state.continueLoading}
+    />
+  )
   if (state.stationReview) {
     return [
       {
@@ -268,9 +277,7 @@ export function SendTransferView({
         globalNotice:
           !state.recipientInvalid && state.error
             ? { message: state.error.message, action: state.error.action }
-            : !state.recipientInvalid && state.gasStation?.notice
-              ? { message: state.gasStation.notice, tone: 'warning' }
-              : null,
+            : null,
         footer: (
           <SendFormActions
             disabled={state.continueDisabled}
@@ -281,27 +288,6 @@ export function SendTransferView({
         ),
         children: (
           <SendRouteInfoCard
-            networkFee={
-              state.gasStation ? (
-                <GasStationNetworkFee
-                  preview={state.gasStation.preview}
-                  usd={state.gasStation.feeUsd}
-                  loading={state.feePreviewLoading}
-                />
-              ) : (
-                <span>
-                  {state.feePreviewLoading && (
-                    <Icon
-                      icon="lucide:loader-circle"
-                      width={14}
-                      height={14}
-                      className="mr-1 inline animate-spin"
-                    />
-                  )}
-                  {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
-                </span>
-              )
-            }
             {...routeInfo}
             registration={
               state.previewRegistration
@@ -332,6 +318,10 @@ export function SendTransferView({
           }),
           confirmLabel: t('common.confirm'),
           preparing: review.preparing,
+          confirmDisabled: Boolean(state.gasStation?.notice),
+          error: state.gasStation?.notice ? (
+            <TransactionNotice message={state.gasStation.notice} tone="warning" className="mt-3" />
+          ) : undefined,
           submissionTitle: stationSubmission?.submissionTitle,
           submissionDescription: stationSubmission?.submissionDescription
         }

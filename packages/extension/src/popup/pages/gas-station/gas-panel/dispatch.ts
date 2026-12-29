@@ -1,3 +1,4 @@
+import { supportsGasStationSigning, type GasStationSigningSource } from '@/lib/gas-station-signing'
 import type { GasStationChain } from '../api/endpoints'
 import { findGasEnabledStationChain } from './operation'
 
@@ -29,6 +30,15 @@ export function supportsGasStation(
     return false
   if (transaction.sourceDomain === 'shield') return false
   return resolveGasStationFamily(transaction.chainId, chains) !== null
+}
+
+/** Hardware wallets cannot sign Gas Station requests, so they never show the gas panel. */
+export function supportsGasStationAccount(
+  transaction: GasStationTransactionSupport,
+  chains: readonly GasStationChain[] | null | undefined,
+  walletSource: GasStationSigningSource
+): boolean {
+  return supportsGasStationSigning(walletSource) && supportsGasStation(transaction, chains)
 }
 
 export function defaultGasPayer(input: {

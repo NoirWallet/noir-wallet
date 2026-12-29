@@ -271,13 +271,21 @@ export function resolveGasStationDepositGasCredit(
   return resolveAnyCreditFromAccount(primary)
 }
 
-/** Index-zero has Zcash only, so gas credit uses the account/token compressed pubkey. */
+/**
+ * Index-zero has no receive address for the payer's chain family, for example a NEAR deposit
+ * while the primary account enabled only Zcash and EVM. Gas credit then uses the account/token
+ * compressed pubkey, which login already bound, instead of leaving the deposit without a quote.
+ */
 export function gasStationPrimaryNeedsZecDepositCredit(
-  catalog: AccountNetworksCatalogView | null
+  catalog: AccountNetworksCatalogView | null,
+  payerFamily: string,
+  sourceChainId: string
 ): boolean {
   const primary = resolvePrimaryGasStationAccount(catalog)
   return Boolean(
-    primary && !resolveAnyCreditFromAccount(primary) && primaryAccountHasZcashMainnet(primary)
+    primary &&
+    primaryAccountHasZcashMainnet(primary) &&
+    !resolveGasStationDepositGasCredit(catalog, payerFamily, sourceChainId)
   )
 }
 
@@ -429,7 +437,13 @@ export async function fetchGasStationDepositQuote(input: {
       : null
   const zecCreditAddress =
     !catalogCredit &&
-    gasStationPrimaryNeedsZecDepositCredit(input.accountCatalog) &&
+    asset &&
+    input.viewer &&
+    gasStationPrimaryNeedsZecDepositCredit(
+      input.accountCatalog,
+      input.viewer.chainFamily,
+      asset.asset.chainId
+    ) &&
     input.creditAccount?.chainFamily === 'zec'
       ? parseGasStationDepositZecCreditAddress(input.creditAccount.address)
       : null

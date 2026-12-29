@@ -197,24 +197,14 @@ export function useRheaSwapQuote({
           previous &&
           !(purpose === 'wallet-swap' && requiresOmniAccount(quote.router, request.request))
         ) {
-          pending = quote
-          setReplacement({
-            quote,
-            finish(ready) {
-              if (!isCurrent() || pending !== quote) return false
-              pending = null
-              setReplacement(null)
-              if (!ready || !isRheaSwapQuoteFresh(quote)) {
-                discard(quote)
-                fail('Quote expired.')
-                return false
-              }
-              setQuote(quote)
-              setAmountOut(amount)
-              discard(previous)
-              return true
-            }
-          })
+          if (!isRheaSwapQuoteFresh(quote)) {
+            discard(quote)
+            fail('Quote expired.')
+            return
+          }
+          setQuote(quote)
+          setAmountOut(amount)
+          discard(previous)
           return
         }
         setQuote(quote)

@@ -977,6 +977,8 @@ export interface RheaSwapNearTransactionBatchReview {
   readonly expiresAt: number
   /** Expected burned NEAR gas for the transactions this review will sign. */
   readonly networkFeeYocto: string
+  /** Prepaid gas the account must hold at max(spot, minimum purchase price). */
+  readonly maximumFeeYocto: string
   readonly storageReserveYocto: string
   readonly attachedDepositsYocto: string
 }
