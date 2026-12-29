@@ -802,8 +802,8 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
         url: 'https://www.fireblocks.com/blog/post-quantum-key-rotation-ml-dsa-near'
       },
       {
-        label: 'Illia Polosukhin on validator checkpoints',
-        url: 'https://www.bankless.com/podcast/how-near-is-preparing-for-a-post-quantum-world-illia-polosukhin'
+        label: 'NEAR on validator checkpoints',
+        url: 'https://x.com/NEARProtocol/status/2130342907420770608'
       }
     ]
   },

@@ -52,7 +52,7 @@ export const CHECKED_ON: Readonly<Record<string, string>> = {
   monad: '2026-12-28',
   monero: '2026-12-28',
   morph: '2026-12-28',
-  near: '2026-12-20',
+  near: '2026-12-29',
   optimism: '2026-12-28',
   pearl: '2026-12-28',
   pharos: '2026-12-28',
