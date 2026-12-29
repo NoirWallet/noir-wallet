@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getRheaSwapQuoteDeadline } from '@/services/swap/swap-page-model'
+import { useSwapPreferences } from '@/store/swap-store'
 import {
+  createPublicPrivateSendPreviewKey,
   discardPublicPrivateSendQuote,
+  isPublicPrivateSendPreviewCurrent,
   loadPublicPrivateSendPreview,
+  resolvePublicPrivateSendPreviewIdentity,
+  type PublicPrivateSendPreview,
   type PublicPrivateSendPreviewInputs
 } from '@/services/workflows/send-privately'
 
-export type PublicPrivateSendPreview = NonNullable<
-  Awaited<ReturnType<typeof loadPublicPrivateSendPreview>>
->
-
-export function usePublicPrivateSendPreview(
-  inputs: PublicPrivateSendPreviewInputs,
-  previewKey: string | null
-) {
+export function usePublicPrivateSendPreview({
+  enabled,
+  ...params
+}: Omit<PublicPrivateSendPreviewInputs, 'slippage' | 'quoteMode'> & { readonly enabled: boolean }) {
+  const slippage = useSwapPreferences(state => state.slippage)
+  const quoteMode = useSwapPreferences(state => state.quoteMode)
+  const inputs = { ...params, slippage, quoteMode }
+  const previewKey = enabled
+    ? createPublicPrivateSendPreviewKey(resolvePublicPrivateSendPreviewIdentity(inputs))
+    : null
   const [preview, setPreview] = useState<PublicPrivateSendPreview | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const retry = useCallback(() => setRetryCount(count => count + 1), [])
-  const reportUnavailable = useCallback(() => setError('Quote unavailable. Try again.'), [])
   const latestInputs = useRef(inputs)
   latestInputs.current = inputs
   const currentPreviewKey = useRef(previewKey)
@@ -75,5 +81,14 @@ export function usePublicPrivateSendPreview(
     }
   }, [previewKey, retryCount])
 
-  return { key: previewKey, preview, loading, error, retry, reportUnavailable }
+  const isReady = () =>
+    preview !== null &&
+    preview.key === previewKey &&
+    isPublicPrivateSendPreviewCurrent(preview, inputs)
+  const confirmPreview = () => {
+    if (previewKey === currentPreviewKey.current && isReady()) return true
+    setError('Quote unavailable. Try again.')
+    return false
+  }
+  return { key: previewKey, preview, loading, error, retry, ready: isReady(), confirmPreview }
 }

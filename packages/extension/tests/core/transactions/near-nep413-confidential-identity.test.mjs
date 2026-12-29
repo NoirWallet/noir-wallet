@@ -14,6 +14,10 @@ import {
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)
 const PEA = 'cd'.repeat(32)
+const unusedEvm = { transactions: {}, messages: {}, readers: {} }
+async function unexpectedEvmContext() {
+  throw new Error('NEAR signing must not load an EVM account')
+}
 const EVM = '0x1111111111111111111111111111111111111111'
 const MIXED_EVM = '0xAbCdEf0123456789AbCdEf0123456789AbCdEf01'
 const LEDGER_NEAR = {
@@ -118,21 +122,12 @@ function createNearSigner({
       return {}
     }
   }
-  const signer = new ConfidentialFundingSigner(
-    {
-      async deriveGlobalPea() {
-        throw new Error('EVM derivation should not run')
-      }
-    },
-    async () => null,
-    undefined,
-    {
-      client,
-      rpc,
-      chainId: 'near:mainnet',
-      loadContext: loadContext ?? (async () => nearContext(address, source, accountIndex))
-    }
-  )
+  const signer = new ConfidentialFundingSigner(unusedEvm, unexpectedEvmContext, undefined, {
+    client,
+    rpc,
+    chainId: 'near:mainnet',
+    loadContext: loadContext ?? (async () => nearContext(address, source, accountIndex))
+  })
   return {
     signer,
     prepares,
@@ -476,14 +471,7 @@ test('reports the NEAR Shield login kind without deriving a PEA', async () => {
   await expect(missing.signer.nearShieldLoginKind('near:mainnet')).resolves.toBe(null)
   expect(missing.counts().derives).toBe(0)
 
-  const absent = new ConfidentialFundingSigner(
-    {
-      async deriveGlobalPea() {
-        throw new Error('EVM derivation should not run')
-      }
-    },
-    async () => null
-  )
+  const absent = new ConfidentialFundingSigner(unusedEvm, unexpectedEvmContext)
   await expect(absent.nearShieldLoginKind('near:mainnet')).resolves.toBe(null)
 
   const imported = createNearSigner({
@@ -731,77 +719,68 @@ test('NEAR order-status signing uses the challenge recipient and a raw base64 si
   const nonce = Uint8Array.from(Buffer.alloc(32, 4))
   const message = 'Rhea 1Click Order Status Read Authorization v1'
   let views = 0
-  const nearSigner = new ConfidentialFundingSigner(
-    {
-      async deriveGlobalPea() {
-        throw new Error('EVM derivation should not run')
-      }
-    },
-    async () => null,
-    undefined,
-    {
-      client: {
-        async deriveNearPea() {
-          throw new Error('order status must not derive a confidential account')
-        },
-        async prepare(_keyDomainId, payload) {
-          prepares.push(payload)
-          return {
+  const nearSigner = new ConfidentialFundingSigner(unusedEvm, unexpectedEvmContext, undefined, {
+    client: {
+      async deriveNearPea() {
+        throw new Error('order status must not derive a confidential account')
+      },
+      async prepare(_keyDomainId, payload) {
+        prepares.push(payload)
+        return {
+          operation: 'message',
+          expiresAt: Date.now() + 60_000,
+          commandId: 'cmd-status',
+          summary: {
+            schema: 'near.nep413-message.v1',
             operation: 'message',
-            expiresAt: Date.now() + 60_000,
-            commandId: 'cmd-status',
-            summary: {
-              schema: 'near.nep413-message.v1',
-              operation: 'message',
-              review: { level: 'standard', issues: [] },
-              fields: {
-                signerId: payload.request.accountId,
-                recipient: payload.request.recipient,
-                nonceBase64: Buffer.from(payload.request.nonce).toString('base64'),
-                message: { encoding: 'utf8', value: payload.request.message }
-              }
+            review: { level: 'standard', issues: [] },
+            fields: {
+              signerId: payload.request.accountId,
+              recipient: payload.request.recipient,
+              nonceBase64: Buffer.from(payload.request.nonce).toString('base64'),
+              message: { encoding: 'utf8', value: payload.request.message }
             }
           }
-        },
-        async confirm(...args) {
-          confirms.push(args)
-          return {
-            kind: 'signature',
-            signature: { encoding: 'base64', value: signature },
-            address: IMPLICIT,
-            publicKey: 'ed25519:status-key'
-          }
-        },
-        async cancel() {
-          throw new Error('approved order status must not cancel')
         }
       },
-      rpc: {
-        async viewFunction() {
-          views += 1
-          return false
-        },
-        async getAccessKey() {
-          throw new Error('order status must not read an access key')
-        },
-        async broadcastSignedTransactionAndWait() {
-          throw new Error('order status must not broadcast')
-        }
-      },
-      chainId: 'near:mainnet',
-      loadContext: async () => {
-        const context = nearContext(IMPLICIT, LEDGER_NEAR)
+      async confirm(...args) {
+        confirms.push(args)
         return {
-          ...context,
-          chainAccount: {
-            ...context.chainAccount,
-            id: 'near-account',
-            derivation: { path: "m/44'/397'/0'/0'/1'" }
-          }
+          kind: 'signature',
+          signature: { encoding: 'base64', value: signature },
+          address: IMPLICIT,
+          publicKey: 'ed25519:status-key'
+        }
+      },
+      async cancel() {
+        throw new Error('approved order status must not cancel')
+      }
+    },
+    rpc: {
+      async viewFunction() {
+        views += 1
+        return false
+      },
+      async getAccessKey() {
+        throw new Error('order status must not read an access key')
+      },
+      async broadcastSignedTransactionAndWait() {
+        throw new Error('order status must not broadcast')
+      }
+    },
+    chainId: 'near:mainnet',
+    loadContext: async () => {
+      const context = nearContext(IMPLICIT, LEDGER_NEAR)
+      return {
+        ...context,
+        chainAccount: {
+          ...context.chainAccount,
+          id: 'near-account',
+          derivation: { path: "m/44'/397'/0'/0'/1'" }
         }
       }
     }
-  )
+  })
   const identity = await nearSigner.resolveIdentity('near:mainnet')
   await expect(
     nearSigner.signNearOrderStatus({
@@ -845,76 +824,67 @@ test('NEAR order-status signing uses the PEA account for an Incognito viewer', a
   const signature = Buffer.from(new Uint8Array(64).fill(7)).toString('base64')
   const nonce = Uint8Array.from(Buffer.alloc(32, 4))
   const message = 'Rhea 1Click Order Status Read Authorization v1'
-  const nearSigner = new ConfidentialFundingSigner(
-    {
-      async deriveGlobalPea() {
-        throw new Error('EVM derivation should not run')
-      }
-    },
-    async () => null,
-    undefined,
-    {
-      client: {
-        async deriveNearPea() {
-          return { address: PEA, publicKey: 'ed25519:pea-key' }
-        },
-        async prepare(_keyDomainId, payload) {
-          prepares.push(payload)
-          return {
+  const nearSigner = new ConfidentialFundingSigner(unusedEvm, unexpectedEvmContext, undefined, {
+    client: {
+      async deriveNearPea() {
+        return { address: PEA, publicKey: 'ed25519:pea-key' }
+      },
+      async prepare(_keyDomainId, payload) {
+        prepares.push(payload)
+        return {
+          operation: 'message',
+          expiresAt: Date.now() + 60_000,
+          commandId: 'cmd-status-pea',
+          summary: {
+            schema: 'near.nep413-message.v1',
             operation: 'message',
-            expiresAt: Date.now() + 60_000,
-            commandId: 'cmd-status-pea',
-            summary: {
-              schema: 'near.nep413-message.v1',
-              operation: 'message',
-              review: { level: 'standard', issues: [] },
-              fields: {
-                signerId: payload.request.accountId,
-                recipient: payload.request.recipient,
-                nonceBase64: Buffer.from(payload.request.nonce).toString('base64'),
-                message: { encoding: 'utf8', value: payload.request.message }
-              }
+            review: { level: 'standard', issues: [] },
+            fields: {
+              signerId: payload.request.accountId,
+              recipient: payload.request.recipient,
+              nonceBase64: Buffer.from(payload.request.nonce).toString('base64'),
+              message: { encoding: 'utf8', value: payload.request.message }
             }
           }
-        },
-        async confirm(...args) {
-          confirms.push(args)
-          return {
-            kind: 'signature',
-            signature: { encoding: 'base64', value: signature },
-            address: PEA,
-            publicKey: 'ed25519:status-key'
-          }
-        },
-        async cancel() {
-          throw new Error('approved order status must not cancel')
         }
       },
-      rpc: {
-        async viewFunction() {
-          return false
-        },
-        async getAccessKey() {
-          throw new Error('order status must not read an access key')
-        },
-        async broadcastSignedTransactionAndWait() {
-          throw new Error('order status must not broadcast')
-        }
-      },
-      chainId: 'near:mainnet',
-      loadContext: async () => {
-        const context = nearContext(IMPLICIT, LEDGER_NEAR)
+      async confirm(...args) {
+        confirms.push(args)
         return {
-          ...context,
-          chainAccount: {
-            ...context.chainAccount,
-            id: 'near-account',
-            derivation: { path: "m/44'/397'/0'/0'/1'" }
-          }
+          kind: 'signature',
+          signature: { encoding: 'base64', value: signature },
+          address: PEA,
+          publicKey: 'ed25519:status-key'
+        }
+      },
+      async cancel() {
+        throw new Error('approved order status must not cancel')
+      }
+    },
+    rpc: {
+      async viewFunction() {
+        return false
+      },
+      async getAccessKey() {
+        throw new Error('order status must not read an access key')
+      },
+      async broadcastSignedTransactionAndWait() {
+        throw new Error('order status must not broadcast')
+      }
+    },
+    chainId: 'near:mainnet',
+    loadContext: async () => {
+      const context = nearContext(IMPLICIT, LEDGER_NEAR)
+      return {
+        ...context,
+        chainAccount: {
+          ...context.chainAccount,
+          id: 'near-account',
+          derivation: { path: "m/44'/397'/0'/0'/1'" }
         }
       }
     }
-  )
+  })
   const identity = await nearSigner.resolveIdentity('near:mainnet')
   expect(identity.peaAddress).toBe(PEA)
   await expect(

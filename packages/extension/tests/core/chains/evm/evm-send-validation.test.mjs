@@ -1,9 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmSendPrepareError, resolveEvmSendNetworkFeeNotice } from '../../../../src/popup/components/transaction/evm-send-feedback.ts'
-import { getEvmSendNativeFeeError, getEvmTokenFeeBalanceError, getEvmTransferBalanceError, resolveEvmNativeMaximumAmount } from '../../../../src/services/send/evm-send-validation.ts'
-import { buildAddToPrivateEvmPath, buildMoveToMainEvmPath, buildPrivateEvmTransferPath, buildPrivateGasFundingPath } from '../../../../src/services/send/evm-send-routing.ts'
+import { getEvmSendPrepareError, resolveEvmSendNetworkFeeNotice, getEvmSendNativeFeeError, getEvmTokenFeeBalanceError, getEvmTransferBalanceError, resolveEvmNativeMaximumAmount } from '../../../../src/services/send/evm-send-validation.ts'
+import { buildAddToPrivateEvmPath, buildMoveToMainEvmPath, buildPrivateGasFundingPath } from '../../../../src/services/send/evm-send-routing.ts'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSendDraft,
@@ -43,7 +42,10 @@ test.describe('EVM send validation', () => {
         amount: '0.9',
         maximum: true
       }),
-      buildPrivateEvmTransferPath({
+      buildPublicPrivateSendPath({
+        walletId: 'wallet-1',
+        accountId: 'account-1',
+        network: 'mainnet',
         assetId: 'eip155:1/slip44:60',
         recipient,
         amount: '0.9',
@@ -139,23 +141,6 @@ test.describe('EVM send validation', () => {
       'Insufficient ETH balance'
     )
     expect(() => resolveEvmNativeMaximumAmount('1.5', '1')).toThrow('Invalid')
-  })
-
-  test('routes Private sends through the constrained Confidential transfer flow', () => {
-    const path = buildPrivateEvmTransferPath({
-      assetId: 'eip155:1/slip44:60',
-      recipient: '0x2222222222222222222222222222222222222222',
-      amount: '1.25'
-    })
-    const url = new URL(path, 'https://wallet.invalid')
-    expect(url.pathname).toBe('/swap')
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      privateTransfer: '1',
-      source: 'eip155:1/slip44:60',
-      recipient: '0x2222222222222222222222222222222222222222',
-      amount: '1.25',
-      review: '1'
-    })
   })
 
   test('binds NEAR Public Confidential Send to a canonical account id', () => {

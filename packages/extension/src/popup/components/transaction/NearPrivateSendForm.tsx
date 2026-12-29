@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
-import nearLogo from '@/images/figma-near-confidential.svg'
+import { ShieldProviderLabel } from '@/popup/components/portfolio/shield-providers'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -20,8 +20,10 @@ import {
 } from '@/popup/components/transaction/SendInputCards'
 import { SendTransferScreen } from '@/popup/components/transaction/SendTransferView'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
-import { useNearPublicPrivateSendPreview } from '@/popup/hooks/useNearPublicPrivateSendPreview'
-import type { PublicPrivateSendPreview } from '@/popup/hooks/usePublicPrivateSendPreview'
+import { usePublicPrivateSendPreview } from '@/popup/hooks/usePublicPrivateSendPreview'
+import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
+import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
+import { useSettingsStore } from '@/store/settings-store'
 
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
@@ -44,18 +46,20 @@ import {
 } from '@/services/send/near-send-validation'
 import { nearAccessKeyUnavailableNotice } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
-import { buildPublicPrivateSendPath } from '@/services/workflows/send-privately'
+import {
+  buildPublicPrivateSendPath,
+  type PublicPrivateSendPreview
+} from '@/services/workflows/send-privately'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
-import { isRheaSwapQuoteFresh } from '@/services/swap/swap-page-model'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
   createNearGasStationPreview,
   GasStationNetworkFee,
-  nearGasStationPreviewFundingAmount,
   useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport
@@ -196,16 +200,28 @@ export function NearPrivateSendForm({
       action: keyNotice?.action
     }
   }
-  const publicPreview = useNearPublicPrivateSendPreview({
-    active: source === 'main',
-    accountScope: accountState.scope,
+  const endpointKey = useSettingsStore(state =>
+    getChainEndpointRuntimeKey(state.chainEndpointSettings)
+  )
+  const quotePortfolio = usePortfolioSnapshot(
+    accountState.scope?.walletId ?? null,
+    accountState.scope?.accountId ?? null,
+    { enabled: source === 'main', autoRefresh: false, refreshConfidential: false }
+  )
+  const publicPreview = usePublicPrivateSendPreview({
+    enabled: source === 'main' && chain.chain.id === NEAR_MAINNET_CHAIN_ID && spendable,
+    network: networkMode,
+    walletId: accountState.scope?.walletId ?? '',
+    accountId: accountState.scope?.accountId ?? '',
+    endpointKey,
+    portfolio: quotePortfolio.model,
     asset,
     chain,
     sender: accountState.status === 'ready' ? (accountState.account?.mainAccountId ?? '') : '',
     recipient: parsedRecipient ?? '',
     amount,
-    amountRaw,
-    spendable
+    amountRaw: amountRaw ?? '',
+    feeSelectionKey: ''
   })
   const portfolio = usePortfolioSnapshot(walletId, accountId, {
     enabled: source === 'main' && gasStationSupported,
@@ -298,18 +314,8 @@ export function NearPrivateSendForm({
   }
 
   const continuePublicSend = () => {
-    const quoted = publicPreview.preview
     if (!accountState.scope || !parsedRecipient || !amountRaw) return
-    if (
-      !quoted ||
-      quoted.key !== publicPreview.key ||
-      quoted.quote.recipient !== parsedRecipient ||
-      quoted.sourceAmountRaw !== amountRaw ||
-      !isRheaSwapQuoteFresh(quoted.quote)
-    ) {
-      publicPreview.reportUnavailable()
-      return
-    }
+    if (!publicPreview.confirmPreview()) return
     try {
       navigate(
         buildPublicPrivateSendPath({
@@ -672,9 +678,7 @@ function NearConfidentialSendRoute({
   return (
     <SendRouteInfoCard
       provider={
-        <span className="inline-flex items-center gap-2">
-          <img src={nearLogo} alt="" className="size-5 rounded" />
-          NEAR Confidential Intents
+        <ShieldProviderLabel provider="near-confidential" detailed>
           {loading && (
             <Icon
               icon="lucide:loader-circle"
@@ -683,7 +687,7 @@ function NearConfidentialSendRoute({
               className="animate-spin text-muted"
             />
           )}
-        </span>
+        </ShieldProviderLabel>
       }
       fee={
         quoted ? (

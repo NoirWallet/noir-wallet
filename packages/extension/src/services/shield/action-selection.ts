@@ -15,10 +15,6 @@ import {
 } from '@/services/shield/providers/zcash-shield'
 import { nearConfidentialProvider } from '@/services/shield/providers/near-confidential'
 import { eligibleShieldProviders, selectShieldProvider } from '@/services/shield/provider-registry'
-export {
-  canSignChainAction,
-  selectNativeZcashActions
-} from '@/services/shield/providers/zcash-shield'
 import type { ShieldTokenPickerItem } from './transfer'
 import type { ShieldProvider } from '@/services/shield/provider-registry'
 import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './swap-zec-sources'

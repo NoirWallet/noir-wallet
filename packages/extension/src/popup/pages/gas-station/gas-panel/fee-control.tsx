@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
@@ -14,16 +13,6 @@ export function GasStationFeeUsd({
   readonly loading?: boolean
 }) {
   return <span>{loading ? '—' : formatGasStationFeeUsd(usd)}</span>
-}
-
-export function GasStationFeeControl({
-  preview,
-  children
-}: {
-  readonly preview: GasStationPanelPreviewModel
-  readonly children: ReactNode
-}) {
-  return <GasStationPanelPreview {...preview}>{children}</GasStationPanelPreview>
 }
 
 const DEFAULT_GAS_STATION_FEE_SELECTION: EvmFeeSelection = { kind: 'tier', tier: 'standard' }
@@ -57,63 +46,25 @@ export function GasStationNetworkFee({
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
 }) {
   return (
-    <GasStationFeeControl preview={preview}>
-      <GasStationFeeDisplay
+    <GasStationPanelPreview {...preview}>
+      <NetworkFeeTierPicker
+        chainFamily="evm"
+        tier={feeSelection.kind === 'tier' ? feeSelection.tier : 'standard'}
+        selection={feeSelection}
+        customDefaults={details}
+        feeModel={
+          details?.transactionType ?? (feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')
+        }
         amount={amount}
         symbol={symbol}
-        usd={usd}
-        feeSelection={feeSelection}
-        details={details}
-        loading={loading}
+        displayValue={<GasStationFeeUsd usd={usd} loading={loading} />}
+        layout="inline"
+        presentation="display"
+        disabled={loading}
         onTierChange={onTierChange ?? (() => undefined)}
         onSelectionChange={onSelectionChange ?? (() => undefined)}
-        loadTierPreviews={loadTierPreviews}
+        loadTierPreviews={details ? loadTierPreviews : undefined}
       />
-    </GasStationFeeControl>
-  )
-}
-
-export function GasStationFeeDisplay({
-  amount,
-  symbol,
-  usd,
-  feeSelection,
-  details,
-  loading = false,
-  onTierChange,
-  onSelectionChange,
-  loadTierPreviews
-}: {
-  readonly amount: string
-  readonly symbol: string
-  readonly usd: string | null
-  readonly feeSelection: EvmFeeSelection
-  readonly details?:
-    | (EvmFeeDefaults & {
-        readonly transactionType?: 'legacy' | 'eip1559'
-      })
-    | null
-  readonly loading?: boolean
-  readonly onTierChange: (tier: NetworkFeeTier) => void | Promise<void>
-  readonly onSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
-  readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
-}) {
-  return (
-    <NetworkFeeTierPicker
-      chainFamily="evm"
-      tier={feeSelection.kind === 'tier' ? feeSelection.tier : 'standard'}
-      selection={feeSelection}
-      customDefaults={details}
-      feeModel={details?.transactionType ?? (feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')}
-      amount={amount}
-      symbol={symbol}
-      displayValue={<GasStationFeeUsd usd={usd} loading={loading} />}
-      layout="inline"
-      presentation="display"
-      disabled={loading}
-      onTierChange={onTierChange}
-      onSelectionChange={onSelectionChange}
-      loadTierPreviews={details ? loadTierPreviews : undefined}
-    />
+    </GasStationPanelPreview>
   )
 }

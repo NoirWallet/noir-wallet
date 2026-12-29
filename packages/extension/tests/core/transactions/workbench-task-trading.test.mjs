@@ -41,7 +41,6 @@ import {
   taskWalletBlockedReason,
   taskWalletFunding,
   taskWalletOriginLabel,
-  taskWalletTaskStatus,
   taskWalletTaskTitle,
   taskWalletsAmountText,
   taskWalletsWorkbenchUrl,

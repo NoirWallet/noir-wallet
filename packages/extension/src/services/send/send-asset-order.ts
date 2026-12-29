@@ -1,7 +1,7 @@
 import { sortTokenPickerRows } from '@/services/tokens/token-selector-visibility'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { resolveEvmSendAvailableRaw } from '@/services/send/evm-send-routing'
+import { readEvmPublicSendBalance } from '@/services/send/evm-send-routing'
 import { readNearSwapBalanceRaw } from '@/core/chains/near/quote-asset-execution'
 import { filterTokenPickerRows } from '@/core/tokens/search'
 import type { PortfolioReadModel } from '@/core/portfolio'
@@ -27,7 +27,7 @@ export interface SendAsset {
 const publicSendBalances: Partial<
   Record<ChainFamily, (balance: SendAsset['asset']['balance']) => string | null>
 > = {
-  evm: balance => resolveEvmSendAvailableRaw(balance, 'main'),
+  evm: readEvmPublicSendBalance,
   near: balance => readNearSwapBalanceRaw(balance, 'main') ?? null
 }
 

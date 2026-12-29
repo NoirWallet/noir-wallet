@@ -11,7 +11,6 @@ import { UnsupportedAssetMarketHistoryError } from '../../../src/core/prices/ass
 import { parseAssetMarketHistoryReadModel } from '../../../src/core/prices/index.ts'
 import {
   COIN_GECKO_MARKET_CHART_URL,
-  COINMARKETCAP_KEYLESS_KLINE_URL,
   GECKO_TERMINAL_POOL_OHLCV_URL
 } from '../../../src/services/market/history.ts'
 import { COIN_GECKO_ASSET_PLATFORMS_URL } from '../../../src/core/prices/coingecko-platform-catalog.ts'

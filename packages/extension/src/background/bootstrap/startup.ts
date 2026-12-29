@@ -49,7 +49,7 @@ const LEGACY_EXTENSION_PERMISSIONS = [
   'webNavigation'
 ] as const
 
-export async function removeLegacyExtensionPermissions(): Promise<void> {
+async function removeLegacyExtensionPermissions(): Promise<void> {
   const granted = await chrome.permissions.getAll()
   const obsolete = LEGACY_EXTENSION_PERMISSIONS.filter(permission =>
     granted.permissions?.includes(permission)
@@ -128,7 +128,7 @@ export function silentInitializeWasm(): Promise<void> {
   return backgroundState.backgroundInitializationPromise
 }
 
-export async function performSilentWasmInitialization(): Promise<void> {
+async function performSilentWasmInitialization(): Promise<void> {
   try {
     await backgroundServices.walletMetadataReady
     await waitForHydration()
@@ -156,7 +156,7 @@ export async function performSilentWasmInitialization(): Promise<void> {
   }
 }
 
-export async function restoreStuckWithdrawMonitors(): Promise<void> {
+async function restoreStuckWithdrawMonitors(): Promise<void> {
   const accountScopes = getZcashAccountScopes()
   if (accountScopes.length > 0) {
     await Promise.all([

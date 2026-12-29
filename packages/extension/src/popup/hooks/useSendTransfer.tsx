@@ -31,14 +31,16 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundedTransfer } from '@/services/gas-station/funding-client'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { buildPublicSendGasSubmission } from '@/services/gas-station/review'
+import {
+  buildPublicSendGasSubmission,
+  nearGasStationReviewDraft
+} from '@/services/gas-station/review'
 import { useSendReview } from './useSendReview'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
   createNearGasStationPreview,
-  nearGasStationPreviewFundingAmount,
-  nearGasStationReviewDraft,
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationPayment,

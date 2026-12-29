@@ -1,3 +1,4 @@
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 import { createGasStationQuote } from '@/services/gas-station/operation'
 import { createEvmGasStationPreview } from './evm'
 import { createNearGasStationPreview } from './near'
@@ -10,21 +11,9 @@ export function createGasStationPreview(
     }
   }
 ): GasStationPanelPreviewModel {
-  if (input.chainId.startsWith('eip155:')) return createEvmGasStationPreview(input)
-  if (input.chainId.startsWith('near:')) {
-    return createNearGasStationPreview({
-      walletId: input.walletId,
-      accountId: input.accountId,
-      networkMode: input.networkMode,
-      chainId: input.chainId,
-      feePreview: input.feePreview,
-      nativeDecimals: input.nativeDecimals,
-      payer: input.payer,
-      onPayerChange: input.onPayerChange,
-      onSelectSpeed: input.onSelectSpeed,
-      chains: input.chains
-    })
-  }
+  const family = chainFamilyForId(input.chainId)
+  if (family === 'evm') return createEvmGasStationPreview(input)
+  if (family === 'near') return createNearGasStationPreview(input)
   return {
     operation: createGasStationQuote({
       chainId: input.chainId,

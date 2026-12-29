@@ -1861,19 +1861,6 @@ test.describe('confidential funding safety rules', () => {
             }
           }
         },
-        async getOneClickStatus(_address, memo) {
-          statusCalls += 1
-          expect(memo).toBe('memo-1')
-          return {
-            status: serviceStatus,
-            ...(depositedAmountRaw !== undefined ? { depositedAmountRaw } : {}),
-            ...(serviceStatus === 'SUCCESS' && settledAmountOutRaw !== undefined
-              ? { settledAmountOutRaw }
-              : {}),
-            ...(serviceStatus === 'REFUNDED' ? { transactionHash: refundTransactionHash } : {}),
-            ...(serviceErrorStatus !== undefined ? { errorStatus: serviceErrorStatus } : {})
-          }
-        },
         async getBalances() {
           balanceReads += 1
           if (simulateConcurrentBalanceReads) {
@@ -4074,8 +4061,7 @@ test('confidential account transfer freezes the signed-intent quote for the othe
           correlationId: 'intent-transfer'
         }
       },
-      submitIntent: async () => ({ intentHash: 'hash', correlationId: 'submitted' }),
-      getOneClickStatus: async () => ({ status: 'PROCESSING' })
+      submitIntent: async () => ({ intentHash: 'hash', correlationId: 'submitted' })
     }
   })
   const request = {

@@ -1,4 +1,4 @@
-import { parseNearAccountId } from '@/core/chains/near'
+import { canonicalNearAccountId, isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 
 export type NearAddressRole = 'main' | 'incognito' | 'external'
 
@@ -11,19 +11,8 @@ export interface NearAccountAddressIdentity {
   readonly peaImplicitAccountId?: string | null
 }
 
-function canonicalNearAccountId(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  try {
-    const accountId = parseNearAccountId(value)
-    return accountId === value ? accountId : null
-  } catch {
-    return null
-  }
-}
-
 function implicitAccountId(value: unknown): string | null {
-  const accountId = canonicalNearAccountId(value)
-  return accountId !== null && /^[0-9a-f]{64}$/.test(accountId) ? accountId : null
+  return typeof value === 'string' && isNearImplicitAccountId(value) ? value : null
 }
 
 /**

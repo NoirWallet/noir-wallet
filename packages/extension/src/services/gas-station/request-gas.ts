@@ -3,9 +3,8 @@ import { NoirApiError } from '@/services/api/noir-api-client'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
 import type { CreateGasRequest, GasRequest, GasStationApi } from './api/endpoints'
 import { GasStationBindingError } from './binding-error'
+import { isGasRequestTerminal } from './history-status'
 import { localizeGasStationMessage } from './localize'
-
-const GAS_REQUEST_TERMINAL = new Set(['SETTLED', 'RELEASED', 'REJECTED', 'FAILED'])
 
 export function gasRequestPollDelay(startedAt: number, now = Date.now()): number {
   return now - startedAt > 180_000 ? 15_000 : 2_500
@@ -34,7 +33,7 @@ export async function waitForGasSettlement(input: {
   const wait = input.wait ?? waitForDelayOrAbort
   let { status } = input.request
   let failure: string | null = null
-  while (!GAS_REQUEST_TERMINAL.has(status)) {
+  while (!isGasRequestTerminal(status)) {
     await wait(gasRequestPollDelay(startedAt, now()), input.signal)
     input.signal?.throwIfAborted()
     if (input.canPoll && !(await input.canPoll())) return 'paused'

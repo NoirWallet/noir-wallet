@@ -3,6 +3,7 @@ import type {
   GasStationFundingContinuation,
   GasStationFundingTask
 } from '@/core/gas-station/funding-task'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import { nearGasStationReviewDraft } from '@/services/gas-station/review'
 import { runWalletConfirm } from '@/services/hardware/wallet-signing'
 import type {
@@ -31,6 +32,26 @@ import {
 } from '@/services/shield/transfer'
 import type { QuoteReviewCandidate, QuoteTerms } from '@/services/swap/quote-review'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+
+export function previewConfidentialGasFunding(input: {
+  source: Pick<ShieldFundingAsset, 'asset' | 'chain'> | null | undefined
+  nativeBalance: string | null
+  amountRaw: string | null | undefined
+  fee:
+    | Pick<ClusterNetworkFee, 'raw' | 'storageReserveRaw' | 'attachedDepositsRaw'>
+    | null
+    | undefined
+}) {
+  const { source, nativeBalance, amountRaw, fee } = input
+  if (source?.chain.chain.family !== 'near' || !fee || nativeBalance === null) return undefined
+  return nearGasStationPreviewFundingAmount({
+    nativeBalance,
+    nativePrincipal: source.asset.asset.kind === 'native' ? (amountRaw ?? '0') : '0',
+    maximumNetworkFee: fee.raw,
+    storageReserve: fee.storageReserveRaw,
+    attachedDeposits: fee.attachedDepositsRaw
+  })
+}
 
 export function buildConfidentialGasStationDraft(input: {
   intentKey: string

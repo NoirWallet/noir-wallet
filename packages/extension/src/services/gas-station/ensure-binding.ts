@@ -88,7 +88,7 @@ export async function resolveGasStationZcashQuoteViewer(input: {
   }
 }
 
-export function isBoundAddress(
+function isBoundAddress(
   family: GasStationBindingFamily,
   address: string,
   item: { chain_family: string; address: string; bound: boolean }

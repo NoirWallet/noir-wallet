@@ -77,8 +77,8 @@ import {
   confidentialFundingClient,
   previewClusterFeeTier
 } from '@/services/shield/funding/client'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
-  nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationSupport

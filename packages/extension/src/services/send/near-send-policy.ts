@@ -1,4 +1,5 @@
 import { getAccountAddress } from '@/core/chains/registry/addresses'
+import { canonicalNearAccountId, isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 import {
   nearDirectQuoteAsset,
   nearQuoteCatalogProtocolAssetId
@@ -11,22 +12,13 @@ import {
 } from '@/services/account/account-networks-client'
 import {
   buildNearPrivateSendRouteInput,
-  canonicalNearAccountId,
   describeNearPrivateSendRoute,
   type NearPrivateSendAccount,
-  type NearPrivateSendKeySource,
-  type NearPrivateSendRoute,
-  type NearPrivateSendRouteInput,
-  type NearPrivateSendSource
+  type NearPrivateSendKeySource
 } from '@/services/send/near-send-routing'
 
 export const NEAR_PRIVATE_SEND_TOGGLE_MESSAGE =
   'Turn on Send privately to send to this Incognito address.'
-
-export type NearSendPageDecision =
-  | Readonly<{ action: 'public' }>
-  | Readonly<{ action: 'private'; route: NearPrivateSendRoute }>
-  | Readonly<{ action: 'stopped'; message: string }>
 
 export function isNearPrivateSendAsset(
   asset: {
@@ -93,40 +85,6 @@ export function selectNearSendCatalogAccount(input: {
 }
 
 /**
- * A private or Incognito send that cannot be funded stays stopped.
- * It does not become a public transfer, including Main to this account's PEA.
- * The recipient role comes only from resolveNearAddressRole.
- */
-export function decideNearSendPage(input: {
-  readonly sendPrivately: boolean
-  readonly source: NearPrivateSendSource
-  readonly route: NearPrivateSendRouteInput
-}): NearSendPageDecision {
-  if (input.source !== 'main' && input.source !== 'incognito') {
-    return Object.freeze({
-      action: 'stopped',
-      message: 'The private transfer could not be prepared.'
-    })
-  }
-  const account = input.route.account
-  const role = resolveNearAddressRole(input.route.recipient, {
-    mainAccountId: account.mainAccountId,
-    peaImplicitAccountId: account.peaImplicitAccountId
-  })
-  const privateRequired =
-    input.source === 'incognito' || input.sendPrivately || role === 'incognito'
-  if (!privateRequired) return Object.freeze({ action: 'public' })
-  const described = describeNearPrivateSendRoute(input.route)
-  if (!described.ok) return Object.freeze({ action: 'stopped', message: described.message })
-  if (!input.sendPrivately && input.source === 'main' && role === 'incognito') {
-    return Object.freeze({ action: 'stopped', message: NEAR_PRIVATE_SEND_TOGGLE_MESSAGE })
-  }
-  return Object.freeze({ action: 'private', route: described })
-}
-
-const IMPLICIT_NEAR_ACCOUNT = /^[0-9a-f]{64}$/
-
-/**
  * Public preparation must not run while a private route is required.
  * A 64-hex recipient stays blocked until this account's PEA is known.
  * localIncognito covers another local account's PEA, which this account's
@@ -143,7 +101,7 @@ export function guardNearPublicPrepare(input: {
   readonly now: number
   readonly localIncognito?: boolean
 }): string | null {
-  const implicit = IMPLICIT_NEAR_ACCOUNT.test(input.recipient)
+  const implicit = isNearImplicitAccountId(input.recipient)
   if (input.accountStatus === 'loading') return implicit ? 'Loading account...' : null
   if (input.accountStatus !== 'ready' || input.account === null) {
     return implicit ? 'Unable to load account.' : null
@@ -158,13 +116,12 @@ export function guardNearPublicPrepare(input: {
     now: input.now
   })
   if (route === null) return 'The private transfer could not be prepared.'
-  const decision = decideNearSendPage({ sendPrivately: false, source: 'main', route })
-  if (decision.action === 'public' && input.localIncognito) {
-    const described = describeNearPrivateSendRoute(route)
-    return described.ok ? NEAR_PRIVATE_SEND_TOGGLE_MESSAGE : described.message
+  if (
+    !input.localIncognito &&
+    resolveNearAddressRole(input.recipient, input.account) !== 'incognito'
+  ) {
+    return null
   }
-  if (decision.action === 'public') return null
-  return decision.action === 'stopped'
-    ? decision.message
-    : 'The private transfer could not be prepared.'
+  const described = describeNearPrivateSendRoute(route)
+  return described.ok ? NEAR_PRIVATE_SEND_TOGGLE_MESSAGE : described.message
 }

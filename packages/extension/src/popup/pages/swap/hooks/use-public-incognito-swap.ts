@@ -80,8 +80,8 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
 import { buildZcashSwapRows, selectZcashSwapSource } from '@/services/shield/swap-zec-sources'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
-  nearGasStationPreviewFundingAmount,
   resolveGasPayerBalanceNotice,
   useGasStationCatalog,
   useGasStationFormFeeBalance

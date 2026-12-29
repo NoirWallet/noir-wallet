@@ -65,6 +65,7 @@ import {
   buildConfidentialGasStationDraft,
   buildConfidentialGasStationSubmission,
   buildConfidentialSendPending,
+  previewConfidentialGasFunding,
   classifyConfidentialFundingPlan,
   confidentialQuoteTerms,
   confirmConfidentialFundingReview,
@@ -120,8 +121,7 @@ import {
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationPayment,
-  useGasStationSupport,
-  nearGasStationPreviewFundingAmount
+  useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
 import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
 
@@ -820,24 +820,18 @@ export function ConfidentialSendForm({
     intentKey: previewRequest ? JSON.stringify(previewRequest) : '',
     chainId: source?.chain.chain.id ?? ''
   })
+  const formFunding = previewConfidentialGasFunding({
+    source,
+    nativeBalance: nativeFeeRaw,
+    amountRaw: previewRequest?.source.amountRaw,
+    fee: currentFormFee
+  })
   const stationFee = useGasStationFormFeeBalance({
     enabled: gasStationSupported && Boolean(currentFormFee),
     walletId: account?.walletId ?? null,
     networkMode: network,
     chainId: source?.chain.chain.id ?? '',
-    feeAmountRaw:
-      source?.chain.chain.family === 'near' && currentFormFee
-        ? nearGasStationPreviewFundingAmount({
-            nativeBalance: nativeFeeRaw,
-            nativePrincipal:
-              source.asset.asset.kind === 'native'
-                ? (previewRequest?.source.amountRaw ?? '0')
-                : '0',
-            maximumNetworkFee: currentFormFee.raw,
-            storageReserve: currentFormFee.storageReserveRaw,
-            attachedDeposits: currentFormFee.attachedDepositsRaw
-          })
-        : (currentFormFee?.raw ?? null),
+    feeAmountRaw: formFunding === undefined ? (currentFormFee?.raw ?? null) : formFunding,
     standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
     nativeDecimals: nativeFeeAsset?.metadata.decimals,
     feeLoading: formNetworkFee.loading,
@@ -1481,21 +1475,12 @@ export function ConfidentialSendForm({
                           feeSelection: evmMoveFee,
                           feePreview: {
                             amountRaw: prepared.review.sourceNetworkFee.raw,
-                            fundingAmountRaw:
-                              prepared.source.chain.chain.family === 'near'
-                                ? nearGasStationPreviewFundingAmount({
-                                    nativeBalance: nativeFeeRaw,
-                                    nativePrincipal:
-                                      prepared.source.asset.asset.kind === 'native'
-                                        ? prepared.review.sourceAmountRaw
-                                        : '0',
-                                    maximumNetworkFee: prepared.review.sourceNetworkFee.raw,
-                                    storageReserve:
-                                      prepared.review.sourceNetworkFee.storageReserveRaw ?? '0',
-                                    attachedDeposits:
-                                      prepared.review.sourceNetworkFee.attachedDepositsRaw ?? '0'
-                                  })
-                                : undefined,
+                            fundingAmountRaw: previewConfidentialGasFunding({
+                              source: prepared.source,
+                              nativeBalance: nativeFeeRaw,
+                              amountRaw: prepared.review.sourceAmountRaw,
+                              fee: prepared.review.sourceNetworkFee
+                            }),
                             loading: busy,
                             details: prepared.review.sourceEvmFee
                               ? {
@@ -1836,19 +1821,7 @@ export function ConfidentialSendForm({
                 feeSelection: evmMoveFee,
                 feePreview: {
                   amountRaw: currentFormFee?.raw ?? null,
-                  fundingAmountRaw:
-                    source?.chain.chain.family === 'near' && currentFormFee
-                      ? nearGasStationPreviewFundingAmount({
-                          nativeBalance: nativeFeeRaw,
-                          nativePrincipal:
-                            source.asset.asset.kind === 'native'
-                              ? (previewRequest?.source.amountRaw ?? '0')
-                              : '0',
-                          maximumNetworkFee: currentFormFee.raw,
-                          storageReserve: currentFormFee.storageReserveRaw,
-                          attachedDeposits: currentFormFee.attachedDepositsRaw
-                        })
-                      : undefined,
+                  fundingAmountRaw: formFunding,
                   loading: previewLoading || formNetworkFee.loading,
                   details: clusterNetworkFeeDetails(formNetworkFee.value)
                 },

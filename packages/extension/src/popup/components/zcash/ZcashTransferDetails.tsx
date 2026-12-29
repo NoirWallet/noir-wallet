@@ -14,7 +14,7 @@ import {
   TransactionReviewDialog,
   TransactionReviewView
 } from '@/popup/components/transaction/TransactionReviewView'
-import { NearConfidentialProviderLabel } from '@/popup/components/transaction/NearConfidentialFeeChoice'
+import { ShieldProviderLabel } from '@/popup/components/portfolio/shield-providers'
 import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
@@ -49,7 +49,7 @@ export function ZcashTransferRoute({
     <SendRouteInfoCard
       provider={
         route.confidential ? (
-          <NearConfidentialProviderLabel />
+          <ShieldProviderLabel provider="near-confidential" />
         ) : (
           <span className="inline-flex items-center gap-1.5">
             <img src={zcashShieldLogo} alt="" className="size-5 rounded" />

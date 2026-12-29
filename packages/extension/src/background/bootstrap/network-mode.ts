@@ -21,7 +21,7 @@ import { registeredRuntimes } from './chain-runtime'
 import { accountContextTransition } from '../account/account-context-transition'
 import { syncScheduler } from '../sync/sync-scheduler'
 
-export async function persistNetworkMode(target: Network): Promise<void> {
+async function persistNetworkMode(target: Network): Promise<void> {
   await withWalletSettingsLock(async () => {
     const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
     const raw = stored[SETTINGS_STORAGE_KEY]

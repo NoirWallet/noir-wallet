@@ -1,7 +1,7 @@
 import { isPlainRecord as isRecord } from '@/lib/record'
 import type { RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
 import { isEvmNativeQuoteAddress } from '@/core/transactions/rhea-swap-binding'
-export type { RheaSwapQuoteView, RheaSwapRouteView } from '@/core/swap/rhea-quote-view'
+export type { RheaSwapQuoteView } from '@/core/swap/rhea-quote-view'
 import { isFundingSource, parseZcashAddress } from '@/core/zcash/address'
 import { zcashAccountOwnership, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
 import type {

@@ -35,48 +35,30 @@ export function createEvmSendIntentKey(input: {
   return JSON.stringify(input)
 }
 
-export function resolveEvmSendAvailableRaw(
-  balance:
-    | {
-        readonly availableRaw: string
-        readonly mainRaw?: string
-        readonly privateOnchainRaw?: string
-      }
-    | undefined,
-  sourceMode: 'main' | 'private'
-): string | null {
-  if (!balance) return null
-  return sourceMode === 'private' ? (balance.privateOnchainRaw ?? null) : (balance.mainRaw ?? null)
+export function readEvmPublicSendBalance(balance: { readonly mainRaw?: string } | undefined) {
+  return balance?.mainRaw ?? null
 }
 
 export function resolveEvmSendRoute(
-  sourceMode: 'main' | 'private',
   support: ConfidentialAssetSupport,
   sendPrivately = false
 ): EvmSendRoute {
-  if (sendPrivately) return support === 'unsupported' ? 'pending' : 'confidential'
-  if (sourceMode === 'main') return 'onchain'
-  return support === 'unsupported' ? 'onchain' : 'confidential'
+  if (!sendPrivately) return 'onchain'
+  return support === 'unsupported' ? 'pending' : 'confidential'
 }
 
 export function getEvmSendRecipientError(
-  sourceMode: 'main' | 'private',
   recipientRole: EvmAddressRole,
   sendPrivately = false,
   canMove = false
 ): string | null {
-  if (sourceMode !== 'main' || recipientRole !== 'confidential' || sendPrivately) return null
+  if (recipientRole !== 'confidential' || sendPrivately) return null
   return canMove
     ? 'This is your Incognito address.'
     : 'Turn on Send privately to send to this Incognito address.'
 }
 
-export function getEvmSendPrivacyWarning(
-  sourceMode: 'main' | 'private',
-  recipientRole: EvmAddressRole
-): string | null {
-  if (sourceMode === 'private')
-    return 'This is a direct on-chain transfer and may reveal a link between these addresses.'
+export function getEvmSendPrivacyWarning(recipientRole: EvmAddressRole): string | null {
   return recipientRole === 'public'
     ? null
     : 'This transfer may reveal a link between these addresses.'
@@ -159,30 +141,5 @@ export function buildPrivateGasFundingPath(input: {
   query.set('minimumOutputRaw', input.minimumOutputRaw)
   query.set('suggestedOutputRaw', input.suggestedOutputRaw)
   query.set('review', '1')
-  return `/swap?${query.toString()}`
-}
-
-export function buildPrivateEvmTransferPath(input: {
-  readonly assetId: string
-  readonly recipient: string
-  readonly amount: string
-  readonly maximum?: boolean
-}): string {
-  if (
-    !input.assetId ||
-    !evmAddressPattern.test(input.recipient) ||
-    !/^\d+(?:\.\d+)?$/.test(input.amount)
-  ) {
-    throw new Error('Invalid Confidential EVM transfer route')
-  }
-  assertRoutableAssetId(input.assetId)
-  const query = new URLSearchParams({
-    privateTransfer: '1',
-    source: input.assetId,
-    recipient: input.recipient,
-    amount: input.amount,
-    review: '1'
-  })
-  if (input.maximum) query.set('maximum', '1')
   return `/swap?${query.toString()}`
 }

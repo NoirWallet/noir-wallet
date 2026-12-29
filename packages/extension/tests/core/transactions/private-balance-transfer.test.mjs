@@ -18,7 +18,6 @@ import {
   incognitoAddressFamilyLabel,
   resolveCrossChainPrivateWithdrawRoute,
   resolvePrivateBalanceTransferAmount,
-  resolvePrivateBalanceTransferSource,
   selectDefaultTransferAssetId
 } from '../../../src/services/workflows/private-balance-transfer.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'

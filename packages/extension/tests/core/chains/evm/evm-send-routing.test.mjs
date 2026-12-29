@@ -9,7 +9,7 @@ import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
-  resolveEvmSendAvailableRaw,
+  readEvmPublicSendBalance,
   resolveEvmSendRoute
 } from '../../../../src/services/send/evm-send-routing.ts'
 import {
@@ -148,28 +148,23 @@ it('derives address roles from chain-scoped local identities and gives PEA prece
   assert.equal(isCurrentAccountPrivateEvmAddress(recipient, chain.id, accounts[0]), false)
   assert.equal(isCurrentAccountPrivateEvmAddress(pea, 'eip155:56', accounts[0]), false)
   assert.equal(isCurrentAccountPrivateEvmAddress(pea, chain.id, null), false)
-  assert.match(getEvmSendRecipientError('main', 'confidential', false, true), /your Incognito/)
-  assert.match(getEvmSendRecipientError('main', 'confidential'), /Send privately/)
-  assert.equal(getEvmSendRecipientError('main', 'unknown'), null)
-  assert.equal(getEvmSendPrivacyWarning('main', 'public'), null)
-  for (const role of ['confidential', 'unknown']) assert.ok(getEvmSendPrivacyWarning('main', role))
-  for (const role of ['public', 'confidential', 'unknown'])
-    assert.match(getEvmSendPrivacyWarning('private', role), /direct on-chain/)
+  assert.match(getEvmSendRecipientError('confidential', false, true), /your Incognito/)
+  assert.match(getEvmSendRecipientError('confidential'), /Send privately/)
+  assert.equal(getEvmSendRecipientError('unknown'), null)
+  assert.equal(getEvmSendPrivacyWarning('public'), null)
+  for (const role of ['confidential', 'unknown']) assert.ok(getEvmSendPrivacyWarning(role))
 })
 
 it('lets unknown EVM assets request a confidential quote before declaring route support', () => {
   for (const state of ['supported', 'unsupported', 'unknown'])
-    assert.equal(resolveEvmSendRoute('main', state), 'onchain')
-  assert.equal(resolveEvmSendRoute('private', 'supported'), 'confidential')
-  assert.equal(resolveEvmSendRoute('private', 'unsupported'), 'onchain')
-  assert.equal(resolveEvmSendRoute('private', 'unknown'), 'confidential')
-  assert.equal(resolveEvmSendRoute('main', 'supported', true), 'confidential')
-  assert.equal(resolveEvmSendRoute('main', 'unsupported', true), 'pending')
-  assert.equal(resolveEvmSendRoute('main', 'unknown', true), 'confidential')
-  assert.equal(getEvmSendRecipientError('main', 'confidential', true), null)
+    assert.equal(resolveEvmSendRoute(state), 'onchain')
+  assert.equal(resolveEvmSendRoute('supported', true), 'confidential')
+  assert.equal(resolveEvmSendRoute('unsupported', true), 'pending')
+  assert.equal(resolveEvmSendRoute('unknown', true), 'confidential')
+  assert.equal(getEvmSendRecipientError('confidential', true), null)
 })
 
-it('spends only the selected source on-chain balance, including when the abstract aggregate is larger', () => {
+it('never substitutes the aggregate balance for an unknown public EVM balance', () => {
   const balance = {
     availableRaw: '99999',
     mainRaw: '2000',
@@ -177,12 +172,9 @@ it('spends only the selected source on-chain balance, including when the abstrac
     privateOnchainRaw: '1000',
     confidentialRaw: '96000'
   }
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'main'), '2000')
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'private'), '1000')
-  const { privateOnchainRaw, ...legacy } = balance
-  assert.equal(resolveEvmSendAvailableRaw(legacy, 'private'), null)
+  assert.equal(readEvmPublicSendBalance(balance), '2000')
   const { mainRaw, ...missingMain } = balance
-  assert.equal(resolveEvmSendAvailableRaw(missingMain, 'main'), null)
+  assert.equal(readEvmPublicSendBalance(missingMain), null)
 })
 
 it('binds the reviewed payload to account, network, source, asset, recipient, amount, and route', () => {
@@ -494,7 +486,7 @@ it('prepares native and ERC-20 direct Max probes from PEA without a privacy quot
     const source = createNativeTransferSource({
       asset,
       chain: { chain },
-      availableRaw: resolveEvmSendAvailableRaw(asset.balance, 'private')
+      availableRaw: asset.balance.privateOnchainRaw
     })
     globalThis.chrome = {
       runtime: {

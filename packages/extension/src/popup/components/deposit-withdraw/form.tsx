@@ -63,6 +63,7 @@ import {
   shieldMoveGasDraft,
   shieldMoveGasSubmission,
   type GasFundedShieldMove,
+  previewConfidentialGasFunding,
   classifyConfidentialFundingPlan,
   confirmConfidentialFundingReview,
   continueGasFundedConfidentialReview
@@ -121,18 +122,17 @@ import {
   previewClusterFeeTier,
   previewReviewedConfidentialDepositFeeTiers
 } from '@/services/shield/funding/client'
+import { formatGasStationFeeUsd } from '@/services/gas-station/fee-display'
+import { swapFormStationPaysGas } from '@/services/gas-station/dispatch'
 import {
   createGasStationPreview,
   GasStationFeeUsd,
   GasStationNetworkFee,
-  formatGasStationFeeUsd,
   gasStationSubmissionCopy,
   resolveGasPayerBalanceNotice,
-  swapFormStationPaysGas,
   useGasStationFormFeeBalance,
   useGasStationPayment,
-  useGasStationSupport,
-  nearGasStationPreviewFundingAmount
+  useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
 import type { ConfidentialFundingPlan, ConfidentialFundingReview } from '@/services/shield'
 import {
@@ -1827,44 +1827,21 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     : depositSelected
       ? !formNetworkFee && (depositEstimate.loading || depositNetworkFeeEstimate.loading)
       : directEstimate.loading
+  const formFunding = previewConfidentialGasFunding({
+    source: selected,
+    nativeBalance: nativeFeeRaw,
+    amountRaw: estimateAmountRaw,
+    fee: formNetworkFee
+  })
   const depositStationFee = useGasStationFormFeeBalance({
     enabled: gasStationSupported && from !== 'shield' && Boolean(formNetworkFee),
     walletId: effective?.walletId ?? null,
     networkMode: currentNetwork,
     chainId: selected?.chain.chain.id ?? '',
-    feeAmountRaw:
-      selected?.chain.chain.family === 'near' && formNetworkFee && nativeFeeRaw !== null
-        ? nearGasStationPreviewFundingAmount({
-            nativeBalance: nativeFeeRaw,
-            nativePrincipal:
-              selected.asset.asset.kind === 'native' ? (estimateAmountRaw ?? '0') : '0',
-            maximumNetworkFee: formNetworkFee.raw,
-            storageReserve:
-              'storageReserveRaw' in formNetworkFee ? formNetworkFee.storageReserveRaw : undefined,
-            attachedDeposits:
-              'attachedDepositsRaw' in formNetworkFee
-                ? formNetworkFee.attachedDepositsRaw
-                : undefined
-          })
-        : (formNetworkFee?.raw ?? null),
+    feeAmountRaw: formFunding === undefined ? (formNetworkFee?.raw ?? null) : formFunding,
     standardFeeAmountRaw:
       selected?.chain.chain.family === 'near'
-        ? selected.chain.chain.family === 'near' && formNetworkFee && nativeFeeRaw !== null
-          ? nearGasStationPreviewFundingAmount({
-              nativeBalance: nativeFeeRaw,
-              nativePrincipal:
-                selected.asset.asset.kind === 'native' ? (estimateAmountRaw ?? '0') : '0',
-              maximumNetworkFee: formNetworkFee.raw,
-              storageReserve:
-                'storageReserveRaw' in formNetworkFee
-                  ? formNetworkFee.storageReserveRaw
-                  : undefined,
-              attachedDeposits:
-                'attachedDepositsRaw' in formNetworkFee
-                  ? formNetworkFee.attachedDepositsRaw
-                  : undefined
-            })
-          : null
+        ? (formFunding ?? null)
         : (formNetworkFeeDetails?.tierMaximumFeeWei?.standard ?? null),
     nativeDecimals: nativeFeeAsset?.metadata.decimals,
     feeLoading: clusterSelected
@@ -1890,22 +1867,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
             payer: gasStationSupported ? gas.payer : 'token',
             nativeSymbol: formatSymbol(nativeFeeAsset?.metadata.symbol ?? ''),
             nativeAvailableRaw: nativeFeeRaw,
-            feeRaw:
-              selected?.chain.chain.family === 'near' && formNetworkFee && nativeFeeRaw !== null
-                ? (nearGasStationPreviewFundingAmount({
-                    nativeBalance: nativeFeeRaw,
-                    nativePrincipal: '0',
-                    maximumNetworkFee: formNetworkFee.raw,
-                    storageReserve:
-                      'storageReserveRaw' in formNetworkFee
-                        ? formNetworkFee.storageReserveRaw
-                        : undefined,
-                    attachedDeposits:
-                      'attachedDepositsRaw' in formNetworkFee
-                        ? formNetworkFee.attachedDepositsRaw
-                        : undefined
-                  }) ?? formNetworkFee.raw)
-                : (formNetworkFee?.raw ?? null),
+            feeRaw: formFunding ?? formNetworkFee?.raw ?? null,
             l1FeeWei: formNetworkFeeDetails?.l1FeeWei,
             stationAvailable: depositStationFee.available,
             stationFreezeUsd: depositStationFee.freezeUsd
@@ -2922,25 +2884,12 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                             feeSelection: evmMoveFee,
                             feePreview: {
                               amountRaw: networkFee.raw,
-                              fundingAmountRaw:
-                                selected.chain.chain.family === 'near' && nativeFeeRaw !== null
-                                  ? nearGasStationPreviewFundingAmount({
-                                      nativeBalance: nativeFeeRaw,
-                                      nativePrincipal:
-                                        selected.asset.asset.kind === 'native'
-                                          ? (estimateAmountRaw ?? '0')
-                                          : '0',
-                                      maximumNetworkFee: networkFee.raw,
-                                      storageReserve:
-                                        'storageReserveRaw' in networkFee
-                                          ? networkFee.storageReserveRaw
-                                          : undefined,
-                                      attachedDeposits:
-                                        'attachedDepositsRaw' in networkFee
-                                          ? networkFee.attachedDepositsRaw
-                                          : undefined
-                                    })
-                                  : undefined,
+                              fundingAmountRaw: previewConfidentialGasFunding({
+                                source: selected,
+                                nativeBalance: nativeFeeRaw,
+                                amountRaw: estimateAmountRaw,
+                                fee: networkFee
+                              }),
                               loading: false,
                               details: formNetworkFeeDetails
                             },
@@ -3455,27 +3404,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                     feeSelection: evmMoveFee,
                     feePreview: {
                       amountRaw: formNetworkFee?.raw ?? null,
-                      fundingAmountRaw:
-                        selected.chain.chain.family === 'near' &&
-                        formNetworkFee &&
-                        nativeFeeRaw !== null
-                          ? nearGasStationPreviewFundingAmount({
-                              nativeBalance: nativeFeeRaw,
-                              nativePrincipal:
-                                selected.asset.asset.kind === 'native'
-                                  ? (estimateAmountRaw ?? '0')
-                                  : '0',
-                              maximumNetworkFee: formNetworkFee.raw,
-                              storageReserve:
-                                'storageReserveRaw' in formNetworkFee
-                                  ? formNetworkFee.storageReserveRaw
-                                  : undefined,
-                              attachedDeposits:
-                                'attachedDepositsRaw' in formNetworkFee
-                                  ? formNetworkFee.attachedDepositsRaw
-                                  : undefined
-                            })
-                          : undefined,
+                      fundingAmountRaw: formFunding,
                       loading: formNetworkFeePending,
                       details: formNetworkFeeDetails
                     },
