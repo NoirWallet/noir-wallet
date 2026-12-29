@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { AssetPriceStore, resolveAssetPriceSnapshot } from '../../../src/store/price/background.ts'
+import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
+import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import {
+  hasRetryablePortfolioPriceGap,
+  getPortfolioAssetUsdValue
+} from '../../../src/core/portfolio/portfolio-fiat.ts'
 import {
   ASSET_PRICE_EXPIRES_MS,
   ASSET_PRICE_SOURCE,
@@ -261,6 +267,48 @@ test('keeps history availability scoped to the store network', async t => {
   expect(await testnet.getMarketHistory('bad-id', '1d', 'read')).toEqual({
     error: 'Invalid asset market history request'
   })
+})
+
+test('prices only configured known native assets and retries missing quotes across network changes', async context => {
+  const savedChrome = globalThis.chrome
+  context.after(() => {
+    globalThis.chrome = savedChrome
+  })
+  const priceKey = getAssetPriceCacheStorageKey('mainnet', 'asset_price_cache_v1')
+  const storage = {}
+  globalThis.chrome = { storage: { local: { get: async key => ({ [key]: storage[key] }) } } }
+  const customEvmNetworks = resolveEvmNetworkCatalog('mainnet', {
+    ...DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+    customEvmNetworks: [100, 123456].map(numericChainId => ({
+      chainId: `eip155:${numericChainId}`,
+      numericChainId,
+      displayName: numericChainId === 100 ? 'Gnosis' : 'Unknown',
+      nativeCurrency: { name: 'xDAI', symbol: 'xDAI', decimals: 18 },
+      rpc: { protocol: 'evm-json-rpc', label: 'RPC', url: 'https://rpc.example' }
+    }))
+  }).filter(network => network.source === 'custom')
+  const store = new AssetPriceStore('mainnet')
+  const assetId = 'eip155:100/slip44:700'
+  const holding = {
+    asset: { id: assetId, kind: 'native' },
+    metadata: { decimals: 18 },
+    balance: { totalRaw: '1002500000000000000' }
+  }
+  store.configure({ customEvmNetworks })
+  const missing = await store.readCached()
+  expect(missing.missingAssetIds).toContain(assetId)
+  expect(missing.missingAssetIds).not.toContain('eip155:123456/slip44:60')
+  expect(hasRetryablePortfolioPriceGap({ assets: [holding] }, missing)).toBe(true)
+  const now = Date.now()
+  storage[priceKey] = {
+    version: 1,
+    fetchedAt: now,
+    quotes: [{ assetId, priceUsd: '0.98', sourceUpdatedAt: now }]
+  }
+  store.configure({ customEvmNetworks })
+  expect(getPortfolioAssetUsdValue(holding, await store.readCached())).toBe('0.98245')
+  store.configure({})
+  expect(findAssetPrice(await store.readCached(), assetId)).toBeNull()
 })
 
 test('isolates cached data by runtime network and rejects writes after invalidation', async () => {
