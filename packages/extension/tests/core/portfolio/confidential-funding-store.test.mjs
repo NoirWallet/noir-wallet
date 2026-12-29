@@ -1,3 +1,4 @@
+import { installWebLocksStub } from '../../helpers/web-locks.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -29,33 +30,6 @@ function storageArea() {
     remove: async key => {
       for (const item of Array.isArray(key) ? key : [key]) values.delete(item)
     }
-  }
-}
-
-function installWebLocksStub() {
-  const previousLocks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')
-  let lockTail = Promise.resolve()
-  Object.defineProperty(globalThis.navigator, 'locks', {
-    configurable: true,
-    value: {
-      request: async (_name, operation) => {
-        const previous = lockTail
-        let release
-        lockTail = new Promise(resolve => {
-          release = resolve
-        })
-        await previous
-        try {
-          return await operation()
-        } finally {
-          release()
-        }
-      }
-    }
-  })
-  return () => {
-    if (previousLocks === undefined) delete globalThis.navigator.locks
-    else Object.defineProperty(globalThis.navigator, 'locks', previousLocks)
   }
 }
 

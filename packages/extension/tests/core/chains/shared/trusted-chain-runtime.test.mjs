@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { installWebLocksStub } from '../../../helpers/web-locks.mjs'
 
+if (!navigator.locks) test.after(installWebLocksStub())
 const storage = { get: async () => ({}), set: async () => {}, remove: async () => {} }
 globalThis.location = new URL('chrome-extension://test/background.js')
 globalThis.chrome = {
