@@ -186,7 +186,8 @@ export function NearImportAccountPage({
             : null
           : null
   const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
-  const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
+  const busy = submitting || skipping || form.phase !== 'idle'
+  const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping, pending: busy })
   const pageSurface =
     choice && choice !== 'invalid' ? 'choice' : deferred ? 'new-wallet' : 'recovery'
   const entry = nearOpenPageDecision({
@@ -516,7 +517,6 @@ export function NearImportAccountPage({
           ...(choice ? { allowImplicitCreate: data.network === 'mainnet' } : {})
         })
       : null
-  const busy = submitting || skipping || form.phase !== 'idle'
   const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
 
   const suggestName = () => {
@@ -678,7 +678,7 @@ export function NearImportAccountPage({
   ) => {
     if (!choice || choice === 'invalid') return
     setSubmitting(true)
-    dispatch({ type: 'idle' })
+    dispatch(chosen.type === 'create-named' ? { type: 'creating' } : { type: 'idle' })
     try {
       const opensOnChain =
         page.network === 'mainnet' &&
@@ -1126,7 +1126,8 @@ export function NearImportAccountPage({
                   skippingRef.current ||
                   nearOnboardingSkipDisabled({
                     write: localWriteRef.current,
-                    skipping: skippingRef.current
+                    skipping: skippingRef.current,
+                    pending: busy
                   })
                 ) {
                   return

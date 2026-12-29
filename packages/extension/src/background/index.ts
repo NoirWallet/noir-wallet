@@ -18,7 +18,7 @@ import { setDismissedInlineSigningCanceller } from './dapp/dapp-handler'
 import { initializeExtensionUpdates } from './surface/extension-update'
 import { zcashTxMonitor } from './chains/zcash/zcash-tx-monitor'
 import { appendDiagnosticLog, logger } from '@/lib/logger'
-import { forwardTransportPrivateFetchToOffscreen } from '@/infrastructure/worker/client'
+import { forwardTransportPrivateFetch } from './settings/transport-destination'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import { setTransportPrivateFetchRelay } from '@/infrastructure/transport/private-fetch-relay'
 import { credentialLifecycle } from './wallet/credential-lifecycle'
@@ -32,8 +32,7 @@ import {
 import { registerKeystoneEvmSigningTabLifecycle } from './hardware/keystone-evm-message-signing'
 
 // Background txid lookups reach the offscreen tunnel directly instead of messaging themselves.
-if (PRIVATE_TRANSPORT.available)
-  setTransportPrivateFetchRelay(forwardTransportPrivateFetchToOffscreen)
+if (PRIVATE_TRANSPORT.available) setTransportPrivateFetchRelay(forwardTransportPrivateFetch)
 
 credentialLifecycle.bindNearIdentityChangePublisher(publishNearIdentityChange)
 mountBackgroundServices()

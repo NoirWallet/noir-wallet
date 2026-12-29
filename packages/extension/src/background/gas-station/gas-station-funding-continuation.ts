@@ -4,7 +4,7 @@ import {
   requiredRheaEvmApproval,
   waitForRheaEvmAllowance
 } from '@/services/swap/rhea/rhea-evm-approval'
-import { parseTransactionId } from '@/core/transactions/domain'
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
 import { getTrustedChainAdapter } from '../chains/index'
 import type { CombinedEvmSwap } from '../swap/combined-evm-swap'
@@ -98,11 +98,18 @@ async function continueNearPublicSend(
   if (!near) throw new Error('NEAR transfers are unavailable')
   const continuation = task.continuation
   const prepare = () =>
-    near.prepare({
-      assetId: continuation.assetId,
-      recipient: continuation.recipient,
-      amountRaw: continuation.amountRaw
-    })
+    near.prepare(
+      {
+        assetId: continuation.assetId,
+        recipient: continuation.recipient,
+        amountRaw: continuation.amountRaw
+      },
+      undefined,
+      {
+        existingTransactionId: task.transactionId,
+        existingSegmentId: task.segmentId
+      }
+    )
   let prepared
   try {
     prepared = await prepare()
@@ -137,7 +144,7 @@ async function continuePublicSend(
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   if (task.continuation.kind !== 'public-send') throw new Error('Invalid public send continuation')
-  if (task.chainId.startsWith('near:')) return continueNearPublicSend(task, deps)
+  if (chainFamilyForId(task.chainId) === 'near') return continueNearPublicSend(task, deps)
   const router = deps.router()
   if (!router) throw new Error('EVM transfers are unavailable')
   const continuation = task.continuation
@@ -264,7 +271,8 @@ async function continueSwap(
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   if (task.continuation.kind !== 'swap') throw new Error('Invalid swap continuation')
-  if (task.continuation.sourceChainId.startsWith('near:')) return continueNearSwap(task, deps)
+  if (chainFamilyForId(task.continuation.sourceChainId) === 'near')
+    return continueNearSwap(task, deps)
   const router = deps.router()
   const rhea = deps.rhea
   if (!router || !rhea) throw new Error('Swap is unavailable')
@@ -493,11 +501,4 @@ export async function continueGasStationFunding(
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
   if (task.continuation.kind === 'confidential') return continueConfidential(task, deps)
   return continueSwap(task, deps)
-}
-
-export function reservedEvmIds(id: string): { transactionId: string; segmentId: string } {
-  return {
-    transactionId: parseTransactionId(`transaction:evm:${id}`),
-    segmentId: `segment:evm:${id}`
-  }
 }

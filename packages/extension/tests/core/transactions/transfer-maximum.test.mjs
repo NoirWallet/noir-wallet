@@ -271,17 +271,20 @@ test('NEAR Move Max probes and falls back within the selected Incognito balance'
       feeSelection: { kind: 'tier', tier: 'standard' }
     },
     {
-      listTokens: async () => ({
-        tokens: [
-          {
-            assetId: 'nep141:wrap.near',
-            rheaChainId: 'near',
-            rheaAddress: 'wrap.near',
-            isNative: true,
-            ...asset.metadata
-          }
-        ]
-      }),
+      listTokens: async request => {
+        expect(request).toEqual({ direction: 'from', tokenListChainIds: [900001] })
+        return {
+          tokens: [
+            {
+              assetId: 'nep141:wrap.near',
+              rheaChainId: 'near',
+              rheaAddress: 'wrap.near',
+              isNative: true,
+              ...asset.metadata
+            }
+          ]
+        }
+      },
       quote: async (request, purpose) => {
         expect(request).toMatchObject({
           sender,

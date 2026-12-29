@@ -1,3 +1,4 @@
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId } from '@/core/transactions/domain'
@@ -20,7 +21,7 @@ import {
   createGasStationFundingActivity,
   failGasStationFundingActivity
 } from './gas-station-funding-activity'
-import { GasStationFundingLockedError, reservedEvmIds } from './gas-station-funding-continuation'
+import { GasStationFundingLockedError } from './gas-station-funding-continuation'
 import {
   GAS_STATION_FUNDING_ALARM,
   readGasStationFundingTasks,
@@ -115,13 +116,20 @@ export class GasStationFundingCoordinator {
     if (existing) return existing
 
     const id = this.createId()
+    const family =
+      input.continuation.kind === 'public-send' && chainFamilyForId(input.chainId) === 'near'
+        ? 'near'
+        : 'evm'
     const reserved =
       input.continuation.kind === 'confidential'
         ? {
             transactionId: `tx:confidential:${input.continuation.planId}`,
             segmentId: `segment:confidential:${input.continuation.planId}:origin`
           }
-        : reservedEvmIds(id)
+        : {
+            transactionId: parseTransactionId(`transaction:${family}:${id}`),
+            segmentId: `segment:${family}:${id}`
+          }
     const now = this.now()
     const task: GasStationFundingTask = {
       id,

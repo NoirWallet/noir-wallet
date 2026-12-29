@@ -70,6 +70,12 @@ export interface NativeTransferControllerOptions<Context, PrepareInput, Prepared
   readonly loadActiveContext: () => Promise<Context | null>
 }
 
+export interface NativeTransferPrepareOptions {
+  readonly stationPaysGas?: boolean
+  readonly existingTransactionId?: string
+  readonly existingSegmentId?: string
+}
+
 interface NativeTransferAdapter<Context, PrepareInput, Prepared, Review> {
   readonly family: AdapterFamily
   readonly maximumAmount: bigint
@@ -77,7 +83,8 @@ interface NativeTransferAdapter<Context, PrepareInput, Prepared, Review> {
   toPrepareInput(
     context: Context,
     intent: TransferIntent,
-    binding: NearIntentsTransactionBinding | undefined
+    binding: NearIntentsTransactionBinding | undefined,
+    options?: NativeTransferPrepareOptions
   ): PrepareInput
   toReview(prepared: Prepared): Review
 }
@@ -116,7 +123,7 @@ export class BackgroundNativeTransferController<
   async prepare(
     intentValue: unknown,
     nearIntentsBindingValue?: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: NativeTransferPrepareOptions
   ): Promise<Review> {
     const intent = this.parseIntent(intentValue)
     const binding =
@@ -129,7 +136,7 @@ export class BackgroundNativeTransferController<
         throw new Error(`${this.label} transfer asset does not match the active network`)
       }
       const prepared = await this.options.orchestrator.prepare({
-        ...this.adapter.toPrepareInput(context, intent, binding),
+        ...this.adapter.toPrepareInput(context, intent, binding, options),
         ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
       })
       return this.adapter.toReview(prepared)

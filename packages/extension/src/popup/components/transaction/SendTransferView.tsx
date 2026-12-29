@@ -12,7 +12,7 @@ import {
 import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
 import { TransactionReviewParty } from './TransactionReviewParty'
-import { GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
+import { GasStationNetworkFee, gasStationSubmissionCopy } from '@/popup/pages/gas-station/gas-panel'
 import type { SendFamily } from '@/services/send/send-family'
 
 type DestinationPicker = Pick<
@@ -92,6 +92,10 @@ export interface SendTransferViewState {
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
+  readonly fundingPhase?: 'funding' | 'submitting' | null
+  readonly fundingStatus?: string | null
+  readonly stationReview?: boolean
+  readonly accountDisplayName?: string
   readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
   readonly error: SendTransferNotice | null
   readonly review: SendTransferReviewState | null
@@ -107,6 +111,100 @@ export interface SendTransferViewState {
     readonly notice: string | null
     readonly feeUsd: string | null
   }
+}
+
+function buildSendReviewRows(input: {
+  readonly review: SendTransferReviewState
+  readonly state: SendTransferViewState
+  readonly family: SendTransferViewState['family']
+  readonly networkName: string
+  readonly feeSymbol: string
+  readonly selectedRecipient: SendTransferViewState['selectedRecipient']
+  readonly t: ReturnType<typeof useTranslation>['t']
+}): TransactionReviewRow[] {
+  const { review, state, family, networkName, feeSymbol, selectedRecipient, t } = input
+  const recipientParty = (
+    <TransactionReviewParty
+      address={review.recipient}
+      chain={{ name: networkName, icon: family }}
+      accountName={
+        selectedRecipient?.address === review.recipient ? selectedRecipient.name : undefined
+      }
+    />
+  )
+  const feeContent =
+    review.feeContent ??
+    (state.gasStation ? (
+      <GasStationNetworkFee preview={state.gasStation.preview} usd={state.gasStation.feeUsd} />
+    ) : (
+      <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
+    ))
+  if (state.stationReview) {
+    return [
+      {
+        label: t('send.sendFrom'),
+        showDuringSubmission: true,
+        content: (
+          <TransactionReviewParty
+            accountName={state.accountDisplayName}
+            domain="public"
+            address={review.sender}
+            chain={{ name: networkName, icon: family }}
+          />
+        )
+      },
+      {
+        label: t('send.recipient'),
+        showDuringSubmission: true,
+        content: recipientParty
+      },
+      {
+        label: t('send.networkFee'),
+        showDuringSubmission: true,
+        content: feeContent
+      }
+    ]
+  }
+  return [
+    {
+      label: t('send.recipient'),
+      showDuringSubmission: true,
+      content: recipientParty
+    },
+    {
+      label: t('send.from'),
+      showDuringSubmission: true,
+      content: (
+        <TransactionReviewParty
+          domain="public"
+          address={review.sender}
+          chain={{ name: networkName, icon: family }}
+        />
+      )
+    },
+    ...(review.registration
+      ? [
+          {
+            label: t('send.registration'),
+            content: <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+          }
+        ]
+      : []),
+    ...(review.beforeFeeRows ?? []),
+    {
+      label: t('send.networkFee'),
+      content: feeContent
+    },
+    ...(review.total !== null
+      ? [
+          {
+            label: state.totalLabel,
+            content: <AmountDisplay value={review.total} symbol={feeSymbol} />
+          }
+        ]
+      : []),
+    ...(review.afterTotalRows ?? [])
+  ]
 }
 
 export function SendTransferView({
@@ -125,6 +223,11 @@ export function SendTransferView({
 }) {
   const { t } = useTranslation()
   const { asset, family, networkName, feeSymbol, review, selectedRecipient, approving } = state
+  const stationSubmission = gasStationSubmissionCopy(
+    state.fundingPhase ?? null,
+    state.fundingStatus ?? null,
+    t
+  )
   const titleId = `${family}-send-review-title`
   const balanceKnown = state.balanceKnown ?? true
   const insufficientBalance = balanceKnown && state.insufficientBalance
@@ -219,69 +322,19 @@ export function SendTransferView({
           asset: review.asset ?? asset,
           amount: review.amount,
           network: networkName,
-          rows: [
-            {
-              label: t('send.recipient'),
-              showDuringSubmission: true,
-              content: (
-                <TransactionReviewParty
-                  address={review.recipient}
-                  chain={{ name: networkName, icon: family }}
-                  accountName={
-                    selectedRecipient?.address === review.recipient
-                      ? selectedRecipient.name
-                      : undefined
-                  }
-                />
-              )
-            },
-            {
-              label: t('send.from'),
-              showDuringSubmission: true,
-              content: (
-                <TransactionReviewParty
-                  domain="public"
-                  address={review.sender}
-                  chain={{ name: networkName, icon: family }}
-                />
-              )
-            },
-            ...(review.registration
-              ? [
-                  {
-                    label: t('send.registration'),
-                    content: (
-                      <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
-                    )
-                  }
-                ]
-              : []),
-            ...(review.beforeFeeRows ?? []),
-            {
-              label: t('send.networkFee'),
-              content:
-                review.feeContent ??
-                (state.gasStation ? (
-                  <GasStationNetworkFee
-                    preview={state.gasStation.preview}
-                    usd={state.gasStation.feeUsd}
-                  />
-                ) : (
-                  <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
-                ))
-            },
-            ...(review.total !== null
-              ? [
-                  {
-                    label: state.totalLabel,
-                    content: <AmountDisplay value={review.total} symbol={feeSymbol} />
-                  }
-                ]
-              : []),
-            ...(review.afterTotalRows ?? [])
-          ],
+          rows: buildSendReviewRows({
+            review,
+            state,
+            family,
+            networkName,
+            feeSymbol,
+            selectedRecipient,
+            t
+          }),
           confirmLabel: t('common.confirm'),
-          preparing: review.preparing
+          preparing: review.preparing,
+          submissionTitle: stationSubmission?.submissionTitle,
+          submissionDescription: stationSubmission?.submissionDescription
         }
       }}
     />

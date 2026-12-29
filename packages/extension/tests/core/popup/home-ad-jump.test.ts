@@ -176,6 +176,91 @@ test('numeric ranking sorts ascending and unranked ads keep original order after
   )
 })
 
+test('empty title and text are kept when image and jump are valid', () => {
+  const parsed = parseHomeAdList([
+    ad({ title: '', text: '' }),
+    ad({ title: 1, text: null, jump_url: 'https://www.zknoir.com/other' })
+  ])
+  assert.equal(parsed.length, 2)
+  assert.deepEqual(
+    parsed.map(item => ({ title: item.title, text: item.text })),
+    [
+      { title: '', text: '' },
+      { title: '', text: '' }
+    ]
+  )
+})
+
+test('staging-like payload keeps empty NEAR copy first on 2.4.0', () => {
+  const parsed = parseHomeAdList(
+    [
+      {
+        title: '',
+        text: '',
+        image_url: 'https://cdn.example/near.png',
+        jump_url: internalKeys,
+        jump_type: 'internal,2.4.0',
+        ranking: 0
+      },
+      ad({
+        title: 'Campaign',
+        jump_type: 'normal',
+        ranking: 2
+      })
+    ],
+    1_700_000_000,
+    '2.4.0'
+  )
+  assert.equal(parsed.length, 2)
+  assert.deepEqual(parsed[0], {
+    title: '',
+    text: '',
+    imageUrl: 'https://cdn.example/near.png',
+    jump: { kind: 'internal', path: internalKeys, minVersion: '2.4.0' }
+  })
+  assert.equal(parsed[1]?.title, 'Campaign')
+  assert.deepEqual(parsed[1]?.jump, {
+    kind: 'external',
+    url: 'https://www.zknoir.com/campaign'
+  })
+})
+
+test('parseLoadedHomeAdList drops a cached internal ad whose minVersion is above currentVersion', () => {
+  const cached = [
+    {
+      title: '',
+      text: '',
+      imageUrl: 'https://cdn.example/near.png',
+      imageSrc: 'data:image/png;base64,aaa',
+      jump: { kind: 'internal', path: internalKeys, minVersion: '2.4.0' }
+    },
+    {
+      title: 'Future',
+      text: 'Hidden',
+      imageUrl: 'https://cdn.example/future.png',
+      imageSrc: 'data:image/png;base64,bbb',
+      jump: { kind: 'internal', path: internalExport, minVersion: '2.4.1' }
+    },
+    {
+      title: 'Legacy',
+      text: 'No min version',
+      imageUrl: 'https://cdn.example/legacy.png',
+      imageSrc: 'data:image/png;base64,ccc',
+      jump: { kind: 'internal', path: internalKeys }
+    }
+  ]
+  const restored = parseLoadedHomeAdList(cached, '2.4.0')
+  assert.deepEqual(
+    restored.map(item => item.title),
+    ['', 'Legacy']
+  )
+  assert.deepEqual(restored[0]?.jump, {
+    kind: 'internal',
+    path: internalKeys,
+    minVersion: '2.4.0'
+  })
+})
+
 test('show windows treat 0 as unbounded and drop ads outside Unix-second bounds', () => {
   const now = 1_700_000_000
   const parsed = parseHomeAdList(

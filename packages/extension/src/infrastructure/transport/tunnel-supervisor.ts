@@ -1,11 +1,13 @@
-import { ReadyFlag, waitForSharedPromise, withTimeout } from '@/lib/async-utils'
+import { ReadyFlag, TimeoutError, waitForSharedPromise, withTimeout } from '@/lib/async-utils'
 import {
   isReachableResponse,
   isRefusedExitResponse,
   isTransportDestinationRejection,
   TRANSPORT_DESTINATION_REJECTED_ERROR,
+  TRANSPORT_DESTINATION_UNREACHABLE_ERROR,
   TRANSPORT_RESET_MESSAGE as RESET_MESSAGE,
   TRANSPORT_UNAVAILABLE_ERROR,
+  transportDestinationFailure,
   transportDestinationHost,
   transportRequestLabel,
   reachabilityCheckRequest,
@@ -50,7 +52,55 @@ export interface TransportTunnelWait {
   limitMs?: number
   /** Called once the request entered the tunnel. */
   onSent?(): void
+  /** Bounds the wait for the destination itself, see {@link TransportDestinationJudgement}. */
+  judge?: TransportDestinationJudgement
 }
+
+/**
+ * How a destination that stays silent is judged. The tunnel does not say why an answer is late:
+ * an exit that stopped forwarding and a destination the exit may not connect to are both
+ * silence. Another destination answering through the same tunnel meanwhile tells them apart.
+ */
+export interface TransportDestinationJudgement {
+  /**
+   * How long the destination may stay silent before it is judged. Counted from its last answer
+   * to any request, not from when a request was sent: a tunnel answers one destination's
+   * requests one after another, so a request can wait its turn for longer while the destination
+   * answers the ones ahead of it.
+   *
+   * The verdict itself waits for `controls` to tell: on a tunnel that was just built every
+   * first answer is slow, and a control that has not answered yet says nothing against the
+   * tunnel. The destination's own answer still ends the wait meanwhile.
+   */
+  limitMs: number
+  /** Silence after which `controls` are asked. */
+  comparisonDelayMs: number
+  /**
+   * How long the destination still has once a control answered. First answers through one
+   * tunnel arrive seconds apart, so a destination a little behind a control is not yet silent.
+   */
+  graceMs: number
+  /**
+   * Origins of other destinations that answer through a working tunnel, in the order to try
+   * them. Destinations the caller could use instead make the best comparison: their answer also
+   * shows that turning to them helps, which an answer on some connection the tunnel already
+   * holds open does not.
+   */
+  controls: readonly string[]
+}
+
+/** Others asked while a destination is silent; `answered` and `toldAt` are set once they told. */
+interface DestinationComparison {
+  told: Promise<null>
+  answered?: boolean
+  toldAt?: number
+}
+
+/**
+ * How many controls are asked at once. One that happens to be out of reach itself must not
+ * decide the comparison; controls already set aside are passed over for the next in the list.
+ */
+const CONTROLS_ASKED = 2
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Private broadcast network failed'
@@ -74,18 +124,27 @@ function describeAnswer(response: TransportFetchResponse): string {
  * Keeps one usable private tunnel. A tunnel carries a request only after it recently reached the
  * request's destination: unusable exits are replaced before the request is sent, and a tunnel
  * that went quiet is re-checked briefly instead of holding the request until it times out. A
- * destination that turns the connection down itself costs no tunnel: it is left alone for a
- * while and its requests fail unsent.
+ * destination that turns the connection down itself, or stays silent while the tunnel answers
+ * for others, costs no tunnel: it is left alone for a while and its requests fail unsent.
  */
 export class TransportTunnelSupervisor {
   private link: TransportTunnelLink | null = null
   private readyAt: number | null = null
   private readonly verifiedAt = new Map<string, number>()
   /**
-   * When each destination last turned the connection down. Kept across tunnels: the answer is
-   * the destination's, so a new exit would be told the same.
+   * The destinations left alone, each with when and why its last request failed while the
+   * tunnel worked. Kept across tunnels: a refusal is the destination's own answer, and exits
+   * share the policy on the addresses they connect to, so a new exit would fare the same.
    */
-  private readonly rejectedAt = new Map<string, number>()
+  private readonly setAside = new Map<string, { at: number; failure: string }>()
+  /** When each destination last answered any request on the current tunnel. */
+  private readonly answeredAt = new Map<string, number>()
+  /**
+   * The latest comparison made for each silent destination. Every request waiting on that
+   * destination shares it: asked once each, the others would answer one request and keep the
+   * next waiting, and the same silence would get two verdicts.
+   */
+  private readonly comparisons = new Map<string, DestinationComparison>()
   /** The one build in flight and the destination it is proving. */
   private building: { origin: string; setup: ReadyFlag; done: Promise<void> } | null = null
   /** Requests waiting for an answer on the current tunnel. */
@@ -107,7 +166,11 @@ export class TransportTunnelSupervisor {
    * anyway. With many destinations in use, checking each one first would hold every first
    * request behind a queue of checks.
    *
-   * `wait` is for a request a user is watching, see {@link TransportTunnelWait}.
+   * `wait` is for a request a user is watching, see {@link TransportTunnelWait}. Its `judge`
+   * bounds the silence of the destination during the check ahead of the request and, for a
+   * request that is safe to repeat, during the request itself. A request that must not be
+   * repeated keeps the full wait once it was sent: giving up early would leave its caller to
+   * send it twice.
    */
   async fetch(
     request: TransportFetchRequest,
@@ -136,7 +199,7 @@ export class TransportTunnelSupervisor {
       try {
         origin = new URL(request.url).origin
         withdrawn?.throwIfAborted()
-        const ready = this.healthyWithin(origin, wait.limitMs, proveFirst, withdrawn)
+        const ready = this.healthyWithin(origin, wait.limitMs, proveFirst, withdrawn, wait.judge)
         link = await (withdrawn ? waitForSharedPromise(ready, withdrawn) : ready)
         if (withdrawn?.aborted) throw new Error('request was withdrawn')
         if (this.link !== link || !link.isAlive()) throw new Error(RESET_MESSAGE)
@@ -156,7 +219,10 @@ export class TransportTunnelSupervisor {
       wait.onSent?.()
       this.requestsInTunnel += 1
       try {
-        const response = await link.fetch(request, this.options.fetchTimeoutMs)
+        const { fetchTimeoutMs } = this.options
+        const response = await (wait.judge && !proveFirst
+          ? this.fetchJudged(link, origin, request, wait.judge, wait.judge.limitMs, fetchTimeoutMs)
+          : this.ask(link, origin, request, fetchTimeoutMs))
         const refused = isRefusedExitResponse(response)
         if (this.link === link) {
           this.requestsInTunnel -= 1
@@ -174,8 +240,8 @@ export class TransportTunnelSupervisor {
         // A failed request usually means the exit stopped forwarding; rebuild before the next
         // one. The request is not repeated: it may have reached the destination.
         log(`failed ${since(startedAt)} ms after sending: ${errorMessage(error)}`)
-        const rejected = isTransportDestinationRejection(error)
-        if (rejected) this.rememberRejection(origin)
+        const failure = transportDestinationFailure(error)
+        if (failure) this.setDestinationAside(origin, failure)
         if (this.link === link) {
           this.requestsInTunnel -= 1
           // Other requests are still waiting on this tunnel; their outcome decides its fate.
@@ -183,7 +249,7 @@ export class TransportTunnelSupervisor {
           // also spares a tunnel that just served another destination.
           if (this.requestsInTunnel > 0 || (!proveFirst && this.isUsedElsewhere(origin))) {
             this.verifiedAt.delete(origin)
-          } else if (!rejected) {
+          } else if (!failure) {
             this.discard()
           }
         }
@@ -205,7 +271,7 @@ export class TransportTunnelSupervisor {
       if (this.epoch !== epoch) return
       try {
         const origin = new URL(value).origin
-        if (this.hasRejected(origin)) continue
+        if (this.setAsideFailure(origin)) continue
         await this.ensureHealthy(origin)
       } catch (error) {
         this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
@@ -249,22 +315,200 @@ export class TransportTunnelSupervisor {
     return verifiedAt !== undefined && this.options.now() - verifiedAt <= this.options.healthFreshMs
   }
 
-  /** The destination turned the connection down too recently to be asked again. */
-  private hasRejected(origin: string): boolean {
-    const rejectedAt = this.rejectedAt.get(origin)
-    if (rejectedAt === undefined) return false
-    if (this.options.now() - rejectedAt <= this.options.rejectionMemoryMs) return true
-    this.rejectedAt.delete(origin)
-    return false
+  /** Why the destination failed too recently to be asked again, or null once it may be. */
+  private setAsideFailure(origin: string): string | null {
+    const record = this.setAside.get(origin)
+    if (!record) return null
+    if (this.options.now() - record.at <= this.options.rejectionMemoryMs) return record.failure
+    this.setAside.delete(origin)
+    return null
   }
 
-  private rememberRejection(origin: string): void {
-    this.rejectedAt.set(origin, this.options.now())
+  private setDestinationAside(origin: string, failure: string): void {
+    this.setAside.set(origin, { at: this.options.now(), failure })
     this.verifiedAt.delete(origin)
     this.options.log?.(
-      `${transportDestinationHost(origin)} rejected the connection: its requests fail unsent for ` +
+      `${transportDestinationHost(origin)} ` +
+        (failure === TRANSPORT_DESTINATION_REJECTED_ERROR
+          ? 'rejected the connection'
+          : 'did not answer while the tunnel carried other answers') +
+        `: its requests fail unsent for ` +
         `${Math.round(this.options.rejectionMemoryMs / 1000)} s and the tunnel is kept`
     )
+  }
+
+  /**
+   * `link.fetch`, noting that the destination answered. A late answer counts too: it shows the
+   * destination can be reached through this tunnel after all, so it is no longer left alone.
+   */
+  private async ask(
+    link: TransportTunnelLink,
+    origin: string,
+    request: TransportFetchRequest,
+    timeoutMs: number
+  ): Promise<TransportFetchResponse> {
+    const response = await link.fetch(request, timeoutMs)
+    if (this.link === link && isReachableResponse(response)) {
+      this.answeredAt.set(origin, this.options.now())
+      if (this.setAside.delete(origin)) {
+        this.options.log?.(
+          `${transportDestinationHost(origin)} answered after all: its requests are sent again`
+        )
+      }
+    }
+    return response
+  }
+
+  /**
+   * `link.fetch` for a destination under judgement. Once the destination was silent for
+   * `limitMs` and the destinations it is compared with have told, the caller stops waiting,
+   * while the tunnel page runs the request to its own end, `timeoutMs` at most. A request that
+   * only waits its turn behind others the destination is answering is not cut short: see
+   * {@link TransportDestinationJudgement.limitMs}.
+   *
+   * A destination that stayed silent while the same tunnel carried the answer of one it was
+   * compared with, and for `graceMs` after that answer, is reported as unreachable: the tunnel
+   * works, so another exit is not the remedy. When none of them answers either, the failure is
+   * the tunnel's. A request that failed before the comparison was due is not judged: a
+   * connection that broke says nothing about whether the destination can be reached.
+   */
+  private async fetchJudged(
+    link: TransportTunnelLink,
+    origin: string,
+    request: TransportFetchRequest,
+    judge: TransportDestinationJudgement,
+    limitMs: number,
+    timeoutMs: number
+  ): Promise<TransportFetchResponse> {
+    const startedAt = this.options.now()
+    const silentSince = () => Math.max(startedAt, this.answeredAt.get(origin) ?? startedAt)
+    const outcome = this.ask(link, origin, request, timeoutMs).then(
+      response => ({ response }),
+      (error: unknown) => ({ error })
+    )
+    const unreachable = (error: unknown) =>
+      new Error(`${TRANSPORT_DESTINATION_UNREACHABLE_ERROR}: ${errorMessage(error)}`, {
+        cause: error
+      })
+    // What the others told before this silence began says nothing about it.
+    const comparisonFor = (since: number) => {
+      const made = this.comparisons.get(origin)
+      return made?.toldAt !== undefined && made.toldAt < since ? undefined : made
+    }
+    for (;;) {
+      const since = silentSince()
+      const silentFor = this.options.now() - since
+      let comparison = comparisonFor(since)
+      if (!comparison && silentFor >= judge.comparisonDelayMs) {
+        comparison = this.compare(link, origin, judge.controls)
+      }
+      // The verdict is due at the limit, and no sooner than the grace a control's answer leaves.
+      const graceLeft =
+        comparison?.answered && comparison.toldAt !== undefined
+          ? comparison.toldAt + judge.graceMs - this.options.now()
+          : 0
+      const dueIn = Math.max(limitMs - silentFor, graceLeft)
+      // Without a comparison the limit came before one was due, and the silence is not judged.
+      if (dueIn <= 0 && (!comparison || comparison.answered !== undefined)) {
+        const silent = new TimeoutError(
+          `Private tunnel fetch timed out after ${Math.round(silentFor)}ms`
+        )
+        throw comparison?.answered && this.link === link ? unreachable(silent) : silent
+      }
+      // Look again when the comparison or the verdict is due. With a comparison, also often
+      // enough to start the next one on time should the destination answer another request.
+      const waitMs = !comparison
+        ? Math.min(judge.comparisonDelayMs, limitMs) - silentFor
+        : dueIn > 0
+          ? Math.min(dueIn, judge.comparisonDelayMs)
+          : judge.comparisonDelayMs
+      const telling = comparison && comparison.answered === undefined ? [comparison.told] : []
+      const settled = await withTimeout(Promise.race([outcome, ...telling]), waitMs).catch(
+        () => null
+      )
+      // Woken by the clock or by the comparison: look again.
+      if (!settled) continue
+      if ('response' in settled) return settled.response
+      // A refusal is the destination's own answer and needs no comparison.
+      const made = comparisonFor(silentSince())
+      if (made && !isTransportDestinationRejection(settled.error)) {
+        await made.told
+        if (made.answered && this.link === link) throw unreachable(settled.error)
+      }
+      throw settled.error
+    }
+  }
+
+  /** Starts the comparison every request waiting on the silent `origin` goes by. */
+  private compare(
+    link: TransportTunnelLink,
+    origin: string,
+    controls: readonly string[]
+  ): DestinationComparison {
+    const comparison: DestinationComparison = { told: Promise.resolve(null) }
+    comparison.told = this.controlAnswers(link, origin, controls).then(answered => {
+      comparison.answered = answered
+      comparison.toldAt = this.options.now()
+      return null
+    })
+    this.comparisons.set(origin, comparison)
+    return comparison
+  }
+
+  /**
+   * Asks `controls` through the tunnel and tells whether one of them answers. Each has as long
+   * as a destination check: the limit of the silent `origin` is too short for a first answer
+   * through a tunnel that was just built and is busy. Any HTTP answer counts, a challenged exit
+   * included: it came back through the exit.
+   */
+  private async controlAnswers(
+    link: TransportTunnelLink,
+    origin: string,
+    candidates: readonly string[]
+  ): Promise<boolean> {
+    const controls = candidates
+      .filter(control => control !== origin && !this.setAsideFailure(control))
+      .slice(0, CONTROLS_ASKED)
+    if (this.link !== link || controls.length === 0) return false
+    const host = transportDestinationHost(origin)
+    const askedAt = this.options.now()
+    this.options.log?.(
+      `${host} is silent: asking ${controls.map(transportDestinationHost).join(', ')}`
+    )
+    return new Promise<boolean>(resolve => {
+      let unanswered = controls.length
+      for (const control of controls) {
+        const check = reachabilityCheckRequest(control)
+        this.ask(link, control, check, this.checkTimeoutMs(control)).then(
+          answer => {
+            if (this.link === link && isReachableResponse(answer)) {
+              this.verifiedAt.set(control, this.options.now())
+            }
+            this.options.log?.(
+              `${transportDestinationHost(control)} answered ` +
+                `${Math.round(this.options.now() - askedAt)} ms after it was asked about ${host}`
+            )
+            resolve(true)
+          },
+          () => {
+            unanswered -= 1
+            if (unanswered > 0) return
+            this.options.log?.(
+              `none of those asked about ${host} answered within ` +
+                `${Math.round(this.options.now() - askedAt)} ms`
+            )
+            resolve(false)
+          }
+        )
+      }
+    })
+  }
+
+  /** A destination's first answer through a tunnel takes longer than its later ones. */
+  private checkTimeoutMs(origin: string): number {
+    return this.verifiedAt.has(origin)
+      ? this.options.recheckTimeoutMs
+      : this.options.healthCheckTimeoutMs
   }
 
   /**
@@ -285,9 +529,10 @@ export class TransportTunnelSupervisor {
     origin: string,
     limitMs: number | undefined,
     proveFirst: boolean,
-    withdrawn?: AbortSignal
+    withdrawn?: AbortSignal,
+    judge?: TransportDestinationJudgement
   ): Promise<TransportTunnelLink> {
-    const ready = this.ensureHealthy(origin, proveFirst, withdrawn)
+    const ready = this.ensureHealthy(origin, proveFirst, withdrawn, judge)
     if (limitMs === undefined) return ready
     // Once the wait is over, a failure of the build is no longer this request's to report.
     ready.catch(() => undefined)
@@ -301,16 +546,16 @@ export class TransportTunnelSupervisor {
   private async ensureHealthy(
     origin: string,
     proveFirst = true,
-    withdrawn?: AbortSignal
+    withdrawn?: AbortSignal,
+    judge?: TransportDestinationJudgement
   ): Promise<TransportTunnelLink> {
     const epoch = this.epoch
     for (;;) {
       if (this.epoch !== epoch) throw new Error(RESET_MESSAGE)
       if (withdrawn?.aborted) throw new Error('request was withdrawn')
       // Failing at once lets the caller move on to its next endpoint.
-      if (this.hasRejected(origin)) {
-        throw new Error(`${TRANSPORT_UNAVAILABLE_ERROR}: ${TRANSPORT_DESTINATION_REJECTED_ERROR}`)
-      }
+      const failure = this.setAsideFailure(origin)
+      if (failure) throw new Error(`${TRANSPORT_UNAVAILABLE_ERROR}: ${failure}`)
       if (this.link && !this.link.isAlive()) this.discard()
       if (this.link && this.isFresh(origin)) return this.link
       if (!proveFirst) {
@@ -319,7 +564,7 @@ export class TransportTunnelSupervisor {
       }
       const building = this.building
       if (!building) {
-        await this.startBuild(origin, proveFirst)
+        await this.startBuild(origin, proveFirst, judge)
         continue
       }
       const done = building.origin === origin ? building.done : building.done.catch(() => undefined)
@@ -328,9 +573,13 @@ export class TransportTunnelSupervisor {
     }
   }
 
-  private startBuild(origin: string, proveFirst: boolean): Promise<void> {
+  private startBuild(
+    origin: string,
+    proveFirst: boolean,
+    judge?: TransportDestinationJudgement
+  ): Promise<void> {
     const setup = new ReadyFlag()
-    const done = this.buildFor(origin, setup, proveFirst).finally(() => {
+    const done = this.buildFor(origin, setup, proveFirst, judge).finally(() => {
       if (this.building?.done !== done) return
       this.building = null
       this.scheduleIdleClose()
@@ -339,7 +588,12 @@ export class TransportTunnelSupervisor {
     return done
   }
 
-  private async buildFor(origin: string, setup: ReadyFlag, proveFirst: boolean): Promise<void> {
+  private async buildFor(
+    origin: string,
+    setup: ReadyFlag,
+    proveFirst: boolean,
+    judge?: TransportDestinationJudgement
+  ): Promise<void> {
     const host = transportDestinationHost(origin)
     const epoch = this.epoch
     const assertNotClosed = () => {
@@ -369,12 +623,18 @@ export class TransportTunnelSupervisor {
           this.options.log?.(`attempt ${attempt}: tunnel ready in ${elapsed()} ms`)
           if (!proveFirst) return
         }
-        const probe = await link.fetch(
-          reachabilityCheckRequest(origin),
-          this.verifiedAt.has(origin)
-            ? this.options.recheckTimeoutMs
-            : this.options.healthCheckTimeoutMs
-        )
+        const checkTimeoutMs = this.checkTimeoutMs(origin)
+        const check = reachabilityCheckRequest(origin)
+        const probe = await (judge
+          ? this.fetchJudged(
+              link,
+              origin,
+              check,
+              judge,
+              Math.min(judge.limitMs, checkTimeoutMs),
+              checkTimeoutMs
+            )
+          : this.ask(link, origin, check, checkTimeoutMs))
         if (!isReachableResponse(probe)) {
           throw new Error(
             isRefusedExitResponse(probe)
@@ -394,9 +654,10 @@ export class TransportTunnelSupervisor {
         this.options.log?.(
           `attempt ${attempt} for ${host} failed after ${elapsed()} ms: ${errorMessage(error)}`
         )
-        // The exit delivered the destination's own answer: replacing it would change nothing.
-        if (isTransportDestinationRejection(error)) {
-          this.rememberRejection(origin)
+        // The exit works and the failure is the destination's: replacing it would change nothing.
+        const failure = transportDestinationFailure(error)
+        if (failure) {
+          this.setDestinationAside(origin, failure)
           break
         }
         if (this.isUsedElsewhere(origin)) {
@@ -415,6 +676,8 @@ export class TransportTunnelSupervisor {
     this.link = null
     this.readyAt = null
     this.verifiedAt.clear()
+    this.answeredAt.clear()
+    this.comparisons.clear()
     this.requestsInTunnel = 0
     link?.close()
   }

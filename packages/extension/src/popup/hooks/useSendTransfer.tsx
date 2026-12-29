@@ -36,6 +36,7 @@ import {
   nearGasStationReviewDraft
 } from '@/services/gas-station/review'
 import { useSendReview } from './useSendReview'
+import { getAccountDisplayName } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
@@ -144,6 +145,12 @@ export function useSendTransfer<R extends TransferReview>(
     amountRaw: string
     value: R
   }>(config.reject, `${network}:${walletId}:${accountId}:${asset.asset.id}`)
+  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
+  const currentAccount = useWalletStore(state => state.getCurrentAccount())
+  const accountDisplayName =
+    walletId && accountId && currentAccount
+      ? getAccountDisplayName(walletId, accountId, currentAccount.name, accountDisplayNames)
+      : undefined
   const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
   const { t } = useTranslation()
@@ -518,7 +525,11 @@ export function useSendTransfer<R extends TransferReview>(
     previewRegistration: feePreview.details?.registrationDepositRaw
       ? formatBaseUnitAmount(feePreview.details.registrationDepositRaw, config.feeDecimals)
       : null,
-    approving,
+    approving: approving || gas.fundingPhase !== null,
+    fundingPhase: gas.fundingPhase,
+    fundingStatus: gas.fundingStatus,
+    stationReview: Boolean(gas.review && !review),
+    accountDisplayName,
     privacy: config.privacy,
     error:
       publicBlock === null

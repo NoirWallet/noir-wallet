@@ -367,6 +367,18 @@ export interface NoirTaskFundingLeg {
    */
   returnedRaw: string
   sourceReturnedRaw?: string
+  /**
+   * The latest finished `noir_withdrawFromTask` of this address that credited Shield: its sweep's
+   * transaction, amounts as in `returnedRaw` and `sourceReturnedRaw`, and when the wallet saw it
+   * settle (ms since epoch). It stays while the address trades on; absent before the first one and
+   * from older wallets.
+   */
+  lastWithdrawal?: {
+    signature: string
+    returnedRaw: string
+    sourceReturnedRaw?: string
+    settledAt: number
+  }
   /** SOL that has left this leg for Shield but is not credited there yet; absent from older wallets. */
   toShieldRaw?: string
   /** When this leg starts or resumes its return to Shield, while that is still ahead (ms since epoch). */
