@@ -1,6 +1,19 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.2": {
+      "notifyUpdate": false,
+      "changes": [
+        "Enter .25 instead of 0.25 in amount fields, including custom gas fees.",
+        "Search for tokens by name in Swap, even when only local results are available.",
+        "Open Swap settings directly from a slippage error to adjust your limit.",
+        "Shield Receive now works independently of your Swap slippage setting.",
+        "The Shield button shows when the wallet is fetching a quote and estimating gas for a public EVM account.",
+        "Go back to the same recovery phrase after a failed word check during wallet creation.",
+        "Wallet creation now tries a backup Zcash node when the current one is unavailable.",
+        "When a network node is unreachable through Nym, switch nodes without turning off Nym."
+      ]
+    },
     "2.3.1": {
       "notifyUpdate": false,
       "changes": [

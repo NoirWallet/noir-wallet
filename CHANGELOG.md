@@ -2,6 +2,26 @@
 
 Notable changes in each Noir Wallet release.
 
+## [2.3.2] - 2026-12-29
+
+### Wallet creation and amounts
+
+- Show the original recovery phrase when going back after a failed word check. Switch to a backup Zcash node if the current node reports that it is unavailable during wallet creation.
+- Accept amounts such as `.25` as `0.25`, including in custom gas fees. Keep ambiguous or over-precise input visible for correction instead of silently changing the amount.
+
+### Swap and Shield
+
+- Search for tokens by name in Swap and keep local matches available when the search service is unavailable.
+- Open Swap settings directly from a slippage error and request a new quote after the user changes the limit.
+- Keep Shield Receive independent of the Swap slippage setting. Retry temporary failures and show more specific errors when requesting a receiving address.
+- Show a loading indicator and disable the Shield button while the wallet fetches a quote and estimates gas for a public EVM account.
+
+### Networks and dApps
+
+- Distinguish an unreachable RPC node from a Nym connection failure. Open the affected network's settings so the user can switch nodes without turning off Nym.
+- Batch EVM portfolio balance reads through the configured RPC endpoint and limit PancakeSwap token lookups to ten addresses per request.
+- Improve gas funding estimates and order status tracking for Four.meme swaps.
+
 ## [2.3.1] - 2026-12-24
 
 ### Gas Station and transfers
