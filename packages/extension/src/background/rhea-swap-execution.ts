@@ -99,10 +99,12 @@ export async function applyRheaSwapNativeBroadcast(input: {
   graph: TransactionGraph
   originId?: TransactionSegmentId
   sourceHash: string
+  status?: 'broadcast' | 'confirming' | 'final'
   createId: () => string
   now: () => number
 }): Promise<TransactionGraph> {
   const { repository, chain, graph, originId, sourceHash, createId, now } = input
+  const status = input.status ?? 'broadcast'
   const label = `RHEA Swap ${chain}`
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const current = attempt === 0 ? graph : await repository.get(graph.root.scope, graph.root.id)
@@ -126,10 +128,15 @@ export async function applyRheaSwapNativeBroadcast(input: {
       segmentId: origin.id,
       event: Object.freeze({
         id: parseTransactionEventId(`event:rhea-${chain}:broadcast:${createId()}`),
-        status: 'broadcast',
+        status,
         cause: 'progress',
         observedAt: now(),
-        evidence: Object.freeze({ transactionHash: sourceHash, requiredConfirmations: 1 })
+        evidence: Object.freeze({
+          transactionHash: sourceHash,
+          requiredConfirmations: 1,
+          ...(status === 'confirming' ? { confirmations: 0 } : {}),
+          ...(status === 'final' ? { confirmations: 1 } : {})
+        })
       }),
       expectedRootRevision: current.root.revision,
       expectedSegmentRevision: origin.revision

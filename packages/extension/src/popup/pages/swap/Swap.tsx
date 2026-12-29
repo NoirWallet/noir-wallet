@@ -238,7 +238,7 @@ import { calculatePrivateFundingSourceAmount } from '@/core/transactions/private
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { getUnavailableSwapNetworks } from '@/popup/services/swap-catalog-loading'
 import { classifyError, InsufficientBalanceError } from '@/lib/errors'
-import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
+import { evmWalletClient, EvmWalletClientError } from '@/popup/services/evm-wallet-client'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { estimateNearNativeSwapMaximum } from '@/popup/services/transfer-maximum'
 import {
@@ -333,6 +333,7 @@ import {
   type RheaEvmFeeEstimate,
   confirmWalletReview,
   getRheaLedgerDrawerSteps,
+  getRheaLiveSubmissionSteps,
   getRheaSubmissionSteps,
   prepareWalletReview,
   type PendingRheaEvmAfterApproval
@@ -1435,6 +1436,33 @@ function SwapWorkflow({
     useState<PreparedQuoteDepositTransfer | null>(null)
   const [stationEvmEstimate, setStationEvmEstimate] = useState<RheaEvmFeeEstimate | null>(null)
   const [rheaSigningReview, setRheaSigningReview] = useState<RheaExecutionReview | null>(null)
+  useEffect(() => {
+    if (sendPhase !== 'submitting' || rheaSigningReview?.kind !== 'batch') return
+    const quoteHandle = rheaSigningReview.review.quoteHandle
+    let active = true
+    const refresh = () => {
+      void evmWalletClient
+        .getActivity('read')
+        .then(model => {
+          if (!active || !model) return
+          const item = model.items.find(candidate => {
+            const protocol = candidate.snapshot?.protocol
+            return (
+              protocol?.provider === 'rhea-cross-chain-dex' && protocol.quoteHandle === quoteHandle
+            )
+          })
+          const steps = getRheaLiveSubmissionSteps(rheaSigningReview, item)
+          if (steps) setNearSwapSubmissionSteps(steps)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    const timer = setInterval(refresh, 400)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [rheaSigningReview, sendPhase])
   const [submittedApproval, setSubmittedApproval] = useState<SubmittedSwapApproval | null>(null)
   const [combinedApprovalContext, setCombinedApprovalContext] = useState<{
     network: Pick<SwapApprovalProgress, 'chainId' | 'networkName'>

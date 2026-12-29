@@ -363,7 +363,12 @@ test('signs and broadcasts every NEAR transaction before reporting the final has
     review.payloadFingerprint
   )
   expect(result.submission.sourceHash).toBe(sourceHashes[1])
-  expect(result.graph.root.status).toBe('broadcast')
+  expect(result.graph.root.status).toBe('confirming')
+  expect(
+    result.graph.segments
+      .filter(segment => segment.role === 'origin')
+      .map(segment => segment.status)
+  ).toEqual(['confirming', 'confirming'])
   expect(
     result.graph.segments
       .filter(segment => segment.role === 'origin')
@@ -398,7 +403,7 @@ test('recovers a partially broadcast signed batch without signing again after ex
     review.payloadFingerprint
   )
   expect(pendingResult.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
     { status: 'signed', evidence: { transactionHash: sourceHashes[1] } }
   ])
 
@@ -406,7 +411,7 @@ test('recovers a partially broadcast signed batch without signing again after ex
   expect(pending.signedTransactions).toHaveLength(2)
   const graph = await harness.repository.get(pending.scope, `tx:rhea-near:${pending.graphSuffix}`)
   expect(graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
     { status: 'signed', evidence: { transactionHash: sourceHashes[1] } }
   ])
   expect(() => assertPersistableTransactionGraph(graph)).not.toThrow()
@@ -510,7 +515,7 @@ test('stops the batch when a committed NEAR transaction fails', async () => {
   const graph = await harness.repository.get(accountScope(), 'tx:rhea-near:stable-near-1')
   expect(graph.root.status).toBe('failed')
   expect(graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
     {
       status: 'failed',
       failure: { code: 'reverted' },
@@ -571,8 +576,8 @@ test('records an executed NEAR swap when the commit request times out', async ()
   expect(result.submission.sourceHash).toBe(sourceHashes[1])
   expect(harness.calls).toContain(`record:${sourceHashes[1]}`)
   expect(result.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[1] } }
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[1] } }
   ])
   expect(harness.store.values.size).toBe(0)
 })
@@ -601,8 +606,8 @@ test('records a confirming NEAR swap when the commit request times out', async (
   expect(result.submission.sourceHash).toBe(sourceHashes[1])
   expect(harness.calls).toContain(`record:${sourceHashes[1]}`)
   expect(result.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[1] } }
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[1] } }
   ])
   expect(harness.store.values.size).toBe(0)
 })
@@ -633,7 +638,7 @@ test('returns the signed NEAR graph when the chain has not observed the broadcas
 
   expect(result.graph.root.id).toBe(`tx:rhea-near:${(await harness.store.list())[0].graphSuffix}`)
   expect(result.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
     { status: 'signed', evidence: { transactionHash: sourceHashes[1] } }
   ])
   expect(harness.store.values.size).toBe(1)
@@ -663,10 +668,33 @@ test('records an executed NEAR swap when a later broadcast is rejected', async (
   expect(result.submission.sourceHash).toBe(sourceHashes[1])
   expect(harness.calls).toContain(`record:${sourceHashes[1]}`)
   expect(result.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[0] } },
-    { status: 'broadcast', evidence: { transactionHash: sourceHashes[1] } }
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[1] } }
   ])
   expect(harness.store.values.size).toBe(0)
+})
+
+test('records a finalized NEAR swap origin when commit returns FINAL', async () => {
+  const harness = createHarness({
+    rpc: {
+      async broadcastSignedTransactionAndWait(transaction) {
+        const index = transaction === 'AQ==' ? 0 : 1
+        harness.calls.push(`broadcast:${index}`)
+        return {
+          transaction: { hash: sourceHashes[index] },
+          status: { SuccessValue: '' },
+          final_execution_status: 'FINAL'
+        }
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  const result = await harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
+  expect(result.graph.root.status).toBe('confirming')
+  expect(result.graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
+    { status: 'final', evidence: { transactionHash: sourceHashes[0] } },
+    { status: 'final', evidence: { transactionHash: sourceHashes[1] } }
+  ])
 })
 
 test('cancels every unsigned NEAR command', async () => {
@@ -840,7 +868,7 @@ test('keeps partial signing progress without asking the device to sign during re
   expect(commands).toEqual(['command-near-0', 'command-near-1'])
   expect(harness.calls).not.toContain('broadcast:0')
   await expect(harness.coordinator.confirm(quoteHandle, payloadFingerprint)).resolves.toMatchObject(
-    { graph: { root: { status: 'broadcast' } } }
+    { graph: { root: { status: 'confirming' } } }
   )
   expect(commands).toEqual(['command-near-0', 'command-near-1', 'command-near-1'])
 })
@@ -889,8 +917,8 @@ test('External NEAR review binds the batch and shares concurrent confirmation', 
     /unavailable or expired/
   )
   releaseSigning()
-  await expect(first).resolves.toMatchObject({ graph: { root: { status: 'broadcast' } } })
-  await expect(joined).resolves.toMatchObject({ graph: { root: { status: 'broadcast' } } })
+  await expect(first).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
+  await expect(joined).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
   expect(harness.calls.filter(call => call.startsWith('confirm:'))).toHaveLength(2)
 })
 
@@ -909,7 +937,7 @@ test('NEAR device signing confirms a persisted transaction-only fingerprint and 
     if (expanded) await harness.store.put({ ...pending, planFingerprint: expected })
     await expect(
       harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
-    ).resolves.toMatchObject({ graph: { root: { status: 'broadcast' } } })
+    ).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
   }
 })
 

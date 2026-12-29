@@ -1,4 +1,4 @@
-import { mapTransactionGraphToActivityItem } from '@/core/activity'
+import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
 import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type { RheaSwapEvmCallView, RheaSwapReviewView } from '@/core/services/rhea-swap'
 import {
@@ -278,6 +278,42 @@ export function getRheaSubmissionSteps(
     state: index === 0 ? 'active' : 'pending',
     statusLabel: index === 0 ? 'Submitting' : 'Pending'
   }))
+}
+
+export function getRheaLiveSubmissionSteps(
+  signing: RheaExecutionReview,
+  item: ActivityItem | undefined
+): TransactionProgressStep[] | null {
+  const initial = getRheaSubmissionSteps(signing)
+  if (!initial || !item) return initial
+  const origins = item.segments.filter(segment => segment.role === 'origin')
+  const currentIndex = origins.findIndex(
+    segment =>
+      segment.status !== 'broadcast' &&
+      segment.status !== 'confirming' &&
+      segment.status !== 'final' &&
+      segment.status !== 'failed'
+  )
+  return initial.map((step, index) => {
+    const origin = origins[index]
+    if (!origin) return step
+    if (origin.status === 'final') {
+      return { ...step, state: 'complete', statusLabel: 'Confirmed' }
+    }
+    if (origin.status === 'failed') {
+      return { ...step, state: 'failed', statusLabel: 'Failed' }
+    }
+    if (origin.status === 'confirming') {
+      return { ...step, state: 'active', statusLabel: 'Confirming' }
+    }
+    if (origin.status === 'broadcast') {
+      return { ...step, state: 'active', statusLabel: 'Submitted' }
+    }
+    if (index === currentIndex) {
+      return { ...step, state: 'active', statusLabel: 'Submitting' }
+    }
+    return { ...step, state: 'pending', statusLabel: 'Pending' }
+  })
 }
 
 export function getRheaLedgerDrawerSteps(

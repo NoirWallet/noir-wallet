@@ -180,6 +180,21 @@ const NEAR_BROADCAST_STATUS_ATTEMPTS = 4
 const NEAR_BROADCAST_STATUS_DELAY_MS = 250
 
 type NearBroadcastObservation = 'accepted' | 'failed' | 'pending'
+type NearCommittedStatus = 'confirming' | 'final'
+
+function committedNearStatusFromResult(
+  result: Readonly<Record<string, unknown>>
+): NearCommittedStatus {
+  return result.final_execution_status === 'FINAL' ? 'final' : 'confirming'
+}
+
+function committedNearStatusFromObservation(
+  status: NearTransactionStatus['status']
+): NearCommittedStatus | null {
+  if (status === 'final') return 'final'
+  if (status === 'executed' || status === 'confirming') return 'confirming'
+  return null
+}
 
 async function observeNearBroadcast(
   readStatus: () => Promise<NearTransactionStatus | null>,
@@ -815,13 +830,13 @@ export function createBatchExecution(options: BatchOptions) {
       const status = await readStatus()
       if (status === 'failed')
         throw new NearSwapCommitError('RHEA Swap NEAR transaction failed on chain', 'reverted')
-      if (status !== 'unknown') return status === 'executed' || status === 'final'
+      if (status !== 'unknown') return committedNearStatusFromObservation(status) ?? false
     }
     await validate()
     try {
       const result = await rpc.broadcastSignedTransactionAndWait(transaction)
       assertNearCommitSucceeded(result, sourceHash)
-      return true
+      return committedNearStatusFromResult(result)
     } catch (error) {
       if (error instanceof NearSwapCommitError) throw error
       const retryable = isRetryableNearBroadcastError(error)
@@ -830,7 +845,10 @@ export function createBatchExecution(options: BatchOptions) {
         options.delay ?? (ms => waitForDelayOrAbort(ms)),
         retryable ? NEAR_BROADCAST_STATUS_ATTEMPTS : 1
       )
-      if (observation === 'accepted') return true
+      if (observation === 'accepted') {
+        const observed = await rpc.getTransactionStatus(sourceHash, sender).catch(() => null)
+        return committedNearStatusFromObservation(observed?.status ?? 'executed') ?? 'confirming'
+      }
       if (observation === 'failed')
         throw new NearSwapCommitError('RHEA Swap NEAR transaction failed on chain', 'reverted')
       if (retryable) return false
@@ -888,8 +906,10 @@ export function createBatchExecution(options: BatchOptions) {
           createId,
           now
         }
+        let committed: NearCommittedStatus | false
         try {
-          if (!(await commitTransaction(signed, sender, recovering, validate))) {
+          committed = await commitTransaction(signed, sender, recovering, validate)
+          if (!committed) {
             await options.scheduleMonitoring().catch(() => {})
             if (isQuote) return { graph, waiting: signed.sourceHash }
             throw new Error('NEAR wrap exchange is signed and waiting to broadcast')
@@ -902,7 +922,7 @@ export function createBatchExecution(options: BatchOptions) {
           throw error
         }
         accepted = true
-        graph = await applyRheaSwapNativeBroadcast(evidence)
+        graph = await applyRheaSwapNativeBroadcast({ ...evidence, status: committed })
       }
       return { graph, waiting: undefined }
     } finally {
