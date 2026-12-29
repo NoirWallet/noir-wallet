@@ -1410,3 +1410,218 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
   assert.equal(preparedIds?.existingSegmentId, started.segmentId)
   releaseContinue()
 })
+
+test('NEAR Gas Station swap retires the Activity placeholder after the swap completes', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => ({ id: 'gas-near-swap', status: 'SETTLED' }),
+      gasRequest: async () => ({
+        id: 'gas-near-swap',
+        status: 'SETTLED',
+        error: null,
+        tx_hash: 'near-gas-hash'
+      })
+    }),
+    signGasRequest: signedGasRequest,
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 1_000,
+    createId: () => 'task-near-swap',
+    storage,
+    continueTask: async () => ({
+      kind: 'swap',
+      transactionId: 'tx:rhea-near:real-swap',
+      transactionHash: 'near-swap-hash',
+      status: 'broadcast'
+    })
+  })
+  const started = await coordinator.start({
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:swap:1',
+    expiresAt: 2_000,
+    continuation: {
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:near-swap',
+      binding: { expiresAt: 2_000 },
+      executionMode: 'main',
+      allowCombinedApproval: false,
+      approvalMode: 'unavailable',
+      sourceChainId: 'near:mainnet',
+      sourceAssetId: 'near:mainnet/slip44:397',
+      sourceAddress: 'jimmygu1.near',
+      sourceAssetKind: 'native',
+      nativeBalanceRaw: '0',
+      amountIn: '5000000000000000000000',
+      destinationAssetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      recipientAddress: 'jimmygu1.near',
+      destinationMode: 'main',
+      customRecipient: false
+    },
+    activity: {
+      kind: 'swap',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu1.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '5000000000000000000000',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    }
+  })
+  const placeholder = await repository.get(activityScope, started.transactionId)
+  assert.equal(placeholder.root.status, 'created')
+  assert.equal(placeholder.root.kind, 'swap')
+
+  await coordinator.resume()
+  const completed = await coordinator.get(started.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.result.transactionId, 'tx:rhea-near:real-swap')
+  assert.equal(await repository.get(activityScope, started.transactionId), null)
+})
+
+test('Completed Gas Station funding retires leftover created placeholders on resume', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const { createGasStationFundingActivity } =
+    await import('../../../src/background/gas-station-funding-activity.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const leftover = {
+    id: 'task-leftover-swap',
+    idempotencyKey: 'idem-leftover',
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    unlockEpoch: 'epoch',
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:swap:leftover',
+    expiresAt: 2_000,
+    transactionId: 'transaction:evm:task-leftover-swap',
+    segmentId: 'segment:evm:task-leftover-swap',
+    continuation: {
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:leftover',
+      binding: { expiresAt: 2_000 },
+      executionMode: 'main',
+      allowCombinedApproval: false,
+      approvalMode: 'unavailable',
+      sourceChainId: 'near:mainnet',
+      sourceAssetId: 'near:mainnet/slip44:397',
+      sourceAddress: 'jimmygu1.near',
+      sourceAssetKind: 'native',
+      nativeBalanceRaw: '0',
+      amountIn: '5000000000000000000000',
+      destinationAssetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      recipientAddress: 'jimmygu1.near',
+      destinationMode: 'main',
+      customRecipient: false
+    },
+    activity: {
+      kind: 'swap',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu1.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '5000000000000000000000',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    },
+    createdAt: 1_000,
+    updatedAt: 1_500,
+    status: 'completed',
+    gasStatus: 'SETTLED',
+    gasRequestId: 'gas-leftover',
+    gasTxHash: 'near-gas-hash',
+    error: null,
+    result: {
+      kind: 'swap',
+      transactionId: 'tx:rhea-near:leftover',
+      status: 'broadcast'
+    }
+  }
+  await createGasStationFundingActivity(repository, leftover, 1_000)
+  stored.set('gas_station_funding_tasks_v1', [leftover])
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => {
+        throw new Error('unexpected gas request')
+      },
+      gasRequest: async () => {
+        throw new Error('unexpected gas poll')
+      }
+    }),
+    signGasRequest: signedGasRequest,
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 2_000,
+    storage
+  })
+  assert.equal(
+    (await repository.get(activityScope, leftover.transactionId)).root.status,
+    'created'
+  )
+  await coordinator.resume()
+  assert.equal(await repository.get(activityScope, leftover.transactionId), null)
+})

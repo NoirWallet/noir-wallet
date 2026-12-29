@@ -30,6 +30,7 @@ import {
   ActivityCoordinator,
   createConfiguredActivityHistorySources
 } from '@/infrastructure/activity'
+import { retireGasStationFundingActivity } from './gas-station-funding-activity'
 import {
   gasStationFundingIncomingHashes,
   readGasStationFundingTasks
@@ -290,6 +291,7 @@ export function createBackgroundActivityCoordinator(
   ) => Promise<void>
 ) {
   const storageRepository = new IndexedDbStorageV2Repository()
+  const transactionRepository = new IndexedDbTransactionRepository()
   const historyCache = new ActivityHistoryCache(DEFAULT_NETWORK)
   const accountPreferences = getBitcoinAccountPreferences()
   const {
@@ -1046,7 +1048,7 @@ export function createBackgroundActivityCoordinator(
         await loadLocalReceiptContext(scope)
       ),
     storageRepository,
-    transactionRepository: new IndexedDbTransactionRepository(),
+    transactionRepository,
     loadZcashTransactions: async (scope, options) => {
       const network = DEFAULT_NETWORK
       if (
@@ -1100,7 +1102,28 @@ export function createBackgroundActivityCoordinator(
       : {}),
     filterLocalGraphs,
     loadHiddenIncomingHashes: async scope =>
-      gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope)
+      gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope),
+    prepareRead: async scope => {
+      try {
+        const tasks = await readGasStationFundingTasks()
+        for (const task of tasks) {
+          if (
+            task.status !== 'completed' ||
+            task.keyDomainId !== scope.keyDomainId ||
+            task.accountId !== scope.accountId
+          ) {
+            continue
+          }
+          await retireGasStationFundingActivity(transactionRepository, task)
+        }
+      } catch (error) {
+        logger.warn(
+          `Activity Gas Station placeholder cleanup failed: ${formatLogError(error)}`,
+          scope.keyDomainId,
+          scope.accountId
+        )
+      }
+    }
   })
   return Object.assign(coordinator, { refreshSwapReceipt })
 }

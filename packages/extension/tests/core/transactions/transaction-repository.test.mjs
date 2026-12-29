@@ -424,6 +424,52 @@ test.describe('Transaction repository', () => {
     }
   })
 
+  test('deletes only an unsigned Gas Station Activity placeholder', async () => {
+    const repository = new InMemoryTransactionRepository()
+    const placeholder = createGasStationFundingActivityGraph(
+      {
+        id: 'task-persist',
+        keyDomainId: 'key-domain:1',
+        accountId: 'account:1',
+        chainId: ethereumChainId,
+        transactionId: 'transaction:evm:task-persist',
+        segmentId: 'segment:evm:task-persist',
+        activity: {
+          kind: 'swap',
+          senderAddress: '0xabc',
+          recipientAddress: '0xabc',
+          recipientChainId: ethereumChainId,
+          assetId: 'eip155:1/slip44:60',
+          amountRaw: '1',
+          feeAssetId: 'eip155:1/slip44:60',
+          feeLimitRaw: '1'
+        }
+      },
+      1_000
+    )
+    const signed = graph('transaction:signed', 'account:1', ethereumChainId, {
+      root: { status: 'signed' },
+      segment: {
+        status: 'signed',
+        evidence: { transactionHash: `0x${'a'.repeat(64)}` }
+      }
+    })
+    await repository.create(placeholder)
+    await repository.create(signed)
+
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), signed.root.id)
+    ).resolves.toBe(false)
+    await expect(repository.get(scope(), signed.root.id)).resolves.toEqual(signed)
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), placeholder.root.id)
+    ).resolves.toBe(true)
+    await expect(repository.get(scope(), placeholder.root.id)).resolves.toBeNull()
+    await expect(
+      repository.deleteUnsignedGasStationActivity(scope(), placeholder.root.id)
+    ).resolves.toBe(false)
+  })
+
   test('finds older Confidential graphs beyond the ordinary Activity limit', async () => {
     const repository = new InMemoryTransactionRepository()
     const older = graph('transaction:confidential-old', 'account:1', ethereumChainId, {

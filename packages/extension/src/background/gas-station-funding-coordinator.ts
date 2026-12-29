@@ -15,7 +15,8 @@ import { NoirApiError } from '@/services/noir-api-client'
 import type { CreateGasRequest, GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,
-  failGasStationFundingActivity
+  failGasStationFundingActivity,
+  retireGasStationFundingActivity
 } from './gas-station-funding-activity'
 import {
   continueGasStationFunding,
@@ -128,7 +129,7 @@ export class GasStationFundingCoordinator {
             transactionId: `tx:confidential:${input.continuation.planId}`,
             segmentId: `segment:confidential:${input.continuation.planId}:origin`
           }
-        : input.continuation.kind === 'public-send' && input.chainId.startsWith('near:')
+        : input.chainId.startsWith('near:')
           ? reservedNearIds(id)
           : reservedEvmIds(id)
     const now = this.now()
@@ -187,6 +188,14 @@ export class GasStationFundingCoordinator {
     return running.run(() => this.resumeExclusive())
   }
 
+  private async retireCompletedPlaceholders(): Promise<void> {
+    const tasks = await this.readTasks()
+    for (const task of tasks) {
+      if (task.status !== 'completed') continue
+      await retireGasStationFundingActivity(this.options.repository, task)
+    }
+  }
+
   private async resumeExclusive(): Promise<void> {
     const tasks = await this.readTasks()
     for (const task of tasks) {
@@ -199,6 +208,7 @@ export class GasStationFundingCoordinator {
         await this.failTask(task, cause)
       }
     }
+    await this.retireCompletedPlaceholders()
     this.schedulePoll()
   }
 
@@ -246,6 +256,7 @@ export class GasStationFundingCoordinator {
         updatedAt: this.now(),
         error: null
       })
+      await retireGasStationFundingActivity(this.options.repository, current)
     }
   }
 

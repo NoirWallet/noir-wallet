@@ -50,6 +50,7 @@ export interface ActivityCoordinatorOptions {
   readonly loadHiddenIncomingHashes?: (
     scope: ActivityScope
   ) => Promise<readonly { readonly chainId: string; readonly hash: string }[]>
+  readonly prepareRead?: (scope: ActivityScope) => Promise<void>
 }
 
 export interface ActivityReadOptions {
@@ -67,6 +68,7 @@ export class ActivityCoordinator {
   async readActive(options: ActivityReadOptions = {}): Promise<ActivityReadModel | null> {
     const scope = await this.loadActiveScope()
     if (!scope) return null
+    await this.options.prepareRead?.(scope)
     const accountMode = options.accountMode ?? 'main'
     const confidentialPageCount = options.historyPageCount ?? 1
     if (
