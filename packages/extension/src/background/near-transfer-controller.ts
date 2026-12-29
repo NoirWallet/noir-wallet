@@ -163,7 +163,11 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
   override async prepare(
     intentValue: unknown,
     nearIntentsBindingValue?: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: Readonly<{
+      stationPaysGas?: boolean
+      existingTransactionId?: string
+      existingSegmentId?: string
+    }>
   ): Promise<BackgroundNearTransferReview> {
     if (isNearPrivateSendIntent(intentValue)) {
       if (nearIntentsBindingValue !== undefined) {

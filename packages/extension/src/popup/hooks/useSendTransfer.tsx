@@ -27,6 +27,7 @@ import {
   estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
+import { getAccountDisplayName } from '@/lib/format'
 import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
 import { isWalletPopupHandoff } from '@/popup/services/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
@@ -136,6 +137,12 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const network = useWalletStore(state => state.currentNetwork)
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
+  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
+  const currentAccount = useWalletStore(state => state.getCurrentAccount())
+  const accountDisplayName =
+    walletId && accountId && currentAccount
+      ? getAccountDisplayName(walletId, accountId, currentAccount.name, accountDisplayNames)
+      : undefined
   const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
   const { t } = useTranslation()
@@ -597,7 +604,11 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     previewRegistration: feePreview.details?.registrationDepositRaw
       ? formatBaseUnitAmount(feePreview.details.registrationDepositRaw, config.feeDecimals)
       : null,
-    approving,
+    approving: approving || gas.fundingPhase !== null,
+    fundingPhase: gas.fundingPhase,
+    fundingStatus: gas.fundingStatus,
+    stationReview: Boolean(gas.review && !review),
+    accountDisplayName,
     privacy: config.privacy,
     error:
       publicBlock === null

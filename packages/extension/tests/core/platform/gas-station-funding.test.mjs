@@ -1277,3 +1277,136 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
   })
   assert.deepEqual(calls, ['prepare-approval', 'start-combined'])
 })
+
+test('NEAR public send reserves a NEAR Activity id and reuses it after gas settles', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const { continueGasStationFunding } =
+    await import('../../../src/background/gas-station-funding-continuation.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  let preparedIds = null
+  let releaseContinue
+  const continueGate = new Promise(resolve => {
+    releaseContinue = resolve
+  })
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => ({ id: 'gas-near', status: 'SETTLED' }),
+      gasRequest: async () => ({
+        id: 'gas-near',
+        status: 'SETTLED',
+        error: null,
+        tx_hash: 'near-gas-hash'
+      })
+    }),
+    signGasRequest: signedGasRequest,
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 1_000,
+    createId: () => 'task-near',
+    storage,
+    continueTask: async () => {
+      await continueGate
+      return {
+        kind: 'public-send',
+        transactionId: 'transaction:near:task-near',
+        status: 'broadcast'
+      }
+    }
+  })
+  const started = await coordinator.start({
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:send:1',
+    expiresAt: 2_000,
+    continuation: {
+      kind: 'public-send',
+      assetId: 'near:mainnet/slip44:397',
+      recipient: 'jimmygu.near',
+      amountRaw: '1',
+      sourceAddress: 'jimmygu1.near'
+    },
+    activity: {
+      kind: 'transfer',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '1',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    }
+  })
+  assert.equal(started.transactionId, 'transaction:near:task-near')
+  assert.equal(started.segmentId, 'segment:near:task-near')
+  const placeholder = await repository.get(activityScope, started.transactionId)
+  assert.equal(placeholder.root.status, 'created')
+
+  const continued = await continueGasStationFunding(started, {
+    now: () => 1_000,
+    isUnlocked: async () => true,
+    readActiveScope: async () => scope,
+    router: () => null,
+    near: () => ({
+      prepare: async (_intent, _binding, options) => {
+        preparedIds = options
+        return {
+          graph: { root: { id: options?.existingTransactionId ?? 'transaction:near:fresh' } },
+          review: {
+            payloadFingerprint: { digestHex: 'b'.repeat(64) },
+            summary: {
+              schema: 'near.transaction.v1',
+              fields: { signerId: 'jimmygu1.near' }
+            }
+          }
+        }
+      },
+      approve: async transactionId => ({
+        status: 'broadcast',
+        graph: {
+          root: { id: transactionId, status: 'broadcast' },
+          segments: [{ role: 'origin', evidence: { transactionHash: 'near-send-hash' } }]
+        }
+      }),
+      reject: async () => {}
+    }),
+    rhea: null,
+    rheaActions: () => null,
+    combined: null,
+    confidential: () => null,
+    openHardwareSignTab: async () => {}
+  })
+  assert.equal(continued.transactionId, started.transactionId)
+  assert.equal(preparedIds?.existingTransactionId, started.transactionId)
+  assert.equal(preparedIds?.existingSegmentId, started.segmentId)
+  releaseContinue()
+})

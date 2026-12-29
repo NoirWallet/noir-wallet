@@ -20,7 +20,8 @@ import {
   type TransactionGraph,
   type TransactionId,
   type TransactionLifecycleStatus,
-  type TransactionSegmentEvent
+  type TransactionSegmentEvent,
+  type TransactionSegmentId
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
 import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
@@ -121,6 +122,9 @@ interface PrepareNearTransferBaseInput {
   readonly signal?: AbortSignal
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
   readonly stationPaysGas?: boolean
+  /** Reuse the Activity record created when Gas Station funding started. */
+  readonly existingTransactionId?: TransactionId
+  readonly existingSegmentId?: TransactionSegmentId
 }
 
 export type PrepareNearTransferInput = PrepareNearTransferBaseInput &
@@ -402,9 +406,13 @@ export class NearTransferOrchestrator {
       throw new Error('NEAR signing request cannot be approved')
     }
 
+    if ((input.existingTransactionId === undefined) !== (input.existingSegmentId === undefined)) {
+      throw new Error('NEAR transfer reuse requires both transaction and segment IDs')
+    }
     const id = this.createId()
-    const transactionId = parseTransactionId(`transaction:near:${id}`)
-    const segmentId = parseTransactionSegmentId(`segment:near:${id}`)
+    const transactionId =
+      input.existingTransactionId ?? parseTransactionId(`transaction:near:${id}`)
+    const segmentId = input.existingSegmentId ?? parseTransactionSegmentId(`segment:near:${id}`)
     const nearIntents = input.nearIntentsBinding
       ? Object.freeze({
           binding: input.nearIntentsBinding,

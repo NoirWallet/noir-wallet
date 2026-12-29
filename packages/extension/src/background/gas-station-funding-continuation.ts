@@ -78,11 +78,18 @@ async function continueNearPublicSend(
   if (!near) throw new Error('NEAR transfers are unavailable')
   const continuation = task.continuation
   const prepare = () =>
-    near.prepare({
-      assetId: continuation.assetId,
-      recipient: continuation.recipient,
-      amountRaw: continuation.amountRaw
-    })
+    near.prepare(
+      {
+        assetId: continuation.assetId,
+        recipient: continuation.recipient,
+        amountRaw: continuation.amountRaw
+      },
+      undefined,
+      {
+        existingTransactionId: task.transactionId,
+        existingSegmentId: task.segmentId
+      }
+    )
   let prepared
   try {
     prepared = await prepare()
@@ -488,5 +495,12 @@ export function reservedEvmIds(id: string): { transactionId: string; segmentId: 
   return {
     transactionId: parseTransactionId(`transaction:evm:${id}`),
     segmentId: `segment:evm:${id}`
+  }
+}
+
+export function reservedNearIds(id: string): { transactionId: string; segmentId: string } {
+  return {
+    transactionId: parseTransactionId(`transaction:near:${id}`),
+    segmentId: `segment:near:${id}`
   }
 }

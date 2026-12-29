@@ -6,6 +6,7 @@ import type { PreparedSigningCommand } from '@/core/keyring/ports'
 import {
   parseNearIntentsTransactionBinding,
   parseTransactionId,
+  parseTransactionSegmentId,
   type NearIntentsTransactionBinding,
   type TransactionAccountScope,
   type TransactionGraph,
@@ -120,7 +121,11 @@ export class BackgroundNativeTransferController<
   async prepare(
     intentValue: unknown,
     nearIntentsBindingValue?: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: Readonly<{
+      stationPaysGas?: boolean
+      existingTransactionId?: string
+      existingSegmentId?: string
+    }>
   ): Promise<Review> {
     const intent = this.parseIntent(intentValue)
     const binding =
@@ -134,8 +139,16 @@ export class BackgroundNativeTransferController<
       }
       const prepared = await this.options.orchestrator.prepare({
         ...this.adapter.toPrepareInput(context, intent, binding),
-        ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
-      })
+        ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(this.adapter.family === 'near' &&
+        options?.existingTransactionId &&
+        options.existingSegmentId
+          ? {
+              existingTransactionId: parseTransactionId(options.existingTransactionId),
+              existingSegmentId: parseTransactionSegmentId(options.existingSegmentId)
+            }
+          : {})
+      } as PrepareInput)
       return this.adapter.toReview(prepared)
     })
   }

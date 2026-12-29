@@ -21,6 +21,7 @@ import {
   continueGasStationFunding,
   GasStationFundingLockedError,
   reservedEvmIds,
+  reservedNearIds,
   type GasStationFundingContinuationDeps
 } from './gas-station-funding-continuation'
 import {
@@ -127,7 +128,9 @@ export class GasStationFundingCoordinator {
             transactionId: `tx:confidential:${input.continuation.planId}`,
             segmentId: `segment:confidential:${input.continuation.planId}:origin`
           }
-        : reservedEvmIds(id)
+        : input.continuation.kind === 'public-send' && input.chainId.startsWith('near:')
+          ? reservedNearIds(id)
+          : reservedEvmIds(id)
     const now = this.now()
     const task: GasStationFundingTask = {
       id,
