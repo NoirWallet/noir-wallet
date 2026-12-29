@@ -731,13 +731,14 @@ function service({
   wait,
   tokenInfo,
   zcash,
+  store = memoryLoopStore(),
   account = { families: ['evm'] },
   // How late a step may run before its task pauses; the wallet's default.
   pauseAfterMs = () => 5 * 60_000
 }) {
   bsc.state.legByAppId = appId => tasks.task.legs.find(leg => leg.appId === appId).address
   return new TaskFundingLoopService({
-    store: memoryLoopStore(),
+    store,
     loadContext: async () => {
       if (account.locked) throw new Error('Unlock Noir Wallet to continue the task')
       return {
@@ -2552,6 +2553,159 @@ test('a pass and a watch that both see a trade land record it once, without a no
   ).toHaveLength(1)
 })
 
+// A ZEC task address whose deposit has just landed on chain. Each second its watch waits, the chain
+// mines what the wallet sent, up to `chain.mines` transactions. Only the test runs passes.
+async function zecDepositLanded() {
+  const now = { value: 5_000_000 }
+  const tasks = evmTasks(1)
+  const bsc = fakeBsc()
+  const shieldFake = bscShield(now)
+  const store = memoryLoopStore()
+  const { address } = tasks.task.legs[0]
+  const chain = { mines: Infinity, outcome: 'success', approvalsStick: true, countsNonce: true }
+  const landed = new Set()
+  const mine = () => {
+    const sent = bsc.state.signed.at(-1)
+    if (landed.size >= chain.mines || !sent || landed.has(sent.hash)) return
+    landed.add(sent.hash)
+    const { to, input, value } = sent.transaction
+    const zecKey = `${ZEC}:${address}`
+    let balance = bsc.state.balances.get(address) - BigInt(value)
+    if (chain.outcome === 'success' && input !== '0x') {
+      const call = decoded(sent)
+      if (call.functionName === 'approve' && chain.approvalsStick) {
+        bsc.state.allowances.set(`${to}:${address}:${call.args[0].toLowerCase()}`, call.args[1])
+      } else if (call.functionName === 'exactInputSingle') {
+        bsc.state.tokenBalances.set(zecKey, zecForBnb(BigInt(value)))
+      } else if (call.functionName === 'multicall') {
+        balance += bnbForZec(bsc.state.tokenBalances.get(zecKey))
+        bsc.state.tokenBalances.set(zecKey, 0n)
+      }
+    }
+    if (chain.countsNonce) bsc.state.nonces.set(address, sent.transaction.nonce + 1)
+    const blockNumber = bsc.setBalance(address, balance)
+    bsc.state.receipts.set(sent.hash, { status: chain.outcome, blockNumber, feeRaw: '1' })
+  }
+  const start = () =>
+    service({
+      tasks,
+      bsc,
+      now,
+      store,
+      shield: shieldFake.shield,
+      wait: async () => {
+        await new Promise(resolve => setImmediate(resolve))
+        mine()
+      }
+    })
+  const runner = start()
+  const review = await runner.createReview({
+    legCount: 1,
+    principal: 'bnb',
+    totalRaw: '20000000000000000',
+    release: { mode: 'immediate', windowMs: 0 },
+    slippageBps: 100,
+    evmPay: 'zec'
+  })
+  const loopId = review.loop.loopId
+  await runner.approve(loopId, review.loop.reviewFingerprint)
+  await runner.tick()
+  const leg = (await runner.get(loopId)).loop.legs[0]
+  const block = bsc.setBalance(address, 19_000_000_000_000_000n)
+  bsc.state.receipts.set(evmHash('payout'), { status: 'success', blockNumber: block, feeRaw: '0' })
+  Object.assign(shieldFake.plans.get(leg.deliveries[0].attempts.at(-1).fundingPlanId), {
+    phase: 'ready',
+    withdraws: [{ transactionHash: evmHash('payout') }]
+  })
+  const legNow = async () => (await runner.get(loopId)).loop.legs[0]
+  const until = async (check, what) => {
+    const deadline = Date.now() + 5_000
+    while (!(await check())) {
+      if (Date.now() > deadline) throw new Error(what)
+      await settle()
+    }
+  }
+  // Long enough for a watch to end with nothing left to look for.
+  const quiet = async () => {
+    for (let turn = 0; turn < 10; turn += 1) await settle()
+  }
+  const sentKinds = async () => (await legNow()).transactions.map(record => record.kind)
+  return { bsc, shieldFake, chain, start, runner, loopId, legNow, until, quiet, sentKinds }
+}
+
+test('a landed deposit is ready to trade, and a withdrawal sweeps, without waiting for a pass between steps', async () => {
+  const { bsc, shieldFake, runner, loopId, legNow, until, sentKinds } = await zecDepositLanded()
+  // The pass that sees the deposit is the only one.
+  await runner.tick()
+  await until(async () => (await runner.get(loopId)).zecReady.length === 1, 'never got ready')
+  expect(await sentKinds()).toEqual(['zec-swap', ...Array(5).fill('approve')])
+  expect(bsc.state.signed.map(item => item.transaction.nonce)).toEqual([0, 1, 2, 3, 4, 5])
+  const approved = bsc.state.signed.slice(1).map(item => decoded(item).args[0].toLowerCase())
+  expect(new Set(approved).size).toBe(5)
+
+  // A withdrawal swaps the bnbZEC back and sweeps, each as soon as the last one lands.
+  await runner.withdraw(loopId, [0])
+  await until(async () => (await legNow()).unwind.state === 'depositing', 'never swept')
+  expect((await sentKinds()).slice(6)).toEqual(['swap-back', 'sweep'])
+  expect(shieldFake.deposits.size).toBe(1)
+  expect((await runner.get(loopId)).notice).toBeUndefined()
+})
+
+test('a restart while a task address gets ready goes on from what it sent, and sends nothing twice', async () => {
+  const { bsc, chain, start, runner, loopId, until, legNow } = await zecDepositLanded()
+  // The swap and one approval land; the next approval is in flight when the worker stops.
+  chain.mines = 2
+  await runner.tick()
+  await until(async () => {
+    const leg = await legNow()
+    return leg.transactions.length === 2 && leg.pending
+  }, 'no second approval')
+  const inFlight = (await legNow()).pending.signature
+  const signed = bsc.state.signed.length
+
+  const restarted = start()
+  await restarted.tick()
+  expect((await legNow()).pending.signature).toBe(inFlight)
+  expect(bsc.state.signed.length).toBe(signed)
+
+  chain.mines = Infinity
+  await until(async () => (await legNow()).pending?.signature !== inFlight, 'never landed')
+  await restarted.tick()
+  await until(async () => (await restarted.get(loopId)).zecReady.length === 1, 'never got ready')
+  expect(bsc.state.signed.map(item => item.transaction.nonce)).toEqual([0, 1, 2, 3, 4, 5])
+})
+
+test('a step that failed, changed nothing or is not counted yet waits for a pass', async () => {
+  const { bsc, chain, runner, until, quiet, legNow } = await zecDepositLanded()
+  chain.mines = 1
+  await runner.tick()
+  await until(async () => {
+    const leg = await legNow()
+    return leg.transactions.length === 1 && leg.pending
+  }, 'never swapped')
+  // The approval in flight reverts: the next pass, and nothing sooner, sends it again.
+  Object.assign(chain, { mines: Infinity, outcome: 'failed' })
+  await until(async () => (await legNow()).transactions.at(-1).outcome === 'failed', 'no revert')
+  await quiet()
+  let signed = bsc.state.signed.length
+  expect((await legNow()).pending).toBeUndefined()
+
+  // An approval that goes through without taking effect is sent again at once only one time.
+  Object.assign(chain, { outcome: 'success', approvalsStick: false })
+  await runner.tick()
+  await quiet()
+  expect(bsc.state.signed.length).toBe(signed + 2)
+  expect((await legNow()).pending).toBeUndefined()
+
+  // A node that shows the receipt but does not count the transaction yet gets no next step.
+  Object.assign(chain, { approvalsStick: true, countsNonce: false })
+  signed = bsc.state.signed.length
+  await runner.tick()
+  await quiet()
+  expect(bsc.state.signed.length).toBe(signed + 1)
+  expect((await legNow()).pending).toBeUndefined()
+})
+
 test('a transaction every node refuses is not recorded, and the trade is refused in the wallet’s words', async () => {
   const { bsc, runner, loopId } = await fundedBscLeg()
   const token = evmAddress('refused-token')
@@ -4057,7 +4211,7 @@ test('a task address that trades is topped up from Zcash, withdraws to Shield an
   await runner.tick()
   const depositId = [...deposits.keys()].at(-1)
   Object.assign(deposits.get(depositId), { phase: 'ready', settledOutputRaw: '2900000' })
-  await runner.tick()
+  // The pass that sees the deposit settled ends the withdrawal.
   await runner.tick()
   loop = (await runner.get(loopId)).loop
   // Done: the address is idle again, not retired, and can be topped up.
