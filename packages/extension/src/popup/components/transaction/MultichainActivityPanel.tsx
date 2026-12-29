@@ -207,8 +207,9 @@ export function MultichainActivityPanel({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const filteredChainId = filterAssetId
     ? portfolio?.assets.find(asset => asset.asset.id === filterAssetId)?.asset.chainId
     : undefined
@@ -220,10 +221,19 @@ export function MultichainActivityPanel({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio
       }),
-    [endpointSettings, network, portfolio, userEvmAssets, detectedEvmAssets, catalogTokens]
+    [
+      endpointSettings,
+      network,
+      portfolio,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens
+    ]
   )
   const executionAddressModes = useMemo(
     () => buildActivityExecutionAddressModes(accountNetworks),

@@ -88,7 +88,11 @@ export function createNearTransferGraph(input: CreateNearTransferGraphInput): Tr
       intent: {
         schemaVersion: 1,
         direction: input.prepared.signerId === recipient ? 'self' : 'outgoing',
-        primaryAmount: { assetId: primaryAsset.asset.id, amountRaw },
+        primaryAmount: {
+          assetId: primaryAsset.asset.id,
+          amountRaw,
+          metadata: primaryAsset.metadata
+        },
         feeLimit: { assetId: nativeAsset.asset.id, amountRaw: feeRaw },
         ...(networkFeeRaw === undefined
           ? {}

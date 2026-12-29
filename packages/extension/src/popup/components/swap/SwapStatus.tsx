@@ -303,8 +303,9 @@ export function SwapStatusDisplay({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const scopedPortfolio =
     activityItem &&
     portfolio?.scope.keyDomainId === activityItem.scope.keyDomainId &&
@@ -318,10 +319,19 @@ export function SwapStatusDisplay({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio: scopedPortfolio
       }),
-    [network, endpointSettings, userEvmAssets, detectedEvmAssets, catalogTokens, scopedPortfolio]
+    [
+      network,
+      endpointSettings,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens,
+      scopedPortfolio
+    ]
   )
   const fallback = {
     ...reviewDetails,

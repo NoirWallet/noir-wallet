@@ -719,7 +719,8 @@ test('exposes wrap and storage separately through an orchestrator review', async
   expect(calls).toEqual(['wrap.near'])
   expect(approval.graph.root.intent.primaryAmount).toEqual({
     assetId,
-    amountRaw: oneNear.toString()
+    amountRaw: oneNear.toString(),
+    metadata: { name: 'Wrapped NEAR', symbol: 'wNEAR', decimals: 24 }
   })
   expect(approval.graph.root.intent.recipient.address).toBe(depositAddress)
   expect(approval.graph.root.intent.feeLimit.amountRaw).toBe(approval.debit.maximumFeeRaw)
