@@ -209,7 +209,7 @@ export class BackgroundNativeTransferController<
     )
   }
 
-  private async runScopedTransfer<Result>(
+  protected async runScopedTransfer<Result>(
     transactionIdValue: string,
     operation: (input: ScopedTransfer) => Promise<Result>,
     authorize?: (context: Context) => Promise<void>

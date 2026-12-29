@@ -50,7 +50,8 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
       backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
     apiFor: scopedGasStationApi,
     signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
-    continueTask: task => continueGasStationFunding(task, continuation),
+    continueTask: (task, checkpointApproval) =>
+      continueGasStationFunding(task, continuation, checkpointApproval),
     scheduleAlarm: async () => {
       if (!(await chrome.alarms.get(GAS_STATION_FUNDING_ALARM))) {
         await chrome.alarms.create(GAS_STATION_FUNDING_ALARM, { delayInMinutes: 0.5 })

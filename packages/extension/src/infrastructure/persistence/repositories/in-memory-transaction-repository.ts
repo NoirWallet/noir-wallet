@@ -19,6 +19,7 @@ import {
   applyParsedTransactionMutation,
   backfillConfidentialEvmOrigin,
   collectKnownTransactionEvents,
+  matchesTransactionProtocol,
   parseEvmActivityPrune,
   parseTransactionListQuery,
   parseTransactionMutation,
@@ -114,8 +115,8 @@ export class InMemoryTransactionRepository implements TransactionRepository {
   }
 
   async list(queryValue: TransactionListQuery): Promise<readonly TransactionGraph[]> {
-    const { scope, limit, chainId, statuses, protocolProvider } =
-      parseTransactionListQuery(queryValue)
+    const query = parseTransactionListQuery(queryValue)
+    const { scope, limit, chainId, statuses } = query
 
     const accountIds = this.byAccount.get(transactionScopeKey(scope)) ?? new Set<TransactionId>()
     const chainIds = chainId === undefined ? undefined : this.byChain.get(chainId)
@@ -129,11 +130,7 @@ export class InMemoryTransactionRepository implements TransactionRepository {
         (graph): graph is TransactionGraph =>
           graph !== undefined &&
           (statuses === undefined || statuses.has(graph.root.status)) &&
-          (protocolProvider === undefined ||
-            graph.segments.some(
-              segment =>
-                segment.target.kind === 'protocol' && segment.target.provider === protocolProvider
-            ))
+          matchesTransactionProtocol(graph, query)
       )
       .sort(
         (left, right) =>

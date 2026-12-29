@@ -6,6 +6,8 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bindHardwareAdapters } from '../../../../src/background/hardware/registry.ts'
 import { createEvmDeviceSigner } from '../../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import { BackgroundEvmTransferController } from '../../../../src/background/chains/evm/evm-transfer-controller.ts'
+import { BackgroundEvmTransferRouter } from '../../../../src/background/chains/evm/evm-transfer-router.ts'
+import { createGasStationFundingActivityGraph } from '../../../../src/background/gas-station/gas-station-funding-activity.ts'
 import { testDevice, testEvmCredential } from '../../hardware/test-device.mjs'
 import {
   inferPrivateExecutionAddressFromLocalGraphs,
@@ -800,6 +802,115 @@ test('binds a Ledger EIP-1559 signature to the prepared transaction and sender',
       signatureCborBase64: transactionSignatureHex()
     })
   ).resolves.toMatchObject({ status: 'broadcast' })
+})
+
+test('recovers public sends after signing but before replacing Gas Station activity', async t => {
+  for (const hardware of [false, true]) {
+    await t.test(hardware ? 'Ledger' : 'software', async () => {
+      const broadcasts = []
+      const { orchestrator, repository, pendingStore, calls } = harness({
+        rpc: rpc({
+          broadcastRawTransaction: async raw => {
+            broadcasts.push(raw)
+            return transactionHash
+          }
+        })
+      })
+      const externalSigner = {
+        vendor: 'ledger',
+        derivationPath: account.derivation.path,
+        address: from
+      }
+      const controller = new BackgroundEvmTransferController({
+        orchestrator,
+        loadActiveContext: async () => ({
+          chainAccount: account,
+          keyDomainSource: hardware
+            ? { kind: 'hardware', vendor: 'ledger', capabilities: ['evm'] }
+            : { kind: 'mnemonic' }
+        }),
+        resolveExternalSigner: async () => (hardware ? externalSigner : null)
+      })
+      const router = new BackgroundEvmTransferRouter({
+        controllers: new Map([[chainId, controller]]),
+        pendingStore,
+        transactions: repository
+      })
+      const intent = { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' }
+      const transactionId = 'transaction:evm:funded'
+      const segmentId = 'segment:evm:funded'
+      const task = {
+        ...scope,
+        id: 'funded',
+        chainId,
+        transactionId,
+        segmentId,
+        continuation: { kind: 'public-send', sourceAddress: from, ...intent },
+        activity: {
+          kind: 'transfer',
+          senderAddress: from,
+          recipientAddress: recipient,
+          recipientChainId: chainId,
+          assetId: intent.assetId,
+          amountRaw: intent.amountRaw,
+          feeAssetId: intent.assetId,
+          feeLimitRaw: '1000000000000'
+        }
+      }
+      await repository.create(createGasStationFundingActivityGraph(task, 500))
+      const prepareSend = () =>
+        orchestrator.prepare({
+          chainAccount: account,
+          intent,
+          existingTransactionId: transactionId,
+          existingSegmentId: segmentId,
+          ...(hardware && { signingMode: 'external', externalSigner })
+        })
+      const prepared = await prepareSend()
+      const payloadFingerprint = prepared.signing.payloadFingerprint.digestHex
+      const approval = { scope, transactionId, payloadFingerprint }
+      const replace = t.mock.method(repository, 'replaceNonTerminal', async () => {
+        throw new Error('Activity unavailable')
+      })
+      if (hardware) {
+        await orchestrator.approve(approval)
+        await expect(router.recoverFundedTransfer(task)).resolves.toMatchObject({
+          status: 'external-signature-required',
+          transactionId,
+          payloadFingerprint
+        })
+        await expect(prepareSend()).rejects.toThrow(/Cannot replace/)
+        await expect(
+          orchestrator.submitExternalSignature({
+            ...approval,
+            signatureCborBase64: transactionSignatureHex()
+          })
+        ).rejects.toThrow(/Activity unavailable/)
+      } else {
+        await expect(orchestrator.approve(approval)).rejects.toThrow(/Activity unavailable/)
+      }
+      replace.mock.restore()
+      await expect(prepareSend()).rejects.toThrow(/Cannot replace/)
+      await expect(orchestrator.approve(approval)).rejects.toThrow(/already signed/)
+      await expect(
+        router.recoverFundedTransfer({
+          ...task,
+          continuation: { ...task.continuation, amountRaw: '124' }
+        })
+      ).rejects.toThrow(/does not match/)
+      expect(broadcasts).toEqual([])
+      await expect(router.recoverFundedTransfer(task)).resolves.toMatchObject({
+        status: 'broadcast'
+      })
+      expect(broadcasts).toEqual([rawTransaction])
+      await expect(repository.get(scope, transactionId)).resolves.toMatchObject({
+        root: { status: 'broadcast' },
+        segments: [{ evidence: { transactionHash } }]
+      })
+      await expect(prepareSend()).rejects.toThrow(/Cannot replace/)
+      expect(calls.map(call => call[0])).toEqual(hardware ? [] : ['prepare', 'confirm'])
+    })
+  }
 })
 
 test('returns the already broadcast transfer when resume runs after hardware submit', async () => {

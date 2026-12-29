@@ -373,6 +373,73 @@ test('signs and broadcasts every NEAR transaction before reporting the final has
   expect(harness.store.values.size).toBe(0)
 })
 
+test('recovers the funded NEAR batch after its pending session has been cleared', async () => {
+  const { GasStationFundingCoordinator } =
+    await import('@/background/gas-station/gas-station-funding-coordinator')
+  const { createGasStationFundingActivity } =
+    await import('@/background/gas-station/gas-station-funding-activity')
+  const { GAS_STATION_FUNDING_TASKS_KEY } =
+    await import('@/background/gas-station/gas-station-funding-task')
+  const harness = createHarness()
+  const quote = binding()
+  const scope = { ...accountScope(), network: 'mainnet' }
+  const task = {
+    ...scope,
+    id: 'batch',
+    idempotencyKey: 'batch',
+    unlockEpoch: 'epoch',
+    chainId: quote.origin.chainId,
+    chain: 'near',
+    transactionId: 'transaction:evm:batch',
+    segmentId: 'segment:evm:batch',
+    recipient: sender,
+    amount: '20',
+    intentKey: quote.quoteHandle,
+    createdAt: 1000,
+    updatedAt: 1000,
+    expiresAt: quote.expiresAt,
+    status: 'submitting',
+    gasStatus: 'SETTLED',
+    gasRequestId: 'gas',
+    activity: {
+      kind: 'swap',
+      senderAddress: sender,
+      recipientAddress: quote.destination.recipient,
+      recipientChainId: quote.destination.chainId,
+      assetId: quote.origin.assetId,
+      amountRaw: quote.originAmountRaw,
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    },
+    continuation: {
+      kind: 'swap',
+      quoteHandle: quote.quoteHandle,
+      binding: quote,
+      sourceChainId: quote.origin.chainId
+    }
+  }
+  const review = await harness.coordinator.prepare(quote.quoteHandle, quote)
+  const result = await harness.coordinator.confirm(quote.quoteHandle, review.payloadFingerprint)
+  expect(harness.store.values.size).toBe(0)
+  await createGasStationFundingActivity(harness.repository, task, quote.expiresAt + 1)
+  const records = { [GAS_STATION_FUNDING_TASKS_KEY]: [task] }
+  const restored = new GasStationFundingCoordinator({
+    network: scope.network,
+    repository: harness.repository,
+    storage: { get: async () => records, set: async items => Object.assign(records, items) },
+    readActiveScope: async () => scope,
+    isUnlocked: async () => true,
+    continueTask: async () => {
+      throw new Error('A submitted batch must not start again')
+    }
+  })
+  await restored.resume()
+  expect(await restored.get(task.id)).toMatchObject({
+    status: 'completed',
+    result: { kind: 'swap', transactionId: result.graph.root.id, status: 'broadcast' }
+  })
+})
+
 test('recovers a partially broadcast signed batch without signing again after expiry', async () => {
   let allowSecondBroadcast = false
   const harness = createHarness({
@@ -714,7 +781,9 @@ test('keeps the quote after cancelling an unsigned review so signing can be prep
   await harness.client.cancelExecution(binding().quoteHandle)
 
   expect(harness.store.values.size).toBe(0)
-  await expect(harness.coordinator.prepare(binding().quoteHandle, binding())).resolves.toMatchObject({
+  await expect(
+    harness.coordinator.prepare(binding().quoteHandle, binding())
+  ).resolves.toMatchObject({
     quoteHandle: binding().quoteHandle
   })
 })

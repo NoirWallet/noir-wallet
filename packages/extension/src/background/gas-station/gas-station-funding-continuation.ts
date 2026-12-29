@@ -89,6 +89,15 @@ async function approvePrepared(
   }).transaction.approve(transactionId, fingerprint, authorize)
 }
 
+async function prepareFundedSend<Review>(prepare: () => Promise<Review>): Promise<Review> {
+  try {
+    return await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
+    return prepare()
+  }
+}
+
 async function continueNearPublicSend(
   task: GasStationFundingTask,
   deps: GasStationFundingContinuationDeps
@@ -96,8 +105,10 @@ async function continueNearPublicSend(
   if (task.continuation.kind !== 'public-send') throw new Error('Invalid public send continuation')
   const near = deps.near()
   if (!near) throw new Error('NEAR transfers are unavailable')
+  const recovered = await near.recoverPublicSend(task)
+  if (recovered) return publicSendResult(recovered)
   const continuation = task.continuation
-  const prepare = () =>
+  const prepared = await prepareFundedSend(() =>
     near.prepare(
       {
         assetId: continuation.assetId,
@@ -110,13 +121,7 @@ async function continueNearPublicSend(
         existingSegmentId: task.segmentId
       }
     )
-  let prepared
-  try {
-    prepared = await prepare()
-  } catch (cause) {
-    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
-    prepared = await prepare()
-  }
+  )
   const signerId =
     prepared.review.summary.schema === 'near.transaction.v1' &&
     'signerId' in prepared.review.summary.fields
@@ -131,11 +136,18 @@ async function continueNearPublicSend(
     capability: 'transaction',
     scope: near
   }).transaction.approve(prepared.graph.root.id, prepared.review.payloadFingerprint.digestHex)
+  return publicSendResult(approved)
+}
+
+function publicSendResult(
+  approved: Awaited<ReturnType<BackgroundNearTransferController['approve']>>
+): GasStationFundingResult {
   return {
     kind: 'public-send',
     transactionId: approved.graph.root.id,
     transactionHash: originHash(approved.graph),
-    status: approved.status
+    status: approved.status,
+    graph: approved.graph
   }
 }
 
@@ -149,7 +161,7 @@ async function continuePublicSend(
   if (!router) throw new Error('EVM transfers are unavailable')
   const continuation = task.continuation
   if (!continuation.feeSelection) throw new Error('Invalid public send continuation')
-  const prepare = () =>
+  const prepared = await prepareFundedSend(() =>
     router.prepare(
       {
         assetId: continuation.assetId,
@@ -165,13 +177,7 @@ async function continuePublicSend(
       task.segmentId,
       true
     )
-  let prepared
-  try {
-    prepared = await prepare()
-  } catch (cause) {
-    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
-    prepared = await prepare()
-  }
+  )
   const summary = prepared.review.summary
   if (
     summary.schema !== 'evm.transaction.v1' ||
@@ -189,12 +195,7 @@ async function continuePublicSend(
     await deps.openHardwareSignTab(approved.transactionId)
     return { kind: 'awaiting-signature', transactionId: approved.transactionId, family: 'evm' }
   }
-  return {
-    kind: 'public-send',
-    transactionId: approved.graph.root.id,
-    transactionHash: originHash(approved.graph),
-    status: approved.status
-  }
+  return publicSendResult(approved)
 }
 
 async function continueConfidential(
@@ -210,12 +211,14 @@ async function continueConfidential(
     reservedPlanId: task.continuation.planId,
     gasStationBuffer: true
   } as PrepareConfidentialFundingInput
-  let review = await coordinator.prepare(request)
-  if (review.phase !== 'prepared') review = await coordinator.prepare(request)
-  if (review.phase !== 'prepared') {
-    throw new Error('Transfer review could not be prepared. Try again.')
+  const review = await coordinator.prepare(request)
+  if (review.planId !== task.continuation.planId || review.transactionId !== task.transactionId) {
+    throw new Error('The funding plan does not match the reviewed transfer')
   }
-  const plan = await coordinator.confirm(review.planId, review.payloadFingerprint)
+  const plan =
+    review.phase === 'prepared'
+      ? await coordinator.confirm(review.planId, review.payloadFingerprint)
+      : review
   return {
     kind: 'confidential',
     planId: plan.planId,
@@ -234,6 +237,9 @@ async function continueNearSwap(
   if (!actions || !rhea) throw new Error('Swap is unavailable')
   const continuation = task.continuation
   await rhea.readQuoteView(continuation.quoteHandle)
+  if (await actions.hasSignedPending(continuation.quoteHandle)) {
+    throw new Error('The swap already has a signed transaction. Check Activity before retrying.')
+  }
   await actions.cancel(continuation.quoteHandle).catch(() => {})
   const authorize = () => assertContinuationScope(task, deps)
   await authorize()
@@ -268,7 +274,8 @@ async function continueNearSwap(
 
 async function continueSwap(
   task: GasStationFundingTask,
-  deps: GasStationFundingContinuationDeps
+  deps: GasStationFundingContinuationDeps,
+  checkpointApproval: (approvalId: string) => Promise<void>
 ): Promise<GasStationFundingResult> {
   if (task.continuation.kind !== 'swap') throw new Error('Invalid swap continuation')
   if (chainFamilyForId(task.continuation.sourceChainId) === 'near')
@@ -362,6 +369,14 @@ async function continueSwap(
     }
   }
   if (!requiredApproval) return submitSwap()
+  if (task.result?.kind === 'swap' && task.result.approvalPending) {
+    await waitForRheaEvmAllowance(
+      allowance,
+      deps.now,
+      Math.min(task.expiresAt, continuation.binding.expiresAt)
+    )
+    return submitSwap()
+  }
 
   if (continuation.approvalMode === 'unavailable') {
     throw new Error('This route requires a token approval that is unavailable.')
@@ -394,6 +409,7 @@ async function continueSwap(
     true
   )
   try {
+    await checkpointApproval(approvalReview.graph.root.id)
     await authorize()
   } catch (error) {
     await router.reject(approvalReview.graph.root.id).catch(() => {})
@@ -495,10 +511,34 @@ async function continueSwap(
 
 export async function continueGasStationFunding(
   task: GasStationFundingTask,
-  deps: GasStationFundingContinuationDeps
+  deps: GasStationFundingContinuationDeps,
+  checkpointApproval: (approvalId: string) => Promise<void>
 ): Promise<GasStationFundingResult> {
   await assertContinuationScope(task, deps)
+  const { continuation } = task
+  if (continuation.kind === 'swap' && continuation.approvalMode === 'combined' && deps.combined) {
+    const prior = await deps.combined.getByReservedTransactionId(task.transactionId)
+    if (prior) {
+      return { kind: 'swap', transactionId: prior.approvalId, status: prior.status, combined: true }
+    }
+  }
+  if (continuation.kind !== 'confidential' && chainFamilyForId(task.chainId) === 'evm') {
+    const recovered = await deps.router()?.recoverFundedTransfer(task)
+    if (recovered?.status === 'external-signature-required') {
+      await deps.openHardwareSignTab(recovered.transactionId)
+      return { kind: 'awaiting-signature', transactionId: recovered.transactionId, family: 'evm' }
+    }
+    if (recovered) {
+      if (continuation.kind === 'public-send') return publicSendResult(recovered)
+      return {
+        kind: 'swap',
+        transactionId: recovered.graph.root.id,
+        transactionHash: originHash(recovered.graph),
+        status: recovered.status
+      }
+    }
+  }
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
   if (task.continuation.kind === 'confidential') return continueConfidential(task, deps)
-  return continueSwap(task, deps)
+  return continueSwap(task, deps, checkpointApproval)
 }

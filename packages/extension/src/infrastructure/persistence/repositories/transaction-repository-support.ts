@@ -53,6 +53,7 @@ export interface ParsedTransactionListQuery {
   readonly statuses?: ReadonlySet<TransactionLifecycleStatus>
   readonly limit: number
   readonly protocolProvider?: 'Confidential Intents'
+  readonly rheaQuoteHandle?: string
 }
 
 export interface ParsedTransactionMutation {
@@ -411,12 +412,19 @@ export function parseTransactionListQuery(value: TransactionListQuery): ParsedTr
       'chainId',
       'statuses',
       'limit',
-      'protocolProvider'
+      'protocolProvider',
+      'rheaQuoteHandle'
     ])
   ) {
     throw new Error('Invalid transaction list query')
   }
   const scope = parseTransactionRepositoryScope(value.scope)
+  if (
+    value.rheaQuoteHandle !== undefined &&
+    (typeof value.rheaQuoteHandle !== 'string' || !value.rheaQuoteHandle.trim())
+  ) {
+    throw new Error('Invalid RHEA quote handle')
+  }
   const limit =
     value.limit === undefined ? 50 : parseTransactionRepositoryRevision(value.limit, 'query.limit')
   if (
@@ -446,9 +454,29 @@ export function parseTransactionListQuery(value: TransactionListQuery): ParsedTr
     scope,
     limit,
     ...(value.protocolProvider === undefined ? {} : { protocolProvider: value.protocolProvider }),
+    ...(value.rheaQuoteHandle === undefined ? {} : { rheaQuoteHandle: value.rheaQuoteHandle }),
     ...(chainId === undefined ? {} : { chainId }),
     ...(statuses === undefined ? {} : { statuses })
   })
+}
+
+export function matchesTransactionProtocol(
+  graph: TransactionGraph,
+  query: ParsedTransactionListQuery
+) {
+  const binding = graph.root.intent?.protocol
+  if (
+    query.rheaQuoteHandle !== undefined &&
+    (binding?.provider !== 'rhea-cross-chain-dex' || binding.quoteHandle !== query.rheaQuoteHandle)
+  )
+    return false
+  return (
+    query.protocolProvider === undefined ||
+    graph.segments.some(
+      segment =>
+        segment.target.kind === 'protocol' && segment.target.provider === query.protocolProvider
+    )
+  )
 }
 
 export function parseTransactionMutation(

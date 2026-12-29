@@ -12,6 +12,7 @@ import { writeLocalActivity } from '@/infrastructure/persistence/repositories/lo
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 import {
   gasStationFundingReference,
+  isFundingPlaceholder,
   type GasStationFundingTask
 } from '@/core/gas-station/funding-task'
 
@@ -113,7 +114,7 @@ export async function failGasStationFundingActivity(
   }
   const transactionId = parseTransactionId(task.transactionId)
   const graph = await repository.get(scope, transactionId)
-  if (!graph || graph.root.status === 'final' || graph.root.status === 'failed') return
+  if (!graph || !isFundingPlaceholder(task, graph)) return
   const origin = graph.segments.find(segment => segment.role === 'origin')
   if (!origin) return
   await writeLocalActivity('applySegmentEvent', repository, {
@@ -131,7 +132,7 @@ export async function failGasStationFundingActivity(
     }
   }).catch(async () => {
     const current = await repository.get(scope, transactionId)
-    if (!current || current.root.status === 'final' || current.root.status === 'failed') return
+    if (!current || !isFundingPlaceholder(task, current)) return
     const currentOrigin = current.segments.find(segment => segment.role === 'origin')
     if (!currentOrigin) return
     await writeLocalActivity('applySegmentEvent', repository, {

@@ -52,6 +52,8 @@ import {
 } from '@/infrastructure/chains/near/near-transfer-preparer'
 import type { PreparedNearConfidentialFungibleDeposit } from '@/infrastructure/chains/near/near-intents-deposit-preparer'
 import { createNearTransferGraph } from '@/infrastructure/chains/near/near-transaction-graph'
+import { matchesFundedSend, type GasStationFundingTask } from '@/core/gas-station/funding-task'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 
 function nearTransferPayload<Kind extends 'near-transaction' | 'pea-near-transaction'>(
   kind: Kind,
@@ -368,6 +370,17 @@ export class NearTransferOrchestrator {
     if ((input.existingTransactionId === undefined) !== (input.existingSegmentId === undefined)) {
       throw new Error('NEAR transfer reuse requires both transaction and segment IDs')
     }
+    if (input.existingTransactionId) {
+      const scope = normalizeScope(input.chainAccount.scope)
+      const pending = await this.pendingStore.get(input.existingTransactionId)
+      if (pending && (pending.phase === 'signed' || !scopesMatch(pending.scope, scope))) {
+        throw new Error('Cannot replace the pending NEAR transfer')
+      }
+      const existing = await this.repository.get(scope, input.existingTransactionId)
+      if (existing && !isGasStationFundingActivityGraph(existing)) {
+        throw new Error('Cannot replace the recorded NEAR transfer')
+      }
+    }
     if (input.chainAccount.scope.chainId !== this.chainId) {
       throw new Error('NEAR transfer network does not match its ChainAccount')
     }
@@ -587,6 +600,27 @@ export class NearTransferOrchestrator {
       )
     ])
     return graph
+  }
+
+  async recoverPublicSend(
+    input: ContinueNearTransferInput,
+    task: GasStationFundingTask
+  ): Promise<NearTransferSubmission | null> {
+    const pending = await this.pendingStore.get(input.transactionId)
+    if (!pending) return null
+    const graph = await this.requireReviewGraph(pending)
+    if (
+      !scopesMatch(input.scope, pending.scope) ||
+      !scopesMatch(pending.scope, graph.root.scope) ||
+      pending.segmentId !== task.segmentId ||
+      task.chainId !== this.chainId ||
+      !matchesFundedSend(task, graph)
+    ) {
+      throw new Error('Pending NEAR transfer does not match the public send')
+    }
+    if (pending.phase === 'signed') return this.broadcast(pending, input.signal, graph)
+    if (graph.root.status !== 'prepared') throw new Error('NEAR approval was interrupted')
+    return null
   }
 
   async resumeBroadcast(input: ContinueNearTransferInput): Promise<NearTransferSubmission> {

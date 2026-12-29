@@ -340,7 +340,7 @@ function combinedSwapFixture(t, executionMode) {
             digestHex: id === approvalId ? approvalFingerprint : 'b'.repeat(64)
           },
           summary:
-            id === approvalId
+            graph.root.kind === 'approve'
               ? summary(approval.transaction, '50000')
               : summary(transaction, '450000')
         }
@@ -348,7 +348,7 @@ function combinedSwapFixture(t, executionMode) {
     },
     approve: async (id, _fingerprint, authorize) => {
       await authorize()
-      if (id === approvalId) {
+      if (graphs.get(id)?.root.kind === 'approve') {
         assert.ok(
           Object.keys(storage).length,
           'the reviewed intent survives before the approval broadcast'
@@ -357,7 +357,7 @@ function combinedSwapFixture(t, executionMode) {
         if (approvalSubmission) return approvalSubmission()
         return {
           status: 'broadcast',
-          graph: setStatus(approvalId, 'approve', 'broadcast', approvalHash)
+          graph: setStatus(id, 'approve', 'broadcast', approvalHash)
         }
       }
       calls.push('sign-swap')
@@ -457,10 +457,29 @@ function combinedSwapFixture(t, executionMode) {
     checkApproval: async () => {},
     schedule: async () => {}
   }
+  placeholders.set(input.existingTransactionId, {
+    root: { id: input.existingTransactionId, scope, kind: 'swap', status: 'created' },
+    segments: [
+      {
+        id: input.existingSegmentId,
+        role: 'origin',
+        status: 'created',
+        evidence: { externalReference: 'gas-station-funding:combined' }
+      }
+    ]
+  })
   return {
     create: () => new CombinedEvmSwap(options),
     input,
     calls,
+    prepareAnotherApproval: () => {
+      const id = 'tx:evm:another-approve'
+      setStatus(id, 'approve', 'prepared')
+      return { ...input, approvalId: id, approvalFingerprint: 'b'.repeat(64) }
+    },
+    clearSession: () => {
+      for (const key of Object.keys(storage)) delete storage[key]
+    },
     submitApprovalWith: (submit, hideGraph = true) => {
       approvalSubmission = submit
       hideApprovalGraph = hideGraph
@@ -478,19 +497,6 @@ function combinedSwapFixture(t, executionMode) {
     },
     delayBroadcast: () => {
       delayedBroadcast = true
-    },
-    seedGasStationPlaceholder: () => {
-      placeholders.set('transaction:evm:gas-station', {
-        root: { id: 'transaction:evm:gas-station', scope, kind: 'swap', status: 'created' },
-        segments: [
-          {
-            id: 'segment:evm:gas-station',
-            role: 'origin',
-            status: 'created',
-            evidence: { externalReference: 'gas-station-funding:combined' }
-          }
-        ]
-      })
     },
     failPreparation: error => {
       preparationError = error
@@ -669,7 +675,6 @@ it('signs the reserved Gas Station swap even when Activity still shows the fundi
   ]) {
     await t.test(name, async subtest => {
       const fixture = combinedSwapFixture(subtest, mode)
-      fixture.seedGasStationPlaceholder()
       const combined = fixture.create()
       assert.equal((await combined.start(fixture.input)).status, 'approving')
       fixture.setApprovalStatus('final')
@@ -679,6 +684,24 @@ it('signs the reserved Gas Station swap even when Activity still shows the fundi
       assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'sign-swap'])
     })
   }
+})
+
+it('refuses another approval for a reserved Gas Station swap across restarts', async t => {
+  const fixture = combinedSwapFixture(t)
+  const original = fixture.create()
+  const progress = await original.start(fixture.input)
+  assert.deepEqual(
+    await fixture.create().getByReservedTransactionId(fixture.input.existingTransactionId),
+    progress
+  )
+  const retry = fixture.prepareAnotherApproval()
+  await assert.rejects(fixture.create().start(retry), /Swap review is unavailable/)
+  fixture.setApprovalStatus('final')
+  fixture.setAllowance()
+  await original.poll()
+  fixture.clearSession()
+  await assert.rejects(fixture.create().start(retry), /Swap review is unavailable/)
+  assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'sign-swap'])
 })
 
 it('stops a combined swap from continuing after the active account changes', async t => {

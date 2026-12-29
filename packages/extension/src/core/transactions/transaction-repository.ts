@@ -15,6 +15,7 @@ export interface TransactionListQuery {
   readonly statuses?: readonly TransactionLifecycleStatus[]
   readonly limit?: number
   readonly protocolProvider?: 'Confidential Intents'
+  readonly rheaQuoteHandle?: string
 }
 
 export type TransactionCreateStatus = 'created' | 'already-exists' | 'id-conflict'

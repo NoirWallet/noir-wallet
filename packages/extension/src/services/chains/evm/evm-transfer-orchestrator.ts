@@ -33,6 +33,7 @@ import {
   transitionPendingTransactionGraph
 } from '@/services/chains/pending-transaction-persistence'
 import { findBroadcastSubmission } from '@/services/chains/pending-transfer-recovery'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import {
   assertEvmSigningSummaryMatchesPrepared,
   assertEvmReplacementNonceAvailable,
@@ -281,7 +282,10 @@ export class EvmTransferOrchestrator {
       parseEvmAccountBinding(input.chainAccount, input.chainAccount.scope.chainId)
     ).address.toLowerCase()
     const key = this.senderKey(input.chainAccount.scope.chainId, sender)
-    return this.runSenderPreparationExclusive(key, () => this.prepareExclusive(input, sender))
+    const prepare = () => this.prepareExclusive(input, sender)
+    return this.runSenderPreparationExclusive(key, () =>
+      input.existingTransactionId ? this.runSenderApprovalExclusive(key, prepare) : prepare()
+    )
   }
 
   async estimateFee(
@@ -645,6 +649,23 @@ export class EvmTransferOrchestrator {
     input: PrepareEvmTransferInput,
     sender: string
   ): Promise<PreparedEvmTransferApproval> {
+    if (input.existingTransactionId) {
+      const scope = normalizeScope(input.chainAccount.scope)
+      const pending = await this.pendingStore.get(input.existingTransactionId)
+      if (
+        pending &&
+        (pending.phase !== 'awaiting-approval' ||
+          !scopesMatch(pending.scope, scope) ||
+          pending.prepared.chainId !== input.chainAccount.scope.chainId ||
+          pending.prepared.from.toLowerCase() !== sender)
+      ) {
+        throw new Error('Cannot replace the pending EVM transfer')
+      }
+      const existing = await this.repository.get(scope, input.existingTransactionId)
+      if (existing && !isGasStationFundingActivityGraph(existing)) {
+        throw new Error('Cannot replace the recorded EVM transfer')
+      }
+    }
     const isCancel = input.replacementOf !== undefined
     const isSpeedUp = input.speedUpOf !== undefined
     const isNonceRecovery = input.nonceRecoveryNonce !== undefined
@@ -1734,7 +1755,7 @@ export class EvmTransferOrchestrator {
   async resumeBroadcast(input: ContinueEvmTransferInput): Promise<EvmTransferSubmission> {
     const scope = normalizeScope(input.scope)
     const transactionId = parseTransactionId(input.transactionId)
-    const pending = await this.readPending(scope, transactionId)
+    const pending = await this.pendingStore.get(transactionId)
     if (pending && scopesMatch(pending.scope, scope) && pending.phase === 'signed') {
       return this.broadcast(pending, input)
     }

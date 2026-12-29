@@ -477,15 +477,30 @@ test('reuses a Gas Station Activity id and replaces the placeholder after signin
   }
   await expect(orchestrator.prepare(transfer)).rejects.toThrow(/both transaction and segment IDs/)
   expect(calls).toHaveLength(0)
-  const approval = await orchestrator.prepare({ ...transfer, existingSegmentId: segmentId })
+  const { BackgroundNearTransferController } =
+    await import('@/background/chains/near/near-transfer-controller')
+  const controller = new BackgroundNearTransferController({
+    orchestrator,
+    loadActiveContext: async () => ({
+      chainAccount: account,
+      accountIndex: 0,
+      publicKey,
+      keyDomainSource: { kind: 'software', mnemonicWordCount: 24 }
+    })
+  })
+  const approval = await controller.prepare(
+    { assetId: `${chainId}/slip44:397`, recipient: receiverId, amountRaw: transfer.depositYocto },
+    undefined,
+    { existingTransactionId: transactionId, existingSegmentId: segmentId }
+  )
   expect(approval.graph.root.id).toBe(transactionId)
   expect(approval.graph.segments[0].id).toBe(segmentId)
+  expect((await repository.get(scope, transactionId)).root.status).toBe('created')
 
-  const result = await orchestrator.approve({
-    scope,
+  const result = await controller.approve(
     transactionId,
-    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
-  })
+    approval.review.payloadFingerprint.digestHex
+  )
   expect(result.status).toBe('broadcast')
   expect(result.graph.root.id).toBe(transactionId)
   expect(result.graph.root.status).toBe('broadcast')
@@ -494,6 +509,112 @@ test('reuses a Gas Station Activity id and replaces the placeholder after signin
   expect(graphs[0].root.id).toBe(transactionId)
   expect(graphs[0].segments[0].evidence.transactionHash).toBe(blockHash)
 })
+
+for (const interruptedAt of ['session', 'signed', 'broadcast']) {
+  test(`resumes a funded NEAR send after ${interruptedAt} without signing again`, async context => {
+    const { createGasStationFundingActivity } =
+      await import('@/background/gas-station/gas-station-funding-activity')
+    const { GasStationFundingCoordinator } =
+      await import('@/background/gas-station/gas-station-funding-coordinator')
+    const { continueGasStationFunding } =
+      await import('@/background/gas-station/gas-station-funding-continuation')
+    const { writeGasStationFundingTasks } =
+      await import('@/background/gas-station/gas-station-funding-task')
+    const { BackgroundNearTransferController } =
+      await import('@/background/chains/near/near-transfer-controller')
+    const broadcast = context.mock.fn(async () => blockHash)
+    const { repository, orchestrator, pendingStore, calls } = harness({
+      canBroadcastSigned: () => interruptedAt === 'broadcast',
+      rpc: rpc({ broadcastSignedTransaction: broadcast })
+    })
+    const storage = memoryStorage()
+    const assetId = `${chainId}/slip44:397`
+    const amountRaw = '2000000000000000000000000'
+    const task = {
+      ...scope,
+      network: 'testnet',
+      id: 'funded',
+      idempotencyKey: 'funded-send',
+      unlockEpoch: 'epoch',
+      chainId,
+      chain: 'near',
+      transactionId: 'transaction:near:funded',
+      segmentId: 'segment:near:funded',
+      recipient: signerId,
+      amount: '20',
+      intentKey: 'send',
+      createdAt: 1000,
+      updatedAt: 1000,
+      expiresAt: 2000,
+      status: 'submitting',
+      gasStatus: 'SETTLED',
+      gasRequestId: 'gas',
+      activity: {
+        kind: 'transfer',
+        senderAddress: signerId,
+        recipientAddress: receiverId,
+        recipientChainId: chainId,
+        assetId,
+        amountRaw,
+        feeAssetId: assetId,
+        feeLimitRaw: '20'
+      },
+      continuation: {
+        kind: 'public-send',
+        assetId,
+        amountRaw,
+        recipient: receiverId,
+        sourceAddress: signerId
+      }
+    }
+    await createGasStationFundingActivity(repository, task, 1000)
+    await writeGasStationFundingTasks([task], storage)
+    const controller = new BackgroundNearTransferController({
+      orchestrator,
+      loadActiveContext: async () => ({
+        chainAccount: account,
+        accountIndex: 0,
+        publicKey,
+        keyDomainSource: { kind: 'software', mnemonicWordCount: 24 }
+      })
+    })
+    const deps = {
+      network: 'testnet',
+      now: () => 1000,
+      readActiveScope: async () => ({ ...scope, network: 'testnet' }),
+      isUnlocked: async () => true,
+      near: () => controller
+    }
+    if (interruptedAt === 'session') {
+      const replace = context.mock.method(repository, 'replaceNonTerminal', async () => {
+        throw new Error('Interrupted before Activity update')
+      })
+      await expect(continueGasStationFunding(task, deps)).rejects.toThrow(/Interrupted/)
+      replace.mock.restore()
+    } else {
+      await continueGasStationFunding(task, deps)
+    }
+    expect(calls.filter(([kind]) => kind === 'confirm')).toHaveLength(1)
+    const restarted = new GasStationFundingCoordinator({
+      ...deps,
+      storage,
+      repository,
+      continueTask: current => continueGasStationFunding(current, deps)
+    })
+    await restarted.resume()
+    const completed = await restarted.get(task.id)
+    expect(calls.filter(([kind]) => kind === 'confirm')).toHaveLength(1)
+    expect(completed.status).toBe('completed')
+    expect(completed.result.transactionHash).toBe(blockHash)
+    const expectedStatus = interruptedAt === 'broadcast' ? 'broadcast' : 'signed'
+    expect(completed.result.graph.root.status).toBe(expectedStatus)
+    expect((await repository.get(scope, task.transactionId)).root.status).toBe(expectedStatus)
+    expect((await pendingStore.get(task.transactionId))?.phase).toBe(
+      interruptedAt === 'broadcast' ? undefined : 'signed'
+    )
+    expect(broadcast.mock.callCount()).toBe(interruptedAt === 'broadcast' ? 1 : 0)
+  })
+}
 
 test('does not persist a rejected NEAR approval as Activity', async () => {
   const { orchestrator, repository, pendingStore, calls } = harness()
