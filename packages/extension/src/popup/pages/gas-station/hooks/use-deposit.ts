@@ -18,6 +18,7 @@ import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-clie
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { gasStationApi } from '../api/popup-client'
 import {
+  ensureGasStationAddressBound,
   ensureGasStationDepositRefundBound,
   resolveGasStationPrimaryZecCreditAddress,
   resolveGasStationZcashQuoteViewer,
@@ -726,12 +727,12 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         })
       }
       if (!depositStillCurrent() || !creditAccount) return
-      await ensureGasStationDepositRefundBound({
-        mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(accountCatalog)?.walletId,
-        keyDomainId: selectedWalletId,
+      // Deposits credited to an unbound address stay unattributed, so every payer must check it.
+      await ensureGasStationAddressBound({
         scope,
         family: creditAccount.chainFamily,
         address: creditAccount.address,
+        primary: true,
         api: gasStationApi,
         isCurrent: depositStillCurrent
       })

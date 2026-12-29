@@ -114,12 +114,14 @@ function isBoundAddress(
 async function bindGasStationAddress(
   family: GasStationBindFamily,
   address: string,
-  failureMessage: string
+  failureMessage: string,
+  primary: boolean
 ): Promise<void> {
   const response: unknown = await chrome.runtime.sendMessage({
     type: 'GAS_STATION_BIND_ADDRESS',
     family,
-    address
+    address,
+    ...(primary ? { primary: true } : {})
   })
   if (
     !response ||
@@ -134,11 +136,15 @@ async function bindGasStationAddress(
   }
 }
 
-/** Reuse a verified popup-session binding, otherwise query and bind the active address. */
+/**
+ * Reuse a verified popup-session binding, otherwise query and bind the active address.
+ * With `primary`, bind the Gas Station primary account's address whichever account is active.
+ */
 export async function ensureGasStationAddressBound(input: {
   readonly scope: string
   readonly family: GasStationBindFamily
   readonly address: string
+  readonly primary?: boolean
   readonly api: Pick<GasStationApi, 'bindings'>
   readonly signal?: AbortSignal
   readonly isCurrent?: () => boolean
@@ -173,7 +179,8 @@ export async function ensureGasStationAddressBound(input: {
   const bindings = await input.api.bindings([`${input.family}:${address}`], input.signal)
   assertCurrent()
   if (!bindings.items.some(item => isBoundAddress(input.family, address, item))) {
-    await (input.bindAddress ?? bindGasStationAddress)(input.family, address, failureMessage)
+    if (input.bindAddress) await input.bindAddress(input.family, address, failureMessage)
+    else await bindGasStationAddress(input.family, address, failureMessage, input.primary === true)
     assertCurrent()
   }
   store.setVerifiedBinding(input.scope, input.family, address)
