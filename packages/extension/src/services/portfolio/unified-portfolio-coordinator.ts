@@ -37,7 +37,7 @@ interface PortfolioRefreshOptions extends Pick<PortfolioSourceRefreshOptions, 't
   ) => void
 }
 
-export interface UnifiedPortfolioCoordinatorOptions {
+interface UnifiedPortfolioCoordinatorOptions {
   readonly storageRepository: UnifiedPortfolioStorageRepository
   readonly chains: AddressGatedChainRegistry
   readonly assets: AssetRegistry
@@ -52,9 +52,7 @@ export interface UnifiedPortfolioCoordinatorOptions {
   readonly readers: readonly PortfolioSourceRegistration[]
 }
 
-export const PORTFOLIO_COORDINATOR_STAGES = Object.freeze(['active-wallet', 'read-model'] as const)
-
-export type PortfolioCoordinatorStage = (typeof PORTFOLIO_COORDINATOR_STAGES)[number]
+type PortfolioCoordinatorStage = 'active-wallet' | 'read-model'
 
 export class PortfolioCoordinatorError extends Error {
   readonly stage: PortfolioCoordinatorStage

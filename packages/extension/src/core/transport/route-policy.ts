@@ -78,11 +78,7 @@ export function isSubmissionKind(kind: TransportRequestKind): boolean {
  * unattended.
  */
 export function isUserAwaitedTransportKind(kind: TransportRequestKind): boolean {
-  return (
-    TRANSPORT_KIND_GROUPS[kind] === 'estimate' ||
-    isSubmissionKind(kind) ||
-    kind === 'swapPreparation'
-  )
+  return TRANSPORT_KIND_GROUPS[kind] === 'estimate' || needsProvenDestination(kind)
 }
 
 /**

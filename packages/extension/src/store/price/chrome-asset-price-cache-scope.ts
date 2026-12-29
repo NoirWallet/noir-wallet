@@ -18,7 +18,7 @@ export function getAssetPriceCacheStorageKey(network: Network, key: string): str
   return `asset-prices:${network}:${key}`
 }
 
-export async function resetAssetPriceCacheStorage(keys: string[]): Promise<void> {
+async function resetAssetPriceCacheStorage(keys: string[]): Promise<void> {
   resetInProgress = true
   resetGeneration += 1
   try {

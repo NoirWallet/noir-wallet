@@ -33,10 +33,8 @@ import {
   isRheaSwapQuoteFresh
 } from '../../../src/core/transactions/rhea-swap-quote-validity.ts'
 import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapSessionCoordinator
-} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
