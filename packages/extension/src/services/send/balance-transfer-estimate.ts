@@ -1,8 +1,8 @@
+import { isAdapterFamily, type AdapterFamily } from '@/config/multichain-feature-flags'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { decodeNearContractId } from '@/core/chains/near/near-portfolio-assets'
 import {
-  NEAR_DIRECT_RHEA_TOKEN_LIST_CHAIN_ID,
   nearDirectCatalogToken,
   nearDirectQuoteAsset,
   nearQuoteCatalogProtocolAssetId
@@ -162,7 +162,7 @@ async function estimateDirectSourceNetworkFee(
   }
 }
 
-export async function estimateDirectTransfer(input: {
+type DirectTransferInput = {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
   readonly destinationAsset?: PortfolioAssetView
@@ -176,24 +176,59 @@ export async function estimateDirectTransfer(input: {
   readonly feeSelection?: EvmFeeSelection
   readonly stationPaysGas?: boolean
   readonly signal: AbortSignal
-}): Promise<BalanceTransferEstimate> {
+}
+
+type DirectTransferEstimator = (
+  input: DirectTransferInput,
+  tokens: readonly RheaSwapToken[]
+) => Promise<BalanceTransferEstimate>
+
+const directTransferEstimators: Partial<Record<AdapterFamily, DirectTransferEstimator>> =
+  Object.freeze({ evm: estimateEvmDirectTransfer, near: estimateNearDirectTransfer })
+
+function resolveDirectTransfer({ chain }: PortfolioChainView) {
+  const { family, id } = chain
+  const estimate = isAdapterFamily(family) ? directTransferEstimators[family] : undefined
+  if (!estimate) return null
+  const descriptor = findRheaSwapDescriptorForWalletChain(id)
+  return descriptor?.walletFamily === family
+    ? { estimate, tokenListChainId: descriptor.tokenListChainId }
+    : null
+}
+
+export function isPrivateTransferChain(chain: PortfolioChainView): boolean {
+  return (
+    resolveDirectTransfer(chain) !== null &&
+    chain.chain.capabilities.transaction.status === 'available'
+  )
+}
+
+export async function estimateDirectTransfer(
+  input: DirectTransferInput
+): Promise<BalanceTransferEstimate> {
   if (input.destinationAsset) {
     if (input.destinationAsset.asset.chainId === input.asset.asset.chainId) {
       throw new Error('This destination is unavailable for the transfer')
     }
     return estimateCrossChainPrivateTransfer(input)
   }
-  if (input.chain.chain.family === 'near') return estimateNearDirectTransfer(input)
-  const match = /^eip155:([1-9][0-9]*)$/.exec(input.chain.chain.id)
-  if (!match || input.asset.asset.chainId !== input.chain.chain.id) {
+  const direct = resolveDirectTransfer(input.chain)
+  if (!direct || input.asset.asset.chainId !== input.chain.chain.id) {
     throw new Error('This network does not support the transfer')
   }
   const catalog = await rheaSwapClient
-    .listTokens({ direction: 'from', tokenListChainIds: [Number(match[1])] })
+    .listTokens({ direction: 'from', tokenListChainIds: [direct.tokenListChainId] })
     .catch(() => null)
   input.signal.throwIfAborted()
+  return direct.estimate(input, catalog?.tokens ?? [])
+}
+
+async function estimateEvmDirectTransfer(
+  input: DirectTransferInput,
+  tokens: readonly RheaSwapToken[]
+): Promise<BalanceTransferEstimate> {
   const catalogToken = resolveRheaPrivateTransferToken(
-    catalog?.tokens ?? [],
+    tokens,
     input.asset.asset.kind === 'token' ? input.asset.asset.reference : null
   )
   const token = preferWalletEvmQuoteToken(input.asset, catalogToken)
@@ -304,7 +339,7 @@ export function resolveCrossChainQuoteToken(
 }
 
 async function estimateCrossChainPrivateTransfer(
-  input: Parameters<typeof estimateDirectTransfer>[0]
+  input: DirectTransferInput
 ): Promise<BalanceTransferEstimate> {
   const destinationAsset = input.destinationAsset
   const sourceDescriptor = findRheaSwapDescriptorForWalletChain(input.chain.chain.id)
@@ -430,16 +465,10 @@ async function estimateCrossChainPrivateTransfer(
 }
 
 async function estimateNearDirectTransfer(
-  input: Parameters<typeof estimateDirectTransfer>[0]
+  input: DirectTransferInput,
+  tokens: readonly RheaSwapToken[]
 ): Promise<BalanceTransferEstimate> {
-  if (input.chain.chain.id !== 'near:mainnet') {
-    throw new Error('This network does not support the transfer')
-  }
-  const catalog = await rheaSwapClient
-    .listTokens({ direction: 'from', tokenListChainIds: [NEAR_DIRECT_RHEA_TOKEN_LIST_CHAIN_ID] })
-    .catch(() => null)
-  input.signal.throwIfAborted()
-  const token = resolveCrossChainQuoteToken(input.asset, catalog?.tokens ?? [])
+  const token = resolveCrossChainQuoteToken(input.asset, tokens)
   if (!token) throw new Error('This asset is unavailable for the transfer')
   const asset = {
     chain: token.rheaChainId,

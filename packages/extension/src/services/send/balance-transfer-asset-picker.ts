@@ -22,6 +22,7 @@ import {
 import { decodeNearContractId } from '@/core/chains/near/near-portfolio-assets'
 import { parseAssetId } from '@/core/chains/registry'
 import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
+import { isPrivateTransferChain } from './balance-transfer-estimate'
 
 type BalanceTransferAsset = Readonly<{ asset: PortfolioAssetView; chain: PortfolioChainView }>
 type ShieldBalance = Readonly<{ tokenId: string; available: string }>
@@ -43,13 +44,6 @@ function isPrivateTransferQuoteAsset(
         ? nearQuoteCatalogProtocolAssetId(contractId, catalogProtocolAssetIds)
         : null
     })
-  )
-}
-
-function isPrivateTransferChain(chain: PortfolioChainView): boolean {
-  return (
-    (chain.chain.family === 'evm' || chain.chain.family === 'near') &&
-    chain.chain.capabilities.transaction.status === 'available'
   )
 }
 

@@ -56,6 +56,11 @@ import {
   validatedFrozenRequest
 } from '@/core/transactions/confidential-funding-binding'
 import {
+  confidentialFailurePhase,
+  normalizeChildStatus,
+  phaseForSettlement
+} from '@/core/transactions/confidential-funding-progress'
+import {
   assertUnreservedBalance,
   isConfidentialEvmSigner,
   isTerminalPhase,
@@ -453,27 +458,6 @@ function confirmationFailureDetails(error: unknown): string {
   return 'source=unclassified'
 }
 
-function phaseForSettlement(
-  settlement: ReturnType<typeof aggregateConfidentialSettlement>
-): ConfidentialFundingPlan['phase'] {
-  switch (settlement) {
-    case 'success':
-      return 'ready'
-    case 'partial':
-      return 'partial'
-    case 'refunded':
-      return 'refunded'
-    case 'expired':
-      return 'expired'
-    case 'cancelled':
-      return 'cancelled'
-    case 'failed':
-      return 'failed'
-    default:
-      return 'processing'
-  }
-}
-
 interface ShieldZcashSubmission {
   readonly origin: string
   readonly payment: ReviewedShieldZcashDeposit
@@ -560,15 +544,7 @@ export class ConfidentialFundingCoordinator {
           throw new Error('Native ZEC Confidential account changed')
         await this.ensureSession(identity, true)
       },
-      quoteConfidential: input =>
-        options.api.quote({
-          ...input,
-          recipient: input.signerId,
-          depositType: 'ORIGIN_CHAIN',
-          refundType: 'ORIGIN_CHAIN',
-          recipientType: 'CONFIDENTIAL_INTENTS',
-          dry: false
-        })
+      quoteConfidential: input => options.api.quote(input)
     })
     for (const network of options.evmNetworks) {
       this.rpcByChain.set(network.chainId, createConfiguredEvmRpcClient(options.network, network))
@@ -3618,6 +3594,7 @@ export class ConfidentialFundingCoordinator {
       const expectedAvailable = BigInt(plan.confidentialBaselineRaw) + expectedCredit
       const credited = balances !== null && BigInt(available) >= expectedAvailable
       const normalizedStatus = normalizeStatus(status?.status ?? '')
+      let failurePhase = confidentialFailurePhase(normalizedStatus)
       if (plan.operation === 'deposit' && status) {
         const disposition = shieldDepositDisposition({
           status,
@@ -3626,28 +3603,7 @@ export class ConfidentialFundingCoordinator {
           broadcast: Boolean(plan.preparedDeposit?.transactionHash),
           minimumOutputRaw: plan.minimumOutputRaw
         })
-        if (disposition === 'refund' || disposition === 'fail') {
-          const phase = phaseForSettlement(
-            normalizedStatus === 'REFUNDED'
-              ? 'refunded'
-              : normalizedStatus === 'EXPIRED'
-                ? 'expired'
-                : normalizedStatus === 'CANCELLED'
-                  ? 'cancelled'
-                  : 'failed'
-          )
-          await this.applyGraphStatus(
-            plan,
-            'relay',
-            'failed',
-            undefined,
-            confidentialFundingFailureCode(normalizedStatus)
-          )
-          return this.updatePlan(plan, {
-            phase,
-            ...(status.errorStatus ? { errorStatus: status.errorStatus } : {})
-          })
-        }
+        if (disposition !== 'refund' && disposition !== 'fail') failurePhase = null
         if (disposition === 'wait' && shieldDepositWaitNeedsHold(status)) {
           const originStatus =
             (
@@ -3663,25 +3619,17 @@ export class ConfidentialFundingCoordinator {
           await this.scheduleMonitoring()
           return plan
         }
-      } else if (['FAILED', 'REFUNDED', 'EXPIRED', 'CANCELLED'].includes(normalizedStatus)) {
-        const phase = phaseForSettlement(
-          normalizedStatus === 'REFUNDED'
-            ? 'refunded'
-            : normalizedStatus === 'EXPIRED'
-              ? 'expired'
-              : normalizedStatus === 'CANCELLED'
-                ? 'cancelled'
-                : 'failed'
-        )
+      }
+      if (failurePhase) {
         await this.applyGraphStatus(
           plan,
           plan.operation === 'deposit' ? 'relay' : 'origin',
           'failed',
           undefined,
-          confidentialFundingFailureCode(normalizedStatus)
+          confidentialFundingFailureCode(failurePhase)
         )
         return this.updatePlan(plan, {
-          phase,
+          phase: failurePhase,
           ...(status?.errorStatus ? { errorStatus: status.errorStatus } : {})
         })
       }
@@ -4957,19 +4905,15 @@ export class ConfidentialFundingCoordinator {
             : undefined
       })
     })
-    const newlySettled = rows.some((row, index) => {
-      const current = normalizeStatus(row.status)
-      const previous = normalizeStatus(previousRows[index].status)
-      return (
-        (current === 'SUCCESS' || current === 'COMPLETED') &&
-        previous !== 'SUCCESS' &&
-        previous !== 'COMPLETED'
-      )
-    })
+    const newlySettled = rows.some(
+      (row, index) =>
+        normalizeChildStatus(row.status) === 'success' &&
+        normalizeChildStatus(previousRows[index].status) !== 'success'
+    )
     const settlement = aggregateConfidentialSettlement(rows.map(row => row.status))
     for (const row of rows) {
-      const status = normalizeStatus(row.status)
-      if (status === 'SUCCESS' || status === 'COMPLETED') {
+      const status = normalizeChildStatus(row.status)
+      if (status === 'success') {
         await this.applyGraphStatus(plan, `withdraw:${row.sequence}`, 'final', {
           ...(row.transactionHash ? { transactionHash: row.transactionHash } : {}),
           ...(plan.operation === 'withdraw' && row.transactionHash && row.settledOutputRaw
@@ -4981,7 +4925,7 @@ export class ConfidentialFundingCoordinator {
               }
             : {})
         })
-      } else if (['FAILED', 'REFUNDED', 'EXPIRED', 'CANCELLED'].includes(status)) {
+      } else if (status !== 'pending') {
         await this.applyGraphStatus(
           plan,
           `withdraw:${row.sequence}`,
@@ -5010,15 +4954,13 @@ export class ConfidentialFundingCoordinator {
     if (settlement === 'success') {
       await this.applyGraphStatus(next, 'relay', 'final')
     } else if (settlement !== 'confirming') {
-      const aggregateFailure: TransactionFailureCode =
-        settlement === 'refunded'
-          ? 'refunded'
-          : settlement === 'expired'
-            ? 'expired'
-            : settlement === 'cancelled'
-              ? 'cancelled'
-              : 'relay-failed'
-      await this.applyGraphStatus(next, 'relay', 'failed', undefined, aggregateFailure)
+      await this.applyGraphStatus(
+        next,
+        'relay',
+        'failed',
+        undefined,
+        confidentialFundingFailureCode(settlement)
+      )
     }
     if (
       isTerminalPhase(next.phase) &&

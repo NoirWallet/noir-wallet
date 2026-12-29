@@ -11,15 +11,22 @@ import type {
   ConfidentialFundingReview
 } from '@/services/shield/funding/model'
 import {
+  clusterNetworkFeeDetails,
   confidentialFundingClient,
+  previewStationShieldMove,
   type ClusterNetworkFee,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
+import {
+  buildShieldMoveRequest,
+  matchesFixedShieldFundsRecipient
+} from '@/services/shield/funds-route'
 import {
   canOpenShieldActivity,
   hasShieldTransferStarted,
   isUnsignedShieldTerminal,
   matchesExternalShieldWithdrawReview,
+  matchesShieldReview,
   type ShieldFundingAsset
 } from '@/services/shield/transfer'
 import type { QuoteReviewCandidate, QuoteTerms } from '@/services/swap/quote-review'
@@ -176,6 +183,117 @@ export function acceptConfidentialFundingReview(
     }
   }
   return review
+}
+
+type ShieldMoveRoute = Parameters<typeof buildShieldMoveRequest>[0] & {
+  sourceAddress: string
+  targetAddress: string
+}
+
+export async function prepareShieldMoveReview(
+  route: ShieldMoveRoute,
+  attempt: {
+    dedupKey: string
+    isCurrent: () => boolean
+    onExpired: () => void
+  }
+) {
+  const request = buildShieldMoveRequest(route, { kind: 'review', dedupKey: attempt.dedupKey })
+  const review = await confidentialFundingClient.prepare(request)
+  return acceptConfidentialFundingReview(review, attempt.isCurrent(), candidate => {
+    if (candidate.expiresAt <= Date.now()) {
+      attempt.onExpired()
+      return 'Shield review expired. Try again.'
+    }
+    const ownAddress =
+      route.fixedDirection === 'unshield' ? route.targetAddress : route.sourceAddress
+    if (
+      !matchesShieldReview(candidate, request) ||
+      (route.fixedDirection && !matchesFixedShieldFundsRecipient(candidate, request, ownAddress))
+    )
+      return 'Shield review changed. Try again.'
+  })
+}
+
+export async function previewGasFundedShieldMove(
+  route: ShieldMoveRoute,
+  estimates: Parameters<typeof previewStationShieldMove>[1],
+  isCurrent: () => boolean
+) {
+  const request = buildShieldMoveRequest(route, { kind: 'station-preview' })
+  const preview = await previewStationShieldMove(request, estimates, isCurrent)
+  if (!preview) return null
+  const fee = clusterNetworkFeeDetails(preview.sourceNetworkFee)
+  const review: ConfidentialFundingReview = {
+    planId: 'station-preview',
+    transactionId: 'station-preview',
+    phase: 'prepared',
+    payloadFingerprint: 'station-preview',
+    expiresAt: preview.expiresAt,
+    requiresDeposit: true,
+    sourceAmountRaw: preview.sourceAmountRaw,
+    expectedOutputRaw: preview.expectedOutputRaw,
+    minimumOutputRaw: preview.minimumOutputRaw,
+    sourceAddress: route.sourceAddress,
+    destinationAddress: route.to === 'shield' ? '' : route.targetAddress,
+    withdrawCount: request.operation === 'cluster' ? 2 : 1,
+    ...(request.operation === 'cluster' ? { operation: 'cluster' } : {}),
+    sourceNetworkFee: preview.sourceNetworkFee,
+    ...(fee
+      ? {
+          sourceEvmFee: {
+            transactionType: fee.transactionType ?? 'eip1559',
+            gasLimit: fee.gasLimit,
+            ...(fee.maxFeePerGasWei ? { maxFeePerGasWei: fee.maxFeePerGasWei } : {}),
+            ...(fee.maxPriorityFeePerGasWei
+              ? { maxPriorityFeePerGasWei: fee.maxPriorityFeePerGasWei }
+              : {}),
+            ...(fee.gasPriceWei ? { gasPriceWei: fee.gasPriceWei } : {})
+          }
+        }
+      : {})
+  }
+  return {
+    request,
+    review,
+    fee: preview.sourceNetworkFee,
+    native: route.asset.asset.kind === 'native'
+  }
+}
+
+export type GasFundedShieldMove = NonNullable<
+  Awaited<ReturnType<typeof previewGasFundedShieldMove>>
+> & { key: string }
+
+export function shieldMoveGasDraft(move: GasFundedShieldMove, nativeBalance: string) {
+  return buildConfidentialGasStationDraft({
+    intentKey: move.key,
+    chainId: move.request.source.chainId,
+    sourceAddress: move.review.sourceAddress,
+    nativeBalance,
+    nativePrincipal: move.native ? move.request.source.amountRaw : '0',
+    fee: move.fee
+  })
+}
+
+export function shieldMoveGasSubmission(
+  move: GasFundedShieldMove,
+  nativeBalance: string,
+  feeAssetId: string
+) {
+  const { request, review } = move
+  return buildConfidentialGasStationSubmission({
+    draft: shieldMoveGasDraft(move, nativeBalance),
+    request,
+    expiresAt: review.expiresAt,
+    activity: {
+      recipientAddress: review.destinationAddress || review.sourceAddress,
+      recipientChainId: request.destination.chainId,
+      assetId: request.source.assetId,
+      amountRaw: request.source.amountRaw,
+      feeAssetId
+    }
+  })
 }
 
 export function buildConfidentialSendPending(

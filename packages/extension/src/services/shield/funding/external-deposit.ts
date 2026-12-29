@@ -83,7 +83,8 @@ export type ExternalShieldDepositScope = Pick<
 >
 
 export function matchesExternalShieldDepositRequest(
-  record: ExternalShieldDeposit,
+  record: ExternalShieldDepositScope &
+    Pick<ExternalShieldDeposit, 'requestId' | 'dappSiteFingerprint'>,
   scope: ExternalShieldDepositScope,
   requestId: string,
   dappSiteFingerprint: string | undefined
@@ -171,12 +172,14 @@ export function assertReviewedShieldZcashDeposit(
   }
 }
 
-export function isExternalShieldDepositAwaitingSubmission(record: ExternalShieldDeposit): boolean {
+export function isExternalShieldDepositAwaitingSubmission(
+  record: Pick<ExternalShieldDeposit, 'phase' | 'originTxHash'>
+): boolean {
   return record.phase === 'awaiting-payment' && !record.originTxHash
 }
 
 export function assertExternalShieldDepositQuoteFresh(
-  record: ExternalShieldDeposit,
+  record: ExternalShieldDepositLifecycle,
   now: number
 ): void {
   if (isExternalShieldDepositExpired(record, now)) {
