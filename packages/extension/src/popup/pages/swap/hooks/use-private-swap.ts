@@ -78,6 +78,7 @@ import {
   previewClusterFeeTier
 } from '@/services/shield/funding/client'
 import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
+import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
 import {
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
@@ -587,8 +588,9 @@ export function usePrivateSwap(
           asset => asset.asset.chainId === from.chain.chain.id && asset.asset.kind === 'native'
         ) ?? null)
       : null
+  const { customGas, picker: feePicker } = swapFeeControls(from?.chain.chain.family)
   const formFeeRequest =
-    previewRequest && (gasStationSupported || from?.chain.chain.family === 'evm')
+    previewRequest && (gasStationSupported || customGas)
       ? {
           ...previewRequest,
           feeSelection:
@@ -1021,18 +1023,11 @@ export function usePrivateSwap(
       networkFee: currentFormFee
         ? `${formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)} ${currentFormFee.symbol}`
         : undefined,
-      feeFamily:
-        from?.chain.chain.family === 'evm' || from?.chain.chain.family === 'near'
-          ? from.chain.chain.family
-          : null,
+      feePicker: customGas ? feePicker : null,
       feeUnavailable: Boolean(formFeeRequest && !currentFormFee && !formNetworkFee.loading),
       feeError: formNetworkFee.error,
       gasStationSupported,
       gasChainId: from?.chain.chain.id ?? '',
-      gasFamily:
-        from?.chain.chain.family === 'evm' || from?.chain.chain.family === 'near'
-          ? from.chain.chain.family
-          : null,
       gasFeeAmountRaw: stationFeeAmountRaw,
       gasFeeLoading: formNetworkFee.loading,
       gasNativeDecimals: nativeFeeAsset?.metadata.decimals ?? 18,
@@ -1075,6 +1070,8 @@ export function usePrivateSwap(
     formNetworkFee.value,
     gasFeeSelection,
     gasStationSupported,
+    customGas,
+    feePicker,
     nativeFeeAsset,
     nearMessageKey,
     stationFeeAmountRaw,

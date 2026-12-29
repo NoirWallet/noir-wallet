@@ -1,35 +1,16 @@
 import type { Network } from '@/types'
-import { isChainFamilyEnabled } from '@/config/multichain-feature-flags'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
-import { networkSwitchBitcoinDerivation } from '../bootstrap/context'
-import { nearBetaEnabled } from '../bootstrap/feature-flags'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import {
+  createSoftwareAccountPlanner,
+  deriveSoftwareAccountMetadata,
+  prepareCurrentAccountSync
+} from '../chains/software-network-accounts'
+import { zcashNetworkMetadata } from '../bootstrap/chain-runtime'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import {
-  isAccountChainEnabled,
-  isAccountNetworkEnabled
-} from '@/core/wallet/account-network-selection'
-import {
-  hasSoftwareNetworkAccountPolicy,
-  softwareNetworkAccounts
-} from '@/core/wallet/software-network-accounts'
 import { rehydrateWalletStore, useWalletStore, flushWalletStore } from '@/store/wallet-store'
-import { getNearNetworkConfig } from '@/config/networks'
-import { createExtensionNearIdentityPinStore } from '../chains/near/near-identity-pin'
-import {
-  deriveSoftwareEd25519NetworkMetadata,
-  softwareNearAccountPresence
-} from './software-ed25519-metadata'
 import type { NetworkAccountMetadataInput } from '@/infrastructure/keyring/network-account-metadata-coordinator'
-import { parseKeyDomainId } from '@/core/keyring/domain'
-import { parseAccountId } from '@/core/accounts/domain'
-import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
-
-const enabledAccountFamilies = Object.keys(softwareNetworkAccounts)
-  .filter(hasSoftwareNetworkAccountPolicy)
-  .filter(family => isChainFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__))
 
 export async function prepareSoftwareWalletNetworkMetadata(
   target: Network
@@ -38,7 +19,6 @@ export async function prepareSoftwareWalletNetworkMetadata(
   const wallets = useWalletStore
     .getState()
     .wallets.filter(wallet => !isZcashHardwareKeySource(wallet.keySource))
-  const nearChainId = getNearNetworkConfig(target).chainId
   const switching =
     target !== DEFAULT_NETWORK || target !== useWalletStore.getState().currentNetwork
   if (!wallets.length) {
@@ -48,9 +28,7 @@ export async function prepareSoftwareWalletNetworkMetadata(
     }
     return
   }
-  const inventory = await credentialLifecycle.readNetworkMetadataInventory(target)
-  const nearIdentityPins =
-    nearBetaEnabled && target === 'mainnet' ? createExtensionNearIdentityPinStore() : null
+  const planAccount = await createSoftwareAccountPlanner(target, switching)
   const metadata: NetworkAccountMetadataInput[] = []
   let boundWalletId: string | undefined
   let projectionChanged = switching
@@ -58,69 +36,28 @@ export async function prepareSoftwareWalletNetworkMetadata(
   for (const wallet of wallets) {
     const pending = []
     for (const account of wallet.accounts) {
-      const { nearChainIds, complete } = inventory(wallet.id, account)
-      const families = enabledAccountFamilies.filter(family => {
-        const policy = softwareNetworkAccounts[family]
-        return (
-          policy.selection === 'all' ||
-          isAccountChainEnabled(account, target, family, policy.chainId(target))
-        )
-      })
-      const nearEnabled = nearBetaEnabled && isAccountNetworkEnabled(account, target, 'near')
-      const nearIdentityPin =
-        nearEnabled && nearIdentityPins
-          ? await nearIdentityPins.read({
-              network: 'mainnet',
-              walletId: wallet.id,
-              accountId: account.id
-            })
-          : null
-      if (!switching && complete(families, nearEnabled, nearIdentityPin)) continue
-      const nearPresence = softwareNearAccountPresence(nearChainIds, nearChainId)
-      pending.push({ account, families, nearPresence, nearIdentityPin, nearEnabled })
+      const plan = await planAccount(wallet.id, account)
+      if (plan) pending.push(plan)
     }
     if (!pending.length) continue
     if (!(await credentialSession.bindZcashCredential(wallet.id))) {
       throw new Error('The Wallet credential session expired. Unlock and try again.')
     }
     boundWalletId = wallet.id
-    const zcashAddresses = await backgroundZcashWalletRuntime.deriveSoftwareWalletAddresses(
+    const zcashAddresses = await zcashNetworkMetadata.deriveSoftwareWalletAddresses(
       wallet.id,
       target,
       new Set(pending.map(item => item.account.id))
     )
-    for (const { account, families, nearPresence, nearIdentityPin, nearEnabled } of pending) {
-      const zcash = zcashAddresses[account.id]
-      if (!zcash) throw new Error('Unable to derive the target Zcash Account')
-      const bitcoin = await networkSwitchBitcoinDerivation.deriveAddress(
-        parseKeyDomainId(wallet.id),
-        {
-          chainId: parseChainId(getBitcoinChainId(target)).id,
-          addressType: 'p2wpkh',
-          accountIndex: account.derivationIndex,
-          change: false,
-          addressIndex: 0
-        }
+    for (const plan of pending) {
+      metadata.push(
+        await deriveSoftwareAccountMetadata(
+          wallet.id,
+          target,
+          plan,
+          zcashAddresses[plan.account.id]
+        )
       )
-      const accounts = await deriveSoftwareEd25519NetworkMetadata({
-        keyDomainId: wallet.id,
-        accountIndex: account.derivationIndex,
-        network: target,
-        publicFamilies: families,
-        nearEnabled: nearEnabled && (nearPresence !== 'current' || nearIdentityPin !== null),
-        nearAccountPresence: nearPresence,
-        nearIdentityPin
-      })
-      metadata.push({
-        keyDomainId: parseKeyDomainId(wallet.id),
-        accountId: parseAccountId(account.id),
-        accountIndex: account.derivationIndex,
-        zcashNetwork: target,
-        zcashChainId: getZcashChainId(target),
-        zcashAddresses: zcash,
-        bitcoin,
-        ...accounts
-      })
     }
   }
   if (metadata.length > 0) {
@@ -162,10 +99,7 @@ export async function prepareSoftwareWalletNetworkMetadata(
 }
 
 export async function synchronizeCurrentSoftwareWalletNetworkMetadata(): Promise<void> {
-  if (nearBetaEnabled) {
-    await credentialLifecycle.reconcileImportedNearAccounts(DEFAULT_NETWORK)
-  }
-  if (enabledAccountFamilies.length === 0 && !nearBetaEnabled) return
+  if (!(await prepareCurrentAccountSync(DEFAULT_NETWORK))) return
   const boundWalletId = await prepareSoftwareWalletNetworkMetadata(DEFAULT_NETWORK)
   const currentWalletId = useWalletStore.getState().currentWalletId
   if (!boundWalletId || boundWalletId === currentWalletId) return

@@ -115,7 +115,7 @@ export interface TransactionParty {
   readonly address: string
 }
 
-export interface TransactionIntentSnapshot {
+export interface TransactionIntentSnapshot extends Readonly<Partial<TransactionIntentDetails>> {
   readonly schemaVersion: 1
   readonly direction: TransactionDirection
   readonly primaryAmount?: TransactionAssetAmount
@@ -125,15 +125,18 @@ export interface TransactionIntentSnapshot {
   readonly networkFee?: TransactionAssetAmount
   readonly sender?: TransactionParty
   readonly recipient?: TransactionParty
-  readonly protocol?: TransactionProtocolBinding
-  readonly shield?: Readonly<{
+}
+
+export interface TransactionIntentDetails {
+  protocol: TransactionProtocolBinding
+  shield: Readonly<{
     readonly schemaVersion: 1
     readonly operation: 'deposit' | 'withdraw' | 'cluster' | 'swap' | 'confidential-transfer'
     readonly sourceDomain: 'public' | 'private' | 'shield'
     readonly destinationDomain: 'public' | 'private' | 'shield'
     readonly errorStatus?: 'APP_FEE_REJECTED_2002'
   }>
-  readonly evm?: Readonly<{
+  evm: Readonly<{
     readonly schemaVersion: 1
     readonly nonce: string
     readonly maxFeePerGasWei: string
@@ -142,7 +145,7 @@ export interface TransactionIntentSnapshot {
     readonly methodSelector?: string
     readonly unsignedTransaction?: TransactionEvmUnsignedTransaction
   }>
-  readonly nearAction?: Readonly<{
+  nearAction: Readonly<{
     readonly schemaVersion: 1
     readonly action: 'add-key' | 'delete-key'
     readonly publicKey?: string

@@ -1,12 +1,14 @@
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { backgroundState } from '../bootstrap/runtime-state'
-import { accountNotifications } from '../bootstrap/chain-runtime'
+import {
+  accountNotifications,
+  zcashSession as backgroundZcashWalletRuntime
+} from '../bootstrap/chain-runtime'
 import { backgroundServices } from '../bootstrap/services'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from './software-network-metadata'
 import { confidentialFundingStore, mempool } from '../bootstrap/context'
 import { cancelDeviceInteractions } from '../bootstrap/device-interactions'
 import { notifyEvmAccountsChanged } from '../dapp/dapp-network'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { dappHandler } from '../dapp/dapp-handler'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'

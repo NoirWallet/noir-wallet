@@ -16,7 +16,7 @@ import type {
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import type { zcashProvisioning } from '../bootstrap/chain-runtime'
 import { type MnemonicWordCount } from '@/config/wallet'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { generateCanonicalMnemonic } from '@/infrastructure/keyring/multichain/canonical-mnemonic-generator'
@@ -69,7 +69,9 @@ export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddres
 }
 
 export interface SoftwareWalletPreviewDependencies {
-  readonly matchExistingMnemonic?: (mnemonic: string) => Promise<MatchedSoftwareWallet | null>
+  readonly matchExistingMnemonic: (
+    mnemonic: string
+  ) => Promise<MatchedSoftwareWallet | null | undefined>
   readonly importedNearAccountId?: (walletId: string) => Promise<string | null>
   readonly deriveNearPreviewKeys?: (input: {
     readonly wordCount: 12 | 24
@@ -82,14 +84,12 @@ export async function previewSoftwareWalletAddresses(
     readonly mnemonic: string
     readonly selectedNetworkFamilies: readonly AccountNetworkFamily[]
   },
-  dependencies: SoftwareWalletPreviewDependencies = {}
+  dependencies: SoftwareWalletPreviewDependencies
 ): Promise<SoftwareWalletAddressPreviewResult> {
   const mnemonic = normalizeMnemonic(input.mnemonic)
   const families = importNetworkFamilies(input.selectedNetworkFamilies)
   if (!families) throw new Error('Select at least one supported network')
-  const matched = await (dependencies.matchExistingMnemonic ?? matchExistingSoftwareMnemonic)(
-    mnemonic
-  )
+  const matched = await dependencies.matchExistingMnemonic(mnemonic)
   const matchingWallet = matched
     ? {
         walletId: matched.walletId,
@@ -189,12 +189,6 @@ export async function previewSoftwareWalletAddresses(
   }
 }
 
-async function matchExistingSoftwareMnemonic(
-  mnemonic: string
-): Promise<MatchedSoftwareWallet | null> {
-  return (await backgroundZcashWalletRuntime.findMatchingUnlockedMnemonic(mnemonic)) ?? null
-}
-
 function mnemonicWordCount(mnemonic: string): 12 | 24 {
   return mnemonic.split(' ').length === 24 ? 24 : 12
 }
@@ -255,19 +249,22 @@ async function requireProvisioningPassword(): Promise<string> {
   return credentialSession.getProvisioningPassword()
 }
 
-async function ensureBackgroundPassword(password: string): Promise<void> {
+async function ensureBackgroundPassword(
+  password: string,
+  runtime: typeof zcashProvisioning
+): Promise<void> {
   await rehydrateWalletStore()
-  await backgroundZcashWalletRuntime.initialize()
-  const currentPassword = backgroundZcashWalletRuntime.getSessionPassword()
+  await runtime.initialize()
+  const currentPassword = runtime.getSessionPassword()
   if (currentPassword === password) return
   if (currentPassword !== null) throw new Error('Wallet provisioning session is invalid')
 
   if (useWalletStore.getState().wallets.length === 0) {
-    backgroundZcashWalletRuntime.establishProvisioningPasswordForEmptyRetainedInventory(password)
+    runtime.establishProvisioningPasswordForEmptyRetainedInventory(password)
     return
   }
 
-  const unlocked = await backgroundZcashWalletRuntime.unlock(password, {
+  const unlocked = await runtime.unlock(password, {
     skipFailCount: true,
     allowMissingCredentialRecovery: true
   })
@@ -276,8 +273,8 @@ async function ensureBackgroundPassword(password: string): Promise<void> {
   }
 }
 
-async function lockProvisioningSession(): Promise<void> {
-  await Promise.allSettled([backgroundZcashWalletRuntime.lock(), credentialSession.lock()])
+async function lockProvisioningSession(runtime: typeof zcashProvisioning): Promise<void> {
+  await Promise.allSettled([runtime.lock(), credentialSession.lock()])
 }
 
 async function sessionStillCommitted(unlockEpoch: string): Promise<boolean> {
@@ -355,6 +352,7 @@ export async function generatePrimaryWalletMnemonic(
 
 export async function provisionPrimarySoftwareWallet(
   input: ProvisionPrimarySoftwareWalletInput,
+  runtime: typeof zcashProvisioning,
   synchronizeNetworkMetadata?: () => Promise<void>
 ): Promise<AddSoftwareWalletResult> {
   if (input.mode !== 'create' && input.mode !== 'import') {
@@ -374,8 +372,8 @@ export async function provisionPrimarySoftwareWallet(
     const stagedKind = await takeNearMnemonicCreateKind()
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
     await rehydrateWalletStore()
-    await backgroundZcashWalletRuntime.initialize()
-    await backgroundZcashWalletRuntime.importWallet(
+    await runtime.initialize()
+    await runtime.importWallet(
       mnemonic,
       input.password,
       accountName,
@@ -425,7 +423,7 @@ export async function provisionPrimarySoftwareWallet(
     })
   } catch (error) {
     await logProvisioningFailure(stage, committedEpoch)
-    await lockProvisioningSession()
+    await lockProvisioningSession(runtime)
     throw error
   } finally {
     syncScheduler.resumeAfterTx()
@@ -434,6 +432,7 @@ export async function provisionPrimarySoftwareWallet(
 
 export async function addSoftwareWallet(
   input: AddSoftwareWalletInput,
+  runtime: typeof zcashProvisioning,
   synchronizeNetworkMetadata?: () => Promise<void>
 ): Promise<AddSoftwareWalletResult> {
   const mnemonic = normalizeMnemonic(input.mnemonic)
@@ -449,7 +448,7 @@ export async function addSoftwareWallet(
   try {
     const stagedKind = await takeNearMnemonicCreateKind()
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
-    await ensureBackgroundPassword(password)
+    await ensureBackgroundPassword(password, runtime)
     const knownWalletIds = new Set(useWalletStore.getState().wallets.map(wallet => wallet.id))
     let created: { walletId: string; reimportedAccountId?: string }
     let descriptor: Awaited<ReturnType<typeof credentialSession.unlock>>
@@ -457,20 +456,15 @@ export async function addSoftwareWallet(
     try {
       created =
         input.mode === 'create'
-          ? await backgroundZcashWalletRuntime.addNewWallet(
-              mnemonic,
-              undefined,
-              accountName,
-              selectedNetworkFamilies
-            )
-          : await backgroundZcashWalletRuntime.addImportedWallet(
+          ? await runtime.addNewWallet(mnemonic, undefined, accountName, selectedNetworkFamilies)
+          : await runtime.addImportedWallet(
               mnemonic,
               undefined,
               birthdayHeight,
               accountName,
               selectedNetworkFamilies
             )
-      await backgroundZcashWalletRuntime.lock()
+      await runtime.lock()
       descriptor = await credentialSession.unlock(password)
       if (!descriptor) throw new Error('Credential provisioning produced an empty session')
     } finally {
@@ -482,7 +476,7 @@ export async function addSoftwareWallet(
         ? knownWalletIds.has(created.walletId)
         : reimportedAccountId !== undefined
 
-    const unlocked = await backgroundZcashWalletRuntime.unlock(password, { skipFailCount: true })
+    const unlocked = await runtime.unlock(password, { skipFailCount: true })
     if (!unlocked.success) throw new Error('Wallet provisioning could not restore the wallet')
 
     const currentWalletId = useWalletStore.getState().currentWalletId
@@ -523,7 +517,7 @@ export async function addSoftwareWallet(
     })
   } catch (error) {
     await logProvisioningFailure(stage, committedEpoch)
-    await lockProvisioningSession()
+    await lockProvisioningSession(runtime)
     throw error
   } finally {
     syncScheduler.resumeAfterTx()

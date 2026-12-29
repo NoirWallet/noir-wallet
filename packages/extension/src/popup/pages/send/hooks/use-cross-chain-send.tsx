@@ -22,13 +22,8 @@ import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/services/send/evm-send-catalog'
-import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
-import {
-  previewSwapFormEvmTier,
-  swapFormEvmTierMaximumFeeWei
-} from '@/services/swap/swap-network-fee'
+import { publicSendFees } from '@/services/swap/swap-fee-workflow'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
-import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { usePublicSendRecipient } from './use-public-send-recipient'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
@@ -233,11 +228,7 @@ export function useCrossChainSend(options: {
   })
   const combinedLimit = state.pendingApproval?.combined?.limit
   const combinedFeeAsset =
-    state.preparedTransfer?.family === 'evm'
-      ? state.preparedTransfer.source.networkFeeAsset
-      : flow.walletOwnedSource?.family === 'evm'
-        ? flow.walletOwnedSource.networkFeeAsset
-        : null
+    state.preparedTransfer?.source.networkFeeAsset ?? flow.walletOwnedSource?.networkFeeAsset
   const combinedNetworkFee =
     combinedLimit && combinedFeeAsset
       ? {
@@ -299,59 +290,20 @@ export function useCrossChainSend(options: {
       : !recipient
         ? t('swap.maxAddress')
         : t('swap.maxUnavailable')
-  const previewFormEvmFee =
-    formFee.evm && flow.walletOwnedSource?.family === 'evm'
-      ? previewSwapFormEvmTier(
-          formFee.evm,
-          feeTier,
-          flow.walletOwnedSource.networkFeeAsset.metadata.decimals
-        )
-      : formFee.evm
-  const previewFormNearFundingAmount =
-    formFee.near && flow.walletOwnedSource?.family === 'near'
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: flow.walletOwnedSource.networkFeeAsset.balance.availableRaw,
-          nativePrincipal:
-            flow.walletOwnedSource.asset.asset.kind === 'native' ? (quotedSourceRaw ?? '0') : '0',
-          maximumNetworkFee: formFee.near.maximumNetworkFee,
-          storageReserve: formFee.near.storageReserve,
-          attachedDeposits: formFee.near.attachedDeposits
-        })
-      : null
-  const reviewedFeeRaw = state.preparedTransfer
-    ? (getQuoteDepositReviewFee(state.preparedTransfer)?.amountRaw ?? null)
-    : null
-  const reviewStationFeeRaw =
-    flow.walletOwnedSource?.family === 'near'
-      ? state.signingReview?.kind === 'batch'
-        ? nearGasStationPreviewFundingAmount({
-            nativeBalance: flow.walletOwnedSource.networkFeeAsset.balance.availableRaw,
-            nativePrincipal:
-              flow.walletOwnedSource.asset.asset.kind === 'native'
-                ? (state.review?.amountIn ?? '0')
-                : '0',
-            maximumNetworkFee: state.signingReview.review.networkFeeYocto,
-            storageReserve: state.signingReview.review.storageReserveYocto,
-            attachedDeposits: state.signingReview.review.attachedDepositsYocto
-          })
-        : reviewedFeeRaw
-      : flow.walletOwnedSource?.family === 'evm'
-        ? (reviewedFeeRaw ?? previewFormEvmFee?.amountRaw ?? null)
-        : null
-  const stationFeeAmountRaw =
-    flow.walletOwnedSource?.family === 'near'
-      ? (previewFormNearFundingAmount ?? reviewStationFeeRaw)
-      : (previewFormEvmFee?.amountRaw ?? reviewStationFeeRaw)
+  const fees = publicSendFees({
+    source: flow.walletOwnedSource,
+    preview: formFee.preview,
+    prepared: state.preparedTransfer,
+    signing: state.signingReview,
+    tier: feeTier,
+    crossChain: { quotedRaw: quotedSourceRaw, reviewedRaw: state.review?.amountIn }
+  })
   const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
     flow,
     formFee.loading,
-    stationFeeAmountRaw,
-    previewFormEvmFee?.feeEstimate.l1FeeWei ?? null,
-    flow.walletOwnedSource?.family === 'near'
-      ? (previewFormNearFundingAmount ?? reviewStationFeeRaw)
-      : formFee.evm
-        ? (swapFormEvmTierMaximumFeeWei(formFee.evm)?.standard ?? null)
-        : reviewStationFeeRaw
+    fees.amountRaw,
+    fees.gas?.feeEstimate.l1FeeWei ?? null,
+    fees.standardRaw
   )
   const sourceAccountName = flow.walletOwnedSource
     ? (activeAccount?.accountDisplayName ?? undefined)
@@ -442,8 +394,7 @@ export function useCrossChainSend(options: {
     maxDisabledReason,
     onRetryQuote,
     retryCatalog,
-    previewFormEvmFee,
-    previewFormNearFundingAmount,
+    fees,
     stationFee,
     gasBalanceNotice,
     sourceAccountName,

@@ -5,7 +5,6 @@ import {
   resolvePersistedAutoLockMs
 } from '@/infrastructure/persistence/wallet-settings-storage'
 import { backgroundState } from '../bootstrap/runtime-state'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialSession } from './credential-session'
 import {
@@ -23,18 +22,18 @@ const readAutoLockDuration = async () => {
   )
 }
 
-export function createAutoLockCoordinator(): AutoLockCoordinator {
+export function createAutoLockCoordinator(session: { isLocked(): boolean }): AutoLockCoordinator {
+  const hasUnlockedRuntime = () => !session.isLocked() || backgroundState.walletLockCleanupPending
   return new AutoLockCoordinator({
     readLastActivityTime: () => SecureStorage.getLastActivityTime(),
     readAutoLockMs: readAutoLockDuration,
     hasUnlockSession: () => credentialSession.hasUnlockSession(),
-    hasUnlockedRuntime: () =>
-      !backgroundZcashWalletRuntime.isLocked() || backgroundState.walletLockCleanupPending,
+    hasUnlockedRuntime,
     lockOrphanedRuntime: () =>
       enqueueWalletSessionTransition(async () => {
         // Check again after that transition to avoid locking a completed unlock.
         if (await credentialSession.hasUnlockSession()) return 'active' as const
-        if (!backgroundZcashWalletRuntime.isLocked() || backgroundState.walletLockCleanupPending) {
+        if (hasUnlockedRuntime()) {
           await completeWalletLock(beginWalletLockQuiesce())
         }
         return 'locked' as const
@@ -53,11 +52,7 @@ export function createAutoLockCoordinator(): AutoLockCoordinator {
         ) {
           return 'active' as const
         }
-        if (
-          hasSession ||
-          !backgroundZcashWalletRuntime.isLocked() ||
-          backgroundState.walletLockCleanupPending
-        ) {
+        if (hasSession || hasUnlockedRuntime()) {
           await completeWalletLock(beginWalletLockQuiesce())
         }
         return 'locked' as const

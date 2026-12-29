@@ -22,7 +22,8 @@ import {
   rheaSwapClient,
   type RheaExecutionReview
 } from './rhea/rhea-swap-client'
-import { assertSwapReviewMatchesRequest, type SwapFormEvmFeePreview } from './swap-network-fee'
+import { assertSwapReviewMatchesRequest } from './swap-network-fee'
+import { matchesFeeSource, type SwapFeePreview } from './swap-fee-workflow'
 import type { buildLiveSwapQuoteRequest } from './swap-page-model'
 import { SWAP_PROVIDER_UNAVAILABLE } from './swap-quote-error-message'
 
@@ -37,7 +38,7 @@ type ReviewPolicy =
   | {
       kind: 'swap'
       finalized?: { quote: RheaSwapQuoteView; review: RheaSwapReviewView }
-      formFee: { review: RheaSwapReviewView | null; evm: SwapFormEvmFeePreview | null }
+      formFee: { review: RheaSwapReviewView | null; preview: SwapFeePreview | null }
       selectedProvider: () => string | null
       recovery?: { reuseApprovedQuote: boolean; onRefresh: () => void }
       onQuote: (quote: RheaSwapQuoteView) => void
@@ -143,7 +144,9 @@ async function prepareBoundWallet(
     const preview =
       !policy.recovery &&
       policy.formFee.review?.quoteHandle === review.quoteHandle &&
-      policy.formFee.evm
+      policy.formFee.preview?.kind === 'gas' &&
+      matchesFeeSource(policy.formFee.preview, source) &&
+      policy.formFee.preview
     if (preview) {
       return {
         kind: 'estimated' as const,

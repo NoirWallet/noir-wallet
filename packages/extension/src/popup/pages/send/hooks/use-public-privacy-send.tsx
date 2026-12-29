@@ -5,7 +5,6 @@ import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
-import { isFundingSource } from '@/core/zcash/address'
 import { readTransferFeeState } from '@/popup/pages/transactions/locked-page/route'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
@@ -17,7 +16,7 @@ import {
 } from '@/services/workflows/send-privately'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
 import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
-import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer-client'
+import { publicSendFees } from '@/services/swap/swap-fee-workflow'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 
@@ -76,14 +75,8 @@ export function usePublicPrivacySend() {
     }
   }, [navigate, params, resumeApprovalId])
 
-  const fundingSource =
-    route && 'fundingSource' in route && isFundingSource(route.fundingSource)
-      ? route.fundingSource
-      : undefined
-  const sourceAddress =
-    route && 'sourceAddress' in route && typeof route.sourceAddress === 'string'
-      ? route.sourceAddress
-      : undefined
+  const fundingSource = route?.fundingSource
+  const sourceAddress = route?.sourceAddress
   const config = useMemo(
     () => ({
       purpose: 'public-private-send' as const,
@@ -146,21 +139,18 @@ export function usePublicPrivacySend() {
   } = flow.state
   const { formFee, feeTier, formFeeEdit, selectFormFee, sourceNetworkFee, formAppFee } =
     usePublicSendFee(flow, route ? 'public-private-send' : null, 'basic', carried.feeSelection)
-  const previewFormNearFundingAmount = formFee.near?.fundingAmountRaw ?? null
-  const stationFeeAmountRaw =
-    flow.walletOwnedSource?.family === 'near'
-      ? (previewFormNearFundingAmount ??
-        (signingReview?.kind === 'batch' ? signingReview.review.networkFeeYocto : null))
-      : (formFee.evm?.amountRaw ??
-        (preparedTransfer?.family === 'evm'
-          ? getQuoteDepositReviewFee(preparedTransfer)?.amountRaw
-          : null) ??
-        null)
+  const fees = publicSendFees({
+    source: flow.walletOwnedSource,
+    preview: formFee.preview,
+    prepared: preparedTransfer,
+    signing: signingReview,
+    tier: feeTier
+  })
   const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
     flow,
     formFee.loading,
-    stationFeeAmountRaw,
-    formFee.evm?.feeEstimate.l1FeeWei ?? null
+    fees.amountRaw,
+    fees.gas?.feeEstimate.l1FeeWei ?? null
   )
   const formFeePending =
     Boolean(quote) &&
@@ -270,7 +260,7 @@ export function usePublicPrivacySend() {
     formFeeEdit,
     selectFormFee,
     sourceNetworkFee,
-    previewFormNearFundingAmount,
+    fees,
     stationFee,
     gasBalanceNotice,
     canGetQuote,

@@ -2,7 +2,6 @@ import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repos
 import { ChromeConfidentialFundingStore } from '../confidential/confidential-funding-store'
 import { ChainEndpointSettingsCoordinator } from '../settings/chain-endpoint-settings'
 import { EvmDAppNetworkSwitchCoordinator } from '../dapp/evm/evm-dapp-network-switch'
-import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { credentialSession } from '../wallet/credential-session'
 import { registerZcashMempool } from '../chains/zcash/zcash-mempool'
@@ -13,9 +12,6 @@ export const walletStorageRepository = new IndexedDbStorageV2Repository()
 export const confidentialFundingStore = new ChromeConfidentialFundingStore()
 export const chainEndpointSettingsCoordinator = new ChainEndpointSettingsCoordinator()
 export const evmDAppNetworkSwitchCoordinator = new EvmDAppNetworkSwitchCoordinator()
-export const networkSwitchBitcoinDerivation = new BitcoinMultichainDerivationClient({
-  credentials: credentialSession
-})
 export const NETWORK_MODE_RESTART_ALARM = 'network-mode-restart'
 export const tokenDiscoveryRefreshes = new InFlightRequests<void>()
 export const zeroIndexerUpdateQueue = new SerialTaskQueue()

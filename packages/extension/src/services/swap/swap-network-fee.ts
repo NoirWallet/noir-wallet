@@ -151,6 +151,20 @@ export async function estimateSwapFormEvmFee(input: {
   }
 }
 
+export function batchFundingAmount(
+  source: WalletOwnedQuoteAsset,
+  amountRaw: string,
+  fees: Pick<SwapFormNearFeePreview, 'maximumNetworkFee' | 'storageReserve' | 'attachedDeposits'>
+) {
+  return nearGasStationPreviewFundingAmount({
+    nativeBalance: source.networkFeeAsset.balance.availableRaw,
+    nativePrincipal: source.asset.asset.kind === 'native' ? amountRaw : '0',
+    maximumNetworkFee: fees.maximumNetworkFee,
+    storageReserve: fees.storageReserve,
+    attachedDeposits: fees.attachedDeposits
+  })
+}
+
 export async function estimateSwapFormNearFee(input: {
   readonly source: Extract<WalletOwnedQuoteAsset, { family: 'near' }>
   readonly review: RheaSwapReviewView
@@ -185,9 +199,7 @@ export async function estimateSwapFormNearFee(input: {
       maximumNetworkFee,
       storageReserve,
       attachedDeposits,
-      fundingAmountRaw: nearGasStationPreviewFundingAmount({
-        nativeBalance: input.source.networkFeeAsset.balance.availableRaw,
-        nativePrincipal: input.source.asset.asset.kind === 'native' ? input.review.amountIn : '0',
+      fundingAmountRaw: batchFundingAmount(input.source, input.review.amountIn, {
         maximumNetworkFee,
         storageReserve,
         attachedDeposits

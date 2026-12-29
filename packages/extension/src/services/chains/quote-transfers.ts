@@ -1,10 +1,11 @@
 import { selectTransferOperations, transferAdapters } from './transfer-adapters'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { SwapExecution } from '@/services/clients/crosschain-dex/protocol'
+import type { liveFeePolicy } from '@/services/send/network-fee-presentation'
 
 const quoteOperations = ['estimateMaximum', 'quote', 'reject', 'reviewFee'] as const
 
-type QuoteFeeCapabilities = Readonly<{ tiers?: true; gasStation?: true }>
+type QuoteFeeCapabilities = Readonly<{ tiers?: keyof typeof liveFeePolicy; gasStation?: true }>
 
 function quoteAdapter<
   Client,
@@ -27,9 +28,9 @@ function quoteAdapter<
 
 const { bitcoin, evm, near, solana } = transferAdapters
 export const quoteTransferAdapters = Object.freeze({
-  bitcoin: quoteAdapter(bitcoin, bitcoin.withClient, ['bitcoin-transfer'], { tiers: true }),
+  bitcoin: quoteAdapter(bitcoin, bitcoin.withClient, ['bitcoin-transfer'], { tiers: 'bitcoin' }),
   evm: quoteAdapter(evm, evm.withClient, ['evm-transaction', 'evm-signature'], {
-    tiers: true,
+    tiers: 'evm',
     gasStation: true
   }),
   near: quoteAdapter(near, near.withClient, ['near-transaction-batch'], { gasStation: true }),

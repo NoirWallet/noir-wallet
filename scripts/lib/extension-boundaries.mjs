@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import tseslint from 'typescript-eslint'
+import { CHAIN_FAMILIES } from '../../packages/extension/src/config/multichain-feature-flags.ts'
 
 export const sourceRoot = fileURLToPath(new URL('../../packages/extension/src/', import.meta.url))
 const runtimes = ['popup', 'background']
@@ -64,12 +65,19 @@ const sharedTransferUi = new Set([
   'popup/hooks/useSendReview',
   'popup/pages/send/send-asset-form',
   'popup/pages/send/send-page',
+  'popup/pages/send/hooks/use-public-send-fee',
+  'popup/pages/send/hooks/use-cross-chain-send',
+  'popup/pages/send/hooks/use-public-privacy-send',
+  'popup/pages/send/components/privacy-send-fee-control',
+  'popup/pages/send/cross-chain-send-adapter',
   'popup/pages/shield/form',
   'popup/pages/shield/shield/page',
   'popup/pages/shield/unshield/page'
 ])
 const transactionChainFlows = new Map([
   ['core/transactions/transfer-maximum', null],
+  ['services/send/transfer-maximum', null],
+  ['background/wallet/software-network-metadata', null],
   ['services/activity/activity-transaction-references', null],
   ['services/activity/onchain-transaction-result', null],
   ['services/activity/onchain-transfer-activity', null],
@@ -111,7 +119,6 @@ const genericChainFlows = new Set([
   'services/balance/transport',
   publicChainEntry,
   transferAdapters,
-  'services/send/transfer-maximum',
   'popup/pages/home/utils/home-action-availability',
   'background/messaging/handlers/transfers/operation',
   sendFamilyEntry,
@@ -189,6 +196,18 @@ function isInsideFunction(node, names) {
 }
 
 const familySelector = /^(?:family|\w+Family)$/
+const sharedTransactionModel =
+  /^(?:core\/transactions\/(?:domain\/[^/]+|transaction-result|transfer-maximum)|core\/chains\/contracts\/transaction|services\/send\/transfer-maximum)$/
+const familyNames = CHAIN_FAMILIES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+const familyTypes = familyNames.map(name => name[0].toUpperCase() + name.slice(1)).join('|')
+const chainField = new RegExp(`^(?:${familyNames.join('|')})(?:[A-Z_]|$)`)
+const chainType = new RegExp(`(?:${familyTypes})(?:[A-Z]|$)`)
+const chainImplementation = new RegExp(
+  `^(?:(?:services|infrastructure)/chains/[\\w-]+/|(?:core|services|infrastructure)/chains/(?:${familyNames.join('|')})(?:/|$)|(?:core|infrastructure)/zcash/)`
+)
+const chainFeeHelper = new RegExp(`(?:${familyTypes})\\w*(?:Fee|FeePreviews?|TierPreviews?)$`)
+const runtimeConsumer = /^background\/(?:account|activity|portfolio|wallet)\//
+const chainRuntime = /^background\/chains\/[\w-]+\/[\w-]+-runtime$/
 const chainIdSelector = /^(?:chainId|\w+ChainId)$/
 const assetIdSelector = /^(?:assetId|\w+AssetId)$/
 const namespaceSelector = /^(?:namespace|\w+Namespace)$/
@@ -256,11 +275,12 @@ function isTypeOnlyReference(node) {
 }
 
 function referencesRuntimeExport(declaration, name) {
+  const namedOnly = name instanceof RegExp
   if (declaration.type !== 'ImportDeclaration' && declaration.type !== 'ExportNamedDeclaration') {
-    return true
+    return !namedOnly
   }
   return (
-    !declaration.specifiers.length ||
+    (!namedOnly && !declaration.specifiers.length) ||
     declaration.specifiers.some(specifier => {
       if (specifier.importKind === 'type' || specifier.exportKind === 'type') return false
       const binding =
@@ -269,7 +289,9 @@ function referencesRuntimeExport(declaration, name) {
           : specifier.type === 'ExportSpecifier'
             ? specifier.local
             : undefined
-      return !binding || (binding.name ?? binding.value) === name
+      if (!binding) return !namedOnly
+      const exported = binding.name ?? binding.value
+      return namedOnly ? name.test(exported) : exported === name
     })
   )
 }
@@ -331,6 +353,7 @@ function boundaryVisitors(context, collect) {
   const readers = entry === 'infrastructure/chains/readers'
   const blocksSubmission = transfer || signing || readers
   const [layer, ...directories] = sourcePath(dirname(filename)).split('/')
+  const sharedPopup = layer === 'popup' && (transferUi || generic || transactionScope !== undefined)
   const publicConsumer = layer === 'popup' || (layer === 'services' && directories[0] !== 'chains')
   const references = collect && new Set()
   collect?.set(file, references)
@@ -428,10 +451,19 @@ function boundaryVisitors(context, collect) {
         }
       }
     }
+    const walletClient = /^services\/chains\/[\w-]+\/[\w-]+-wallet-client$/.test(targetModule)
+    const directChainBusiness =
+      sharedPopup &&
+      !walletClient &&
+      !isTransactionExecution(targetModule) &&
+      (chainImplementation.test(targetModule) ||
+        (/^services\/(?:send|swap)\//.test(targetModule) &&
+          referencesRuntimeExport(declaration, chainFeeHelper)))
     if (
       runtimeReference &&
-      ((publicConsumer &&
-        (targetModule === transferAdapters || familyTransferCapability.test(targetModule))) ||
+      (directChainBusiness ||
+        (publicConsumer &&
+          (targetModule === transferAdapters || familyTransferCapability.test(targetModule))) ||
         (layer === 'popup' &&
           targetModule === coreAddresses &&
           referencesRuntimeExport(declaration, 'addressAdapters')) ||
@@ -451,9 +483,15 @@ function boundaryVisitors(context, collect) {
     ) {
       context.report({ node, message: 'Use getTrustedChainAdapter for signing.' })
     }
+    if (runtimeReference && runtimeConsumer.test(entry) && chainRuntime.test(targetModule)) {
+      context.report({
+        node,
+        message: 'Use a registered runtime capability in shared business logic.'
+      })
+    }
     if (publicConsumer && !deviceHandoffs.has(entry)) {
       if (
-        /^services\/chains\/[\w-]+\/[\w-]+-wallet-client$/.test(targetModule) ||
+        walletClient ||
         (layer === 'popup' && targetModule === 'services/chains/wallet-runtime-client')
       ) {
         const declaration = node.parent
@@ -557,6 +595,29 @@ function boundaryVisitors(context, collect) {
   }
 
   return {
+    ...(sharedTransactionModel.test(entry) && {
+      'TSPropertySignature[optional=true]'(node) {
+        if (!chainField.test(propertyName(node, sourceCode))) return
+        let owner = node.parent.parent
+        if (
+          owner.type === 'TSTypeParameterInstantiation' &&
+          owner.parent.typeName?.name === 'Readonly'
+        ) {
+          owner = owner.parent.parent
+        }
+        if (chainType.test(owner.id?.name)) return
+        if (
+          node.parent.type === 'TSTypeLiteral' &&
+          owner.type !== 'TSTypeAliasDeclaration' &&
+          owner.type !== 'TSTypeAnnotation'
+        )
+          return
+        context.report({
+          node,
+          message: 'Keep chain-specific optional fields out of shared transaction models.'
+        })
+      }
+    }),
     ...(layer === 'store' && {
       'Identifier[name="setInterval"]'(node) {
         if (sourceCode.isGlobalReference(node)) {

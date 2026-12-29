@@ -5,6 +5,7 @@ import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { prepareSwapFormReview } from '@/services/swap/swap-network-fee'
 import {
   discardSwapFee,
+  matchesFeeSource,
   prepareSwapFee,
   swapFeeKey,
   waitingForSwapGasCatalog,
@@ -20,14 +21,14 @@ export interface SwapFormNetworkFeeState extends SwapFeeResult {
 
 const idleState: SwapFormNetworkFeeState = {
   review: null,
-  evm: null,
-  bitcoin: null,
-  near: null,
+  preview: null,
   loading: false,
   required: false,
   ready: true,
   error: null
 }
+
+const waitingState = { ...idleState, loading: true, ready: false, required: true }
 
 export function useSwapFormNetworkFee(
   input: SwapFeeInput & {
@@ -137,5 +138,7 @@ export function useSwapFormNetworkFee(
   )
 
   if (!input.purpose && !state.review) return idleState
+  if (state.preview && !matchesFeeSource(state.preview, input.walletOwnedSource))
+    return waitingState
   return input.isZecSource ? { ...state, required: true } : state
 }

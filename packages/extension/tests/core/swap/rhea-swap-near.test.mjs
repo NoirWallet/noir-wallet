@@ -21,6 +21,7 @@ import {
   nearFunctionCallArgBytes
 } from '../../../src/infrastructure/chains/near/near-network-fee.ts'
 import { getNearBatchNetworkFee } from '../../../src/services/swap/swap-page-model.ts'
+import { publicSendFees } from '../../../src/services/swap/swap-fee-workflow.ts'
 import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import { buildNearTransactionPayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -1935,6 +1936,35 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
     expect(() => parseRheaSwapNearTransactionBatchReview({ ...review, networkFeeYocto })).toThrow(
       /network fee/
     )
+  }
+})
+
+test('does not reuse batch funding after the refund account or source asset changes', () => {
+  const source = {
+    family: 'near',
+    sourceAssetId: 'near:mainnet/slip44:397',
+    refundAddress: 'first.near',
+    asset: { asset: { kind: 'native' } },
+    networkFeeAsset: { balance: { availableRaw: '1000' } }
+  }
+  const input = {
+    source,
+    preview: {
+      kind: 'batch',
+      sourceAssetId: source.sourceAssetId,
+      refundAddress: source.refundAddress,
+      maximumNetworkFee: '100',
+      storageReserve: '10',
+      attachedDeposits: '1'
+    },
+    signing: null,
+    prepared: null,
+    tier: 'standard',
+    crossChain: { quotedRaw: '900' }
+  }
+  expect(publicSendFees(input).amountRaw).not.toBeNull()
+  for (const change of [{ refundAddress: 'second.near' }, { sourceAssetId: 'nep141:wrap.near' }]) {
+    expect(publicSendFees({ ...input, source: { ...source, ...change } }).amountRaw).toBeNull()
   }
 })
 

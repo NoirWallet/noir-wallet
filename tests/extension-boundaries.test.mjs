@@ -160,6 +160,16 @@ test('chain implementation tables stay behind the public entry', async () => {
 
 test('shared workflows dispatch by capability but can still verify account and chain identity', async () => {
   for (const [file, source] of [
+    ['services/send/transfer-maximum.ts', "if (source.chainId.startsWith('eip155:')) estimate()"],
+    ['popup/pages/send/hooks/use-public-send-fee.ts', "if (source.family === 'near') quote()"],
+    [
+      'popup/pages/send/cross-chain-send-adapter.tsx',
+      "const { family: kind } = source; if (kind === 'evm') preview()"
+    ],
+    [
+      'background/wallet/software-network-metadata.ts',
+      "switch (family) { case 'newchain': derive() }"
+    ],
     [
       'popup/hooks/useSwapFormNetworkFee.ts',
       "const next = 'newchain'; if (source?.family === next) submit()"
@@ -190,6 +200,65 @@ test('shared workflows dispatch by capability but can still verify account and c
     await rules('core/chains/newchain/validate.ts', "if (scope.family !== 'newchain') reject()"),
     []
   )
+})
+
+test('shared pages use public capabilities and shared background workflows use registered runtimes', async () => {
+  const fee = 'popup/pages/send/hooks/use-public-send-fee.ts'
+  const page = 'popup/pages/send/cross-chain-send-adapter.tsx'
+  const metadata = 'background/wallet/software-network-metadata.ts'
+  const runtime =
+    "import { backgroundZcashWalletRuntime as runtime } from '../chains/zcash/zcash-wallet-runtime'"
+  for (const [file, source] of [
+    [fee, "import { previewFeeZats } from '@/core/zcash/fee-policy'"],
+    [fee, "import model, { getNearBatchNetworkFee as fee } from '@/services/swap/swap-page-model'"],
+    [page, "import('@/services/chains/newchain/estimate')"],
+    [page, "export { estimate as preview } from '@/infrastructure/chains/evm'"],
+    [metadata, runtime],
+    [metadata, "require('../chains/newchain/newchain-runtime')"]
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  for (const [file, source] of [
+    [fee, "import { type EvmFeeSelection } from '@/core/chains/evm/fee-selection'"],
+    [
+      fee,
+      "import { type NearFee, getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'"
+    ],
+    [
+      page,
+      "import { getChainAdapter } from '@/services/chains'; if (source.family !== account.family) reject()"
+    ],
+    [page, "import { NearWalletClientError } from '@/services/chains/near/near-wallet-client'"],
+    [
+      'popup/pages/near/access-keys/page.tsx',
+      "import { read } from '@/services/chains/near/access-keys'"
+    ],
+    [metadata, "import type { Runtime } from '../chains/zcash/zcash-wallet-runtime'"],
+    ['background/bootstrap/chain-runtime.ts', runtime]
+  ]) {
+    assert.deepEqual(await rules(file, source), [], source)
+  }
+})
+
+test('shared transaction models keep chain details in dedicated types', async () => {
+  const maximum = 'services/send/transfer-maximum.ts'
+  const transaction = 'core/transactions/domain/transaction.ts'
+  for (const [file, source] of [
+    [maximum, 'interface TransferMaximum { readonly evmFeeEstimate?: Estimate }'],
+    [maximum, 'function prepare(input: { bitcoinAddressType?: string }) {}'],
+    [transaction, "type TransactionIntent = { 'nearAction'?: Action }"],
+    [transaction, 'type Review = Readonly<{ solanaFee?: Fee }>']
+  ]) {
+    assert.deepEqual(await rules(file, source), [boundary], source)
+  }
+  for (const [file, source] of [
+    [maximum, 'interface TransferMaximum { feeSelection?: EvmFeeSelection; nearby?: boolean }'],
+    [transaction, 'interface EvmTransaction { evmFeeEstimate?: Estimate }'],
+    [transaction, "type Intent = { family: 'near'; nearAction?: Action } | { family: 'evm' }"],
+    ['core/chains/contracts/quote-deposit.ts', 'interface Deposit { nearIntentsBinding?: Binding }']
+  ]) {
+    assert.deepEqual(await rules(file, source), [], source)
+  }
 })
 
 test('quote transfers are available only to internal chain and swap consumers', async () => {

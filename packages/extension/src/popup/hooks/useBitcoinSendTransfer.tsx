@@ -133,8 +133,7 @@ export function useBitcoinSendTransfer({
           createNativeTransferSource({
             asset,
             chain,
-            availableRaw: selectedAvailableRaw,
-            bitcoinAddressType
+            availableRaw: selectedAvailableRaw
           }),
           priceUsd
         ),
@@ -143,10 +142,10 @@ export function useBitcoinSendTransfer({
           source: createNativeTransferSource({
             asset,
             chain,
-            availableRaw: selectedAvailableRaw,
-            bitcoinAddressType
+            availableRaw: selectedAvailableRaw
           }),
           recipient: parsedRecipient ?? '',
+          bitcoinAddressType,
           feeTier
         })
     }

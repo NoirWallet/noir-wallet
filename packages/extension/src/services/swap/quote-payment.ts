@@ -117,15 +117,27 @@ export function buildSwapStationPayment(
   }
 }
 
-export async function reviewZcashDepositFee(
+export function previewDepositFee(
   feeTier: FeeTier,
   feeEstimate: Parameters<typeof selectDepositFee>[0] & {
     feeByTier: Record<FeeTier, number | null>
-    retry: () => void
-  },
-  estimate?: () => Promise<DepositEstimate>
+  }
 ) {
   const selected = selectDepositFee(feeEstimate, feeTier)
+  const feeZats = selected.feeZats ?? previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier])
+  return {
+    selected,
+    amount: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS),
+    symbol: 'ZEC'
+  }
+}
+
+export async function reviewZcashDepositFee(
+  feeTier: FeeTier,
+  feeEstimate: Parameters<typeof previewDepositFee>[1] & { retry: () => void },
+  estimate?: () => Promise<DepositEstimate>
+) {
+  const { selected, amount } = previewDepositFee(feeTier, feeEstimate)
   const payment = estimate
     ? resolveReviewedPayment(selected, selected, await estimate())
     : selected.ready
@@ -135,8 +147,7 @@ export async function reviewZcashDepositFee(
     if (estimate) feeEstimate.retry()
     return null
   }
-  const feeZats = selected.feeZats ?? previewFeeZats(feeTier, feeEstimate.feeByTier[feeTier])
-  return { ...payment, feeTier, fee: formatBaseUnitDecimalAmount(String(feeZats), ZEC_DECIMALS) }
+  return { ...payment, feeTier, fee: amount }
 }
 
 export function rheaZcashDeposit(

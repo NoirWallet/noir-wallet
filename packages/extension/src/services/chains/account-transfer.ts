@@ -5,6 +5,7 @@ import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import {
   estimateTransferMaximum,
+  type TransferMaximum,
   type TransferMaximumEstimator,
   type TransferMaximumInput
 } from '@/services/send/transfer-maximum'
@@ -87,11 +88,14 @@ export function scopedTransfer<
   Review extends TransferReview,
   Submission,
   Fee,
+  MaximumInput extends TransferMaximumInput,
+  Maximum extends TransferMaximum,
   Intent extends { assetId: string } = TransferIntent,
   Options = never
 >(
   scope: TransferScope,
-  adapter: TransferMaximumEstimator & SubmissionAdapter<Submission>,
+  adapter: SubmissionAdapter<Submission>,
+  maximum: TransferMaximumEstimator<MaximumInput, Maximum>,
   build: (intent: Intent, options?: Options) => Promise<Review>,
   estimate: (intent: Intent, options?: Options) => Promise<Fee>
 ) {
@@ -102,7 +106,7 @@ export function scopedTransfer<
       checkAsset(scope, intent.assetId)
       return estimate(intent, options)
     },
-    async estimateMax(input: TransferMaximumInput) {
+    async estimateMax(input: MaximumInput) {
       checkAsset(scope, input.source.asset.asset.id)
       if (
         input.source.chain.chain.id !== scope.chainId ||
@@ -110,7 +114,7 @@ export function scopedTransfer<
         input.source.networkFeeAsset.asset.chainId !== scope.chainId
       )
         throw new Error('Invalid transfer maximum source')
-      return estimateTransferMaximum({ ...input, executionMode: scope.mode }, adapter)
+      return estimateTransferMaximum(input, maximum)
     }
   })
 }

@@ -323,6 +323,24 @@ export function getPrivateTransferChainIds(
   return getIncognito(account, 'mainnet').transferNetworks.map(network => network.chain.id)
 }
 
+export function getPrivateMoveAvailability(input: {
+  readonly account: AccountNetworksView
+  readonly mainnet: boolean
+  readonly enabledFlags: readonly string[]
+  readonly evmOperationsEnabled: boolean
+  readonly intentsBlocked: boolean
+}) {
+  const { transactionNetworks, transferNetworks } = getIncognito(
+    input.account,
+    input.mainnet ? 'mainnet' : 'testnet'
+  )
+  const direct = input.mainnet && input.evmOperationsEnabled && transferNetworks.length > 0
+  const moveChains = getNearMoveChainIds(input)
+  const intent =
+    !input.intentsBlocked && transactionNetworks.some(({ chain }) => moveChains.includes(chain.id))
+  return { direct, intent, transactionNetworks }
+}
+
 export function selectDefaultTransferAssetId(input: {
   readonly assets: readonly {
     readonly asset: PortfolioAssetView

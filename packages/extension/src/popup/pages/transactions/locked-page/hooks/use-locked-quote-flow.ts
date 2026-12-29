@@ -63,6 +63,7 @@ import {
   resolveSwapPrivateNetworks,
   type SwapSession
 } from '@/services/swap/swap-page-model'
+import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
 import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
 import {
   rheaSwapClient,
@@ -558,7 +559,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
 
   const gasStationChainId =
     config.allowGasStation &&
-    (walletOwnedSource?.family === 'evm' || walletOwnedSource?.family === 'near')
+    walletOwnedSource &&
+    swapFeeControls(walletOwnedSource.family).gasStation
       ? walletOwnedSource.chain.chain.id
       : ''
   const gasStationCatalog = useGasStationCatalog({

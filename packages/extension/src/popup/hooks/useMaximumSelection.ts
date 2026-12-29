@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import type { TransferMaximum } from '@/services/send/transfer-maximum'
 import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import {
   useTransferMaximumEstimate,
@@ -13,7 +14,7 @@ import {
   type MaximumSelection
 } from '@/core/transactions/transfer-maximum'
 
-export function useMaximumSelection({
+export function useMaximumSelection<Result extends TransferMaximum = TransferMaximum>({
   scope,
   priceUsd,
   initialSelected = false,
@@ -29,7 +30,7 @@ export function useMaximumSelection({
   readonly initialSelected?: boolean
   readonly draft?: { readonly availableRaw: string | null; readonly initialAmount?: string }
   readonly reserve?: MaximumReserve
-  readonly estimate?: MaximumEstimateOptions & { readonly decimals: number }
+  readonly estimate?: MaximumEstimateOptions<Result> & { readonly decimals: number }
   readonly amount?: string
   readonly onAmountChange?: (amount: string) => void
   readonly followReserve?: boolean

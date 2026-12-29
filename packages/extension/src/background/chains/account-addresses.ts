@@ -9,15 +9,12 @@ import {
   globalPeaReader,
   type GlobalPeaDerivation
 } from '@/infrastructure/chains/evm/evm-account-identity'
-import {
-  BitcoinMultichainDerivationClient,
-  type BitcoinAddressDerivationPort
-} from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
+import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { readHardwarePrivateAddress } from '../hardware/private-account'
 import { credentialSession } from '../wallet/credential-session'
-import { bitcoinReceiveAddresses } from './bitcoin/bitcoin-receive-addresses'
+import { bitcoinDerivation, bitcoinReceiveAddresses } from './bitcoin/bitcoin-receive-addresses'
 
 export interface AccountAddressSources {
   readonly getZcashShieldedReceiveAddress?: (scope: ChainAccountScope) => string | null
@@ -36,7 +33,7 @@ export function createAccountAddressSources(
   getZcashShieldedReceiveAddress: AccountAddressSources['getZcashShieldedReceiveAddress']
 ): AccountAddressSources {
   return {
-    bitcoinDerivation: new BitcoinMultichainDerivationClient({ credentials: credentialSession }),
+    bitcoinDerivation,
     evmPeaDerivation: new EvmMultichainSigningClient({ credentials: credentialSession }),
     nearPeaDerivation: new NearMultichainSigningClient({ credentials: credentialSession }),
     readHardwarePrivateAddress,

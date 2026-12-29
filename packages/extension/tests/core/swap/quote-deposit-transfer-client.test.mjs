@@ -1275,6 +1275,7 @@ test.describe('quote deposit transfer client', () => {
     const calls = []
     const source = {
       family: 'bitcoin',
+      bitcoinAddressType: 'p2tr',
       asset: {
         asset: { id: BITCOIN_ASSET_ID, kind: 'native' },
         balance: { availableRaw: '100000' }
@@ -1324,7 +1325,7 @@ test.describe('quote deposit transfer client', () => {
       [
         'prepare',
         { recipient: 'bc1qdestination', amount: { mode: 'max' } },
-        { bitcoinAddressType: undefined, feeTier: 'low' }
+        { bitcoinAddressType: 'p2tr', feeTier: 'low' }
       ],
       ['reject', 'transaction:bitcoin:max']
     ])

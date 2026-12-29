@@ -1,7 +1,6 @@
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { createGasStationPreview, GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
-import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
-import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/quote-deposit-transfer-client'
+import { formTierLoader, reviewFeeControls } from '@/services/swap/swap-fee-workflow'
 import { useSettingsStore } from '@/store/settings-store'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { usePublicPrivacySend } from '@/popup/pages/send/hooks/use-public-privacy-send'
@@ -33,7 +32,8 @@ export function PrivacySendFeeControl({
     ) : null
   }
   const source = send.flow.walletOwnedSource
-  const evm = send.formFee.evm
+  const { gas: evm, funding, controls } = send.fees
+  const preview = send.formFee.preview
   const feeSelection = send.formFeeEdit?.selection ??
     send.flow.reviewedFeeSelection ??
     evm?.feeSelection ?? { kind: 'tier' as const, tier: send.feeTier }
@@ -52,11 +52,7 @@ export function PrivacySendFeeControl({
     }
     send.selectFormFee(selection)
   }
-  if (
-    send.flow.gasStationSupported &&
-    source &&
-    (source.family === 'evm' || source.family === 'near')
-  ) {
+  if (send.flow.gasStationSupported && source && controls.gasStation) {
     return (
       <GasStationNetworkFee
         preview={createGasStationPreview({
@@ -66,14 +62,10 @@ export function PrivacySendFeeControl({
           chainId: source.chain.chain.id,
           feeSelection,
           feePreview: {
-            amountRaw:
-              source.family === 'near'
-                ? (send.formFee.near?.amountRaw ?? null)
-                : (evm?.amountRaw ?? null),
-            fundingAmountRaw:
-              source.family === 'near' ? send.previewFormNearFundingAmount : undefined,
+            amountRaw: preview && 'amountRaw' in preview ? preview.amountRaw : null,
+            fundingAmountRaw: preview?.kind === 'batch' ? funding : undefined,
             loading: review ? false : send.formFee.loading,
-            details: source.family === 'evm' ? (evm?.feeEstimate ?? null) : null
+            details: evm?.feeEstimate ?? null
           },
           nativeDecimals: source.networkFeeAsset.metadata.decimals,
           nativeSymbol: source.networkFeeAsset.metadata.symbol,
@@ -86,36 +78,30 @@ export function PrivacySendFeeControl({
         symbol={send.sourceNetworkFee?.symbol ?? source.networkFeeAsset.metadata.symbol}
         usd={send.stationFee.displayUsd}
         feeSelection={feeSelection}
-        details={source.family === 'evm' ? (evm?.feeEstimate ?? null) : null}
+        details={evm?.feeEstimate ?? null}
         loading={review ? false : send.formFee.loading}
         onTierChange={applyTier}
         onSelectionChange={applySelection}
         loadTierPreviews={
-          source.family === 'evm' && evm
-            ? () =>
-                review && preparedTransfer?.family === 'evm'
-                  ? loadQuoteDepositEvmFeePreviews(
-                      preparedTransfer,
-                      'main',
-                      send.flow.reviewedFeeTier ?? send.feeTier
-                    )
-                  : Promise.resolve(
-                      swapFormEvmTierPreviews(
-                        evm,
-                        source.networkFeeAsset.metadata.decimals,
-                        source.networkFeeAsset.metadata.symbol,
-                        feeSelection.kind === 'tier' ? feeSelection.tier : undefined
-                      )
-                    )
+          evm
+            ? ((review
+                ? reviewFeeControls(preparedTransfer, send.flow.reviewedFeeTier ?? send.feeTier)
+                    .loadTierPreviews
+                : undefined) ??
+              formTierLoader(
+                evm,
+                source,
+                feeSelection.kind === 'tier' ? feeSelection.tier : undefined
+              ))
             : undefined
         }
       />
     )
   }
-  if (evm && source?.family === 'evm') {
+  if (evm && source && controls.picker) {
     return (
       <NetworkFeeTierPicker
-        chainFamily="evm"
+        chainFamily={controls.picker}
         tier={send.feeTier}
         selection={feeSelection.kind === 'tier' ? undefined : feeSelection}
         feeModel={evm.feeEstimate.transactionType === 'legacy' ? 'legacy' : 'eip1559'}
@@ -130,16 +116,7 @@ export function PrivacySendFeeControl({
         disabled={send.formFee.loading}
         onTierChange={applyTier}
         onSelectionChange={applySelection}
-        loadTierPreviews={() =>
-          Promise.resolve(
-            swapFormEvmTierPreviews(
-              evm,
-              source.networkFeeAsset.metadata.decimals,
-              source.networkFeeAsset.metadata.symbol,
-              send.feeTier
-            )
-          )
-        }
+        loadTierPreviews={formTierLoader(evm, source, send.feeTier)}
       />
     )
   }

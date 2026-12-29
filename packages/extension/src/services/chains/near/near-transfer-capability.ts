@@ -97,7 +97,13 @@ export const nearTransferCapability = {
     approvalError: getNearSendApprovalError
   } as const,
   forAccount: (scope: TransferScope) =>
-    scopedTransfer(scope, transfer, transfer.buildTransaction, transfer.estimateFee),
+    scopedTransfer(
+      scope,
+      transfer,
+      transfer.estimateMaximum,
+      transfer.buildTransaction,
+      transfer.estimateFee
+    ),
   forIntent: (scope: TransferScope) =>
     scopedReview(scope, transfer, (intent: NearPrivateSendIntent) => {
       if (intent.source !== 'incognito') throw new Error('Invalid NEAR private send')

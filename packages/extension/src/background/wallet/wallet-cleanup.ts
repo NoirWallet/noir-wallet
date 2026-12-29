@@ -11,7 +11,7 @@ import {
   indexedDbNearAttachedKeySlotStore
 } from '@/infrastructure/keyring/near-attached-keys'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { backgroundZcashWalletRuntime } from '../chains/zcash/zcash-wallet-runtime'
+import { zcashCleanup } from '../bootstrap/chain-runtime'
 import { credentialLifecycle } from './credential-lifecycle'
 import {
   deleteIndexedDbBitcoinChangeReservations,
@@ -258,12 +258,9 @@ export class WalletCleanupCoordinator {
       current.walletId !== previous.walletId || current.accountId !== previous.accountId
 
     if (current.walletId && current.accountId && (currentChanged || resumeCurrentWallet)) {
-      await backgroundZcashWalletRuntime.initialize()
-      if (!backgroundZcashWalletRuntime.isLocked()) {
-        await backgroundZcashWalletRuntime.ensureWalletCoreAccount(
-          current.walletId,
-          current.accountId
-        )
+      await zcashCleanup.initialize()
+      if (!zcashCleanup.isLocked()) {
+        await zcashCleanup.ensureWalletCoreAccount(current.walletId, current.accountId)
       }
       syncScheduler.onAccountSwitched(current.walletId)
     }
@@ -299,7 +296,7 @@ export class WalletCleanupCoordinator {
       await credentialSession.unlock(password)
     } catch {
       await credentialSession.lock().catch(() => {})
-      await backgroundZcashWalletRuntime.lock()
+      await zcashCleanup.lock()
     }
   }
 
@@ -328,7 +325,7 @@ export class WalletCleanupCoordinator {
   }
 
   private async resumeRecordedCleanups(): Promise<void> {
-    const network = backgroundZcashWalletRuntime.getNetwork()
+    const network = zcashCleanup.getNetwork()
     const pendingWallets = await getPendingWalletCleanups()
     const pendingAccounts = await getPendingAccountCleanups()
     const legacyPending = await getLegacyPendingCleanupIds()
@@ -367,7 +364,7 @@ export class WalletCleanupCoordinator {
       if (pending.network !== network) continue
       await this.enqueue(async () => {
         await this.hydrateStores()
-        if (backgroundZcashWalletRuntime.getNetwork() !== network) return
+        if (zcashCleanup.getNetwork() !== network) return
         const { walletId, accountId, derivationIndex } = pending
         await this.removeScopedAccount(walletId, accountId, derivationIndex, true)
       }).catch(error => {
@@ -424,8 +421,8 @@ export class WalletCleanupCoordinator {
   ): Promise<void> {
     const previous = this.getActiveAccount()
     await accountContextTransition.runScopedMutation([{ walletId, accountId }], async () => {
-      const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
-      const network = backgroundZcashWalletRuntime.getNetwork()
+      const sessionPassword = zcashCleanup.getSessionPassword()
+      const network = zcashCleanup.getNetwork()
       const snapshot = await this.activeSnapshot()
       const credential = snapshot ? await this.walletCredential(snapshot, walletId) : undefined
       const generation = credential?.manifest.credentialGenerationId
@@ -489,14 +486,9 @@ export class WalletCleanupCoordinator {
       await this.removeMultichainAccountData(walletId, accountId)
       if (
         resume ||
-        (await backgroundZcashWalletRuntime.removeAccountAuthoritatively(walletId, accountId)) ===
-          'missing'
+        (await zcashCleanup.removeAccountAuthoritatively(walletId, accountId)) === 'missing'
       ) {
-        await backgroundZcashWalletRuntime.finishAccountRemovalCleanup(
-          walletId,
-          accountId,
-          derivationIndex
-        )
+        await zcashCleanup.finishAccountRemovalCleanup(walletId, accountId, derivationIndex)
       }
       await this.withHeldCredentialRotation(sessionPassword, async () => {
         const removal = await this.credentialRemoval.removeAccount(
@@ -531,8 +523,8 @@ export class WalletCleanupCoordinator {
       return accountContextTransition.runScopedMutation(
         accountIds.map(accountId => ({ walletId, accountId })),
         async () => {
-          const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
-          await backgroundZcashWalletRuntime.verifyWalletBackupForRemoval(walletId, verification)
+          const sessionPassword = zcashCleanup.getSessionPassword()
+          await zcashCleanup.verifyWalletBackupForRemoval(walletId, verification)
           const snapshot = await this.activeSnapshot()
           if (!snapshot) throw new Error('Wallet inventory is unavailable')
           this.assertRemovalScope(walletId, accountIds, snapshot)
@@ -565,7 +557,7 @@ export class WalletCleanupCoordinator {
             accountIds.map(accountId => this.removeMultichainAccountData(walletId, accountId))
           )
           await deleteStoredNearAccessKeyLabelsForWallet(walletId)
-          await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId, accountIds)
+          await zcashCleanup.removeWalletAuthoritatively(walletId, accountIds)
           await this.withHeldCredentialRotation(sessionPassword, async () => {
             await this.credentialRemoval.removeWallet(walletId)
             await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
@@ -785,9 +777,7 @@ export class WalletCleanupCoordinator {
           SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY
         ])
       ])
-      await backgroundZcashWalletRuntime.resetWalletDataAuthoritatively(
-        wallets.map(wallet => wallet.id)
-      )
+      await zcashCleanup.resetWalletDataAuthoritatively(wallets.map(wallet => wallet.id))
       await this.notifyAccountSwitched({ refreshPortfolio: false })
       await deleteStorageV2Persistence()
     } finally {
@@ -907,7 +897,7 @@ export class WalletCleanupCoordinator {
           ])
           const cleanupIncomplete = cleanup.some(result => result.status === 'rejected')
           if (resume) {
-            await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId, accountIds)
+            await zcashCleanup.removeWalletAuthoritatively(walletId, accountIds)
           }
           await this.withHeldCredentialRotation(password, async () => {
             await this.credentialRemoval.removeWallet(walletId)

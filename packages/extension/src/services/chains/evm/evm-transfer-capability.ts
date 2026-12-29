@@ -2,8 +2,11 @@ import { addEvmL1FeeWei, type EvmFeeEstimate } from '@/infrastructure/chains/evm
 import { prepareScopedReview, scopedTransfer, type TransferScope } from '../account-transfer'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { selectEvmQuoteAssetExecution } from '@/core/chains/evm/quote-asset-execution'
-import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
-import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
+import type { TransferMaximum, TransferMaximumInput } from '@/services/send/transfer-maximum'
+import type {
+  QuoteDepositInput,
+  WalletOwnedQuoteAsset
+} from '@/core/chains/contracts/quote-deposit'
 import {
   assertQuoteDepositAmount,
   nearIntentsDepositIntent,
@@ -16,6 +19,30 @@ import {
   type EvmTransferReview,
   type EvmWalletClient
 } from './evm-wallet-client'
+
+type EvmOptions = Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
+
+export interface EvmTransferMaximum extends TransferMaximum {
+  readonly evmFeeEstimate?: EvmFeeEstimate
+}
+
+export type EvmMaximumPlan =
+  | {
+      readonly source: Extract<WalletOwnedQuoteAsset, { family: 'evm' }>
+      readonly evmTransaction: {
+        readonly chainId: number
+        readonly to: string
+        readonly data: string
+        readonly value: string
+      }
+      readonly quotedAmountRaw: string
+    }
+  | { readonly evmTransaction?: never; readonly quotedAmountRaw?: never }
+
+type EvmMaximumInput = TransferMaximumInput &
+  EvmOptions &
+  Pick<EvmTransferPrepareOptions, 'executionMode'> &
+  EvmMaximumPlan
 
 type FeeClient = Pick<
   EvmWalletClient,
@@ -47,7 +74,7 @@ function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1Fe
 
 async function calculateEvmMaximum(
   evm: Pick<ReturnType<typeof evmFeeOperations>, 'estimateFee' | 'estimateContractCallFee'>,
-  input: TransferMaximumInput,
+  input: EvmMaximumInput,
   availableRaw: bigint
 ) {
   const isNative = input.source.asset.asset.kind === 'native'
@@ -155,7 +182,7 @@ function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletCli
         requiredNativeRaw: BigInt(valueWei) + BigInt(maximumFeeWei)
       }
     },
-    estimateMaximum: (input: TransferMaximumInput, availableRaw: bigint) =>
+    estimateMaximum: (input: EvmMaximumInput, availableRaw: bigint) =>
       calculateEvmMaximum(fees, input, availableRaw),
     quote: {
       selectExecution: selectEvmQuoteAssetExecution,
@@ -178,10 +205,10 @@ export const evmTransferCapability = {
       ...scopedTransfer(
         scope,
         transfer,
-        (
-          intent,
-          options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'stationPaysGas'>
-        ) => transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
+        (input: TransferMaximumInput & EvmOptions, availableRaw) =>
+          transfer.estimateMaximum({ ...input, executionMode: scope.mode }, availableRaw),
+        (intent, options?: EvmOptions) =>
+          transfer.buildTransaction(intent, { ...options, executionMode: scope.mode }),
         (intent, options) => transfer.estimateFee(intent, { ...options, executionMode: scope.mode })
       ),
       prepareCancel: (

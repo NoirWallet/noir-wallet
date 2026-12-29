@@ -17,8 +17,11 @@ export interface TransactionEvidenceAdapter {
   readonly canRetryBroadcast?: (hash: string, context: 'result' | 'activity') => boolean
 }
 
-export interface TransactionAdapter<Build extends (...input: never[]) => unknown> {
+export interface TransactionAdapter<
+  Build extends (...input: never[]) => unknown,
+  FeeArgs extends unknown[]
+> {
   readonly buildTransaction: Build
-  readonly estimateFee: (...input: never[]) => Promise<unknown>
+  readonly estimateFee: (...input: FeeArgs) => Promise<unknown>
   readonly sendTransaction: (review: Awaited<ReturnType<Build>>) => Promise<unknown>
 }
