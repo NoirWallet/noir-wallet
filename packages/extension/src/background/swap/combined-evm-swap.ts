@@ -226,6 +226,11 @@ export class CombinedEvmSwap {
         progress: { status: 'approving' as const, approvalId: input.approvalId }
       }
       if (!matchesAccount(draft, account)) throw new CombinedEvmSwapReviewError('account-changed')
+      if (input.existingTransactionId) {
+        if (await this.findReservation(input.existingTransactionId, account))
+          throw new CombinedEvmSwapReviewError('approval-changed')
+        await this.assertReservationAvailable(draft.scope, input)
+      }
       const feeLimit = await this.readReviewedPlan(input, pending.review.summary)
       const record = { ...draft, feeLimit }
       await this.options.schedule()
@@ -239,6 +244,36 @@ export class CombinedEvmSwap {
   async get(id: string): Promise<CombinedEvmSwapProgress | null> {
     const entry = await this.read(parseTransactionId(id))
     return entry && matchesAccount(entry, await this.options.readAccount()) ? entry.progress : null
+  }
+
+  async getByReservedTransactionId(id: string): Promise<CombinedEvmSwapProgress | null> {
+    return this.findReservation(parseTransactionId(id), await this.options.readAccount())
+  }
+
+  private async findReservation(transactionId: string, account: AccountContext) {
+    const records = await chrome.storage.session.get(null)
+    for (const [key, value] of Object.entries(records)) {
+      if (!key.startsWith(PREFIX)) continue
+      const record = value as RecordEntry
+      if (record.input.existingTransactionId === transactionId && matchesAccount(record, account))
+        return record.progress
+    }
+    return null
+  }
+
+  private async assertReservationAvailable(
+    scope: TransactionAccountScope,
+    input: CombinedEvmSwapInput
+  ) {
+    if (!input.existingTransactionId) return
+    const graph = await this.options.readGraph(scope, input.existingTransactionId)
+    if (
+      !graph ||
+      graph.root.status !== 'created' ||
+      !isGasStationFundingActivityGraph(graph) ||
+      origin(graph)?.id !== input.existingSegmentId
+    )
+      throw new CombinedEvmSwapReviewError('swap-plan-changed')
   }
 
   poll(): Promise<void> {
@@ -515,6 +550,7 @@ export class CombinedEvmSwap {
     const { feeLimit } = record
     let prepared: Awaited<ReturnType<BackgroundEvmTransferRouter['prepareContractCall']>>
     try {
+      await this.assertReservationAvailable(scope, input)
       prepared = await router.prepareContractCall(
         {
           chainId: input.binding.origin.chainId,
@@ -535,6 +571,7 @@ export class CombinedEvmSwap {
         input.gasStationBuffer === true
       )
     } catch (error) {
+      if (error instanceof CombinedEvmSwapReviewError) return review(error.message)
       if (error instanceof EvmTransactionError) {
         if (error.code === 'reviewed-fee-cap-too-low') {
           console.error(error.cause ?? error)

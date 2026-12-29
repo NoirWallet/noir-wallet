@@ -1,6 +1,11 @@
 import type { ChainId } from '@/core/chains/domain'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import {
+  matchesFundedSend,
+  matchesFundedSwap,
+  type GasStationFundingTask
+} from '@/core/gas-station/funding-task'
+import {
   parseTransactionId,
   type TransactionAccountScope,
   type TransactionGraph
@@ -496,6 +501,43 @@ export class BackgroundEvmTransferRouter {
     if (!routed) return false
     await routed.controller.rejectForScope(routed.transactionId, scope)
     return true
+  }
+
+  async recoverFundedTransfer(
+    task: GasStationFundingTask
+  ): Promise<EvmTransferApprovalResult | null> {
+    const transactionId = parseTransactionId(task.transactionId)
+    const pending = await this.options.pendingStore.get(transactionId)
+    if (!pending) return null
+    const graph = await this.options.pendingStore.getReviewGraph(transactionId)
+    if (
+      pending.scope.keyDomainId !== task.keyDomainId ||
+      pending.scope.accountId !== task.accountId ||
+      pending.segmentId !== task.segmentId ||
+      graph?.root.id !== transactionId ||
+      graph.root.scope.keyDomainId !== task.keyDomainId ||
+      graph.root.scope.accountId !== task.accountId ||
+      graph.segments.find(segment => segment.role === 'origin')?.id !== task.segmentId ||
+      (!matchesFundedSend(task, graph) && !matchesFundedSwap(task, graph))
+    ) {
+      throw new Error('Pending EVM transfer does not match the funded action')
+    }
+    if (pending.phase === 'signed') return this.resumeBroadcast(transactionId)
+    if (pending.phase === 'awaiting-approval') {
+      if (graph.root.status !== 'prepared') throw new Error('EVM approval was interrupted')
+      return null
+    }
+    const request = await this.getExternalSigningRequest(transactionId)
+    if (!request || request.payloadFingerprint !== pending.payloadFingerprint) {
+      throw new Error('Pending EVM hardware signing request changed')
+    }
+    return {
+      status: 'external-signature-required',
+      graph,
+      transactionId,
+      payloadFingerprint: request.payloadFingerprint,
+      expiresAt: request.expiresAt
+    }
   }
 
   async resumeBroadcast(transactionIdValue: string): Promise<EvmTransferSubmission> {

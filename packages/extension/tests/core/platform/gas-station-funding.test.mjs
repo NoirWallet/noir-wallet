@@ -1186,6 +1186,7 @@ async function gasStationSwapFixture() {
         accountId: 'account'
       }),
       router: () => ({
+        recoverFundedTransfer: async () => null,
         getTokenAllowance: async (_chain, _token, _spender, allowanceOwner, mode) => {
           assert.equal(allowanceOwner, owner)
           assert.equal(mode, 'private')
@@ -1239,6 +1240,7 @@ async function gasStationSwapFixture() {
         })
       },
       combined: {
+        getByReservedTransactionId: async () => null,
         start: async input => {
           assert.equal(input.approvalId, approvalId)
           assert.equal(input.executionMode, 'private')
@@ -1255,7 +1257,13 @@ async function gasStationSwapFixture() {
     }
   }
   const { task, deps } = fixture
-  return { task, deps, calls, approvalId, run: () => continueGasStationFunding(task, deps) }
+  return {
+    task,
+    deps,
+    calls,
+    approvalId,
+    run: () => continueGasStationFunding(task, deps, async id => assert.equal(id, approvalId))
+  }
 }
 
 test('Gas Station combined Swap starts from the pending Incognito approval', async () => {
@@ -1267,6 +1275,38 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
     combined: true
   })
   assert.deepEqual(calls, ['prepare-approval', 'start-combined'])
+})
+
+test('resuming a funded swap keeps its original combined or separate approval', async () => {
+  const { calls, approvalId, task, deps, run } = await gasStationSwapFixture()
+  deps.combined.getByReservedTransactionId = async id => {
+    assert.equal(id, task.transactionId)
+    return { status: 'submitting', approvalId }
+  }
+  assert.deepEqual(await run(), {
+    kind: 'swap',
+    transactionId: approvalId,
+    status: 'submitting',
+    combined: true
+  })
+  task.continuation.approvalMode = 'separate'
+  task.result = {
+    kind: 'swap',
+    transactionId: approvalId,
+    status: 'approving',
+    approvalPending: true
+  }
+  let queries = 0
+  let now = 1000
+  deps.now = () => now
+  const router = deps.router()
+  router.getTokenAllowance = async () => {
+    if (++queries > 1) now = task.expiresAt
+    return '0'
+  }
+  deps.router = () => router
+  await assert.rejects(run(), /not confirmed in time/)
+  assert.deepEqual(calls, [])
 })
 
 test('Gas Station separate approval requires timely allowance and a current review before swap', async () => {
@@ -1369,6 +1409,7 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
         isUnlocked: async () => true,
         readActiveScope: async () => scope,
         near: () => ({
+          recoverPublicSend: async () => null,
           prepare: async (_intent, _binding, options) => {
             preparedIds = options
             return {
@@ -1382,13 +1423,22 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
               }
             }
           },
-          approve: async transactionId => ({
-            status: 'broadcast',
-            graph: {
-              root: { id: transactionId, status: 'broadcast' },
-              segments: [{ role: 'origin', evidence: { transactionHash: 'near-send-hash' } }]
+          approve: async transactionId => {
+            const graph = await repository.get(activityScope, transactionId)
+            return {
+              status: 'broadcast',
+              graph: {
+                root: { ...graph.root, status: 'broadcast' },
+                segments: [
+                  {
+                    ...graph.segments[0],
+                    status: 'broadcast',
+                    evidence: { transactionHash: 'near-send-hash' }
+                  }
+                ]
+              }
             }
-          }),
+          },
           resumeBroadcast: async () => assert.fail('A new transfer must not resume a broadcast'),
           reject: async () => {}
         })

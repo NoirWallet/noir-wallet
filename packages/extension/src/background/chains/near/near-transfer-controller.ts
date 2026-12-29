@@ -5,6 +5,7 @@ import { parseNearAccountId } from '@/core/chains/near'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { describeNearPrivateSendRoute } from '@/services/send/near-send-routing'
 import type { KeyDomainSource } from '@/core/keyring/domain'
+import type { GasStationFundingTask } from '@/core/gas-station/funding-task'
 import {
   parseNearIntentsTransactionBinding,
   parseTransactionId,
@@ -35,6 +36,7 @@ export type BackgroundNearTransferControllerOptions = NativeTransferControllerOp
   PrepareInput,
   PreparedNearTransferApproval
 > & {
+  readonly orchestrator: Pick<NearTransferOrchestrator, 'recoverPublicSend'>
   readonly deriveNearPea?: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
     accountIndex: number
@@ -164,6 +166,12 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
       },
       toReview: toBackgroundReview
     })
+  }
+
+  async recoverPublicSend(task: GasStationFundingTask) {
+    return this.runScopedTransfer(task.transactionId, input =>
+      this.nearOptions.orchestrator.recoverPublicSend(input, task)
+    )
   }
 
   override async prepare(

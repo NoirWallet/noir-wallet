@@ -1,4 +1,5 @@
 import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
+import { parseChainId } from '@/core/chains/registry'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId } from '@/core/transactions/domain'
@@ -27,10 +28,12 @@ import {
   readGasStationFundingTasks,
   writeGasStationFundingTasks
 } from './gas-station-funding-task'
-import type {
-  GasStationFundingResult,
-  GasStationFundingStartInput,
-  GasStationFundingTask
+import {
+  isFundingPlaceholder,
+  recoverFundedSubmission,
+  type GasStationFundingResult,
+  type GasStationFundingStartInput,
+  type GasStationFundingTask
 } from '@/core/gas-station/funding-task'
 
 interface Scope {
@@ -53,7 +56,10 @@ export interface GasStationFundingCoordinatorOptions {
     readonly amount: string
     readonly idempotency_key: string
   }) => Promise<Pick<CreateGasRequest, 'time' | 'signature' | 'signer_family' | 'signer_address'>>
-  readonly continueTask: (task: GasStationFundingTask) => Promise<GasStationFundingResult>
+  readonly continueTask: (
+    task: GasStationFundingTask,
+    checkpointApproval: (approvalId: string) => Promise<void>
+  ) => Promise<GasStationFundingResult>
   readonly now?: () => number
   readonly createId?: () => string
   readonly storage?: Pick<typeof chrome.storage.local, 'get' | 'set'>
@@ -205,45 +211,64 @@ export class GasStationFundingCoordinator {
     if (task.network !== this.options.network) return
     if (!(await this.options.isUnlocked())) return
     const active = await this.options.readActiveScope()
-    if (!active || active.keyDomainId !== task.keyDomainId || active.accountId !== task.accountId) {
+    if (
+      !active ||
+      active.network !== task.network ||
+      active.keyDomainId !== task.keyDomainId ||
+      active.accountId !== task.accountId
+    ) {
       return
     }
     let current = task
     if (current.status === 'funding') {
       current = await this.fund(current)
-      if (current.status !== 'submitting') return
     }
-    if (current.status === 'submitting') {
-      const continued = await this.options.continueTask(current)
-      const result =
-        continued.kind === 'public-send'
-          ? {
-              ...continued,
-              graph:
-                (await this.options.repository.get(
-                  {
-                    keyDomainId: parseKeyDomainId(current.keyDomainId),
-                    accountId: parseAccountId(current.accountId)
-                  },
-                  parseTransactionId(current.transactionId)
-                )) ?? undefined
-            }
-          : continued
-      if (result.kind === 'awaiting-signature') {
+    if (current.status !== 'submitting') return
+    const scope = {
+      keyDomainId: parseKeyDomainId(task.keyDomainId),
+      accountId: parseAccountId(task.accountId)
+    }
+    const readActivity = () =>
+      this.options.repository.get(scope, parseTransactionId(task.transactionId))
+    let recovered: GasStationFundingResult | undefined
+    if (task.status === 'submitting' && task.continuation.kind !== 'confidential') {
+      const graph = await readActivity()
+      if (!graph) throw new Error('Gas Station funding activity is unavailable')
+      if (!isFundingPlaceholder(task, graph)) recovered = recoverFundedSubmission(task, graph)
+      else if (task.continuation.kind === 'swap' && chainFamilyForId(task.chainId) === 'near') {
+        const { quoteHandle } = task.continuation
+        const [prior] = await this.options.repository.list({
+          scope,
+          chainId: parseChainId(task.chainId).id,
+          rheaQuoteHandle: quoteHandle,
+          limit: 1
+        })
+        if (prior) recovered = recoverFundedSubmission(task, prior)
+      }
+    }
+    const continued =
+      recovered ??
+      (await this.options.continueTask(current, async approvalId => {
         await this.updateTask(current.id, {
-          status: 'awaiting-signature',
-          result,
+          result: {
+            kind: 'swap',
+            transactionId: approvalId,
+            status: 'approving',
+            approvalPending: true
+          },
           updatedAt: this.now()
         })
-        return
-      }
-      await this.updateTask(current.id, {
-        status: 'completed',
-        result,
-        updatedAt: this.now(),
-        error: null
-      })
-    }
+      }))
+    const result =
+      continued.kind === 'public-send' && !continued.graph
+        ? { ...continued, graph: (await readActivity()) ?? undefined }
+        : continued
+    await this.persistFundingProgress(current.id, {
+      status: result.kind === 'awaiting-signature' ? 'awaiting-signature' : 'completed',
+      result,
+      updatedAt: this.now(),
+      error: null
+    })
   }
 
   private async fund(task: GasStationFundingTask): Promise<GasStationFundingTask> {

@@ -1,6 +1,11 @@
 import type { Network } from '@/types'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
+import {
+  parseRheaSwapTransactionBinding,
+  type RheaSwapTransactionBinding,
+  type TransactionGraph
+} from '@/core/transactions/domain'
+import { chainFamilyForId } from '@/core/chains/registry/chain-ids'
 
 export interface GasStationConfidentialFundingRequest {
   readonly purpose?: string
@@ -144,6 +149,101 @@ export type GasStationFundingResult =
 
 export function gasStationFundingReference(taskId: string): string {
   return `${GAS_STATION_FUNDING_REFERENCE_PREFIX}${taskId}`
+}
+
+export function isFundingPlaceholder(task: GasStationFundingTask, graph: TransactionGraph) {
+  const [origin] = graph.segments
+  return (
+    graph.root.id === task.transactionId &&
+    graph.root.scope.keyDomainId === task.keyDomainId &&
+    graph.root.scope.accountId === task.accountId &&
+    graph.root.status === 'created' &&
+    graph.segments.length === 1 &&
+    origin.id === task.segmentId &&
+    origin.role === 'origin' &&
+    origin.target.kind === 'onchain' &&
+    origin.target.chainId === task.chainId &&
+    origin.status === 'created' &&
+    !origin.evidence?.transactionHash &&
+    origin.evidence?.externalReference === gasStationFundingReference(task.id)
+  )
+}
+
+export function matchesFundedSend(task: GasStationFundingTask, graph: TransactionGraph): boolean {
+  const send = task.continuation
+  const { intent, scope } = graph.root
+  const [origin] = graph.segments
+  return (
+    send.kind === 'public-send' &&
+    graph.root.id === task.transactionId &&
+    scope.keyDomainId === task.keyDomainId &&
+    scope.accountId === task.accountId &&
+    graph.root.kind === 'transfer' &&
+    !graph.root.relation &&
+    graph.segments.length === 1 &&
+    origin.id === task.segmentId &&
+    origin.role === 'origin' &&
+    origin.target.kind === 'onchain' &&
+    origin.target.chainId === task.chainId &&
+    !intent?.protocol &&
+    intent?.primaryAmount?.assetId === send.assetId &&
+    intent.primaryAmount.amountRaw === send.amountRaw &&
+    intent.sender?.chainId === task.chainId &&
+    intent.recipient?.chainId === task.chainId &&
+    intent.sender.address.toLowerCase() === send.sourceAddress.toLowerCase() &&
+    intent.recipient.address.toLowerCase() === send.recipient.toLowerCase()
+  )
+}
+
+export function matchesFundedSwap(task: GasStationFundingTask, graph: TransactionGraph): boolean {
+  const { continuation } = task
+  const binding = graph.root.intent?.protocol
+  return (
+    continuation.kind === 'swap' &&
+    binding?.provider === 'rhea-cross-chain-dex' &&
+    binding.quoteHandle === continuation.quoteHandle &&
+    binding.origin.chainId === task.chainId &&
+    JSON.stringify(parseRheaSwapTransactionBinding(binding)) ===
+      JSON.stringify(parseRheaSwapTransactionBinding(continuation.binding))
+  )
+}
+
+export function recoverFundedSubmission(
+  task: GasStationFundingTask,
+  graph: TransactionGraph
+): GasStationFundingResult {
+  const { scope } = graph.root
+  const swap = matchesFundedSwap(task, graph)
+  const origins = graph.segments.filter(segment => segment.role === 'origin')
+  const batch = swap && chainFamilyForId(task.chainId) === 'near'
+  if (
+    (!batch && (graph.root.id !== task.transactionId || origins[0]?.id !== task.segmentId)) ||
+    scope.keyDomainId !== task.keyDomainId ||
+    scope.accountId !== task.accountId ||
+    graph.root.status === 'failed' ||
+    !origins.length ||
+    origins.some(
+      origin =>
+        origin.target.kind !== 'onchain' ||
+        origin.target.chainId !== task.chainId ||
+        !origin.evidence?.transactionHash ||
+        !['signed', 'broadcast', 'confirming', 'final'].includes(origin.status)
+    )
+  ) {
+    throw new Error('Funded transaction recovery data is unavailable')
+  }
+  const result = {
+    transactionId: graph.root.id,
+    transactionHash: origins[0].evidence?.transactionHash,
+    status: origins.some(origin => origin.status === 'signed')
+      ? 'signed-pending-broadcast'
+      : 'broadcast'
+  }
+  if (matchesFundedSend(task, graph)) {
+    return { ...result, kind: 'public-send', graph }
+  }
+  if (swap) return { ...result, kind: 'swap' }
+  throw new Error('Funded transaction does not match the reviewed action')
 }
 
 const HIDDEN_GAS_FUNDING_STATUSES = new Set(['submitting', 'awaiting-signature', 'completed'])
