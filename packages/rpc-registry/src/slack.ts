@@ -21,9 +21,11 @@ interface SlackPayload {
 
 export function formatSlackNotification(
   notification: PlannedNotification,
-  generatedAt: number
+  generatedAt: number,
+  reminderUserIds?: string
 ): SlackPayload {
   const { chainId, kind, counts, failed, total } = notification
+  const mentions = kind === 'reminder' ? formatMentions(reminderUserIds) : ''
   const level = kind === 'recovery' ? 'INFO' : notification.level
   const utcTime = new Date(generatedAt).toISOString()
   const lines = [
@@ -55,13 +57,16 @@ export function formatSlackNotification(
   if (section) sections.push(section)
 
   return {
-    text: [...lines, `Zcash RPC status: ${STATUS_PAGE_URL}`].join('\n'),
+    text: mentions + [...lines, `Zcash RPC status: ${STATUS_PAGE_URL}`].join('\n'),
     blocks: [
       ...sections.map(text => ({
         type: 'section' as const,
         text: { type: 'mrkdwn' as const, text: `\`\`\`\n${text}\n\`\`\`` }
       })),
-      { type: 'section', text: { type: 'mrkdwn', text: `<${STATUS_PAGE_URL}|Zcash RPC status>` } }
+      {
+        type: 'section',
+        text: { type: 'mrkdwn', text: `${mentions}<${STATUS_PAGE_URL}|Zcash RPC status>` }
+      }
     ]
   }
 }
@@ -70,7 +75,13 @@ export async function sendSlackNotification(
   webhookUrl: string,
   notification: PlannedNotification,
   generatedAt: number,
-  fetchFunction: SlackFetchFunction = fetch
+  {
+    reminderUserIds,
+    fetchFunction = fetch
+  }: {
+    reminderUserIds?: string
+    fetchFunction?: SlackFetchFunction
+  } = {}
 ): Promise<void> {
   const validatedUrl = validateSlackWebhookUrl(webhookUrl)
   const controller = new AbortController()
@@ -80,7 +91,7 @@ export async function sendSlackNotification(
     const response = await fetchFunction(validatedUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(formatSlackNotification(notification, generatedAt)),
+      body: JSON.stringify(formatSlackNotification(notification, generatedAt, reminderUserIds)),
       redirect: 'manual',
       signal: controller.signal
     })
@@ -96,6 +107,12 @@ export async function sendSlackNotification(
   } finally {
     clearTimeout(timeout)
   }
+}
+
+function formatMentions(value?: string): string {
+  if (typeof value !== 'string') return ''
+  const ids = new Set(value.split(/[,\s]+/).filter(id => /^[UW][A-Z0-9]{8,15}$/.test(id)))
+  return Array.from(ids, id => `<@${id}> `).join('')
 }
 
 function validateSlackWebhookUrl(value: string): string {
