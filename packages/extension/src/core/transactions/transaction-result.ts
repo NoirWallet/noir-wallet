@@ -10,7 +10,16 @@ import type {
   ConfidentialFundingProgress
 } from './confidential-funding-progress'
 
-export interface ZcashTransactionResult {
+interface TransactionResultScope {
+  accountKey?: string
+  transactionId?: string
+}
+
+type ZcashSwapLegScope = {
+  [Key in keyof TransactionResultScope as `zcash${Capitalize<Key>}`]: TransactionResultScope[Key]
+}
+
+export interface ZcashTransactionResult extends TransactionResultScope {
   type: 'zcash'
   operation?: 'send' | 'move'
   step: TransactionStep
@@ -19,8 +28,6 @@ export interface ZcashTransactionResult {
   toAddress?: string
   txHash?: string
   error?: string | null
-  accountKey?: string
-  transactionId?: string
   timestamp?: number
   customTitle?: string
   customDescription?: string
@@ -32,7 +39,7 @@ export interface ZcashTransactionResult {
   saveRecipient?: CreateAddressBookContactInput & { readonly selfTransfer?: boolean }
 }
 
-interface SwapTransactionResult {
+interface SwapTransactionResult extends ZcashSwapLegScope {
   type: 'swap'
   activityDomain: HomeAssetDomain
   depositAddress: string
@@ -52,8 +59,6 @@ interface SwapTransactionResult {
   initialActivityNetwork?: Network
   reviewDetails?: SwapReviewDetails & { readonly accountKey: string }
   approvalProgress?: SwapApprovalProgress
-  zcashAccountKey?: string
-  zcashTransactionId?: string
   signedOrder?: boolean
   sourceExecutionMode?: 'main' | 'private'
   rheaQuoteHandle?: string
