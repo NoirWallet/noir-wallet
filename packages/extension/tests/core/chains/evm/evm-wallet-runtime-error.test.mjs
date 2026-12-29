@@ -128,6 +128,21 @@ test.describe('EVM wallet runtime error mapping', () => {
     })
   })
 
+  test('maps a Ledger signature rejection without treating review cancel as rejection', () => {
+    expect(mapEvmWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+      code: 'user-rejected',
+      message: 'The EVM signing request was rejected'
+    })
+    expect(mapEvmWalletRuntimeError(new KeyringError('USER_REJECTED'))).toEqual({
+      code: 'user-rejected',
+      message: 'The EVM signing request was rejected'
+    })
+    expect(mapEvmWalletRuntimeError(new KeyringError('SIGNING_COMMAND_CANCELLED'))).toEqual({
+      code: 'review-unavailable',
+      message: 'The EVM transfer review is no longer available'
+    })
+  })
+
   test('identifies stale replacement requests without changing ordinary transfer errors', () => {
     const stale = new EvmTransactionError('stale-nonce', 'internal nonce detail')
     for (const operation of ['PREPARE_EVM_CANCEL', 'PREPARE_EVM_SPEED_UP']) {

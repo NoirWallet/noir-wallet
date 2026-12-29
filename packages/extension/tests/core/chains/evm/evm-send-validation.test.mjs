@@ -38,6 +38,15 @@ test.describe('EVM send validation', () => {
     ).toBe('This review is no longer available. Check Activity before preparing another transfer.')
   })
 
+  test('tells the user they rejected an EVM signature', () => {
+    expect(
+      getEvmSendPrepareError(
+        new EvmWalletClientError('user-rejected', 'The EVM signing request was rejected'),
+        'ETH'
+      )
+    ).toBe('You rejected the signature. Review this action again.')
+  })
+
   test('preserves Max intent through both balance transfer directions and private Send', () => {
     const recipient = '0x2222222222222222222222222222222222222222'
     for (const path of [

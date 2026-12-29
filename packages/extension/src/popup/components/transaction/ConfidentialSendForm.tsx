@@ -14,6 +14,7 @@ import {
   isAmountDraft
 } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
+import { signingFailureMessage } from '@/popup/services/signing-error'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
@@ -1352,7 +1353,7 @@ export function ConfidentialSendForm({
         if (!scopeStillCurrent()) return
         if (state === 'prepared') {
           setUncertain(false)
-          setError(classifyError(cause).userMessage)
+          setError(signingFailureMessage(cause) ?? classifyError(cause).userMessage)
         } else if (state === 'pending') {
           setUncertain(true)
           setError(t('send.statusPending'))

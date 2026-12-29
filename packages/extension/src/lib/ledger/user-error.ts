@@ -3,7 +3,7 @@ import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error
 const LEDGER_APP_NAME_FIELD = 'ledgerAppName'
 const MISSING_APP_MESSAGE =
   'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
-const ACTION_REFUSED_MESSAGE =
+export const LEDGER_ACTION_REFUSED_MESSAGE =
   'The action was cancelled on your Ledger. Try again and approve it on the device.'
 export const LEDGER_DEVICE_BUSY_MESSAGE =
   'Your Ledger is busy with another screen. Close it on the device, then try again.'
@@ -133,7 +133,7 @@ export function ledgerUserErrorMessage(error: unknown): string | null {
 
   visit(error)
   if (missingApp) return missingAppMessage(appName)
-  if (actionRefused) return ACTION_REFUSED_MESSAGE
+  if (actionRefused) return LEDGER_ACTION_REFUSED_MESSAGE
   if (deviceBusy) return LEDGER_DEVICE_BUSY_MESSAGE
   if (lostStatus) return lostStatusMessage(appName)
   return null

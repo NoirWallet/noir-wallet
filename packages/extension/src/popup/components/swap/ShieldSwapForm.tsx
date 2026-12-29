@@ -24,6 +24,7 @@ import {
   isAmountDraft
 } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
+import { signingFailureMessage } from '@/popup/services/signing-error'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
@@ -1229,7 +1230,7 @@ export function ShieldSwapForm({
         if (!scopeStillCurrent()) return
         if (state === 'prepared') {
           setUncertain(false)
-          setError(classifyError(cause).userMessage)
+          setError(signingFailureMessage(cause) ?? classifyError(cause).userMessage)
         } else if (state === 'pending') {
           setUncertain(true)
           setError(t('swap.statusPending'))

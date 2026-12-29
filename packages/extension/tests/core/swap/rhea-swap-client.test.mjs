@@ -618,6 +618,12 @@ test('reads large multi-chain catalogs while isolating and retrying a failed cha
   ])
 })
 
+test('tells the user they rejected a swap signature', () => {
+  expect(getSwapSubmissionErrorMessage(new Error('Ledger request was cancelled'))).toBe(
+    'You rejected the signature. Review this action again.'
+  )
+})
+
 test('tells the user a signed swap is still being submitted', () => {
   expect(
     getSwapSubmissionErrorMessage(

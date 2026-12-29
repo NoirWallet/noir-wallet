@@ -7,6 +7,8 @@ import { InsufficientBalanceError } from '@/lib/errors'
 import { exceedsGasStationBalance } from '@/popup/pages/gas-station/gas-panel/fee-display'
 import { assertRoutableAssetId } from './send-transfer-model'
 import { EvmWalletClientError } from './evm-wallet-client'
+import { signingFailureMessage } from './signing-error'
+import { USER_REJECTED_SIGNATURE_MESSAGE } from '@/lib/signing-rejection'
 
 export type EvmSendSourceMode = 'main' | 'private'
 
@@ -199,6 +201,9 @@ export function resolveEvmNativeMaximumAmount(
   return maximum.toString()
 }
 export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): string {
+  if (signingFailureMessage(error) === USER_REJECTED_SIGNATURE_MESSAGE) {
+    return USER_REJECTED_SIGNATURE_MESSAGE
+  }
   if (!(error instanceof EvmWalletClientError)) {
     return 'The transfer could not be prepared. Please try again.'
   }

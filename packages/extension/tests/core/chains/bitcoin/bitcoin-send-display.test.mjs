@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   formatBitcoinInputAddressType,
+  getBitcoinSendApprovalError,
   isBitcoinBalanceKnown,
   isBitcoinSendAmountValid
 } from '../../../../src/popup/services/bitcoin-send-model'
+import { BitcoinWalletClientError } from '../../../../src/popup/services/bitcoin-wallet-client.ts'
 
 function input(scriptType) {
   return { scriptType }
@@ -44,5 +46,13 @@ test.describe('Bitcoin Send display policy', () => {
         balanceKnown: true
       })
     ).toBe(false)
+  })
+
+  test('tells the user they rejected a Bitcoin signature', () => {
+    expect(
+      getBitcoinSendApprovalError(
+        new BitcoinWalletClientError('user-rejected', 'The Bitcoin signing request was rejected')
+      )
+    ).toBe('You rejected the signature. Review this action again.')
   })
 })
