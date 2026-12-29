@@ -466,6 +466,11 @@ function ledgerApprovalDeviceLocked(text: string, codes: ReadonlySet<string>): b
   )
 }
 
+export function isLedgerDeviceLocked(error: unknown): boolean {
+  const { text, codes } = collectLedgerApprovalErrorFields(error)
+  return ledgerApprovalDeviceLocked(text, codes)
+}
+
 function ledgerApprovalOpenAppRefused(text: string, codes: ReadonlySet<string>): boolean {
   return (
     codes.has('5501') ||

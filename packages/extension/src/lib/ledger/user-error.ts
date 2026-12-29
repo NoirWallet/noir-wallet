@@ -20,7 +20,7 @@ export function ledgerOperationAppName(operation: string): string | undefined {
   const label = opened
     ? opened
     : operation.startsWith('zcash_')
-      ? 'Zcash Shielded'
+      ? 'Zcash'
       : operation.startsWith('evm_')
         ? 'Ethereum'
         : /solana/i.test(operation)

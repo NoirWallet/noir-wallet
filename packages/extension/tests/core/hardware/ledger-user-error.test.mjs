@@ -2,10 +2,15 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { it } from 'node:test'
 import { formatHardwareSigningError } from '../../../src/lib/hardware-signing-error.ts'
+import { english } from '../../../src/i18n/translator.ts'
 import {
   attachLedgerOperationApp,
   ledgerUserErrorMessage
 } from '../../../src/lib/ledger/user-error.ts'
+import {
+  classifyLedgerImportError,
+  classifyLedgerImportFailure
+} from '../../../src/popup/services/ledger-import-error.ts'
 
 const { NoAccessibleDeviceError } = createRequire(import.meta.url)(
   '@ledgerhq/device-management-kit'
@@ -30,7 +35,7 @@ function unknownDaError(message) {
 
 it('explains a missing Ledger app without repeating the vendor error code', () => {
   const cases = [
-    ['zcash_get_app_config', 'Zcash Shielded'],
+    ['zcash_get_app_config', 'Zcash'],
     ['evm_get_address', 'Ethereum'],
     ['Export Solana account', 'Solana'],
     ['open_app:Bitcoin Test', 'Bitcoin Test'],
@@ -116,8 +121,7 @@ it('uses a generic missing-app message when the operation does not name an app',
   )
 })
 
-const SELECTION_CANCELLED_MESSAGE =
-  'No Ledger was selected. Choose your device to continue.'
+const SELECTION_CANCELLED_MESSAGE = 'No Ledger was selected. Choose your device to continue.'
 
 it('explains a cancelled device chooser without repeating the diagnostic chain', () => {
   const error = new NoAccessibleDeviceError('No selected device')
@@ -155,9 +159,7 @@ it('explains a Ledger that is still showing another screen', () => {
   assert.equal(fromReport, DEVICE_BUSY_MESSAGE)
   assert.equal(fromReport.includes('errorCode='), false)
 
-  const error = new Error(
-    'Unexpected device exchange error happened. (UnknownDeviceExchangeError)'
-  )
+  const error = new Error('Unexpected device exchange error happened. (UnknownDeviceExchangeError)')
   Object.defineProperty(error, 'cause', {
     value: {
       _tag: 'UnknownDeviceExchangeError',
@@ -242,4 +244,145 @@ it('leaves a specific UnknownDAError to the diagnostic formatter', () => {
   assert.equal(ledgerUserErrorMessage(error), null)
   assert.match(formatHardwareSigningError(error), /HID connection failed/)
   assert.doesNotMatch(formatHardwareSigningError(error), /did not finish this request/)
+})
+
+function importNotice(error, probe) {
+  const notice =
+    probe === undefined
+      ? classifyLedgerImportError(error)
+      : classifyLedgerImportFailure(error, probe)
+  return {
+    message: english(notice.messageKey, notice.values),
+    recovery: notice.recovery
+  }
+}
+
+it('asks the user to reconnect after a stale or dropped Ledger handle', () => {
+  const cases = [
+    { _tag: 'UnknownDeviceError' },
+    { _tag: 'DeviceDisconnectedWhileSendingError' },
+    new Error('Unknown device abc'),
+    new Error('GATT connect timed out'),
+    { name: 'NetworkError' }
+  ]
+  for (const error of cases) {
+    const notice = importNotice(error)
+    assert.equal(notice.recovery, 'reconnect')
+    assert.equal(notice.message, 'Ledger disconnected. Reconnect and unlock it, then try again.')
+    assert.doesNotMatch(notice.message, /UnknownDeviceError|DeviceDisconnectedWhileSendingError/)
+    assert.doesNotMatch(notice.message, /Ledger operation failed/)
+  }
+})
+
+it('retries the current import step when the Ledger is locked, busy, refused, or silent', () => {
+  const locked = importNotice({ _tag: 'DeviceLockedError', errorCode: '5515' })
+  assert.equal(locked.recovery, 'unlock')
+  assert.equal(locked.message, 'Unlock your Ledger, then try again.')
+
+  const timeout = importNotice({ _tag: 'SendApduTimeoutError' })
+  assert.equal(timeout.recovery, 'retry-step')
+  assert.equal(timeout.message, 'Your Ledger did not respond. Check the device, then try again.')
+
+  const refused = importNotice(
+    deviceError('ActionRefusedError', 'Action refused on device.', '5501', 'evm_get_address')
+  )
+  assert.equal(refused.recovery, 'retry-step')
+  assert.equal(
+    refused.message,
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+
+  const busy = importNotice({ _tag: 'DeviceBusyError', errorCode: '6901' })
+  assert.equal(busy.recovery, 'retry-step')
+  assert.equal(
+    busy.message,
+    'Your Ledger is busy with another screen. Close it on the device, then try again.'
+  )
+
+  const missing = importNotice(
+    deviceError('OpenAppCommandError', 'Unknown application name', '6807', 'evm_get_address')
+  )
+  assert.equal(missing.recovery, 'retry-step')
+  assert.equal(
+    missing.message,
+    'The Ethereum app is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
+  )
+})
+
+it('returns to Chains when the connected Ledger is not the same device', () => {
+  const notice = importNotice(new Error('Connected Ledger does not match this Wallet'))
+  assert.equal(notice.recovery, 'back-to-chains')
+  assert.equal(notice.message, 'Could not find the same Ledger. Connect it again.')
+})
+
+it('asks the user to select again when the Ledger account no longer matches the preview', () => {
+  const notice = importNotice(new Error('Ledger account changed. Select the account again.'))
+  assert.equal(notice.recovery, 'reselect')
+  assert.equal(notice.message, 'Ledger account changed. Select the account again.')
+  assert.notEqual(notice.recovery, 'retry-step')
+  assert.notEqual(notice.recovery, 'back-to-chains')
+})
+
+it('does not offer Retry for a cancelled chooser or an unsupported Nano S', () => {
+  const cancelled = importNotice(new NoAccessibleDeviceError('No selected device'))
+  assert.equal(cancelled.recovery, 'none')
+
+  const nanoS = importNotice(new Error('Ledger Nano S is not supported by the Zcash app'))
+  assert.equal(nanoS.recovery, 'none')
+  assert.equal(nanoS.message, 'Ledger Nano S is not supported by the Zcash app.')
+})
+
+it('hides vendor diagnostics behind a generic import failure', () => {
+  const notice = importNotice(new Error('Ledger operation failed'))
+  assert.equal(notice.recovery, 'retry-step')
+  assert.equal(
+    notice.message,
+    'Could not continue with this Ledger. Check the device, then try again.'
+  )
+  assert.doesNotMatch(notice.message, /Ledger operation failed/)
+})
+
+it('asks to open the named Ledger app when a cancel error happens with the wrong app open', () => {
+  const error = deviceError(
+    'EthAppCommandError',
+    'Condition not satisfied',
+    '6985',
+    'evm_get_address'
+  )
+  const notice = importNotice(error, { status: 'wrong-app', expectedApp: 'Ethereum' })
+  assert.equal(notice.recovery, 'open-app')
+  assert.equal(notice.message, 'Open the Ethereum app on your Ledger, then try again.')
+  assert.doesNotMatch(notice.message, /cancelled on your Ledger/)
+})
+
+it('asks to unlock when the probe or the error reports a locked Ledger', () => {
+  const cancel = deviceError(
+    'EthAppCommandError',
+    'Condition not satisfied',
+    '6985',
+    'evm_get_address'
+  )
+  const fromProbe = importNotice(cancel, { status: 'locked' })
+  assert.equal(fromProbe.recovery, 'unlock')
+  assert.equal(fromProbe.message, 'Unlock your Ledger, then try again.')
+  assert.doesNotMatch(fromProbe.message, /cancelled on your Ledger/)
+
+  const fromError = importNotice({ _tag: 'DeviceLockedError', errorCode: '5515' })
+  assert.equal(fromError.recovery, 'unlock')
+  assert.equal(fromError.message, 'Unlock your Ledger, then try again.')
+})
+
+it('keeps the Ledger cancel copy when a 6985 happens with the expected app open', () => {
+  const error = deviceError(
+    'EthAppCommandError',
+    'Condition not satisfied',
+    '6985',
+    'evm_get_address'
+  )
+  const notice = importNotice(error, { status: 'ready' })
+  assert.equal(notice.recovery, 'retry-step')
+  assert.equal(
+    notice.message,
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
 })
