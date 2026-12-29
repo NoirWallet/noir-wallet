@@ -1,5 +1,10 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
-import { getZcashChainId } from '@/core/chains/registry'
+import {
+  getInitialProductChainDefinitions,
+  getZcashChainId,
+  parseAssetId
+} from '@/core/chains/registry'
+import type { Network } from '@/types'
 import type { ShieldProvider } from '@/services/shield/provider-registry'
 import type { ConfidentialFundingReview } from '@/services/shield'
 import type { PrepareConfidentialFundingRequest } from './funding/client'
@@ -23,6 +28,27 @@ export interface ShieldFundsFormProps {
   readonly provider?: ShieldProvider | null
   readonly onBack?: () => void
   readonly onStateChange?: (state: ShieldFundsFormState) => void
+}
+
+export function resolveShieldFundsRoute(
+  {
+    direction,
+    provider,
+    assetId
+  }: Pick<ShieldFundsFormProps, 'direction' | 'provider' | 'assetId'>,
+  network: Network
+) {
+  if (direction === 'shield' && provider !== 'zcash-shield' && assetId) {
+    let chainId
+    try {
+      chainId = parseAssetId(assetId).chainId
+    } catch {
+      return { kind: 'standard' } as const
+    }
+    const chain = getInitialProductChainDefinitions(network).find(entry => entry.id === chainId)
+    if (chain?.family === 'solana') return { kind: 'self-funded-deposit', assetId } as const
+  }
+  return { kind: 'standard' } as const
 }
 
 export function fixedShieldFundsDomains(direction: ShieldFundsDirection) {

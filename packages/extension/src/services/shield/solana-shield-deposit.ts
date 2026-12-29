@@ -9,6 +9,7 @@ import { resolveShieldSolanaAsset } from '@/services/tokens/intents-wallet-asset
 import type { Network } from '@/types'
 import type { AccountNetworksView } from '@/services/account/account-networks-client'
 import { getAssetDomainRaw } from '@/services/portfolio/asset-domains'
+import { isAmountDraft, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import { getShieldTransferChainIds } from './transfer'
 
 // Leave room for the transfer fee and keep the Solana address rent-exempt.
@@ -93,4 +94,18 @@ export function solanaShieldDepositMaximumRaw(item: SolanaShieldDepositAsset): b
     BigInt(availableRaw) < BigInt(publicRaw) ? BigInt(availableRaw) : BigInt(publicRaw)
   const maximum = item.native ? spendable - SOLANA_SHIELD_DEPOSIT_SOL_RESERVE_LAMPORTS : spendable
   return maximum > 0n ? maximum : 0n
+}
+
+export function solanaShieldDepositAmount(item: SolanaShieldDepositAsset, amount: string) {
+  const maximumRaw = solanaShieldDepositMaximumRaw(item)
+  const { decimals } = item.asset.metadata
+  const raw = parsePositiveDisplayUnitAmount(amount, decimals)
+  const error = !isAmountDraft(amount, decimals)
+    ? 'swap.invalidAmount'
+    : raw && BigInt(raw) > maximumRaw
+      ? item.native
+        ? 'transaction.exceedsAfterReserve'
+        : 'transaction.exceedsBalance'
+      : null
+  return { maximumRaw, amountRaw: error ? null : raw, error } as const
 }

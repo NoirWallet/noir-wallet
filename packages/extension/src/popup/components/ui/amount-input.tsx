@@ -21,7 +21,7 @@ export const AmountInput = forwardRef<HTMLInputElement, AmountInputProps>(functi
       {...props}
       ref={ref}
       type="text"
-      inputMode="decimal"
+      inputMode={decimals === 0 ? 'numeric' : 'decimal'}
       value={value}
       aria-invalid={!isAmountDraft(value, decimals, maxLength) || props['aria-invalid']}
       onChange={event => {

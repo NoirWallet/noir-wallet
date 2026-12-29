@@ -67,14 +67,19 @@ export interface FeeOption<T extends string> {
   readonly loading?: boolean
 }
 
+export const liveFeePolicy = {
+  bitcoin: { maximumFee: false, customGas: false, targetBlocks: bitcoinFeeTargetBlocks },
+  evm: { maximumFee: true, customGas: true, targetBlocks: undefined }
+} as const
+
 export function networkFeeOptions(
-  chainFamily: 'bitcoin' | 'evm',
+  chainFamily: keyof typeof liveFeePolicy,
   previews: NetworkFeePreviews,
   loading: boolean
 ): readonly FeeOption<NetworkFeeTier>[] {
   return NETWORK_FEE_TIERS.map(id => ({
     id,
-    targetBlocks: chainFamily === 'bitcoin' ? bitcoinFeeTargetBlocks(id) : undefined,
+    targetBlocks: liveFeePolicy[chainFamily].targetBlocks?.(id),
     preview: previews[id],
     loading: loading && !previews[id]
   }))

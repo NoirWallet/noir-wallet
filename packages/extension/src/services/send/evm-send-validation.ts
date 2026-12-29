@@ -6,10 +6,43 @@ import type {
 } from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
 import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
+import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 
 const evmAdapter = getChainAdapter('evm')
 
 export type EvmSendSourceMode = 'main' | 'private'
+
+export function isEvmStationReviewCurrent(
+  review: { readonly intentKey: string; readonly feeKey: string },
+  intentKey: string,
+  feeSelection: EvmFeeSelection
+) {
+  return (
+    review.intentKey === intentKey &&
+    review.feeKey === `${intentKey}:${JSON.stringify(feeSelection)}`
+  )
+}
+
+export function getEvmSendBalanceState(input: {
+  readonly availableRaw: string | null
+  readonly amountRaw: string | null
+  readonly coversFee: boolean
+  readonly coverDebitExceedsBalance: boolean
+  readonly assetKind: 'native' | 'token'
+  readonly previewBalanceError: string | null
+}) {
+  const available = input.availableRaw === null ? null : BigInt(input.availableRaw)
+  return {
+    hasBalance: available !== null && available > 0n,
+    insufficientBalance:
+      input.coverDebitExceedsBalance ||
+      (input.assetKind === 'native' && Boolean(input.previewBalanceError)) ||
+      (!input.coversFee &&
+        available !== null &&
+        input.amountRaw !== null &&
+        BigInt(input.amountRaw) > available)
+  }
+}
 
 export function getEvmSendReviewError(
   review: EvmTransferReview,

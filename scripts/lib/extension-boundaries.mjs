@@ -49,6 +49,25 @@ const publicChainMessage = 'Use the public @/services/chains entry point.'
 const activityDetail = 'popup/components/transaction/MultichainActivityDetail'
 const sendFamilyEntry = 'services/send/send-family'
 const sendAvailabilityFunctions = new Set(['isMultichainSendEnabled'])
+const sharedTransferUi = new Set([
+  'popup/components/transaction/NetworkSendForm',
+  'popup/components/transaction/ConfiguredSendTransfer',
+  'popup/components/transaction/NetworkFeeTierPicker',
+  'popup/components/transaction/SendTransferView',
+  'popup/components/transaction/SendFormLayout',
+  'popup/components/transaction/SendInputCards',
+  'popup/components/transaction/TransactionReviewView',
+  'popup/components/transaction/TransactionActionReview',
+  'popup/components/transaction/CrossChainSendFormView',
+  'popup/components/transaction/CrossChainSendReviewView',
+  'popup/hooks/useSendTransfer',
+  'popup/hooks/useSendReview',
+  'popup/pages/send/send-asset-form',
+  'popup/pages/send/send-page',
+  'popup/pages/shield/form',
+  'popup/pages/shield/shield/page',
+  'popup/pages/shield/unshield/page'
+])
 const transactionChainFlows = new Map([
   ['core/transactions/transfer-maximum', null],
   ['services/activity/activity-transaction-references', null],
@@ -83,12 +102,9 @@ const genericChainFlows = new Set([
   coreAddresses,
   operationsModule,
   'infrastructure/chains/readers',
-  'popup/components/transaction/NetworkSendForm',
   'popup/components/transaction/MultichainActivityPanel',
   'popup/components/transaction/MultichainActivityDetail',
   'popup/hooks/useSwapFormNetworkFee',
-  'popup/pages/send/send-asset-form',
-  'popup/pages/send/send-page',
   'popup/pages/transactions/onchain-result/page',
   'services/account/receive-targets-client',
   'services/account/rpc-adapters',
@@ -96,9 +112,7 @@ const genericChainFlows = new Set([
   publicChainEntry,
   transferAdapters,
   'services/send/transfer-maximum',
-  'popup/components/transaction/ConfiguredSendTransfer',
   'popup/pages/home/utils/home-action-availability',
-  'popup/hooks/useSendTransfer',
   'background/messaging/handlers/transfers/operation',
   sendFamilyEntry,
   'services/chains/account-transfer',
@@ -176,10 +190,12 @@ function isInsideFunction(node, names) {
 
 const familySelector = /^(?:family|\w+Family)$/
 const chainIdSelector = /^(?:chainId|\w+ChainId)$/
+const assetIdSelector = /^(?:assetId|\w+AssetId)$/
 const namespaceSelector = /^(?:namespace|\w+Namespace)$/
 const recoverySelector = /^(?:recovery(?:Action|Family)|\w+Recovery(?:Action|Family))$/
 const familyChainIds = /^(?:evm|bitcoin|zcash|near|solana)ChainId(s)?$/i
-const chainNamespaceLiteral = /^(?:[a-z][a-z\d-]*:|(?:eip155|bip122|bitcoin|zcash|near|solana)$)/
+const knownChainNamespace = /^(?:eip155|bip122|bitcoin|zcash|near|solana)(?::|$)/
+const chainIdPrefix = /^[a-z][a-z\d-]*:/
 const sendChainLiteral = /^(?:chain\.[\w-]+|evm|bitcoin|zcash|near|solana|tron|eip155|bip122)$/
 const chainPolicyReference = /^(?:resolve\w+FeatureRuntimePolicy|[A-Z\d]+_CHAIN_FEATURE_FLAG)$/
 const restrictedServiceDomains = new Map([
@@ -305,6 +321,7 @@ function boundaryVisitors(context, collect) {
   const file = sourcePath(filename)
   const entry = modulePath(file)
   const generic = genericChainFlows.has(entry)
+  const transferUi = sharedTransferUi.has(entry)
   const transactionScope = transactionChainFlows.get(entry)
   const { sourceCode } = context
   const contract = /^core\/chains\/contracts\/[^/]+\.ts$/.test(file)
@@ -488,6 +505,21 @@ function boundaryVisitors(context, collect) {
     )
   }
 
+  function matchesChainLiteral(selector, literal, prefix = false) {
+    if (literal === undefined) return false
+    const known = knownChainNamespace.test(literal)
+    const chainId = known || chainIdPrefix.test(literal)
+    return (
+      (chainId && matchesSelector(selector, chainIdSelector, sourceCode)) ||
+      ((transferUi ? known : !prefix || chainId) &&
+        matchesSelector(selector, namespaceSelector, sourceCode)) ||
+      (transferUi &&
+        known &&
+        literal.includes(':') &&
+        matchesSelector(selector, assetIdSelector, sourceCode))
+    )
+  }
+
   function inSendAvailability(node) {
     if (entry === sendFamilyEntry) return isInsideFunction(node, sendAvailabilityFunctions)
     for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
@@ -569,7 +601,7 @@ function boundaryVisitors(context, collect) {
     }),
     'BinaryExpression, SwitchCase'(node) {
       const transaction = inTransactionFlow(node)
-      if (!generic && !transaction && entry !== activityDetail) return
+      if (!generic && !transaction && !transferUi && entry !== activityDetail) return
       const pairs =
         node.type === 'SwitchCase'
           ? [[node.parent.discriminant, node.test]]
@@ -583,7 +615,7 @@ function boundaryVisitors(context, collect) {
         const literal = staticString(value, sourceCode)
         const matches = pattern => matchesSelector(selector, pattern, sourceCode)
         if (literal !== undefined) {
-          if ((generic || transaction) && matches(familySelector)) {
+          if ((generic || transaction || transferUi) && matches(familySelector)) {
             const coveredBySendAvailability =
               entry === sendFamilyEntry &&
               sendChainLiteral.test(literal) &&
@@ -596,19 +628,17 @@ function boundaryVisitors(context, collect) {
             matches(recoverySelector)
           )
             return true
-          if (transaction && matches(namespaceSelector)) return true
         }
         return (
-          transaction &&
-          matches(chainIdSelector) &&
-          (chainNamespaceLiteral.test(literal) ||
-            matchesSelector(value, familyChainIds, sourceCode))
+          (transaction || transferUi) &&
+          (matchesChainLiteral(selector, literal) ||
+            (matches(chainIdSelector) && matchesSelector(value, familyChainIds, sourceCode)))
         )
       })
       if (dispatches) reportChainDispatch(node)
     },
     'CallExpression[callee.type="MemberExpression"]'(node) {
-      const transaction = inTransactionFlow(node)
+      const transaction = transferUi || inTransactionFlow(node)
       if (!generic && !transaction) return
       const {
         callee,
@@ -616,20 +646,24 @@ function boundaryVisitors(context, collect) {
       } = node
       const method = propertyName(callee, sourceCode)
       const receiver = unwrapExpression(callee.object)
+      if (transaction && method === 'startsWith') {
+        const prefix = staticString(argument, sourceCode)
+        if (matchesChainLiteral(receiver, prefix, true)) reportChainDispatch(node)
+      }
       if (
-        (transaction &&
-          method === 'startsWith' &&
-          (matchesSelector(receiver, chainIdSelector, sourceCode) ||
-            matchesSelector(receiver, namespaceSelector, sourceCode)) &&
-          chainNamespaceLiteral.test(staticString(argument, sourceCode))) ||
-        (method === 'includes' &&
-          ((transaction &&
-            matchesSelector(receiver, familyChainIds, sourceCode) &&
-            matchesSelector(argument, chainIdSelector, sourceCode)) ||
-            (receiver.type === 'ArrayExpression' &&
-              (matchesSelector(argument, familySelector, sourceCode) ||
-                (transaction && matchesSelector(argument, namespaceSelector, sourceCode))) &&
-              receiver.elements.some(element => staticString(element, sourceCode) !== undefined))))
+        method === 'includes' &&
+        ((transaction &&
+          matchesSelector(receiver, familyChainIds, sourceCode) &&
+          matchesSelector(argument, chainIdSelector, sourceCode)) ||
+          (receiver.type === 'ArrayExpression' &&
+            receiver.elements.some(element => {
+              const literal = staticString(element, sourceCode)
+              return (
+                literal !== undefined &&
+                (matchesSelector(argument, familySelector, sourceCode) ||
+                  (transaction && matchesChainLiteral(argument, literal)))
+              )
+            })))
       ) {
         reportChainDispatch(node)
       }

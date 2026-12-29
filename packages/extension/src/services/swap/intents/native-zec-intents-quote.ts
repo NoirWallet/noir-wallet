@@ -2,7 +2,8 @@ import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/co
 import { validateNativeZecIntentsQuote } from '@/core/swap/native-zec-intents-quote'
 import {
   assertConfidentialQuoteBinding,
-  type ConfidentialQuote
+  type ConfidentialQuote,
+  type ConfidentialQuoteBinding
 } from '@/core/transactions/confidential-funding-binding'
 import type { PrepareNativeZecIntentsSwapInput } from '@/core/transactions/native-zec-intents-swap'
 import type { OneClickViewer } from '@/core/transactions/one-click-order'
@@ -10,16 +11,15 @@ import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/co
 import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 
 export type RequestNativeZecConfidentialQuote = (
-  input: Readonly<{
-    referral: typeof NOIR_SWAP_REFERRAL | typeof NOIR_RECEIVE_REFERRAL
-    originAsset: string
-    destinationAsset: string
-    amountRaw: string
-    signerId: string
-    refundTo: string
-    slippageBps: number
-    viewer: OneClickViewer | null
-  }>
+  input: ConfidentialQuoteBinding & {
+    readonly referral: typeof NOIR_SWAP_REFERRAL | typeof NOIR_RECEIVE_REFERRAL
+    readonly depositType: 'ORIGIN_CHAIN'
+    readonly refundType: 'ORIGIN_CHAIN'
+    readonly recipientType: 'CONFIDENTIAL_INTENTS'
+    readonly refundTo: string
+    readonly dry: false
+    readonly viewer: OneClickViewer | null
+  }
 ) => Promise<ConfidentialQuote>
 
 export async function requestNativeZecIntentsQuote(
@@ -32,23 +32,9 @@ export async function requestNativeZecIntentsQuote(
   const { amountZats, refundAddress, slippageBps } = input
   const destinationAsset = input.destination.protocolAssetId
   const confidential = input.recipientType === 'CONFIDENTIAL_INTENTS'
-  const confidentialQuote = confidential
-    ? await quoteConfidential?.({
-        referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
-        originAsset: ZEC_ZCASH_ASSET,
-        destinationAsset,
-        amountRaw: amountZats,
-        signerId: recipient,
-        refundTo: refundAddress,
-        slippageBps,
-        viewer
-      })
-    : undefined
-  if (confidential && !confidentialQuote) {
-    throw new Error('Native ZEC Confidential quote is unavailable')
-  }
-  if (confidentialQuote) {
-    assertConfidentialQuoteBinding(confidentialQuote, {
+  let confidentialQuote: ConfidentialQuote | undefined
+  if (confidential) {
+    const binding = {
       originAsset: ZEC_ZCASH_ASSET,
       destinationAsset,
       amountRaw: amountZats,
@@ -59,7 +45,15 @@ export async function requestNativeZecIntentsQuote(
       refundType: 'ORIGIN_CHAIN',
       recipientType: 'CONFIDENTIAL_INTENTS',
       slippageBps
+    } as const
+    confidentialQuote = await quoteConfidential?.({
+      ...binding,
+      referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
+      dry: false,
+      viewer
     })
+    if (!confidentialQuote) throw new Error('Native ZEC Confidential quote is unavailable')
+    assertConfidentialQuoteBinding(confidentialQuote, binding)
   }
   const result = confidential
     ? null

@@ -41,6 +41,19 @@ export function normalizeChildStatus(value: unknown): ConfidentialChildSettlemen
   return 'pending'
 }
 
+export function confidentialFailurePhase(status: string) {
+  const settlement = normalizeChildStatus(status)
+  return settlement === 'pending' || settlement === 'success' ? null : settlement
+}
+
+export function phaseForSettlement(
+  settlement: Exclude<ConfidentialChildSettlement, 'pending'> | 'confirming' | 'partial'
+): ConfidentialFundingPhase {
+  if (settlement === 'success') return 'ready'
+  if (settlement === 'confirming') return 'processing'
+  return settlement
+}
+
 export function getConfidentialFundingProgress(plan: {
   readonly phase: ConfidentialFundingPhase
   readonly withdraws: readonly { readonly status: string }[]

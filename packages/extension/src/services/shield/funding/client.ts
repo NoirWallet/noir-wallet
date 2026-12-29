@@ -5,7 +5,10 @@ import {
   type ConfidentialFundingPreview,
   type ConfidentialFundingReview
 } from '@/services/shield'
-import type { ConfidentialFundingPhase } from '@/core/transactions/confidential-funding-progress'
+import {
+  normalizeChildStatus,
+  type ConfidentialFundingPhase
+} from '@/core/transactions/confidential-funding-progress'
 import type {
   CreateExternalShieldDepositInput,
   ExternalShieldDeposit as StoredExternalShieldDeposit,
@@ -54,10 +57,8 @@ export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Rea
   status: SwapStatus
 }> {
   const total = plan.withdraws.length
-  const completed = plan.withdraws.filter(row =>
-    ['SUCCESS', 'COMPLETED', 'REFUNDED', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(
-      row.status.trim().toUpperCase()
-    )
+  const completed = plan.withdraws.filter(
+    row => normalizeChildStatus(row.status) !== 'pending'
   ).length
   const status =
     plan.phase === 'ready'

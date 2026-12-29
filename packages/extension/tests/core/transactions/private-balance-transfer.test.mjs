@@ -1027,11 +1027,13 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
   let calldata = '0x'
   let executionKind = 'evm-transaction'
   let failEstimate = false
+  let runtimeRequests = 0
   const feeTypes = []
   const originalChrome = globalThis.chrome
   globalThis.chrome = {
     runtime: {
       sendMessage: async message => {
+        runtimeRequests++
         if (message.type === 'GET_RHEA_SWAP_TOKENS') {
           return { result: { tokens: [], failedChainIds: [] } }
         }
@@ -1122,6 +1124,10 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
     signal: new AbortController().signal
   }
   try {
+    const unsupported = { chain: { ...ethereum.chain.chain, family: 'solana' } }
+    await expect(estimateDirectTransfer({ ...input, chain: unsupported })).rejects.toThrow()
+    expect(runtimeRequests).toBe(0)
+
     await expect(estimateDirectTransfer(input)).resolves.toMatchObject({
       routeFeeRaw: '100000000000000',
       sourceNetworkFee: { raw: '21000', symbol: 'ETH', decimals: 18 }

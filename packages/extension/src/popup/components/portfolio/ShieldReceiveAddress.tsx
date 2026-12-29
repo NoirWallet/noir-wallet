@@ -5,7 +5,6 @@ import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveSwapTokenIconUrl } from '@/core/chains/swap-token-catalog'
 import {
   hasExternalShieldDepositFunding,
@@ -57,14 +56,17 @@ import {
 import { buildShieldActionPath } from '@/services/shield/action-selection'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { runWalletConfirm, usesWalletSigning } from '@/services/hardware/wallet-signing'
-import { SHIELD_RECEIVE_SLIPPAGE_BPS } from '@/services/shield/receive'
+import {
+  createExternalShieldPayment,
+  type ShieldReceiveAsset
+} from '@/services/shield/funding/external-payment'
 
 export interface ShieldReceiveAddressProps {
   readonly provider: ShieldProvider
   readonly network: Network
   readonly account: AccountNetworksView | null
   readonly accountCatalog: AccountNetworksCatalogView | null
-  readonly asset: { assetId: string; token: SwapToken; chain: ChainDefinition } | null
+  readonly asset: ShieldReceiveAsset | null
   readonly zcashAddress?: string
   readonly direct?: ShieldAddress
   readonly enabled: boolean
@@ -361,24 +363,9 @@ export function ShieldReceiveAddress({
     busyRef.current = true
     setBusy(true)
     try {
-      const createDeposit = () =>
-        externalShieldDepositClient.create({
-          network,
-          keyDomainId: walletId,
-          accountId,
-          source: {
-            chainId: asset.chain.id,
-            chainName: asset.chain.displayName,
-            assetId: sourceAssetId,
-            protocolAssetId: asset.token.assetId
-          },
-          refundAddress: refundAddress.trim(),
-          slippageBps: SHIELD_RECEIVE_SLIPPAGE_BPS,
-          requestId
-        })
       const created = await runWalletConfirm(
         hardwareShield && usesWalletSigning(account?.walletSource),
-        createDeposit
+        () => createExternalShieldPayment({ network, account, asset, refundAddress, requestId })
       )
       const currentWallet = useWalletStore.getState()
       if (
@@ -389,13 +376,6 @@ export function ShieldReceiveAddress({
         currentWallet.currentAccountId !== requestWallet.currentAccountId
       )
         return
-      if (
-        !sameScope(created, network, walletId, accountId) ||
-        created.source.assetId !== sourceAssetId ||
-        created.source.protocolAssetId !== asset.token.assetId ||
-        created.slippageBps !== SHIELD_RECEIVE_SLIPPAGE_BPS
-      )
-        throw new Error('Receiving address scope mismatch')
       setRecord(created)
       setNow(Date.now())
       setOpen(true)

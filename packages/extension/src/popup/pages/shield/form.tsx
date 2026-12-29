@@ -1,17 +1,16 @@
 import { DepositWithdraw } from '@/popup/components/deposit-withdraw/form'
-import type { ShieldFundsFormProps } from '@/services/shield/funds-route'
+import { resolveShieldFundsRoute, type ShieldFundsFormProps } from '@/services/shield/funds-route'
+import { useWalletStore } from '@/store/wallet-store'
 import { SolanaShieldDepositForm } from '@/popup/components/portfolio/SolanaShieldDepositForm'
 
 export function ShieldFundsForm(props: ShieldFundsFormProps) {
-  // SOL and Solana USDC enter Shield through a one-time deposit address the wallet pays itself.
-  if (
-    props.direction === 'shield' &&
-    props.provider !== 'zcash-shield' &&
-    props.assetId?.startsWith('solana:')
-  ) {
+  const network = useWalletStore(state => state.currentNetwork)
+  const route = resolveShieldFundsRoute(props, network)
+  if (route.kind === 'self-funded-deposit') {
     return (
       <SolanaShieldDepositForm
-        assetId={props.assetId}
+        key={route.assetId}
+        assetId={route.assetId}
         onBack={props.onBack}
         onStateChange={props.onStateChange}
       />
