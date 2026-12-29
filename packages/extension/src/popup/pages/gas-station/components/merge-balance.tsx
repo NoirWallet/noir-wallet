@@ -1,14 +1,25 @@
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
+import Big from '@/lib/big'
 import { formatFiatAmount } from '@/lib/number-format'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { useGasStationMerge } from '../hooks/use-merge'
+
+const MIN_DISPLAY_MERGE_BALANCE = '0.01'
+
+function isDisplayableMergeBalance(balance: string): boolean {
+  try {
+    return new Big(balance).abs().gte(MIN_DISPLAY_MERGE_BALANCE)
+  } catch {
+    return false
+  }
+}
 
 export function GasStationMergeBalance({ onMerged }: { onMerged?: () => void }) {
   const { t } = useTranslation()
   const mergeState = useGasStationMerge(onMerged)
   const [confirmOpen, setConfirmOpen] = useState(false)
-  if (!mergeState.balance) return null
+  if (!mergeState.balance || !isDisplayableMergeBalance(mergeState.balance)) return null
   const amount = formatFiatAmount(mergeState.balance, { showSign: true })
   const [mergePrefix, mergeSuffix] = t('gasStation.mergeBalance').split('{amount}')
   const errorMessage =

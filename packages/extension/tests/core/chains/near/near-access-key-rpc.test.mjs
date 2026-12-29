@@ -277,4 +277,45 @@ describe('NEAR access key RPC', () => {
     assert.equal(state.calls[0].params.request_type, 'view_access_key_list')
     assert.equal(state.calls[0].params.account_id, 'alice.near')
   })
+
+  it('pages view_access_key_list until last_key is absent', async () => {
+    const secondKey = `ed25519:${base58.encode(new Uint8Array(32).fill(3))}`
+    const state = harness(body => {
+      if (body.params.after_key) {
+        return jsonResult(body, {
+          block_hash: blockHash,
+          block_height: 9,
+          keys: [
+            {
+              public_key: secondKey,
+              access_key: { nonce: 3, permission: 'FullAccess' }
+            }
+          ]
+        })
+      }
+      return jsonResult(body, {
+        block_hash: blockHash,
+        block_height: 9,
+        last_key: ed25519Key,
+        keys: [
+          {
+            public_key: ed25519Key,
+            access_key: { nonce: 2, permission: 'FullAccess' }
+          }
+        ]
+      })
+    })
+
+    const listed = await state.client.listAccessKeys('alice.near')
+    assert.deepEqual(
+      listed.keys.map(key => key.publicKey),
+      [ed25519Key, secondKey]
+    )
+    assert.equal(state.calls.length, 2)
+    assert.equal(state.calls[0].params.limit, 100)
+    assert.equal(state.calls[0].params.finality, 'final')
+    assert.equal(state.calls[1].params.after_key, ed25519Key)
+    assert.equal(state.calls[1].params.block_id, blockHash)
+    assert.equal(state.calls[1].params.limit, 100)
+  })
 })

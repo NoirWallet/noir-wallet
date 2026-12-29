@@ -37,6 +37,7 @@ export interface NearNamedAccountViewState {
   readonly availability: NearNamedAccountAvailability
   readonly phase: NearNamedAccountPhase
   readonly error: NearNamedAccountError | null
+  readonly message: string | null
   readonly canAbandon: boolean
 }
 
@@ -78,10 +79,13 @@ export interface NearNamedAccountSubmitState {
   readonly labelKey: NearNamedAccountLabelKey
 }
 
-export interface NearNamedAccountErrorView {
-  readonly messageKey: NearNamedAccountErrorMessageKey
-  readonly retry: boolean
-}
+export type NearNamedAccountErrorView =
+  | {
+      readonly kind: 'i18n'
+      readonly messageKey: NearNamedAccountErrorMessageKey
+      readonly retry: boolean
+    }
+  | { readonly kind: 'server'; readonly text: string; readonly retry: boolean }
 
 export interface NearDiscoveryEmptyView {
   readonly titleKey: NearDiscoveryEmptyTitleKey | null
@@ -149,14 +153,27 @@ export function nearNamedAccountSubmitState(input: {
 
 export function nearNamedAccountErrorView(
   error: NearNamedAccountError | null,
-  availability: NearNamedAccountAvailability
+  availability: NearNamedAccountAvailability,
+  message: string | null = null
 ): NearNamedAccountErrorView | null {
   const resolved = error ?? (availability === 'taken' ? 'taken' : null)
   if (!resolved) return null
-  return {
-    messageKey: ERROR_MESSAGE_KEY[resolved],
-    retry: RETRYABLE_ERRORS.has(resolved)
+  const retry = RETRYABLE_ERRORS.has(resolved)
+  if (message && (resolved === 'rejected' || resolved === 'unavailable')) {
+    return { kind: 'server', text: message, retry }
   }
+  return {
+    kind: 'i18n',
+    messageKey: ERROR_MESSAGE_KEY[resolved],
+    retry
+  }
+}
+
+export function nearNamedAccountErrorText(
+  view: NearNamedAccountErrorView,
+  translate: (key: `onboarding.${NearNamedAccountErrorMessageKey}`) => string
+): string {
+  return view.kind === 'server' ? view.text : translate(`onboarding.${view.messageKey}`)
 }
 
 export function nearDiscoveryEmptyView(input: NearDiscoveryEmptyState): NearDiscoveryEmptyView {

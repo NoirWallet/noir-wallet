@@ -329,8 +329,9 @@ export async function performKeyringRuntimesResetAfterCredentialChange(): Promis
  * Notifies all connected dApps about the account change
  */
 export async function handleAccountSwitched({
-  refreshPortfolio = true
-}: { refreshPortfolio?: boolean } = {}): Promise<void> {
+  refreshPortfolio = true,
+  generationId
+}: { refreshPortfolio?: boolean; generationId?: string } = {}): Promise<void> {
   await cancelDeviceInteractions('Account changed. Review this action again.')
   try {
     const account = backgroundZcashWalletRuntime.getCurrentAccount()
@@ -357,7 +358,9 @@ export async function handleAccountSwitched({
     for (const accounts of accountNotifications) await accounts.notify()?.catch(() => {})
     await backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged().catch(() => {})
   }
-  await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+  await chrome.runtime
+    .sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED', generationId })
+    .catch(() => {})
 }
 
 /**

@@ -34,7 +34,13 @@ interface RegisterNearConnectWalletOptions {
     input: Readonly<Record<string, unknown>>
   ) => Promise<Readonly<{ signedDelegateActions: readonly string[] }>>
   readonly supportsDelegateActions: () => boolean
+  readonly subscribeAccountsChanged: (listener: (accounts: unknown) => void) => void
 }
+
+type NearConnectEventName = 'accountsChanged' | 'signedOut'
+type NearConnectEventListener = (data: unknown) => void
+
+const NEAR_CONNECT_EVENT_NAMES = new Set<string>(['accountsChanged', 'signedOut'])
 
 interface NearConnectNetworkInput {
   readonly network?: 'mainnet' | 'testnet'
@@ -90,7 +96,33 @@ function assertNetwork(
   }
 }
 
+function readNearConnectAccounts(value: unknown): readonly NearConnectAccount[] | null {
+  if (!Array.isArray(value)) return null
+  return Object.freeze(
+    value.flatMap(item => (typeof item === 'string' ? [Object.freeze({ accountId: item })] : []))
+  )
+}
+
 function createNearConnectWallet(options: RegisterNearConnectWalletOptions) {
+  const listeners = new Map<NearConnectEventName, Set<NearConnectEventListener>>()
+  const emit = (event: NearConnectEventName, data: unknown) => {
+    const handlers = listeners.get(event)
+    if (!handlers) return
+    for (const handler of [...handlers]) {
+      try {
+        handler(data)
+      } catch (error) {
+        console.error('[Noir Wallet Provider - near] event handler failed:', error)
+      }
+    }
+  }
+  options.subscribeAccountsChanged(value => {
+    const accounts = readNearConnectAccounts(value)
+    if (!accounts) return
+    emit('accountsChanged', Object.freeze({ accounts }))
+    if (accounts.length === 0) emit('signedOut', null)
+  })
+
   const signIn = async (input: NearConnectSignInInput = {}) => {
     assertNetwork(input.network, options.network)
     if (input.addFunctionCallKey !== undefined) {
@@ -99,7 +131,7 @@ function createNearConnectWallet(options: RegisterNearConnectWalletOptions) {
     return Object.freeze([Object.freeze(await options.connect())])
   }
 
-  return Object.freeze({
+  const wallet = Object.freeze({
     manifest: Object.freeze({
       id: 'noir-wallet',
       platform: Object.freeze(['chrome']),
@@ -182,8 +214,33 @@ function createNearConnectWallet(options: RegisterNearConnectWalletOptions) {
         throw new Error('The requested NEAR signer is not authorized.')
       }
       return options.signMessage(input)
+    },
+    on(event: string, handler: NearConnectEventListener) {
+      if (typeof event !== 'string' || event.length === 0 || typeof handler !== 'function') {
+        throw new TypeError('Provider event and handler are required.')
+      }
+      if (NEAR_CONNECT_EVENT_NAMES.has(event)) {
+        const eventName = event as NearConnectEventName
+        const handlers = listeners.get(eventName) ?? new Set<NearConnectEventListener>()
+        handlers.add(handler)
+        listeners.set(eventName, handlers)
+      }
+      return wallet
+    },
+    removeListener(event: string, handler: NearConnectEventListener) {
+      if (typeof event !== 'string' || event.length === 0 || typeof handler !== 'function') {
+        throw new TypeError('Provider event and handler are required.')
+      }
+      if (NEAR_CONNECT_EVENT_NAMES.has(event)) {
+        const eventName = event as NearConnectEventName
+        const handlers = listeners.get(eventName)
+        handlers?.delete(handler)
+        if (handlers?.size === 0) listeners.delete(eventName)
+      }
+      return wallet
     }
   })
+  return wallet
 }
 
 export function registerNearConnectWallet(

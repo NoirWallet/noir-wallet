@@ -21,10 +21,15 @@ const KEY_TRANSACTIONS_PER_PAGE = 25
 const NEAR_ACTION_PUBLIC_KEY_LIMIT = 4_096
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 
+export interface NearAddressActivityResult {
+  readonly items: readonly ActivityItem[]
+  readonly keyActionsFailed: boolean
+}
+
 export interface NearActivityHistorySource {
   readonly readAddressActivity: (
     input: ReadNearAddressActivityInput
-  ) => Promise<readonly ActivityItem[]>
+  ) => Promise<NearAddressActivityResult>
 }
 
 export interface ReadNearAddressActivityInput {
@@ -519,7 +524,7 @@ export function createNearActivityHistorySource(
   const readKeyActions = async (
     accountId: string,
     scope: ActivityScope
-  ): Promise<readonly ActivityItem[]> => {
+  ): Promise<NearAddressActivityResult> => {
     try {
       const origin = nearBlocksApiOrigin('mainnet')
       const listed = parseListedKeyActions(
@@ -529,26 +534,29 @@ export function createNearActivityHistorySource(
           'NearBlocks'
         )
       )
-      return Promise.all(
-        listed.map(async entry => {
-          let publicKey: string | undefined
-          try {
-            publicKey = readActionPublicKey(
-              await readJson(
-                `${origin}/v3/txns/${encodeURIComponent(entry.hash)}`,
-                { headers: { Accept: 'application/json' } },
-                'NearBlocks'
-              ),
-              entry.action
-            )
-          } catch {
-            publicKey = undefined
-          }
-          return mapKeyAction(entry, scope, chain.id, publicKey)
-        })
-      )
+      return {
+        items: await Promise.all(
+          listed.map(async entry => {
+            let publicKey: string | undefined
+            try {
+              publicKey = readActionPublicKey(
+                await readJson(
+                  `${origin}/v3/txns/${encodeURIComponent(entry.hash)}`,
+                  { headers: { Accept: 'application/json' } },
+                  'NearBlocks'
+                ),
+                entry.action
+              )
+            } catch {
+              publicKey = undefined
+            }
+            return mapKeyAction(entry, scope, chain.id, publicKey)
+          })
+        ),
+        keyActionsFailed: false
+      }
     } catch {
-      return []
+      return { items: [], keyActionsFailed: true }
     }
   }
   return Object.freeze({
@@ -562,11 +570,14 @@ export function createNearActivityHistorySource(
         mapGroup(group, input.scope, accountId, chain.id)
       )
       const keyActions = await readKeyActions(accountId, input.scope)
-      return Object.freeze(
-        [...grouped, ...keyActions].sort(
-          (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id)
-        )
-      )
+      return Object.freeze({
+        items: Object.freeze(
+          [...grouped, ...keyActions.items].sort(
+            (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id)
+          )
+        ),
+        keyActionsFailed: keyActions.keyActionsFailed
+      })
     }
   })
 }

@@ -18,8 +18,10 @@ interface WalletDAppConnectionOptions {
   readonly loadActiveAccount: () => Promise<WalletDAppActiveAccount | null>
   readonly getEvmChainId: (dapp: ConnectedDApp) => string | Promise<string>
   readonly getZcashChainId: () => string
+  readonly getNearChainId: () => string
   readonly connectEvm: (origin: string) => Promise<void>
   readonly connectZcash: (origin: string) => Promise<void>
+  readonly connectNear: (origin: string) => Promise<void>
   readonly connectSession: (
     origin: string,
     chainIds: readonly string[],
@@ -39,13 +41,17 @@ export class WalletDAppConnectionCoordinator {
 
   private async targets(dapp: ConnectedDApp, active: WalletDAppActiveAccount) {
     const evmChainId = await this.options.getEvmChainId(dapp)
+    const nearChainId = this.options.getNearChainId()
     return {
       evm: active.chainIds.includes(evmChainId)
         ? getConnectionChainAuthorization(dapp, evmChainId)
         : null,
       zcash:
         active.chainIds.includes(this.options.getZcashChainId()) &&
-        (dapp.authorizedAccounts !== undefined || dapp.boundWalletId !== undefined)
+        (dapp.authorizedAccounts !== undefined || dapp.boundWalletId !== undefined),
+      near: active.chainIds.includes(nearChainId)
+        ? getConnectionChainAuthorization(dapp, nearChainId)
+        : null
     }
   }
 
@@ -75,9 +81,10 @@ export class WalletDAppConnectionCoordinator {
           sessionChains.every(chainId =>
             getConnectionChainAuthorization(dapp, chainId)?.accounts.some(matches)
           )
-        : targets.evm || targets.zcash
+        : targets.evm || targets.zcash || targets.near
           ? (!targets.evm || targets.evm.accounts.some(matches)) &&
-            (!targets.zcash || connectionAuthorizesAccount(dapp, active.reference))
+            (!targets.zcash || connectionAuthorizesAccount(dapp, active.reference)) &&
+            (!targets.near || targets.near.accounts.some(matches))
           : connectionAuthorizesAccountForWalletStatus(dapp, active.reference)
       return {
         dapp,
@@ -85,7 +92,7 @@ export class WalletDAppConnectionCoordinator {
         canConnectCurrentAccount: dapp.caip25Session
           ? sessionChains.length > 0 &&
             sessionChains.every(chainId => getConnectionChainAuthorization(dapp, chainId) !== null)
-          : Boolean(targets.evm || targets.zcash)
+          : Boolean(targets.evm || targets.zcash || targets.near)
       }
     })
   }
@@ -112,13 +119,14 @@ export class WalletDAppConnectionCoordinator {
         return
       }
       const targets = await this.targets(dapp, active)
-      if (!targets.evm && !targets.zcash) {
+      if (!targets.evm && !targets.zcash && !targets.near) {
         throw new Error('Reconnect from the site to update this network permission')
       }
-      // Both grants are updated under one account-transition lock. On failure,
+      // Applicable grants are updated under one account-transition lock. On failure,
       // status remains disconnected until every applicable grant is present.
       if (targets.evm) await this.options.connectEvm(origin)
       if (targets.zcash) await this.options.connectZcash(origin)
+      if (targets.near) await this.options.connectNear(origin)
     })
   }
 }

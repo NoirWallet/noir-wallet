@@ -168,7 +168,7 @@ export function Home({
             />
           ) : null}
 
-          <HomeAdBanner />
+          <HomeAdBanner walletId={effectiveWalletId} accountId={effectiveAccountId} />
 
           <PortfolioTabs
             scroll={scroll}

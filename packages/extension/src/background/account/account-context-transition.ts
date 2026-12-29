@@ -18,8 +18,12 @@ function contextsMatch(left: WalletAccountContext | null, right: WalletAccountCo
 }
 
 export class AccountContextTransitionCoordinator {
-  private operation: Promise<void> = Promise.resolve()
+  private operation: Promise<void> | undefined
   private readonly invalidators = new Set<AccountContextInvalidator>()
+
+  get isPending(): boolean {
+    return this.operation !== undefined
+  }
 
   registerInvalidator(invalidator: AccountContextInvalidator): () => void {
     this.invalidators.add(invalidator)
@@ -77,11 +81,12 @@ export class AccountContextTransitionCoordinator {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operation.catch(() => {}).then(operation)
-    this.operation = result.then(
-      () => undefined,
-      () => undefined
-    )
+    const result = (this.operation ?? Promise.resolve()).then(operation)
+    const settle = () => {
+      if (this.operation === pending) this.operation = undefined
+    }
+    const pending = result.then(settle, settle)
+    this.operation = pending
     return result
   }
 }

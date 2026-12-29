@@ -1,9 +1,69 @@
 import type { FeeTier } from '@/config/fee'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
+import { inflateGasStationFunding } from '@/core/chains/evm/fee-selection'
+import { supportsGasStationFunding } from '@/core/gas-station/supported-chains'
+import {
+  quoteDepositTransferClient,
+  type QuoteDepositTransferClient
+} from '@/services/swap/quote-deposit-transfer-client'
+import type { DepositAsset } from './deposit-assets'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { marginalFeeForTier, previewFeeZats } from '@/core/zcash/fee-policy'
 import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 
 const RAW_AMOUNT = /^(0|[1-9]\d*)$/
+export const INSUFFICIENT_NATIVE_DEPOSIT_FEE =
+  'Insufficient balance for the deposit amount and network fee'
+
+export function gasStationDepositPaysFeeFromNativeAsset(
+  asset: Pick<DepositAsset, 'chainId' | 'kind' | 'fundingSource'>
+): boolean {
+  if (asset.fundingSource === 'transparent' || asset.fundingSource === 'shielded') return true
+  return (
+    asset.kind === 'native' &&
+    (asset.chainId.startsWith('eip155:') || asset.chainId.startsWith('near:'))
+  )
+}
+
+export function reserveGasStationDepositMaximumRaw(
+  availableRaw: string,
+  maximum: { amountRaw: string; networkFeeRaw: string; maximumFeeRaw?: string }
+): string {
+  const feeRaw = maximum.maximumFeeRaw ?? maximum.networkFeeRaw
+  if (
+    !RAW_AMOUNT.test(availableRaw) ||
+    !RAW_AMOUNT.test(maximum.amountRaw) ||
+    !RAW_AMOUNT.test(feeRaw) ||
+    feeRaw === '0'
+  ) {
+    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+  }
+  const fee = BigInt(feeRaw)
+  const maximumRaw = BigInt(maximum.amountRaw)
+  const amount = maximumRaw - (inflateGasStationFunding(fee) - fee)
+  if (amount <= 0n || maximumRaw + fee > BigInt(availableRaw)) {
+    throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+  }
+  return amount.toString()
+}
+
+export async function estimateGasStationNativeDepositMaximum(
+  source: WalletOwnedQuoteAsset,
+  input: { readonly depositAddress?: string; readonly feeTier?: FeeTier } = {},
+  client: Pick<QuoteDepositTransferClient, 'estimateMaximum'> = quoteDepositTransferClient
+): Promise<string> {
+  if (!supportsGasStationFunding(source.family)) {
+    throw new Error('Gas Station deposit route is unsupported')
+  }
+  if (source.asset.asset.kind !== 'native') return source.asset.balance.availableRaw
+  const maximum = await client.estimateMaximum({
+    source,
+    depositAddress: input.depositAddress ?? source.refundAddress,
+    executionMode: 'main',
+    ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
+  })
+  return reserveGasStationDepositMaximumRaw(source.asset.balance.availableRaw, maximum)
+}
 
 export interface GasStationZcashDepositMaximum {
   readonly maxAmountZats: string

@@ -35,14 +35,21 @@ export type NearAccountCreationRejectionReason =
   | 'ml-dsa-implicit'
   | 'implicit-key-mismatch'
 
+const CREATE_SERVER_MESSAGE_MAX_CHARS = 300
+
+export function parseNearAccountCreateServerMessage(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  return value.trim().slice(0, CREATE_SERVER_MESSAGE_MAX_CHARS) || null
+}
+
 export type NearAccountCreationResult =
   | { readonly status: 'available' }
   | { readonly status: 'taken' }
   | { readonly status: 'created'; readonly accountId: string }
   | { readonly status: 'confirming'; readonly nearAccountId: string }
   | { readonly status: 'pending'; readonly nearAccountId: string }
-  | { readonly status: 'rejected' }
-  | { readonly status: 'unavailable' }
+  | { readonly status: 'rejected'; readonly message?: string }
+  | { readonly status: 'unavailable'; readonly message?: string }
   | { readonly status: 'timeout' }
   | { readonly status: 'invalid'; readonly reason: NearAccountCreationRejectionReason }
   | { readonly status: 'unsupported' }

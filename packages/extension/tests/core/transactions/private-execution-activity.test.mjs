@@ -3,7 +3,8 @@ import { test } from 'node:test'
 
 import {
   buildActivityReadModel,
-  inferPrivateExecutionAddressFromLocalGraphs
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mergeActivityHistoryItems
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/services/activity/activity-coordinator.ts'
 import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/chains/evm/evm-activity-reader.ts'
@@ -370,4 +371,19 @@ test('NEAR refresh replaces cached rows for the fetched hashes and keeps older o
     cleared.map(item => item.id),
     ['rpc:near:private:swap-hash:1', 'rpc:solana:keep']
   )
+})
+
+test('retains failed NEAR key history only in the affected account mode until recovery', () => {
+  const main = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const privateKeyRow = nearRpcItem('rpc:near:private:key:add-hash', 'add-hash', 'private')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const cached = [main, privateKeyRow, transfer]
+  const failed = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: true })
+  assert.deepEqual(failed, [main, privateKeyRow])
+  const cleared = retainedAfterNearRpcRefresh(failed, 'main', [], { keyActionsFailed: false })
+  assert.deepEqual(cleared, [privateKeyRow])
+  const retained = retainedAfterNearRpcRefresh(cleared, 'private', [], { keyActionsFailed: true })
+  assert.deepEqual(retained, [privateKeyRow])
+  const recovered = retainedAfterNearRpcRefresh(retained, 'private', [privateKeyRow])
+  assert.deepEqual(mergeActivityHistoryItems(recovered, [privateKeyRow]), [privateKeyRow])
 })

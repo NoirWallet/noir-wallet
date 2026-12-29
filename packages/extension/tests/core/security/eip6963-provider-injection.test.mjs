@@ -132,98 +132,98 @@ function createHarness(
               result: runtimeNetwork
             }
           : method === 'wallet_createSession'
-          ? {
-              target: 'noir-provider',
-              requestId: message.requestId,
-              result: { scopes: message.payload.params.scopes }
-            }
-          : method === 'wallet_getSession'
             ? {
                 target: 'noir-provider',
                 requestId: message.requestId,
-                result: null
+                result: { scopes: message.payload.params.scopes }
               }
-            : method === 'personal_sign'
+            : method === 'wallet_getSession'
               ? {
                   target: 'noir-provider',
                   requestId: message.requestId,
-                  error: { code: 4001, message: 'User rejected the signature request.' }
+                  result: null
                 }
-                : method === 'connect'
+              : method === 'personal_sign'
                 ? {
                     target: 'noir-provider',
                     requestId: message.requestId,
-                    result:
-                      message.chainId === 'solana'
-                        ? { address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk' }
-                        : {
-                            address: 'named-account.near',
-                            publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
-                          }
+                    error: { code: 4001, message: 'User rejected the signature request.' }
                   }
-                : method === 'getAccounts' && message.chainId === 'near'
+                : method === 'connect'
                   ? {
                       target: 'noir-provider',
                       requestId: message.requestId,
-                      result: nearAccounts
+                      result:
+                        message.chainId === 'solana'
+                          ? { address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk' }
+                          : {
+                              address: 'named-account.near',
+                              publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
+                            }
                     }
-                : method === 'getNetwork' && message.chainId === 'near'
-                  ? {
-                      target: 'noir-provider',
-                      requestId: message.requestId,
-                      result: `near:${runtimeNetwork}`
-                    }
-                  : method === 'getDelegateActionSupport' && message.chainId === 'near'
+                  : method === 'getAccounts' && message.chainId === 'near'
                     ? {
                         target: 'noir-provider',
                         requestId: message.requestId,
-                        result: nearOverride.delegateActionSupport === true
+                        result: nearAccounts
                       }
-                    : method === 'signDelegateActions' && message.chainId === 'near'
+                    : method === 'getNetwork' && message.chainId === 'near'
                       ? {
                           target: 'noir-provider',
                           requestId: message.requestId,
-                          result: nearOverride.signDelegateActions ?? {
-                            signedDelegateActions: ['signed-delegate']
-                          }
+                          result: `near:${runtimeNetwork}`
                         }
-                      : method === 'getAccounts' && message.chainId === 'near'
+                      : method === 'getDelegateActionSupport' && message.chainId === 'near'
                         ? {
                             target: 'noir-provider',
                             requestId: message.requestId,
-                            result: ['named-account.near']
+                            result: nearOverride.delegateActionSupport === true
                           }
-                        : method === 'signMessage' && message.chainId === 'near'
+                        : method === 'signDelegateActions' && message.chainId === 'near'
                           ? {
                               target: 'noir-provider',
                               requestId: message.requestId,
-                              result: nearOverride.signMessage
+                              result: nearOverride.signDelegateActions ?? {
+                                signedDelegateActions: ['signed-delegate']
+                              }
                             }
-                          : method === 'signAndSendTransaction'
+                          : method === 'getAccounts' && message.chainId === 'near'
                             ? {
                                 target: 'noir-provider',
                                 requestId: message.requestId,
-                                result:
-                                  message.chainId === 'near'
-                                    ? {
-                                        transaction: { hash: 'near-hash' },
-                                        status: { SuccessValue: '' }
-                                      }
-                                    : '1'.repeat(64)
+                                result: ['named-account.near']
                               }
-                            : {
-                                target: 'noir-provider',
-                                requestId: message.requestId,
-                                result:
-                                  method === 'eth_chainId'
-                                    ? activeEvmChainId
-                                    : method === 'wallet_switchEthereumChain'
-                                      ? null
-                                      : method === 'eth_accounts' ||
-                                          method === 'eth_requestAccounts'
-                                        ? authorizedEvmAccounts
-                                        : []
-                              }
+                            : method === 'signMessage' && message.chainId === 'near'
+                              ? {
+                                  target: 'noir-provider',
+                                  requestId: message.requestId,
+                                  result: nearOverride.signMessage
+                                }
+                              : method === 'signAndSendTransaction'
+                                ? {
+                                    target: 'noir-provider',
+                                    requestId: message.requestId,
+                                    result:
+                                      message.chainId === 'near'
+                                        ? {
+                                            transaction: { hash: 'near-hash' },
+                                            status: { SuccessValue: '' }
+                                          }
+                                        : '1'.repeat(64)
+                                  }
+                                : {
+                                    target: 'noir-provider',
+                                    requestId: message.requestId,
+                                    result:
+                                      method === 'eth_chainId'
+                                        ? activeEvmChainId
+                                        : method === 'wallet_switchEthereumChain'
+                                          ? null
+                                          : method === 'eth_accounts' ||
+                                              method === 'eth_requestAccounts'
+                                            ? authorizedEvmAccounts
+                                            : []
+                                  }
       const sendResponse = () => {
         for (const listener of [...(listeners.get('message') ?? [])]) {
           listener({ source: windowMock, data: response })
@@ -692,7 +692,13 @@ test.describe('EIP-6963 provider injection', () => {
 })
 
 test('registers both wallets on Testnet after the runtime responds, with EVM available immediately', async () => {
-  const harness = createHarness(['chain.evm', 'chain.solana', 'chain.near'], [], false, {}, 'testnet')
+  const harness = createHarness(
+    ['chain.evm', 'chain.solana', 'chain.near'],
+    [],
+    false,
+    {},
+    'testnet'
+  )
   harness.deferNextResponse('NOIR_GET_NETWORK_MODE')
   harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
   expect(harness.announcements).toHaveLength(1)
@@ -760,6 +766,52 @@ test('NEAR Connect exposes a dynamic signDelegateActions feature without changin
   expect(
     supported.pageRequests.some(request => request.payload.method === 'getDelegateActionSupport')
   ).toBe(true)
+})
+
+test('NEAR Connect emits accountsChanged and signedOut from injected account lists', async () => {
+  const harness = createHarness(['chain.near'])
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  const wallet = harness.nearConnectWallets[0]
+  const accountEvents = []
+  const signedOutEvents = []
+  const removedEvents = []
+  const onAccountsChanged = payload => accountEvents.push(payload)
+  const onSignedOut = payload => signedOutEvents.push(payload)
+  const onRemoved = payload => removedEvents.push(payload)
+  wallet.on('accountsChanged', onAccountsChanged)
+  wallet.on('signedOut', onSignedOut)
+  wallet.on('accountsChanged', onRemoved)
+  wallet.removeListener('accountsChanged', onRemoved)
+
+  const reportNearAccounts = data => {
+    harness.windowMock.dispatchEvent({
+      type: 'message',
+      source: harness.windowMock,
+      data: {
+        target: 'noir-provider',
+        type: 'NOIR_EVENT',
+        chainId: 'near',
+        eventName: 'accountsChanged',
+        data
+      }
+    })
+  }
+
+  reportNearAccounts(['named-account.near'])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(accountEvents).toEqual([{ accounts: [{ accountId: 'named-account.near' }] }])
+  expect(signedOutEvents).toEqual([])
+  expect(removedEvents).toEqual([])
+
+  reportNearAccounts([])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(accountEvents).toEqual([
+    { accounts: [{ accountId: 'named-account.near' }] },
+    { accounts: [] }
+  ])
+  expect(signedOutEvents).toEqual([null])
+  expect(removedEvents).toEqual([])
 })
 
 test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {

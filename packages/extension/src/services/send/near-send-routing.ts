@@ -186,7 +186,7 @@ function hasOwn(value: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
 }
 
-function canonicalNearAccountId(value: unknown): string | null {
+export function canonicalNearAccountId(value: unknown): string | null {
   if (typeof value !== 'string') return null
   try {
     const accountId = parseNearAccountId(value)

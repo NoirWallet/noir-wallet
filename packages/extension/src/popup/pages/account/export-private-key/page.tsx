@@ -16,7 +16,7 @@ export function ExportPrivateKey() {
   const route = useAccountRoute()
   const walletId = route.walletId ?? ''
   const accountId = route.accountId ?? ''
-  const catalog = useCatalog(walletId, accountId)
+  const catalog = useCatalog(walletId, accountId, route.requestedChain)
   const [bitcoinAddressType, setBitcoinAddressType] = useState<BitcoinAddressType>('p2wpkh')
   const selected = catalog.selectedGroup?.networks[0]
   const exportState = useExport({

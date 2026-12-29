@@ -95,9 +95,9 @@ export function fallbackTransferMaximum(
     readonly asset: Pick<PortfolioAssetView, 'balance' | 'metadata'>
     readonly networkFeeAsset: Pick<PortfolioAssetView, 'metadata'>
   },
-  priceUsd?: string | null
+  priceUsd?: string | null,
+  availableRaw = source.asset.balance.availableRaw
 ) {
-  const { availableRaw } = source.asset.balance
   const amountRaw = resolveTransferMaximum({
     family: source.family,
     availableRaw,

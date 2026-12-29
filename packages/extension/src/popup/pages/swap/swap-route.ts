@@ -46,10 +46,13 @@ export function resolveSwapBalanceDomain(
 export function swapSearchWithDomain(
   params: URLSearchParams,
   domain: SwapBalanceDomain,
-  reason: 'canonical' | 'manual' = 'canonical'
+  reason: 'canonical' | 'manual' | 'legacy-shield' = 'canonical'
 ): URLSearchParams {
   const next = new URLSearchParams(params)
   if (reason === 'manual') next.delete('resumeApproval')
+  if (reason === 'legacy-shield' && params.get('balanceDomain') !== 'shield') {
+    next.delete('fundingSource')
+  }
   next.set('balanceDomain', domain)
   if (domain !== 'shield') {
     next.delete('shieldZecSource')

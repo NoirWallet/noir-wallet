@@ -1,9 +1,4 @@
-import {
-  getEvmNetworkConfigs,
-  getNearNetworkConfig,
-  getSolanaNetworkConfig
-} from '@/config/networks'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { getEvmNetworkConfigs, getNearNetworkConfig } from '@/config/networks'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
 import {
@@ -14,7 +9,11 @@ import { normalizeGasStationWithdrawRecipient } from '@/core/gas-station/withdra
 import type { Network } from '@/types'
 import type { ChainToken, GasStationChain } from '@/core/gas-station/catalog-types'
 
-export type GasStationWithdrawFamily = 'evm' | 'solana' | 'near'
+type GasStationWithdrawFamily = 'evm' | 'near'
+
+function isWithdrawFamily(family: string): family is GasStationWithdrawFamily {
+  return family === 'evm' || family === 'near'
+}
 
 export type GasStationStablecoinWithdrawAsset = {
   readonly kind: 'stablecoin'
@@ -55,7 +54,6 @@ const CHAIN_LABELS: Readonly<Record<string, string>> = {
   arb: 'Arbitrum',
   op: 'Optimism',
   pol: 'Polygon',
-  sol: 'Solana',
   near: 'NEAR',
   avax: 'Avalanche',
   gnosis: 'Gnosis',
@@ -70,20 +68,7 @@ const CHAIN_ICONS: Readonly<Record<string, string>> = {
   bsc: 'bsc',
   arb: 'arbitrum',
   op: 'optimism',
-  pol: 'polygon',
-  sol: 'solana'
-}
-
-function contractsMatch(family: string, left: string, right: string): boolean {
-  if (family === 'evm') return left.toLowerCase() === right.toLowerCase()
-  if (family === 'solana') {
-    try {
-      return parseSolanaPublicKey(left) === parseSolanaPublicKey(right)
-    } catch {
-      return false
-    }
-  }
-  return left === right
+  pol: 'polygon'
 }
 
 function chainLabel(blockchain: string): string {
@@ -96,35 +81,31 @@ function iconChain(blockchain: string): string {
 
 function stablecoinBlockchain(chain: GasStationChain): string {
   if (chain.chain === 'bnb') return 'bsc'
-  if (chain.chain === 'sol') return 'sol'
   return chain.chain
 }
 
-/** Bindable destination family for a 1Click catalog token, or null when the wallet cannot bind it. */
+/** Destination family for a supported Gas Station withdrawal. */
 export function resolveGasStationWithdrawFamily(
   blockchain: string,
   network: Network
 ): GasStationWithdrawFamily | null {
-  const normalized = blockchain.trim().toLowerCase()
-  if (normalized === 'sol' || normalized === 'solana') return 'solana'
-  if (normalized === 'near') return 'near'
+  if (blockchain.trim().toLowerCase() === 'near') return 'near'
   return resolveIntentsEvmChainId(blockchain, getEvmNetworkConfigs(network)) ? 'evm' : null
 }
 
 /** Wallet chain ID for a withdraw asset, or null when this build cannot operate that chain. */
-export function gasStationWithdrawAssetChainId(
+function gasStationWithdrawAssetChainId(
   asset: Pick<GasStationWithdrawAsset, 'family' | 'blockchain'>,
   network: Network
 ): string | null {
   if (asset.family === 'near') return getNearNetworkConfig(network).chainId
-  if (asset.family === 'solana') {
-    return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-  }
-  return resolveIntentsEvmChainId(asset.blockchain, getEvmNetworkConfigs(network))
+  return asset.family === 'evm'
+    ? resolveIntentsEvmChainId(asset.blockchain, getEvmNetworkConfigs(network))
+    : null
 }
 
 /** Current-account addresses on the asset chain. Empty when the wallet does not support that chain. */
-export function currentAccountGasStationWithdrawAddresses(
+function currentAccountGasStationWithdrawAddresses(
   account: {
     readonly networks: readonly {
       readonly chain: { readonly id: string }
@@ -170,7 +151,7 @@ export function defaultGasStationWithdrawRecipient(input: {
   )
 }
 
-function catalogTokenMatchesStablecoin(
+export function catalogTokenMatchesStablecoin(
   token: SwapToken,
   chain: GasStationChain,
   gasToken: ChainToken,
@@ -187,20 +168,11 @@ function catalogTokenMatchesStablecoin(
     return (
       resolveIntentsEvmChainId(token.blockchain, getEvmNetworkConfigs(network)) ===
         `eip155:${chain.chain_id}` &&
-      contractsMatch('evm', token.contractAddress, gasToken.contract)
+      token.contractAddress.toLowerCase() === gasToken.contract.toLowerCase()
     )
   }
   if (chain.chain_family === 'near') {
-    return (
-      token.blockchain.toLowerCase() === 'near' &&
-      contractsMatch('near', token.contractAddress, gasToken.contract)
-    )
-  }
-  if (chain.chain_family === 'solana') {
-    return (
-      token.blockchain.toLowerCase() === 'sol' &&
-      contractsMatch('solana', token.contractAddress, gasToken.contract)
-    )
+    return token.blockchain.toLowerCase() === 'near' && token.contractAddress === gasToken.contract
   }
   return false
 }
@@ -232,13 +204,7 @@ export function listGasStationWithdrawAssets(input: {
 }): GasStationWithdrawAsset[] {
   const assets: GasStationWithdrawAsset[] = []
   for (const chain of input.chains) {
-    if (
-      !chain.withdraw_enabled ||
-      (chain.chain_family !== 'evm' &&
-        chain.chain_family !== 'solana' &&
-        chain.chain_family !== 'near')
-    )
-      continue
+    if (!chain.withdraw_enabled || !isWithdrawFamily(chain.chain_family)) continue
     for (const token of chain.tokens) {
       if (!token.withdraw_enabled || (token.symbol !== 'USDC' && token.symbol !== 'USDT')) continue
       const blockchain = stablecoinBlockchain(chain)
@@ -313,13 +279,7 @@ export function boundGasStationWithdrawFamilies(
 ): GasStationWithdrawFamily[] {
   const families = new Set<GasStationWithdrawFamily>()
   for (const item of items) {
-    if (!item.bound) continue
-    if (
-      item.chain_family === 'evm' ||
-      item.chain_family === 'solana' ||
-      item.chain_family === 'near'
-    )
-      families.add(item.chain_family)
+    if (item.bound && isWithdrawFamily(item.chain_family)) families.add(item.chain_family)
   }
   return [...families]
 }

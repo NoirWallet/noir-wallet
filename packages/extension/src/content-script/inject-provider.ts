@@ -1026,7 +1026,10 @@ function installProviders() {
         requestProvider('near', { method: 'signDelegateActions', params: [input] }) as Promise<
           Readonly<{ signedDelegateActions: readonly string[] }>
         >,
-      supportsDelegateActions: () => nearDelegateActionSupport
+      supportsDelegateActions: () => nearDelegateActionSupport,
+      subscribeAccountsChanged: listener => {
+        addProviderListener('near', 'accountsChanged', listener)
+      }
     })
   }
 

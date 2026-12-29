@@ -47,6 +47,7 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 - Zcash (transparent + shielded: Sapling, Orchard, Ironwood)
 - BNB Chain: BNB Smart Chain (BSC) Mainnet, chain ID 56 / Testnet, chain ID 97
 - Ethereum, Base, Arbitrum and custom EVM networks
+- NEAR
 
 ## Security
 

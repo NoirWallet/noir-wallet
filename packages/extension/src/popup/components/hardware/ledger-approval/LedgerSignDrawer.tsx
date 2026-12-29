@@ -13,7 +13,8 @@ export function LedgerSignDrawer({
   onClose,
   onRetry,
   title,
-  description
+  description,
+  rejectDisabled
 }: {
   readonly open: boolean
   readonly steps: readonly LedgerDrawerStep[]
@@ -22,6 +23,7 @@ export function LedgerSignDrawer({
   readonly onRetry?: () => void
   readonly title?: string
   readonly description?: string
+  readonly rejectDisabled?: boolean
 }) {
   const { t } = useTranslation()
   if (!open) return null
@@ -29,12 +31,13 @@ export function LedgerSignDrawer({
     <Dialog
       open
       onOpenChange={next => {
-        if (!next) onClose()
+        if (!next && !rejectDisabled) onClose()
       }}
     >
       <DialogContent
         position="bottom"
         showCloseButton
+        closeDisabled={rejectDisabled}
         onPointerDownOutside={event => event.preventDefault()}
         onInteractOutside={event => event.preventDefault()}
       >
@@ -138,7 +141,13 @@ export function LedgerSignDrawer({
             {t('common.retry')}
           </Button>
         ) : null}
-        <Button variant="ghost" size="wallet" className="w-full" onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="wallet"
+          className="w-full"
+          disabled={rejectDisabled}
+          onClick={onClose}
+        >
           {t('ledgerApproval.reject')}
         </Button>
       </DialogContent>

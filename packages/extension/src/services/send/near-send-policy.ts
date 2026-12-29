@@ -1,4 +1,3 @@
-import { parseNearAccountId } from '@/core/chains/near'
 import { getAccountAddress } from '@/core/chains/registry/addresses'
 import {
   nearDirectQuoteAsset,
@@ -12,6 +11,7 @@ import {
 } from '@/services/account/account-networks-client'
 import {
   buildNearPrivateSendRouteInput,
+  canonicalNearAccountId,
   describeNearPrivateSendRoute,
   type NearPrivateSendAccount,
   type NearPrivateSendKeySource,
@@ -27,16 +27,6 @@ export type NearSendPageDecision =
   | Readonly<{ action: 'public' }>
   | Readonly<{ action: 'private'; route: NearPrivateSendRoute }>
   | Readonly<{ action: 'stopped'; message: string }>
-
-function canonicalAccountId(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  try {
-    const accountId = parseNearAccountId(value)
-    return accountId === value ? accountId : null
-  } catch {
-    return null
-  }
-}
 
 export function isNearPrivateSendAsset(
   asset: {
@@ -66,7 +56,7 @@ export function readNearSendAccount(input: {
   readonly persistedPeaAccountId?: unknown
 }): NearPrivateSendAccount | null {
   if (!Number.isSafeInteger(input.accountIndex) || input.accountIndex < 0) return null
-  const mainAccountId = canonicalAccountId(input.mainAccountId)
+  const mainAccountId = canonicalNearAccountId(input.mainAccountId)
   if (mainAccountId === null) return null
   const keySource: NearPrivateSendKeySource =
     input.walletKind === 'hardware'

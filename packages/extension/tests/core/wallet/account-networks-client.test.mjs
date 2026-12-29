@@ -5,7 +5,10 @@ import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '../../../src/core/chains/registry/index.ts'
-import { createAccountNetworksClient } from '../../../src/services/account/account-networks-client.ts'
+import {
+  createAccountNetworksClient,
+  projectSelectedAccount
+} from '../../../src/services/account/account-networks-client.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
 import { isMainWalletWithdrawalAccount } from '../../../src/core/gas-station/withdrawal-eligibility.ts'
 
@@ -82,6 +85,33 @@ function result(overrides = {}) {
 }
 
 test.describe('Account networks Popup client', () => {
+  test('only reuses the confirmed selection source and the exact wallet/account pair', async () => {
+    const first = result().result.accounts[0]
+    const target = { walletId: 'wallet:second', accountId }
+    const second = { ...first, ...target, active: false, networks: [first.networks[1]] }
+    const client = createAccountNetworksClient(
+      async () => result({ accounts: [first, second] }),
+      chains
+    )
+    const catalog = await client.getCatalog()
+    const selection = {
+      sourceGenerationId: catalog.generationId,
+      generationId: 'storage-v2:active-account:second'
+    }
+    const updated = projectSelectedAccount(catalog, target, selection)
+    expect(updated.generationId).toBe(selection.generationId)
+    expect(updated.accounts.filter(account => account.active)).toEqual([
+      { ...catalog.accounts[1], active: true }
+    ])
+    expect(catalog.accounts[0].active).toBe(true)
+    expect(
+      projectSelectedAccount(catalog, target, { ...selection, sourceGenerationId: 'stale' })
+    ).toBeNull()
+    expect(
+      projectSelectedAccount(catalog, { ...target, accountId: 'missing' }, selection)
+    ).toBeNull()
+  })
+
   test('requests the trusted catalog and strictly resolves enabled chains', async () => {
     const messages = []
     const client = createAccountNetworksClient(async message => {

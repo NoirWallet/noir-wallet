@@ -26,7 +26,11 @@ import {
 } from './near-account-creation-key'
 import { readNearCreationAccessKey } from './near-account-access-observation'
 import { createNearIdentityPinStore } from './near-identity-pin'
-import { createNearChainOpener, type NearChainOpener } from './near-chain-open'
+import {
+  createNearChainOpener,
+  type NearChainOpenOutcome,
+  type NearChainOpener
+} from './near-chain-open'
 import { deriveNearChainOpenKeys } from './near-chain-open-keys'
 import { deriveNearChoiceKeys } from './near-mnemonic-import'
 import {
@@ -315,9 +319,7 @@ async function handleNearChainOpenMessage(
       accountId: message.accountId
     })
     const opened = await chainOpener().open(keys)
-    if (opened.status === 'invalid') return { status: 'invalid', reason: 'named-account' }
-    if (opened.status === 'created') return opened
-    return { status: opened.status }
+    return nearChainOpenCreationResult(opened)
   } catch {
     return { status: 'unavailable' }
   }
@@ -352,12 +354,21 @@ export async function openNearChainForExistingWallet(input: {
       implicitAddress: derived.implicitAddress,
       privateExecutionAddress: null
     })
-    if (opened.status === 'invalid') return { status: 'invalid', reason: 'named-account' }
-    if (opened.status === 'created') return opened
-    return { status: opened.status }
+    return nearChainOpenCreationResult(opened)
   } catch {
     return { status: 'unavailable' }
   }
+}
+
+function nearChainOpenCreationResult(opened: NearChainOpenOutcome): NearAccountCreationResult {
+  if (opened.status === 'invalid') return { status: 'invalid', reason: 'named-account' }
+  if (opened.status === 'created') return opened
+  if (opened.status === 'rejected' || opened.status === 'unavailable') {
+    return opened.message
+      ? { status: opened.status, message: opened.message }
+      : { status: opened.status }
+  }
+  return { status: opened.status }
 }
 
 async function deleteMlDsaRecords(scope: NearAccountScope): Promise<NearAccountCreationResult> {

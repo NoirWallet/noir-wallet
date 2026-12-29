@@ -6,7 +6,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { isFundingSource } from '@/core/zcash/address'
-import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import { readTransferFeeState } from '@/popup/pages/transactions/locked-page/route'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -21,22 +21,6 @@ import { getQuoteDepositReviewFee } from '@/services/swap/quote-deposit-transfer
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 
-function readCarriedPrivacySendState(state: unknown): {
-  readonly gasPayer: 'token' | 'station' | null
-  readonly feeSelection: EvmFeeSelection | null
-} {
-  if (!state || typeof state !== 'object') return { gasPayer: null, feeSelection: null }
-  const record = state as { gasPayer?: unknown; feeSelection?: unknown }
-  const gasPayer =
-    record.gasPayer === 'token' || record.gasPayer === 'station' ? record.gasPayer : null
-  if (record.feeSelection === undefined) return { gasPayer, feeSelection: null }
-  try {
-    return { gasPayer, feeSelection: parseEvmFeeSelection(record.feeSelection) }
-  } catch {
-    return { gasPayer, feeSelection: null }
-  }
-}
-
 export function usePublicPrivacySend() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
@@ -45,7 +29,7 @@ export function usePublicPrivacySend() {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const carried = useMemo(() => readCarriedPrivacySendState(location.state), [location.state])
+  const carried = useMemo(() => readTransferFeeState(location.state), [location.state])
   const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
   const effective = resolveEffectiveActiveAccountIdentity({
     currentWalletId,

@@ -24,6 +24,7 @@ import {
 import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import {
   isGasStationBindFamily,
+  supportsGasStationFunding,
   type GasStationBindFamily
 } from '@/core/gas-station/supported-chains'
 import {
@@ -34,6 +35,8 @@ import {
 } from './deposit-quote'
 import type { DepositEstimate } from '@/core/zcash/fee-policy'
 import {
+  INSUFFICIENT_NATIVE_DEPOSIT_FEE,
+  estimateGasStationNativeDepositMaximum,
   estimateGasStationZcashDepositMaximum,
   type GasStationZcashDepositMaximum
 } from './deposit-maximum'
@@ -167,6 +170,7 @@ function validate(input: DepositSendRequest): {
     held.length !== 1 ||
     held[0].asset.id !== source.asset.asset.id ||
     held[0].asset.chainId !== source.asset.asset.chainId ||
+    held[0].asset.kind !== source.asset.asset.kind ||
     held[0].metadata.decimals !== source.asset.metadata.decimals ||
     !/^\d+$/.test(held[0].balance.availableRaw) ||
     BigInt(input.amountRaw) > BigInt(held[0].balance.availableRaw) ||
@@ -419,12 +423,25 @@ export async function prepareGasStationDepositSend(
   input: DepositSendRequest,
   client: Pick<
     QuoteDepositTransferClient,
-    'prepare' | 'approve' | 'reject'
+    'prepare' | 'approve' | 'reject' | 'estimateMaximum'
   > = quoteDepositTransferClient,
   zcash: ZcashDepositSendDependencies = {}
 ): Promise<PreparedDepositSend> {
   if (input.source.family === 'zcash') return prepareZcashDepositSend(input, zcash)
   const { pair, quote } = validate(input)
+  const { feeTier } = input.context
+  if (
+    supportsGasStationFunding(input.source.family) &&
+    input.source.asset.asset.kind === 'native'
+  ) {
+    const maximum = await estimateGasStationNativeDepositMaximum(
+      input.source,
+      { depositAddress: quote.depositAddress, feeTier },
+      client
+    )
+    if (BigInt(input.amountRaw) > BigInt(maximum)) throw new Error(INSUFFICIENT_NATIVE_DEPOSIT_FEE)
+    validate(input)
+  }
   const binding = createNearIntentsSwapBinding({
     source: { ...input.source, sourceAssetId: pair.origin.assetId },
     tokenIn: pair.origin,
@@ -441,6 +458,7 @@ export async function prepareGasStationDepositSend(
       depositAddress: quote.depositAddress,
       amountRaw: input.amountRaw,
       nearIntentsBinding: binding,
+      ...(feeTier === undefined ? {} : { feeTier }),
       executionMode: 'main'
     })
     if (!isGasStationDepositTransfer(prepared))

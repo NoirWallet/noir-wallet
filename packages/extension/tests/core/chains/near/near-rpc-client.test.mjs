@@ -754,6 +754,18 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(
       floatBalance.client.getFungibleTokenBalance('wrap.testnet', 'alice.testnet')
     ).rejects.toMatchObject({ code: 'invalid-response' })
+
+    const failedView = harness(body =>
+      jsonResult(body, {
+        block_hash: blockHash,
+        block_height: 1,
+        logs: [],
+        error: 'wasm execution failed with error: MethodResolveError(MethodNotFound)'
+      })
+    )
+    await expect(
+      failedView.client.getFungibleTokenBalance('wrap.testnet', 'alice.testnet')
+    ).rejects.toMatchObject({ code: 'rpc-error' })
   })
 
   test('maps cancellation, timeout, HTTP rate limits and malformed RPC errors', async () => {

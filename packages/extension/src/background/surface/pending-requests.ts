@@ -36,6 +36,10 @@ export function longApprovalTimeoutMs(action: string): number | undefined {
 export class PendingRequestsManager {
   private requests = new Map<string, PendingRequestEntry>()
 
+  get isPending(): boolean {
+    return this.requests.size > 0
+  }
+
   /**
    * Create a pending request and return its ID.
    * Captures walletId/accountId at creation time so the correct wallet

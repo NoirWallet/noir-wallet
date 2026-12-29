@@ -151,7 +151,7 @@ function LegacyShieldFundsRedirect() {
 
 function LegacyShieldSwapRedirect() {
   const { search, state } = useLocation()
-  const params = swapSearchWithDomain(new URLSearchParams(search), 'shield')
+  const params = swapSearchWithDomain(new URLSearchParams(search), 'shield', 'legacy-shield')
   return <Navigate replace to={`/swap?${params}`} state={state} />
 }
 

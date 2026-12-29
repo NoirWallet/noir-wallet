@@ -641,6 +641,7 @@ interface NearConfidentialDepositFeeQuote {
   readonly expectedFeeYocto: bigint
   readonly maximumFeeYocto: bigint
   readonly attachedDepositsYocto: bigint
+  readonly storageFeeYocto: bigint
 }
 
 export interface NearConfidentialDepositDebit {
@@ -648,6 +649,7 @@ export interface NearConfidentialDepositDebit {
   readonly maximumFeeYocto: string
   readonly storageReserveYocto: string
   readonly attachedDepositsYocto: string
+  readonly storageFeeYocto: string
 }
 
 async function quoteNearConfidentialDepositFee(
@@ -744,7 +746,8 @@ async function quoteNearConfidentialDepositFee(
         'NEAR minimum gas purchase price'
       )
     }),
-    attachedDepositsYocto
+    attachedDepositsYocto,
+    storageFeeYocto: plan.storageFeeYocto
   }
 }
 
@@ -774,7 +777,8 @@ export async function estimateNearConfidentialDepositDebit(
     expectedFeeYocto: quote.expectedFeeYocto.toString(),
     maximumFeeYocto: quote.maximumFeeYocto.toString(),
     storageReserveYocto: storageReserve.toString(),
-    attachedDepositsYocto: quote.attachedDepositsYocto.toString()
+    attachedDepositsYocto: quote.attachedDepositsYocto.toString(),
+    storageFeeYocto: quote.storageFeeYocto.toString()
   })
 }
 

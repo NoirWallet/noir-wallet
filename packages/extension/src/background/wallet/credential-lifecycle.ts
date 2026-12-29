@@ -265,6 +265,7 @@ export class CredentialLifecycleCoordinator {
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
   private readonly nearIdentityPins = createExtensionNearIdentityPinStore()
+  private nearIdentityChangePublisher: ((change: NearIdentityChange) => Promise<void>) | null = null
   private readonly networkAccountMetadata = new NetworkAccountMetadataCoordinator({
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
@@ -549,10 +550,15 @@ export class CredentialLifecycleCoordinator {
     return operation
   }
 
-  private publishNearIdentityChange(change: NearIdentityChange): Promise<void> {
-    return import('../chains/near/near-identity-change').then(({ publishNearIdentityChange }) =>
-      publishNearIdentityChange(change)
-    )
+  bindNearIdentityChangePublisher(publisher: (change: NearIdentityChange) => Promise<void>): void {
+    this.nearIdentityChangePublisher = publisher
+  }
+
+  private async publishNearIdentityChange(change: NearIdentityChange): Promise<void> {
+    if (!this.nearIdentityChangePublisher) {
+      throw new Error('NEAR identity change publisher is unavailable')
+    }
+    return this.nearIdentityChangePublisher(change)
   }
 
   reconcileImportedNearAccounts(network: Network) {

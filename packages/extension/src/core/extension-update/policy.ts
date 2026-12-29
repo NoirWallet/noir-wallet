@@ -17,7 +17,7 @@ export function isAutomaticCheckDue(lastCheck: unknown, now: number): boolean {
   )
 }
 
-function compareVersions(left: string, right: string): number {
+export function compareVersions(left: string, right: string): number {
   const leftParts = left.split('.').map(Number)
   const rightParts = right.split('.').map(Number)
   const length = Math.max(leftParts.length, rightParts.length)

@@ -848,8 +848,12 @@ export const zcashWalletRuntimeClient = Object.freeze({
     }
   },
 
-  async switchAccount(walletId: string, accountId: string): Promise<void> {
-    await expectSuccess({ type: 'SWITCH_ACCOUNT', walletId, accountId }, 'Account switch failed')
+  async switchAccount(walletId: string, accountId: string) {
+    const response = await expectSuccess(
+      { type: 'SWITCH_ACCOUNT', walletId, accountId },
+      'Account switch failed'
+    )
+    return { generationId: response.generationId, sourceGenerationId: response.sourceGenerationId }
   },
 
   async removeAccount(walletId: string, accountId: string, derivationIndex: number): Promise<void> {

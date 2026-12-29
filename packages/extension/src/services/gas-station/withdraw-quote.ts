@@ -1,7 +1,5 @@
-import { getEvmNetworkConfigs } from '@/config/networks'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { gasStationWithdrawAmountRaw } from '@/core/gas-station/withdrawal-amount'
-import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
+import { isDeprecatedIntentsToken } from '@/core/chains/intents-assets'
 import type {
   QuoteParams,
   QuoteResult
@@ -10,61 +8,12 @@ import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { GasStationDepositTarget } from '@/core/gas-station/deposit-target'
 import type { Network } from '@/types'
 import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
-import type { ChainToken, GasStationChain } from '@/core/gas-station/catalog-types'
-import {
-  gasStationWalletChainId,
-  isGasStationBindFamily
-} from '@/core/gas-station/supported-chains'
+import type { GasStationChain } from '@/core/gas-station/catalog-types'
 import { GAS_STATION_QUOTE_ENDPOINT } from './deposit-quote'
-import { findGasStationWithdrawCatalogToken } from './withdraw-assets'
-
-function contractsMatch(family: string, left: string, right: string): boolean {
-  if (family === 'evm') return left.toLowerCase() === right.toLowerCase()
-  if (family === 'solana') {
-    try {
-      return parseSolanaPublicKey(left) === parseSolanaPublicKey(right)
-    } catch {
-      return false
-    }
-  }
-  return left === right
-}
-
-function catalogTokenMatchesWithdrawDestination(
-  token: SwapToken,
-  chain: GasStationChain,
-  gasToken: ChainToken,
-  network: Network
-): boolean {
-  if (
-    isDeprecatedIntentsToken(token) ||
-    token.decimals !== gasToken.decimals ||
-    !Number.isInteger(token.decimals) ||
-    !token.contractAddress
-  )
-    return false
-  const walletChainId = gasStationWalletChainId(chain, network)
-  if (!walletChainId) return false
-  if (chain.chain_family === 'evm') {
-    return (
-      resolveIntentsEvmChainId(token.blockchain, getEvmNetworkConfigs(network)) === walletChainId &&
-      contractsMatch('evm', token.contractAddress, gasToken.contract)
-    )
-  }
-  if (chain.chain_family === 'near') {
-    return (
-      token.blockchain.toLowerCase() === 'near' &&
-      contractsMatch('near', token.contractAddress, gasToken.contract)
-    )
-  }
-  if (chain.chain_family === 'solana') {
-    return (
-      token.blockchain.toLowerCase() === 'sol' &&
-      contractsMatch('solana', token.contractAddress, gasToken.contract)
-    )
-  }
-  return false
-}
+import {
+  catalogTokenMatchesStablecoin,
+  findGasStationWithdrawCatalogToken
+} from './withdraw-assets'
 
 function resolveWithdrawOrigin(
   catalog: readonly SwapToken[],
@@ -109,19 +58,13 @@ export function resolveGasStationWithdrawPair(input: {
       recipient: input.recipient
     }
   }
-  if (
-    !input.chain ||
-    !input.token ||
-    !input.chain.withdraw_enabled ||
-    !isGasStationBindFamily(input.chain.chain_family)
-  )
-    return null
+  if (!input.chain || !input.token || !input.chain.withdraw_enabled) return null
   const gasToken = input.chain.tokens.find(
     item => item.symbol === input.token && item.withdraw_enabled
   )
   if (!gasToken) return null
   const destinations = input.catalog.filter(token =>
-    catalogTokenMatchesWithdrawDestination(token, input.chain!, gasToken, input.network)
+    catalogTokenMatchesStablecoin(token, input.chain!, gasToken, input.network)
   )
   if (destinations.length !== 1) return null
   return {

@@ -177,6 +177,7 @@ export type ClusterNetworkFee = Readonly<{
   l1FeeWei?: string
   storageReserveRaw?: string
   attachedDepositsRaw?: string
+  storageFeeRaw?: string
 }>
 
 export function previewClusterFeeTier(
@@ -259,6 +260,9 @@ function parseClusterNetworkFee(value: unknown): ClusterNetworkFee | null {
       : {}),
     ...(typeof value.attachedDepositsRaw === 'string' && /^\d+$/.test(value.attachedDepositsRaw)
       ? { attachedDepositsRaw: value.attachedDepositsRaw }
+      : {}),
+    ...(typeof value.storageFeeRaw === 'string' && /^(0|[1-9]\d*)$/.test(value.storageFeeRaw)
+      ? { storageFeeRaw: value.storageFeeRaw }
       : {})
   })
 }
@@ -401,6 +405,8 @@ function parseReview(value: unknown): ConfidentialFundingReview {
         !Number.isSafeInteger(review.sourceNetworkFee.decimals) ||
         (review.sourceNetworkFee.storageReserveRaw !== undefined &&
           !/^\d+$/.test(review.sourceNetworkFee.storageReserveRaw)) ||
+        (review.sourceNetworkFee.storageFeeRaw !== undefined &&
+          !/^\d+$/.test(review.sourceNetworkFee.storageFeeRaw)) ||
         (review.sourceNetworkFee.attachedDepositsRaw !== undefined &&
           !/^\d+$/.test(review.sourceNetworkFee.attachedDepositsRaw)))) ||
     (review.sourceEvmFee !== undefined &&

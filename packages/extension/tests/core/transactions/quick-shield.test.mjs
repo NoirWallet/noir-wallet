@@ -96,7 +96,7 @@ function portfolio(near = nearAsset) {
   }
 }
 
-function account({ walletSource, nearAddress = true }) {
+function account({ walletSource, nearAddress = true, evmAddress = true }) {
   return {
     walletId: 'wallet',
     walletDisplayName: 'Wallet',
@@ -106,17 +106,21 @@ function account({ walletSource, nearAddress = true }) {
     accountIndex: 0,
     active: true,
     networks: [
-      {
-        chain: ethereum,
-        addresses: [
-          {
-            value: EVM_ADDRESS,
-            scheme: 'evm',
-            privacy: 'transparent',
-            preferredForReceive: true
-          }
-        ]
-      },
+      ...(evmAddress
+        ? [
+            {
+              chain: ethereum,
+              addresses: [
+                {
+                  value: EVM_ADDRESS,
+                  scheme: 'evm',
+                  privacy: 'transparent',
+                  preferredForReceive: true
+                }
+              ]
+            }
+          ]
+        : []),
       ...(nearAddress
         ? [
             {
@@ -182,6 +186,19 @@ test('a mnemonic EVM principal can quick-shield funded NEAR and EVM catalog asse
   const providers = Object.fromEntries(rows.map(row => [row.asset.asset.id, row.providers]))
   expect(providers[NEAR_ID]).toEqual(['near-confidential'])
   expect(providers[USDC_ID]).toEqual(['near-confidential'])
+})
+
+test('a mnemonic NEAR-only account can quick-shield funded NEAR without a visible EVM chain', () => {
+  const rows = listed({
+    account: account({ walletSource: software, evmAddress: false }),
+    model: {
+      chains: [{ chain: nearChain, status: 'ready', assets: [nearAsset], errorCodes: [] }],
+      assets: [nearAsset],
+      confidential: { status: 'ready', assets: [] }
+    }
+  })
+  expect(ids(rows)).toEqual([NEAR_ID])
+  expect(rows[0].providers).toEqual(['near-confidential'])
 })
 
 test('quick Shield omits NEAR without a spendable balance, on testnet, or without a NEAR address', () => {

@@ -36,7 +36,7 @@ test.describe('NEAR activity history source', () => {
       }
     })
 
-    const items = await source.readAddressActivity({ scope, address: 'alice.near' })
+    const { items } = await source.readAddressActivity({ scope, address: 'alice.near' })
     expect(items).toHaveLength(2)
     expect(items[0]).toMatchObject({
       id: 'rpc:near:transaction-in:2',
@@ -94,7 +94,7 @@ test.describe('NEAR activity history source', () => {
 
   test('merges one swap hash into one swap row', async () => {
     const hash = 'grTmRF'
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash,
         direction: 'outgoing',
@@ -137,7 +137,7 @@ test.describe('NEAR activity history source', () => {
 
   test('collapses a storage deposit and its native refund into one row', async () => {
     const hash = '68LPGv'
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash,
         direction: 'outgoing',
@@ -172,7 +172,7 @@ test.describe('NEAR activity history source', () => {
 
   test('attaches wrap and storage preparation to the following swap', async () => {
     const startedAt = 1_700_000_100_000
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash: 'FSR2',
         direction: 'outgoing',
@@ -273,17 +273,14 @@ test.describe('NEAR activity history source', () => {
         }
       }
     })
-    expect(items[0].segments.map(segment => segment.evidence.transactionHash).sort()).toEqual([
-      '63ez',
-      '75P6',
-      'FSR2',
-      'GiZy'
-    ].sort())
+    expect(items[0].segments.map(segment => segment.evidence.transactionHash).sort()).toEqual(
+      ['63ez', '75P6', 'FSR2', 'GiZy'].sort()
+    )
   })
 
   test('leaves a near deposit with a different amount outside the swap', async () => {
     const startedAt = 1_700_000_200_000
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash: 'other-wrap',
         direction: 'outgoing',
@@ -344,7 +341,7 @@ test.describe('NEAR activity history source', () => {
 
   test('records one near deposit with storage as a wrap swap', async () => {
     const hash = 'wrap-hash'
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash,
         direction: 'outgoing',
@@ -390,7 +387,7 @@ test.describe('NEAR activity history source', () => {
 
   test('records an incoming near withdraw as an unwrap swap', async () => {
     const hash = 'unwrap-hash'
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash,
         direction: 'incoming',
@@ -417,7 +414,7 @@ test.describe('NEAR activity history source', () => {
 
   test('groups a ref swap and its storage deposit as one swap', async () => {
     const startedAt = 1_700_000_900_000
-    const items = await readNear([
+    const { items } = await readNear([
       transfer({
         hash: 'ref-storage',
         direction: 'outgoing',
@@ -483,12 +480,15 @@ test.describe('NEAR activity history source', () => {
 
   test('keeps a later swap outside the preparation window', async () => {
     const startedAt = 1_700_000_300_000
-    const items = await readNear([
+    const { items } = await readNear([
       ...swapLegs('first-swap', startedAt),
       ...swapLegs('later-swap', startedAt + 40_000, '999')
     ])
 
-    expect(items.map(item => item.id).sort()).toEqual(['rpc:near:first-swap', 'rpc:near:later-swap'])
+    expect(items.map(item => item.id).sort()).toEqual([
+      'rpc:near:first-swap',
+      'rpc:near:later-swap'
+    ])
     expect(items.every(item => item.kind === 'swap')).toBe(true)
   })
 
@@ -497,16 +497,20 @@ test.describe('NEAR activity history source', () => {
     const deleteHash = '4D7sTjjdeleteKey00000000000000000000000'
     const addKey = 'ed25519:AqMkGCSgKTJ59C4pHEMPp9Ppkc3oHN5hrR1zEQqGETxy'
     const deleteKey = 'ed25519:BdMkGCSgKTJ59C4pHEMPp9Ppkc3oHN5hrR1zEQqGETxy'
-    const items = await readNear([], {
-      txns: [
-        keyTxn(addHash, 'ADD_KEY', 1_700_000_400_000),
-        keyTxn(addHash, 'TRANSFER', 1_700_000_400_000),
-        keyTxn(deleteHash, 'DELETE_KEY', 1_700_000_390_000)
-      ]
-    }, {
-      [addHash]: keyDetail('ADD_KEY', addKey),
-      [deleteHash]: keyDetail('DELETE_KEY', deleteKey)
-    })
+    const { items } = await readNear(
+      [],
+      {
+        txns: [
+          keyTxn(addHash, 'ADD_KEY', 1_700_000_400_000),
+          keyTxn(addHash, 'TRANSFER', 1_700_000_400_000),
+          keyTxn(deleteHash, 'DELETE_KEY', 1_700_000_390_000)
+        ]
+      },
+      {
+        [addHash]: keyDetail('ADD_KEY', addKey),
+        [deleteHash]: keyDetail('DELETE_KEY', deleteKey)
+      }
+    )
 
     expect(items).toHaveLength(2)
     expect(items.map(item => item.id)).toEqual([
@@ -517,15 +521,22 @@ test.describe('NEAR activity history source', () => {
       { schemaVersion: 1, action: 'add-key', publicKey: addKey },
       { schemaVersion: 1, action: 'delete-key', publicKey: deleteKey }
     ])
-    expect(items.every(item => item.kind === 'contract-call' && item.snapshot.direction === 'self')).toBe(
-      true
-    )
+    expect(
+      items.every(item => item.kind === 'contract-call' && item.snapshot.direction === 'self')
+    ).toBe(true)
     expect(items.some(item => item.kind === 'transfer')).toBe(false)
     expect(items.every(item => item.snapshot.primaryAmount === undefined)).toBe(true)
   })
 
+  test('reports a NearBlocks list failure separately from a successful empty key list', async () => {
+    const failed = await readNear([], { status: 503 })
+    const empty = await readNear([], { txns: [] })
+    expect(failed).toMatchObject({ items: [], keyActionsFailed: true })
+    expect(empty).toMatchObject({ items: [], keyActionsFailed: false })
+  })
+
   test('returns FastNear rows when the NearBlocks list fails', async () => {
-    const items = await readNear(
+    const { items } = await readNear(
       [
         transfer({
           hash: 'plain-send',
@@ -549,9 +560,13 @@ test.describe('NEAR activity history source', () => {
 
   test('keeps a key row when its NearBlocks detail fails', async () => {
     const hash = 'detailFailKey000000000000000000000000000'
-    const items = await readNear([], {
-      txns: [keyTxn(hash, 'ADD_KEY', 1_700_000_600_000)]
-    }, { [hash]: 'fail' })
+    const { items } = await readNear(
+      [],
+      {
+        txns: [keyTxn(hash, 'ADD_KEY', 1_700_000_600_000)]
+      },
+      { [hash]: 'fail' }
+    )
 
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({
@@ -638,7 +653,12 @@ function keyTxn(hash, action, timestamp) {
 function keyDetail(action, publicKey) {
   return {
     data: {
-      actions: [{ action, args: { access_key: { nonce: 0, permission: 'FullAccess' }, public_key: publicKey } }]
+      actions: [
+        {
+          action,
+          args: { access_key: { nonce: 0, permission: 'FullAccess' }, public_key: publicKey }
+        }
+      ]
     }
   }
 }

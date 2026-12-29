@@ -1,7 +1,8 @@
-import type {
-  NearAccountCreationResult,
-  NearAccountScope,
-  NearNamedAccountRequest
+import {
+  parseNearAccountCreateServerMessage,
+  type NearAccountCreationResult,
+  type NearAccountScope,
+  type NearNamedAccountRequest
 } from '@/core/chains/near/account-creation'
 import {
   recoverableNamedAccount,
@@ -224,7 +225,7 @@ async function requestNearNamedAccount(
   return readNearNamedAccountResult(response)
 }
 
-function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
+export function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
   if (typeof value !== 'object' || value === null || !('result' in value)) {
     return { status: 'unavailable' }
   }
@@ -244,11 +245,13 @@ function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
     return { status, nearAccountId: result.nearAccountId }
   }
   if (status === 'invalid') return { status: 'unavailable' }
+  if (status === 'rejected' || status === 'unavailable') {
+    const message = parseNearAccountCreateServerMessage('message' in result ? result.message : null)
+    return message ? { status, message } : { status }
+  }
   if (
     status === 'available' ||
     status === 'taken' ||
-    status === 'rejected' ||
-    status === 'unavailable' ||
     status === 'timeout' ||
     status === 'unsupported' ||
     status === 'idle' ||

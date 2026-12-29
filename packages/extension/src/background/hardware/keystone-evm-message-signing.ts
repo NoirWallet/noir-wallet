@@ -40,6 +40,10 @@ interface PendingSignature {
 }
 
 const pending = new Map<string, PendingSignature>()
+export function hasPendingKeystoneSigning(): boolean {
+  return pending.size > 0
+}
+
 const expiredMessage = 'Keystone signing request expired. Review this action again.'
 const interruptedMessage = 'Keystone signing was interrupted. Review this action again.'
 

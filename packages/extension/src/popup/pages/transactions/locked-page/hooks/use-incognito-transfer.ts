@@ -1,15 +1,21 @@
 import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
+import { getAccountDisplayName } from '@/lib/format'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveCrossChainPrivateWithdrawRoute } from '@/services/workflows/private-balance-transfer'
+import { getNearBatchNetworkFee, getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
-import { readIncognitoTransferRoute } from '../route'
+import { readIncognitoTransferRoute, readTransferFeeState } from '../route'
 
 export function useIncognitoTransfer() {
   const [params] = useSearchParams()
+  const { state } = useLocation()
+  const carried = useMemo(() => readTransferFeeState(state), [state])
+  const activityDomain = state?.activityDomain
   const route = readIncognitoTransferRoute(params)
   const currentNetwork = useWalletStore(state => state.currentNetwork)
+  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
   const { activeAccount } = useActiveAccountNetworks({ retryOnError: true })
   const {
     privateTransfer,
@@ -33,13 +39,12 @@ export function useIncognitoTransfer() {
         ? ('public-private-move' as const)
         : ('private-transfer' as const)
   const sourceMode = privateDestination || privateFundingRequestId ? 'main' : 'private'
-  const destinationMode = crossChainWithdraw
-    ? 'main'
-    : privateTransfer && !balanceTransfer
-      ? 'main'
-      : 'private'
+  const destinationMode = crossChainWithdraw || privateTransfer ? 'main' : 'private'
   const destinationMatch =
-    privateDestination || privateFundingRequestId || crossChainWithdraw
+    privateDestination ||
+    privateFundingRequestId ||
+    crossChainWithdraw ||
+    (privateTransfer && balanceTransfer && destinationChain === 'near')
       ? ('confidential-funding' as const)
       : ('same-source' as const)
   const config = useMemo(
@@ -69,14 +74,23 @@ export function useIncognitoTransfer() {
       confidentiality: 'basic' as const,
       privateTransfer,
       privateBalanceTransfer: balanceTransfer,
+      activityDomain:
+        balanceTransfer && (activityDomain === 'public' || activityDomain === 'private')
+          ? activityDomain
+          : undefined,
+      allowGasStation: balanceTransfer && carried.gasPayer === 'station',
+      initialGasPayer: balanceTransfer ? carried.gasPayer : null,
+      initialFeeSelection: balanceTransfer ? carried.feeSelection : null,
       privateFundingRequestId,
       minimumOutputRaw: route.minimumOutputRaw,
       filterConfidentialFunding: Boolean(privateDestination || privateFundingRequestId),
-      resultActionName: privateTransfer ? 'Transfer' : 'Transfer',
+      resultActionName: 'Transfer',
       allowCombinedApproval: false
     }),
     [
+      activityDomain,
       balanceTransfer,
+      carried,
       destinationAsset,
       destinationChain,
       destinationMatch,
@@ -96,6 +110,15 @@ export function useIncognitoTransfer() {
     ]
   )
   const flow = useLockedQuoteFlow(config)
+  const { signingReview, preparedTransfer } = flow.state
+  const sourceNetworkFee =
+    (signingReview?.kind === 'batch' || signingReview?.kind === 'exchange') &&
+    flow.walletOwnedSource
+      ? getNearBatchNetworkFee(
+          signingReview.review.networkFeeYocto,
+          flow.walletOwnedSource.networkFeeAsset.metadata
+        )
+      : getPreparedSwapNetworkFee(preparedTransfer)
   const title = privateFundingRequestId
     ? 'Add gas'
     : balanceTransfer
@@ -106,6 +129,15 @@ export function useIncognitoTransfer() {
 
   return {
     flow,
+    accountName: activeAccount
+      ? getAccountDisplayName(
+          activeAccount.walletId,
+          activeAccount.accountId,
+          activeAccount.accountDisplayName,
+          accountDisplayNames
+        )
+      : undefined,
+    sourceNetworkFee,
     title
   }
 }

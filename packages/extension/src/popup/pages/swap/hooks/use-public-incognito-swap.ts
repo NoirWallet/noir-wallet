@@ -50,7 +50,7 @@ import {
 import {
   listWalletSwapSourceTokens,
   resolvePrivateQuoteAddress,
-  resolveWalletOwnedQuoteAsset,
+  resolveSelectedWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
   selectWalletOwnedQuoteAssetExecution
@@ -397,7 +397,7 @@ export function usePublicIncognitoSwap(
   const walletOwnedBase = useMemo(
     () =>
       !swap.isZecSource && swap.tokenIn && portfolio
-        ? resolveWalletOwnedQuoteAsset(swap.tokenIn, portfolio, receiveTargets)
+        ? resolveSelectedWalletOwnedQuoteAsset(swap.tokenIn, portfolio, receiveTargets)
         : null,
     [receiveTargets, portfolio, swap.isZecSource, swap.tokenIn]
   )
@@ -461,17 +461,17 @@ export function usePublicIncognitoSwap(
   const reverseUnavailableReason =
     reverseSavedPair || !swap.tokenIn || !swap.tokenOut
       ? null
-      : !refundAddress
-        ? t('swap.walletSourceRequired')
-        : !isZecToken(swap.tokenOut) && !destinationTarget
-          ? t('swap.noReceiveAccount')
-          : swap.isZecSource &&
-              !activeAccount?.networks.some(network => network.chain.family === 'zcash')
-            ? t('swap.noZcashAccount')
-            : domain === 'private' && !swap.isZecSource && !walletOwnedSource
-              ? t('swap.noIncognitoSource')
-              : domain === 'private' && !isZecToken(swap.tokenOut) && !destinationPrivateAddress
-                ? t('swap.noIncognitoRecipient')
+      : domain === 'private' && !swap.isZecSource && !walletOwnedSource
+        ? t('swap.noIncognitoSource')
+        : domain === 'private' && !isZecToken(swap.tokenOut) && !destinationPrivateAddress
+          ? t('swap.noIncognitoRecipient')
+          : !refundAddress
+            ? t('swap.walletSourceRequired')
+            : !isZecToken(swap.tokenOut) && !destinationTarget
+              ? t('swap.noReceiveAccount')
+              : swap.isZecSource &&
+                  !activeAccount?.networks.some(network => network.chain.family === 'zcash')
+                ? t('swap.noZcashAccount')
                 : isZecToken(swap.tokenOut) &&
                     (getFundingSourceUnavailableReason(
                       depositCapabilities.zcash.keySource,

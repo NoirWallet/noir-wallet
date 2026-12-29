@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import {
+  defaultPrivateKeyExportChainId,
   privateKeyExportCatalog,
   privateKeyFooterAction
 } from '@/services/wallet/private-key-export'
 import { accountNetworksClient } from '@/services/account/account-networks-client'
 import { groupAccountNetworksForDisplay } from '@/services/account/account-network-presentation'
 
-export function useCatalog(walletId: string, accountId: string) {
+export function useCatalog(walletId: string, accountId: string, requestedChain: string | null) {
   const [catalogAccount, setCatalogAccount] = useState<ReturnType<typeof privateKeyExportCatalog>>()
   const [chainId, setChainId] = useState('')
   const [loading, setLoading] = useState(true)
@@ -31,7 +32,7 @@ export function useCatalog(walletId: string, accountId: string) {
         setChainId(current =>
           networks.some(network => network.chain.id === current)
             ? current
-            : (networks[0]?.chain.id ?? '')
+            : defaultPrivateKeyExportChainId(networks, requestedChain)
         )
       })
       .catch(reason => {
@@ -45,7 +46,7 @@ export function useCatalog(walletId: string, accountId: string) {
     return () => {
       cancelled = true
     }
-  }, [accountId, walletId, loadAttempt])
+  }, [accountId, walletId, requestedChain, loadAttempt])
 
   const networks = catalogAccount?.networks ?? []
   const groups = groupAccountNetworksForDisplay(networks)
