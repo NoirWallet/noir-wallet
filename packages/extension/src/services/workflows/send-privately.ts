@@ -19,7 +19,11 @@ import {
   type ZcashPrivateSendFunding
 } from '@/services/send/zcash-send-validation'
 import { assertRoutableAssetId } from '@/services/send/asset-route'
-import type { PortfolioReadModel } from '@/core/portfolio'
+import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { quotedDebitRaw } from '@/services/shield/near-confidential-send'
+import { rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import { getEnabledSwapChains } from '@/services/swap/swap-catalog-loading'
 import type { RheaSwapToken } from '@/services/swap/rhea'
 import type { RheaSwapQuoteMode } from '@/core/swap/rhea-quote-view'
 import { getSendRouteCostFromAmounts } from '@/services/send/send-route-cost'
@@ -29,10 +33,14 @@ import {
   resolveWalletSwapSourceToken,
   selectWalletOwnedQuoteAssetExecution
 } from '@/services/swap/quote-deposit-transfer-client'
-import type { AdditionalReceiveTargetsView } from '@/services/account/receive-targets-client'
+import {
+  receiveTargetsClient,
+  type AdditionalReceiveTargetsView
+} from '@/services/account/receive-targets-client'
 import {
   buildLiveSwapQuoteRequest,
-  isConfidentialSwapDestinationSupported
+  isConfidentialSwapDestinationSupported,
+  isRheaSwapQuoteFresh
 } from '@/services/swap/swap-page-model'
 
 function isNearMainnetPortfolioWalletAsset(assetId: string): boolean {
@@ -234,6 +242,13 @@ interface PublicPrivateSendPreviewIdentity {
   readonly feeSelectionKey: string
 }
 
+export interface PublicPrivateSendPreviewInputs extends PublicPrivateSendPreviewIdentity {
+  readonly amount: string
+  readonly portfolio: PortfolioReadModel | null
+  readonly chain: PortfolioChainView
+  readonly asset: PortfolioAssetView
+}
+
 export function createPublicPrivateSendPreviewKey(
   input: PublicPrivateSendPreviewIdentity
 ): string | null {
@@ -326,6 +341,91 @@ export function buildPublicPrivateSendPreviewRequest(
     amountRaw: quote.amount,
     request: quote.request
   })
+}
+
+export function discardPublicPrivateSendQuote(handle: string) {
+  void rheaSwapClient.discard(handle).catch(() => {})
+}
+
+export async function loadPublicPrivateSendPreview(
+  input: PublicPrivateSendPreviewInputs,
+  previewKey: string,
+  isCurrent: () => boolean
+) {
+  const unavailable = 'Confidential route unavailable'
+  const { portfolio, chain, asset, sender, recipient, swapType = 'EXACT_INPUT' } = input
+  if (!portfolio) throw new Error(unavailable)
+  const descriptor = getEnabledSwapChains([chain.chain])[0]
+  if (!descriptor) throw new Error(unavailable)
+  const [catalog, targets] = await Promise.all([
+    rheaSwapClient
+      .listTokens({ direction: 'from', tokenListChainIds: [descriptor.tokenListChainId] })
+      .catch(() => null),
+    receiveTargetsClient.getAdditionalTargets({
+      keyDomainId: input.walletId,
+      accountId: input.accountId
+    })
+  ])
+  if (!isCurrent()) return null
+  if (!targets) throw new Error(unavailable)
+  const near = chain.chain.id === NEAR_MAINNET_CHAIN_ID
+  const pair = resolvePublicPrivateSendQuotePair({
+    assetId: asset.asset.id,
+    chainId: chain.chain.id,
+    sender,
+    portfolio,
+    receiveTargets: targets,
+    sourceTokens: catalog?.tokens ?? [],
+    destinationTokens: catalog?.tokens ?? []
+  })
+  if (!pair)
+    throw new Error(near ? unavailable : 'Wallet asset could not be mapped to a Swap quote.')
+  const decimals = asset.metadata.decimals
+  const request = buildPublicPrivateSendPreviewRequest({
+    ...input,
+    portfolioWalletId: portfolio.scope.keyDomainId,
+    portfolioAccountId: portfolio.scope.accountId,
+    assetId: asset.asset.id,
+    assetReference: asset.asset.reference,
+    assetDecimals: decimals,
+    chainId: chain.chain.id,
+    ...pair
+  })
+  if (!request || request.key !== previewKey) throw new Error(unavailable)
+  const quote = await rheaSwapClient.quote(request.request, 'public-private-send')
+  if (!isCurrent()) {
+    discardPublicPrivateSendQuote(quote.quoteHandle)
+    return null
+  }
+  try {
+    if (
+      !isRheaSwapQuoteFresh(quote) ||
+      (near
+        ? quote.recipient !== recipient
+        : quote.recipient.toLowerCase() !== recipient.toLowerCase()) ||
+      (swapType === 'EXACT_OUTPUT' && !quote.amountIn)
+    ) {
+      throw new Error('Quote expired. Try again.')
+    }
+    const sourceAmountRaw = quotedDebitRaw(swapType, request.amountRaw, quote.amountIn)
+    return {
+      key: request.key,
+      sourceAmountRaw,
+      quote,
+      routeCost: getPublicPrivateSendRouteCost({
+        amountInRaw: sourceAmountRaw,
+        estimatedOutRaw: quote.estimatedOut,
+        decimals
+      }),
+      estimatedReceive: formatBaseUnitDecimalAmount(quote.estimatedOut, decimals),
+      ...pair,
+      swapType,
+      requestedAmount: request.amountRaw
+    }
+  } catch (cause) {
+    discardPublicPrivateSendQuote(quote.quoteHandle)
+    throw cause
+  }
 }
 
 export function getPublicPrivateSendRouteCost(input: {

@@ -4,6 +4,24 @@ import { assertRoutableAssetId } from '@/services/send/asset-route'
 
 export type EvmSendRoute = 'onchain' | 'confidential' | 'pending'
 
+const evmAddressPattern = /^0x[0-9a-fA-F]{40}$/
+
+export function resolveEvmDraftRecipient(sessionRecipient: string, returnRecipient?: string) {
+  return (
+    returnRecipient ?? (evmAddressPattern.test(sessionRecipient) ? sessionRecipient : undefined)
+  )
+}
+
+export function buildEvmSendDepositPath(assetId: string): string {
+  return `/transfer?${new URLSearchParams({
+    assetId,
+    from: 'public',
+    to: 'private',
+    intent: 'deposit',
+    mode: 'public'
+  })}`
+}
+
 export function createEvmSendIntentKey(input: {
   readonly contextKey: string
   readonly assetId: string
@@ -103,7 +121,7 @@ export function buildMoveToMainEvmPath(input: {
   readonly maximum?: boolean
 }): string {
   assertRoutableAssetId(input.assetId)
-  if (!/^0x[0-9a-fA-F]{40}$/.test(input.mainAddress)) {
+  if (!evmAddressPattern.test(input.mainAddress)) {
     throw new Error('Invalid Main EVM address route')
   }
   const query = new URLSearchParams({
@@ -152,7 +170,7 @@ export function buildPrivateEvmTransferPath(input: {
 }): string {
   if (
     !input.assetId ||
-    !/^0x[0-9a-fA-F]{40}$/.test(input.recipient) ||
+    !evmAddressPattern.test(input.recipient) ||
     !/^\d+(?:\.\d+)?$/.test(input.amount)
   ) {
     throw new Error('Invalid Confidential EVM transfer route')

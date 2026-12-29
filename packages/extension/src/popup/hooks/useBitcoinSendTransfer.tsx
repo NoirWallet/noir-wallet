@@ -1,5 +1,5 @@
 import { getChainAdapter, requireAccountTransfer } from '@/services/chains'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import {
@@ -8,11 +8,8 @@ import {
 } from '@/services/chains/bitcoin/bitcoin-wallet-client'
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
-import {
-  usesWalletSigning,
-  resumeHardwareExternalSignature
-} from '@/services/hardware/wallet-signing'
-import { completeHardwareExternalSignature, handoffWalletConfirm } from '@/popup/lib/wallet-signing'
+import { usesWalletSigning } from '@/services/hardware/wallet-signing'
+import { useSendReview } from './useSendReview'
 import {
   createBitcoinSendIntent,
   readBitcoinSendReview,
@@ -25,7 +22,6 @@ import { RecipientSelector } from '@/popup/components/transaction/RecipientSelec
 import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
 import { DEFAULT_NETWORK_FEE_TIER, type NetworkFeeTier } from '@/core/transactions/domain'
 import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
-import { LatestAttempt } from '@/lib/async-utils'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
@@ -66,16 +62,11 @@ export function useBitcoinSendTransfer({
   } | null>(null)
   const [feeTier, setFeeTier] = useState<NetworkFeeTier>(DEFAULT_NETWORK_FEE_TIER)
   const [error, setError] = useState<string | null>(null)
-  const [preparing, setPreparing] = useState(false)
-  const [approving, setApproving] = useState(false)
-  const [updatingFee, setUpdatingFee] = useState(false)
-  const [review, setReview] = useState<PreparedReview | null>(null)
   const { activeAccount } = useActiveAccountNetworks()
   const { catalog: addressCatalog } = useBitcoinBalanceCatalog(
     activeAccount?.walletId ?? null,
     activeAccount?.accountId ?? null
   )
-  const pendingReview = useRef<BitcoinTransferReview | null>(null)
   const asset = selection.asset
   const chain = selection.chain
   const transaction = useCallback(
@@ -91,16 +82,18 @@ export function useBitcoinSendTransfer({
     addressCatalog && isBitcoinBalanceKnown(addressCatalog.updatedAt || asset.updatedAt)
   )
 
-  const reviewAttempt = useRef(new LatestAttempt())
-  useEffect(() => {
-    const attempts = reviewAttempt.current
-    return () => {
-      attempts.invalidate()
-      const pending = pendingReview.current
-      pendingReview.current = null
-      if (pending) void bitcoinAdapter.transaction.reject(pending.graph.root.id).catch(() => {})
-    }
-  }, [])
+  const scope = `${activeAccount?.walletId}:${activeAccount?.accountId}:${asset.asset.id}:${bitcoinAddressType}`
+  const {
+    review,
+    preparing,
+    approving,
+    updatingFee,
+    beginPreparation,
+    closeReview,
+    approve,
+    discard,
+    forget
+  } = useSendReview<PreparedReview>(bitcoinAdapter.transaction.reject, scope)
 
   const manualAmountRaw = useMemo(() => {
     try {
@@ -125,7 +118,7 @@ export function useBitcoinSendTransfer({
     selectMaximum: captureMaximum,
     clearMaximum
   } = useMaximumSelection({
-    scope: `${activeAccount?.walletId}:${activeAccount?.accountId}:${asset.asset.id}:${bitcoinAddressType}`,
+    scope,
     estimate: {
       decimals: asset.metadata.decimals,
       enabled:
@@ -181,11 +174,6 @@ export function useBitcoinSendTransfer({
     balanceKnown
   })
 
-  const rejectPrepared = async (value: BitcoinTransferReview) => {
-    pendingReview.current = null
-    await bitcoinAdapter.transaction.reject(value.graph.root.id).catch(() => {})
-  }
-
   const estimateFee = useCallback(async () => {
     if (!intent) throw new Error('Incomplete Bitcoin transfer')
     return transaction().estimateFee(
@@ -229,15 +217,12 @@ export function useBitcoinSendTransfer({
     tier: NetworkFeeTier,
     previous?: PreparedReview
   ) => {
-    const attempts = reviewAttempt.current
-    const attempt = attempts.begin()
+    const attempt = beginPreparation(previous ? 'reprice' : 'prepare')
     setError(null)
     let released = !previous
     try {
       if (previous) {
-        await bitcoinAdapter.transaction.reject(previous.value.graph.root.id)
-        if (!attempts.isCurrent(attempt)) return
-        pendingReview.current = null
+        if (!(await attempt.releasePrevious(previous, 'required'))) return
         released = true
       }
       const value = await transaction().buildTransaction(
@@ -248,94 +233,50 @@ export function useBitcoinSendTransfer({
         }
       )
       const display = readBitcoinSendReview(value.review.summary, requested)
-      if (!display || !attempts.isCurrent(attempt)) {
-        await bitcoinAdapter.transaction.reject(value.graph.root.id).catch(() => {})
-        if (attempts.isCurrent(attempt)) {
+      if (!display || !attempt.isCurrent()) {
+        await discard(value)
+        if (attempt.isCurrent()) {
           if (previous) throw new Error('The Bitcoin review does not match the requested transfer.')
-          setReview(null)
           setError('Check the recipient and amount before continuing.')
         }
         return
       }
-      pendingReview.current = value
       setFeeTier(tier)
-      setReview({ intent: requested, display, feeTier: tier, value })
+      attempt.publish({ intent: requested, display, feeTier: tier, value })
     } catch (cause) {
-      if (attempts.isCurrent(attempt) && released) {
-        setReview(null)
+      if (attempt.isCurrent() && released) {
+        if (previous) forget(previous)
         setError(getBitcoinSendPrepareError(cause))
       }
-      if (previous) throw cause
+      if (previous && attempt.isCurrent()) throw cause
     } finally {
-      if (attempts.isCurrent(attempt)) {
-        setPreparing(false)
-        setUpdatingFee(false)
-      }
+      attempt.finish()
     }
   }
 
   const handleContinue = async () => {
-    if (!intent || preparing) return
-    setPreparing(true)
+    if (!intent || preparing || approving || review) return
     await prepareReview(intent, feeTier)
-  }
-
-  const handleCloseReview = async () => {
-    reviewAttempt.current.invalidate()
-    setUpdatingFee(false)
-    setReview(null)
-    if (review) await rejectPrepared(review.value)
   }
 
   const handleReviewFeeTierChange = async (nextFeeTier: NetworkFeeTier) => {
     if (!review || updatingFee || approving || nextFeeTier === review.feeTier) return
-    setUpdatingFee(true)
     await prepareReview(review.intent, nextFeeTier, review)
   }
 
   const handleApprove = async () => {
-    if (!review || updatingFee || approving || pendingReview.current !== review.value) return
-    setApproving(true)
+    if (!review || updatingFee || approving) return
     setError(null)
     try {
-      const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
-      if (await handoffWalletConfirm(hostedSigning)) {
-        pendingReview.current = null
-        setReview(null)
-        await bitcoinAdapter.transaction.reject(review.value.graph.root.id).catch(() => {})
-        return
-      }
-      const submission = await transaction().sendTransaction(review.value)
-      pendingReview.current = null
-      setReview(null)
-      if (submission.status === 'external-signature-required') {
-        try {
-          const outcome = await completeHardwareExternalSignature({
-            family: 'bitcoin',
-            transactionId: submission.transactionId,
-            title: 'Send',
-            network: selection.chain.chain.displayName
-          })
-          if (outcome === 'signed') {
-            onSubmitted(await resumeHardwareExternalSignature('bitcoin', submission.transactionId))
-            return
-          }
-        } catch (handoffError) {
-          await bitcoinAdapter.transaction.reject(submission.transactionId)
-          throw handoffError
-        }
-        window.close()
-        return
-      }
-      onSubmitted(submission)
-    } catch (approveError) {
-      const current = review
-      pendingReview.current = null
-      setReview(null)
-      setError(getBitcoinSendApprovalError(approveError))
-      void bitcoinAdapter.transaction.reject(current.value.graph.root.id).catch(() => {})
-    } finally {
-      setApproving(false)
+      await approve(review, {
+        hosted: usesWalletSigning(activeAccount?.walletSource),
+        external: { family: 'bitcoin', network: chain.chain.displayName },
+        send: () => transaction().sendTransaction(review.value),
+        onSubmitted
+      })
+    } catch (cause) {
+      setError(getBitcoinSendApprovalError(cause))
+      void closeReview()
     }
   }
 
@@ -392,7 +333,7 @@ export function useBitcoinSendTransfer({
       captureMaximum()
     },
     continueTransfer: handleContinue,
-    closeReview: handleCloseReview,
+    closeReview,
     approveTransfer: handleApprove
   }
 

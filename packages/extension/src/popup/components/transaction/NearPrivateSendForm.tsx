@@ -20,10 +20,8 @@ import {
 } from '@/popup/components/transaction/SendInputCards'
 import { SendTransferScreen } from '@/popup/components/transaction/SendTransferView'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
-import {
-  useNearPublicPrivateSendPreview,
-  type NearPublicPrivateSendPreview
-} from '@/popup/hooks/useNearPublicPrivateSendPreview'
+import { useNearPublicPrivateSendPreview } from '@/popup/hooks/useNearPublicPrivateSendPreview'
+import type { PublicPrivateSendPreview } from '@/popup/hooks/usePublicPrivateSendPreview'
 
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
@@ -668,7 +666,7 @@ function NearConfidentialSendRoute({
   readonly decimals: number
   readonly loading: boolean
   readonly ready: boolean
-  readonly preview: NearPublicPrivateSendPreview | null
+  readonly preview: PublicPrivateSendPreview | null
 }) {
   const quoted = ready && preview ? preview : null
   return (

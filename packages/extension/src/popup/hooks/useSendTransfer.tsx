@@ -31,7 +31,8 @@ import {
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundedTransfer } from '@/services/gas-station/funding-client'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
-import { approveWalletTransfer, isWalletPopupHandoff } from '@/popup/lib/wallet-signing'
+import { buildPublicSendGasSubmission } from '@/services/gas-station/review'
+import { useSendReview } from './useSendReview'
 import { useWalletStore } from '@/store/wallet-store'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import {
@@ -121,18 +122,26 @@ export function useSendTransfer<R extends TransferReview>(
     name: string
   } | null>(null)
   const [error, setError] = useState<SendTransferNotice | null>(null)
-  const [preparing, setPreparing] = useState(false)
-  const [approving, setApproving] = useState(false)
-  const [review, setReview] = useState<{ recipient: string; amountRaw: string; value: R } | null>(
-    null
-  )
-  const pendingReview = useRef<R | null>(null)
   const lastNearDebit = useRef<NearTransferReview['debit'] | null>(null)
   const { asset, chain } = config.selection
   const isNative = asset.asset.kind === 'native'
   const network = useWalletStore(state => state.currentNetwork)
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
+  const {
+    review,
+    preparing,
+    approving,
+    setApproving,
+    beginPreparation,
+    discard,
+    closeReview: releaseReview,
+    approve
+  } = useSendReview<{
+    recipient: string
+    amountRaw: string
+    value: R
+  }>(config.reject, `${network}:${walletId}:${accountId}:${asset.asset.id}`)
   const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
   const { t } = useTranslation()
@@ -158,15 +167,6 @@ export function useSendTransfer<R extends TransferReview>(
     chainId: chain.chain.id
   })
   const stationPaysGas = nearGasStation && gasStationSupported
-
-  const reject = config.reject
-  useEffect(
-    () => () => {
-      const pending = pendingReview.current
-      if (pending) void reject(pending.graph.root.id).catch(() => {})
-    },
-    [reject]
-  )
 
   const parsedRecipient = useMemo(() => {
     try {
@@ -338,15 +338,11 @@ export function useSendTransfer<R extends TransferReview>(
     estimate: estimateFee
   })
 
-  const rejectPrepared = async (value: R) => {
-    pendingReview.current = null
-    await config.reject(value.graph.root.id).catch(() => {})
-  }
   const continueTransfer = async () => {
-    if (publicBlock) return
+    if (publicBlock || preparing || approving || review) return
     if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
     const station = stationPaysGas && gas.payer === 'station' ? config.gasStation : undefined
-    setPreparing(true)
+    const attempt = beginPreparation()
     setError(null)
     let value: R | null = null
     try {
@@ -354,9 +350,9 @@ export function useSendTransfer<R extends TransferReview>(
       value = station
         ? await station.prepare(intent)
         : await config.transaction().buildTransaction(intent)
-      if (!config.matchesReview(value, asset, parsedRecipient, amountRaw)) {
-        await rejectPrepared(value)
-        setError({ message: config.reviewMismatchMessage })
+      if (!attempt.isCurrent() || !config.matchesReview(value, asset, parsedRecipient, amountRaw)) {
+        await discard(value)
+        if (attempt.isCurrent()) setError({ message: config.reviewMismatchMessage })
         return
       }
       if (station) {
@@ -374,25 +370,24 @@ export function useSendTransfer<R extends TransferReview>(
             feeKey: intentKey
           })
         )
-        await config.reject(value.graph.root.id).catch(() => {})
-        value = null
-        if (!opened.ok) setError({ message: opened.error })
+        await discard(value)
+        if (attempt.isCurrent() && !opened.ok) setError({ message: opened.error })
         return
       }
-      pendingReview.current = value
-      setReview({ recipient: parsedRecipient, amountRaw, value })
+      attempt.publish({ recipient: parsedRecipient, amountRaw, value })
     } catch (prepareError) {
-      if (value) await rejectPrepared(value)
-      setError(asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol)))
+      if (value) await discard(value)
+      if (attempt.isCurrent())
+        setError(
+          asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol))
+        )
     } finally {
-      setPreparing(false)
+      attempt.finish()
     }
   }
   const closeReview = async () => {
     gas.dismiss()
-    const current = review
-    setReview(null)
-    if (current) await rejectPrepared(current.value)
+    await releaseReview()
   }
   const approveTransfer = async () => {
     if (gas.review && !review && amountRaw && parsedRecipient) {
@@ -400,27 +395,14 @@ export function useSendTransfer<R extends TransferReview>(
       setError(null)
       try {
         const result = await gas.confirm({
-          feeKey: intentKey,
+          ...buildPublicSendGasSubmission(
+            gas.review,
+            { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
+            nativeFeeAsset?.asset.id ?? asset.asset.id,
+            intentKey
+          ),
           describeError: cause =>
             asSendNotice(config.prepareError(cause, networkName, asset.metadata.symbol)).message,
-          expiresAt: Date.now() + 10 * 60_000,
-          continuation: {
-            kind: 'public-send',
-            assetId: asset.asset.id,
-            recipient: parsedRecipient,
-            amountRaw,
-            sourceAddress: gas.review.sourceAddress
-          },
-          activity: {
-            kind: 'transfer',
-            senderAddress: gas.review.sourceAddress,
-            recipientAddress: parsedRecipient,
-            recipientChainId: chain.chain.id,
-            assetId: asset.asset.id,
-            amountRaw,
-            feeAssetId: nativeFeeAsset?.asset.id ?? asset.asset.id,
-            feeLimitRaw: gas.review.feeRaw
-          },
           continue: async task => {
             const submission = getFundedTransfer(task)
             if (submission) config.onSubmitted(submission)
@@ -433,24 +415,16 @@ export function useSendTransfer<R extends TransferReview>(
       return
     }
     if (!review) return
-    setApproving(true)
     setError(null)
     try {
-      const submission = await approveWalletTransfer(config.hostedSigning, () =>
-        config.transaction().sendTransaction(review.value)
-      )
-      pendingReview.current = null
-      setReview(null)
-      config.onSubmitted(submission)
+      await approve(review, {
+        hosted: config.hostedSigning,
+        send: () => config.transaction().sendTransaction(review.value),
+        onSubmitted: config.onSubmitted
+      })
     } catch (approvalError) {
-      if (isWalletPopupHandoff(approvalError)) return
-      const current = review
-      pendingReview.current = null
-      setReview(null)
       setError({ message: config.approvalError(approvalError) })
-      void config.reject(current.value.graph.root.id).catch(() => {})
-    } finally {
-      setApproving(false)
+      void releaseReview()
     }
   }
 

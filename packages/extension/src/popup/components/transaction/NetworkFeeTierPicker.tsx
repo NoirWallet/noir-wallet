@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import type { FeeTier } from '@/config/fee'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Input } from '@/popup/components/ui/input'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { DetailRow } from '@/popup/components/common/DetailRow'
@@ -21,6 +22,7 @@ import { formatSymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   evmFeeDraft,
+  liveFeePolicy,
   networkFeeOptions,
   parseEvmFeeDraft,
   zcashFeeOptions,
@@ -40,7 +42,7 @@ const feeTierKeys = {
 } as const
 
 interface LiveFeePickerProps {
-  readonly chainFamily: 'bitcoin' | 'evm'
+  readonly chainFamily: keyof typeof liveFeePolicy
   readonly tier: NetworkFeeTier
   readonly selection?: EvmFeeSelection
   readonly amount: string
@@ -70,7 +72,7 @@ interface ZcashFeePickerProps {
 
 export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerProps) {
   const { t } = useTranslation()
-  if (props.chainFamily === 'zcash') {
+  if ('feeByTier' in props) {
     const amount = zcashFeeAmount(props.tier, props.feeByTier[props.tier])
     const value = props.loading ? (
       <span role="status" aria-label={t('send.estimateFee')} className="inline-flex items-center">
@@ -126,7 +128,7 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
           selection={selection ?? { kind: 'tier', tier }}
           currentFee={{ amount, symbol }}
           loadTierPreviews={loadTierPreviews}
-          allowCustom={chainFamily === 'evm' && onSelectionChange !== undefined}
+          allowCustom={liveFeePolicy[chainFamily].customGas && onSelectionChange !== undefined}
           details={details}
           customDefaults={customDefaults}
           feeModel={feeModel}
@@ -593,13 +595,14 @@ function NetworkFeeTierEditContent({
                   className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,138px)] items-center gap-2 px-3 py-2 text-xs font-medium"
                 >
                   <span>{label}</span>
-                  <Input
-                    inputMode={isLimit ? 'numeric' : 'decimal'}
+                  <AmountInput
+                    as={Input}
+                    decimals={isLimit ? 0 : 9}
                     aria-label={isLimit ? label : `${label} (Gwei)`}
                     value={draft[field]}
                     readOnly={readOnly}
-                    onChange={event => {
-                      setDraft({ ...draft, [field]: event.target.value })
+                    onValueChange={value => {
+                      setDraft({ ...draft, [field]: value })
                       setFailure(null)
                     }}
                     disabled={updating}
@@ -624,7 +627,9 @@ function NetworkFeeTierEditContent({
       ) : (
         <div className="space-y-3">
           <FeeAmountSummary
-            label={t(chainFamily === 'evm' ? 'send.maxNetworkFee' : 'send.networkFee')}
+            label={t(
+              liveFeePolicy[chainFamily].maximumFee ? 'send.maxNetworkFee' : 'send.networkFee'
+            )}
             fee={currentFee}
           />
           <FeeOptionList
