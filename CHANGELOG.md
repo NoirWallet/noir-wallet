@@ -2,6 +2,20 @@
 
 Notable changes in each Noir Wallet release.
 
+## [2.4.0]
+
+### NEAR and connected sites
+
+- Enable NEAR alongside Zcash and EVM. Support NEAR accounts, access keys, transfers, swaps and Shield sign-in for eligible accounts.
+- Keep public, Incognito and Confidential balances distinct when calculating Max. Preserve available balances and cached activity when an indexer fails.
+- Notify NEAR Connect sites of account changes and sign-out. Hide NEAR and Solana accounts outside the site's existing authorization.
+
+### Transactions and recovery
+
+- Reserve network fees for native Gas Station deposits and recheck EVM Max against the amount being sent.
+- Prevent duplicate gas funding tasks and preserve the local transaction link after a Ledger ZEC swap. Lock cancellation after the final Cluster signature.
+- Support encrypted Zcash birthday backups for recovery and manual extension update checks in About.
+
 ## [2.3.1] - 2026-12-24
 
 ### Gas Station and transfers

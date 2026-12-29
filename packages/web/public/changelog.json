@@ -1,6 +1,17 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.4.0": {
+      "notifyUpdate": false,
+      "changes": [
+        "Add a NEAR account, send and receive tokens, swap assets and connect to NEAR apps.",
+        "Keep NEAR balances and recent activity available when a network data source is temporarily unavailable.",
+        "Use Max for native NEAR and EVM deposits in Gas Station while leaving enough for network fees.",
+        "Track Ledger ZEC swaps in Activity after signing.",
+        "Back up your Zcash sync start height to help restore your wallet.",
+        "Check for extension updates in Settings under About."
+      ]
+    },
     "2.3.1": {
       "notifyUpdate": false,
       "changes": [
