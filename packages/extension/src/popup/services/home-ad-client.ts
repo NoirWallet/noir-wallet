@@ -30,7 +30,7 @@ async function fetchHomeAds(): Promise<HomeAd[]> {
   if (!isRecord(response) || response.code !== 0 || !Array.isArray(response.data)) {
     throw new Error('Invalid home banner response')
   }
-  return parseHomeAdList(response.data)
+  return parseHomeAdList(response.data, Math.floor(Date.now() / 1000), __APP_VERSION__)
 }
 
 async function loadImage(url: string): Promise<string> {
@@ -70,7 +70,7 @@ async function loadAdImages(ads: readonly HomeAd[]): Promise<LoadedHomeAd[]> {
 async function restoreCache(): Promise<void> {
   try {
     const values = await chrome.storage.local.get(CACHE_KEY)
-    cachedAds = parseLoadedHomeAdList(values[CACHE_KEY])
+    cachedAds = parseLoadedHomeAdList(values[CACHE_KEY], __APP_VERSION__)
   } catch {
     cachedAds = []
   }

@@ -7,6 +7,7 @@ import { resolveHomeAdInternalPath } from '../../services/home-ad-jump'
 
 const DRAG_THRESHOLD_PX = 40
 const CLICK_SLOP_PX = 8
+const AUTOPLAY_MS = 3000
 
 function openHomeAd(
   ad: LoadedHomeAd,
@@ -33,6 +34,10 @@ function HomeAdImage({ ad }: { readonly ad: LoadedHomeAd }) {
   )
 }
 
+function homeAdAriaLabel(ad: LoadedHomeAd): string {
+  return ad.title || ad.text ? `${ad.title}. ${ad.text}` : 'Advertisement'
+}
+
 function renderedHomeAdListKey(ads: readonly LoadedHomeAd[]): string {
   return JSON.stringify(
     ads.map(ad => [
@@ -46,9 +51,11 @@ function renderedHomeAdListKey(ads: readonly LoadedHomeAd[]): string {
 
 function HomeAdCarousel({
   ads,
+  hovered,
   onActivate
 }: {
   readonly ads: readonly LoadedHomeAd[]
+  readonly hovered: boolean
   readonly onActivate: (ad: LoadedHomeAd) => void
 }) {
   const count = ads.length
@@ -57,8 +64,10 @@ function HomeAdCarousel({
   const [index, setIndex] = useState(1)
   const [offset, setOffset] = useState(0)
   const [animate, setAnimate] = useState(true)
+  const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null)
   const suppressClickRef = useRef(false)
+  const paused = hovered || dragging
 
   useEffect(() => {
     setIndex(1)
@@ -71,6 +80,15 @@ function HomeAdCarousel({
     const frame = requestAnimationFrame(() => setAnimate(true))
     return () => cancelAnimationFrame(frame)
   }, [animate])
+
+  useEffect(() => {
+    if (count <= 1 || paused) return
+    const timerId = window.setTimeout(() => {
+      setAnimate(true)
+      setIndex(current => current + 1)
+    }, AUTOPLAY_MS)
+    return () => window.clearTimeout(timerId)
+  }, [adsKey, count, index, paused])
 
   const finishDrag = (clientX: number) => {
     const drag = dragRef.current
@@ -98,6 +116,7 @@ function HomeAdCarousel({
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, moved: false }
     suppressClickRef.current = false
+    setDragging(true)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -111,6 +130,7 @@ function HomeAdCarousel({
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dragRef.current?.pointerId !== event.pointerId) return
     finishDrag(event.clientX)
+    setDragging(false)
   }
 
   const onPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -118,6 +138,7 @@ function HomeAdCarousel({
     dragRef.current = null
     suppressClickRef.current = true
     setOffset(0)
+    setDragging(false)
   }
 
   return (
@@ -148,7 +169,7 @@ function HomeAdCarousel({
           <button
             key={`${slideIndex}:${ad.imageUrl}:${ad.title}`}
             type="button"
-            aria-label={`${ad.title}. ${ad.text}`}
+            aria-label={homeAdAriaLabel(ad)}
             className="block w-full shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             onClick={event => {
               if (suppressClickRef.current) {
@@ -178,6 +199,7 @@ export function HomeAdBanner({
   const { navigate } = useNavigate()
   const [ads, setAds] = useState(readCachedHomeAds)
   const [dismissed, setDismissed] = useState(false)
+  const [hovered, setHovered] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -195,14 +217,18 @@ export function HomeAdBanner({
   const ad = ads[0]
 
   return (
-    <div className="relative mx-4 mb-3 shrink-0 overflow-hidden rounded-xl">
+    <div
+      className="relative mx-4 mb-3 shrink-0 overflow-hidden rounded-xl"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       {ads.length === 1 ? (
         ad.jump.kind === 'external' ? (
           <a
             href={ad.jump.url}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`${ad.title}. ${ad.text}`}
+            aria-label={homeAdAriaLabel(ad)}
             className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
           >
             <HomeAdImage ad={ad} />
@@ -210,7 +236,7 @@ export function HomeAdBanner({
         ) : (
           <button
             type="button"
-            aria-label={`${ad.title}. ${ad.text}`}
+            aria-label={homeAdAriaLabel(ad)}
             className="block w-full cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             onClick={() => activate(ad)}
           >
@@ -218,7 +244,7 @@ export function HomeAdBanner({
           </button>
         )
       ) : (
-        <HomeAdCarousel ads={ads} onActivate={activate} />
+        <HomeAdCarousel ads={ads} hovered={hovered} onActivate={activate} />
       )}
       <button
         type="button"
