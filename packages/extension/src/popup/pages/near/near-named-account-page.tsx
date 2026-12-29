@@ -518,8 +518,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
         accountNetworkFamiliesWithoutSelection())
       : null
   const skipVisible = nearOnboardingSkipVisible({ entry: skipEntry, selected: skipSelected })
-  const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping })
   const busy = skipping || form.phase !== 'idle'
+  const skipDisabled = nearOnboardingSkipDisabled({ write: localWrite, skipping, pending: busy })
   const errorView = nearNamedAccountErrorView(form.error, form.availability, form.message)
   const kindSelector = (
     <div className="mb-5">
@@ -549,7 +549,11 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
                 if (
                   left.current ||
                   skippingRef.current ||
-                  nearOnboardingSkipDisabled({ write: localWrite, skipping: skippingRef.current })
+                  nearOnboardingSkipDisabled({
+                    write: localWrite,
+                    skipping: skippingRef.current,
+                    pending: busy
+                  })
                 ) {
                   return
                 }

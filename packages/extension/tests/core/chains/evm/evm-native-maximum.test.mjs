@@ -76,6 +76,7 @@ test('native Max tolerates small Arbitrum fee drift but rejects unchecked values
   assert.equal(maximum.networkFeeRaw, '21431')
   assert.ok(BigInt(maximum.amountRaw) > balanceRaw / 2n)
   assert.ok(BigInt(maximum.amountRaw) + 26_789n <= balanceRaw)
+  assert.ok(amounts.length <= 3)
   increment = 10_000n
   await assert.rejects(
     transfer.estimateMaximum(maximumInput(balanceRaw)),

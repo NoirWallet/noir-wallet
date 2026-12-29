@@ -387,3 +387,20 @@ test('retains failed NEAR key history only in the affected account mode until re
   const recovered = retainedAfterNearRpcRefresh(retained, 'private', [privateKeyRow])
   assert.deepEqual(mergeActivityHistoryItems(recovered, [privateKeyRow]), [privateKeyRow])
 })
+
+test('keeps NEAR key rows across a NearBlocks failure and recovers without duplicates', () => {
+  const key = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const retainedOnFail = retainedAfterNearRpcRefresh([key], 'main', [transfer], {
+    keyActionsFailed: true
+  })
+  const afterFail = mergeActivityHistoryItems(retainedOnFail, [transfer])
+  const expectedIds = ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
+  assert.deepEqual(afterFail.map(item => item.id).sort(), expectedIds)
+  const recovered = [key, transfer]
+  const retainedOnRecover = retainedAfterNearRpcRefresh(afterFail, 'main', recovered, {
+    keyActionsFailed: false
+  })
+  const afterRecover = mergeActivityHistoryItems(retainedOnRecover, recovered)
+  assert.deepEqual(afterRecover.map(item => item.id).sort(), expectedIds)
+})

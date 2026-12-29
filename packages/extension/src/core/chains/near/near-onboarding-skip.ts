@@ -33,8 +33,9 @@ export function nearOnboardingSkipVisible(input: {
 export function nearOnboardingSkipDisabled(input: {
   readonly write: 'idle' | 'writing' | 'written'
   readonly skipping: boolean
+  readonly pending: boolean
 }): boolean {
-  return input.write === 'writing' || input.skipping
+  return input.write === 'writing' || input.skipping || input.pending
 }
 
 export function familiesAfterSkippingNear(

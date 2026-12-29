@@ -5,7 +5,8 @@
  */
 
 import {
-  isTransportDestinationRejection,
+  isTransportDestinationChainId,
+  transportDestinationFailure,
   TRANSPORT_RESET_MESSAGE,
   TRANSPORT_UNAVAILABLE_ERROR
 } from './protocol'
@@ -13,55 +14,98 @@ import {
 export const TRANSPORT_TUNNEL_STATUS_MESSAGE = 'TRANSPORT_TUNNEL_STATUS'
 export const TRANSPORT_TUNNEL_STATUS_STORAGE_KEY = 'transportTunnelStatus'
 
+/**
+ * The destination of a request that failed while the tunnel worked: the chain whose RPC node it
+ * is, or null for a service that is no chain's node.
+ */
+export interface TransportFailedDestination {
+  readonly chainId: string | null
+}
+
 /** Times are epoch milliseconds, so a page that opens later can still judge their age. */
 interface TransportTunnelStatus {
   /** Since when such a request has been waiting for a tunnel that can carry it. */
   readonly connectingSince: number | null
-  /** When one last failed because the tunnel could not carry it; null once one was answered. */
+  /** When one last failed; null once an answer showed that the cause is gone. */
   readonly failedAt: number | null
+  /**
+   * Set when that failure was the destination's and the tunnel worked; null when the tunnel
+   * could not carry the request.
+   */
+  readonly failedDestination: TransportFailedDestination | null
 }
 
 export const IDLE_TRANSPORT_TUNNEL_STATUS: TransportTunnelStatus = Object.freeze({
   connectingSince: null,
-  failedAt: null
+  failedAt: null,
+  failedDestination: null
 })
 
 export function isTransportTunnelStatusTime(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
 }
 
+export function isTransportFailedDestination(
+  value: unknown
+): value is TransportFailedDestination | null {
+  if (value === null) return true
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return (
+    Object.keys(value).length === 1 &&
+    'chainId' in value &&
+    isTransportDestinationChainId(value.chainId)
+  )
+}
+
 /** An unreadable report is read as idle: the notice is advice, never a gate. */
 export function parseTransportTunnelStatus(value: unknown): TransportTunnelStatus {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return IDLE_TRANSPORT_TUNNEL_STATUS
-  const { connectingSince, failedAt } = value as Record<string, unknown>
-  if (!isTransportTunnelStatusTime(connectingSince) || !isTransportTunnelStatusTime(failedAt)) {
+  const { connectingSince, failedAt, failedDestination } = value as Record<string, unknown>
+  if (
+    !isTransportTunnelStatusTime(connectingSince) ||
+    !isTransportTunnelStatusTime(failedAt) ||
+    !isTransportFailedDestination(failedDestination)
+  ) {
     return IDLE_TRANSPORT_TUNNEL_STATUS
   }
-  return { connectingSince, failedAt }
+  // A destination is only ever reported with the failure it explains.
+  const destination =
+    failedAt === null || failedDestination === null ? null : { chainId: failedDestination.chainId }
+  return { connectingSince, failedAt, failedDestination: destination }
 }
 
 /**
- * Whether a failed request says the tunnel is not working. A request that was never sent, or
- * one that is safe to repeat, does: trying again or disabling private routing is the remedy. A broadcast
- * that was sent and went unanswered may have arrived, so its own flow reports it. Turning Transport
- * routing off resets the tunnel under its requests, which is no failure of the network. Neither
- * is a destination that turned the connection down: the tunnel carried its answer.
+ * What a failed request says is not working, if anything. A request that was never sent, or
+ * one that is safe to repeat, blames the tunnel: trying again or disabling private routing is
+ * the remedy. A broadcast that was sent and went unanswered may have arrived, so its own flow
+ * reports it. Turning Transport routing off resets the tunnel under its requests, which is no
+ * failure of the network. A destination that turned the connection down, or stayed silent while
+ * the tunnel answered for others, is at fault itself: the tunnel works.
  */
-function isTransportTunnelFailure(error: unknown, repeatable: boolean): boolean {
+function transportFailureSource(
+  error: unknown,
+  repeatable: boolean
+): 'tunnel' | 'destination' | null {
   const message = error instanceof Error ? error.message : ''
-  if (message.includes(TRANSPORT_RESET_MESSAGE) || isTransportDestinationRejection(error)) {
-    return false
-  }
-  return repeatable || message.startsWith(TRANSPORT_UNAVAILABLE_ERROR)
+  if (message.includes(TRANSPORT_RESET_MESSAGE)) return null
+  if (transportDestinationFailure(error)) return 'destination'
+  return repeatable || message.startsWith(TRANSPORT_UNAVAILABLE_ERROR) ? 'tunnel' : null
 }
 
 interface TransportTunnelStatusReporter {
   /**
    * Follows one request a user is waiting on. `send` calls `sent` once the request entered the
-   * tunnel; `repeatable` says sending the request again is harmless.
+   * tunnel; `repeatable` says sending the request again is harmless. `destination` describes
+   * where the request goes when its caller has no other destination to turn to, so a failure
+   * that is the destination's is told to the user. Without it such a failure is not recorded:
+   * the caller moves on to its next node.
    */
-  track<T>(send: (sent: () => void) => Promise<T>, repeatable: boolean): Promise<T>
+  track<T>(
+    send: (sent: () => void) => Promise<T>,
+    repeatable: boolean,
+    destination?: TransportFailedDestination
+  ): Promise<T>
   /** Forgets the tunnel's record, for when private routing is turned off. */
   reset(): void
 }
@@ -76,7 +120,14 @@ export function createTransportTunnelStatusReporter(options: {
   let generation = 0
 
   const update = (next: TransportTunnelStatus) => {
-    if (next.connectingSince === status.connectingSince && next.failedAt === status.failedAt) {
+    const { failedDestination: destination } = next
+    const { failedDestination: reported } = status
+    if (
+      next.connectingSince === status.connectingSince &&
+      next.failedAt === status.failedAt &&
+      (destination === reported ||
+        (!!destination && !!reported && destination.chainId === reported.chainId))
+    ) {
       return
     }
     status = next
@@ -84,26 +135,44 @@ export function createTransportTunnelStatusReporter(options: {
   }
 
   return {
-    async track(send, repeatable) {
+    async track(send, repeatable, destination) {
       const started = generation
       let queued = true
-      const settle = (failedAt: number | null) => {
+      const settle = (failure: Pick<TransportTunnelStatus, 'failedAt' | 'failedDestination'>) => {
         if (started !== generation) return
         if (queued) waiting -= 1
         queued = false
-        update({ connectingSince: waiting > 0 ? status.connectingSince : null, failedAt })
+        update({ connectingSince: waiting > 0 ? status.connectingSince : null, ...failure })
       }
-      waiting += 1
-      update({
-        connectingSince: status.connectingSince ?? options.now(),
-        failedAt: status.failedAt
+      const unchanged = () => ({
+        failedAt: status.failedAt,
+        failedDestination: status.failedDestination
       })
+      waiting += 1
+      update({ ...unchanged(), connectingSince: status.connectingSince ?? options.now() })
       try {
-        const answer = await send(() => settle(status.failedAt))
-        settle(null)
+        const answer = await send(() => settle(unchanged()))
+        // An answer shows that the tunnel works. It does not show that another destination,
+        // which could not be reached through it, can be reached now.
+        const unreached = status.failedDestination
+        settle(
+          unreached && unreached.chainId !== destination?.chainId
+            ? unchanged()
+            : { failedAt: null, failedDestination: null }
+        )
         return answer
       } catch (error) {
-        settle(isTransportTunnelFailure(error, repeatable) ? options.now() : status.failedAt)
+        const source = transportFailureSource(error, repeatable)
+        if (source === 'tunnel') {
+          settle({ failedAt: options.now(), failedDestination: null })
+        } else if (source === 'destination' && destination) {
+          settle({
+            failedAt: options.now(),
+            failedDestination: { chainId: destination.chainId }
+          })
+        } else {
+          settle(unchanged())
+        }
         throw error
       }
     },
@@ -123,7 +192,12 @@ export const TRANSPORT_FAILURE_NOTICE_MS = 120_000
 const CONNECTING_REPORT_MAX_AGE_MS = 15 * 60_000
 
 interface TransportTunnelNotice {
-  readonly kind: 'connecting' | 'failed' | null
+  /**
+   * `failed` says the tunnel could not carry a request; `unreachable` says it works and the
+   * destination, described by `destination`, could not be reached through it.
+   */
+  readonly kind: 'connecting' | 'failed' | 'unreachable' | null
+  readonly destination?: TransportFailedDestination
   /** When the notice changes without a new report, for the page to look again. */
   readonly nextChangeAt: number | null
 }
@@ -137,7 +211,7 @@ export function transportTunnelNotice(
   now: number,
   dismissedFailedAt: number | null = null
 ): TransportTunnelNotice {
-  const { connectingSince, failedAt } = status
+  const { connectingSince, failedAt, failedDestination } = status
   if (connectingSince !== null && now - connectingSince < CONNECTING_REPORT_MAX_AGE_MS) {
     const shownAt = connectingSince + TRANSPORT_CONNECTING_NOTICE_DELAY_MS
     return now >= shownAt
@@ -146,7 +220,11 @@ export function transportTunnelNotice(
   }
   if (failedAt !== null && failedAt !== dismissedFailedAt) {
     const hiddenAt = failedAt + TRANSPORT_FAILURE_NOTICE_MS
-    if (now < hiddenAt) return { kind: 'failed', nextChangeAt: hiddenAt }
+    if (now < hiddenAt) {
+      return failedDestination
+        ? { kind: 'unreachable', destination: failedDestination, nextChangeAt: hiddenAt }
+        : { kind: 'failed', nextChangeAt: hiddenAt }
+    }
   }
   return { kind: null, nextChangeAt: null }
 }

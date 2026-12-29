@@ -174,7 +174,9 @@ it('locks Cluster signing after the last coordinator request is confirmed', asyn
             symbol: 'USDC'
           }
         })
+        assert.equal(ledgerClusterSigningLocked(getLedgerWalletSession()), false)
         applyLedgerWalletSession({ type: 'signing', id: requestId })
+        assert.equal(ledgerClusterSigningLocked(getLedgerWalletSession()), false)
         applyLedgerWalletSession({ type: 'confirmed', id: requestId })
         completeLedgerWalletWork(requestId)
         await pending

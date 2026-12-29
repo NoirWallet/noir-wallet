@@ -438,6 +438,63 @@ test('rejects a tampered persisted approval before consuming the signing command
   expect(calls.map(call => call[0])).toEqual(['prepare', 'cancel'])
 })
 
+test('reuses a Gas Station Activity id and replaces the placeholder after signing', async () => {
+  const { createGasStationFundingActivity } =
+    await import('@/background/gas-station/gas-station-funding-activity')
+  const { orchestrator, repository, calls } = harness()
+  const transactionId = 'transaction:near:gas-station'
+  const segmentId = 'segment:near:gas-station'
+  await createGasStationFundingActivity(
+    repository,
+    {
+      id: 'gas-station',
+      keyDomainId: scope.keyDomainId,
+      accountId: scope.accountId,
+      chainId,
+      transactionId,
+      segmentId,
+      activity: {
+        kind: 'transfer',
+        senderAddress: signerId,
+        recipientAddress: receiverId,
+        recipientChainId: chainId,
+        assetId: `${chainId}/slip44:397`,
+        amountRaw: '2000000000000000000000000',
+        feeAssetId: `${chainId}/slip44:397`,
+        feeLimitRaw: '20'
+      }
+    },
+    1_000
+  )
+
+  const transfer = {
+    chainAccount: account,
+    accountIndex: 0,
+    publicKey,
+    receiverId,
+    depositYocto: '2000000000000000000000000',
+    existingTransactionId: transactionId
+  }
+  await expect(orchestrator.prepare(transfer)).rejects.toThrow(/both transaction and segment IDs/)
+  expect(calls).toHaveLength(0)
+  const approval = await orchestrator.prepare({ ...transfer, existingSegmentId: segmentId })
+  expect(approval.graph.root.id).toBe(transactionId)
+  expect(approval.graph.segments[0].id).toBe(segmentId)
+
+  const result = await orchestrator.approve({
+    scope,
+    transactionId,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(result.status).toBe('broadcast')
+  expect(result.graph.root.id).toBe(transactionId)
+  expect(result.graph.root.status).toBe('broadcast')
+  const graphs = await repository.list({ scope })
+  expect(graphs).toHaveLength(1)
+  expect(graphs[0].root.id).toBe(transactionId)
+  expect(graphs[0].segments[0].evidence.transactionHash).toBe(blockHash)
+})
+
 test('does not persist a rejected NEAR approval as Activity', async () => {
   const { orchestrator, repository, pendingStore, calls } = harness()
   const approval = await prepare(orchestrator)

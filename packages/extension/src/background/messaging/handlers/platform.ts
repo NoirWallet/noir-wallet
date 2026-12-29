@@ -10,10 +10,8 @@ import { zcashTxMonitor } from '../../chains/zcash/zcash-tx-monitor'
 import { loadTransactions } from '@/lib/indexed-db'
 import { transactionRecorder } from '../../transactions/transaction-recorder'
 import type { Network } from '@/types'
-import {
-  forwardKeyringRpcToOffscreen,
-  forwardTransportPrivateFetchToOffscreen
-} from '@/infrastructure/worker/client'
+import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
+import { forwardTransportPrivateFetch } from '../../settings/transport-destination'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import {
   handleTransportRelayMessage,
@@ -305,9 +303,7 @@ export const platformExtensionHandlers: RuntimeHandlerMap = {
       reply({ ok: false, error: 'Unauthorized private request sender' })
       return true
     }
-    void handleTransportRelayMessage(message, forwardTransportPrivateFetchToOffscreen).then(
-      sendResponse
-    )
+    void handleTransportRelayMessage(message, forwardTransportPrivateFetch).then(sendResponse)
     return true
   },
   WORKER_RPC: handleWorkerRpc,

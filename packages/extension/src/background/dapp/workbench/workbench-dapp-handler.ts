@@ -693,6 +693,20 @@ function publicFunding(
                   .toString()
               }
             : {}),
+          ...(leg.lastWithdrawal
+            ? {
+                lastWithdrawal: Object.freeze({
+                  signature: leg.lastWithdrawal.signature,
+                  returnedRaw: loop.shieldAsset
+                    ? leg.lastWithdrawal.amountRaw
+                    : leg.lastWithdrawal.settledOutputRaw,
+                  ...(loop.shieldAsset
+                    ? { sourceReturnedRaw: leg.lastWithdrawal.settledOutputRaw }
+                    : {}),
+                  settledAt: leg.lastWithdrawal.settledAt
+                })
+              }
+            : {}),
           toShieldRaw: toShieldRaw(leg, holdings.get(leg.legIndex) ?? null),
           ...(returnAfter(leg) !== null ? { returnAfter: returnAfter(leg)! } : {})
         })

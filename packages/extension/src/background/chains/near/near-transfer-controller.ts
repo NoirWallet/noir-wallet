@@ -5,7 +5,11 @@ import { parseNearAccountId } from '@/core/chains/near'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { describeNearPrivateSendRoute } from '@/services/send/near-send-routing'
 import type { KeyDomainSource } from '@/core/keyring/domain'
-import { parseNearIntentsTransactionBinding } from '@/core/transactions/domain'
+import {
+  parseNearIntentsTransactionBinding,
+  parseTransactionId,
+  parseTransactionSegmentId
+} from '@/core/transactions/domain'
 import type {
   NearTransferOrchestrator,
   PreparedNearTransferApproval
@@ -15,7 +19,8 @@ import {
   projectNativeTransferReview,
   type ActiveNativeTransferContext,
   type BackgroundNativeTransferReview,
-  type NativeTransferControllerOptions
+  type NativeTransferControllerOptions,
+  type NativeTransferPrepareOptions
 } from '../native/native-transfer-controller'
 import { accountContextTransition } from '../../account/account-context-transition'
 
@@ -138,13 +143,19 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
       family: 'near',
       maximumAmount: MAXIMUM_U128,
       parseRecipient: parseNearAccountId,
-      toPrepareInput(context, intent, nearIntentsBinding) {
+      toPrepareInput(context, intent, nearIntentsBinding, options) {
         const { chainAccount, accountIndex, publicKey } = context
         const base = {
           chainAccount,
           accountIndex,
           publicKey,
           receiverId: intent.recipient,
+          ...(options?.existingTransactionId !== undefined
+            ? { existingTransactionId: parseTransactionId(options.existingTransactionId) }
+            : {}),
+          ...(options?.existingSegmentId !== undefined
+            ? { existingSegmentId: parseTransactionSegmentId(options.existingSegmentId) }
+            : {}),
           ...(nearIntentsBinding === undefined ? {} : { nearIntentsBinding })
         }
         return intent.assetId === `${chainAccount.scope.chainId}/slip44:397`
@@ -158,7 +169,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
   override async prepare(
     intentValue: unknown,
     nearIntentsBindingValue?: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: NativeTransferPrepareOptions
   ): Promise<BackgroundNearTransferReview> {
     if (isNearPrivateSendIntent(intentValue)) {
       if (nearIntentsBindingValue !== undefined) {

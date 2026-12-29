@@ -1339,6 +1339,12 @@ test('a BSC task is funded from Shield ZEC on request, and the page sees its BNB
       }
     ]
   }
+  loop.legs[0].lastWithdrawal = {
+    signature: '0xsweep',
+    amountRaw: '4000000000000000',
+    settledOutputRaw: '280000',
+    settledAt: 1_700_000_000_000
+  }
   const seen = await createHandler({
     task: BSC_TASK,
     funding: fakeFunding([], loop)
@@ -1348,7 +1354,13 @@ test('a BSC task is funded from Shield ZEC on request, and the page sees its BNB
     plannedRaw: '10010000000000000',
     sourceRaw: '700000',
     returnedRaw: '9000000000000000',
-    sourceReturnedRaw: '620000'
+    sourceReturnedRaw: '620000',
+    lastWithdrawal: {
+      signature: '0xsweep',
+      returnedRaw: '4000000000000000',
+      sourceReturnedRaw: '280000',
+      settledAt: 1_700_000_000_000
+    }
   })
 })
 

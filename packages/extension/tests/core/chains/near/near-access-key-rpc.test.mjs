@@ -278,6 +278,25 @@ describe('NEAR access key RPC', () => {
     assert.equal(state.calls[0].params.account_id, 'alice.near')
   })
 
+  it('parses a paginated access key list that includes last_key', () => {
+    const parsed = parseNearAccessKeyList(
+      {
+        block_hash: blockHash,
+        block_height: 9,
+        last_key: ed25519Key,
+        keys: [
+          {
+            public_key: ed25519Key,
+            access_key: { nonce: 2, permission: 'FullAccess' }
+          }
+        ]
+      },
+      'alice.near'
+    )
+    assert.equal(parsed.keys.length, 1)
+    assert.equal(parsed.lastKey, ed25519Key)
+  })
+
   it('pages view_access_key_list until last_key is absent', async () => {
     const secondKey = `ed25519:${base58.encode(new Uint8Array(32).fill(3))}`
     const state = harness(body => {

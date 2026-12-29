@@ -4218,6 +4218,14 @@ test('a task address that trades is topped up from Zcash, withdraws to Shield an
   expect(loop.stage).toBe('funding')
   expect(loop.legs[0].unwind).toEqual({ state: 'idle', deposits: [] })
   expect(tasks.task.legs[0].state).toBe('active')
+  // What it moved stays readable, and survives being stored.
+  expect(loop.legs[0].lastWithdrawal).toEqual({
+    signature: sweep.hash,
+    amountRaw: sweep.transaction.value,
+    settledOutputRaw: '2900000',
+    settledAt: now.value
+  })
+  expect(parseTaskFundingLoop(JSON.parse(JSON.stringify(loop)))).toEqual(loop)
   await expect(
     runner.quoteTopUp({ taskSequence: 9, legIndex: 0, amountRaw: '1000000' })
   ).resolves.toMatchObject({ quote: { amountRaw: '1000000' } })

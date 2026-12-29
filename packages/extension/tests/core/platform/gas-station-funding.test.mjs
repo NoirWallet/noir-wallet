@@ -1322,3 +1322,114 @@ test('Gas Station separate approval requires timely allowance and a current revi
     assert.deepEqual(calls, expected, scenario)
   }
 })
+
+test('NEAR public send reserves a NEAR Activity id and reuses it after gas settles', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
+  const { continueGasStationFunding } =
+    await import('../../../src/background/gas-station/gas-station-funding-continuation.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  let preparedIds = null
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => ({ id: 'gas-near', status: 'SETTLED' }),
+      gasRequest: async () => ({
+        id: 'gas-near',
+        status: 'SETTLED',
+        error: null,
+        tx_hash: 'near-gas-hash'
+      })
+    }),
+    signGasRequest: signedGasRequest,
+    now: () => 1_000,
+    createId: () => 'task-near',
+    storage,
+    continueTask: task =>
+      continueGasStationFunding(task, {
+        now: () => 1_000,
+        isUnlocked: async () => true,
+        readActiveScope: async () => scope,
+        near: () => ({
+          prepare: async (_intent, _binding, options) => {
+            preparedIds = options
+            return {
+              graph: { root: { id: options?.existingTransactionId ?? 'transaction:near:fresh' } },
+              review: {
+                payloadFingerprint: { digestHex: 'b'.repeat(64) },
+                summary: {
+                  schema: 'near.transaction.v1',
+                  fields: { signerId: 'jimmygu1.near' }
+                }
+              }
+            }
+          },
+          approve: async transactionId => ({
+            status: 'broadcast',
+            graph: {
+              root: { id: transactionId, status: 'broadcast' },
+              segments: [{ role: 'origin', evidence: { transactionHash: 'near-send-hash' } }]
+            }
+          }),
+          resumeBroadcast: async () => assert.fail('A new transfer must not resume a broadcast'),
+          reject: async () => {}
+        })
+      })
+  })
+  const started = await coordinator.start({
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:send:1',
+    expiresAt: 2_000,
+    continuation: {
+      kind: 'public-send',
+      assetId: 'near:mainnet/slip44:397',
+      recipient: 'jimmygu.near',
+      amountRaw: '1',
+      sourceAddress: 'jimmygu1.near'
+    },
+    activity: {
+      kind: 'transfer',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '1',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    }
+  })
+  assert.equal(started.transactionId, 'transaction:near:task-near')
+  assert.equal(started.segmentId, 'segment:near:task-near')
+  const placeholder = await repository.get(activityScope, started.transactionId)
+  assert.equal(placeholder.root.status, 'created')
+
+  await coordinator.resume()
+  const completed = await coordinator.get(started.id)
+  assert.equal(completed.status, 'completed', completed.error)
+  assert.equal(completed.result.transactionId, started.transactionId)
+  assert.equal(completed.result.transactionHash, 'near-send-hash')
+  assert.equal(getFundedTransfer(completed)?.graph.root.id, started.transactionId)
+  assert.equal(preparedIds?.existingTransactionId, started.transactionId)
+  assert.equal(preparedIds?.existingSegmentId, started.segmentId)
+})

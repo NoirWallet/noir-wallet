@@ -23,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '../../components/ui/dialog'
-import { useNavigate } from '../../provider/Router'
+import { useLocation, useNavigate } from '../../provider/Router'
 import { chainEndpointSettingsClient } from '@/services/account/chain-endpoint-settings-client'
 import {
   buildCustomEvmNetwork,
@@ -34,6 +34,7 @@ import {
   type CustomEvmNetworkForm
 } from '@/services/account/custom-evm-network-model'
 import { buildNetworkSettingsOptions } from '@/services/account/chain-settings-options'
+import { requestedNetworkDetails } from './network-route'
 import { RpcEndpoint } from './rpc-endpoint'
 import { PreferredExplorer } from './preferred-explorer'
 
@@ -54,13 +55,16 @@ const fields: readonly {
 export function Networks() {
   const { t } = useTranslation()
   const { goBack } = useNavigate()
+  const { state: routeState } = useLocation()
   const settings = useSettingsStore(state => state.chainEndpointSettings)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
   const loadSettings = useSettingsStore(state => state.loadSettings)
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const ready = loadStatus === 'ready'
   const [editing, setEditing] = useState<CustomEvmNetwork | null | undefined>(undefined)
-  const [detailChainId, setDetailChainId] = useState<string | null>(null)
+  // A caller may open the page on one chain's details; going back then returns to that caller.
+  const [requestedChainId] = useState(() => requestedNetworkDetails(routeState))
+  const [detailChainId, setDetailChainId] = useState<string | null>(requestedChainId)
   const [form, setForm] = useState<CustomEvmNetworkForm>(emptyCustomEvmNetworkForm)
   const [errors, setErrors] = useState<CustomEvmNetworkErrors>({})
   const [deleteTarget, setDeleteTarget] = useState<CustomEvmNetwork | null>(null)
@@ -178,7 +182,7 @@ export function Networks() {
   const back = () => {
     setError(null)
     if (editing !== undefined) setEditing(undefined)
-    else if (detailChainId) setDetailChainId(null)
+    else if (detailChainId && detailChainId !== requestedChainId) setDetailChainId(null)
     else goBack()
   }
 
