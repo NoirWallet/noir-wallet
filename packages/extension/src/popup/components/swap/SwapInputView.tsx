@@ -6,6 +6,7 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
+import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
@@ -174,6 +175,7 @@ interface SwapInputViewProps {
   onSelectToken: (type: 'in' | 'out') => void
   onSwitchTokens: () => void
   onRetryTokenCatalog: () => void
+  onAdjustSlippage?: () => void
   onRetryQuote?: () => void
   retryQuoteLabel?: string
   onGetQuote: () => void
@@ -652,6 +654,7 @@ export function SwapInputView({
   onSelectToken,
   onSwitchTokens,
   onRetryTokenCatalog,
+  onAdjustSlippage,
   onRetryQuote,
   retryQuoteLabel,
   onGetQuote
@@ -951,6 +954,14 @@ export function SwapInputView({
           />
         ) : !isQuoting && isNearAccessKeyUnavailableMessage(quoteError) ? (
           <NearAccessKeyUnavailableNotice message={quoteError} className="mt-2" />
+        ) : !isQuoting && quoteError === EVM_MINIMUM_RETURN_NOTICE ? (
+          <TransactionNotice
+            message={t('swap.slippageExceeded')}
+            tone="error"
+            onRetry={onAdjustSlippage}
+            retryLabel={t('swap.adjustSlippage')}
+            className="mt-2"
+          />
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
             message={

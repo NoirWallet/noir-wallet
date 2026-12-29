@@ -134,7 +134,7 @@ import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/rep
 
 import { SwapTokenSelector } from '../../components/swap/SwapTokenSelector'
 import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
-import { SwapSettingsButton } from '../../components/swap/SwapSettings'
+import { SwapSettingsButton, useOpenSwapSettings } from '../../components/swap/SwapSettings'
 import { SwapReviewView } from '../../components/swap/SwapReviewView'
 import { SwapInputView } from '../../components/swap/SwapInputView'
 import { CrossChainSendFormView } from '../../components/transaction/CrossChainSendFormView'
@@ -6813,6 +6813,8 @@ function SwapWorkflow({
     swap.setDepositAddress('')
   }
 
+  const openSwapSettings = useOpenSwapSettings({ onChange: invalidateInputQuote })
+
   const handleSelectProviderRoute = async (routeIndex: number) => {
     if (
       !ordinarySwapRequested ||
@@ -8931,6 +8933,7 @@ function SwapWorkflow({
           if (accountNetworksError) void refreshAccountNetworks()
           swap.retryTokenCatalog()
         }}
+        onAdjustSlippage={settingsDisabled ? undefined : openSwapSettings}
         onRetryQuote={
           reverseError
             ? handleSwitchTokens
@@ -9052,6 +9055,7 @@ function SwapWorkflow({
         zcashOptions.some(source => source.type === 'shielded' && !source.disabledReason)))
   const ordinarySwapInput = ordinarySwapRequested && viewStep === 'input' && !recoveringApproval
   const swapControlsDisabled = balanceDomainPending || shieldBusy || isPreparingReview || isSending
+  const settingsDisabled = swapControlsDisabled || crossChainDraftPending
   const restoringShieldPair =
     ordinarySwapInput &&
     shieldSwapSelected &&
@@ -9166,10 +9170,7 @@ function SwapWorkflow({
           {...(viewStep === 'approval-pending' ? {} : getHeaderProps())}
           rightContent={
             viewStep === 'input' ? (
-              <SwapSettingsButton
-                disabled={swapControlsDisabled || crossChainDraftPending}
-                onChange={invalidateInputQuote}
-              />
+              <SwapSettingsButton disabled={settingsDisabled} onChange={invalidateInputQuote} />
             ) : undefined
           }
         />
