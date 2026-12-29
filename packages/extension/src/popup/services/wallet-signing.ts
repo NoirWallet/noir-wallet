@@ -8,9 +8,11 @@ import {
 } from '@/popup/services/ledger-signing-step-title'
 import { loadLedgerSigningView } from '@/popup/services/ledger-signing-view'
 import {
+  planLedgerWalletSession,
   signDurableLedgerTransfer,
   signZcashLedgerTransfer,
-  withLedgerWalletSession
+  withLedgerWalletSession,
+  type LedgerPlannedDrawerStep
 } from '@/popup/services/ledger-wallet-session'
 import {
   currentWalletRoute,
@@ -57,9 +59,16 @@ export async function handoffWalletConfirm(hosted: boolean): Promise<boolean> {
   return true
 }
 
-export async function runWalletConfirm<T>(hosted: boolean, run: () => Promise<T>): Promise<T> {
+export async function runWalletConfirm<T>(
+  hosted: boolean,
+  run: () => Promise<T>,
+  plannedSteps?: readonly LedgerPlannedDrawerStep[]
+): Promise<T> {
   if (!hosted) return run()
-  return withLedgerWalletSession(run)
+  return withLedgerWalletSession(async () => {
+    if (plannedSteps?.length) planLedgerWalletSession(plannedSteps)
+    return await run()
+  })
 }
 
 export async function approveWalletTransfer<T>(

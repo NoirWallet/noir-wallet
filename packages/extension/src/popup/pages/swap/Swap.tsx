@@ -332,6 +332,7 @@ import {
   estimateRheaEvmReview,
   type RheaEvmFeeEstimate,
   confirmWalletReview,
+  getRheaLedgerDrawerSteps,
   getRheaSubmissionSteps,
   prepareWalletReview,
   type PendingRheaEvmAfterApproval
@@ -5045,7 +5046,16 @@ function SwapWorkflow({
       setSendPhase('submitting')
       setTransferPreparationError(null)
       try {
-        const result = await runWalletConfirm(hostedSigning, () => confirmWalletReview(signing))
+        const result = await runWalletConfirm(
+          hostedSigning,
+          () => confirmWalletReview(signing),
+          hostedSigning
+            ? (getRheaLedgerDrawerSteps(signing, {
+                networkMode: currentNetwork,
+                chainEndpointSettings: useSettingsStore.getState().chainEndpointSettings
+              }) ?? undefined)
+            : undefined
+        )
         pendingRheaSigningQuote.current = null
         setRheaSigningReview(null)
         navigateToSwapResult(

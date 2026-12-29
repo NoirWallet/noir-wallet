@@ -26,6 +26,7 @@ export function LedgerSignDrawer({
   readonly rejectDisabled?: boolean
 }) {
   const { t } = useTranslation()
+  const allConfirmed = steps.length > 0 && steps.every(step => step.status === 'confirmed')
   if (!open) return null
   return (
     <Dialog
@@ -141,15 +142,17 @@ export function LedgerSignDrawer({
             {t('common.retry')}
           </Button>
         ) : null}
-        <Button
-          variant="ghost"
-          size="wallet"
-          className="w-full"
-          disabled={rejectDisabled}
-          onClick={onClose}
-        >
-          {t('ledgerApproval.reject')}
-        </Button>
+        {allConfirmed ? null : (
+          <Button
+            variant="outline"
+            size="wallet"
+            className="w-full"
+            disabled={rejectDisabled}
+            onClick={onClose}
+          >
+            {t('ledgerApproval.reject')}
+          </Button>
+        )}
       </DialogContent>
     </Dialog>
   )

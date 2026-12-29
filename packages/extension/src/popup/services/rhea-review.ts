@@ -5,7 +5,9 @@ import {
   assessCombinedSwapFee,
   type CombinedSwapFeeLimit
 } from '@/core/services/rhea-swap/combined-swap-review'
+import type { SigningSummary } from '@/core/keyring/domain'
 import { getNearSwapTransactionLabel } from '@/core/services/rhea-swap/near-swap-transaction-label'
+import type { Network } from '@/types'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { evmWalletClient } from './evm-wallet-client'
@@ -16,6 +18,7 @@ import {
   type WalletOwnedQuoteAsset
 } from './quote-deposit-transfer-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
+import { resolveLedgerSigningNetworkPresentation } from './ledger-signing-network'
 import { rheaSwapClient, type RheaExecutionReview } from './rhea-swap-client'
 import type { TransactionProgressStep } from './transaction-progress'
 
@@ -258,19 +261,40 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   return { kind: 'signing', signing }
 }
 
+function rheaNearDrawerTitle(summary: SigningSummary): string {
+  return summary.schema === 'near.transaction.v1'
+    ? getNearSwapTransactionLabel(summary)
+    : 'NEAR transaction'
+}
+
 export function getRheaSubmissionSteps(
   signing: RheaExecutionReview
 ): TransactionProgressStep[] | null {
   if (signing.kind !== 'batch') return null
   return signing.review.summaries.map((summary, index) => ({
     id: `near-swap-origin-${index}`,
-    label:
-      summary.schema === 'near.transaction.v1'
-        ? getNearSwapTransactionLabel(summary)
-        : 'NEAR transaction',
+    label: rheaNearDrawerTitle(summary),
     detail: 'NEAR',
     state: index === 0 ? 'active' : 'pending',
     statusLabel: index === 0 ? 'Submitting' : 'Pending'
+  }))
+}
+
+export function getRheaLedgerDrawerSteps(
+  signing: RheaExecutionReview,
+  network: {
+    readonly networkMode: Network
+    readonly chainEndpointSettings: unknown
+  }
+): readonly { readonly title: string; readonly network: string }[] | null {
+  if (signing.kind !== 'batch' && signing.kind !== 'exchange') return null
+  const networkName = resolveLedgerSigningNetworkPresentation(
+    signing.review.chainId,
+    network
+  ).networkName
+  return signing.review.summaries.map(summary => ({
+    title: rheaNearDrawerTitle(summary),
+    network: networkName
   }))
 }
 
