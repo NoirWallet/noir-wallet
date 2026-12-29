@@ -26,10 +26,8 @@ import {
   EvmRpcError,
   EvmSequentialSimulationRevertedError
 } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapSessionCoordinator
-} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import {
   assertPrivateQuoteRoute,
   resolveNewRheaQuoteFundingSource,

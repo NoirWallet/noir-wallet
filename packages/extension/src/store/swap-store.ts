@@ -15,7 +15,7 @@ export {
 } from './saved-swap-selection'
 
 export const SWAP_PREFERENCES_STORAGE_KEY = 'swap_preferences'
-export type SwapQuoteSettings = Pick<SwapPreferences, 'slippage' | 'quoteMode'>
+type SwapQuoteSettings = Pick<SwapPreferences, 'slippage' | 'quoteMode'>
 
 type PersistedSwapPreferences = Pick<
   SwapPreferences,

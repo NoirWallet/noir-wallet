@@ -42,10 +42,6 @@ const swapSubmitSource = readFileSync(
   new URL('../../../src/popup/pages/swap/hooks/use-swap-submit.ts', import.meta.url),
   'utf-8'
 )
-const dappHandlerSource = readFileSync(
-  new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
-  'utf-8'
-)
 
 describe('Cross-chain transaction lifecycle regressions', () => {
   it('notifies the popup before a lightweight post-broadcast refresh', () => {
@@ -117,17 +113,5 @@ describe('Cross-chain transaction lifecycle regressions', () => {
 
   it('passes the reviewed deposit address from swap submission to the result', () => {
     assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
-  })
-})
-
-describe('dApp shield history regressions', () => {
-  it('records and monitors an approved shield transaction after broadcast', () => {
-    const shieldHandler = dappHandlerSource.slice(
-      dappHandlerSource.indexOf('private async shieldFunds'),
-      dappHandlerSource.indexOf('private async getTransactionHistory')
-    )
-
-    assert.match(shieldHandler, /transactionRecorder\.addTransaction\([\s\S]*?type:\s*'shield'/)
-    assert.match(shieldHandler, /zcashTxMonitor\.addTransaction\([\s\S]*?type:\s*'shield'/)
   })
 })

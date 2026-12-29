@@ -22,10 +22,8 @@ import { createNativeTransferSource } from '../../../../src/services/send/transf
 import { estimateRheaRouteMaximum } from '../../../../src/services/swap/rhea/route-maximum.ts'
 import { requireAccountTransfer } from '../../../../src/services/chains/index.ts'
 import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapSessionCoordinator
-} from '../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import { RheaSwapCatalogClient } from '../../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import { createEvmWalletClient } from '../../../../src/services/chains/evm/evm-wallet-client.ts'
 

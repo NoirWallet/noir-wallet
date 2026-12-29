@@ -850,35 +850,3 @@ export class RheaSwapSessionCoordinator {
     return value
   }
 }
-
-export class MemoryRheaSwapQuoteSessionStore implements RheaSwapQuoteSessionStore {
-  private readonly records = new Map<string, RheaSwapQuoteSessionRecord>()
-
-  async get(quoteHandle: string): Promise<RheaSwapQuoteSessionRecord | null> {
-    return this.records.get(quoteHandle) ?? null
-  }
-
-  async listUnreported(): Promise<readonly string[]> {
-    return [...this.records.values()]
-      .filter(record => record.submission && record.submission.reportStatus !== 'reported')
-      .map(record => record.quoteHandle)
-  }
-
-  async clear(): Promise<void> {
-    this.records.clear()
-  }
-
-  async put(record: RheaSwapQuoteSessionRecord): Promise<void> {
-    this.records.delete(record.quoteHandle)
-    this.records.set(record.quoteHandle, record)
-    while (this.records.size > MAXIMUM_SESSION_RECORDS) {
-      const oldest = this.records.keys().next().value
-      if (oldest === undefined) break
-      this.records.delete(oldest)
-    }
-  }
-
-  async delete(quoteHandle: string): Promise<void> {
-    this.records.delete(quoteHandle)
-  }
-}

@@ -2,7 +2,6 @@ import { ReadyFlag, TimeoutError, waitForSharedPromise, withTimeout } from '@/li
 import {
   isReachableResponse,
   isRefusedExitResponse,
-  isTransportDestinationRejection,
   TRANSPORT_DESTINATION_REJECTED_ERROR,
   TRANSPORT_DESTINATION_UNREACHABLE_ERROR,
   TRANSPORT_RESET_MESSAGE as RESET_MESSAGE,
@@ -61,7 +60,7 @@ export interface TransportTunnelWait {
  * an exit that stopped forwarding and a destination the exit may not connect to are both
  * silence. Another destination answering through the same tunnel meanwhile tells them apart.
  */
-export interface TransportDestinationJudgement {
+interface TransportDestinationJudgement {
   /**
    * How long the destination may stay silent before it is judged. Counted from its last answer
    * to any request, not from when a request was sent: a tunnel answers one destination's
@@ -431,7 +430,10 @@ export class TransportTunnelSupervisor {
       if ('response' in settled) return settled.response
       // A refusal is the destination's own answer and needs no comparison.
       const made = comparisonFor(silentSince())
-      if (made && !isTransportDestinationRejection(settled.error)) {
+      if (
+        made &&
+        transportDestinationFailure(settled.error) !== TRANSPORT_DESTINATION_REJECTED_ERROR
+      ) {
         await made.told
         if (made.answered && this.link === link) throw unreachable(settled.error)
       }

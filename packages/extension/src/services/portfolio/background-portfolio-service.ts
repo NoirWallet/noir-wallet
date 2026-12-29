@@ -21,7 +21,7 @@ interface RefreshOptions {
   readonly confirmed?: TransactionPortfolioInvalidation['confirmed']
 }
 
-export interface BackgroundPortfolioScope {
+interface BackgroundPortfolioScope {
   readonly network: Network
   readonly generationId: StorageV2GenerationId
   readonly keyDomainId: string
@@ -29,7 +29,7 @@ export interface BackgroundPortfolioScope {
   readonly runtimeKey: string
 }
 
-export type PortfolioInvalidationScope = Pick<
+type PortfolioInvalidationScope = Pick<
   BackgroundPortfolioScope,
   'network' | 'keyDomainId' | 'accountId'
 >

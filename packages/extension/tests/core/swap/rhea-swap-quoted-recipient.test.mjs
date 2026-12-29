@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { toRheaSwapProtocolRequest } from '../../../src/services/swap/rhea/rhea-swap-model.ts'
-import {
-  MemoryRheaSwapQuoteSessionStore,
-  RheaSwapSessionCoordinator
-} from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
+import { MemoryRheaSwapQuoteSessionStore } from '../../helpers/rhea-quote-sessions.ts'
+import { RheaSwapSessionCoordinator } from '../../../src/background/swap/rhea/rhea-swap-session-coordinator.ts'
 import { parseRheaSwapQuoteView } from '../../../src/services/swap/rhea/rhea-swap-runtime.ts'
 import { createRheaSwapBinding } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
 import { parseRheaSwapQuoteRequest } from '../../../src/core/swap/rhea-swap-request.ts'

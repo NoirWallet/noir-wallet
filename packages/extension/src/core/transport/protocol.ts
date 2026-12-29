@@ -20,10 +20,6 @@ export const TRANSPORT_INCOMPLETE_ERROR = 'Private broadcast did not complete'
 export const TRANSPORT_DESTINATION_REJECTED_ERROR =
   'Private broadcast destination rejected the connection'
 
-export function isTransportDestinationRejection(error: unknown): boolean {
-  return error instanceof Error && error.message.includes(TRANSPORT_DESTINATION_REJECTED_ERROR)
-}
-
 /**
  * A destination that stayed silent while the same tunnel carried the answer of another one it
  * was compared with. The tunnel works and this destination cannot be reached through it, for

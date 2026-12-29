@@ -952,9 +952,6 @@ test.describe('quote deposit transfer client', () => {
       prepareTransfer: async () => {
         throw new Error('unexpected prepare')
       },
-      approveTransfer: async () => {
-        throw new Error('unexpected approve')
-      },
       rejectTransfer: async () => {
         throw new Error('unexpected reject')
       }
@@ -963,9 +960,6 @@ test.describe('quote deposit transfer client', () => {
       prepareTransfer: async (intent, options) => {
         calls.push([family, intent, options])
         return review(`transaction:${family}:quote`)
-      },
-      approveTransfer: async () => {
-        throw new Error('unexpected approve')
       },
       rejectTransfer: async () => {
         throw new Error('unexpected reject')
@@ -1026,9 +1020,6 @@ test.describe('quote deposit transfer client', () => {
           calls.push(['estimate', intent, options])
           return { maximumFeeWei: '21000', amountIndependent: true }
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
-        },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
           return { root: { id: transactionId } }
@@ -1037,9 +1028,6 @@ test.describe('quote deposit transfer client', () => {
       bitcoin: {
         prepareTransfer: async () => {
           throw new Error('unexpected Bitcoin prepare')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected Bitcoin approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected Bitcoin reject')
@@ -1298,9 +1286,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           throw new Error('unexpected EVM prepare')
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected EVM approve')
-        },
         rejectTransfer: async () => {
           throw new Error('unexpected EVM reject')
         }
@@ -1319,9 +1304,6 @@ test.describe('quote deposit transfer client', () => {
               summary: { schema: 'bitcoin.psbt.v1', fields: { feeSats: '140' } }
             }
           }
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
         },
         rejectTransfer: async transactionId => {
           calls.push(['reject', transactionId])
@@ -2081,9 +2063,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           throw new Error('unexpected Bitcoin prepare')
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected Bitcoin approve')
-        },
         rejectTransfer: async () => {
           throw new Error('unexpected Bitcoin reject')
         }
@@ -2280,9 +2259,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           throw new Error('unexpected EVM prepare')
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected EVM approve')
-        },
         rejectTransfer: async () => {
           throw new Error('unexpected EVM reject')
         }
@@ -2338,11 +2314,17 @@ test.describe('quote deposit transfer client', () => {
     ])
   })
 
-  test('rejects unsupported and mismatched quote routes before invoking a wallet', async () => {
+  test('rejects unsupported and mismatched quote routes before invoking a wallet', async context => {
     const calls = []
+    const previousChrome = globalThis.chrome
+    context.after(() => {
+      globalThis.chrome = previousChrome
+    })
+    globalThis.chrome = { runtime: { sendMessage: async message => calls.push(message.type) } }
+    const { keyDomainId: walletId, accountId } = portfolio().scope
+    const scope = { network: 'mainnet', walletId, accountId }
     const wallet = {
       prepareTransfer: async () => calls.push('prepare'),
-      approveTransfer: async () => calls.push('approve'),
       rejectTransfer: async () => calls.push('reject')
     }
     const client = createQuoteDepositTransferClient({ bitcoin: wallet, evm: wallet })
@@ -2362,12 +2344,12 @@ test.describe('quote deposit transfer client', () => {
         /unavailable/
       )
       const prepared = { family, source, review: review('transaction:evm:quote') }
-      await expect(client.approve(prepared)).rejects.toThrow(/unavailable/)
+      await expect(client.approve(prepared, scope, 'main')).rejects.toThrow(/unavailable/)
       await expect(client.reject(prepared)).rejects.toThrow(/unavailable/)
     }
     const mismatched = { family: 'evm', source, review: review('transaction:evm:quote') }
     mismatched.review.review.chainId = 'eip155:10'
-    await expect(client.approve(mismatched)).rejects.toThrow(/unavailable/)
+    await expect(client.approve(mismatched, scope, 'main')).rejects.toThrow(/unavailable/)
     await expect(client.reject(mismatched)).rejects.toThrow(/unavailable/)
     const bitcoinOnly = createQuoteDepositTransferClient({ bitcoin: wallet })
     await expect(bitcoinOnly.prepare({ ...input, nearIntentsBinding: binding })).rejects.toThrow(
@@ -2388,9 +2370,6 @@ test.describe('quote deposit transfer client', () => {
           called = true
           return review('transaction:evm:quote')
         },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
-        },
         rejectTransfer: async () => {
           throw new Error('unexpected reject')
         }
@@ -2399,9 +2378,6 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async () => {
           called = true
           return review('transaction:bitcoin:quote')
-        },
-        approveTransfer: async () => {
-          throw new Error('unexpected approve')
         },
         rejectTransfer: async () => {
           throw new Error('unexpected reject')
