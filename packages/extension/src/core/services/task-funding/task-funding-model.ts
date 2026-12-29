@@ -252,6 +252,18 @@ export interface TaskTopUp {
 
 export const MAX_TASK_LEG_TOP_UPS = 64
 
+// What a finished withdrawal moved to Shield, kept once the leg trades on.
+export interface TaskWithdrawal {
+  // The sweep that paid the deposit.
+  readonly signature: string
+  // What the sweep sent, in the leg's native coin.
+  readonly amountRaw: string
+  // What Shield credited for it, in the coin the task returns as.
+  readonly settledOutputRaw: string
+  // When the wallet saw the deposit settled.
+  readonly settledAt: number
+}
+
 // A work swap the user asked for that has not gone out yet.
 export interface TaskLegWork {
   // The swap waits for the leg's funding and goes out no earlier than this.
@@ -279,6 +291,8 @@ export interface TaskFundingLeg {
   readonly heldTokens?: readonly string[]
   // EVM only: funding added from Zcash after the leg's first funding, oldest first.
   readonly topUps?: readonly TaskTopUp[]
+  // EVM only: the latest withdrawal that finished with something credited to Shield.
+  readonly lastWithdrawal?: TaskWithdrawal
 }
 
 export const MAX_TASK_LEG_HELD_TOKENS = 16
@@ -729,7 +743,24 @@ export function finishTaskWithdrawal(
   if (!leg || !leg.unwind.keep || leg.unwind.state !== 'swept' || leg.pending) {
     throw new Error('Task leg has no settled withdrawal')
   }
-  const { unwindAfter: _after, ...rest } = leg
+  const { unwindAfter: _after, ...kept } = leg
+  const deposit = leg.unwind.deposits.at(-1)
+  const sweep = [...leg.transactions]
+    .reverse()
+    .find(record => record.kind === 'sweep' && record.outcome === 'confirmed')
+  // One that found nothing above the gas it keeps swept nothing, and leaves the last one in place.
+  const rest: Omit<TaskFundingLeg, 'unwindAfter'> =
+    deposit?.settledOutputRaw && sweep
+      ? {
+          ...kept,
+          lastWithdrawal: {
+            signature: sweep.signature,
+            amountRaw: deposit.amountRaw,
+            settledOutputRaw: deposit.settledOutputRaw,
+            settledAt: now
+          }
+        }
+      : kept
   const finished: TaskFundingLeg =
     loop.endRequestedAt === undefined
       ? { ...rest, unwind: { state: 'idle', deposits: [] } }
@@ -1786,7 +1817,12 @@ function parseLeg(
   assertExactKeys(
     record,
     ['legIndex', 'address', 'deliveries', 'transactions', 'worked', 'unwind'],
-    ['pending', 'unwindAfter', 'work', ...(family === 'evm' ? ['heldTokens', 'topUps'] : [])],
+    [
+      'pending',
+      'unwindAfter',
+      'work',
+      ...(family === 'evm' ? ['heldTokens', 'topUps', 'lastWithdrawal'] : [])
+    ],
     label
   )
   const deliveries = readArray(
@@ -1837,7 +1873,10 @@ function parseLeg(
         throw new Error(`${label}.topUps repeats a quote`)
       }
       return Object.freeze(topUps)
-    })
+    }),
+    ...readOptional(record, 'lastWithdrawal', item =>
+      parseWithdrawal(item, `${label}.lastWithdrawal`, family)
+    )
   }) as TaskFundingLeg
   if (
     leg.pending &&
@@ -1891,6 +1930,17 @@ function parseTopUp(value: unknown, label: string): TaskTopUp {
     throw new Error(`${label} settlement is inconsistent`)
   }
   return topUp
+}
+
+function parseWithdrawal(value: unknown, label: string, family: TaskFundingFamily): TaskWithdrawal {
+  const record = readRecord(value, label)
+  assertExactKeys(record, ['signature', 'amountRaw', 'settledOutputRaw', 'settledAt'], [], label)
+  return Object.freeze({
+    signature: readSignature(record.signature, `${label}.signature`, family),
+    amountRaw: readPositiveRaw(record.amountRaw, `${label}.amountRaw`),
+    settledOutputRaw: readPositiveRaw(record.settledOutputRaw, `${label}.settledOutputRaw`),
+    settledAt: readTimestamp(record.settledAt, `${label}.settledAt`)
+  })
 }
 
 function parseLegWork(value: unknown, label: string): TaskLegWork {
