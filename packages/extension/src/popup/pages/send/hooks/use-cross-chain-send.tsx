@@ -22,7 +22,7 @@ import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/services/send/evm-send-catalog'
-import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
   previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei

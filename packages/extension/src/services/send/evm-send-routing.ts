@@ -35,18 +35,8 @@ export function createEvmSendIntentKey(input: {
   return JSON.stringify(input)
 }
 
-export function resolveEvmSendAvailableRaw(
-  balance:
-    | {
-        readonly availableRaw: string
-        readonly mainRaw?: string
-        readonly privateOnchainRaw?: string
-      }
-    | undefined,
-  sourceMode: 'main' | 'private'
-): string | null {
-  if (!balance) return null
-  return sourceMode === 'private' ? (balance.privateOnchainRaw ?? null) : (balance.mainRaw ?? null)
+export function readEvmPublicSendBalance(balance: { readonly mainRaw?: string } | undefined) {
+  return balance?.mainRaw ?? null
 }
 
 export function resolveEvmSendRoute(

@@ -4,6 +4,8 @@ import { after, test } from 'node:test'
 import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { nearImplicitAccountIdFromPublicKey } from '../../../src/core/chains/near/identifiers.ts'
+import { nearMnemonicWordCount } from '../../../src/core/chains/near/mnemonic-create.ts'
+import { shouldSyncImportedSoftwareWallet } from '../../../src/core/chains/near/mnemonic-import.ts'
 import { isNewWalletFamilyEnabled } from '../../../src/core/chains/feature-runtime-policy.ts'
 import { parseSelectedNetworkFamilies } from '../../../src/core/wallet/account-network-selection.ts'
 import ts from 'typescript'
@@ -175,6 +177,8 @@ const provisioningSource = ts.transpileModule(
 
 function provisionWithDependencies(dependencies) {
   const modules = {
+    '@/core/chains/near/mnemonic-create': { nearMnemonicWordCount },
+    '@/core/chains/near/mnemonic-import': { shouldSyncImportedSoftwareWallet },
     '@/core/wallet/account-network-selection': { parseSelectedNetworkFamilies },
     '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled },
     '@/config/enabled-chain-feature-flags': {
@@ -221,7 +225,6 @@ test('additional software wallet provision succeeds after selecting a native acc
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
     '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
-    '@/config/wallet': {},
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
       useWalletStore: { getState: () => state }
@@ -255,9 +258,6 @@ test('additional software wallet provision succeeds after selecting a native acc
     '@/infrastructure/chains/near/account-choice-session': {
       takeNearMnemonicCreateKind: async () => null,
       takeNearMnemonicImportChoice: async () => null
-    },
-    '@/core/chains/near/mnemonic-import': {
-      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
     },
     '../chains/near/near-mnemonic-create': {
       prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
@@ -365,7 +365,6 @@ function loadSoftwareWalletProvisioning(options = {}) {
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
     '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
-    '@/config/wallet': {},
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
       useWalletStore: { getState: () => state }
@@ -401,12 +400,6 @@ function loadSoftwareWalletProvisioning(options = {}) {
       }
     },
     '@/core/wallet/account-name': { normalizeAccountName: name => name },
-    '@/core/chains/near/mnemonic-create': {
-      nearMnemonicWordCount: mnemonic => mnemonic.trim().split(/\s+/).length
-    },
-    '@/core/chains/near/mnemonic-import': {
-      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
-    },
     '@/infrastructure/chains/near/account-choice-session': {
       takeNearMnemonicCreateKind: async () => null,
       takeNearMnemonicImportChoice: async () => ({

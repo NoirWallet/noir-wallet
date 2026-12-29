@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
-  NEAR_PRIVATE_SEND_CHAIN_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID,
+  NEAR_WRAPPED_PROTOCOL_ASSET_ID
+} from '../../../../src/core/chains/near/near-portfolio-assets.ts'
+import {
   NEAR_PRIVATE_SEND_DEPOSIT_MODE,
-  NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
   describeNearPrivateSendRoute,
+  nearPrivatePreparationMatches,
   parseNearPublicOneClickDeposit
 } from '../../../../src/services/send/near-send-routing.ts'
 
@@ -45,8 +48,8 @@ function publicQuote(overrides = {}) {
     quote: { amountIn: amountRaw, depositAddress, ...quote },
     quoteRequest: {
       dry: false,
-      originAsset: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
-      destinationAsset: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
+      originAsset: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
+      destinationAsset: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
       depositMode: 'SIMPLE',
       confidentiality: 'basic',
       amount: amountRaw,
@@ -62,8 +65,8 @@ function assertPrivateQuote(request) {
   assert.equal(request.confidentiality, 'basic')
   assert.equal(request.depositMode, NEAR_PRIVATE_SEND_DEPOSIT_MODE)
   assert.equal(request.dry, false)
-  assert.equal(request.originAsset, NEAR_PRIVATE_SEND_QUOTE_ASSET_ID)
-  assert.equal(request.destinationAsset, NEAR_PRIVATE_SEND_QUOTE_ASSET_ID)
+  assert.equal(request.originAsset, 'nep141:wrap.near')
+  assert.equal(request.destinationAsset, NEAR_WRAPPED_PROTOCOL_ASSET_ID)
   assert.equal(request.referral, 'noir_send')
   assert.equal(request.quoteWaitingTimeMs, 6000)
   assert.equal(Object.hasOwn(request, 'memo'), false)
@@ -116,7 +119,7 @@ describe('NEAR private send routing', () => {
     const described = describeNearPrivateSendRoute(
       routeInput({
         source: 'incognito',
-        assetId: NEAR_PRIVATE_SEND_CHAIN_ASSET_ID,
+        assetId: NEAR_MAINNET_WRAPPED_ASSET_ID,
         recipient: main,
         quote: publicQuote({
           quoteRequest: { refundTo: pea, recipient: main }
@@ -135,13 +138,25 @@ describe('NEAR private send routing', () => {
     assert.equal(described.intentsDeposit.kind, 'intents-deposit')
     assert.equal(described.intentsDeposit.transactionCount, 1)
     assert.equal(described.intentsDeposit.chainId, 'near:mainnet')
-    assert.equal(described.intentsDeposit.assetId, NEAR_PRIVATE_SEND_CHAIN_ASSET_ID)
+    assert.equal(described.intentsDeposit.assetId, 'near:mainnet/nep141:wrap.near')
     assert.equal(described.intentsDeposit.depositAddress, depositAddress)
     assert.equal(described.intentsDeposit.signerId, pea)
     assert.equal(described.intentsDeposit.amountRaw, amountRaw)
     assert.notEqual(described.intentsDeposit.depositAddress, pea)
     assert.equal(Object.hasOwn(described.intentsDeposit, 'memo'), false)
     assert.equal(Object.hasOwn(described.intentsDeposit, 'transactions'), false)
+    const prepared = {
+      assetId: NEAR_MAINNET_WRAPPED_ASSET_ID,
+      recipient: depositAddress,
+      amountRaw,
+      signerId: pea
+    }
+    assert.equal(nearPrivatePreparationMatches(prepared, described), true)
+    assert.equal(nearPrivatePreparationMatches({ ...prepared, recipient: main }, described), false)
+    assert.equal(
+      nearPrivatePreparationMatches({ ...prepared, assetId: 'near:mainnet/slip44:397' }, described),
+      false
+    )
     assert.equal(Object.hasOwn(described, 'memo'), false)
   })
 
@@ -196,6 +211,17 @@ describe('NEAR private send routing', () => {
     assert.equal(direct.code, 'unfundable-destination')
     assert.match(direct.message, /cannot fund the destination/)
     assert.equal(JSON.stringify(direct).includes(pea), false)
+    const refundedToDeposit = describeNearPrivateSendRoute(
+      routeInput({
+        source: 'incognito',
+        recipient: main,
+        quote: publicQuote({
+          quote: { depositAddress: pea },
+          quoteRequest: { refundTo: pea, recipient: main }
+        })
+      })
+    )
+    assert.equal(refundedToDeposit.code, 'unfundable-destination')
 
     const missing = describeNearPrivateSendRoute(
       routeInput({
@@ -211,7 +237,7 @@ describe('NEAR private send routing', () => {
 
   it('uses the selected hardware identity for signing and refunds without public fallback', () => {
     const hardwareMain = describeNearPrivateSendRoute(
-      routeInput({ account: { keySource: 'hardware' }, assetId: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID })
+      routeInput({ account: { keySource: 'hardware' }, assetId: NEAR_WRAPPED_PROTOCOL_ASSET_ID })
     )
     assert.equal(hardwareMain.ok, true)
     assert.equal(hardwareMain.signing.kind, 'near-transaction')

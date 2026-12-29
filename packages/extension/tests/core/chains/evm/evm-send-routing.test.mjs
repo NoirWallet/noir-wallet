@@ -9,7 +9,7 @@ import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
-  resolveEvmSendAvailableRaw,
+  readEvmPublicSendBalance,
   resolveEvmSendRoute
 } from '../../../../src/services/send/evm-send-routing.ts'
 import {
@@ -164,7 +164,7 @@ it('lets unknown EVM assets request a confidential quote before declaring route 
   assert.equal(getEvmSendRecipientError('confidential', true), null)
 })
 
-it('spends only the selected source on-chain balance, including when the abstract aggregate is larger', () => {
+it('never substitutes the aggregate balance for an unknown public EVM balance', () => {
   const balance = {
     availableRaw: '99999',
     mainRaw: '2000',
@@ -172,12 +172,9 @@ it('spends only the selected source on-chain balance, including when the abstrac
     privateOnchainRaw: '1000',
     confidentialRaw: '96000'
   }
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'main'), '2000')
-  assert.equal(resolveEvmSendAvailableRaw(balance, 'private'), '1000')
-  const { privateOnchainRaw, ...legacy } = balance
-  assert.equal(resolveEvmSendAvailableRaw(legacy, 'private'), null)
+  assert.equal(readEvmPublicSendBalance(balance), '2000')
   const { mainRaw, ...missingMain } = balance
-  assert.equal(resolveEvmSendAvailableRaw(missingMain, 'main'), null)
+  assert.equal(readEvmPublicSendBalance(missingMain), null)
 })
 
 it('binds the reviewed payload to account, network, source, asset, recipient, amount, and route', () => {
@@ -489,7 +486,7 @@ it('prepares native and ERC-20 direct Max probes from PEA without a privacy quot
     const source = createNativeTransferSource({
       asset,
       chain: { chain },
-      availableRaw: resolveEvmSendAvailableRaw(asset.balance, 'private')
+      availableRaw: asset.balance.privateOnchainRaw
     })
     globalThis.chrome = {
       runtime: {

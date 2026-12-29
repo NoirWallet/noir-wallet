@@ -1,3 +1,4 @@
+import { canonicalNearAccountId } from './identifiers'
 import {
   supportsNearPrivateExecution,
   type NearPrivateExecutionWalletSource
@@ -7,8 +8,6 @@ export const NEAR_PORTFOLIO_INVENTORY_LIMIT = 2_048
 export const NEAR_MAINNET_CHAIN_ID = 'near:mainnet'
 export const NEAR_MAINNET_NATIVE_ASSET_ID = `${NEAR_MAINNET_CHAIN_ID}/slip44:397`
 const NEAR_CHAIN_BRIDGE_PROTOCOL_PREFIX = '1cs_v1:near:nep141:'
-
-const NEAR_CONTRACT_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/
 
 export function isNearBridgeFungibleContract(contractId: string): boolean {
   return contractId.includes('.omft.') || contractId.includes('.omdep.')
@@ -27,7 +26,8 @@ export function nearFungibleAssetId(chainId: string, contractId: string): string
 }
 
 export const NEAR_WRAPPED_PROTOCOL_ASSET_ID = 'nep141:wrap.near'
-export const NEAR_MAINNET_WRAPPED_ASSET_ID = nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, 'wrap.near')
+export const NEAR_MAINNET_WRAPPED_ASSET_ID =
+  `${NEAR_MAINNET_CHAIN_ID}/${NEAR_WRAPPED_PROTOCOL_ASSET_ID}` as const
 
 /** On-chain wNEAR uses the same Intents asset as native NEAR. */
 export function isNearWrappedProtocolAsset(assetId: string, protocolAssetId: string): boolean {
@@ -38,7 +38,7 @@ export function isNearWrappedProtocolAsset(assetId: string, protocolAssetId: str
 
 /** NEAR account id that can appear in the fungible portfolio, including bridge contracts. */
 export function isNearPortfolioContractId(contractId: string): boolean {
-  return contractId.length >= 2 && contractId.length <= 64 && NEAR_CONTRACT_PATTERN.test(contractId)
+  return canonicalNearAccountId(contractId) !== null
 }
 
 export function isNearFungibleContractId(contractId: string): boolean {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
+import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,

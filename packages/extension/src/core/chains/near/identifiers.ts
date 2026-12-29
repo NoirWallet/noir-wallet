@@ -20,16 +20,22 @@ export function parseNearBase58(value: unknown, expectedBytes: number, label: st
   return parseBase58(value, expectedBytes, label)
 }
 
-export function parseNearAccountId(value: unknown, label = 'NEAR account ID'): string {
+export function canonicalNearAccountId(value: unknown): string | null {
   if (
     typeof value !== 'string' ||
     value.length < 2 ||
     value.length > 64 ||
     !NEAR_ACCOUNT_ID_PATTERN.test(value)
   ) {
-    throw new Error(`${label} must be a canonical NEAR account ID`)
+    return null
   }
   return value
+}
+
+export function parseNearAccountId(value: unknown, label = 'NEAR account ID'): string {
+  const accountId = canonicalNearAccountId(value)
+  if (accountId === null) throw new Error(`${label} must be a canonical NEAR account ID`)
+  return accountId
 }
 
 // A lowercase 0x EVM address matches the NEAR account pattern, but ORIGIN_CHAIN

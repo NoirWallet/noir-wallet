@@ -52,7 +52,7 @@ import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
-  resolveEvmSendAvailableRaw,
+  readEvmPublicSendBalance,
   resolveEvmSendRoute
 } from '@/services/send/evm-send-routing'
 import { useWalletStore } from '@/store/wallet-store'
@@ -71,11 +71,8 @@ import { feeCoverageSwapType, swapTypeFeeCoverage } from '@/services/send/fee-co
 import { buildPublicPrivateSendPath } from '@/services/workflows/send-privately'
 import { readEvmSendDestinationSupport } from '@/services/send/evm-send-catalog'
 import { createCrossChainSendCapabilities } from '@/services/send/cross-chain-send-assets'
-import {
-  supportsGasStation,
-  useGasStationPayment,
-  useGasStationSupport
-} from '@/popup/pages/gas-station/gas-panel'
+import { supportsGasStation } from '@/services/gas-station/dispatch'
+import { useGasStationPayment, useGasStationSupport } from '@/popup/pages/gas-station/gas-panel'
 import { currentGasStationChains } from '@/store/gas-station-store'
 import { getFundedTransfer } from '@/services/gas-station/funding-client'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
@@ -203,7 +200,7 @@ export function useEvmSendTransfer({
     address => address.preferredForReceive
   )?.value
   const bundledAsset = asset.source !== 'user-added'
-  const domainAvailableRaw = resolveEvmSendAvailableRaw(asset.balance, 'main')
+  const domainAvailableRaw = readEvmPublicSendBalance(asset.balance)
   const availableRaw = domainAvailableRaw ?? '0'
   const evmNative = portfolio.assets.find(
     candidate =>
@@ -214,7 +211,7 @@ export function useEvmSendTransfer({
     chain.assets.find(item => item.asset.kind === 'native')?.metadata.symbol
   const nativeSymbol = nativeCurrencySymbol ?? 'Native asset'
   const nativeDecimals = evmNative?.metadata.decimals ?? 18
-  const domainNativeAvailableRaw = resolveEvmSendAvailableRaw(evmNative?.balance, 'main')
+  const domainNativeAvailableRaw = readEvmPublicSendBalance(evmNative?.balance)
   const nativeAvailableRaw = domainNativeAvailableRaw ?? '0'
   const tokenFeeBalanceError =
     domainNativeAvailableRaw === null

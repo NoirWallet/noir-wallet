@@ -56,10 +56,10 @@ import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
+import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
   createNearGasStationPreview,
   GasStationNetworkFee,
-  nearGasStationPreviewFundingAmount,
   useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport

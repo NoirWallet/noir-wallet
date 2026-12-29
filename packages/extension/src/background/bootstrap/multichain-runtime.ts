@@ -151,7 +151,7 @@ export function updateChainEndpointSettings(
   return operation
 }
 
-export async function reloadMultichainRuntime(
+async function reloadMultichainRuntime(
   settings: ChainEndpointSettings,
   force = false,
   cancelAwaitingApprovals = true
@@ -403,7 +403,7 @@ export function scheduleMultichainRuntimeReload(
   return operation
 }
 
-export function getPortfolioSwapChainIds(): readonly number[] {
+function getPortfolioSwapChainIds(): readonly number[] {
   const settings = getActiveChainEndpointSettings()
   const filters = new Map(
     registeredRuntimes.flatMap(runtime =>
@@ -575,7 +575,7 @@ export async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
   }
 }
 
-export function evmDiscoveryTargets(active: AdditionalReceiveTargetsSnapshot) {
+function evmDiscoveryTargets(active: AdditionalReceiveTargetsSnapshot) {
   const byAddress = new Map<string, Set<string>>()
   for (const target of active.targets) {
     if (target.kind !== 'evm') continue
@@ -587,13 +587,13 @@ export function evmDiscoveryTargets(active: AdditionalReceiveTargetsSnapshot) {
   return byAddress
 }
 
-export async function publishDetectedEvmAssets(chainIds?: readonly string[]): Promise<void> {
+async function publishDetectedEvmAssets(chainIds?: readonly string[]): Promise<void> {
   await refreshMultichainRuntimeForUserAssets(false, chainIds)
   const model = await backgroundServices.balanceStore.readCachedActive()
   if (model) await notifyBalanceChanged(model.scope)
 }
 
-export async function discoverIncomingEvmTokens(
+async function discoverIncomingEvmTokens(
   scope: PortfolioScope,
   main: string,
   receipts: readonly EvmTokenReceipt[]

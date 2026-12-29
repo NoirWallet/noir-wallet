@@ -87,7 +87,7 @@ import {
 import { toCaip25ErrorShape } from './multichain-session-dapp-handler'
 import { handleShieldDappChainRequest } from './shield/shield-runtime'
 
-export async function readEvmDAppNetworkActor(): Promise<EvmDAppNetworkActor | null> {
+async function readEvmDAppNetworkActor(): Promise<EvmDAppNetworkActor | null> {
   const active = await backgroundState.accountNetworksCoordinator.readActiveAccount()
   if (!active) return null
   return {
@@ -97,9 +97,7 @@ export async function readEvmDAppNetworkActor(): Promise<EvmDAppNetworkActor | n
   }
 }
 
-export async function readEvmDAppNetworkUnlockEpoch(
-  walletId: string | null
-): Promise<string | undefined> {
+async function readEvmDAppNetworkUnlockEpoch(walletId: string | null): Promise<string | undefined> {
   if (!walletId) return undefined
   const binding = await credentialSession.getCredentialBinding(walletId).catch(() => null)
   if (binding) return binding.globalUnlockEpoch
@@ -179,7 +177,7 @@ export async function requireActiveDAppExecutionModeScope(): Promise<DAppExecuti
   })
 }
 
-export async function notifyDAppExecutionModeChanged(
+async function notifyDAppExecutionModeChanged(
   scope: DAppExecutionModeScope,
   state: DAppExecutionModeState
 ): Promise<void> {
@@ -679,7 +677,7 @@ export async function handleEvmDAppNetworkRequest(
   )
 }
 
-export function commitEvmDAppActiveChain(
+function commitEvmDAppActiveChain(
   chainId: string,
   context: AccountRef & {
     readonly origin: string

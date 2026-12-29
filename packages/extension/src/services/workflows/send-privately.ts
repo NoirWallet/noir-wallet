@@ -1,5 +1,5 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { canonicalNearAccountId } from '@/core/chains/near/identifiers'
 import {
   decodeNearContractId,
   isNearPortfolioContractId,
@@ -53,15 +53,6 @@ function isNearMainnetPortfolioWalletAsset(assetId: string): boolean {
     isNearPortfolioContractId(contractId) &&
     assetId === nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, contractId)
   )
-}
-
-function canonicalNearAccountId(value: string): string | null {
-  try {
-    const accountId = parseNearAccountId(value)
-    return accountId === value ? accountId : null
-  } catch {
-    return null
-  }
 }
 
 function sameNearDirectToken(left: RheaSwapToken, right: RheaSwapToken): boolean {

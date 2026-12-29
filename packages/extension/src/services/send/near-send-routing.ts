@@ -1,26 +1,24 @@
 import { isPlainRecord } from '@/lib/record'
 import { NOIR_SEND_REFERRAL } from '@/config/intents'
-import { parseNearAccountId } from '@/core/chains/near'
+import { canonicalNearAccountId, isNearImplicitAccountId } from '@/core/chains/near/identifiers'
+import {
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID,
+  NEAR_WRAPPED_PROTOCOL_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import {
   resolveNearAddressRole,
   type NearAddressRole,
   type NearAccountAddressIdentity
 } from '@/core/accounts/near-address-role'
 
-/** Protocol asset accepted by public 1Click quotes for NEAR. */
-export const NEAR_PRIVATE_SEND_QUOTE_ASSET_ID = 'nep141:wrap.near'
-/** Chain asset funded by the single intents-deposit transaction. */
-export const NEAR_PRIVATE_SEND_CHAIN_ASSET_ID = 'near:mainnet/nep141:wrap.near'
 export const NEAR_PRIVATE_SEND_DEPOSIT_MODE = 'SIMPLE'
 
 const NEAR_PRIVATE_SEND_SLIPPAGE_BPS = 50
 const PRIVATE_SEND_DEADLINE_MS = 60 * 60 * 1000
-const NEAR_MAINNET_CHAIN_ID = 'near:mainnet'
-/** Wallet native NEAR is accepted as input and quoted as wNEAR. */
-const NATIVE_NEAR_WALLET_ASSET_ID = 'near:mainnet/slip44:397'
 const MAX_ACCOUNT_INDEX = 0x7fffffff
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
-const PUBLIC_DEPOSIT_ADDRESS = /^[0-9a-f]{64}$/
 const UNSIGNED_AMOUNT = /^(?:0|[1-9][0-9]*)$/
 
 export type NearPrivateSendKeySource = 'software' | 'imported' | 'hardware'
@@ -74,8 +72,8 @@ export interface NearPrivateSendQuoteRequest {
   readonly swapType: 'EXACT_INPUT'
   readonly confidentiality: 'basic'
   readonly depositMode: typeof NEAR_PRIVATE_SEND_DEPOSIT_MODE
-  readonly originAsset: typeof NEAR_PRIVATE_SEND_QUOTE_ASSET_ID
-  readonly destinationAsset: typeof NEAR_PRIVATE_SEND_QUOTE_ASSET_ID
+  readonly originAsset: typeof NEAR_WRAPPED_PROTOCOL_ASSET_ID
+  readonly destinationAsset: typeof NEAR_WRAPPED_PROTOCOL_ASSET_ID
   readonly amount: string
   readonly depositType: 'ORIGIN_CHAIN'
   readonly refundType: 'ORIGIN_CHAIN'
@@ -106,7 +104,7 @@ export interface NearPrivateIntentsDeposit {
   readonly signerId: string
   readonly depositAddress: string
   readonly amountRaw: string
-  readonly assetId: typeof NEAR_PRIVATE_SEND_CHAIN_ASSET_ID
+  readonly assetId: typeof NEAR_MAINNET_WRAPPED_ASSET_ID
   readonly transactionCount: 1
 }
 
@@ -186,21 +184,6 @@ function hasOwn(value: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
 }
 
-export function canonicalNearAccountId(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  try {
-    const accountId = parseNearAccountId(value)
-    return accountId === value ? accountId : null
-  } catch {
-    return null
-  }
-}
-
-function implicitAccountId(value: unknown): string | null {
-  const accountId = canonicalNearAccountId(value)
-  return accountId !== null && PUBLIC_DEPOSIT_ADDRESS.test(accountId) ? accountId : null
-}
-
 function readAccountIndex(value: unknown): number | null {
   if (
     !Number.isSafeInteger(value) ||
@@ -221,13 +204,13 @@ function hasMemo(value: Record<string, unknown>): boolean {
   return hasOwn(value, 'memo') || hasOwn(value, 'depositMemo')
 }
 
-function quoteAssetFor(assetId: unknown): typeof NEAR_PRIVATE_SEND_QUOTE_ASSET_ID | null {
+function quoteAssetFor(assetId: unknown): typeof NEAR_WRAPPED_PROTOCOL_ASSET_ID | null {
   if (
-    assetId === NEAR_PRIVATE_SEND_QUOTE_ASSET_ID ||
-    assetId === NEAR_PRIVATE_SEND_CHAIN_ASSET_ID ||
-    assetId === NATIVE_NEAR_WALLET_ASSET_ID
+    assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID ||
+    assetId === NEAR_MAINNET_WRAPPED_ASSET_ID ||
+    assetId === NEAR_MAINNET_NATIVE_ASSET_ID
   ) {
-    return NEAR_PRIVATE_SEND_QUOTE_ASSET_ID
+    return NEAR_WRAPPED_PROTOCOL_ASSET_ID
   }
   return null
 }
@@ -274,14 +257,17 @@ function resolveSigning(
       signerId: mainAccountId
     })
   }
-  const pea = implicitAccountId(peaImplicitAccountId)
-  if (pea === null || pea === mainAccountId) {
+  if (
+    typeof peaImplicitAccountId !== 'string' ||
+    !isNearImplicitAccountId(peaImplicitAccountId) ||
+    peaImplicitAccountId === mainAccountId
+  ) {
     return failure('unfundable-destination', 'This account has no Incognito NEAR address.')
   }
   return Object.freeze({
     kind: 'pea-near-transaction',
     accountIndex,
-    signerId: pea
+    signerId: peaImplicitAccountId
   })
 }
 
@@ -294,7 +280,7 @@ function rejectDepositMode(value: Record<string, unknown>): NearPrivateSendFailu
 
 function rejectWrongAssets(value: Record<string, unknown>): NearPrivateSendFailure | null {
   for (const key of ['originAsset', 'destinationAsset']) {
-    if (!hasOwn(value, key) || value[key] === NEAR_PRIVATE_SEND_QUOTE_ASSET_ID) continue
+    if (!hasOwn(value, key) || value[key] === NEAR_WRAPPED_PROTOCOL_ASSET_ID) continue
     return failure('unsupported-asset', 'Private NEAR sends use wNEAR.')
   }
   return null
@@ -368,10 +354,7 @@ export function parseNearPublicOneClickDeposit(
     return failure('invalid-quote', 'The quote cannot fund this transfer.')
   }
   const depositAddress = quote.depositAddress
-  if (typeof depositAddress !== 'string' || !PUBLIC_DEPOSIT_ADDRESS.test(depositAddress)) {
-    return failure('invalid-quote', 'The quote did not include a usable NEAR deposit address.')
-  }
-  if (canonicalNearAccountId(depositAddress) !== depositAddress) {
+  if (typeof depositAddress !== 'string' || !isNearImplicitAccountId(depositAddress)) {
     return failure('invalid-quote', 'The quote did not include a usable NEAR deposit address.')
   }
   if (quote.amountIn !== expected.amountRaw) {
@@ -395,8 +378,8 @@ function buildQuoteRequest(input: {
     swapType: 'EXACT_INPUT',
     confidentiality: 'basic',
     depositMode: NEAR_PRIVATE_SEND_DEPOSIT_MODE,
-    originAsset: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
-    destinationAsset: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
+    originAsset: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
+    destinationAsset: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
     amount: input.amountRaw,
     depositType: 'ORIGIN_CHAIN',
     refundType: 'ORIGIN_CHAIN',
@@ -459,7 +442,7 @@ export function describeNearPrivateSendRoute(
   if (recipient === null) {
     return failure('invalid-request', 'Enter a NEAR account ID.')
   }
-  if (quoteAssetFor(input.assetId) !== NEAR_PRIVATE_SEND_QUOTE_ASSET_ID) {
+  if (quoteAssetFor(input.assetId) !== NEAR_WRAPPED_PROTOCOL_ASSET_ID) {
     return failure('unsupported-asset', 'Private NEAR sends use wNEAR.')
   }
   const amount = readAmount(input.amountRaw)
@@ -508,7 +491,7 @@ export function describeNearPrivateSendRoute(
       signerId: signing.signerId,
       depositAddress: deposit.depositAddress,
       amountRaw: amount.amountRaw,
-      assetId: NEAR_PRIVATE_SEND_CHAIN_ASSET_ID,
+      assetId: NEAR_MAINNET_WRAPPED_ASSET_ID,
       transactionCount: 1 as const
     })
   })
