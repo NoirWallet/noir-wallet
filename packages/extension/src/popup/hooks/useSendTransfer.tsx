@@ -229,8 +229,7 @@ export function useSendTransfer<R extends TransferReview>(
                 chain,
                 availableRaw: asset.balance.availableRaw
               }),
-              recipient: parsedRecipient ?? '',
-              ...(stationPaysGas ? { stationPaysGas: true } : {})
+              recipient: parsedRecipient ?? ''
             })
         }
       : undefined

@@ -16,11 +16,10 @@ const providers = {
 
 type Providers = typeof providers
 type TransferContracts = {
-  [Family in keyof Providers]: Providers[Family] extends {
-    buildTransaction: infer Build extends (...args: never[]) => unknown
-  }
-    ? TransactionAdapter<Build>
-    : never
+  [Family in keyof Providers]: TransactionAdapter<
+    Providers[Family]['buildTransaction'],
+    Parameters<Providers[Family]['estimateFee']>
+  >
 }
 
 export const transferAdapters = defineChainCapabilities(

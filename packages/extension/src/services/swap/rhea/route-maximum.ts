@@ -58,29 +58,39 @@ export async function estimateRheaRouteMaximum(
     )
     try {
       const review = await dependencies.rhea.prepare(quote.quoteHandle)
-      if (!matchesRheaQuoteSource(input.source, review.execution.kind)) {
-        throw new Error('The source wallet does not support this swap route.')
+      const sourceFor = <Kind extends typeof review.execution.kind>(kind: Kind) => {
+        if (!matchesRheaQuoteSource(input.source, kind)) {
+          throw new Error('The source wallet does not support this swap route.')
+        }
+        return input.source
       }
       if (review.execution.kind === 'evm-signature') {
+        const { asset } = sourceFor(review.execution.kind)
         return {
-          amountRaw: input.source.asset.balance.availableRaw,
+          amountRaw: asset.balance.availableRaw,
           networkFeeRaw: '0',
-          networkFeeDecimals: input.source.asset.metadata.decimals,
-          networkFeeSymbol: input.source.asset.metadata.symbol
+          networkFeeDecimals: asset.metadata.decimals,
+          networkFeeSymbol: asset.metadata.symbol
         }
       }
       if (!review.execution.target) throw new Error('The route has no origin transaction target')
-      const plan =
-        review.execution.kind === 'evm-transaction'
-          ? await dependencies.rhea.getEvmTransactionPlan(quote.quoteHandle)
-          : null
-      if (plan?.approval) throw new Error('A native transfer cannot require a token approval')
-      return await dependencies.transfer.estimateMaximum({
-        source: input.source,
+      const funding = {
         depositAddress: review.execution.target,
         executionMode: input.executionMode,
-        feeTier: input.feeTier,
-        ...(plan ? { evmTransaction: plan.transaction, quotedAmountRaw: review.amountIn } : {})
+        feeTier: input.feeTier
+      }
+      const { kind } = review.execution
+      if (kind !== 'evm-transaction') {
+        return await dependencies.transfer.estimateMaximum({ ...funding, source: sourceFor(kind) })
+      }
+      const source = sourceFor(kind)
+      const plan = await dependencies.rhea.getEvmTransactionPlan(quote.quoteHandle)
+      if (plan.approval) throw new Error('A native transfer cannot require a token approval')
+      return await dependencies.transfer.estimateMaximum({
+        ...funding,
+        source,
+        evmTransaction: plan.transaction,
+        quotedAmountRaw: review.amountIn
       })
     } catch (error) {
       if (

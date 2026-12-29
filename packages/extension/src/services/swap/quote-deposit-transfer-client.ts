@@ -66,6 +66,7 @@ import type {
 } from '@/services/account/receive-targets-client'
 import { getChainAdapter, type AccountTransfer } from '@/services/chains'
 import { isQuoteTransferFamily, quoteTransferAdapters } from '@/services/chains/quote-transfers'
+import type { EvmMaximumPlan } from '@/services/chains/evm/evm-transfer-capability'
 import type { QuoteSubmissionScope } from './quote-payment'
 import { assertQuoteDepositAmount } from '@/services/chains/wallet-runtime-client'
 import {
@@ -292,10 +293,7 @@ export async function loadQuoteDepositEvmFeePreviews(
   return getEvmFeeTierPreviews(estimate, source.networkFeeAsset.metadata, reviewedTier)
 }
 
-export interface QuoteMaximumInput
-  extends
-    QuoteFundingInput,
-    Pick<TransferMaximumInput, 'feeSelection' | 'evmTransaction' | 'quotedAmountRaw'> {}
+export type QuoteMaximumInput = QuoteFundingInput & EvmMaximumPlan
 
 export interface QuoteDepositTransferClient {
   readonly estimateMaximum: (input: QuoteMaximumInput) => Promise<TransferMaximum>
@@ -804,7 +802,10 @@ export function createNearIntentsSwapBinding(input: {
 }
 
 type DepositCapabilities = {
-  [Family in DepositFamily]: TransferMaximumEstimator & {
+  [Family in DepositFamily]: {
+    readonly estimateMaximum: TransferMaximumEstimator<
+      TransferMaximumInput & Omit<QuoteFundingInput, 'depositAddress'> & EvmMaximumPlan
+    >
     readonly quote: {
       readonly assertMode?: (mode: QuoteDepositExecutionMode | undefined) => void
       readonly selectExecution?: (
@@ -869,7 +870,10 @@ export function createQuoteDepositTransferClient(
       const { depositAddress, ...maximum } = input
       const adapter = capability(input.source.family, input.source, undefined, clients)
       adapter.quote.assertMode?.(input.executionMode)
-      return estimateTransferMaximum({ ...maximum, recipient: depositAddress }, adapter)
+      return estimateTransferMaximum(
+        { ...maximum, recipient: depositAddress },
+        adapter.estimateMaximum
+      )
     },
     async prepare(input: QuoteDepositInput) {
       const { source } = input

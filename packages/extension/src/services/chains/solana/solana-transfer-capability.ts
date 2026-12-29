@@ -58,7 +58,7 @@ export const solanaTransferCapability = {
     approvalError: getSolanaSendApprovalError
   } as const,
   forAccount: (scope: TransferScope) =>
-    scopedTransfer(scope, transfer, transfer.buildTransaction, intent =>
+    scopedTransfer(scope, transfer, transfer.estimateMaximum, transfer.buildTransaction, intent =>
       transfer.estimateFee(intent, scope.chainId)
     ),
   withClient: createSolanaTransferCapability,

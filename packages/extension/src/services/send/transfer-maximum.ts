@@ -1,8 +1,4 @@
-import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { isSendFamily, type SendFamily } from './send-family'
 
@@ -10,7 +6,6 @@ export interface TransferMaximumSource {
   readonly asset: PortfolioAssetView
   readonly networkFeeAsset: PortfolioAssetView
   readonly chain: PortfolioChainView
-  readonly bitcoinAddressType?: BitcoinSupportedAddressType
 }
 
 interface NativeTransferSource extends TransferMaximumSource {
@@ -21,7 +16,6 @@ export function createNativeTransferSource(input: {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
   readonly availableRaw: string
-  readonly bitcoinAddressType?: BitcoinSupportedAddressType
 }): NativeTransferSource {
   const family = input.chain.chain.family
   if (!isSendFamily(family)) throw new Error('Unsupported transfer source')
@@ -33,27 +27,13 @@ export function createNativeTransferSource(input: {
     family,
     asset,
     networkFeeAsset: asset,
-    chain: input.chain,
-    ...(input.bitcoinAddressType === undefined
-      ? {}
-      : { bitcoinAddressType: input.bitcoinAddressType })
+    chain: input.chain
   }
 }
 
 export interface TransferMaximumInput {
   readonly source: TransferMaximumSource
   readonly recipient: string
-  readonly feeSelection?: EvmFeeSelection
-  readonly feeTier?: NetworkFeeTier
-  readonly executionMode?: 'main' | 'private'
-  readonly stationPaysGas?: boolean
-  readonly evmTransaction?: {
-    readonly chainId: number
-    readonly to: string
-    readonly data: string
-    readonly value: string
-  }
-  readonly quotedAmountRaw?: string
 }
 
 export interface TransferMaximum {
@@ -63,23 +43,20 @@ export interface TransferMaximum {
   readonly networkFeeSymbol: string
   readonly networkFeeDecimals: number
   readonly expiresAt?: number
-  readonly evmFeeEstimate?: EvmFeeEstimate
 }
 
-export interface TransferMaximumEstimator {
-  readonly estimateMaximum: (
-    input: TransferMaximumInput,
-    availableRaw: bigint
-  ) => Promise<TransferMaximum>
-}
+export type TransferMaximumEstimator<
+  Input extends TransferMaximumInput,
+  Result extends TransferMaximum = TransferMaximum
+> = (input: Input, availableRaw: bigint) => Promise<Result>
 
-export function estimateTransferMaximum(
-  input: TransferMaximumInput,
-  adapter: TransferMaximumEstimator
-): Promise<TransferMaximum> {
+export function estimateTransferMaximum<
+  Input extends TransferMaximumInput,
+  Result extends TransferMaximum
+>(input: Input, estimate: TransferMaximumEstimator<Input, Result>): Promise<Result> {
   const availableRaw = BigInt(input.source.asset.balance.availableRaw)
   if (availableRaw <= 0n) throw new Error('The source wallet has no available balance')
-  return adapter.estimateMaximum(input, availableRaw)
+  return estimate(input, availableRaw)
 }
 
 export function maximumProbeIntent(input: TransferMaximumInput, availableRaw: bigint) {

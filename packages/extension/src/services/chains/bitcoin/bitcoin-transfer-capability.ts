@@ -1,7 +1,7 @@
 import type { TransferMaximumInput } from '@/services/send/transfer-maximum'
 import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import { scopedTransfer, type TransferScope } from '../account-transfer'
-import type { QuoteDepositInput } from '@/core/chains/contracts/quote-deposit'
+import type { QuoteDepositInput, QuoteFundingInput } from '@/core/chains/contracts/quote-deposit'
 import { reviewedTransfer, type ReviewedTransferClient } from '../wallet-runtime-client'
 import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 import {
@@ -10,14 +10,18 @@ import {
   type BitcoinTransferPrepareOptions
 } from './bitcoin-wallet-client'
 
-function bitcoinOptions(input: Pick<TransferMaximumInput, 'source' | 'feeTier'>) {
+type BitcoinOptions = Pick<BitcoinTransferPrepareOptions, 'feeTier' | 'bitcoinAddressType'>
+type BitcoinMaximumOptions = BitcoinOptions & Required<Pick<BitcoinOptions, 'bitcoinAddressType'>>
+
+function bitcoinOptions(input: Pick<QuoteFundingInput, 'source' | 'feeTier'>) {
+  if (input.source.family !== 'bitcoin') throw new Error('Invalid Bitcoin quote source')
   return {
     bitcoinAddressType: input.source.bitcoinAddressType,
     ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
   }
 }
 
-function assertMode(mode: TransferMaximumInput['executionMode']) {
+function assertMode(mode: QuoteFundingInput['executionMode']) {
   if (mode === 'private') throw new Error('Bitcoin quote deposits require a public account')
 }
 
@@ -27,8 +31,23 @@ function createBitcoinTransferCapability(client: ReviewedTransferClient<BitcoinW
     const summary = review.review.summary
     return summary.schema === 'bitcoin.psbt.v1' ? { amountRaw: summary.fields.feeSats } : undefined
   }
+  const estimatePaymentMaximum = (input: TransferMaximumInput, options: BitcoinMaximumOptions) =>
+    probe([{ recipient: input.recipient, amount: { mode: 'max' } }, options], review => {
+      const amountRaw = review.graph.root.intent?.primaryAmount?.amountRaw
+      const networkFeeRaw = reviewFee(review)?.amountRaw
+      if (networkFeeRaw === undefined || amountRaw === undefined || BigInt(amountRaw) <= 0n) {
+        throw new Error('The Bitcoin maximum estimate has an invalid signing summary')
+      }
+      return Object.freeze({
+        amountRaw,
+        networkFeeRaw,
+        networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
+        networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
+      })
+    })
   return {
     ...transfer,
+    estimatePaymentMaximum,
     estimateFee: (...args: Parameters<typeof transfer.buildTransaction>) =>
       probe(
         args,
@@ -42,24 +61,8 @@ function createBitcoinTransferCapability(client: ReviewedTransferClient<BitcoinW
         true
       ),
     reviewFee,
-    estimateMaximum: (input: TransferMaximumInput) => {
-      assertMode(input.executionMode)
-      return probe(
-        [{ recipient: input.recipient, amount: { mode: 'max' } }, bitcoinOptions(input)],
-        review => {
-          const amountRaw = review.graph.root.intent?.primaryAmount?.amountRaw
-          const networkFeeRaw = reviewFee(review)?.amountRaw
-          if (networkFeeRaw === undefined || amountRaw === undefined || BigInt(amountRaw) <= 0n) {
-            throw new Error('The Bitcoin maximum estimate has an invalid signing summary')
-          }
-          return Object.freeze({
-            amountRaw,
-            networkFeeRaw,
-            networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
-            networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
-          })
-        }
-      )
+    estimateMaximum(input: TransferMaximumInput & Omit<QuoteFundingInput, 'depositAddress'>) {
+      return estimatePaymentMaximum(input, bitcoinOptions(input))
     },
     quote: {
       assertMode,
@@ -95,10 +98,13 @@ export const bitcoinTransferCapability = {
     return scopedTransfer(
       scope,
       transfer,
-      (
-        intent: Parameters<typeof payment>[0],
-        options?: Pick<BitcoinTransferPrepareOptions, 'feeTier' | 'bitcoinAddressType'>
-      ) => transfer.buildTransaction(payment(intent), options),
+      (input: TransferMaximumInput & BitcoinMaximumOptions) => {
+        assertMode(scope.mode)
+        const { bitcoinAddressType, feeTier } = input
+        return transfer.estimatePaymentMaximum(input, { bitcoinAddressType, feeTier })
+      },
+      (intent: Parameters<typeof payment>[0], options?: BitcoinOptions) =>
+        transfer.buildTransaction(payment(intent), options),
       (intent, options) => transfer.estimateFee(payment(intent), options)
     )
   },

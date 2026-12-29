@@ -29,6 +29,7 @@ import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { useEvmConfirmationEstimate } from '@/popup/hooks/useEvmConfirmationEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { createNativeTransferSource } from '@/services/send/transfer-maximum'
+import type { EvmTransferMaximum } from '@/services/chains/evm/evm-transfer-capability'
 import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import {
@@ -316,7 +317,7 @@ export function useEvmSendTransfer({
     selectMaximum: selectSharedMaximum,
     clearMaximum,
     restoreMaximum
-  } = useMaximumSelection({
+  } = useMaximumSelection<EvmTransferMaximum>({
     scope: privacyScope,
     priceUsd,
     draft: { availableRaw: domainAvailableRaw },
