@@ -41,7 +41,7 @@ import {
   nearOnboardingSkipVisible,
   type NearOnboardingSkipEntry
 } from '@/core/chains/near/near-onboarding-skip'
-import { persistNearOnboardingSkip } from './near-onboarding-skip-persist'
+import { persistNearOnboardingSkip } from '@/services/chains/near/near-onboarding-skip-persist'
 import {
   namedAccountCreationView,
   nearAccountNamePrefix
@@ -149,18 +149,22 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
     }
     let cancelled = false
     void (async () => {
-      const recovery = await readRecoverableNamedAccount()
       const requested = readNearNamedAccountScope(location.search)
+      if (
+        requested &&
+        !useWalletStore.getState().getAccount(requested.walletId, requested.accountId)
+      ) {
+        replace('/')
+        return
+      }
+      const recovery = await readRecoverableNamedAccount(requested ?? undefined)
+      if (cancelled || left.current) return
       const wallet = useWalletStore.getState()
-      const walletId = recovery?.walletId ?? requested?.walletId ?? wallet.currentWalletId
-      const accountId = recovery?.accountId ?? requested?.accountId ?? wallet.currentAccountId
-      fromAddAccount.current =
-        recovery === null &&
-        requested !== null &&
-        requested.walletId === walletId &&
-        requested.accountId === accountId
-      if (!walletId || !accountId) {
-        if (!cancelled) finish()
+      const walletId = requested?.walletId ?? recovery?.walletId ?? wallet.currentWalletId
+      const accountId = requested?.accountId ?? recovery?.accountId ?? wallet.currentAccountId
+      fromAddAccount.current = requested !== null && recovery === null
+      if (!walletId || !accountId || !wallet.getAccount(walletId, accountId)) {
+        replace('/')
         return
       }
       const nextScope = { walletId, accountId }
@@ -564,12 +568,8 @@ function NearWalletCreateAccountPage({ deferred = false }: { readonly deferred?:
                       replace(skipped.path)
                       return
                     }
-                    await persistNearOnboardingSkip({
-                      status: 'written',
-                      walletId: scope.current?.walletId,
-                      accountId: scope.current?.accountId
-                    })
-                    if (!scope.current) rememberWalletScope()
+                    if (!scope.current) throw new Error('NEAR skip is missing the wallet account')
+                    await persistNearOnboardingSkip({ status: 'written', ...scope.current })
                     finish()
                   } catch {
                     skippingRef.current = false
@@ -646,6 +646,8 @@ export function NearNamedAccountPage() {
     commitCreated: false
   })
   const choice = useMemo(() => parseNearChoiceQuery(location.search), [location.search])
+  const params = new URLSearchParams(location.search)
+  const targeted = params.has('walletId') || params.has('accountId')
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const importedSeedPhrase = useOnboardingStore(state => state.importedSeedPhrase)
   const [mode, setMode] = useState<
@@ -655,6 +657,7 @@ export function NearNamedAccountPage() {
   modeRef.current = mode
 
   useEffect(() => {
+    if (choice.status !== 'onboarding' || targeted) return
     const activeMode = modeRef.current
     let cancelled = false
     const leaveFinishedImport = () => {
@@ -704,10 +707,17 @@ export function NearNamedAccountPage() {
     return () => {
       cancelled = true
     }
-  }, [currentWalletId, importedSeedPhrase])
+  }, [choice.status, currentWalletId, importedSeedPhrase, targeted])
 
   if (choice.status === 'ready' || choice.status === 'invalid') {
     return <NearImportAccountPage choice={choice.status === 'ready' ? choice.entry : 'invalid'} />
+  }
+  if (targeted) {
+    return readNearNamedAccountScope(location.search) ? (
+      <NearWalletCreateAccountPage key={location.search} />
+    ) : (
+      <NearImportAccountPage choice="invalid" />
+    )
   }
   if (mode === 'import') return <NearImportAccountPage />
   if (mode === 'deferred-import') return <NearImportAccountPage deferred />

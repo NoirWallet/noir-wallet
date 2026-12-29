@@ -76,7 +76,7 @@ import {
   nearOnboardingSkipVisible,
   type NearOnboardingSkipEntry
 } from '@/core/chains/near/near-onboarding-skip'
-import { persistNearOnboardingSkip } from './near-onboarding-skip-persist'
+import { persistNearOnboardingSkip } from '@/services/chains/near/near-onboarding-skip-persist'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
   reduceNearNamedAccountForm
@@ -1157,11 +1157,8 @@ export function NearImportAccountPage({
                       replace(skipped.path)
                       return
                     }
-                    await persistNearOnboardingSkip({
-                      status: 'written',
-                      walletId: scope.current?.walletId,
-                      accountId: scope.current?.accountId
-                    })
+                    if (!scope.current) throw new Error('NEAR skip is missing the wallet account')
+                    await persistNearOnboardingSkip({ status: 'written', ...scope.current })
                     await finish()
                   } catch {
                     skippingRef.current = false

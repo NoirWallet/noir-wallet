@@ -1,3 +1,4 @@
+import type { NearAccountScope } from '@/core/chains/near/account-creation'
 import {
   chainIdsForFamilies,
   familiesAfterSkippingNear
@@ -48,14 +49,15 @@ export type NearOnboardingSkipPersist =
 export async function persistNearOnboardingSkip(
   persist: NearOnboardingSkipPersist
 ): Promise<{ readonly path: string | null }> {
+  if (persist.status === 'written') {
+    await persistWrittenSkip(persist)
+    return { path: null }
+  }
   await requestNearChainOpenAbort().catch(() => undefined)
   if (persist.status === 'unwritten') {
     return persistUnwrittenSkip(persist.mode)
   }
-  if (persist.status === 'add-account') {
-    return persistAddAccountSkip(persist)
-  }
-  await persistWrittenSkip(persist)
+  await persistAddAccountSkip(persist)
   return { path: null }
 }
 
@@ -90,7 +92,7 @@ async function persistUnwrittenSkip(mode: 'import' | 'create'): Promise<{ readon
 async function persistAddAccountSkip(persist: {
   readonly walletId: string
   readonly derivationIndex: number
-}): Promise<{ readonly path: string }> {
+}): Promise<void> {
   const stored = await readNearAddAccountChoice()
   if (
     !stored ||
@@ -132,33 +134,39 @@ async function persistAddAccountSkip(persist: {
   await rehydrateWalletStore()
   if (existing) await persistAccountFamiliesWithoutNear(stored.walletId, accountId, families)
   await clearNearAddAccountChoice()
-  return { path: '/' }
 }
 
-async function persistWrittenSkip(persist: {
-  readonly walletId?: string
-  readonly accountId?: string
-}): Promise<void> {
-  const recovery = await readRecoverableNamedAccount()
+async function persistWrittenSkip({
+  walletId,
+  accountId
+}: Partial<NearAccountScope>): Promise<void> {
+  let requested: NearAccountScope | undefined
+  if (walletId !== undefined || accountId !== undefined) {
+    if (!walletId || !accountId || !useWalletStore.getState().getAccount(walletId, accountId)) {
+      throw new Error('NEAR skip is missing the wallet account')
+    }
+    requested = { walletId, accountId }
+  }
+  const recovery = await readRecoverableNamedAccount(requested)
+  const scope = requested ?? recovery
+  const current = useWalletStore.getState()
+  const account = scope && current.getAccount(scope.walletId, scope.accountId)
+  if (!scope || !account) throw new Error('NEAR skip is missing the wallet account')
+  const selected =
+    account.networkSelections?.[current.currentNetwork] ?? accountNetworkFamiliesWithoutSelection()
+  const families = familiesAfterSkippingNear(selected)
+  await requestNearChainOpenAbort().catch(() => undefined)
   if (recovery) {
-    const abandoned = await requestNearNamedAccountAbandon(recovery)
+    const abandoned = await requestNearNamedAccountAbandon(scope)
     if (abandoned.status !== 'abandoned') {
       throw new Error('NEAR skip could not abandon named-account recovery')
     }
   }
-  const scope = resolveWrittenSkipScope(persist, recovery)
   const wallet = useWalletStore.getState()
   if (wallet.currentWalletId !== scope.walletId || wallet.currentAccountId !== scope.accountId) {
     await zcashWalletRuntimeClient.switchAccount(scope.walletId, scope.accountId)
     await rehydrateWalletStore()
   }
-  const current = useWalletStore.getState()
-  const record = current.getWallet(scope.walletId)
-  const account = record?.accounts.find(item => item.id === scope.accountId)
-  if (!account) throw new Error('NEAR skip is missing the wallet account')
-  const selected =
-    account.networkSelections?.[current.currentNetwork] ?? accountNetworkFamiliesWithoutSelection()
-  const families = familiesAfterSkippingNear(selected)
   await persistAccountFamiliesWithoutNear(scope.walletId, scope.accountId, families)
   await clearNearImportAccountPage()
   await rehydrateWalletStore()
@@ -174,7 +182,7 @@ async function persistAccountFamiliesWithoutNear(
     .loadSettings()
     .catch(() => undefined)
   const current = useWalletStore.getState()
-  const account = current.getWallet(walletId)?.accounts.find(item => item.id === accountId)
+  const account = current.getAccount(walletId, accountId)
   if (!account) throw new Error('NEAR skip is missing the wallet account')
   const available = availableSoftwareAccountFamilies()
   const chainIds = chainIdsForFamilies({
@@ -208,24 +216,6 @@ function requireUnwrittenSecrets(
   if (store.flowMode !== 'addWallet' && store.password.length === 0) {
     throw new Error('NEAR skip is missing the wallet password')
   }
-}
-
-function resolveWrittenSkipScope(
-  persist: { readonly walletId?: string; readonly accountId?: string },
-  recovery: { readonly walletId: string; readonly accountId: string } | null
-): { readonly walletId: string; readonly accountId: string } {
-  const wallet = useWalletStore.getState()
-  const walletId = persist.walletId ?? recovery?.walletId ?? wallet.currentWalletId
-  const record = walletId ? wallet.getWallet(walletId) : undefined
-  const account =
-    (persist.accountId
-      ? record?.accounts.find(item => item.id === persist.accountId)
-      : undefined) ??
-    (recovery ? record?.accounts.find(item => item.id === recovery.accountId) : undefined) ??
-    record?.accounts.find(item => item.derivationIndex === 0) ??
-    record?.accounts[0]
-  if (!walletId || !account) throw new Error('NEAR skip is missing the wallet account')
-  return { walletId, accountId: account.id }
 }
 
 function productChainsForSkip(
