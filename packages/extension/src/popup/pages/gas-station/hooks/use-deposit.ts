@@ -4,8 +4,7 @@ import { getZcashChainId } from '@/core/chains/registry'
 import {
   formatBaseUnitDecimalAmount,
   isAmountDraft,
-  parseDisplayUnitAmount,
-  parsePositiveDisplayUnitAmount
+  parseDisplayUnitAmount
 } from '@/lib/number-format'
 import type {
   QuoteParams,
@@ -48,9 +47,8 @@ import {
   submitGasStationDeposit
 } from '@/services/gas-station/deposit-submission'
 import {
-  DEPOSIT_USD_DECIMALS,
   listDepositAssets,
-  resolveDepositTokenAmount,
+  resolveDepositAmountSnapshot,
   tokenToUsd,
   usdToToken,
   type DepositAsset
@@ -85,7 +83,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [amount, setAmount] = useState('')
   const [amountUnit, setAmountUnit] = useState<'usd' | 'token'>('usd')
   const [selectedAmount, setSelectedAmount] = useState<string | null>(null)
-  const [maxSelected, setMaxSelected] = useState(false)
   const [frozenMaxRaw, setFrozenMaxRaw] = useState<string | null>(null)
   const [maxEstimating, setMaxEstimating] = useState(false)
   const maxEstimateRef = useRef(0)
@@ -186,8 +183,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       : null
     : selectDefaultGasStationDepositAsset(assets, network, portfolio.model, catalog)
   const price = asset ? (findAssetPrice(prices, asset.assetId)?.priceUsd ?? null) : null
-  const amountDecimals = amountUnit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
-  const amountDraft = isAmountDraft(amount, amountDecimals) ? amount : null
   const nativeFeeMaxAsset = Boolean(asset && gasStationDepositPaysFeeFromNativeAsset(asset))
   const isZcash = asset?.chainId === getZcashChainId(network)
   let sourceAvailableRaw: string | null = null
@@ -198,25 +193,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       sourceAvailableRaw = null
     }
   }
-  const tokenAmount = asset
-    ? maxSelected
-      ? nativeFeeMaxAsset
-        ? frozenMaxRaw
-          ? formatBaseUnitDecimalAmount(frozenMaxRaw, asset.decimals)
-          : null
-        : resolveDepositTokenAmount(asset.available, asset.decimals)
-      : amountDraft !== null
-        ? amountUnit === 'token'
-          ? resolveDepositTokenAmount(amountDraft, asset.decimals)
-          : usdToToken(amountDraft || '0', price, asset.decimals)
-        : null
-    : null
-  const usdAmount =
-    amountUnit === 'usd'
-      ? amountDraft
-      : tokenAmount === null
-        ? null
-        : tokenToUsd(tokenAmount, price)
   const selectedWalletId = selectedInContext ? selectedAsset!.walletId : walletId
   const selectedAccountId = selectedInContext ? selectedAsset!.accountId : accountId
   const scope =
@@ -270,8 +246,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       ? zcashViewer.viewer
       : null
     : accounts?.viewer
-  const quoteAmount =
-    tokenAmount && asset ? parsePositiveDisplayUnitAmount(tokenAmount, asset.decimals) : null
   // Reviewed inputs stay stable across live balance, freshness, and price updates.
   const quoteKey = JSON.stringify([
     scope,
@@ -279,8 +253,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     ownedSelection,
     asset?.assetId,
     asset?.fundingSource,
-    maxSelected && nativeFeeMaxAsset ? frozenMaxRaw : amount,
-    maxSelected,
+    asset?.decimals,
+    amount,
+    frozenMaxRaw,
     amountUnit,
     refundTo,
     creditAccount?.chainFamily,
@@ -297,14 +272,31 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       ? { key: quoteKey, message: 'Deposit quote unavailable' }
       : null
   const quoteAttemptFailed = failedQuoteInputKey === quoteKey
-  const quotedAmount = quoteState?.key === quoteKey ? quoteState.amount : null
-  const shownQuote =
+  const currentQuote =
     quoteState?.key === quoteKey &&
-    quotedAmount &&
-    sourceAvailableRaw &&
-    BigInt(quotedAmount) <= BigInt(sourceAvailableRaw) &&
     Date.parse(quoteState.quote.quoteSuccessResult?.quote.deadline ?? '') > Date.now()
-      ? quoteState.quote.quoteSuccessResult?.quote
+      ? quoteState
+      : null
+  const {
+    amountDecimals,
+    invalidAmount,
+    tokenAmount,
+    usdAmount,
+    amountRaw: quoteAmount
+  } = resolveDepositAmountSnapshot({
+    amount,
+    unit: amountUnit,
+    price,
+    asset,
+    maximumRaw: frozenMaxRaw,
+    quotedRaw: currentQuote?.amount ?? null
+  })
+  const covered = Boolean(
+    quoteAmount && sourceAvailableRaw && BigInt(quoteAmount) <= BigInt(sourceAvailableRaw)
+  )
+  const shownQuote =
+    covered && currentQuote?.amount === quoteAmount
+      ? currentQuote.quote.quoteSuccessResult?.quote
       : null
   const quoteInputsReady = Boolean(
     open &&
@@ -317,9 +309,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     routePair &&
     refundTo &&
     creditAccount &&
-    quoteAmount &&
-    sourceAvailableRaw &&
-    BigInt(quoteAmount) <= BigInt(sourceAvailableRaw)
+    covered
   )
   const assetFresh =
     portfolio.model?.assets.find(item => item.asset.id === asset?.assetId)?.freshness === 'fresh'
@@ -376,7 +366,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const depositIntentKey = gasStationDepositIntentKey(depositIntent)
   amountRef.current = depositIntent.amount
   selectedAssetRef.current = selectedAsset
-  const reviewKey = JSON.stringify([depositIntentKey, quoteKey, feeTier])
+  const reviewKey = JSON.stringify([depositIntentKey, quoteKey, currentQuote?.amount, feeTier])
   const reviewKeyRef = useRef(reviewKey)
   reviewKeyRef.current = reviewKey
   const reviewActive = prepared?.key === reviewKey ? prepared.send : null
@@ -593,14 +583,13 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       !scope ||
       !portfolio.model ||
       !asset ||
-      !quoteState ||
-      quoteState.key !== quoteKey ||
+      !currentQuote ||
       !shownQuote ||
       quoteLoading ||
       !boundSource ||
       !routePair ||
       !depositTarget ||
-      !quoteState.amount ||
+      !quoteAmount ||
       !creditAccount ||
       !selectedWalletId ||
       !selectedAccountId
@@ -628,8 +617,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
           feeTier
         },
         assetId: asset.assetId,
-        amountRaw: quoteState.amount,
-        quote: quoteState.quote,
+        amountRaw: quoteAmount,
+        quote: currentQuote.quote,
         source: boundSource,
         accountCatalog,
         creditAccount,
@@ -707,7 +696,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   function resetMaximum() {
     maxEstimateRef.current += 1
     setMaxEstimating(false)
-    setMaxSelected(false)
     setFrozenMaxRaw(null)
   }
 
@@ -737,7 +725,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     resetMaximum()
   }
 
-  function fillMaximum(maximum: string, maximumRaw: string | null) {
+  function fillMaximum(maximum: string, maximumRaw: string) {
     if (amountUnit === 'usd') {
       const nextAmount = tokenToUsd(maximum, price)
       if (nextAmount === null) return
@@ -747,12 +735,14 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     }
     setSelectedAmount(null)
     setFrozenMaxRaw(maximumRaw)
-    setMaxSelected(true)
   }
 
   async function selectMax() {
     if (!asset || maxDisabled || busyRef.current) return
-    if (!nativeFeeMaxAsset) return fillMaximum(asset.available, null)
+    if (!nativeFeeMaxAsset) {
+      if (sourceAvailableRaw) fillMaximum(asset.available, sourceAvailableRaw)
+      return
+    }
     if (isZcash) {
       const maximumRaw = sourceAvailableRaw
         ? provisionalGasStationZcashDepositMaximumRaw(sourceAvailableRaw, feeTier)
@@ -789,6 +779,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }
 
   function presetTokenAmount(value: string) {
+    if (value === selectedAmount) return tokenAmount
     return asset ? usdToToken(value, price, asset.decimals) : null
   }
 
@@ -815,7 +806,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   return {
     amount,
     amountDecimals,
-    invalidAmount: amountDraft === null,
+    invalidAmount,
     amountUnit,
     selectedAmount,
     pickerOpen,

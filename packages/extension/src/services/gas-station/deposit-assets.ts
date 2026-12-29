@@ -3,7 +3,11 @@ import { getZcashChainId } from '@/core/chains/registry'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatBaseUnitDecimalAmount, isAmountDraft } from '@/lib/number-format'
+import {
+  formatBaseUnitDecimalAmount,
+  isAmountDraft,
+  parsePositiveDisplayUnitAmount
+} from '@/lib/number-format'
 import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { FundingSource, ZcashBalance } from '@/types/wallet'
@@ -141,6 +145,34 @@ export function listDepositPickerAssets(
 }
 
 export const DEPOSIT_USD_DECIMALS = 2
+
+export function resolveDepositAmountSnapshot(input: {
+  readonly amount: string
+  readonly unit: 'usd' | 'token'
+  readonly price: string | null
+  readonly asset: Pick<DepositAsset, 'decimals'> | null
+  readonly maximumRaw: string | null
+  readonly quotedRaw: string | null
+}) {
+  const { amount, unit, price, asset, maximumRaw, quotedRaw } = input
+  const amountDecimals = unit === 'usd' ? DEPOSIT_USD_DECIMALS : (asset?.decimals ?? 18)
+  const valid = isAmountDraft(amount, amountDecimals)
+  const fixedRaw = quotedRaw ?? maximumRaw
+  let tokenAmount = null
+  if (asset && valid) {
+    if (fixedRaw !== null) tokenAmount = formatBaseUnitDecimalAmount(fixedRaw, asset.decimals)
+    else if (unit === 'token') tokenAmount = resolveDepositTokenAmount(amount, asset.decimals)
+    else tokenAmount = usdToToken(amount || '0', price, asset.decimals)
+  }
+  return {
+    amountDecimals,
+    invalidAmount: !valid,
+    tokenAmount,
+    usdAmount: unit === 'usd' && valid ? amount : tokenAmount && tokenToUsd(tokenAmount, price),
+    amountRaw:
+      asset && tokenAmount ? parsePositiveDisplayUnitAmount(tokenAmount, asset.decimals) : null
+  }
+}
 
 export function usdToToken(usd: string, price: string | null, decimals = 8): string | null {
   if (!usd || !isAmountDraft(usd, DEPOSIT_USD_DECIMALS) || !price) return null

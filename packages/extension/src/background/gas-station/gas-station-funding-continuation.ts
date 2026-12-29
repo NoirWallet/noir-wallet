@@ -1,5 +1,9 @@
 import { inflateGasStationGas } from '@/core/chains/evm/fee-selection'
 import { assessCombinedSwapFee } from '@/services/swap/rhea/combined-swap-review'
+import {
+  requiredRheaEvmApproval,
+  waitForRheaEvmAllowance
+} from '@/services/swap/rhea/rhea-evm-approval'
 import { parseTransactionId } from '@/core/transactions/domain'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
 import { getTrustedChainAdapter } from '../chains/index'
@@ -61,12 +65,20 @@ async function assertContinuationScope(
   ) {
     throw new GasStationFundingLockedError()
   }
+  const now = deps.now()
+  if (!(task.expiresAt > now)) {
+    throw new Error('The reviewed transaction expired. Review it again.')
+  }
+  if (task.continuation.kind === 'swap' && !(task.continuation.binding.expiresAt > now)) {
+    throw new Error('The swap quote expired. Get a new quote.')
+  }
 }
 
 async function approvePrepared(
   deps: GasStationFundingContinuationDeps,
   transactionId: string,
-  fingerprint: string
+  fingerprint: string,
+  authorize?: () => Promise<void>
 ) {
   const router = deps.router()
   if (!router) throw new Error('EVM transfers are unavailable')
@@ -74,7 +86,7 @@ async function approvePrepared(
     family: 'evm',
     capability: 'transaction',
     scope: router
-  }).transaction.approve(transactionId, fingerprint)
+  }).transaction.approve(transactionId, fingerprint, authorize)
 }
 
 async function continueNearPublicSend(
@@ -214,11 +226,10 @@ async function continueNearSwap(
   const rhea = deps.rhea
   if (!actions || !rhea) throw new Error('Swap is unavailable')
   const continuation = task.continuation
-  if (continuation.binding.expiresAt <= deps.now()) {
-    throw new Error('The swap quote expired. Get a new quote.')
-  }
   await rhea.readQuoteView(continuation.quoteHandle)
   await actions.cancel(continuation.quoteHandle).catch(() => {})
+  const authorize = () => assertContinuationScope(task, deps)
+  await authorize()
   const prepared = await actions.prepare(
     continuation.quoteHandle,
     continuation.binding,
@@ -227,7 +238,7 @@ async function continueNearSwap(
   const confirmed = await actions.confirm(
     continuation.quoteHandle,
     prepared.review.payloadFingerprint,
-    async () => {}
+    authorize
   )
   const graph = 'graph' in confirmed ? confirmed.graph : undefined
   const transactionId =
@@ -259,24 +270,21 @@ async function continueSwap(
   if (!router || !rhea) throw new Error('Swap is unavailable')
   const continuation = task.continuation
   if (!continuation.feeSelection) throw new Error('Invalid swap continuation')
-  if (continuation.binding.expiresAt <= deps.now()) {
-    throw new Error('The swap quote expired. Get a new quote.')
-  }
+  const authorize = () => assertContinuationScope(task, deps)
   await rhea.readQuoteView(continuation.quoteHandle)
   const plan = await rhea.readEvmTransactionPlan(continuation.quoteHandle)
-  const requiredApproval = plan.approval
-    ? BigInt(
-        await router.getTokenAllowance(
-          continuation.sourceChainId,
-          plan.approval.transaction.to,
-          plan.approval.spender,
-          continuation.sourceAddress,
-          continuation.executionMode
-        )
-      ) >= BigInt(plan.approval.amountRaw)
-      ? null
-      : plan.approval
-    : null
+  if (plan.executionId !== continuation.binding.executionId) {
+    throw new Error('The swap quote changed. Get a new quote.')
+  }
+  const allowance = {
+    approval: plan.approval,
+    chainId: continuation.sourceChainId,
+    owner: continuation.sourceAddress,
+    executionMode: continuation.executionMode,
+    getTokenAllowance: (...args: Parameters<BackgroundEvmTransferRouter['getTokenAllowance']>) =>
+      router.getTokenAllowance(...args)
+  }
+  const requiredApproval = await requiredRheaEvmApproval(allowance)
 
   const prepareSwap = async () => {
     const { transaction } = plan
@@ -315,12 +323,23 @@ async function continueSwap(
     )
   }
 
-  if (!requiredApproval) {
+  const submitSwap = async (): Promise<GasStationFundingResult> => {
+    await authorize()
     const prepared = await prepareSwap()
+    try {
+      if (await requiredRheaEvmApproval(allowance)) {
+        throw new Error('The approved amount is too low. Review the swap again.')
+      }
+      await authorize()
+    } catch (error) {
+      await router.reject(prepared.graph.root.id).catch(() => {})
+      throw error
+    }
     const approved = await approvePrepared(
       deps,
       prepared.graph.root.id,
-      prepared.review.payloadFingerprint.digestHex
+      prepared.review.payloadFingerprint.digestHex,
+      authorize
     )
     if (approved.status === 'external-signature-required') {
       await deps.openHardwareSignTab(approved.transactionId)
@@ -330,9 +349,11 @@ async function continueSwap(
       kind: 'swap',
       transactionId: approved.graph.root.id,
       transactionHash: originHash(approved.graph),
-      status: approved.status
+      status: approved.status,
+      ...(requiredApproval ? { approvalPending: true } : {})
     }
   }
+  if (!requiredApproval) return submitSwap()
 
   if (continuation.approvalMode === 'unavailable') {
     throw new Error('This route requires a token approval that is unavailable.')
@@ -347,6 +368,7 @@ async function continueSwap(
       async () => undefined
     )
   }
+  await authorize()
   const approvalReview = await router.prepareContractCall(
     {
       chainId: continuation.sourceChainId,
@@ -363,6 +385,12 @@ async function continueSwap(
     undefined,
     true
   )
+  try {
+    await authorize()
+  } catch (error) {
+    await router.reject(approvalReview.graph.root.id).catch(() => {})
+    throw error
+  }
   const summary = approvalReview.review.summary
   const combinedFee =
     swapPlan && summary.schema === 'evm.transaction.v1'
@@ -405,7 +433,8 @@ async function continueSwap(
   const approved = await approvePrepared(
     deps,
     approvalReview.graph.root.id,
-    approvalReview.review.payloadFingerprint.digestHex
+    approvalReview.review.payloadFingerprint.digestHex,
+    authorize
   )
   if (approved.status === 'external-signature-required') {
     if (continuation.approvalMode === 'hosted') {
@@ -437,7 +466,7 @@ async function continueSwap(
         async () => {
           const active = await deps.readActiveScope()
           return {
-            network: task.network,
+            network: active?.network ?? task.network,
             walletId: active?.keyDomainId ?? null,
             accountId: active?.accountId ?? null
           }
@@ -448,35 +477,12 @@ async function continueSwap(
     return { kind: 'awaiting-signature', transactionId: approved.transactionId, family: 'evm' }
   }
 
-  const started = deps.now()
-  while (deps.now() - started < 60_000) {
-    const allowance = await router.getTokenAllowance(
-      continuation.sourceChainId,
-      requiredApproval.transaction.to,
-      requiredApproval.spender,
-      continuation.sourceAddress,
-      continuation.executionMode
-    )
-    if (BigInt(allowance) >= BigInt(requiredApproval.amountRaw)) break
-    await new Promise(resolve => setTimeout(resolve, 2_500))
-  }
-  const prepared = await prepareSwap()
-  const swapApproved = await approvePrepared(
-    deps,
-    prepared.graph.root.id,
-    prepared.review.payloadFingerprint.digestHex
+  await waitForRheaEvmAllowance(
+    allowance,
+    deps.now,
+    Math.min(task.expiresAt, continuation.binding.expiresAt)
   )
-  if (swapApproved.status === 'external-signature-required') {
-    await deps.openHardwareSignTab(swapApproved.transactionId)
-    return { kind: 'awaiting-signature', transactionId: swapApproved.transactionId, family: 'evm' }
-  }
-  return {
-    kind: 'swap',
-    transactionId: swapApproved.graph.root.id,
-    transactionHash: originHash(swapApproved.graph),
-    status: swapApproved.status,
-    approvalPending: true
-  }
+  return submitSwap()
 }
 
 export async function continueGasStationFunding(
@@ -484,9 +490,6 @@ export async function continueGasStationFunding(
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   await assertContinuationScope(task, deps)
-  if (task.expiresAt <= deps.now()) {
-    throw new Error('The reviewed transaction expired. Review it again.')
-  }
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
   if (task.continuation.kind === 'confidential') return continueConfidential(task, deps)
   return continueSwap(task, deps)

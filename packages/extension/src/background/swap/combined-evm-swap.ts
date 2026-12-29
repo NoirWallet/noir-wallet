@@ -19,6 +19,10 @@ import {
   getReviewedCombinedSwapFeeLimit
 } from '@/services/swap/rhea/combined-swap-review'
 import { EvmTransactionError } from '@/infrastructure/chains/evm'
+import {
+  requiredRheaEvmApproval,
+  rheaAllowanceDeadline
+} from '@/services/swap/rhea/rhea-evm-approval'
 import type { EvmTransferApprovalResult } from '@/services/chains/evm/evm-transfer-orchestrator'
 import type { BackgroundEvmTransferRouter } from '../chains/evm/evm-transfer-router'
 import { getTrustedChainAdapter } from '../chains/index'
@@ -35,7 +39,6 @@ import type {
 export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'
 const RETAIN_MS = 24 * 60 * 60_000
-const ALLOWANCE_WAIT_MS = 60_000
 class CombinedEvmSwapReviewError extends Error {
   constructor(
     readonly reason:
@@ -472,10 +475,11 @@ export class CombinedEvmSwap {
       )
     if (!canSign) return review('Token approved. Review the Swap again to continue.')
     if (record.simulationRetryAfter && Date.now() < record.simulationRetryAfter) return record
-    if (!record.confirmedAt) {
+    const confirmedAt = record.confirmedAt ?? Date.now()
+    if (record.confirmedAt === undefined) {
       record = await this.write({
         ...record,
-        confirmedAt: Date.now(),
+        confirmedAt,
         progress: { ...base, status: 'submitting' }
       })
     }
@@ -485,18 +489,19 @@ export class CombinedEvmSwap {
     })
     if (!plan?.approval || plan.executionId !== input.binding.executionId)
       return review('Token approved. Review the Swap again to continue.')
-    const allowance = await router.getTokenAllowance(
-      input.binding.origin.chainId,
-      plan.approval.transaction.to,
-      plan.approval.spender,
-      input.binding.sender,
-      input.executionMode ?? 'main'
-    )
-    if (BigInt(allowance) < BigInt(plan.approval.amountRaw)) {
-      return Date.now() - (record.confirmedAt ?? Date.now()) >= ALLOWANCE_WAIT_MS
+    const required = await requiredRheaEvmApproval({
+      approval: plan.approval,
+      chainId: input.binding.origin.chainId,
+      owner: input.binding.sender,
+      executionMode: input.executionMode ?? 'main',
+      getTokenAllowance: router.getTokenAllowance.bind(router)
+    })
+    if (required) {
+      return Date.now() >= rheaAllowanceDeadline(confirmedAt)
         ? review('The approved amount is too low. Review the swap again.')
         : record
     }
+    await authorize()
     if (record.swap) {
       const { id, fingerprint } = record.swap
       return this.submitSwap(

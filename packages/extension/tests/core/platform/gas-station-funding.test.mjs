@@ -1119,7 +1119,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
   assert.equal(graphs[0].root.status, 'failed')
 })
 
-test('Gas Station combined Swap starts from the pending Incognito approval', async () => {
+async function gasStationSwapFixture() {
   const { continueGasStationFunding } =
     await import('../../../src/background/gas-station/gas-station-funding-continuation.ts')
   const owner = `0x${'2'.repeat(40)}`
@@ -1155,8 +1155,8 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
     }
   }
   const calls = []
-  const result = await continueGasStationFunding(
-    {
+  const fixture = {
+    task: {
       id: 'gas-task',
       idempotencyKey: 'gas-key',
       network: 'mainnet',
@@ -1208,7 +1208,7 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
       error: null,
       result: null
     },
-    {
+    deps: {
       now: () => 1_000,
       isUnlocked: async () => true,
       readActiveScope: async () => ({
@@ -1284,12 +1284,72 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
       confidential: () => null,
       openHardwareSignTab: async () => {}
     }
-  )
-  assert.deepEqual(result, {
+  }
+  const { task, deps } = fixture
+  return { task, deps, calls, approvalId, run: () => continueGasStationFunding(task, deps) }
+}
+
+test('Gas Station combined Swap starts from the pending Incognito approval', async () => {
+  const { calls, approvalId, run } = await gasStationSwapFixture()
+  assert.deepEqual(await run(), {
     kind: 'swap',
     transactionId: approvalId,
     status: 'approving',
     combined: true
   })
   assert.deepEqual(calls, ['prepare-approval', 'start-combined'])
+})
+
+test('Gas Station separate approval requires timely allowance and a current review before swap', async () => {
+  for (const scenario of ['timeout', 'late', 'account', 'expired', 'revoked', 'ready']) {
+    const { task, deps, calls, approvalId, run } = await gasStationSwapFixture()
+    task.continuation.approvalMode = 'separate'
+    task.expiresAt = 120_000
+    task.continuation.binding.expiresAt = 100_000
+    let now = 1_000
+    deps.now = () => now
+    const router = deps.router()
+    const prepare = router.prepareContractCall
+    let submitted = false
+    let prepared = false
+    router.getTokenAllowance = async () => {
+      if (!submitted) return '0'
+      if (scenario === 'timeout' || scenario === 'late') now = 61_000
+      if (scenario === 'account') deps.readActiveScope = async () => null
+      return scenario === 'timeout' || (prepared && scenario === 'revoked') ? '999' : '1000'
+    }
+    router.prepareContractCall = async (...args) => {
+      if (!args[2]) return prepare(...args)
+      prepared = true
+      if (scenario === 'expired') now = 100_000
+      calls.push('prepare-swap')
+      return {
+        graph: { root: { id: task.transactionId } },
+        review: { payloadFingerprint: { digestHex: 'b'.repeat(64) } }
+      }
+    }
+    router.resumeBroadcast = assert.fail
+    router.approve = async (id, _fingerprint, authorize) => {
+      await authorize()
+      submitted = true
+      calls.push(id === approvalId ? 'approve-approval' : 'approve-swap')
+      return { status: 'broadcast', graph: { root: { id }, segments: [] } }
+    }
+    router.reject = async id => calls.push(`reject:${id}`)
+    deps.router = () => router
+    const expected = ['prepare-approval', 'approve-approval']
+    if (scenario === 'ready') {
+      assert.equal((await run()).status, 'broadcast')
+      expected.push('prepare-swap', 'approve-swap')
+    } else if (scenario === 'revoked' || scenario === 'expired') {
+      await assert.rejects(
+        run(),
+        scenario === 'expired' ? /quote expired/ : /approved amount is too low/
+      )
+      expected.push('prepare-swap', `reject:${task.transactionId}`)
+    } else {
+      await assert.rejects(run(), scenario === 'account' ? /locked/ : /not confirmed in time/)
+    }
+    assert.deepEqual(calls, expected, scenario)
+  }
 })
