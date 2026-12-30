@@ -5,7 +5,10 @@ import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { SWAP_PROVIDER_UNAVAILABLE } from '@/popup/services/swap-quote-error-message'
+import {
+  SWAP_PROVIDER_UNAVAILABLE,
+  SWAP_QUOTE_EXPIRED
+} from '@/popup/services/swap-quote-error-message'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { isCurrentRheaSwapQuote } from '@/popup/services/quote-review'
 import {
@@ -167,7 +170,7 @@ export function useRheaSwapQuote({
       }
       if (previous) discard(previous)
       const failure = getRheaSwapQuoteFailure(
-        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? 'Quote expired.' : error
+        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? SWAP_QUOTE_EXPIRED : error
       )
       reviewRefreshTarget.current = null
       if (refreshingReview) setTransferPreparationError(failure.message)
@@ -199,7 +202,7 @@ export function useRheaSwapQuote({
         ) {
           if (!isRheaSwapQuoteFresh(quote)) {
             discard(quote)
-            fail('Quote expired.')
+            fail(SWAP_QUOTE_EXPIRED)
             return
           }
           setQuote(quote)

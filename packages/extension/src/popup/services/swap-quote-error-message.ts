@@ -11,7 +11,11 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-
 export { readNearBalanceShortage }
 
 export { NO_SWAP_ROUTE_NOTICE }
+export const SWAP_APPROVAL_FAILED = english('swap.unableToSwap')
 export const SWAP_PROVIDER_UNAVAILABLE = 'Selected provider unavailable.'
+export const SWAP_SLIPPAGE_SUGGESTION = 'Unable to swap. Try adjusting slippage.'
+export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
+export const SWAP_QUOTE_UNAVAILABLE = 'Quote unavailable. Please try again.'
 
 const PRICE_CHANGED = 'The price changed. Get a new quote.'
 
@@ -24,6 +28,15 @@ export function presentNearBalanceShortage(
   return shortage ? t('swap.notEnoughNear', shortage) : message
 }
 
+export function getSwapQuoteRetryLabel(
+  message: string | null | undefined,
+  t: Translator
+): string | undefined {
+  if (message === SWAP_QUOTE_EXPIRED) return t('swap.newQuote')
+  if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.findProviders')
+  return undefined
+}
+
 export function getSwapQuoteNotice(
   message: string | null | undefined,
   t: Translator = english
@@ -33,7 +46,7 @@ export function getSwapQuoteNotice(
   if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.providerUnavailable')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
-    message === 'Quote expired.' ||
+    message === SWAP_QUOTE_EXPIRED ||
     message === 'Quote expired. Try again.' ||
     message === 'Shield quote expired. Try again.'
   ) {
@@ -123,16 +136,14 @@ export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanc
   if (isNearAccessKeyUnavailableMessage(message)) {
     return english('send.nearAddFullAccessKey')
   }
-  if (message === 'RHEA Swap quote session was not found') {
-    return 'Swap quote expired. Refresh it and try again.'
-  }
+  if (message === 'RHEA Swap quote session was not found') return SWAP_QUOTE_EXPIRED
   const notice = getSwapQuoteNotice(message)
   if (notice) return notice
   if (message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) return message
   if (isSwapQuotePriceMoved(error)) return PRICE_CHANGED
   const reason = readSwapErrorReason(message)
   if (/\bquote (?:has )?expired\b/i.test(message) || /\bquote (?:has )?expired\b/i.test(reason)) {
-    return 'Quote expired.'
+    return SWAP_QUOTE_EXPIRED
   }
   if (message === 'Gas limit is below the estimated gas required') {
     return 'Increase the gas limit in network fee settings.'
@@ -141,7 +152,7 @@ export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanc
     return 'This destination is unavailable for this swap. Choose another asset.'
   }
   if (/\b(?:crossChainTimeoutMs|sameChainTimeoutMs|quoteWaitingTimeMs)\b/i.test(reason)) {
-    return 'Quote unavailable. Please try again.'
+    return SWAP_QUOTE_UNAVAILABLE
   }
   const classified = classifyError(error, symbols)
   if (classified.requestFailure) return classified.userMessage

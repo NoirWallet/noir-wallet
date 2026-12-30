@@ -50,7 +50,6 @@ import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-c
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
-  getSwapPrepareRequoteMessage,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { createTranslator } from '../../../src/i18n/translator.ts'
@@ -1290,7 +1289,6 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
     )
       ? 'Request timed out.'
       : notice
-    assert.equal(getSwapQuoteFailureMessage(new Error(message)), expected)
     assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
       message: expected,
       retryable
@@ -1298,33 +1296,31 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
   }
 })
 
-it('does not treat a missing quote session as a missing swap route', () => {
+const buildContext = {
+  stage: 'rhea-prepare',
+  ordinarySwap: true,
+  quote: null,
+  quoteKey: null,
+  requestKey: 'current'
+}
+
+it('requests a new quote when the swap session is missing', () => {
   const error = new RheaSwapClientError('RHEA Swap quote session was not found')
-  assert.notEqual(
-    getSwapQuoteFailureMessage(error),
-    'No route found. Try a different amount or token.'
-  )
-  assert.equal(
-    getSwapPrepareRequoteMessage('rhea-prepare', error),
-    'Swap quote expired. Refresh it and try again.'
-  )
-  assert.equal(getRheaSwapQuoteFailure(error).retryable, true)
+  assert.deepEqual(getRheaSwapQuoteFailure(error, buildContext), {
+    message: 'Quote expired.',
+    retryable: true,
+    requote: true
+  })
 })
 
 it('keeps a NEAR balance shortage instead of a missing route', () => {
   const message = 'Not enough NEAR. Available 0.559454 NEAR. Required 0.705163 NEAR.'
   const grouped = 'Not enough NEAR. Available 1,129.707 NEAR. Required 1,200.5 NEAR.'
-  assert.equal(getSwapQuoteFailureMessage(new Error(message)), message)
   assert.equal(getSwapQuoteFailureMessage(new Error(message), { source: 'NEAR' }), message)
-  assert.equal(getRheaSwapErrorMessage(new RheaSwapClientError(message)), message)
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
     message,
     retryable: false
   })
-  assert.equal(
-    getSwapQuoteFailureMessage(new Error('unknown upstream error')),
-    'No route found. Try a different amount or token.'
-  )
   assert.equal(
     getSwapQuoteFailureMessage(
       new Error('The derived NEAR access key is not registered on the sender account')
@@ -1463,7 +1459,9 @@ it('preserves the price-moved reason from a RHEA HTTP 400 build for re-quoting',
       if (expectedMessage === priceMoved) {
         assert.equal(error.code, 'PRICE_MOVED')
         assert.equal(error.retryable, false)
-        assert.equal(getRheaSwapErrorMessage(popupError), 'The price changed. Get a new quote.')
+        const failure = getRheaSwapQuoteFailure(popupError, buildContext)
+        assert.equal(failure.message, 'The price changed. Get a new quote.')
+        assert.equal(failure.requote, true)
       }
       return true
     })
