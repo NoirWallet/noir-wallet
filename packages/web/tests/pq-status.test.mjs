@@ -129,8 +129,8 @@ test('a chain’s row gives its status and a date that is still ahead', () => {
       PQ_CHAINS.find(chain => chain.id === id),
       at
     )
-  assert.equal(line('ethereum'), 'Testing · Q1 2027 target')
-  assert.equal(line('ethereum', Date.parse('2027-04-01T00:00:00Z')), 'Testing')
+  assert.equal(line('ethereum'), 'Testing · Mar–Apr 2027 target')
+  assert.equal(line('ethereum', Date.parse('2027-05-01T00:00:00Z')), 'Testing')
   assert.equal(line('near'), 'Live on NEAR · Not in Noir')
   assert.equal(line('hyperevm'), 'Testing · No mainnet date')
   assert.equal(line('plasma'), 'No public plan')
