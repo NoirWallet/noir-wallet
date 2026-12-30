@@ -14,6 +14,7 @@ import { SendFormSlot } from './SendFormLayout'
 import { TransactionNotice } from './TransactionNotice'
 import { TransactionReviewParty } from './TransactionReviewParty'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeConfirmInput,
   type NetworkFeeHandle,
@@ -217,6 +218,7 @@ export function SendTransferView({
   const { asset, family, networkName, feeSymbol, review, selectedRecipient, approving } = state
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, state.review !== null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const titleId = `${family}-send-review-title`
   const balanceKnown = state.balanceKnown ?? true

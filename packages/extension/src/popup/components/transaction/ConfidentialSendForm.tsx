@@ -111,6 +111,7 @@ import {
   quoteAcceptanceLabelFor
 } from '@/popup/components/swap/swap-copy'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -241,6 +242,7 @@ export function ConfidentialSendForm({
   }> | null>(null)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, prepared !== null)
   const quoteReview = useQuoteReview()
   const preparedRef = useRef(prepared)
   preparedRef.current = prepared

@@ -10,6 +10,7 @@ export function createGasStationPreview(
     readonly stationOnly?: boolean
     readonly feePreview: Parameters<typeof createEvmGasStationPreview>[0]['feePreview'] & {
       readonly fundingAmountRaw?: string | null
+      readonly tokenAmountRaw?: string | null
     }
   }
 ): GasStationPanelPreviewModel {

@@ -10,8 +10,10 @@ import {
 } from '@/infrastructure/chains/near'
 import {
   calculateNearActivationFunding,
-  calculateNearGasFunding
+  calculateNearGasFunding,
+  nearTransactionGasYocto
 } from '@/services/gas-station/requirement'
+import { rheaFeePurpose, type PrivateQuotePurpose } from '@/services/swap/rhea/rhea-swap-model'
 import type { Network } from '@/types'
 import type { QuoteRequest } from '@/services/clients/crosschain-dex/protocol'
 import type { ConfidentialFundingPlan } from '@/services/shield/funding/model'
@@ -35,6 +37,7 @@ interface ActionPrincipal {
   /** Native amount or wrap, plus attached deposits. */
   readonly nativePrincipal: string
   readonly spendsNative: boolean
+  readonly transactionGas: string
   /** Missing until the transaction is prepared. */
   readonly maximumFee?: string
 }
@@ -42,10 +45,17 @@ interface ActionPrincipal {
 interface NearGasStationFundingDependencies {
   readonly network: Network
   readonly isUnavailable: () => boolean
-  readonly readQuote: (quoteHandle: string) => Promise<Readonly<{ request: QuoteRequest }>>
-  readonly readPendingSwapFunding: (
-    quoteHandle: string
-  ) => Promise<{ readonly depositsRaw: string; readonly inactiveSenderFeeRaw?: string } | null>
+  readonly readQuote: (quoteHandle: string) => Promise<
+    Readonly<{
+      request: QuoteRequest
+      scope: Readonly<{ purpose?: PrivateQuotePurpose }> | null | undefined
+    }>
+  >
+  readonly readPendingSwapFunding: (quoteHandle: string) => Promise<{
+    readonly depositsRaw: string
+    readonly transactionCount: number
+    readonly inactiveSenderFeeRaw?: string
+  } | null>
   readonly readPendingNearTransfer: (transactionId: string) => Promise<{
     readonly graph: {
       readonly root: {
@@ -143,7 +153,7 @@ async function resolveActionPrincipal(
   dependencies: NearGasStationFundingDependencies
 ): Promise<ActionPrincipal> {
   if (action.kind === 'rhea-swap') {
-    const { request } = await dependencies.readQuote(action.quoteHandle)
+    const { request, scope } = await dependencies.readQuote(action.quoteHandle)
     if (request.fromChain !== 'near') throw new Error('NEAR Gas Station quote is unavailable')
     // Before a batch is prepared only the quoted amount is known. Funding re-reads the prepared batch.
     const pending = await dependencies.readPendingSwapFunding(action.quoteHandle)
@@ -152,6 +162,11 @@ async function resolveActionPrincipal(
       sender: parseNearAccountId(request.sender),
       nativePrincipal: pending?.depositsRaw ?? (spendsNative ? request.amountIn : '0'),
       spendsNative,
+      // Deposits, withdrawals and sends also use swap quotes; only the purpose tells them apart.
+      transactionGas: nearTransactionGasYocto(
+        rheaFeePurpose(scope?.purpose) === 'swap' ? 'swap' : 'transfer',
+        pending?.transactionCount
+      ),
       maximumFee: pending?.inactiveSenderFeeRaw
     }
   }
@@ -169,6 +184,7 @@ async function resolveActionPrincipal(
       nativePrincipal: nearTransferNativePrincipalRaw(assetId, amountRaw, pending.debit),
       spendsNative:
         assetId.endsWith('/slip44:397') || BigInt(pending.debit.wrapAmountRaw ?? '0') > 0n,
+      transactionGas: nearTransactionGasYocto('transfer'),
       maximumFee: pending.debit.maximumFeeRaw
     }
   }
@@ -186,6 +202,7 @@ async function resolveActionPrincipal(
     spendsNative: prepared
       ? prepared.kind === 'intents-deposit' && BigInt(prepared.wrapAmountYocto) > 0n
       : isNativeNearAsset(chainId, assetId, protocolAssetId),
+    transactionGas: nearTransactionGasYocto('transfer'),
     maximumFee: prepared?.maximumFeeYocto
   }
 }
@@ -194,35 +211,39 @@ export async function readNearGasStationFunding(
   action: NearGasStationFundingAction,
   dependencies: NearGasStationFundingDependencies
 ): Promise<NearGasStationFundingResult> {
-  const { sender, nativePrincipal, spendsNative, maximumFee } = await resolveActionPrincipal(
-    action,
-    dependencies
-  )
+  const { sender, nativePrincipal, spendsNative, transactionGas, maximumFee } =
+    await resolveActionPrincipal(action, dependencies)
   const settings = dependencies.readEndpointSettings
     ? await dependencies.readEndpointSettings()
     : undefined
   const network = resolveNearRuntimeNetworkConfig(dependencies.network, settings)
   const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
-  const [account, gasPriceYocto] = await Promise.all([rpc.getAccount(sender), rpc.getGasPrice()])
+  const account = await rpc.getAccount(sender)
+  // Gas Station never funds the native amount or wrap a transaction spends, only attached deposits.
+  if (account && spendsNative && BigInt(account.amountRaw) < BigInt(nativePrincipal)) {
+    throw new Error('Insufficient native balance for transaction principal')
+  }
   if (!account) {
     if (spendsNative) throw new Error('Insufficient native balance for transaction principal')
     return Object.freeze({
       sourceAddress: sender,
       accountActive: false,
+      gasAmountRaw: transactionGas,
       amountRaw: calculateNearActivationFunding({
         attachedDeposits: nativePrincipal,
         maximumNetworkFee: maximumFee ?? '0',
-        gasPriceYocto
+        transactionGas
       })
     })
   }
   return Object.freeze({
     sourceAddress: sender,
     accountActive: true,
+    gasAmountRaw: transactionGas,
     amountRaw: calculateNearGasFunding({
       nativeBalance: account.amountRaw,
       nativePrincipal,
-      gasPriceYocto
+      transactionGas
     })
   })
 }

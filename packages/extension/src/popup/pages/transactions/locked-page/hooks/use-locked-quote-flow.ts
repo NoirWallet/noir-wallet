@@ -94,6 +94,7 @@ import {
   type NetworkFeeHandle,
   type NetworkFeeState
 } from '@/popup/pages/gas-station/gas-panel'
+import { useNetworkFeePayerReset } from '@/popup/pages/gas-station/gas-panel'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
@@ -251,6 +252,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, viewStep !== 'input')
 
   useEffect(() => {
     reset()

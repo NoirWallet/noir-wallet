@@ -334,6 +334,7 @@ export type NearGasStationFundingAction =
 
 export interface NearGasStationFundingResult {
   readonly amountRaw: string
+  readonly gasAmountRaw: string
   readonly sourceAddress: string
   readonly accountActive: boolean
 }

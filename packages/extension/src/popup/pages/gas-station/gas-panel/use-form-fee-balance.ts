@@ -19,7 +19,7 @@ export function useGasStationFormFeeBalance(input: {
   readonly standardFeeAmountRaw?: string | null
   readonly nativeDecimals?: number
   readonly payer?: 'token' | 'station'
-  /** NEAR token-tab expected consumption; station freeze still uses `feeAmountRaw`. */
+  /** NEAR token-tab gas budget; station freeze still uses `feeAmountRaw`. */
   readonly tokenFeeAmountRaw?: string | null
 }): {
   readonly available: string | null
