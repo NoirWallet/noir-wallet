@@ -19,6 +19,7 @@ import {
   applyParsedTransactionMutation,
   backfillConfidentialEvmOrigin,
   collectKnownTransactionEvents,
+  isGasStationFundingActivityGraph,
   matchesTransactionProtocol,
   parseEvmActivityPrune,
   parseTransactionListQuery,
@@ -231,6 +232,27 @@ export class InMemoryTransactionRepository implements TransactionRepository {
       return graph ? [graph] : []
     })
     return this.deleteAccountTransactions(accountKey, selectPrunableEvmActivity(graphs, prune))
+  }
+
+  async deleteUnsignedGasStationActivity(
+    scopeValue: TransactionAccountScope,
+    transactionIdValue: TransactionId
+  ): Promise<boolean> {
+    const { scope, transactionId } = parseTransactionRepositoryIdentity(
+      scopeValue,
+      transactionIdValue
+    )
+    const graph = this.graphs.get(transactionId)
+    if (
+      !graph ||
+      !transactionGraphMatchesScope(graph, scope) ||
+      graph.root.status !== 'created' ||
+      !isGasStationFundingActivityGraph(graph)
+    ) {
+      return false
+    }
+    this.deleteAccountTransactions(transactionScopeKey(scope), [transactionId])
+    return true
   }
 
   async deleteByAccountScope(scopeValue: TransactionAccountScope): Promise<number> {

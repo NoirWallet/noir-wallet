@@ -73,20 +73,14 @@ import { useTranslation } from '@/i18n'
 import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
 import {
+  applyConfidentialFundingFeeSelection,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier
 } from '@/services/shield/funding/client'
-import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
-import {
-  resolveGasPayerBalanceNotice,
-  useGasStationFormFeeBalance,
-  useGasStationSupport
-} from '@/popup/pages/gas-station/gas-panel'
 import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import { formatSymbol } from '@/lib/format'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
 import { resolveZcashTransferAvailability } from '@/services/send/transfer-availability'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
@@ -572,16 +566,10 @@ export function usePrivateSwap(
     previewState.preview && to
       ? formatBaseUnitDecimalAmount(previewState.preview.amountOutRaw, to.asset.metadata.decimals)
       : ''
-  const gasStationSupported = useGasStationSupport({
-    chainId: from?.chain.chain.id,
-    family: from?.chain.chain.family,
-    sourceDomain: previewRequest?.sourceDomain ?? 'shield'
-  })
   const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection) ?? {
     kind: 'tier' as const,
     tier: 'standard' as const
   }
-  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
   const nativeFeeAsset =
     from && portfolio
       ? (portfolio.assets.find(
@@ -589,17 +577,15 @@ export function usePrivateSwap(
         ) ?? null)
       : null
   const { customGas, picker: feePicker } = swapFeeControls(from?.chain.chain.family)
-  const formFeeRequest =
-    previewRequest && (gasStationSupported || customGas)
-      ? {
-          ...previewRequest,
-          feeSelection:
-            gasFeeSelection.kind === 'tier'
-              ? { kind: 'tier' as const, tier: 'standard' as const }
-              : gasFeeSelection,
-          ...(gasStationSupported ? { stationPaysGas: true } : {})
-        }
-      : previewRequest
+  const formFeeRequest = useMemo(
+    () =>
+      previewRequest &&
+      applyConfidentialFundingFeeSelection(
+        previewRequest,
+        gasFeeSelection.kind === 'tier' ? { kind: 'tier', tier: 'standard' } : gasFeeSelection
+      ),
+    [previewRequest, gasFeeSelection]
+  )
   const formNetworkFee = useBalanceTransferEstimate({
     enabled: Boolean(
       confidentialActive && formFeeRequest && previewState.preview && !previewState.loading
@@ -615,87 +601,6 @@ export function usePrivateSwap(
       getTransferDomainBalanceRaw(nativeFeeAsset, 'private') ??
       '0')
     : '0'
-  const confidentialSourceAddress =
-    from &&
-    (activeAccount?.networks
-      .find(item => item.chain.id === from.chain.chain.id)
-      ?.addresses.find(address => address.preferredForReceive)?.value ??
-      '')
-  const stationFeeAmountRaw =
-    from?.chain.chain.family === 'near' && currentFormFee
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: nativeFeeRaw,
-          nativePrincipal:
-            from.asset.asset.kind === 'native' ? (previewRequest?.source.amountRaw ?? '0') : '0',
-          maximumNetworkFee: currentFormFee.raw,
-          storageReserve: currentFormFee.storageReserveRaw,
-          attachedDeposits: currentFormFee.attachedDepositsRaw
-        })
-      : (currentFormFee?.raw ?? null)
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: confidentialActive && gasStationSupported && Boolean(currentFormFee),
-    walletId,
-    networkMode: currentNetwork,
-    chainId: from?.chain.chain.id ?? '',
-    feeAmountRaw: stationFeeAmountRaw,
-    standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
-    nativeDecimals: nativeFeeAsset?.metadata.decimals,
-    feeLoading: formNetworkFee.loading,
-    l1FeeWei: formNetworkFee.value?.l1FeeWei,
-    payer: gasPayer
-  })
-  const confidentialGasNotice =
-    confidentialActive &&
-    from?.asset.asset.kind === 'token' &&
-    nativeFeeAsset &&
-    previewRequest &&
-    !formNetworkFee.loading &&
-    currentFormFee !== null
-      ? resolveGasPayerBalanceNotice(
-          {
-            payer: gasStationSupported ? gasPayer : 'token',
-            nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
-            nativeAvailableRaw: nativeFeeRaw,
-            feeRaw: currentFormFee.raw,
-            l1FeeWei: formNetworkFee.value?.l1FeeWei,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
-        )
-      : null
-  const confidentialStationPayment =
-    confidentialActive &&
-    gasStationSupported &&
-    previewRequest &&
-    previewState.preview &&
-    currentFormFee &&
-    from &&
-    to &&
-    confidentialSourceAddress &&
-    nativeFeeAsset
-      ? {
-          request: {
-            ...previewRequest,
-            feeSelection: gasFeeSelection,
-            stationPaysGas: true
-          },
-          feeRaw: currentFormFee.raw,
-          storageReserveRaw: currentFormFee.storageReserveRaw ?? '0',
-          attachedDepositsRaw: currentFormFee.attachedDepositsRaw ?? '0',
-          l1FeeWei: formNetworkFee.value?.l1FeeWei ?? null,
-          sourceAddress: confidentialSourceAddress,
-          nativeBalanceRaw: nativeFeeRaw,
-          nativeFeeAssetId: nativeFeeAsset.asset.id,
-          nativePrincipal:
-            from.asset.asset.kind === 'native' ? previewRequest.source.amountRaw : '0',
-          expiresAt: previewState.preview.expiresAt,
-          chainId: from.chain.chain.id,
-          family: from.chain.chain.family === 'near' ? ('near' as const) : ('evm' as const),
-          assetId: from.asset.asset.id,
-          recipientChainId: to.chain.chain.id
-        }
-      : null
   const fromPrice = fromToken
     ? findCatalogPrice(prices, fromToken, currentNetwork, 'confidential')?.priceUsd
     : undefined
@@ -996,8 +901,7 @@ export function usePrivateSwap(
         previewRequest &&
         previewState.preview &&
         !previewState.loading &&
-        !formNetworkFee.loading &&
-        !confidentialGasNotice
+        !formNetworkFee.loading
       ),
       canSwitchTokens: canReverseConfidential,
       reverseUnavailableReason: canReverseConfidential
@@ -1006,7 +910,7 @@ export function usePrivateSwap(
           ? (confidentialReverseUnavailableReason ?? t('swap.reverseUnavailable'))
           : null,
       quoting: previewState.loading || formNetworkFee.loading,
-      quoteError: keyNotice ?? confidentialGasNotice ?? previewState.error,
+      quoteError: keyNotice ?? previewState.error,
       appFee:
         previewState.preview?.appFeeBps && previewRequest
           ? {
@@ -1026,16 +930,12 @@ export function usePrivateSwap(
       feePicker: customGas ? feePicker : null,
       feeUnavailable: Boolean(formFeeRequest && !currentFormFee && !formNetworkFee.loading),
       feeError: formNetworkFee.error,
-      gasStationSupported,
-      gasChainId: from?.chain.chain.id ?? '',
-      gasFeeAmountRaw: stationFeeAmountRaw,
+      gasFeeAmountRaw: currentFormFee?.raw ?? null,
       gasFeeLoading: formNetworkFee.loading,
       gasNativeDecimals: nativeFeeAsset?.metadata.decimals ?? 18,
       gasNativeSymbol: nativeFeeAsset?.metadata.symbol ?? '',
       gasFeeSelection,
       gasFeeDetails: clusterNetworkFeeDetails(formNetworkFee.value),
-      confidentialIntentKey: previewRequest ? JSON.stringify(previewRequest) : '',
-      confidentialStationPayment,
       maxDisabledReason: confidentialMaximum.selectableAmount === null ? t('swap.noBalance') : null,
       catalogError: false,
       tokensLoading: catalogLoading && !fromToken,
@@ -1061,20 +961,16 @@ export function usePrivateSwap(
     amountIn,
     decimals,
     canManageNear,
-    confidentialGasNotice,
-    confidentialStationPayment,
     currentFormFee,
     formFeeRequest,
     formNetworkFee.error,
     formNetworkFee.loading,
     formNetworkFee.value,
     gasFeeSelection,
-    gasStationSupported,
     customGas,
     feePicker,
     nativeFeeAsset,
     nearMessageKey,
-    stationFeeAmountRaw,
     catalogLoading,
     confidentialActive,
     confidentialDestinationRows,
@@ -1318,7 +1214,8 @@ export function usePrivateSwap(
           nativeZecRecipient,
           nativeZecDestination,
           slippageBps,
-          stationPayment: confidentialStationPayment,
+          nativeFeeAsset,
+          nativeFeeRaw,
           draftKey: JSON.stringify([
             walletSourcesScope,
             from?.asset.asset.id,

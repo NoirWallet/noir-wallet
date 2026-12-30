@@ -6,24 +6,37 @@ import { noirIdentityMessage, type NoirIdentityIntent } from '@/core/worker/noir
 import { forwardKeyringRpcToOffscreen } from '@/infrastructure/worker/client'
 import type { RPCSchema } from '@/core/worker/types'
 import { nearTransferSigningWallet, readStoredNearImplicitAddress } from '@/core/chains/near'
-import { parseNearAccessKeyChainId } from '@/core/chains/near/access-keys'
 import { nearAccessKeys } from '@/infrastructure/chains/near/access-keys/storage'
+import { parseNearAccessKeyChainId, sameNearChainPublicKey } from '@/core/chains/near/access-keys'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/near/runtime-config'
+import {
+  createConfiguredNearRpcClient,
+  nearChainAccessKeysFromList
+} from '@/infrastructure/chains/near'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import {
   NearMultichainSigningClient,
+  readNearFullAccessKey,
   type NearStoredSigner
 } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToBase64 } from '@/lib/bytes'
 import type { StorageV2ReadRepository } from '@/core/storage/storage-v2-repository'
+import {
+  isGasStationNearProof,
+  isGasStationNearSignature,
+  parseGasStationNearPublicKey
+} from '@/lib/gas-station-near-proof'
+import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import type { Network } from '@/types'
 import { credentialSession } from '../wallet/credential-session'
 import {
+  gasStationNearWalletKeys,
   gasStationSignerFields,
   resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
-  selectGasStationNearEd25519Signer,
+  selectGasStationNearSigner,
   type GasStationIdentityProof,
   type GasStationSigner
 } from '@/core/gas-station/signer-selection'
@@ -36,12 +49,14 @@ const repository = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
 const nearSigner = new NearMultichainSigningClient({
   credentials: credentialSession,
-  resolveSigner: locateGasStationNearEd25519Signer
+  resolveSigner: locateGasStationNearSigner,
+  readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+    gasStationNearRpc().getAccessKey(accountId, publicKey, signal)
+  )
 })
 const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
-const NEAR_FULL_ACCESS_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
-const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const nearRpcClients = new Map<string, ReturnType<typeof createConfiguredNearRpcClient>>()
 let identityOperation: Promise<void> = Promise.resolve()
 
 function serializeIdentity<T>(work: () => Promise<T>): Promise<T> {
@@ -53,19 +68,60 @@ function serializeIdentity<T>(work: () => Promise<T>): Promise<T> {
   return task
 }
 
-async function locateGasStationNearEd25519Signer(input: {
+function gasStationNearNetwork(chainId: string): Network {
+  if (chainId === 'near:mainnet') return 'mainnet'
+  if (chainId === 'near:testnet') return 'testnet'
+  throw new Error('NEAR Gas Station signing wallet is unavailable')
+}
+
+function gasStationNearRpc(
+  chainId: string = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
+): ReturnType<typeof createConfiguredNearRpcClient> {
+  const cached = nearRpcClients.get(chainId)
+  if (cached) return cached
+  const network = resolveNearRuntimeNetworkConfig(gasStationNearNetwork(chainId))
+  const client = createConfiguredNearRpcClient({
+    chainId: network.chainId,
+    rpcUrl: network.rpcUrl
+  })
+  nearRpcClients.set(chainId, client)
+  return client
+}
+
+async function listGasStationNearChainKeys(chainId: string, address: string) {
+  const rpc = gasStationNearRpc(chainId)
+  await rpc.assertExpectedChain()
+  return nearChainAccessKeysFromList(await rpc.listAccessKeys(address))
+}
+
+async function assertGasStationNearFullAccessKey(
+  chainId: string,
+  address: string,
+  publicKey: string
+): Promise<void> {
+  const chainKeys = await listGasStationNearChainKeys(chainId, address)
+  const matched = chainKeys.find(
+    key => key.permission === 'full-access' && sameNearChainPublicKey(key.publicKey, publicKey)
+  )
+  if (!matched) throw new Error('NEAR Gas Station requires a FullAccess key')
+}
+
+async function locateGasStationNearSigner(input: {
   readonly keyDomainId: string
   readonly chainId: string
   readonly accountIndex: number
+  readonly accountId?: string
 }): Promise<NearStoredSigner | null> {
-  if (input.chainId !== 'near:mainnet' && input.chainId !== 'near:testnet') return null
+  if (input.chainId !== 'near:mainnet' && input.chainId !== 'near:testnet') {
+    throw new Error('NEAR Gas Station signing wallet is unavailable')
+  }
   const snapshot = await readActiveStorageV2Snapshot(repository)
-  if (!snapshot) return null
+  if (!snapshot) throw new Error('NEAR Gas Station signing wallet is unavailable')
   const accounts = snapshot.accounts.filter(
     account =>
       account.keyDomainId === input.keyDomainId && account.accountIndex === input.accountIndex
   )
-  if (accounts.length === 0) return null
+  if (accounts.length === 0) throw new Error('NEAR Gas Station signing wallet is unavailable')
   if (accounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
   const account = accounts[0]
   const chainAccounts = snapshot.chainAccounts.filter(
@@ -74,16 +130,19 @@ async function locateGasStationNearEd25519Signer(input: {
       candidate.scope.accountId === account.id &&
       candidate.scope.chainId === input.chainId
   )
-  if (chainAccounts.length === 0) return null
+  if (chainAccounts.length === 0) throw new Error('NEAR Gas Station signing wallet is unavailable')
   if (chainAccounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
   const chainAccount = chainAccounts[0]
-  if (chainAccount.identity.kind !== 'account-identifier') return null
+  if (chainAccount.identity.kind !== 'account-identifier') {
+    throw new Error('NEAR Gas Station signing wallet is unavailable')
+  }
   const keyDomain = snapshot.keyDomains.find(candidate => candidate.id === input.keyDomainId)
   if (!keyDomain) throw new Error('NEAR signing wallet is missing')
   const source = keyDomain.source
   if (source.kind !== 'software' && source.kind !== 'hardware' && source.kind !== 'private-key') {
     throw new Error('NEAR Gas Station signing wallet is unavailable')
   }
+  const address = (input.accountId ?? chainAccount.identity.value).toLowerCase()
   const wallet = nearTransferSigningWallet({
     walletKind: source.kind,
     nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
@@ -94,15 +153,18 @@ async function locateGasStationNearEd25519Signer(input: {
     accountId: account.id,
     chainId: parseNearAccessKeyChainId(input.chainId)
   })
-  const selected = selectGasStationNearEd25519Signer({
-    records: scope.records,
-    walletEd25519PublicKey: wallet?.ed25519PublicKey
+  const selected = selectGasStationNearSigner({
+    chainKeys: await listGasStationNearChainKeys(input.chainId, address),
+    walletKeys: gasStationNearWalletKeys({
+      records: scope.records,
+      walletEd25519PublicKey: wallet?.ed25519PublicKey
+    }),
+    primaryPublicKey: scope.primaryPublicKey
   })
-  if (!selected) return null
   return {
     resolved: {
-      scheme: 'ed25519',
-      signer: selected.signer as NearStoredSigner['resolved']['signer'],
+      scheme: selected.scheme,
+      signer: selected.signer,
       publicKey: selected.publicKey
     },
     walletKind: source.kind,
@@ -232,6 +294,13 @@ export async function signNearGasStationMessage(input: {
 }> {
   const key = parseKeyDomainId(input.keyDomainId)
   const address = input.address.toLowerCase()
+  if (input.privateExecution) {
+    const pea = await nearSigner.deriveNearPea(key, input.accountIndex)
+    if (pea.address.toLowerCase() !== address) {
+      throw new Error('NEAR Gas Station signature unavailable')
+    }
+    await assertGasStationNearFullAccessKey(input.chainId, address, pea.publicKey)
+  }
   const { bytes, nonce } = createNearGasStationNonce()
   const prepared = await nearSigner.prepare(key, {
     kind: input.privateExecution ? 'pea-near-message' : 'near-nep413-message',
@@ -252,14 +321,14 @@ export async function signNearGasStationMessage(input: {
   try {
     const fields = prepared.summary.fields as Readonly<Record<string, unknown>>
     const message = fields.message as { encoding?: string; value?: string } | undefined
+    const preparedPublicKey = parseGasStationNearPublicKey(fields.publicKey)
     if (
       prepared.execution.kind !== 'internal' ||
       prepared.summary.schema !== 'near.nep413-message.v1' ||
       String(fields.signerId ?? '').toLowerCase() !== address ||
       fields.recipient !== GAS_STATION_ONE_CLICK.walletDomain ||
       fields.nonceBase64 !== nonce ||
-      typeof fields.publicKey !== 'string' ||
-      !NEAR_FULL_ACCESS_PUBLIC_KEY.test(fields.publicKey) ||
+      !preparedPublicKey ||
       message?.encoding !== 'utf8' ||
       message.value !== input.message ||
       prepared.summary.review.level === 'blocked' ||
@@ -274,9 +343,13 @@ export async function signNearGasStationMessage(input: {
       signed.signature.encoding !== 'base64' ||
       signed.address?.toLowerCase() !== address ||
       typeof signed.publicKey !== 'string' ||
-      !NEAR_FULL_ACCESS_PUBLIC_KEY.test(signed.publicKey) ||
-      !NEAR_SIGNATURE.test(signed.signature.value)
+      signed.publicKey !== preparedPublicKey ||
+      !isGasStationNearSignature(signed.signature.value, signed.publicKey)
     ) {
+      throw new Error('Wrong NEAR Gas Station signer')
+    }
+    await assertGasStationNearFullAccessKey(input.chainId, address, signed.publicKey)
+    if (!isGasStationNearProof(signed.publicKey, nonce, signed.signature.value)) {
       throw new Error('Wrong NEAR Gas Station signer')
     }
     return {

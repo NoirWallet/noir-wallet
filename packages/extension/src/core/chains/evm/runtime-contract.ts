@@ -36,6 +36,7 @@ export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'network-unavailable',
   'nonce-queue-unavailable',
   'replacement-unavailable',
+  'user-rejected',
   'request-failed'
 ] as const)
 
@@ -62,6 +63,7 @@ const ERROR_MESSAGES: Readonly<Record<EvmWalletRuntimeErrorCode, string>> = Obje
   'network-unavailable': 'The EVM network is unavailable',
   'nonce-queue-unavailable': 'Unable to verify the send queue. Try again.',
   'replacement-unavailable': 'This transaction is no longer available for replacement',
+  'user-rejected': 'The EVM signing request was rejected',
   'request-failed': 'The EVM wallet request failed'
 })
 

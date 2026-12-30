@@ -12,10 +12,12 @@ import {
   parseTransactionSegmentId
 } from '../../../../src/core/transactions/domain/index.ts'
 import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/solana-transaction-graph.ts'
+import { mapSolanaWalletRuntimeError } from '../../../../src/background/chains/solana/solana-wallet-runtime-error.ts'
 import {
   createSolanaWalletClient,
   SolanaWalletClientError
 } from '../../../../src/services/chains/solana/solana-wallet-client.ts'
+import { getSolanaSendApprovalError } from '../../../../src/services/send/solana-send-validation.ts'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
@@ -156,4 +158,16 @@ test('rejects malformed client inputs and non-canonical runtime errors', async (
       amountRaw: '5000'
     })
   ).rejects.toMatchObject({ code: 'invalid-response' })
+})
+
+test('maps a Ledger signature rejection to the Solana send sentence', () => {
+  expect(mapSolanaWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+    code: 'user-rejected',
+    message: 'The Solana signing request was rejected'
+  })
+  expect(
+    getSolanaSendApprovalError(
+      new SolanaWalletClientError('user-rejected', 'The Solana signing request was rejected')
+    )
+  ).toBe('You rejected the signature. Review this action again.')
 })

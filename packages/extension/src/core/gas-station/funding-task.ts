@@ -55,6 +55,17 @@ export type GasStationFundingContinuation =
       sourceAddress: string
     }>
   | Readonly<{
+      kind: 'near-private-send'
+      source: 'main' | 'incognito'
+      assetId: string
+      amountRaw: string
+      recipient: string
+      slippageTolerance: number
+      deadline: string
+      quote: unknown
+      sourceAddress: string
+    }>
+  | Readonly<{
       kind: 'swap'
       quoteHandle: string
       binding: RheaSwapTransactionBinding
@@ -121,7 +132,7 @@ export interface GasStationFundingTask {
 
 export type GasStationFundingResult =
   | Readonly<{
-      kind: 'public-send'
+      kind: 'public-send' | 'near-private-send'
       transactionId: string
       transactionHash?: string
       status: string
@@ -133,6 +144,7 @@ export type GasStationFundingResult =
       transactionHash?: string
       status: string
       combined?: boolean
+      /** `transactionId` is a broadcast approval whose allowance has not confirmed; no swap was sent. */
       approvalPending?: boolean
     }>
   | Readonly<{
@@ -313,4 +325,14 @@ export interface GasStationFundingStartInput {
   readonly expiresAt: number
   readonly continuation: GasStationFundingContinuation
   readonly activity: GasStationFundingActivityIntent
+}
+
+export type NearGasStationFundingAction =
+  | Readonly<{ kind: 'rhea-swap'; quoteHandle: string }>
+  | Readonly<{ kind: 'near-transfer'; transactionId: string }>
+  | Readonly<{ kind: 'confidential-plan'; planId: string }>
+
+export interface NearGasStationFundingResult {
+  readonly amountRaw: string
+  readonly sourceAddress: string
 }

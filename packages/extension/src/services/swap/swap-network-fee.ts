@@ -7,7 +7,8 @@ import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
   prepareRheaBitcoinDeposit,
-  type PendingRheaEvmAfterApproval
+  type PendingRheaEvmAfterApproval,
+  type RheaEvmFeeEstimate
 } from '@/services/swap/rhea/rhea-review'
 import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { ExecutionMode as QuoteDepositExecutionMode } from '@/core/accounts/execution-identity'
@@ -17,8 +18,10 @@ import {
 } from '@/services/swap/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/services/swap/swap-page-model'
 import { retrySwapRead, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
+import { readNearGasStationFunding } from '@/services/gas-station/near-funding-client'
 import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
 import {
+  displayedEvmMaximumFeeWei,
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
 } from '@/services/send/network-fee-presentation'
@@ -186,24 +189,25 @@ export async function estimateSwapFormNearFee(input: {
     if (signing.kind !== 'batch') {
       throw new Error('The source wallet does not support this swap route.')
     }
-    const maximumNetworkFee = signing.review.networkFeeYocto
+    const maximumNetworkFee = signing.review.maximumFeeYocto
     const storageReserve = signing.review.storageReserveYocto
     const attachedDeposits = signing.review.attachedDepositsYocto
+    const funding = await readNearGasStationFunding({
+      kind: 'rhea-swap',
+      quoteHandle: input.review.quoteHandle
+    }).catch(() => null)
+    if (!input.isCurrent()) return null
     return {
       amount: formatBaseUnitAmount(
-        maximumNetworkFee,
+        signing.review.networkFeeYocto,
         input.source.networkFeeAsset.metadata.decimals
       ),
       symbol: input.source.networkFeeAsset.metadata.symbol,
-      amountRaw: maximumNetworkFee,
+      amountRaw: signing.review.networkFeeYocto,
       maximumNetworkFee,
       storageReserve,
       attachedDeposits,
-      fundingAmountRaw: batchFundingAmount(input.source, input.review.amountIn, {
-        maximumNetworkFee,
-        storageReserve,
-        attachedDeposits
-      })
+      fundingAmountRaw: funding?.amountRaw ?? null
     }
   } finally {
     await rheaSwapClient.cancelExecution(input.binding.quoteHandle).catch(() => {})
@@ -268,6 +272,93 @@ export function swapFormEvmTierMaximumFeeWei(
   preview: SwapFormEvmFeePreview
 ): Partial<Record<NetworkFeeTier, string>> | undefined {
   return preview.tierMaximumFeeWei ?? combinedSwapFormTierFees(preview)
+}
+
+/**
+ * Rebuild a review estimate from a wallet-paid approval when Gas Station has
+ * not re-estimated yet. Combined approval+swap still needs the swap fee.
+ */
+export function rheaEvmPreparedReviewEstimate(input: {
+  readonly stationEstimate: RheaEvmFeeEstimate | null
+  readonly preparedFeeEstimate: EvmFeeEstimate | null
+  readonly afterApproval: PendingRheaEvmAfterApproval | null
+  readonly selection: EvmFeeSelection
+}): RheaEvmFeeEstimate | null {
+  if (input.stationEstimate) return input.stationEstimate
+  if (!input.preparedFeeEstimate) return null
+  const combined = input.afterApproval?.combined
+  return {
+    maximumNetworkFee: combined
+      ? (combined.limit.approvalFeeWei + combined.limit.swapFeeWei).toString()
+      : input.preparedFeeEstimate.maximumFeeWei,
+    feeEstimate: input.preparedFeeEstimate,
+    feeSelection: combined?.feeSelection ?? input.selection,
+    afterApproval: input.afterApproval
+  }
+}
+
+/** Combined approval+swap fee for Gas Station reservation and review display. */
+export function rheaEvmReviewMaximumFeeWei(
+  estimate: RheaEvmFeeEstimate,
+  selection: EvmFeeSelection
+): string {
+  if (!estimate.afterApproval?.combined) {
+    return (
+      displayedEvmMaximumFeeWei(selection, estimate.feeEstimate, estimate.maximumNetworkFee) ??
+      estimate.maximumNetworkFee
+    )
+  }
+  if (selection.kind === 'tier') {
+    const combinedTiers = combinedSwapFormTierFees({
+      amount: '',
+      symbol: '',
+      amountRaw: estimate.maximumNetworkFee,
+      feeSelection: estimate.feeSelection,
+      feeEstimate: estimate.feeEstimate,
+      afterApproval: estimate.afterApproval
+    })
+    const tierFee = combinedTiers?.[selection.tier]
+    if (tierFee) return tierFee
+  }
+  return estimate.maximumNetworkFee
+}
+
+/** Most a prepared transfer can spend on fees, including the swap that follows a combined approval. */
+export function rheaEvmPreparedMaximumFeeWei(
+  preparedMaximumFeeWei: string,
+  afterApproval: PendingRheaEvmAfterApproval | null
+): string {
+  const limit = afterApproval?.combined?.limit
+  return limit ? (limit.approvalFeeWei + limit.swapFeeWei).toString() : preparedMaximumFeeWei
+}
+
+/** Whether a prepared transfer stays within the fee and approval steps the user reviewed. */
+export function rheaEvmPreparationMatchesReview(
+  prepared: {
+    readonly maximumFeeWei: string
+    readonly afterApproval: PendingRheaEvmAfterApproval | null
+  },
+  reviewed: {
+    readonly maximumFeeWei: string | null
+    readonly afterApproval: PendingRheaEvmAfterApproval | null
+  }
+): boolean {
+  const next = prepared.afterApproval
+  const previous = reviewed.afterApproval
+  if (
+    Boolean(next) !== Boolean(previous) ||
+    Boolean(next?.combined) !== Boolean(previous?.combined) ||
+    next?.approval.token !== previous?.approval.token ||
+    next?.approval.spender !== previous?.approval.spender ||
+    next?.approval.amountRaw !== previous?.approval.amountRaw
+  ) {
+    return false
+  }
+  return (
+    reviewed.maximumFeeWei === null ||
+    BigInt(rheaEvmPreparedMaximumFeeWei(prepared.maximumFeeWei, next)) <=
+      BigInt(reviewed.maximumFeeWei)
+  )
 }
 
 function combinedSwapFormTierFees(

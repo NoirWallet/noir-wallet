@@ -109,6 +109,71 @@ export const hardwareMessages = {
     'Ledger에서 다른 화면을 닫은 후 다시 시도하세요.',
     '請先關閉 Ledger 上的其他畫面，再試一次。'
   ],
+  ledgerDisconnected: [
+    'Ledger disconnected. Reconnect and unlock it, then try again.',
+    'Ledger 연결이 끊어졌습니다. 다시 연결하고 잠금을 해제한 다음 다시 시도하세요.',
+    'Ledger 已中斷連線。請重新連接並解鎖後再試一次。'
+  ],
+  ledgerSameDeviceMissing: [
+    'Could not find the same Ledger. Connect it again.',
+    '같은 Ledger를 찾지 못했습니다. 다시 연결하세요.',
+    '找不到同一台 Ledger。請重新連接。'
+  ],
+  ledgerAccountChanged: [
+    'Ledger account changed. Select the account again.',
+    'Ledger 계정이 변경되었습니다. 계정을 다시 선택하세요.',
+    'Ledger 帳戶已變更。請重新選擇帳戶。'
+  ],
+  unlockLedgerRetry: [
+    'Unlock your Ledger, then try again.',
+    'Ledger 잠금을 해제한 다음 다시 시도하세요.',
+    '請解鎖您的 Ledger，然後再試一次。'
+  ],
+  ledgerNoResponse: [
+    'Your Ledger did not respond. Check the device, then try again.',
+    'Ledger가 응답하지 않았습니다. 기기를 확인한 다음 다시 시도하세요.',
+    'Ledger 沒有回應。請檢查裝置後再試一次。'
+  ],
+  openLedgerAppRetry: [
+    'Open the {app} app on your Ledger, then try again.',
+    'Ledger에서 {app} 앱을 연 다음 다시 시도하세요.',
+    '請在 Ledger 上開啟 {app} 應用程式，然後再試一次。'
+  ],
+  ledgerImportFailed: [
+    'Could not continue with this Ledger. Check the device, then try again.',
+    '이 Ledger로 계속할 수 없습니다. 기기를 확인한 다음 다시 시도하세요.',
+    '無法繼續使用此 Ledger。請檢查裝置後再試一次。'
+  ],
+  ledgerActionRefused: [
+    'The action was cancelled on your Ledger. Try again and approve it on the device.',
+    'Ledger에서 작업이 취소되었습니다. 다시 시도하고 기기에서 승인하세요.',
+    '已在 Ledger 上取消此操作。請再試一次，並在裝置上核准。'
+  ],
+  ledgerAppMissing: [
+    'The {app} app is not installed on this Ledger. Install it in Ledger Wallet, then try again.',
+    '이 Ledger에 {app} 앱이 설치되어 있지 않습니다. Ledger Wallet에서 설치한 다음 다시 시도하세요.',
+    '此 Ledger 尚未安裝 {app} 應用程式。請在 Ledger Wallet 中安裝後再試一次。'
+  ],
+  ledgerAppMissingGeneric: [
+    'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.',
+    '이 체인용 앱이 Ledger에 설치되어 있지 않습니다. Ledger Wallet에서 설치한 다음 다시 시도하세요.',
+    '此鏈所需的應用程式尚未安裝在 Ledger 上。請在 Ledger Wallet 中安裝後再試一次。'
+  ],
+  ledgerLostStatus: [
+    'Your Ledger did not finish this request. Unlock the device, keep the correct app open, and try again.',
+    'Ledger가 이 요청을 완료하지 못했습니다. 기기 잠금을 해제하고 올바른 앱을 연 상태로 다시 시도하세요.',
+    'Ledger 未完成此請求。請解鎖裝置、保持正確的應用程式開啟，然後再試一次。'
+  ],
+  ledgerLostStatusApp: [
+    'The {app} app did not finish this request. Unlock your Ledger, keep {app} open, and try again.',
+    '{app} 앱이 이 요청을 완료하지 못했습니다. Ledger 잠금을 해제하고 {app}을 연 상태로 다시 시도하세요.',
+    '{app} 應用程式未完成此請求。請解鎖 Ledger、保持 {app} 開啟，然後再試一次。'
+  ],
+  nanoSUnsupported: [
+    'Ledger Nano S is not supported by the Zcash app.',
+    'Zcash 앱은 Ledger Nano S를 지원하지 않습니다.',
+    'Zcash 應用程式不支援 Ledger Nano S。'
+  ],
   selectAccount: ['Select an account', '계정 선택', '選擇帳戶'],
   accountNumber: ['Account {index}', '계정 {index}', '帳戶 {index}'],
   derivationMode: ['Derivation mode', '파생 방식', '衍生模式'],

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatSymbol } from '@/lib/format'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
@@ -13,7 +14,6 @@ import {
   TransactionReviewView,
   type TransactionReviewRow
 } from '@/popup/components/transaction/TransactionReviewView'
-import { gasStationSubmissionCopy } from '@/popup/pages/gas-station/gas-panel'
 import { getCrossChainSendRouteCost } from '@/services/send/cross-chain-send-assets'
 import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
 import {
@@ -27,16 +27,19 @@ export function BalanceTransferReview({
   title,
   accountName,
   networkFee,
+  feeControl,
   onCancel
 }: {
   readonly flow: ReturnType<typeof useLockedQuoteFlow>
   readonly title: string
   readonly accountName?: string
   readonly networkFee?: { readonly amount: string; readonly symbol: string } | null
+  readonly feeControl?: ReactNode
   readonly onCancel: () => void
 }) {
   const { t } = useTranslation()
-  const { state, walletOwnedSource: source, quoteAcceptanceLabel, gas } = flow
+  const { state, walletOwnedSource: source, quoteAcceptanceLabel } = flow
+  const feeState = flow.managedFee ? flow.feeState : null
   const { review, tokenIn, tokenOut, pendingApproval, sending, preparing } = state
   if (!source || !review || !tokenIn || !tokenOut) return null
 
@@ -99,12 +102,18 @@ export function BalanceTransferReview({
   if (networkFee) {
     rows.push({
       label: t('send.networkFee'),
-      content: <AmountDisplay value={networkFee.amount} symbol={networkFee.symbol} profile="fee" />
+      content: feeControl ?? (
+        <AmountDisplay value={networkFee.amount} symbol={networkFee.symbol} profile="fee" />
+      )
     })
   }
   if (pendingApproval) {
     rows.push({
-      label: t('swap.approval'),
+      label: t('swap.spender'),
+      content: <TransactionReviewParty address={pendingApproval.approval.spender} fullAddress />
+    })
+    rows.push({
+      label: t('swap.approvalAmount'),
       content: (
         <AmountDisplay
           value={formatBaseUnitDecimalAmount(pendingApproval.approval.amountRaw, tokenIn.decimals)}
@@ -129,8 +138,8 @@ export function BalanceTransferReview({
         ? t('swap.unavailableReview')
         : insufficient
           ? insufficientBalanceLabel(t, flow.reviewBalanceSymbol)
-          : null)
-  const submission = gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)
+          : feeState?.notice)
+  const submission = flow.feeState?.submission
 
   return (
     <div className="page-container">
@@ -162,11 +171,12 @@ export function BalanceTransferReview({
           ))
         }
         {...localizedQuoteAction(t, {
-          confirmLabel: title,
+          confirmLabel: pendingApproval ? t('swap.confirmApproval') : title,
           onConfirm: flow.confirm,
           confirmDisabled:
             unavailable ||
             insufficient ||
+            (flow.managedFee && (!feeState || feeState.blocked)) ||
             Boolean(failure) ||
             (!flow.quoteAccepted && !quoteAcceptanceLabel),
           refresh:

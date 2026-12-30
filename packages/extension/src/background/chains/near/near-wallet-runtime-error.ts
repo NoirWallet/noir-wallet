@@ -1,5 +1,6 @@
 import { createNearWalletRuntimeError, type NearWalletRuntimeError } from '@/core/chains/near'
 import { NearRpcError, NearTransferError } from '@/infrastructure/chains/near'
+import { isUserRejectedSigning } from '@/lib/signing-rejection'
 
 export function mapNearWalletRuntimeError(error: unknown): NearWalletRuntimeError {
   if (error instanceof NearTransferError) {
@@ -37,6 +38,9 @@ export function mapNearWalletRuntimeError(error: unknown): NearWalletRuntimeErro
       /fingerprint does not match/i.test(error.message))
   ) {
     return createNearWalletRuntimeError('invalid-request')
+  }
+  if (isUserRejectedSigning(error)) {
+    return createNearWalletRuntimeError('user-rejected')
   }
   return createNearWalletRuntimeError('request-failed')
 }

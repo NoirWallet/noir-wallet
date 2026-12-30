@@ -7,7 +7,7 @@ export function ledgerAppName(family: LedgerChainFamily, network: Network): stri
     case 'evm':
       return 'Ethereum'
     case 'zcash':
-      return 'Zcash Shielded'
+      return 'Zcash'
     case 'bitcoin':
       return ledgerBitcoinAppName(network)
     case 'solana':

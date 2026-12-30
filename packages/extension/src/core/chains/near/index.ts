@@ -72,6 +72,8 @@ export {
 export {
   NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
+  NEAR_SWAP_FUNCTION_EXECUTION_GAS,
+  NEAR_TRANSFER_CALL_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto,
   nearSelfActionNetworkFeeYocto,
   type NearExpectedFeeAction,

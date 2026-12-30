@@ -205,7 +205,8 @@ export class BackgroundEvmTransferController {
     ignoredPendingTransactionIdValue?: string,
     existingTransactionIdValue?: string,
     existingSegmentIdValue?: string,
-    gasStationBufferValue?: unknown
+    gasStationBufferValue?: unknown,
+    stationPaysGasValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const binding = parseTransferBinding(depositBinding, executionBinding)
@@ -223,6 +224,9 @@ export class BackgroundEvmTransferController {
     }
     if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
       throw new Error('Invalid EVM Gas Station buffer flag')
+    }
+    if (stationPaysGasValue !== undefined && typeof stationPaysGasValue !== 'boolean') {
+      throw new Error('Invalid EVM station gas payment flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -248,7 +252,8 @@ export class BackgroundEvmTransferController {
             ...(existingSegmentIdValue === undefined
               ? {}
               : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
-            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {})
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {}),
+            ...(stationPaysGasValue === true ? { stationPaysGas: true } : {})
           })
         )
       )
@@ -349,7 +354,8 @@ export class BackgroundEvmTransferController {
     ignoredPendingTransactionIdValue?: string,
     existingTransactionIdValue?: string,
     existingSegmentIdValue?: string,
-    gasStationBufferValue?: unknown
+    gasStationBufferValue?: unknown,
+    stationPaysGasValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const binding = parseTransferBinding(undefined, executionBinding)
@@ -368,6 +374,9 @@ export class BackgroundEvmTransferController {
     }
     if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
       throw new Error('Invalid EVM Gas Station buffer flag')
+    }
+    if (stationPaysGasValue !== undefined && typeof stationPaysGasValue !== 'boolean') {
+      throw new Error('Invalid EVM station gas payment flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -394,7 +403,8 @@ export class BackgroundEvmTransferController {
             ...(existingSegmentIdValue === undefined
               ? {}
               : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
-            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {})
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {}),
+            ...(stationPaysGasValue === true ? { stationPaysGas: true } : {})
           })
         )
       )

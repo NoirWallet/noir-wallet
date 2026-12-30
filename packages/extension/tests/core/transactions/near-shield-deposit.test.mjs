@@ -21,7 +21,10 @@ import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { createConfidentialFundingClient } from '../../../src/services/shield/funding/client.ts'
+import {
+  applyConfidentialFundingFeeSelection,
+  createConfidentialFundingClient
+} from '../../../src/services/shield/funding/client.ts'
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
@@ -2570,4 +2573,35 @@ test('confidential funding client accepts a NEAR Shield deposit preview address'
       slippageBps: 50
     })
   ).resolves.toMatchObject({ depositAddress: nearAccount, amountOutRaw: '1000' })
+})
+
+test('Confidential funding feeSelection is kept only for public or private EVM sources', () => {
+  const feeSelection = { kind: 'tier', tier: 'fast' }
+  const evmDeposit = {
+    sourceDomain: 'public',
+    source: { chainId: 'eip155:1' }
+  }
+  const nearDeposit = {
+    sourceDomain: 'public',
+    source: { chainId: 'near:mainnet' },
+    feeSelection: { kind: 'tier', tier: 'standard' }
+  }
+  const shieldWithdraw = {
+    sourceDomain: 'shield',
+    source: { chainId: 'eip155:1' },
+    feeSelection: { kind: 'tier', tier: 'standard' }
+  }
+
+  expect(applyConfidentialFundingFeeSelection(evmDeposit, feeSelection)).toEqual({
+    ...evmDeposit,
+    feeSelection
+  })
+  expect(applyConfidentialFundingFeeSelection(nearDeposit, feeSelection)).toEqual({
+    sourceDomain: 'public',
+    source: { chainId: 'near:mainnet' }
+  })
+  expect(applyConfidentialFundingFeeSelection(shieldWithdraw, feeSelection)).toEqual({
+    sourceDomain: 'shield',
+    source: { chainId: 'eip155:1' }
+  })
 })

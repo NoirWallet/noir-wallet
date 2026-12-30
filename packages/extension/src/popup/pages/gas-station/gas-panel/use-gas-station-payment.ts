@@ -9,7 +9,7 @@ import { useChains } from '../hooks/use-chains'
 import { confirmWithGasStation } from '@/services/gas-station/confirm'
 import {
   defaultGasPayer,
-  supportsGasStation,
+  supportsGasStationAccount,
   type GasStationTransactionSupport
 } from '@/services/gas-station/dispatch'
 import {
@@ -32,7 +32,13 @@ export function useGasStationCatalog(transaction: GasStationTransactionSupport):
   readonly loading: boolean
 } {
   const { chains, loading } = useChains(gasStationApi)
-  return { supported: supportsGasStation(transaction, chains), loading }
+  const { activeAccount, catalogLoading } = useGasStationAccountScope()
+  return {
+    supported:
+      !catalogLoading &&
+      supportsGasStationAccount(transaction, chains, activeAccount?.walletSource),
+    loading: loading || catalogLoading
+  }
 }
 
 export function useGasStationSupport(transaction: GasStationTransactionSupport): boolean {
@@ -56,7 +62,7 @@ export function useGasStationPayment(input: {
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
     useSettingsStore.persist.hasHydrated()
   )
-  const { network, walletId } = useGasStationAccountScope()
+  const { network, walletId, activeAccount, catalogLoading } = useGasStationAccountScope()
   const priorityScope = walletId ? gasStationNetworkScope(network) : null
   const priorityUse = useSettingsStore(state =>
     Boolean(priorityScope && state.gasStationPriorityUseScopes[priorityScope])
@@ -70,7 +76,9 @@ export function useGasStationPayment(input: {
   const initializedScope = useRef<string | null>(null)
   const incomingPayer = useRef<'token' | 'station' | null>(null)
   const { chains, loading: chainsLoading } = useChains(gasStationApi)
-  const supported = supportsGasStation({ chainId: input.chainId }, chains)
+  const walletSource = activeAccount?.walletSource
+  const supported =
+    !catalogLoading && supportsGasStationAccount({ chainId: input.chainId }, chains, walletSource)
   const frozen = fundingPhase !== null
 
   const dismiss = () => {
@@ -97,7 +105,15 @@ export function useGasStationPayment(input: {
     if (!fundingTask.current) dismiss()
   }, [input.active])
   useEffect(() => {
-    if (review || frozen || !settingsHydrated || !priorityScope || chainsLoading || !input.chainId)
+    if (
+      review ||
+      frozen ||
+      !settingsHydrated ||
+      !priorityScope ||
+      chainsLoading ||
+      catalogLoading ||
+      !input.chainId
+    )
       return
     const scope = `${priorityScope}:${input.chainId}`
     if (initializedScope.current === scope) {
@@ -120,6 +136,7 @@ export function useGasStationPayment(input: {
     priorityUse,
     settingsHydrated,
     chainsLoading,
+    catalogLoading,
     supported,
     input.requestedPayer,
     input.initialPayer,
@@ -127,17 +144,20 @@ export function useGasStationPayment(input: {
     frozen
   ])
 
-  const openReview = (
+  const openReview = async (
     draft:
       | Parameters<typeof openEvmGasStationReview>[0]
       | Parameters<typeof openNearGasStationReview>[0]
   ) => {
     const catalog = chains ?? currentGasStationChains()
-    if (!supportsGasStation({ chainId: draft.chainId }, catalog)) {
+    if (
+      catalogLoading ||
+      !supportsGasStationAccount({ chainId: draft.chainId }, catalog, walletSource)
+    ) {
       return { ok: false as const, error: t('gasStation.unavailableOnChain') }
     }
     const opened = draft.chainId.startsWith('near:')
-      ? openNearGasStationReview({
+      ? await openNearGasStationReview({
           ...(draft as Parameters<typeof openNearGasStationReview>[0]),
           chains: catalog
         })
@@ -239,6 +259,7 @@ export function useGasStationPayment(input: {
     readonly draft?:
       | Parameters<typeof openEvmGasStationReview>[0]
       | Parameters<typeof openNearGasStationReview>[0]
+    readonly beforeFund?: () => Promise<void>
     readonly continuation: GasStationFundingContinuation
     readonly activity: GasStationFundingActivityIntent
     readonly expiresAt: number
@@ -248,9 +269,11 @@ export function useGasStationPayment(input: {
     confirmWithGasStation({
       payer,
       chainId: input.chainId,
+      walletSource,
       review: reviewRef.current,
       openReview,
       draft: request.draft,
+      beforeFund: request.beforeFund,
       fund,
       feeKey: request.feeKey,
       continuation: request.continuation,

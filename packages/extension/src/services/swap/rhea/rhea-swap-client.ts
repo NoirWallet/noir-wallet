@@ -26,6 +26,7 @@ import type { FundingSource } from '@/types/wallet'
 import type { Network } from '@/types'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { withNearNativeCatalogToken } from '@/services/swap/rhea/rhea-swap-near-wrap'
 import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import {
@@ -150,6 +151,8 @@ export function getSwapSubmissionErrorMessage(error: unknown): string {
   if (error instanceof Error && isNearAccessKeyUnavailableMessage(error.message)) {
     return getSwapQuoteFailureMessage(error)
   }
+  const signing = signingFailureMessage(error)
+  if (signing) return signing
   return isRetryableSwapRead(error)
     ? 'Check Activity for the latest transaction status.'
     : classifyError(error).userMessage

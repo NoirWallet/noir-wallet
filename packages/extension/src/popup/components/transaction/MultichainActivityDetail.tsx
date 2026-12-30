@@ -116,8 +116,9 @@ export function MultichainActivityDetail({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
   const currentNetwork = useWalletStore(state => state.currentNetwork)
@@ -385,10 +386,19 @@ export function MultichainActivityDetail({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio
       }),
-    [endpointSettings, network, portfolio, userEvmAssets, detectedEvmAssets, catalogTokens]
+    [
+      endpointSettings,
+      network,
+      portfolio,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens
+    ]
   )
   const executionAddressModes = useMemo(
     () => buildActivityExecutionAddressModes(accountNetworks),

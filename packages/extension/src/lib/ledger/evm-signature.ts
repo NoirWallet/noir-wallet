@@ -39,6 +39,23 @@ export class LedgerEthereumDataRejectedError extends Error {
   }
 }
 
+export async function remapLedgerEthereumAppSignFailure(input: {
+  readonly error: unknown
+  readonly reviewedPayload: boolean
+  readonly guardBlindSigning?: () => Promise<void>
+}): Promise<void> {
+  const incorrectData = ledgerErrorHasStatus(input.error, '6a80')
+  const rejected = ledgerErrorHasStatus(input.error, '6985')
+  // sign-transaction is emitted before the APDU result, so 6a80 still needs the blind-signing bit.
+  if (!incorrectData && (input.reviewedPayload || !rejected)) return
+  if (!input.guardBlindSigning) {
+    if (incorrectData) throw input.error
+    return
+  }
+  await input.guardBlindSigning()
+  if (incorrectData) throw new LedgerEthereumDataRejectedError()
+}
+
 export function ledgerErrorHasStatus(error: unknown, status: string): boolean {
   const needle = status.toLowerCase()
   const numeric = /^[0-9]+$/.test(status) ? Number(status) : Number.NaN
@@ -153,10 +170,17 @@ export async function resolveLedgerTypedDataSignature(input: {
     const incorrectData = ledgerErrorHasStatus(error, '6a80')
     // The Ethereum kit treats 6985 as a refusal and skips its hash command.
     if (!rejectedHash && !incorrectData) throw error
+    if (incorrectData) {
+      await remapLedgerEthereumAppSignFailure({
+        error,
+        reviewedPayload: Boolean(input.reviewedPayload),
+        guardBlindSigning: input.guardBlindSigning
+      })
+      throw error
+    }
     if (input.reviewedPayload) throw error
     if (input.guardBlindSigning) {
       await input.guardBlindSigning()
-      if (incorrectData) throw new LedgerEthereumDataRejectedError()
     } else if (!rejectedHash) {
       throw error
     }

@@ -1,4 +1,3 @@
-import { InlineError } from '@/popup/components/common/InlineError'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation, type Translator } from '@/i18n'
 import { PASSWORD_POLICY } from '@/config/wallet'
@@ -18,7 +17,12 @@ import {
   type AccountNetworksCatalogView
 } from '@/services/account/account-networks-client'
 import { ledgerHardwareProvisioningClient } from '@/services/hardware/hardware-provisioning-client'
-import { exportLedgerWalletAccounts } from '@/services/hardware/ledger-account-export'
+import {
+  exportLedgerWalletAccounts,
+  ledgerImportConfirmFamily,
+  ledgerImportConfirmSteps,
+  type LedgerConfirmStep
+} from '@/services/hardware/ledger-account-export'
 import {
   LEDGER_CHAIN_FAMILIES,
   type LedgerChainFamily,
@@ -31,6 +35,7 @@ import {
 } from '@/core/wallet/ledger-imported-account'
 import {
   discoverLedger,
+  listPermittedLedgerDevices,
   type LedgerSessionOptions,
   type LedgerTransport
 } from '@/lib/ledger/device'
@@ -99,7 +104,7 @@ import {
   type LedgerDeviceStatus
 } from '@/services/hardware/ledger-device-status'
 import { cn } from '@/lib/utils'
-import { getNewPasswordIssue, isNewPasswordValid } from '@/core/wallet/password-policy'
+import { getNewPasswordIssue } from '@/core/wallet/password-policy'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { nextHardwareWalletName } from '@/lib/hardware-connect-options'
@@ -107,8 +112,20 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
-import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
+import { toast } from '@/store/toast-store'
+import {
+  classifyLedgerImportError,
+  classifyLedgerImportFailure,
+  type LedgerImportNotice,
+  type LedgerImportRecovery
+} from '@/services/hardware/ledger-import-error'
+import {
+  ensureLedgerImportApp,
+  probeLedgerImportDevice,
+  type LedgerImportDeviceReady
+} from '@/services/hardware/ledger-import-device'
+import { selectSilentLedgerDevice } from '@/services/hardware/ledger-sign-link'
 import {
   ledgerProvisioningCredential,
   ledgerRegisteredFamilies,
@@ -116,7 +133,12 @@ import {
   ledgerAvailableFamilies,
   ledgerFamilyChoices,
   ledgerPickerFamilies,
-  ledgerSelectedPaths
+  ledgerSelectedPaths,
+  canCreateLedgerWallet,
+  ledgerConfirmSelectionMatches,
+  ledgerImportSelectionsComplete,
+  type LedgerConfirmSelectionSnapshot,
+  type LedgerZcashPreviewIdentity
 } from '@/services/hardware/ledger-connect-model'
 
 function ledgerIndex(value: number): LedgerDerivationIndex {
@@ -271,6 +293,27 @@ function ledgerEvmPreviewChainId(network: Network): string {
     .chainId
 }
 
+type LedgerImportFailedStep =
+  | { kind: 'detect'; transport: LedgerTransport }
+  | { kind: 'read-page' }
+  | { kind: 'confirm' }
+  | { kind: 'continue' }
+  | { kind: 'create' }
+  | { kind: 'catalog' }
+  | { kind: 'credential' }
+
+type LedgerReadPageRequest = {
+  readonly family: LedgerSelectableFamily
+  readonly mode: LedgerDerivationMode
+  readonly page: LedgerPageNumber
+  readonly fixed?: LedgerPathFixed
+  readonly selectIndex?: LedgerDerivationIndex
+  readonly showWaiting: boolean
+  readonly failureStep: 'accounts' | 'connect'
+  readonly evmPage?: LedgerEvmCandidatePage
+  readonly nearHeldIndex?: LedgerDerivationIndex
+}
+
 export function LedgerConnect() {
   const { t } = useTranslation()
   const { replace } = useNavigate()
@@ -292,8 +335,6 @@ export function LedgerConnect() {
   const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [credentialLoading, setCredentialLoading] = useState(false)
-  const [catalogReadError, setCatalogReadError] = useState<string | true>('')
-  const [credentialReadError, setCredentialReadError] = useState('')
   const [catalogLoadAttempt, setCatalogLoadAttempt] = useState(0)
   const [credentialLoadAttempt, setCredentialLoadAttempt] = useState(0)
   const loading = catalogLoading || credentialLoading
@@ -330,6 +371,7 @@ export function LedgerConnect() {
           }
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
+  const [importBlocked, setImportBlocked] = useState(false)
   const [pickerConstraint, setPickerConstraint] = useState<LedgerPickerConstraint>({ kind: 'free' })
   const [pickerFamily, setPickerFamily] = useState<LedgerSelectableFamily>('evm')
   const [pathMode, setPathMode] = useState<LedgerDerivationMode>('ledger-live')
@@ -345,11 +387,21 @@ export function LedgerConnect() {
   const [nearBoundRetry, setNearBoundRetry] = useState(0)
   const [previews, setPreviews] = useState<Readonly<Record<string, LedgerAccountPreview>>>({})
   const [readingAccounts, setReadingAccounts] = useState(false)
+  const [confirmProgress, setConfirmProgress] = useState<{
+    readonly steps: readonly LedgerConfirmStep[]
+    readonly index: number
+  } | null>(null)
+  const confirmProgressRef = useRef<{
+    readonly steps: readonly LedgerConfirmStep[]
+    readonly index: number
+  } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const previewAbort = useRef<AbortController | null>(null)
   const selectedAccounts = useRef<readonly LedgerPublicAccount[]>([])
   const selectedZcashPath = useRef<string | undefined>(undefined)
+  const selectedZcashPreview = useRef<LedgerZcashPreviewIdentity | undefined>(undefined)
   const nearAccountIds = useRef<readonly string[] | undefined>(undefined)
+  const confirmSelection = useRef<LedgerConfirmSelectionSnapshot | null>(null)
   const nearBoundRef = useRef<LedgerNearBoundState>({ status: 'idle' })
   const nearBoundAbort = useRef<AbortController | null>(null)
   const connection = useRef<{
@@ -368,6 +420,16 @@ export function LedgerConnect() {
   } | null>(null)
   const lastTransport = useRef<LedgerTransport>('usb')
   const provisioning = useRef(false)
+  const failedStep = useRef<LedgerImportFailedStep | null>(null)
+  const lastNotice = useRef<LedgerImportNotice | null>(null)
+  const lastReadPage = useRef<LedgerReadPageRequest | null>(null)
+  const lastImportApp = useRef<string | null>(null)
+  const importToastDismiss = useRef<(() => void) | null>(null)
+  const exportedRef = useRef<{
+    credential: LedgerHardwareCredential
+    anchorProof?: LedgerPublicAccount
+  } | null>(null)
+  const retryFailedImportRef = useRef<() => Promise<void>>(async () => {})
   const requestedAccount = scoped
     ? catalog?.accounts.find(
         account =>
@@ -412,17 +474,26 @@ export function LedgerConnect() {
     let disposed = false
     setCatalogLoading(true)
     setCatalogAvailable(false)
-    setCatalogReadError('')
     void accountNetworksClient
       .getCatalog()
       .then(result => {
         if (!disposed) {
           setCatalog(result)
           setCatalogAvailable(true)
+          if (failedStep.current?.kind === 'catalog') {
+            failedStep.current = null
+            dismissImportToast()
+          }
         }
       })
-      .catch(cause => {
-        if (!disposed) setCatalogReadError(cause instanceof Error ? cause.message : true)
+      .catch(() => {
+        if (!disposed) {
+          failedStep.current = { kind: 'catalog' }
+          showImportNotice({
+            messageKey: 'hardware.walletCheckFailed',
+            recovery: 'retry-step'
+          })
+        }
       })
       .finally(() => {
         if (!disposed) setCatalogLoading(false)
@@ -434,9 +505,13 @@ export function LedgerConnect() {
     }
   }, [catalogLoadAttempt])
   useEffect(() => {
+    return () => {
+      dismissImportToast()
+    }
+  }, [])
+  useEffect(() => {
     let disposed = false
     setExistingCredential(undefined)
-    setCredentialReadError('')
     if (!targetWalletId) {
       setCredentialLoading(false)
       return
@@ -445,13 +520,19 @@ export function LedgerConnect() {
     void ledgerHardwareProvisioningClient
       .getCredential(targetWalletId)
       .then(credential => {
-        if (!disposed) setExistingCredential(credential)
+        if (!disposed) {
+          setExistingCredential(credential)
+          if (failedStep.current?.kind === 'credential') {
+            failedStep.current = null
+            dismissImportToast()
+          }
+        }
       })
       .catch(cause => {
         if (!disposed) {
           const diagnostic = formatHardwareSigningError(cause)
           logger.error(`[Hardware connection] Ledger credential loading failed: ${diagnostic}`)
-          setCredentialReadError(ledgerUserErrorMessage(cause) ?? diagnostic)
+          showImportFailure(cause, { kind: 'credential' })
         }
       })
       .finally(() => {
@@ -465,9 +546,146 @@ export function LedgerConnect() {
     nearBoundRef.current = next
     setNearBound(next)
   }
+  const visibleConfirmSelection = (
+    candidate: LedgerAccountCandidate | null,
+    bound: LedgerNearBoundState
+  ): LedgerConfirmSelectionSnapshot | null => {
+    if (!candidate) return null
+    return {
+      family: pickerFamily,
+      path:
+        candidate.kind === 'zcash'
+          ? candidate.preview.derivationPath
+          : candidate.account.derivationPath,
+      nearAccountIds: pickerFamily === 'near' ? selectedLedgerNearBoundAccountIds(bound) : []
+    }
+  }
+  const nearBoundSelectionSettled = (bound: LedgerNearBoundState): boolean =>
+    bound.status === 'open' && (bound.load.status === 'ready' || bound.load.status === 'failed')
+  const invalidateConfirmRetry = () => {
+    if (failedStep.current?.kind !== 'confirm') return
+    dismissImportToast()
+    failedStep.current = null
+    lastNotice.current = null
+    confirmSelection.current = null
+  }
+  const invalidateConfirmRetryIfSelectionChanged = (
+    candidate: LedgerAccountCandidate | null,
+    bound: LedgerNearBoundState
+  ) => {
+    const snapshot = confirmSelection.current
+    if (!snapshot || failedStep.current?.kind !== 'confirm') return
+    if (pickerFamily === 'near' && !nearBoundSelectionSettled(bound)) return
+    const current = visibleConfirmSelection(candidate, bound)
+    if (!current || !ledgerConfirmSelectionMatches(snapshot, current)) invalidateConfirmRetry()
+  }
   const assignConstraint = (constraint: LedgerPickerConstraint) => {
     pickerConstraintRef.current = constraint
     setPickerConstraint(constraint)
+  }
+  const dismissImportToast = () => {
+    importToastDismiss.current?.()
+    importToastDismiss.current = null
+    setImportBlocked(false)
+  }
+  const showImportNotice = (
+    notice: LedgerImportNotice,
+    recovery: LedgerImportRecovery = notice.recovery
+  ) => {
+    lastNotice.current = { ...notice, recovery }
+    const message = t(notice.messageKey, notice.values)
+    if (recovery === 'none') {
+      dismissImportToast()
+      setError(message)
+      return
+    }
+    setError('')
+    importToastDismiss.current?.()
+    importToastDismiss.current = null
+    setImportBlocked(true)
+    importToastDismiss.current = toast.warning(message, undefined, {
+      persistent: true,
+      action: {
+        label: t('common.retry'),
+        onClick: () => {
+          void retryFailedImportRef.current()
+        }
+      }
+    })
+  }
+  const showImportFailure = (cause: unknown, step: LedgerImportFailedStep) => {
+    failedStep.current = step
+    showImportNotice(classifyLedgerImportError(cause))
+  }
+  const confirmImportApp = (): string | null => {
+    const current = connection.current
+    if (!current || accountIndex === null) return lastImportApp.current
+    return ledgerAppName(
+      ledgerImportConfirmFamily({
+        families: current.families,
+        existing: existingCredential,
+        accountIndex,
+        network
+      }),
+      network
+    )
+  }
+  const showImportDeviceNotice = (
+    probe: LedgerImportDeviceReady,
+    step: LedgerImportFailedStep,
+    cause?: unknown
+  ) => {
+    failedStep.current = step
+    showImportNotice(
+      classifyLedgerImportFailure(cause ?? new Error('Ledger device is not ready'), probe)
+    )
+  }
+  const showImportFailureAfterProbe = async (
+    cause: unknown,
+    step: LedgerImportFailedStep,
+    expectedApp: string
+  ) => {
+    const current = connection.current
+    const controller = abort.current
+    if (!current || !controller || controller.signal.aborted) {
+      if (!controller?.signal.aborted) showImportFailure(cause, step)
+      return
+    }
+    try {
+      const probe = await probeLedgerImportDevice({
+        transport: current.transport,
+        device: current.device,
+        expectedApp,
+        signal: controller.signal
+      })
+      if (controller.signal.aborted) return
+      showImportDeviceNotice(probe, step, cause)
+    } catch {
+      if (!controller.signal.aborted) showImportFailure(cause, step)
+    }
+  }
+  const prepareLedgerImportApp = async (
+    expectedApp: string,
+    openIfNeeded: boolean
+  ): Promise<LedgerImportDeviceReady | null> => {
+    const current = connection.current
+    const controller = abort.current
+    if (!current || !controller) return null
+    lastImportApp.current = expectedApp
+    return ensureLedgerImportApp({
+      transport: current.transport,
+      device: current.device,
+      expectedApp,
+      openIfNeeded,
+      signal: controller.signal,
+      onInteraction: interaction => {
+        if (controller.signal.aborted) return
+        setDevicePrompt({ app: expectedApp, interaction })
+        if (interaction === 'confirm-open-app' || interaction === 'unlock-device') {
+          setStep('waiting')
+        }
+      }
+    })
   }
   const cancelConnection = () => {
     if (provisioning.current) return
@@ -476,14 +694,24 @@ export function LedgerConnect() {
     abort.current = null
     connecting.current = false
     setReadingAccounts(false)
+    confirmProgressRef.current = null
+    setConfirmProgress(null)
     setError('')
+    dismissImportToast()
+    failedStep.current = null
+    lastNotice.current = null
+    lastReadPage.current = null
+    lastImportApp.current = null
+    exportedRef.current = null
     setCandidates([])
     setPicked(null)
     setExported(null)
     connection.current = null
     selectedAccounts.current = []
     selectedZcashPath.current = undefined
+    selectedZcashPreview.current = undefined
     nearAccountIds.current = undefined
+    confirmSelection.current = null
     sharedLedger.current = null
     assignConstraint({ kind: 'free' })
     commitNearBound({ status: 'idle' })
@@ -494,9 +722,12 @@ export function LedgerConnect() {
       abort.current?.abort()
       previewAbort.current?.abort()
       nearBoundAbort.current?.abort()
+      dismissImportToast()
       connection.current = null
       selectedAccounts.current = []
       selectedZcashPath.current = undefined
+      selectedZcashPreview.current = undefined
+      confirmSelection.current = null
     }
   }, [network])
   useEffect(() => {
@@ -550,6 +781,7 @@ export function LedgerConnect() {
             importedAccountIds
           })
         )
+        invalidateConfirmRetryIfSelectionChanged(picked, nearBoundRef.current)
       })()
     }, LEDGER_NEAR_BOUND_DEBOUNCE_MS)
     return () => {
@@ -620,6 +852,7 @@ export function LedgerConnect() {
     connecting.current = true
     setReadingAccounts(true)
     setError('')
+    dismissImportToast()
     setCandidates([])
     setPicked(null)
     previewAbort.current?.abort()
@@ -630,7 +863,19 @@ export function LedgerConnect() {
     setPathFixed(family === 'evm' ? undefined : fixed)
     setEvmHeld(evmPage?.held ?? ledgerIndex(0))
     setPagedIndex(nearHeldIndex ?? selectIndex ?? ledgerPageStart(page))
+    lastReadPage.current = {
+      family,
+      mode,
+      page,
+      fixed,
+      selectIndex,
+      showWaiting,
+      failureStep,
+      evmPage,
+      nearHeldIndex
+    }
     const app = ledgerAppName(family, network)
+    lastImportApp.current = app
     setDevicePrompt({ app })
     if (showWaiting) setStep('waiting')
     try {
@@ -664,11 +909,13 @@ export function LedgerConnect() {
       )
       setStep('accounts')
       refreshPreviews(pageRows)
+      dismissImportToast()
+      failedStep.current = null
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
         logger.error(`[Hardware connection] Ledger account discovery failed: ${diagnostic}`)
-        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+        await showImportFailureAfterProbe(cause, { kind: 'read-page' }, app)
         setStep(failureStep)
       }
     } finally {
@@ -698,18 +945,35 @@ export function LedgerConnect() {
   const confirmAccounts = async () => {
     const current = connection.current
     const controller = abort.current
+    if (!current || !controller || accountIndex === null || connecting.current) return
     if (
-      !current ||
-      !controller ||
-      accountIndex === null ||
-      connecting.current ||
-      (current.families.includes('zcash') && selectedZcashPath.current === undefined)
-    )
+      !ledgerImportSelectionsComplete({
+        families: current.families,
+        selectedAccounts: selectedAccounts.current,
+        zcashPath: selectedZcashPath.current,
+        zcashPreview: selectedZcashPreview.current,
+        nearAccountIds: nearAccountIds.current
+      })
+    ) {
+      await restartAccountSelection()
       return
+    }
     connecting.current = true
     setReadingAccounts(true)
     setError('')
+    dismissImportToast()
     previewAbort.current?.abort()
+    const confirmApp = confirmImportApp()
+    if (confirmApp) lastImportApp.current = confirmApp
+    const confirmSteps = ledgerImportConfirmSteps({
+      families: current.families,
+      existing: existingCredential,
+      accountIndex,
+      network
+    })
+    const initialConfirmProgress = { steps: confirmSteps, index: 1 }
+    confirmProgressRef.current = initialConfirmProgress
+    setConfirmProgress(initialConfirmProgress)
     setStep('waiting')
     let exportedResult:
       | {
@@ -717,6 +981,7 @@ export function LedgerConnect() {
           anchorProof?: LedgerPublicAccount
         }
       | undefined
+    let reselectNotice: LedgerImportNotice | null = null
     try {
       const result = await exportLedgerWalletAccounts({
         transport: current.transport,
@@ -730,30 +995,70 @@ export function LedgerConnect() {
           ...(selectedZcashPath.current === undefined ? {} : { zcash: selectedZcashPath.current })
         },
         expectedAccounts: selectedAccounts.current,
+        zcashPreview: selectedZcashPreview.current,
         nearAccountIds: nearAccountIds.current,
         alignedIndex: importAlignedIndex(),
         existing: existingCredential,
         signal: controller.signal,
-        onStep: (app, interaction) => {
-          if (!controller.signal.aborted) setDevicePrompt({ app, interaction })
+        onStep: (app, interaction, confirmIndex) => {
+          if (controller.signal.aborted) return
+          const progress = confirmProgressRef.current
+          if (progress && confirmIndex !== undefined && confirmIndex !== progress.index) {
+            const advanced = { steps: progress.steps, index: confirmIndex }
+            confirmProgressRef.current = advanced
+            setConfirmProgress(advanced)
+          }
+          const active = confirmProgressRef.current
+          const activeStep = active?.steps[active.index - 1]
+          setDevicePrompt({
+            app,
+            interaction: interaction === 'none' && activeStep ? activeStep.interaction : interaction
+          })
         }
       })
       controller.signal.throwIfAborted()
       setExported(result)
+      exportedRef.current = result
       exportedResult = result
+      dismissImportToast()
+      failedStep.current = null
+      confirmSelection.current = null
+      confirmProgressRef.current = null
+      setConfirmProgress(null)
       if (!scoped) setStep('configure')
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
         logger.error(`[Hardware connection] Ledger account confirmation failed: ${diagnostic}`)
-        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
-        setStep('accounts')
+        confirmProgressRef.current = null
+        setConfirmProgress(null)
+        const notice = classifyLedgerImportError(cause)
+        if (notice.recovery === 'reselect') {
+          reselectNotice = notice
+        } else {
+          await showImportFailureAfterProbe(
+            cause,
+            { kind: 'confirm' },
+            confirmApp ?? lastImportApp.current ?? ledgerAppName(pickerFamily, network)
+          )
+          setStep('accounts')
+        }
       }
     } finally {
       if (abort.current === controller) {
         connecting.current = false
         if (!controller.signal.aborted) setReadingAccounts(false)
+        confirmProgressRef.current = null
+        setConfirmProgress(null)
       }
+    }
+    if (reselectNotice && !controller.signal.aborted) {
+      failedStep.current = null
+      confirmSelection.current = null
+      lastNotice.current = null
+      await restartAccountSelection()
+      if (!controller.signal.aborted) setError(t(reselectNotice.messageKey, reselectNotice.values))
+      return
     }
     if (scoped && exportedResult) await create(exportedResult)
   }
@@ -815,6 +1120,65 @@ export function LedgerConnect() {
     )
   }
 
+  const openFirstImportFamily = async (
+    family: LedgerSelectableFamily,
+    failureStep: 'accounts' | 'connect'
+  ) => {
+    if (sharedLedger.current) {
+      await openFollower(family, failureStep)
+      return
+    }
+    const current = connection.current
+    const chooser = ledgerChooserConstraint({
+      family,
+      multiChain: (current?.families.length ?? 0) >= 2
+    })
+    if (chooser.kind === 'mode-locked') {
+      assignConstraint(chooser)
+      await readPage(
+        family,
+        chooser.mode,
+        ledgerPage(1),
+        chooser.fixed,
+        ledgerIndex(0),
+        true,
+        failureStep
+      )
+      return
+    }
+    assignConstraint({ kind: 'free' })
+    await readPage(
+      family,
+      LEDGER_PATH_MODES[family][0].value,
+      ledgerPage(1),
+      undefined,
+      ledgerIndex(0),
+      true,
+      failureStep
+    )
+  }
+
+  const restartAccountSelection = async () => {
+    const current = connection.current
+    const family = current?.families[0]
+    if (!current || !family) {
+      returnToChainsForRetry(lastTransport.current, {
+        messageKey: 'hardware.ledgerSameDeviceMissing',
+        recovery: 'retry-step'
+      })
+      return
+    }
+    selectedAccounts.current = []
+    selectedZcashPath.current = undefined
+    selectedZcashPreview.current = undefined
+    nearAccountIds.current = undefined
+    confirmSelection.current = null
+    if (sharedLedger.current?.sourceOrigin === 'picked') {
+      sharedLedger.current = null
+    }
+    await openFirstImportFamily(family, 'accounts')
+  }
+
   const continueAccounts = async () => {
     const current = connection.current
     if (!picked || !current || connecting.current) return
@@ -835,13 +1199,44 @@ export function LedgerConnect() {
     }
     if (picked.kind === 'zcash') {
       selectedZcashPath.current = picked.preview.derivationPath
+      selectedZcashPreview.current = {
+        derivationPath: picked.preview.derivationPath,
+        displayAddress: picked.preview.displayAddress
+      }
     } else {
       selectedAccounts.current = [
         ...selectedAccounts.current.filter(account => account.family !== pickerFamily),
         picked.account
       ]
     }
+    const snapshot = visibleConfirmSelection(picked, nearBoundRef.current)
+    if (snapshot) confirmSelection.current = snapshot
     const next = current.families[current.families.indexOf(pickerFamily) + 1]
+    const expectedApp = next ? ledgerAppName(next, network) : confirmImportApp()
+    if (!expectedApp) return
+    lastImportApp.current = expectedApp
+    connecting.current = true
+    setReadingAccounts(true)
+    setError('')
+    dismissImportToast()
+    try {
+      const ready = await prepareLedgerImportApp(expectedApp, true)
+      if (!ready || abort.current?.signal.aborted) return
+      if (ready.status !== 'ready') {
+        showImportDeviceNotice(ready, { kind: 'continue' })
+        setStep('accounts')
+        return
+      }
+    } catch (cause) {
+      if (!abort.current?.signal.aborted) {
+        await showImportFailureAfterProbe(cause, { kind: 'continue' }, expectedApp)
+        setStep('accounts')
+      }
+      return
+    } finally {
+      connecting.current = false
+      if (!abort.current?.signal.aborted) setReadingAccounts(false)
+    }
     if (!next) {
       await confirmAccounts()
       return
@@ -912,9 +1307,12 @@ export function LedgerConnect() {
     abort.current = controller
     selectedAccounts.current = []
     selectedZcashPath.current = undefined
+    selectedZcashPreview.current = undefined
     nearAccountIds.current = undefined
+    confirmSelection.current = null
     setExported(null)
     setError('')
+    dismissImportToast()
     setDevicePrompt('dialog')
     setStep('waiting')
     let deviceSelected = false
@@ -928,48 +1326,19 @@ export function LedgerConnect() {
       connection.current = { device, transport, families: selectedFamilies }
       if (abort.current === controller) connecting.current = false
       const family = selectedFamilies[0]
-      if (sharedLedger.current) {
-        await openFollower(family, 'connect')
-      } else {
-        const chooser = ledgerChooserConstraint({
-          family,
-          multiChain: selectedFamilies.length >= 2
-        })
-        if (chooser.kind === 'mode-locked') {
-          assignConstraint(chooser)
-          await readPage(
-            family,
-            chooser.mode,
-            ledgerPage(1),
-            chooser.fixed,
-            ledgerIndex(0),
-            true,
-            'connect'
-          )
-        } else {
-          assignConstraint({ kind: 'free' })
-          await readPage(
-            family,
-            LEDGER_PATH_MODES[family][0].value,
-            ledgerPage(1),
-            undefined,
-            ledgerIndex(0),
-            true,
-            'connect'
-          )
-        }
-      }
+      await openFirstImportFamily(family, 'connect')
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
         if (!deviceSelected && isHardwareDeviceSelectionCancelled(cause)) {
           logger.info(`[Hardware connection] Ledger device selection cancelled: ${diagnostic}`)
           setError('')
+          dismissImportToast()
           setStep('connect')
           return
         }
         logger.error(`[Hardware connection] Ledger connection failed: ${diagnostic}`)
-        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+        showImportFailure(cause, { kind: 'detect', transport })
         setStep('connect')
       }
     } finally {
@@ -996,9 +1365,21 @@ export function LedgerConnect() {
     anchorProof?: LedgerPublicAccount
   }) => {
     if (accountIndex === null || provisioning.current) return
+    if (
+      !canCreateLedgerWallet({
+        creating: creating || provisioning.current,
+        walletName,
+        firstWallet,
+        password,
+        confirmPassword
+      })
+    ) {
+      return
+    }
     provisioning.current = true
     setCreating(true)
     setError('')
+    dismissImportToast()
     try {
       const provisioned = await ledgerHardwareProvisioningClient.provision({
         credential: ledgerProvisioningCredential(
@@ -1014,11 +1395,15 @@ export function LedgerConnect() {
         ...(firstWallet ? { password } : {})
       })
       if (!targetWalletId && provisioned.status === 'already-committed') {
-        setError(
-          ledgerDuplicateImportMessage(
-            t,
-            credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
-          )
+        const wallet = credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
+        failedStep.current = { kind: 'create' }
+        showImportNotice(
+          {
+            messageKey: wallet ? 'hardware.alreadyImportedIn' : 'hardware.alreadyImported',
+            values: wallet ? { wallet } : undefined,
+            recovery: 'none'
+          },
+          'none'
         )
         return
       }
@@ -1027,6 +1412,8 @@ export function LedgerConnect() {
         .setLedgerSigningTransport(provisioned.keyDomainId, lastTransport.current)
       setPassword('')
       setConfirmPassword('')
+      dismissImportToast()
+      failedStep.current = null
       setStep('success')
     } catch (cause) {
       const diagnostic = formatHardwareSigningError(cause)
@@ -1034,19 +1421,219 @@ export function LedgerConnect() {
       const existingWallet =
         diagnostic.includes(EXISTING_LEDGER_WALLET_ERROR) ||
         (cause instanceof Error && cause.message.includes(EXISTING_LEDGER_WALLET_ERROR))
-      setError(
-        existingWallet
-          ? ledgerDuplicateImportMessage(
-              t,
-              credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
-            )
-          : (ledgerUserErrorMessage(cause) ?? diagnostic)
-      )
+      if (existingWallet) {
+        const wallet = credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
+        failedStep.current = { kind: 'create' }
+        showImportNotice(
+          {
+            messageKey: wallet ? 'hardware.alreadyImportedIn' : 'hardware.alreadyImported',
+            values: wallet ? { wallet } : undefined,
+            recovery: 'none'
+          },
+          'none'
+        )
+        return
+      }
+      showImportFailure(cause, { kind: 'create' })
     } finally {
       provisioning.current = false
       setCreating(false)
     }
   }
+  const rerunFailedStep = async (step: LedgerImportFailedStep) => {
+    switch (step.kind) {
+      case 'detect':
+        await detect(step.transport)
+        return
+      case 'read-page': {
+        const request = lastReadPage.current
+        if (!request) {
+          await detect(lastTransport.current)
+          return
+        }
+        await readPage(
+          request.family,
+          request.mode,
+          request.page,
+          request.fixed,
+          request.selectIndex,
+          request.showWaiting,
+          request.failureStep,
+          request.evmPage,
+          request.nearHeldIndex
+        )
+        return
+      }
+      case 'confirm': {
+        const snapshot = confirmSelection.current
+        if (snapshot) {
+          if (pickerFamily === 'near' && !nearBoundSelectionSettled(nearBoundRef.current)) {
+            setStep('accounts')
+            const notice = lastNotice.current
+            if (notice) showImportNotice(notice)
+            return
+          }
+          const current = visibleConfirmSelection(picked, nearBoundRef.current)
+          if (!current || !ledgerConfirmSelectionMatches(snapshot, current)) {
+            invalidateConfirmRetry()
+            return
+          }
+        }
+        await confirmAccounts()
+        return
+      }
+      case 'continue':
+        await continueAccounts()
+        return
+      case 'create': {
+        const result = exportedRef.current ?? exported
+        if (result) await create(result)
+        return
+      }
+      case 'catalog':
+        setCatalogLoadAttempt(value => value + 1)
+        return
+      case 'credential':
+        setCredentialLoadAttempt(value => value + 1)
+        return
+    }
+  }
+  const returnToChainsForRetry = (transport: LedgerTransport, notice: LedgerImportNotice) => {
+    cancelConnection()
+    failedStep.current = { kind: 'detect', transport }
+    showImportNotice({ ...notice, recovery: 'retry-step' })
+  }
+  const retryFailedImport = async () => {
+    const failed = failedStep.current
+    const recovery = lastNotice.current?.recovery ?? 'retry-step'
+    if (!failed || connecting.current || provisioning.current) return
+    if (recovery === 'none') return
+    if (
+      failed.kind === 'confirm' &&
+      recovery === 'retry-step' &&
+      confirmSelection.current &&
+      pickerFamily === 'near' &&
+      !nearBoundSelectionSettled(nearBoundRef.current)
+    ) {
+      setStep('accounts')
+      const notice = lastNotice.current
+      if (notice) showImportNotice(notice)
+      return
+    }
+    dismissImportToast()
+    if (failed.kind === 'catalog' || failed.kind === 'credential') {
+      await rerunFailedStep(failed)
+      return
+    }
+    if (recovery === 'back-to-chains') {
+      returnToChainsForRetry(
+        lastTransport.current,
+        lastNotice.current ?? {
+          messageKey: 'hardware.ledgerSameDeviceMissing',
+          recovery: 'back-to-chains'
+        }
+      )
+      return
+    }
+    if (recovery === 'reselect') {
+      await restartAccountSelection()
+      return
+    }
+    if (
+      (recovery === 'unlock' || recovery === 'open-app') &&
+      connection.current &&
+      failed.kind !== 'detect' &&
+      failed.kind !== 'create'
+    ) {
+      const expectedApp =
+        lastImportApp.current ??
+        (failed.kind === 'read-page' && lastReadPage.current
+          ? ledgerAppName(lastReadPage.current.family, network)
+          : confirmImportApp())
+      if (!expectedApp) {
+        await rerunFailedStep(failed)
+        return
+      }
+      const current = connection.current
+      const controller = abort.current ?? new AbortController()
+      if (!abort.current) abort.current = controller
+      connecting.current = true
+      setReadingAccounts(true)
+      try {
+        if (recovery === 'unlock') {
+          const locked = await probeLedgerImportDevice({
+            transport: current.transport,
+            device: current.device,
+            expectedApp,
+            signal: controller.signal
+          })
+          if (controller.signal.aborted) return
+          if (locked.status === 'locked') {
+            showImportDeviceNotice(locked, failed)
+            setStep(step === 'connect' ? 'connect' : 'accounts')
+            return
+          }
+        }
+        const ready = await prepareLedgerImportApp(expectedApp, true)
+        if (!ready || controller.signal.aborted) return
+        if (ready.status !== 'ready') {
+          showImportDeviceNotice(ready, failed)
+          setStep(step === 'connect' ? 'connect' : 'accounts')
+          return
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          await showImportFailureAfterProbe(cause, failed, expectedApp)
+          setStep(step === 'connect' ? 'connect' : 'accounts')
+        }
+        return
+      } finally {
+        if (abort.current === controller) {
+          connecting.current = false
+          if (!controller.signal.aborted) setReadingAccounts(false)
+        }
+      }
+      dismissImportToast()
+      await rerunFailedStep(failed)
+      return
+    }
+    if (failed.kind === 'detect' || step === 'connect') {
+      await detect(failed.kind === 'detect' ? failed.transport : lastTransport.current)
+      return
+    }
+    if (recovery === 'reconnect') {
+      const transport = connection.current?.transport ?? lastTransport.current
+      const controller = abort.current ?? new AbortController()
+      if (!abort.current) abort.current = controller
+      try {
+        const devices = await listPermittedLedgerDevices(transport, controller.signal)
+        const device = selectSilentLedgerDevice(devices)
+        if (!device || !connection.current) {
+          returnToChainsForRetry(transport, {
+            messageKey: 'hardware.ledgerSameDeviceMissing',
+            recovery: 'retry-step'
+          })
+          return
+        }
+        connection.current = { ...connection.current, device }
+        if (failed.kind === 'create') {
+          await rerunFailedStep(failed)
+          return
+        }
+        dismissImportToast()
+        failedStep.current = null
+        lastNotice.current = null
+        setError('')
+        await restartAccountSelection()
+        return
+      } catch (cause) {
+        if (!controller.signal.aborted) showImportFailure(cause, failed)
+        return
+      }
+    }
+    await rerunFailedStep(failed)
+  }
+  retryFailedImportRef.current = retryFailedImport
   const duplicateWallet = selectedDuplicateWallet(
     ledgerImportedLookups(catalog),
     picked,
@@ -1066,7 +1653,10 @@ export function LedgerConnect() {
         onBack={
           step === 'configure' || step === 'accounts'
             ? cancelConnection
-            : () => replace('/hardware/connect')
+            : () => {
+                dismissImportToast()
+                replace('/hardware/connect')
+              }
         }
       />
       {step === 'connect' && (
@@ -1131,35 +1721,10 @@ export function LedgerConnect() {
                 })}
               </div>
             </fieldset>
-            {catalogReadError && (
-              <InlineError
-                message={
-                  catalogReadError === true
-                    ? t('hardware.walletCheckFailed')
-                    : t('hardware.walletCheck', { error: catalogReadError })
-                }
-                retrying={loading}
-                onRetry={() => setCatalogLoadAttempt(value => value + 1)}
-              />
-            )}
-            {credentialReadError && (
-              <InlineError
-                message={t('hardware.ledgerWalletError', { error: credentialReadError })}
-                retrying={loading}
-                onRetry={() => setCredentialLoadAttempt(value => value + 1)}
-              />
-            )}
             {scoped && catalogAvailable && !requestedAccount && (
-              <p className="text-sm text-danger">{t('hardware.ledgerAccountUnavailable')}</p>
+              <p className="text-sm text-warning">{t('hardware.ledgerAccountUnavailable')}</p>
             )}
-            {connectError === LEDGER_DEVICE_BUSY_MESSAGE ? (
-              <InlineError
-                message={t('hardware.ledgerBusy')}
-                onRetry={() => void detect(lastTransport.current)}
-              />
-            ) : (
-              connectError && <p className="text-sm text-danger">{connectError}</p>
-            )}
+            {connectError && <p className="text-sm text-warning">{connectError}</p>}
           </div>
           <div className="page-footer space-y-2">
             <Button
@@ -1209,6 +1774,7 @@ export function LedgerConnect() {
             onSelect={candidate => {
               if (pickerConstraintRef.current.kind === 'index-locked') return
               setPicked(candidate)
+              invalidateConfirmRetryIfSelectionChanged(candidate, nearBoundRef.current)
               const path =
                 candidate.kind === 'zcash'
                   ? candidate.preview.derivationPath
@@ -1323,11 +1889,12 @@ export function LedgerConnect() {
                 }
                 setPathFixed(commit.fixed)
                 setPagedIndex(constraint.sharedIndex)
-                setPicked(
+                const nextPicked =
                   account === undefined
                     ? null
                     : (candidates.find(candidate => candidate.deviceIndex === account) ?? null)
-                )
+                setPicked(nextPicked)
+                invalidateConfirmRetryIfSelectionChanged(nextPicked, nearBoundRef.current)
                 return
               }
               const evmPage =
@@ -1350,14 +1917,17 @@ export function LedgerConnect() {
               setPathFixed(commit.fixed)
               setPagedIndex(commit.paged)
               if (evmPage) setEvmHeld(evmPage.held)
-              setPicked(
+              const nextPicked =
                 candidates.find(candidate => candidate.deviceIndex === commit.paged) ?? null
-              )
+              setPicked(nextPicked)
+              invalidateConfirmRetryIfSelectionChanged(nextPicked, nearBoundRef.current)
             }}
             onRetryPreview={() => refreshPreviews(candidates)}
-            onToggleNearAccount={accountId =>
-              commitNearBound(toggleLedgerNearBoundAccount(nearBoundRef.current, accountId))
-            }
+            onToggleNearAccount={accountId => {
+              const next = toggleLedgerNearBoundAccount(nearBoundRef.current, accountId)
+              commitNearBound(next)
+              invalidateConfirmRetryIfSelectionChanged(picked, next)
+            }}
             onRetryNearBound={() => setNearBoundRetry(attempt => attempt + 1)}
           />
           <div className="page-footer space-y-2">
@@ -1393,8 +1963,10 @@ export function LedgerConnect() {
                 <Icon icon="lucide:loader-2" width={32} className="animate-spin text-primary" />
                 <p>{t('account.adding')}</p>
               </>
-            ) : error && exported ? (
-              <InlineError message={error} onRetry={() => void create(exported)} />
+            ) : error ? (
+              <p className="text-sm text-warning">{error}</p>
+            ) : importBlocked && !readingAccounts ? (
+              <p className="text-sm">{t('hardware.checkLedger')}</p>
             ) : (
               <>
                 <Icon
@@ -1405,6 +1977,12 @@ export function LedgerConnect() {
                   }
                 />
                 <p>{deviceStatus.message}</p>
+                {confirmProgress && confirmProgress.steps.length > 1 ? (
+                  <p className="text-xs text-muted">
+                    {confirmProgress.index} / {confirmProgress.steps.length}{' '}
+                    {confirmProgress.steps[confirmProgress.index - 1]?.app}
+                  </p>
+                ) : null}
               </>
             )}
           </div>
@@ -1472,16 +2050,20 @@ export function LedgerConnect() {
                 />
               </div>
             )}
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {error && <p className="text-sm text-warning">{error}</p>}
           </div>
           <div className="page-footer">
             <Button
               className="w-full"
               isLoading={creating}
               disabled={
-                creating ||
-                !walletName.trim() ||
-                (firstWallet && (!isNewPasswordValid(password) || password !== confirmPassword))
+                !canCreateLedgerWallet({
+                  creating,
+                  walletName,
+                  firstWallet,
+                  password,
+                  confirmPassword
+                })
               }
               onClick={() => void create(exported)}
             >

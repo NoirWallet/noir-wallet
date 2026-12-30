@@ -44,6 +44,8 @@ export function CrossChainSendReviewView({
   transferPreparationError,
   insufficientFunds,
   insufficientSymbol = source.symbol,
+  feeBlocked = false,
+  feeNotice,
   onRefresh,
   onAccept,
   onRetryPreparation,
@@ -79,6 +81,10 @@ export function CrossChainSendReviewView({
   readonly transferPreparationError: string | null
   readonly insufficientFunds: boolean
   readonly insufficientSymbol?: string
+  /** Fee payer is still loading or cannot cover the network fee. */
+  readonly feeBlocked?: boolean
+  /** Balance notice for the selected fee payer (native token or Gas Station). */
+  readonly feeNotice?: string | null
   readonly onRefresh: () => void
   readonly onAccept: () => void
   readonly onRetryPreparation: () => void
@@ -99,7 +105,8 @@ export function CrossChainSendReviewView({
         ? t('swap.approveToken')
         : t('send.confirmSend'),
     onConfirm,
-    confirmDisabled: !reviewedQuoteReady || Boolean(transferPreparationError) || insufficientFunds,
+    confirmDisabled:
+      !reviewedQuoteReady || Boolean(transferPreparationError) || insufficientFunds || feeBlocked,
     refresh: awaitingBroadcast
       ? undefined
       : transferPreparationError && !nearBalanceShortage
@@ -259,6 +266,8 @@ export function CrossChainSendReviewView({
           />
         ) : insufficientFunds ? (
           <TransactionNotice message={insufficientBalanceLabel(t, insufficientSymbol)} />
+        ) : feeNotice ? (
+          <TransactionNotice tone="warning" message={feeNotice} />
         ) : undefined
       }
       {...primaryAction}

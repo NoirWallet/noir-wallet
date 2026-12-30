@@ -318,6 +318,25 @@ export function getPreparedSwapNetworkFee(
   return Object.freeze({ amount: formatBaseUnitAmount(fee.amountRaw, decimals), symbol })
 }
 
+/** Native value attached to a prepared EVM transfer. Gas Station never pays this amount. */
+export function preparedSwapNativePrincipalRaw(
+  prepared: PreparedQuoteDepositTransfer | null
+): string | null {
+  return prepared ? (getQuoteDepositReviewFee(prepared)?.principalRaw ?? null) : null
+}
+
+export function isPreparedSwapPrincipalUnaffordable(
+  prepared: PreparedQuoteDepositTransfer | null
+): boolean {
+  const principalRaw = preparedSwapNativePrincipalRaw(prepared)
+  return (
+    prepared !== null &&
+    principalRaw !== null &&
+    BigInt(principalRaw) > BigInt(prepared.source.networkFeeAsset.balance.availableRaw)
+  )
+}
+
+/** Wallet-paid check. Gas Station payments only need the principal check above. */
 export function isPreparedSwapFeeUnaffordable(
   prepared: PreparedQuoteDepositTransfer | null
 ): boolean {
@@ -526,6 +545,39 @@ export function nearNativeSwapShortageMessage(input: {
   const required = BigInt(input.amountRaw) + (input.holdRaw === null ? 0n : BigInt(input.holdRaw))
   if (required <= BigInt(input.availableRaw)) return null
   return formatNearBalanceShortage(input.availableRaw, required.toString())
+}
+
+/** Wallet-paid NEAR swaps must hold prepaid gas, storage, and attached deposits. */
+export function nearSwapWalletFeeRaw(input: {
+  readonly maximumFeeYocto: string
+  readonly storageReserveYocto?: string | null
+  readonly attachedDepositsYocto?: string | null
+}): string | null {
+  const maximumFeeYocto = input.maximumFeeYocto
+  const storageReserveYocto = input.storageReserveYocto ?? '0'
+  const attachedDepositsYocto = input.attachedDepositsYocto ?? '0'
+  if (
+    !NEAR_SWAP_RAW_AMOUNT.test(maximumFeeYocto) ||
+    !NEAR_SWAP_RAW_AMOUNT.test(storageReserveYocto) ||
+    !NEAR_SWAP_RAW_AMOUNT.test(attachedDepositsYocto)
+  ) {
+    return null
+  }
+  return (
+    BigInt(maximumFeeYocto) +
+    BigInt(storageReserveYocto) +
+    BigInt(attachedDepositsYocto)
+  ).toString()
+}
+
+export function resolveSwapExecutionSourceMode(input: {
+  readonly requestedMode: 'main' | 'private'
+  readonly isPrivateFunding: boolean
+  readonly privateTransferRequested: boolean
+  readonly publicPrivacySendRequested: boolean
+}): 'main' | 'private' {
+  if (input.isPrivateFunding || input.publicPrivacySendRequested) return 'main'
+  return input.privateTransferRequested ? 'private' : input.requestedMode
 }
 
 export function filterConfidentialFundingSourceTokens(

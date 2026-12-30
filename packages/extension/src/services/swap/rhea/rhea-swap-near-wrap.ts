@@ -241,6 +241,31 @@ export function nearSwapNativeRequiredYocto(
   return required
 }
 
+/** Prepaid gas the account must hold, excluding attached deposits. */
+export function nearSwapPrepaidGasYocto(
+  transactions: readonly NearWrapTransaction[],
+  gasPriceYocto: bigint,
+  signerId: string,
+  costs: NearSwapNativeCostConfig,
+  extraExecutionGas = 0n
+): bigint {
+  const required = nearSwapNativeRequiredYocto(
+    transactions,
+    gasPriceYocto,
+    signerId,
+    costs,
+    extraExecutionGas
+  )
+  let deposits = 0n
+  for (const transaction of transactions) {
+    for (const action of transaction.actions) {
+      deposits += unsigned(action.deposit, 'attached deposit')
+    }
+  }
+  if (required < deposits) throw new Error('RHEA Swap NEAR prepaid gas is invalid')
+  return required - deposits
+}
+
 /**
  * Native yocto that must stay outside amountIn. Covers the quote's attached
  * deposits, first wrap.near registration, prepaid gas, and the account storage
@@ -396,7 +421,8 @@ function stripProviderNativeFunding(
   return Object.freeze(next)
 }
 
-function capAttachedGas(
+/** Cap attached gas on every Rhea NEAR batch that will be signed, including token sources. */
+export function capRheaSwapAttachedGas(
   transactions: readonly NearWrapTransaction[]
 ): readonly NearWrapTransaction[] {
   return Object.freeze(
@@ -430,7 +456,7 @@ export function prepareRheaSwapNativeNearBatch(
     registered: boolean
   }>
 ): readonly NearWrapTransaction[] {
-  return capAttachedGas(
+  return capRheaSwapAttachedGas(
     prependRheaSwapNearWrap({
       ...input,
       transactions: stripProviderNativeFunding(input.transactions)

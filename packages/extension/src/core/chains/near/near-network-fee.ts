@@ -8,10 +8,31 @@ const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
  */
 export const NEAR_SIMPLE_FUNCTION_EXECUTION_GAS = 1_000_000_000_000n
 
+/**
+ * Observed mainnet `ft_transfer_call` wasm is about 10–30 Tgas. Thirty Tgas
+ * keeps the displayed burn near that range without treating attached gas as spent.
+ */
+export const NEAR_TRANSFER_CALL_EXECUTION_GAS = 30_000_000_000_000n
+
+/** Same execution band as a transfer call when a Rhea batch uses `swap`. */
+export const NEAR_SWAP_FUNCTION_EXECUTION_GAS = 30_000_000_000_000n
+
 /** Burned execution added only when the signer is an ML-DSA-65 access key. 100 Ggas. */
 export const NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS = 100_000_000_000n
 
 const SIMPLE_FUNCTION_METHODS = new Set(['ft_transfer', 'near_deposit', 'storage_deposit'])
+
+function functionExecutionAllowance(methodName: string, attachedGas: bigint): bigint {
+  const budget = SIMPLE_FUNCTION_METHODS.has(methodName)
+    ? NEAR_SIMPLE_FUNCTION_EXECUTION_GAS
+    : methodName === 'ft_transfer_call'
+      ? NEAR_TRANSFER_CALL_EXECUTION_GAS
+      : methodName === 'swap'
+        ? NEAR_SWAP_FUNCTION_EXECUTION_GAS
+        : 0n
+  if (budget === 0n) return 0n
+  return attachedGas < budget ? attachedGas : budget
+}
 
 export interface NearProtocolGasCost {
   readonly executionGas: bigint
@@ -152,13 +173,10 @@ export function nearExpectedNetworkFeeYocto(input: NearExpectedNetworkFeeInput):
       'NEAR execution gas'
     )
     attached = checked(attached + action.attachedGas, 'NEAR attached gas')
-    if (SIMPLE_FUNCTION_METHODS.has(action.methodName)) {
-      const actionAllowance =
-        action.attachedGas < NEAR_SIMPLE_FUNCTION_EXECUTION_GAS
-          ? action.attachedGas
-          : NEAR_SIMPLE_FUNCTION_EXECUTION_GAS
-      allowance = checked(allowance + actionAllowance, 'NEAR execution gas')
-    }
+    allowance = checked(
+      allowance + functionExecutionAllowance(action.methodName, action.attachedGas),
+      'NEAR execution gas'
+    )
   }
   if (input.createsImplicitAccount && !sawTransfer) {
     throw new Error('NEAR account creation requires a transfer')

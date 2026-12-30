@@ -26,7 +26,7 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults, liveFeePolicy } from '@/services/send/network-fee-presentation'
-import type { ConfidentialSwapPayment } from '@/services/workflows/confidential-funding-review'
+import type { PrepareConfidentialFundingRequest } from '@/services/shield/funding/client'
 import { buildZcashSwapRows, type NativeZecSwapRow } from '@/services/shield/swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
@@ -113,10 +113,7 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   reverseError: string | null
   swapFeeError: { readonly quoteHandle: string; readonly message: string } | null
   stationEvmEstimate: RheaEvmFeeEstimate | null
-  confidentialIntentKey: string
-  confidentialStationPayment: ConfidentialSwapPayment | null
-  gasStationSupported: boolean
-  gasChainId: string
+  confidentialRequest: PrepareConfidentialFundingRequest | null
   gasFeeAmountRaw: string | null
   gasDisplayTierFeeWei: Partial<Record<NetworkFeeTier, string>> | null
   gasFeeLoading: boolean
@@ -126,7 +123,6 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   gasCustomFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   networkFeeTier: NetworkFeeTier
   confidentialActivityId: string | null
-  gasPayer: 'token' | 'station'
   zecSourceRows: readonly NativeZecSwapRow[]
   selectedZecSource: NativeZecSwapRow | undefined
   zecDestinationRows: ReturnType<typeof buildZcashSwapRows>['destinations']
@@ -207,10 +203,7 @@ const initialState: SwapPageState = {
   reverseError: null,
   swapFeeError: null,
   stationEvmEstimate: null,
-  confidentialIntentKey: '',
-  confidentialStationPayment: null,
-  gasStationSupported: false,
-  gasChainId: '',
+  confidentialRequest: null,
   gasFeeAmountRaw: null,
   gasDisplayTierFeeWei: null,
   gasFeeLoading: false,
@@ -220,7 +213,6 @@ const initialState: SwapPageState = {
   gasCustomFee: null,
   networkFeeTier: DEFAULT_NETWORK_FEE_TIER,
   confidentialActivityId: null,
-  gasPayer: 'token',
   zecSourceRows: [],
   selectedZecSource: undefined,
   displayPair: undefined,

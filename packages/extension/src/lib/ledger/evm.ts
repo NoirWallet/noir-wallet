@@ -39,7 +39,7 @@ import {
   LedgerEthereumDataRejectedError,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
-  ledgerErrorHasStatus,
+  remapLedgerEthereumAppSignFailure,
   resolveLedgerTypedDataSignature
 } from './evm-signature'
 
@@ -184,17 +184,17 @@ function reviewsLedgerPayload(interaction: string): boolean {
   )
 }
 
-async function rejectUnreviewedBlindSigning(
+async function remapLedgerEvmSignFailure(
   error: unknown,
   reviewedPayload: boolean,
   dmk: DeviceManagementKit,
   sessionId: string
 ): Promise<void> {
-  const incorrectData = ledgerErrorHasStatus(error, '6a80')
-  const rejected = ledgerErrorHasStatus(error, '6985')
-  if (reviewedPayload || (!incorrectData && !rejected)) return
-  await guardLedgerEthereumBlindSigning(dmk, sessionId)
-  if (incorrectData) throw new LedgerEthereumDataRejectedError()
+  await remapLedgerEthereumAppSignFailure({
+    error,
+    reviewedPayload,
+    guardBlindSigning: () => guardLedgerEthereumBlindSigning(dmk, sessionId)
+  })
 }
 
 function commandFailure(error: unknown): Error {
@@ -341,7 +341,7 @@ export async function signLedgerEvmRequest(
           options.signal
         )
       } catch (error) {
-        await rejectUnreviewedBlindSigning(error, reviewedPayload, dmk, sessionId)
+        await remapLedgerEvmSignFailure(error, reviewedPayload, dmk, sessionId)
         throw error
       }
     } else if (request.kind === 'personal-sign') {
@@ -356,7 +356,7 @@ export async function signLedgerEvmRequest(
           options.signal
         )
       } catch (error) {
-        await rejectUnreviewedBlindSigning(error, reviewedPayload, dmk, sessionId)
+        await remapLedgerEvmSignFailure(error, reviewedPayload, dmk, sessionId)
         throw error
       }
     } else {

@@ -40,7 +40,8 @@ test('formats a plain Slack alert with required RPC context', () => {
         }
       ]
     },
-    Date.UTC(2026, 8, 4, 1, 2, 3)
+    Date.UTC(2026, 8, 4, 1, 2, 3),
+    'U12345678'
   )
   const encoded = JSON.stringify(payload)
 
@@ -56,26 +57,32 @@ test('posts the alert without exposing the webhook', async () => {
   let requestBody = ''
   await sendSlackNotification(
     'https://hooks.slack.com/services/T000/B000/secret',
-    NOTIFICATION,
+    { ...NOTIFICATION, kind: 'reminder' },
     2_000,
-    async (_input, init) => {
-      requestBody = String(init?.body)
-      return new Response('ok', { status: 200 })
+    {
+      reminderUserIds: 'U12345678, U87654321, U12345678, <!channel>',
+      fetchFunction: async (_input, init) => {
+        requestBody = String(init?.body)
+        return new Response('ok', { status: 200 })
+      }
     }
   )
 
   expect(requestBody).toContain('https://zcashwebrpc1.deltarpc.com')
   expect(requestBody).not.toContain('T000/B000/secret')
-  expect(JSON.parse(requestBody)).not.toHaveProperty('attachments')
+  const payload = JSON.parse(requestBody)
+  expect(payload).not.toHaveProperty('attachments')
+  expect(requestBody).not.toContain('<!channel>')
+  expect(payload.text).toMatch(/^<@U12345678> <@U87654321> /)
+  expect(payload.blocks.at(-1).text.text).toBe(
+    '<@U12345678> <@U87654321> <https://rpc.zknoir.com/|Zcash RPC status>'
+  )
 })
 
 test('throws when Slack does not accept the notification', async () => {
   await expect(
-    sendSlackNotification(
-      'https://hooks.slack.com/services/T000/B000/secret',
-      NOTIFICATION,
-      0,
-      async () => new Response('rate limited', { status: 429 })
-    )
+    sendSlackNotification('https://hooks.slack.com/services/T000/B000/secret', NOTIFICATION, 0, {
+      fetchFunction: async () => new Response('rate limited', { status: 429 })
+    })
   ).rejects.toThrow('Slack webhook returned HTTP 429')
 })

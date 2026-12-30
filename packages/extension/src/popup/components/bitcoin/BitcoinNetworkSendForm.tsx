@@ -1,4 +1,3 @@
-import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
 import { useBitcoinSendTransfer } from '@/popup/hooks/useBitcoinSendTransfer'
 import { estimateBitcoinSendTime } from '@/services/send/send-time-estimate'
@@ -9,18 +8,11 @@ import { bitcoinAccountTypeDescription } from './BitcoinAccountTypeSelector'
 
 export function BitcoinNetworkSendForm({ selection, flow }: RegisteredNetworkSendFormProps) {
   const { t } = useTranslation()
-  const {
-    input,
-    feeTier,
-    bitcoinAddressType,
-    changeFeeTier,
-    review,
-    updatingFee,
-    changeReviewFeeTier
-  } = useBitcoinSendTransfer({
-    selection,
-    onSubmitted: value => flow.setSubmission({ family: 'bitcoin', value })
-  })
+  const { input, feeTier, bitcoinAddressType, review, updatingFee, changeReviewFeeTier } =
+    useBitcoinSendTransfer({
+      selection,
+      onSubmitted: value => flow.setSubmission({ family: 'bitcoin', value })
+    })
 
   return (
     <SendTransferView
@@ -45,26 +37,6 @@ export function BitcoinNetworkSendForm({ selection, flow }: RegisteredNetworkSen
         }
       }}
       routeInfo={{
-        fee: (
-          <div className="flex min-w-0 items-center gap-1.5">
-            {input.feePreviewLoading && (
-              <Icon
-                icon="lucide:loader-circle"
-                width={14}
-                height={14}
-                className="animate-spin text-muted"
-              />
-            )}
-            <NetworkFeeTierPicker
-              chainFamily="bitcoin"
-              tier={feeTier}
-              amount={input.previewFee}
-              symbol="BTC"
-              layout="inline"
-              onTierChange={changeFeeTier}
-            />
-          </div>
-        ),
         time: estimateBitcoinSendTime(feeTier),
         extra: (
           <div className="border-t border-white/10 pt-3 text-muted">

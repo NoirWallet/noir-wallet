@@ -9,11 +9,18 @@ it('recognizes signing failures without classifying unrelated protocol errors as
   )
   assert.equal(
     signingFailureMessage(new Error('Ledger signing was cancelled')),
-    'Ledger signing was cancelled. Review this action again.'
+    'You rejected the signature. Review this action again.'
   )
   assert.equal(
     signingFailureMessage(new Error('Ledger request was cancelled')),
-    'Ledger signing was cancelled. Review this action again.'
+    'You rejected the signature. Review this action again.'
+  )
+  assert.equal(
+    signingFailureMessage({
+      code: 'user-rejected',
+      message: 'The NEAR signing request was rejected'
+    }),
+    'You rejected the signature. Review this action again.'
   )
   assert.equal(
     signingFailureMessage(new Error('Ledger signing could not start')),
@@ -21,7 +28,11 @@ it('recognizes signing failures without classifying unrelated protocol errors as
   )
   assert.equal(
     signingFailureMessage(new Error('Keystone signing was cancelled')),
-    'Signing was cancelled. Review this action again.'
+    'You rejected the signature. Review this action again.'
+  )
+  assert.equal(
+    signingFailureMessage(new Error('Wallet was locked. Review this action again.')),
+    null
   )
   assert.equal(signingFailureMessage(new Error('unknown upstream error')), null)
 })

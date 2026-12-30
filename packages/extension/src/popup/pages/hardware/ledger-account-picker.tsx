@@ -510,8 +510,9 @@ export function LedgerAccountPicker(props: {
       </div>
       {notice && <LedgerConstraintNotice notice={notice} />}
       {props.duplicateMessage !== '' && (
-        <p className="text-xs text-danger">{props.duplicateMessage}</p>
+        <p className="text-xs text-warning">{props.duplicateMessage}</p>
       )}
+      {props.error !== '' && <p className="text-xs text-warning">{props.error}</p>}
       {props.mode !== 'root' && !pageLocked && (
         <DerivationIndexPager
           page={props.page}
@@ -596,6 +597,7 @@ export function LedgerAccountPicker(props: {
               message={t('hardware.nearUnavailable')}
               retrying={props.busy}
               onRetry={props.onRetryNearBound}
+              tone="warning"
             />
           )}
         </div>
@@ -605,13 +607,7 @@ export function LedgerAccountPicker(props: {
           message={t('hardware.balancesUnavailable')}
           retrying={props.busy}
           onRetry={props.onRetryPreview}
-        />
-      )}
-      {props.error && (
-        <InlineError
-          message={props.error}
-          retrying={props.busy}
-          onRetry={() => props.onPage(props.page)}
+          tone="warning"
         />
       )}
     </div>

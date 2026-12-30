@@ -51,6 +51,26 @@ export type PrepareConfidentialFundingRequest = Required<
     FundingRequestScope | 'gasStationBuffer' | 'confidentialRecipient' | 'reservedPlanId'
   >
 
+/** Background accepts feeSelection only for EVM sources outside the shield domain. */
+export function confidentialFundingAllowsFeeSelection(
+  request: Pick<PrepareConfidentialFundingRequest, 'sourceDomain' | 'source'>
+): boolean {
+  return request.sourceDomain !== 'shield' && request.source.chainId.startsWith('eip155:')
+}
+
+export function applyConfidentialFundingFeeSelection<T extends PrepareConfidentialFundingRequest>(
+  request: T,
+  feeSelection: EvmFeeSelection
+): T {
+  if (!confidentialFundingAllowsFeeSelection(request)) {
+    if (request.feeSelection === undefined) return request
+    const { feeSelection: previousFeeSelection, ...rest } = request
+    void previousFeeSelection
+    return rest as T
+  }
+  return { ...request, feeSelection }
+}
+
 export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Readonly<{
   completed: number
   total: number
@@ -623,48 +643,6 @@ export function createExternalShieldDepositClient(
 export const externalShieldDepositClient = createExternalShieldDepositClient()
 
 export const confidentialFundingClient = createConfidentialFundingClient()
-
-export async function previewStationShieldMove(
-  request: PrepareConfidentialFundingRequest,
-  estimates: {
-    readonly selected: 'cluster' | 'deposit' | 'direct'
-    readonly cluster: { readonly expiresAt: number } | null
-    readonly deposit: { readonly expiresAt: number } | null
-    readonly direct: { readonly expiresAt: number } | null
-  },
-  isCurrent: () => boolean
-) {
-  const sourceNetworkFee = await confidentialFundingClient.previewSourceNetworkFee({
-    ...request,
-    stationPaysGas: true
-  })
-  if (!isCurrent()) return null
-  const estimate = estimates[estimates.selected]
-  if (!sourceNetworkFee || !estimate) return null
-  const sourceAmountRaw = request.source.amountRaw
-  if (request.operation === 'deposit') {
-    return {
-      sourceAmountRaw,
-      sourceNetworkFee,
-      expectedOutputRaw: sourceAmountRaw,
-      minimumOutputRaw: sourceAmountRaw,
-      expiresAt: (estimates.deposit ?? estimate).expiresAt
-    }
-  }
-  const preview = await confidentialFundingClient.preview(request)
-  if (!isCurrent()) return null
-  return {
-    sourceAmountRaw,
-    sourceNetworkFee,
-    expectedOutputRaw: preview.amountOutRaw,
-    minimumOutputRaw: preview.minimumOutputRaw,
-    expiresAt: preview.expiresAt,
-    ...(preview.timeEstimateSeconds === undefined
-      ? {}
-      : { quoteTimeEstimateSeconds: preview.timeEstimateSeconds }),
-    ...(preview.appFeeBps === undefined ? {} : { quoteAppFeeBps: preview.appFeeBps })
-  }
-}
 
 export async function previewReviewedConfidentialDepositFeeTiers(
   review: ConfidentialFundingReview,

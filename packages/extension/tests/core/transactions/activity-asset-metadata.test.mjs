@@ -9,6 +9,7 @@ import {
 import {
   getActivityDetailTitle,
   getActivityDisplayChanges,
+  getActivityRowTextPresentation,
   resolveActivityDisplayAmount
 } from '../../../src/services/activity/multichain-activity-presentation.ts'
 import { getActivityInteractionPresentation } from '../../../src/services/activity/activity-interaction-adapters.ts'
@@ -54,38 +55,77 @@ test('uses Portfolio metadata for dynamically discovered Solana Activity assets'
   })
 })
 
-test('uses Portfolio metadata to format received rNEAR Activity amounts', () => {
+test('formats an rNEAR send after its balance leaves Portfolio', () => {
   const rnearAssetId = 'near:mainnet/nep141:lst.rhealab.near'
-  const portfolioAsset = Object.freeze({
-    asset: Object.freeze({
-      id: rnearAssetId,
-      chainId: 'near:mainnet',
-      namespace: 'nep141',
-      reference: 'lst.rhealab.near',
-      kind: 'token'
-    }),
-    metadata: Object.freeze({ name: 'rNEAR', symbol: 'rNEAR', decimals: 24 }),
-    source: 'protocol',
-    balance: Object.freeze({
-      totalRaw: '200000000000000000000000',
-      spendableRaw: '200000000000000000000000',
-      availableRaw: '200000000000000000000000',
-      pendingRaw: '0'
-    }),
-    chainAccountIds: Object.freeze([]),
-    freshness: 'fresh',
-    updatedAt: 1
+  const amountRaw = '100000000000000000000000'
+  const { assetMetadata } = buildActivityPresentationCatalog({
+    network: 'mainnet',
+    endpointSettings: DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+    userEvmAssets: [],
+    catalogTokens: [],
+    portfolio: null
   })
-  const portfolio = Object.freeze({
-    scope: Object.freeze({ keyDomainId: 'wallet-domain', accountId: 'account-1' }),
-    status: 'ready',
-    chains: Object.freeze([]),
-    assets: Object.freeze([portfolioAsset]),
-    ignoredAssetCount: 0
+  const amount = { assetId: rnearAssetId, amountRaw }
+  const display = resolveActivityDisplayAmount(amount, assetMetadata)
+  const item = {
+    id: 'transaction:near:rnear',
+    source: 'wallet-v2',
+    scope: { keyDomainId: 'wallet-domain', accountId: 'account-1' },
+    kind: 'transfer',
+    status: 'final',
+    snapshot: {
+      schemaVersion: 1,
+      direction: 'outgoing',
+      primaryAmount: amount,
+      sender: { chainId: 'near:mainnet', address: 'yovavop2044.near' },
+      recipient: { chainId: 'near:mainnet', address: 'dasepog1979.near' }
+    },
+    segments: [],
+    completeness: 'complete',
+    createdAt: 1,
+    updatedAt: 1
+  }
+
+  expect(display).toMatchObject({
+    symbol: 'rNEAR',
+    formatted: '0.1'
+  })
+  expect(
+    getActivityRowTextPresentation(item, display?.symbol, undefined, 'NEAR', 'near:mainnet', {
+      viewedDomain: 'public'
+    })
+  ).toEqual({
+    title: 'Send rNEAR',
+    subtitle: 'To dasepog1979.near'
+  })
+})
+
+test('formats a detected NEAR token transfer after its balance leaves Portfolio', () => {
+  const tokenId = 'near:mainnet/nep141:token.example.near'
+  const { assetMetadata } = buildActivityPresentationCatalog({
+    network: 'mainnet',
+    endpointSettings: DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+    userEvmAssets: [],
+    catalogTokens: [],
+    portfolio: null,
+    detectedNearAssets: [
+      {
+        assetId: tokenId,
+        chainId: 'near:mainnet',
+        contractId: 'token.example.near',
+        metadata: { name: 'Example', symbol: 'EXM', decimals: 18 }
+      }
+    ]
   })
 
-  expect(mergeActivityAssetMetadata([], portfolio).get(rnearAssetId)).toMatchObject({
-    metadata: { symbol: 'rNEAR', decimals: 24 }
+  expect(
+    resolveActivityDisplayAmount(
+      { assetId: tokenId, amountRaw: '1500000000000000000' },
+      assetMetadata
+    )
+  ).toMatchObject({
+    symbol: 'EXM',
+    formatted: '1.5'
   })
 })
 

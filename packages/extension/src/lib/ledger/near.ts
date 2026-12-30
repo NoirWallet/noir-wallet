@@ -120,6 +120,7 @@ export async function exportLedgerNearAccount(
   const normalizedPath = normalizePath(path)
   return withLedgerSession(options, async ({ dmk, sessionId, device }) => {
     const appVersion = await assertNearApp(dmk, sessionId, options.signal, options.onInteraction)
+    options.onInteraction?.('verify-address')
     const publicKeyBytes = await readNearPublicKey(
       dmk,
       sessionId,

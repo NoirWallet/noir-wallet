@@ -1,5 +1,5 @@
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
-import { getEvmNetworkConfigs } from '@/config/networks'
+import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
 import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
 import type { MarketAssetId } from '@/core/prices/market-asset'
 import { decodeNearContractId } from './near/near-portfolio-assets'
@@ -26,6 +26,9 @@ const USDT_SEND_GROUP = 'protocol:usdt' as const
 // BNB bridged NEAR. Identity is this contract, the same pair Shield Receive groups with wrap.near.
 const BNB_NEAR_CONTRACT = '0x1fa4a73a3f0133f0025378af00236f3abdee5d63'
 const BNB_NEAR_ASSET_ID = `eip155:56/erc20:${BNB_NEAR_CONTRACT}`
+// Circle native USDC on NEAR. Matching uses the contract, not the symbol.
+const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1'
+const NEAR_USDC_ASSET_ID = `near:mainnet/nep141:${NEAR_USDC_CONTRACT}`
 const bnbUsdcContract = getEvmNetworkConfigs('mainnet')
   .find(network => network.chainId === 'eip155:56')
   ?.bundledErc20Assets?.find(asset => asset.symbol === 'USDC')
@@ -48,6 +51,19 @@ const usdtSendContractsByChainId: Readonly<
   'eip155:80094': { namespace: 'erc20', reference: '0x779ded0c9e1022225f8e0630b35a9b54be713736' },
   'near:mainnet': { namespace: 'nep141', reference: 'usdt.tether-token.near' }
 })
+const RHEA_SEND_GROUP = 'protocol:rhea' as const
+// Official RHEA deployments. Matching uses the contract or mint, not the symbol.
+// https://guide.rhea.finance/developers/contracts
+const rheaSendContractsByChainId: Readonly<
+  Record<string, Readonly<{ namespace: 'erc20' | 'nep141' | 'token'; reference: string }>>
+> = Object.freeze({
+  'eip155:56': { namespace: 'erc20', reference: '0x4c067de26475e1cefee8b8d1f6e2266b33a2372e' },
+  'near:mainnet': { namespace: 'nep141', reference: 'token.rhealab.near' },
+  [getSolanaNetworkConfig('mainnet').chainId]: {
+    namespace: 'token',
+    reference: '8SMMso8Muv8d6i4WmMDthKt6TN1ysN6937sx3DKLXZqB'
+  }
+})
 
 function usdtSendAssetId(chainId: string): string | null {
   const contract = usdtSendContractsByChainId[chainId]
@@ -60,6 +76,22 @@ function isUsdtSendAsset(asset: {
   readonly reference: string
 }): boolean {
   const contract = usdtSendContractsByChainId[asset.chainId]
+  if (!contract || contract.namespace !== asset.namespace) return false
+  const reference = asset.namespace === 'erc20' ? asset.reference.toLowerCase() : asset.reference
+  return contract.reference === reference
+}
+
+function rheaSendAssetId(chainId: string): string | null {
+  const contract = rheaSendContractsByChainId[chainId]
+  return contract ? `${chainId}/${contract.namespace}:${contract.reference}` : null
+}
+
+function isRheaSendAsset(asset: {
+  readonly chainId: string
+  readonly namespace: string
+  readonly reference: string
+}): boolean {
+  const contract = rheaSendContractsByChainId[asset.chainId]
   if (!contract || contract.namespace !== asset.namespace) return false
   const reference = asset.namespace === 'erc20' ? asset.reference.toLowerCase() : asset.reference
   return contract.reference === reference
@@ -103,10 +135,20 @@ export function getCrossChainSendAssetGroup(asset: {
   ) {
     return MARKET_ASSETS.usdc
   }
+  if (
+    asset.chainId === 'near:mainnet' &&
+    asset.namespace === 'nep141' &&
+    asset.reference === NEAR_USDC_CONTRACT
+  ) {
+    return MARKET_ASSETS.usdc
+  }
   if (isBnbNearSendAsset(asset) || isNearWrappedSendAsset(asset)) return MARKET_ASSETS.near
   const reference = asset.namespace === 'erc20' ? asset.reference.toLowerCase() : asset.reference
   const assetId = `${asset.chainId}/${asset.namespace}:${reference}`
-  return marketByAssetId.get(assetId) ?? (isUsdtSendAsset(asset) ? USDT_SEND_GROUP : null)
+  return (
+    marketByAssetId.get(assetId) ??
+    (isUsdtSendAsset(asset) ? USDT_SEND_GROUP : isRheaSendAsset(asset) ? RHEA_SEND_GROUP : null)
+  )
 }
 
 export function getCrossChainSendDestinationAssetId(
@@ -114,9 +156,11 @@ export function getCrossChainSendDestinationAssetId(
   group: CrossChainSendAssetGroup
 ): string | null {
   if (group === USDT_SEND_GROUP) return usdtSendAssetId(chainId)
+  if (group === RHEA_SEND_GROUP) return rheaSendAssetId(chainId)
   if (group.startsWith('protocol:')) return null
   if (group === MARKET_ASSETS.usdc && chainId.startsWith('solana:'))
     return `${chainId}/token:${SOLANA_USDC_MINT}`
+  if (group === MARKET_ASSETS.usdc && chainId === 'near:mainnet') return NEAR_USDC_ASSET_ID
   if (group === MARKET_ASSETS.near && chainId === 'eip155:56') return BNB_NEAR_ASSET_ID
   return (
     [...marketByAssetId].find(

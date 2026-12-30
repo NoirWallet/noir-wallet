@@ -37,6 +37,7 @@ import {
   listLedgerWalletWork,
   readLedgerWalletWork,
   rememberLedgerInlineRequest,
+  retitleLedgerWalletStep,
   subscribeLedgerWalletSession,
   takeLedgerInlineRequests,
   type LedgerHostBinding,
@@ -679,12 +680,26 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         ),
         t
       })
-      await enqueueCoordinatorLedgerWork({
+      const pending = enqueueCoordinatorLedgerWork({
         requestId,
         title,
         network,
         clusterTransfer: view.clusterTransfer
       })
+      if (view.clusterTransfer) {
+        for (const step of getLedgerWalletSession().steps) {
+          if (step.status !== 'waiting' || !step.clusterTransfer) continue
+          if (readLedgerWalletWork(step.id)) continue
+          retitleLedgerWalletStep(
+            step.id,
+            t('hardware.clusterTransfer', {
+              current: step.clusterTransfer.sequence,
+              total: step.clusterTransfer.total
+            })
+          )
+        }
+      }
+      await pending
     } catch (cause) {
       if (cause instanceof Error && cause.message === 'Ledger signing was cancelled') return
       setError(cause instanceof Error ? cause.message : t('ledgerApproval.signingCouldNotStart'))
@@ -841,7 +856,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     const active = getLedgerWalletSession().steps.find(
       step => step.status === 'waiting' || step.status === 'signing' || step.status === 'failed'
     )
-    const work = active ? readLedgerWalletWork(active.id) : undefined
+    const work = (active ? readLedgerWalletWork(active.id) : undefined) ?? listLedgerWalletWork()[0]
     lifetime.current.abort()
     lifetime.current = new AbortController()
     if (work?.kind === 'coordinator') {
@@ -870,7 +885,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     const active = getLedgerWalletSession().steps.find(
       step => step.status === 'waiting' || step.status === 'signing'
     )
-    const work = active ? readLedgerWalletWork(active.id) : listLedgerWalletWork()[0]
+    const work = (active ? readLedgerWalletWork(active.id) : undefined) ?? listLedgerWalletWork()[0]
     if (!work || handoffRef.current) return
     handoffRef.current = { workId: work.id }
     setHandoffActive(true)

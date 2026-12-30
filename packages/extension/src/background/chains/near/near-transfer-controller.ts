@@ -224,7 +224,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
 
   private async preparePrivateSend(
     intent: NearPrivateSendIntent,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: NativeTransferPrepareOptions
   ): Promise<BackgroundNearTransferReview> {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireNearContext()
@@ -280,7 +280,13 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           amountRaw: described.intentsDeposit.amountRaw,
           signerId: described.signing.signerId,
           signingKind: described.signing.kind,
-          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(options?.existingTransactionId && options.existingSegmentId
+            ? {
+                existingTransactionId: parseTransactionId(options.existingTransactionId),
+                existingSegmentId: parseTransactionSegmentId(options.existingSegmentId)
+              }
+            : {})
         })
       )
     })

@@ -1,4 +1,9 @@
-import { mapTransactionGraphToActivityItem } from '@/core/activity'
+import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
+import type { SigningSummary } from '@/core/keyring/domain'
+import type { TransactionProgressStep } from '@/core/swap/transaction-progress'
+import type { Network } from '@/types'
+import { resolveLedgerSigningNetworkPresentation } from '@/services/hardware/ledger-signing-network'
+import { getNearSwapTransactionLabel } from './near-swap-transaction-label'
 import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type { RheaSwapEvmCallView, RheaSwapReviewView } from '@/services/swap/rhea'
 import {
@@ -200,12 +205,11 @@ async function reviewEvm(
     valueRaw: transaction.value,
     calldata: transaction.data
   })
-  const stationPaysGas = mode === 'estimate' && input.stationPaysGas === true
   const estimate = () => {
     const options = {
       feeSelection: feeSelection(Boolean(requiredApproval)),
       executionMode,
-      ...(stationPaysGas ? { stationPaysGas: true } : {})
+      stationPaysGas: true
     }
     return nativeTransfer
       ? wallet.estimateFee(transferIntent(), options)
@@ -262,12 +266,7 @@ async function reviewEvm(
     const fee =
       fields === null
         ? null
-        : assessCombinedSwapFee(
-            swapPlan,
-            fields,
-            source.networkFeeAsset.balance.availableRaw,
-            stationPaysGas
-          )
+        : assessCombinedSwapFee(swapPlan, fields, source.networkFeeAsset.balance.availableRaw, true)
     if (!fee || fee.kind === 'blocked') {
       if (result.kind === 'prepared') await reject(result.transfer).catch(() => {})
       return {
@@ -363,13 +362,82 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   }
   if (!isCurrent()) return { kind: 'cancelled' }
   const signing = await measure('rhea-prepare-execution', () =>
-    rheaSwapClient.prepareExecution(
-      binding,
-      executionMode,
-      input.stationPaysGas === true ? { stationPaysGas: true } : undefined
-    )
+    rheaSwapClient.prepareExecution(binding, executionMode, { stationPaysGas: true })
   )
   return { kind: 'signing', signing }
+}
+
+function rheaNearDrawerTitle(summary: SigningSummary): string {
+  return summary.schema === 'near.transaction.v1'
+    ? getNearSwapTransactionLabel(summary)
+    : 'NEAR transaction'
+}
+
+export function getRheaSubmissionSteps(
+  signing: RheaExecutionReview
+): TransactionProgressStep[] | null {
+  if (signing.kind !== 'batch') return null
+  return signing.review.summaries.map((summary, index) => ({
+    id: `near-swap-origin-${index}`,
+    label: rheaNearDrawerTitle(summary),
+    detail: 'NEAR',
+    state: index === 0 ? 'active' : 'pending',
+    statusLabel: index === 0 ? 'Submitting' : 'Pending'
+  }))
+}
+
+export function getRheaLiveSubmissionSteps(
+  signing: RheaExecutionReview,
+  item: ActivityItem | undefined
+): TransactionProgressStep[] | null {
+  const initial = getRheaSubmissionSteps(signing)
+  if (!initial || !item) return initial
+  const origins = item.segments.filter(segment => segment.role === 'origin')
+  const currentIndex = origins.findIndex(
+    segment =>
+      segment.status !== 'broadcast' &&
+      segment.status !== 'confirming' &&
+      segment.status !== 'final' &&
+      segment.status !== 'failed'
+  )
+  return initial.map((step, index) => {
+    const origin = origins[index]
+    if (!origin) return step
+    if (origin.status === 'final') {
+      return { ...step, state: 'complete', statusLabel: 'Confirmed' }
+    }
+    if (origin.status === 'failed') {
+      return { ...step, state: 'failed', statusLabel: 'Failed' }
+    }
+    if (origin.status === 'confirming') {
+      return { ...step, state: 'active', statusLabel: 'Confirming' }
+    }
+    if (origin.status === 'broadcast') {
+      return { ...step, state: 'active', statusLabel: 'Submitted' }
+    }
+    if (index === currentIndex) {
+      return { ...step, state: 'active', statusLabel: 'Submitting' }
+    }
+    return { ...step, state: 'pending', statusLabel: 'Pending' }
+  })
+}
+
+export function getRheaLedgerDrawerSteps(
+  signing: RheaExecutionReview,
+  network: {
+    readonly networkMode: Network
+    readonly chainEndpointSettings: unknown
+  }
+): readonly { readonly title: string; readonly network: string }[] | null {
+  if (signing.kind !== 'batch' && signing.kind !== 'exchange') return null
+  const networkName = resolveLedgerSigningNetworkPresentation(
+    signing.review.chainId,
+    network
+  ).networkName
+  return signing.review.summaries.map(summary => ({
+    title: rheaNearDrawerTitle(summary),
+    network: networkName
+  }))
 }
 
 export async function confirmWalletReview({ kind, review }: RheaExecutionReview) {

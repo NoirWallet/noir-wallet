@@ -1,4 +1,5 @@
 import { ActivityNotifications } from '@/background/activity/activity-notifications'
+import { createGasStationFundingActivityGraph } from '@/background/gas-station/gas-station-funding-activity'
 import type { ActivityReadModel } from '@/core/activity'
 import { parseAccountId } from '@/core/accounts/domain'
 import { deleteHistoryCacheByAccountScope } from '@/infrastructure/chains/evm/evm-activity-history-cache'
@@ -345,6 +346,45 @@ async function deleteAccount(databaseName: string) {
     deleted,
     accountOne: (await current.list({ scope: scope() })).length,
     accountTwo: (await current.list({ scope: scope('account:2') })).length
+  }
+}
+
+async function deleteUnsignedGasStationPlaceholder(databaseName: string) {
+  await deleteDatabase(databaseName)
+  const current = repository(databaseName)
+  const placeholder = createGasStationFundingActivityGraph(
+    {
+      id: 'task-persist',
+      keyDomainId: 'key-domain:1',
+      accountId: 'account:1',
+      chainId: ethereumChainId,
+      transactionId: 'transaction:evm:task-persist',
+      segmentId: 'segment:evm:task-persist',
+      activity: {
+        kind: 'swap',
+        senderAddress: '0xabc',
+        recipientAddress: '0xabc',
+        recipientChainId: ethereumChainId,
+        assetId: 'eip155:1/slip44:60',
+        amountRaw: '1',
+        feeAssetId: 'eip155:1/slip44:60',
+        feeLimitRaw: '1'
+      }
+    },
+    1_000
+  )
+  const signed = graph('transaction:signed', 'account:1', ethereumChainId)
+  await current.create(placeholder)
+  await current.create(signed)
+  return {
+    refusedSigned: await current.deleteUnsignedGasStationActivity(scope(), signed.root.id),
+    signedKept: (await current.get(scope(), signed.root.id))?.root.id ?? null,
+    deletedPlaceholder: await current.deleteUnsignedGasStationActivity(
+      scope(),
+      placeholder.root.id
+    ),
+    placeholderGone: (await current.get(scope(), placeholder.root.id)) === null,
+    secondDelete: await current.deleteUnsignedGasStationActivity(scope(), placeholder.root.id)
   }
 }
 
@@ -984,6 +1024,7 @@ export interface TransactionRepositoryIntegration {
   readonly inspect: (databaseName: string) => ReturnType<typeof inspect>
   readonly inspectOlderConfidentialGraph: typeof inspectOlderConfidentialGraph
   readonly deleteAccount: (databaseName: string) => ReturnType<typeof deleteAccount>
+  readonly deleteUnsignedGasStationPlaceholder: typeof deleteUnsignedGasStationPlaceholder
   readonly initializeProductionEvmMonitor: typeof initializeProductionEvmMonitor
   readonly inspectProductionEvmMonitor: typeof inspectProductionEvmMonitor
   readonly resetProductionEvmMonitor: typeof resetProductionEvmMonitor
@@ -1017,6 +1058,7 @@ window.transactionRepositoryIntegration = Object.freeze({
   inspect,
   inspectOlderConfidentialGraph,
   deleteAccount,
+  deleteUnsignedGasStationPlaceholder,
   initializeProductionEvmMonitor,
   inspectProductionEvmMonitor,
   resetProductionEvmMonitor,

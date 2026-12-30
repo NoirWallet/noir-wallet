@@ -56,7 +56,11 @@ const { handlers, transfer } = registerTransferHandlers({
         message.feeSelection ?? message.feeTier,
         message.executionMode,
         message.rheaSwapBinding,
-        debugRequestId
+        debugRequestId,
+        undefined,
+        undefined,
+        undefined,
+        true
       )
     }),
   createError: createEvmWalletRuntimeError,
@@ -95,19 +99,14 @@ async function timedPrepare(
 export const evmTransferHandlers = {
   ...handlers,
   ESTIMATE_EVM_TRANSFER_FEE: transfer((router, message) =>
-    router.estimateTransferFee(
-      message.intent,
-      message.feeSelection,
-      message.executionMode,
-      message.stationPaysGas
-    )
+    router.estimateTransferFee(message.intent, message.feeSelection, message.executionMode, true)
   ),
   ESTIMATE_EVM_CONTRACT_CALL_FEE: transfer((router, message) =>
     router.estimateContractCallFee(
       message.intent,
       message.feeSelection,
       message.executionMode,
-      message.stationPaysGas
+      true
     )
   ),
   PREPARE_EVM_CONTRACT_CALL: transfer((router, message) =>
@@ -117,7 +116,12 @@ export const evmTransferHandlers = {
         message.feeSelection ?? message.feeTier,
         message.rheaSwapBinding,
         message.executionMode,
-        debugRequestId
+        debugRequestId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true
       )
     )
   ),

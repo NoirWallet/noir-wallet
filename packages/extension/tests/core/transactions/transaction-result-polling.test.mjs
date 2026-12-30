@@ -5,6 +5,7 @@ import {
   buildLiveSwapQuoteRequest,
   isSwapSourceAmountInsufficient,
   nearNativeSwapShortageMessage,
+  nearSwapWalletFeeRaw,
   resolveSwapStatusPollingProvider,
   resolveWalletSwapSourceAvailableRaw
 } from '../../../src/services/swap/swap-page-model.ts'
@@ -81,6 +82,21 @@ test('reports native NEAR swap shortage with available and required amounts', ()
       holdRaw: '100000000000000000000000'
     })
   ).toBe(null)
+})
+
+test('NEAR swap wallet fee includes prepaid gas, storage, and attached deposits', () => {
+  expect(
+    nearSwapWalletFeeRaw({
+      maximumFeeYocto: '50',
+      storageReserveYocto: '20',
+      attachedDepositsYocto: '30'
+    })
+  ).toBe('100')
+  expect(
+    nearSwapWalletFeeRaw({
+      maximumFeeYocto: '50'
+    })
+  ).toBe('50')
 })
 
 const quoteToken = Object.freeze({

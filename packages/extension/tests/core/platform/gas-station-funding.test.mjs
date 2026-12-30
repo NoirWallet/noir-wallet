@@ -2,12 +2,17 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import {
   calculateGasFunding,
-  calculateNearGasFunding
+  calculateNearGasFunding,
+  remainingNativeRaw,
+  resolveNativePrincipalRaw,
+  resolveStationQuoteFees
 } from '../../../src/services/gas-station/requirement.ts'
+import { nearTransferNativePrincipalRaw } from '../../../src/background/gas-station/near-gas-station-funding.ts'
 import {
   defaultGasPayer,
   resolveGasStationFamily,
   supportsGasStation,
+  supportsGasStationAccount,
   swapFormStationPaysGas
 } from '../../../src/services/gas-station/dispatch.ts'
 import { previewGasFunding } from '../../../src/services/gas-station/funding.ts'
@@ -25,9 +30,25 @@ import {
   indicativeFreezeUsd,
   referenceTierFreezeUsd
 } from '../../../src/services/gas-station/fee-display.ts'
-import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
-import { createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import {
+  resolveContinueGasPayer,
+  resolveFormGasPayerBalanceNotice,
+  resolveGasPayerBalanceNotice
+} from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
 import { openEvmGasStationReview } from '../../../src/services/gas-station/review.ts'
+import { createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import {
+  bindNetworkFeeFunding,
+  initializeNetworkFeePayer,
+  networkFeeReviewKey,
+  readNetworkFeeSession,
+  releaseNetworkFeeFundingOwner,
+  setNetworkFeeFunding,
+  setNetworkFeePayer
+} from '../../../src/services/gas-station/network-fee-session.ts'
+import { runGasStationFunding } from '../../../src/services/gas-station/funding-session.ts'
+import { GasStationFundingTaskMissingError } from '../../../src/services/gas-station/funding-client.ts'
+import { english } from '../../../src/i18n/translator.ts'
 import { confirmWithGasStation } from '../../../src/services/gas-station/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
 import {
@@ -135,6 +156,64 @@ test('fee payer balance notices distinguish native gas from Gas Station funding'
   )
 })
 
+test('form fee notices block Continue only when neither payer can cover the fee', () => {
+  const base = {
+    nativeSymbol: 'BNB',
+    nativeAvailableRaw: '0',
+    feeRaw: '100',
+    stationAvailable: '1',
+    stationFreezeUsd: '0.6',
+    gasStationSupported: true
+  }
+  assert.equal(resolveFormGasPayerBalanceNotice(base), null)
+  assert.equal(resolveFormGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100' }), null)
+  assert.equal(
+    resolveFormGasPayerBalanceNotice({
+      ...base,
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveFormGasPayerBalanceNotice({ ...base, gasStationSupported: false }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '0',
+      feeRaw: '100',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    'station'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'station',
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '0',
+      stationFreezeUsd: null
+    }),
+    'token'
+  )
+  assert.equal(
+    resolveContinueGasPayer({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    'token'
+  )
+})
+
 test('Gas Station fee display rounds rates and USD to four decimals without floating-point loss', () => {
   assert.equal(feeGwei('23190000000000', '100000'), '0.2319 Gwei')
   assert.equal(feeGwei('1', '21000'), '0.0000 Gwei')
@@ -213,34 +292,68 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       calculateGasFunding({ nativeBalance: '99', nativePrincipal: '100', maximumNetworkFee: '20' }),
     /principal/
   )
+  const nearPrice = {
+    gasPriceYocto: '1000000000',
+    minimumGasPurchasePriceYocto: '1000000000'
+  }
+  const nearTarget = '1000000000000000000000000'
+  const nearBuffer = '100000000000000000000000'
   assert.equal(
     calculateNearGasFunding({
-      nativeBalance: '1000',
+      nativeBalance: '2000000000000000000000000',
       nativePrincipal: '0',
-      maximumNetworkFee: '20',
-      storageReserve: '100',
-      attachedDeposits: '1'
+      ...nearPrice
     }),
-    '125'
+    nearBuffer
   )
   assert.equal(
     calculateNearGasFunding({
-      nativeBalance: '2000',
-      nativePrincipal: '500',
-      maximumNetworkFee: '20',
-      storageReserve: '100',
-      attachedDeposits: '1250000000000000000001'
+      nativeBalance: nearTarget,
+      nativePrincipal: '0',
+      ...nearPrice
     }),
-    '1250000000000000000125'
+    nearBuffer
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '400000000000000000000000',
+      nativePrincipal: '0',
+      ...nearPrice
+    }),
+    '600000000000000000000000'
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '1500000000000000000000000',
+      nativePrincipal: '1000000000000000000000000',
+      ...nearPrice
+    }),
+    '500000000000000000000000'
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '4000000000000000000000000',
+      nativePrincipal: '0',
+      gasPriceYocto: '2000000000',
+      minimumGasPurchasePriceYocto: '1000000000'
+    }),
+    '200000000000000000000000'
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '4000000000000000000000000',
+      nativePrincipal: '0',
+      gasPriceYocto: '1000000000',
+      minimumGasPurchasePriceYocto: '2000000000'
+    }),
+    '200000000000000000000000'
   )
   assert.throws(
     () =>
       calculateNearGasFunding({
         nativeBalance: '99',
         nativePrincipal: '100',
-        maximumNetworkFee: '20',
-        storageReserve: '100',
-        attachedDeposits: '1'
+        ...nearPrice
       }),
     /principal/
   )
@@ -311,6 +424,30 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(
     supportsGasStation({ chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' }, null),
     false
+  )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'software' }
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'hardware' }
+    ),
+    false
+  )
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'private-key', chainFamily: 'eip155' }
+    ),
+    true
   )
   assert.equal(defaultGasPayer({ priority: false, supported: true }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
@@ -422,6 +559,7 @@ test('Gas Station confirm continues token payers and funds station payers only w
   const station = await confirmWithGasStation({
     payer: 'station',
     chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
     review,
     openReview: () => ({ ok: true, review }),
     fund: async request => {
@@ -448,6 +586,7 @@ test('Gas Station confirm continues token payers and funds station payers only w
   const stale = await confirmWithGasStation({
     payer: 'station',
     chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
     review,
     openReview: () => ({ ok: true, review }),
     fund: async request => {
@@ -466,8 +605,67 @@ test('Gas Station confirm continues token payers and funds station payers only w
     },
     describeError: () => 'failed'
   })
-  assert.equal(stale.error, 'The transaction changed. Refresh the Gas Station quote.')
+  assert.equal(stale.error, 'Gas Station is unavailable on this chain')
   assert.equal(continued, 2)
+
+  const refreshedReview = { ...review, feeRaw: '30', feeKey: 'send:1:standard' }
+  const refreshed = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    walletSource: { kind: 'software' },
+    review,
+    draft: {
+      intentKey: 'send:1',
+      sourceAddress: '0xabc',
+      nativeBalance: '100',
+      nativePrincipal: '0',
+      maximumNetworkFee: '30',
+      scope: 'scope',
+      chainId: 'eip155:1',
+      feeKey: 'send:1:standard'
+    },
+    openReview: () => ({ ok: true, review: refreshedReview }),
+    fund: async request => {
+      funded.push(request.feeKey)
+      if (request.review.feeKey !== request.feeKey) {
+        return { error: 'The transaction changed. Refresh the Gas Station quote.' }
+      }
+      await request.continue()
+      return { error: null }
+    },
+    feeKey: 'send:1:standard',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(refreshed.error, null)
+  assert.equal(continued, 3)
+  assert.deepEqual(funded, ['send:1:fast', 'send:1:standard'])
+
+  const hardware = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    walletSource: { kind: 'hardware' },
+    review,
+    openReview: () => ({ ok: true, review }),
+    fund: async () => {
+      throw new Error('hardware wallets must not fund Gas Station')
+    },
+    feeKey: 'send:1:fast',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(hardware.error, 'Gas Station is unavailable on this chain')
+  assert.equal(continued, 3)
   assert.deepEqual(gasStationSubmissionCopy('funding', 'SENT'), {
     submissionTitle: 'Requesting gas',
     submissionDescription: 'Sent, waiting for confirmation'
@@ -476,7 +674,369 @@ test('Gas Station confirm continues token payers and funds station payers only w
     submissionTitle: 'Requesting gas',
     submissionDescription: 'Processing'
   })
-  assert.equal(gasStationSubmissionCopy('submitting', 'SETTLED'), undefined)
+  assert.deepEqual(gasStationSubmissionCopy('submitting', 'SETTLED'), {
+    submissionTitle: 'Transaction Submitting',
+    submissionDescription: 'Processing'
+  })
+  assert.equal(gasStationSubmissionCopy(null, null), undefined)
+})
+
+test('Network fee funding keeps reporting to the page until another session replaces it', () => {
+  const owner = {}
+  const seen = []
+  const observe = key =>
+    bindNetworkFeeFunding(key, {
+      owner,
+      notify: snapshot => seen.push([key, snapshot.fundingPhase])
+    })
+  observe('funding-a')
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'PENDING' })
+  setNetworkFeeFunding('funding-a', { phase: null, status: null })
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'SENT' })
+  observe('funding-b')
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'SENT' })
+  setNetworkFeeFunding('funding-b', { phase: 'submitting', status: 'SETTLED' })
+  releaseNetworkFeeFundingOwner(owner)
+  setNetworkFeeFunding('funding-b', { phase: null, status: null })
+  assert.deepEqual(seen, [
+    ['funding-a', 'funding'],
+    ['funding-a', null],
+    ['funding-a', 'funding'],
+    ['funding-b', 'submitting']
+  ])
+})
+
+test('Gas Station confirm re-queries funding before beforeFund and skips both when the query fails', async () => {
+  useGasStationChainStore.getState().setChains('mainnet', gasStationCatalog)
+  const order = []
+  const review = {
+    intentKey: 'near-send',
+    chainId: 'near:mainnet',
+    chain: 'near',
+    sourceAddress: 'alice.near',
+    feeRaw: '20',
+    feeKey: 'near-send:20'
+  }
+  const draft = {
+    intentKey: 'near-send',
+    sourceAddress: 'alice.near',
+    action: { kind: 'near-transfer', transactionId: 'tx-1' },
+    scope: 'scope',
+    chainId: 'near:mainnet',
+    feeKey: 'near-send:20'
+  }
+  const ok = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'near:mainnet',
+    walletSource: { kind: 'software' },
+    review,
+    draft,
+    openReview: async () => {
+      order.push('query')
+      return { ok: true, review }
+    },
+    beforeFund: async () => {
+      order.push('beforeFund')
+    },
+    fund: async request => {
+      order.push('fund')
+      await request.continue()
+      return { error: null }
+    },
+    feeKey: 'near-send:20',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      order.push('continue')
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(ok.error, null)
+  assert.deepEqual(order, ['query', 'beforeFund', 'fund', 'continue'])
+
+  const failed = []
+  const queryFailed = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'near:mainnet',
+    walletSource: { kind: 'software' },
+    review,
+    draft,
+    openReview: async () => {
+      failed.push('query')
+      return { ok: false, error: 'NEAR Gas Station funding is unavailable' }
+    },
+    beforeFund: async () => {
+      failed.push('beforeFund')
+    },
+    fund: async () => {
+      failed.push('fund')
+      return { error: null }
+    },
+    feeKey: 'near-send:20',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      failed.push('continue')
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(queryFailed.error, 'NEAR Gas Station funding is unavailable')
+  assert.deepEqual(failed, ['query'])
+})
+
+test('Gas Station confirm releases the review only when funding fails after beforeFund', async () => {
+  useGasStationChainStore.getState().setChains('mainnet', gasStationCatalog)
+  const review = {
+    intentKey: 'near-send',
+    chainId: 'near:mainnet',
+    chain: 'near',
+    sourceAddress: 'alice.near',
+    feeRaw: '20',
+    feeKey: 'near-send:20'
+  }
+  const run = async ({ opened = { ok: true, review }, error = null }) => {
+    const order = []
+    const result = await confirmWithGasStation({
+      payer: 'station',
+      chainId: 'near:mainnet',
+      walletSource: { kind: 'software' },
+      review,
+      draft: {
+        intentKey: 'near-send',
+        sourceAddress: 'alice.near',
+        action: { kind: 'near-transfer', transactionId: 'tx-1' },
+        scope: 'scope',
+        chainId: 'near:mainnet',
+        feeKey: 'near-send:20'
+      },
+      openReview: async () => opened,
+      beforeFund: async () => {
+        order.push('beforeFund')
+      },
+      onFundFailed: () => {
+        order.push('onFundFailed')
+      },
+      fund: async () => {
+        order.push('fund')
+        return { error }
+      },
+      feeKey: 'near-send:20',
+      continuation: stationContinuation,
+      activity: stationActivity,
+      expiresAt: 1,
+      continue: async () => {},
+      describeError: () => 'failed'
+    })
+    return { order, error: result.error }
+  }
+
+  assert.deepEqual(await run({ error: 'funding failed' }), {
+    order: ['beforeFund', 'fund', 'onFundFailed'],
+    error: 'funding failed'
+  })
+  assert.deepEqual(await run({}), { order: ['beforeFund', 'fund'], error: null })
+  assert.deepEqual((await run({ opened: { ok: false, error: 'unavailable' } })).order, [])
+})
+
+test('Gas Station review keys change with the L1 fee', () => {
+  const key = l1FeeWei => networkFeeReviewKey('send', { raw: '20', l1FeeWei })
+  assert.notEqual(key('5'), key('6'))
+  assert.equal(key(undefined), key(null))
+  assert.equal(key('5'), key('5'))
+})
+
+test('Gas Station resumes a kept task instead of funding the same action twice', async () => {
+  const sessionKey = 'resume-session'
+  const taskId = () => readNetworkFeeSession(sessionKey).fundingTaskId
+  let starts = 0
+  let wait = async () => ({ id: 'task-1', status: 'completed', gasStatus: 'SETTLED' })
+  const run = deliver =>
+    runGasStationFunding(
+      {
+        sessionKey,
+        start: {},
+        continue: deliver,
+        describeError: cause => cause.message,
+        t: english
+      },
+      {
+        start: async () => {
+          starts += 1
+          return { id: `task-${starts}` }
+        },
+        wait: (...args) => wait(...args)
+      }
+    )
+  const failDelivery = async () => {
+    throw new Error('page failed')
+  }
+
+  assert.deepEqual(await run(failDelivery), {
+    error: 'Check the transaction in Activity before trying again.',
+    resumable: true
+  })
+  assert.equal(taskId(), 'task-1')
+  assert.equal(readNetworkFeeSession(sessionKey).fundingPhase, null)
+
+  // Losing contact with the background does not prove the task stopped.
+  const completed = wait
+  wait = async () => {
+    throw new Error('disconnected')
+  }
+  assert.deepEqual(await run(async () => {}), { error: 'disconnected', resumable: true })
+  assert.equal(taskId(), 'task-1')
+
+  wait = completed
+  const delivered = []
+  const resumed = await run(async task => {
+    delivered.push(task.id)
+  })
+  assert.equal(resumed.error, null)
+  assert.deepEqual(delivered, ['task-1'])
+  assert.equal(starts, 1)
+  assert.equal(taskId(), null)
+
+  wait = async () => ({ id: 'task-2', status: 'failed', gasStatus: 'FAILED', error: 'stopped' })
+  assert.deepEqual(await run(failDelivery), { error: 'stopped' })
+  assert.equal(taskId(), null)
+
+  wait = async () => {
+    throw new GasStationFundingTaskMissingError()
+  }
+  assert.equal((await run(failDelivery)).resumable, undefined)
+  assert.equal(taskId(), null)
+})
+
+test('Gas Station confirm resumes before choosing a payer or requesting a new quote', async () => {
+  const run = async result => {
+    const order = []
+    const track = name => async () => {
+      order.push(name)
+    }
+    const confirmed = await confirmWithGasStation({
+      payer: 'token',
+      chainId: 'near:mainnet',
+      review: null,
+      resume: async () => {
+        order.push('resume')
+        return result
+      },
+      openReview: track('openReview'),
+      beforeFund: track('beforeFund'),
+      onFundFailed: () => order.push('onFundFailed'),
+      fund: track('fund'),
+      feeKey: 'near-send:20:0',
+      continuation: stationContinuation,
+      activity: stationActivity,
+      expiresAt: 1,
+      continue: track('continue'),
+      describeError: () => 'failed'
+    })
+    return { order, error: confirmed.error }
+  }
+  assert.deepEqual(await run({ error: null }), { order: ['beforeFund', 'resume'], error: null })
+  assert.deepEqual((await run({ error: 'retry', resumable: true })).order, ['beforeFund', 'resume'])
+  assert.deepEqual((await run({ error: 'stopped' })).order, [
+    'beforeFund',
+    'resume',
+    'onFundFailed'
+  ])
+})
+
+test('an explicit Gas Station choice survives insufficient funds and quote refreshes', () => {
+  const scope = 'explicit-payer:eip155:1'
+  const input = { scope, defaultPayer: 'token' }
+  const resolve = key => {
+    const session = readNetworkFeeSession(key)
+    return resolveContinueGasPayer({
+      supported: true,
+      userSelected: session.userPayer !== null,
+      payer: session.payer,
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    })
+  }
+  initializeNetworkFeePayer('default-station', {
+    scope: 'default-payer:eip155:1',
+    defaultPayer: 'station'
+  })
+  assert.equal(resolve('default-station'), 'token')
+
+  initializeNetworkFeePayer('quote-1', input)
+  setNetworkFeePayer('quote-1', 'station', { user: true, scope })
+  assert.equal(resolve('quote-1'), 'station')
+  initializeNetworkFeePayer('quote-2', input)
+  assert.equal(resolve('quote-2'), 'station')
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      payer: 'station',
+      nativeSymbol: 'ETH',
+      nativeAvailableRaw: '100',
+      feeRaw: '100',
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    }),
+    'Insufficient Gas Station balance'
+  )
+})
+
+test('Native principal is deducted once and includes token deposits and call value', () => {
+  const remaining = transaction =>
+    remainingNativeRaw(transaction.nativeAvailableRaw, resolveNativePrincipalRaw(transaction))
+  assert.equal(remaining({ assetKind: 'native', amountRaw: '6', nativeAvailableRaw: '10' }), '4')
+  assert.equal(remaining({ assetKind: 'token', amountRaw: '6', nativeAvailableRaw: '10' }), '10')
+  assert.equal(
+    remaining({
+      assetKind: 'token',
+      amountRaw: '6',
+      nativePrincipalRaw: '3',
+      nativeAvailableRaw: '10'
+    }),
+    '7'
+  )
+  assert.equal(remaining({ assetKind: 'native', amountRaw: '11', nativeAvailableRaw: '10' }), '0')
+})
+
+test('NEAR transfer funding counts registration deposits as sender principal', () => {
+  const token = 'near:mainnet/nep141:usdt.near'
+  assert.equal(nearTransferNativePrincipalRaw(token, '900', { attachedDepositsRaw: '126' }), '126')
+  assert.equal(
+    nearTransferNativePrincipalRaw(token, '900', {
+      attachedDepositsRaw: '126',
+      wrapAmountRaw: '40'
+    }),
+    '166'
+  )
+  assert.equal(
+    nearTransferNativePrincipalRaw('near:mainnet/slip44:397', '900', { attachedDepositsRaw: '0' }),
+    '900'
+  )
+})
+
+test('unsupported Gas Station accounts still block confirm when native gas is insufficient', () => {
+  assert.equal(
+    supportsGasStationAccount(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog,
+      { kind: 'hardware' }
+    ),
+    false
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      payer: 'token',
+      nativeSymbol: 'ETH',
+      nativeAvailableRaw: '0',
+      feeRaw: '100',
+      stationAvailable: '10',
+      stationFreezeUsd: '0.1'
+    }),
+    'Insufficient ETH balance'
+  )
 })
 
 test('Gas Station quote requests only the chain and amount', async () => {
@@ -501,6 +1061,37 @@ test('Gas Station quote requests only the chain and amount', async () => {
     previewGasFunding(request, () => ({ chain: 'eth', amount: '21' }), api),
     /changed/
   )
+})
+
+test('NEAR quotes the exact top-up instead of scaling the wallet fee', async () => {
+  const near = { chainId: 'near:mainnet', walletFeeRaw: '20', standardFeeAmountRaw: '20' }
+  const fees = resolveStationQuoteFees({ ...near, nearFundingRaw: '900' })
+  assert.deepEqual(fees, { feeAmountRaw: '900', standardFeeAmountRaw: null })
+  // An unknown top-up must not be judged against the wallet fee.
+  assert.deepEqual(resolveStationQuoteFees({ ...near, nearFundingRaw: null }), {
+    feeAmountRaw: null,
+    standardFeeAmountRaw: null
+  })
+
+  const calls = []
+  const request = { chain: 'near', amount: fees.feeAmountRaw }
+  await previewGasFunding(request, () => request, {
+    quote: async (chain, amount) => {
+      calls.push([chain, amount])
+      return {}
+    }
+  })
+  assert.deepEqual(calls, [['near', '900']])
+
+  const evm = { chainId: 'eip155:1', walletFeeRaw: '30', nearFundingRaw: null }
+  assert.deepEqual(resolveStationQuoteFees({ ...evm, standardFeeAmountRaw: '20' }), {
+    feeAmountRaw: '30',
+    standardFeeAmountRaw: '20'
+  })
+  assert.deepEqual(resolveStationQuoteFees(evm), {
+    feeAmountRaw: '30',
+    standardFeeAmountRaw: '30'
+  })
 })
 
 test('Gas request polling continues only after SETTLED and reuses the supplied key', async () => {
@@ -1348,7 +1939,10 @@ test('Gas Station separate approval requires timely allowance and a current revi
     deps.router = () => router
     const expected = ['prepare-approval', 'approve-approval']
     if (scenario === 'ready') {
-      assert.equal((await run()).status, 'broadcast')
+      const result = await run()
+      assert.equal(result.status, 'broadcast')
+      assert.equal(result.transactionId, task.transactionId)
+      assert.equal(result.approvalPending, undefined)
       expected.push('prepare-swap', 'approve-swap')
     } else if (scenario === 'revoked' || scenario === 'expired') {
       await assert.rejects(
@@ -1482,4 +2076,258 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
   assert.equal(getFundedTransfer(completed)?.graph.root.id, started.transactionId)
   assert.equal(preparedIds?.existingTransactionId, started.transactionId)
   assert.equal(preparedIds?.existingSegmentId, started.segmentId)
+  assert.equal(preparedIds?.stationPaysGas, true)
+
+  const base = {
+    now: () => 1_000,
+    isUnlocked: async () => true,
+    readActiveScope: async () => scope,
+    router: () => null,
+    near: () => null,
+    rhea: null,
+    rheaActions: () => null,
+    combined: null,
+    confidential: () => null,
+    openHardwareSignTab: async () => {}
+  }
+  let privateOptions = null
+  await assert.rejects(
+    continueGasStationFunding(
+      { ...started, continuation: { kind: 'near-private-send', sourceAddress: 'jimmygu1.near' } },
+      {
+        ...base,
+        near: () => ({
+          prepare: async (_intent, _binding, options) => {
+            privateOptions = options
+            throw new Error('stop after prepare')
+          }
+        })
+      }
+    ),
+    /stop after prepare/
+  )
+  assert.equal(privateOptions?.stationPaysGas, true)
+
+  const swapOptions = []
+  await continueGasStationFunding(
+    {
+      ...started,
+      continuation: {
+        kind: 'swap',
+        sourceChainId: 'near:mainnet',
+        quoteHandle: 'rhea-quote:near',
+        binding: { expiresAt: 2_000 },
+        executionMode: 'main'
+      }
+    },
+    {
+      ...base,
+      rhea: { readQuoteView: async () => ({}) },
+      rheaActions: () => ({
+        hasSignedPending: async () => false,
+        cancel: async () => {},
+        prepare: async (_handle, _binding, _mode, options) => {
+          swapOptions.push(options)
+          return { review: { payloadFingerprint: 'c'.repeat(64) } }
+        },
+        confirm: async (_handle, _fingerprint, _validate, options) => {
+          swapOptions.push(options)
+          return { transactionId: 'tx:near-swap', sourceHash: 'near-swap-hash' }
+        }
+      })
+    }
+  )
+  assert.deepEqual(swapOptions, [{ stationPaysGas: true }, { stationPaysGas: true }])
+})
+
+test('NEAR Gas Station swap retires the Activity placeholder after the swap completes', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => ({ id: 'gas-near-swap', status: 'SETTLED' }),
+      gasRequest: async () => ({
+        id: 'gas-near-swap',
+        status: 'SETTLED',
+        error: null,
+        tx_hash: 'near-gas-hash'
+      })
+    }),
+    signGasRequest: signedGasRequest,
+    now: () => 1_000,
+    createId: () => 'task-near-swap',
+    storage,
+    continueTask: async () => ({
+      kind: 'swap',
+      transactionId: 'tx:rhea-near:real-swap',
+      transactionHash: 'near-swap-hash',
+      status: 'broadcast'
+    })
+  })
+  const started = await coordinator.start({
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:swap:1',
+    expiresAt: 2_000,
+    continuation: {
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:near-swap',
+      binding: { expiresAt: 2_000 },
+      executionMode: 'main',
+      allowCombinedApproval: false,
+      approvalMode: 'unavailable',
+      sourceChainId: 'near:mainnet',
+      sourceAssetId: 'near:mainnet/slip44:397',
+      sourceAddress: 'jimmygu1.near',
+      sourceAssetKind: 'native',
+      nativeBalanceRaw: '0',
+      amountIn: '5000000000000000000000',
+      destinationAssetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      recipientAddress: 'jimmygu1.near',
+      destinationMode: 'main',
+      customRecipient: false
+    },
+    activity: {
+      kind: 'swap',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu1.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '5000000000000000000000',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    }
+  })
+  const placeholder = await repository.get(activityScope, started.transactionId)
+  assert.equal(placeholder.root.status, 'created')
+  assert.equal(placeholder.root.kind, 'swap')
+
+  await coordinator.resume()
+  const completed = await coordinator.get(started.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.result.transactionId, 'tx:rhea-near:real-swap')
+  assert.equal(await repository.get(activityScope, started.transactionId), null)
+})
+
+test('Completed Gas Station funding retires leftover created placeholders on resume', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
+  const { createGasStationFundingActivity } =
+    await import('../../../src/background/gas-station/gas-station-funding-activity.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const leftover = {
+    id: 'task-leftover-swap',
+    idempotencyKey: 'idem-leftover',
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    unlockEpoch: 'epoch',
+    chainId: 'near:mainnet',
+    chain: 'near',
+    recipient: 'jimmygu1.near',
+    amount: '20',
+    intentKey: 'near:swap:leftover',
+    expiresAt: 2_000,
+    transactionId: 'transaction:evm:task-leftover-swap',
+    segmentId: 'segment:evm:task-leftover-swap',
+    continuation: {
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:leftover',
+      binding: { expiresAt: 2_000 },
+      executionMode: 'main',
+      allowCombinedApproval: false,
+      approvalMode: 'unavailable',
+      sourceChainId: 'near:mainnet',
+      sourceAssetId: 'near:mainnet/slip44:397',
+      sourceAddress: 'jimmygu1.near',
+      sourceAssetKind: 'native',
+      nativeBalanceRaw: '0',
+      amountIn: '5000000000000000000000',
+      destinationAssetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      recipientAddress: 'jimmygu1.near',
+      destinationMode: 'main',
+      customRecipient: false
+    },
+    activity: {
+      kind: 'swap',
+      senderAddress: 'jimmygu1.near',
+      recipientAddress: 'jimmygu1.near',
+      recipientChainId: 'near:mainnet',
+      assetId: 'near:mainnet/slip44:397',
+      amountRaw: '5000000000000000000000',
+      feeAssetId: 'near:mainnet/slip44:397',
+      feeLimitRaw: '20'
+    },
+    createdAt: 1_000,
+    updatedAt: 1_500,
+    status: 'completed',
+    gasStatus: 'SETTLED',
+    gasRequestId: 'gas-leftover',
+    gasTxHash: 'near-gas-hash',
+    error: null,
+    result: {
+      kind: 'swap',
+      transactionId: 'tx:rhea-near:leftover',
+      status: 'broadcast'
+    }
+  }
+  await createGasStationFundingActivity(repository, leftover, 1_000)
+  stored.set('gas_station_funding_tasks_v1', [leftover])
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async () => {
+        throw new Error('unexpected gas request')
+      },
+      gasRequest: async () => {
+        throw new Error('unexpected gas poll')
+      }
+    }),
+    signGasRequest: signedGasRequest,
+    now: () => 2_000,
+    storage
+  })
+  assert.equal((await repository.get(activityScope, leftover.transactionId)).root.status, 'created')
+  await coordinator.resume()
+  assert.equal(await repository.get(activityScope, leftover.transactionId), null)
 })

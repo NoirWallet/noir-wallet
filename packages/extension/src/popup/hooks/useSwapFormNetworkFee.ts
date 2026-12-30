@@ -12,7 +12,6 @@ import {
   type SwapFeeInput,
   type SwapFeeResult
 } from '@/services/swap/swap-fee-workflow'
-import type { SwapQuoteReplacement } from './useRheaSwapQuote'
 
 export interface SwapFormNetworkFeeState extends SwapFeeResult {
   readonly review: RheaSwapReviewView | null
@@ -32,7 +31,6 @@ const waitingState = { ...idleState, loading: true, ready: false, required: true
 
 export function useSwapFormNetworkFee(
   input: SwapFeeInput & {
-    readonly replacement?: SwapQuoteReplacement | null
     readonly setDepositAddress: (address: string) => void
   }
 ): SwapFormNetworkFeeState {
@@ -43,13 +41,12 @@ export function useSwapFormNetworkFee(
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
   const latest = useRef(input)
   latest.current = input
-  const feeKey = swapFeeKey({ ...input, quote: input.replacement?.quote ?? input.quote })
+  const feeKey = swapFeeKey(input)
 
   useEffect(() => {
     const current = latest.current
     if (!current.purpose) return
-    const replacement = current.replacement
-    const quote = replacement?.quote ?? current.quote
+    const quote = current.quote
     const { swapType, requestedAmount } = current
     const discard = () => {
       discardSwapFee(prepared.current)
@@ -66,20 +63,14 @@ export function useSwapFormNetworkFee(
       !swapType ||
       !requestedAmount
     ) {
-      if (replacement) {
-        replacement.finish(false)
-        return
-      }
       reviewCache.current = null
       discard()
       setState(idleState)
       return
     }
     if (preparedKey.current === feeKey) return
-    if (!replacement) {
-      discard()
-      setState(previous => ({ ...previous, loading: true, error: null, ready: false }))
-    }
+    discard()
+    setState(previous => ({ ...previous, loading: true, error: null, ready: false }))
     if (waitingForSwapGasCatalog(current) || (!current.isZecSource && !current.walletOwnedSource))
       return
 
@@ -92,9 +83,8 @@ export function useSwapFormNetworkFee(
         const review =
           cached ?? (await prepareSwapFormReview({ quote, swapType, requestedAmount, isCurrent }))
         if (!review || !isCurrent()) return
-        if (!replacement) reviewCache.current = { quoteHandle: quote.quoteHandle, review }
         const result = await prepareSwapFee({ ...current, quote }, review, isCurrent)
-        if (!result || !isCurrent() || (replacement && !replacement.finish(result.ready))) {
+        if (!result || !isCurrent()) {
           discardSwapFee(result)
           return
         }
@@ -106,10 +96,6 @@ export function useSwapFormNetworkFee(
         setState({ ...result, review, loading: false })
       } catch (error) {
         if (!isCurrent()) return
-        if (replacement) {
-          replacement.finish(false)
-          return
-        }
         discard()
         setState({
           ...idleState,

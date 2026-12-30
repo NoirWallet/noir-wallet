@@ -34,4 +34,8 @@ test('maps Bitcoin failures to stable errors without leaking details', () => {
     code: 'request-failed',
     message: 'The Bitcoin wallet request failed'
   })
+  expect(mapBitcoinWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+    code: 'user-rejected',
+    message: 'The Bitcoin signing request was rejected'
+  })
 })

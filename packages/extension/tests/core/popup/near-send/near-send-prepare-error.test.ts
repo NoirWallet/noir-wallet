@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { english } from '@/i18n/translator'
 import { NearWalletClientError } from '@/services/chains/near/near-wallet-client'
-import { describeNearSendPrepareError } from '../../../../src/services/send/near-send-validation'
+import {
+  describeNearSendPrepareError,
+  getNearSendApprovalError
+} from '@/services/send/near-send-validation'
 import {
   isNearAccessKeyUnavailableMessage,
   nearAccessKeyUnavailableNotice
@@ -57,6 +60,15 @@ test('storage reserve and a missing recipient keep their send sentences', () => 
       kind: 'literal',
       message: 'Check the amount and ensure the recipient account already exists.'
     }
+  )
+})
+
+test('a rejected NEAR signature tells the user they rejected it', () => {
+  assert.equal(
+    getNearSendApprovalError(
+      new NearWalletClientError('user-rejected', 'The NEAR signing request was rejected')
+    ),
+    'You rejected the signature. Review this action again.'
   )
 })
 

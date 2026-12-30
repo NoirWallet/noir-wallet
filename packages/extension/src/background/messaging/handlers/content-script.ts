@@ -1,7 +1,9 @@
 import { backgroundState } from '../../bootstrap/runtime-state'
 import { backgroundServices } from '../../bootstrap/services'
 import { readActiveWalletScope } from '../../account/active-scope'
-import { walletStorageRepository } from '../../bootstrap/context'
+import { chainEndpointSettingsCoordinator, walletStorageRepository } from '../../bootstrap/context'
+import { chainRuntimes } from '../../bootstrap/chain-runtime'
+import { handleNearGasStationFundingMessage } from '../../gas-station/near-gas-station-funding'
 import { getDAppProviderBinding, prepareDAppProvider } from '../../dapp/dapp-network'
 import { ensureDAppHandlerReady, promptUnlock } from '../../dapp/dapp-entry'
 import { assertViewingKeyExportAvailable } from '../../settings/zero-indexer-runtime'
@@ -288,6 +290,28 @@ export const contentScriptHandlers: RuntimeHandlerMap = {
       readActiveScope: readActiveWalletScope,
       isUnavailable: () =>
         backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+    })
+    return true
+  },
+  READ_NEAR_GAS_STATION_FUNDING: (runtimeMessage, sender, sendResponse) => {
+    handleNearGasStationFundingMessage(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      isUnavailable: () =>
+        backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending,
+      readQuote: async quoteHandle => {
+        if (!backgroundServices.rheaSwapSessions) throw new Error('RHEA Swap is unavailable')
+        return backgroundServices.rheaSwapSessions.readQuoteSecurityContext(quoteHandle)
+      },
+      readPendingSwapDeposits: async quoteHandle =>
+        backgroundState.swapActions?.readNearPendingDeposits(quoteHandle) ?? null,
+      readPendingNearTransfer: async transactionId =>
+        chainRuntimes.near.controller()?.getPendingApproval(transactionId) ?? null,
+      readConfidentialPlan: async planId => {
+        const coordinator = backgroundState.confidentialFundingCoordinator
+        if (!coordinator) throw new Error('Shield funding is unavailable')
+        return coordinator.getPlan(planId)
+      },
+      readEndpointSettings: () => chainEndpointSettingsCoordinator.read()
     })
     return true
   },

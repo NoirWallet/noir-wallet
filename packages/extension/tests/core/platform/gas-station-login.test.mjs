@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { HDKey } from '@scure/bip32'
+import { base58 } from '@scure/base'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { sha256 } from '@noble/hashes/sha256'
 import {
@@ -15,7 +16,8 @@ import {
   gasStationSignerFields,
   resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
-  selectGasStationNearEd25519Signer
+  gasStationNearWalletKeys,
+  selectGasStationNearSigner
 } from '../../../src/core/gas-station/signer-selection.ts'
 import { supportsGasStationSigning } from '../../../src/core/gas-station/signing.ts'
 import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/core/gas-station/primary-account.ts'
@@ -638,52 +640,80 @@ test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip1
     signer_family: 'zec',
     signer_address: 'aa'
   })
+  const ed25519Key = 'ed25519:4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw'
+  const otherEd25519Key = 'ed25519:cHYzEHRtLxFpNa3npxwGUVRtyKRbCpA2Lz9YoKrUPGb'
+  const mlDsaKey = `ml-dsa-65:${'1'.repeat(43)}`
+  const walletKeys = gasStationNearWalletKeys({
+    records: [
+      {
+        scheme: 'ml-dsa-65',
+        publicKey: mlDsaKey,
+        signer: { kind: 'wallet-seed', accountIndex: 0 }
+      },
+      {
+        scheme: 'ed25519',
+        publicKey: ed25519Key,
+        signer: { kind: 'account' }
+      },
+      {
+        scheme: 'ed25519',
+        publicKey: otherEd25519Key,
+        signer: { kind: 'attached-key', attachmentId: 'attached-1', origin: 'imported' }
+      }
+    ]
+  })
+  assert.equal(walletKeys.length, 3)
   assert.deepEqual(
-    selectGasStationNearEd25519Signer({
-      records: [
-        {
-          scheme: 'ml-dsa-65',
-          publicKey: `ml-dsa-65:${'1'.repeat(43)}`,
-          signer: { kind: 'wallet-seed' }
-        },
-        {
-          scheme: 'ed25519',
-          publicKey: `ed25519:${'1'.repeat(43)}`,
-          signer: { kind: 'account' }
-        }
-      ]
+    selectGasStationNearSigner({
+      chainKeys: [
+        { publicKey: 'secp256k1:' + '1'.repeat(86), permission: 'full-access' },
+        { publicKey: mlDsaKey, permission: 'full-access' },
+        { publicKey: ed25519Key, permission: 'function-call' },
+        { publicKey: otherEd25519Key, permission: 'full-access' }
+      ],
+      walletKeys,
+      primaryPublicKey: mlDsaKey
+    }),
+    {
+      scheme: 'ml-dsa-65',
+      publicKey: mlDsaKey,
+      signer: { kind: 'wallet-seed', accountIndex: 0 }
+    }
+  )
+  assert.deepEqual(
+    selectGasStationNearSigner({
+      chainKeys: [
+        { publicKey: ed25519Key, permission: 'function-call' },
+        { publicKey: otherEd25519Key, permission: 'full-access' }
+      ],
+      walletKeys
     }),
     {
       scheme: 'ed25519',
-      publicKey: `ed25519:${'1'.repeat(43)}`,
-      signer: { kind: 'account' }
+      publicKey: otherEd25519Key,
+      signer: { kind: 'attached-key', attachmentId: 'attached-1', origin: 'imported' }
     }
   )
   assert.throws(
     () =>
-      selectGasStationNearEd25519Signer({
-        records: [
-          {
-            scheme: 'ml-dsa-65',
-            publicKey: `ml-dsa-65:${'1'.repeat(43)}`,
-            signer: { kind: 'wallet-seed' }
-          }
-        ]
+      selectGasStationNearSigner({
+        chainKeys: [{ publicKey: ed25519Key, permission: 'function-call' }],
+        walletKeys
       }),
-    /ed25519 FullAccess key/
+    /FullAccess key/
   )
   assert.deepEqual(
     gasStationSignerFields({
       family: 'near',
       address: 'alice.near',
       signature: `${'A'.repeat(86)}==`,
-      public_key: `ed25519:${'1'.repeat(43)}`,
+      public_key: 'ed25519:4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw',
       nonce: `${'A'.repeat(43)}=`
     }),
     {
       signer_family: 'near',
       signer_address: 'alice.near',
-      public_key: `ed25519:${'1'.repeat(43)}`,
+      public_key: 'ed25519:4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw',
       nonce: `${'A'.repeat(43)}=`
     }
   )
@@ -766,7 +796,7 @@ test('Account login accepts NEAR NEP-413 proofs and rejects missing public key o
     address: 'alice.near',
     time: Date.now(),
     signature: `${'A'.repeat(86)}==`,
-    public_key: `ed25519:${'1'.repeat(43)}`,
+    public_key: 'ed25519:4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw',
     nonce: `${'A'.repeat(43)}=`
   }
   await assert.rejects(
@@ -785,6 +815,16 @@ test('Account login accepts NEAR NEP-413 proofs and rejects missing public key o
   assert.equal(loginUrl.searchParams.get('address'), 'alice.near')
   assert.equal(loginUrl.searchParams.get('public_key'), proof.public_key)
   assert.equal(loginUrl.searchParams.get('nonce'), proof.nonce)
+
+  const mlDsaProof = {
+    ...proof,
+    public_key: `ml-dsa-65:${base58.encode(new Uint8Array(1952).fill(7))}`,
+    signature: Buffer.alloc(3309, 11).toString('base64')
+  }
+  await client.login(mlDsaProof)
+  const mlDsaUrl = new URL(requests[1])
+  assert.equal(mlDsaUrl.searchParams.get('public_key'), mlDsaProof.public_key)
+  assert.equal(mlDsaUrl.searchParams.get('signature'), mlDsaProof.signature)
 })
 
 test('Account login accepts Solana ed25519 proofs and keeps the base58 address', async () => {

@@ -9,6 +9,12 @@ import {
   estimateRheaEvmReview,
   prepareRheaEvmReview
 } from '../../../../src/services/swap/rhea/rhea-review.ts'
+import {
+  rheaEvmPreparationMatchesReview,
+  rheaEvmPreparedMaximumFeeWei,
+  rheaEvmPreparedReviewEstimate,
+  rheaEvmReviewMaximumFeeWei
+} from '../../../../src/services/swap/swap-network-fee.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'
@@ -227,6 +233,8 @@ test('only combines fees with a usable gas estimate for the bound swap plan', as
       ...plan,
       walletGasLimit
     }))
+    // Without native gas the review must still open so Gas Station can be selected.
+    input.source.networkFeeAsset.balance.availableRaw = '0'
 
     const result = await prepareRheaEvmReview(input, clients)
 
@@ -261,6 +269,101 @@ test('only combines fees with a usable gas estimate for the bound swap plan', as
       }
     })
   }
+})
+
+test('combined approval reservation includes the swap fee for the selected tier', () => {
+  const estimate = {
+    maximumNetworkFee: '250000',
+    feeSelection: { kind: 'tier', tier: 'standard' },
+    afterApproval: {
+      approval: { token, spender, amountRaw: approval.amountRaw },
+      combined: {
+        binding: { quoteHandle: 'quote' },
+        feeSelection: { kind: 'tier', tier: 'standard' },
+        limit: { approvalFeeWei: 50_000n, swapFeeWei: 200_000n, maxFeePerGasWei: 2n }
+      }
+    },
+    feeEstimate: {
+      gasLimit: '25000',
+      maximumFeeWei: '50000',
+      maxFeePerGasWei: '2',
+      maxPriorityFeePerGasWei: '1',
+      transactionType: 'eip1559',
+      tierMaximumFeeWei: { low: '25000', standard: '50000', fast: '75000' }
+    }
+  }
+
+  expect(rheaEvmReviewMaximumFeeWei(estimate, { kind: 'tier', tier: 'standard' })).toBe('250000')
+  expect(rheaEvmReviewMaximumFeeWei(estimate, { kind: 'tier', tier: 'fast' })).toBe('375000')
+  expect(
+    rheaEvmReviewMaximumFeeWei(
+      { ...estimate, afterApproval: { approval: estimate.afterApproval.approval } },
+      { kind: 'tier', tier: 'standard' }
+    )
+  ).toBe('50000')
+})
+
+test('wallet-paid combined approval still reserves the swap fee after switching to Gas Station', () => {
+  const prepared = rheaEvmPreparedReviewEstimate({
+    stationEstimate: null,
+    preparedFeeEstimate: {
+      gasLimit: '25000',
+      maximumFeeWei: '50000',
+      maxFeePerGasWei: '2',
+      maxPriorityFeePerGasWei: '1',
+      transactionType: 'eip1559',
+      tierMaximumFeeWei: { low: '25000', standard: '50000', fast: '75000' }
+    },
+    afterApproval: {
+      approval: { token, spender, amountRaw: approval.amountRaw },
+      combined: {
+        binding: { quoteHandle: 'quote' },
+        feeSelection: { kind: 'tier', tier: 'standard' },
+        limit: { approvalFeeWei: 50_000n, swapFeeWei: 200_000n, maxFeePerGasWei: 2n }
+      }
+    },
+    selection: { kind: 'tier', tier: 'standard' }
+  })
+
+  expect(prepared?.maximumNetworkFee).toBe('250000')
+  expect(prepared).not.toBe(null)
+  if (!prepared) return
+  expect(rheaEvmReviewMaximumFeeWei(prepared, { kind: 'tier', tier: 'standard' })).toBe('250000')
+  expect(rheaEvmReviewMaximumFeeWei(prepared, { kind: 'tier', tier: 'fast' })).toBe('375000')
+})
+
+test('keeps a reviewed combined approval unless its fees or approval steps exceed the review', () => {
+  const afterApproval = (approvalFeeWei, swapFeeWei) => ({
+    approval: { token, spender, amountRaw: approval.amountRaw },
+    combined: {
+      binding: { quoteHandle: 'quote' },
+      feeSelection: { kind: 'tier', tier: 'standard' },
+      limit: { approvalFeeWei, swapFeeWei, maxFeePerGasWei: 2n }
+    }
+  })
+  const reviewedApproval = afterApproval(50_000n, 200_000n)
+  const reviewed = { maximumFeeWei: '250000', afterApproval: reviewedApproval }
+  const matches = (maximumFeeWei, next) =>
+    rheaEvmPreparationMatchesReview({ maximumFeeWei, afterApproval: next }, reviewed)
+
+  expect(rheaEvmPreparedMaximumFeeWei('50000', reviewedApproval)).toBe('250000')
+  expect(rheaEvmPreparedMaximumFeeWei('50000', null)).toBe('50000')
+  // The approval alone costs less than the reviewed total, which also covers the swap.
+  expect(matches('50000', reviewedApproval)).toBe(true)
+  expect(matches('40000', afterApproval(40_000n, 160_000n))).toBe(true)
+  expect(matches('50001', afterApproval(50_001n, 200_000n))).toBe(false)
+  expect(matches('50000', null)).toBe(false)
+  expect(matches('50000', { approval: reviewedApproval.approval })).toBe(false)
+  expect(
+    matches('50000', {
+      ...reviewedApproval,
+      approval: { ...reviewedApproval.approval, amountRaw: '2000001' }
+    })
+  ).toBe(false)
+
+  const direct = { maximumFeeWei: '50000', afterApproval: null }
+  expect(rheaEvmPreparationMatchesReview(direct, direct)).toBe(true)
+  expect(rheaEvmPreparationMatchesReview({ ...direct, maximumFeeWei: '50001' }, direct)).toBe(false)
 })
 
 test('does not prepare an approval when the quote changes during the combined gas estimate', async () => {

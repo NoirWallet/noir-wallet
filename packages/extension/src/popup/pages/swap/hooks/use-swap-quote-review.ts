@@ -4,7 +4,7 @@ import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
 } from '@/core/transactions/rhea-swap-quote-validity'
-import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
@@ -18,7 +18,10 @@ import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-inten
 import { shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
 import { acceptConfidentialFundingReview } from '@/services/workflows/confidential-funding-review'
 import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/quote-review'
-import { confidentialFundingClient } from '@/services/shield/funding/client'
+import {
+  applyConfidentialFundingFeeSelection,
+  confidentialFundingClient
+} from '@/services/shield/funding/client'
 import { canOpenShieldActivity, isUnsignedShieldTerminal } from '@/services/shield/transfer'
 import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/swap-form'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
@@ -192,7 +195,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           gas: () => {
             const current = getState()
             return {
-              stationPaysGas: current.gasStationSupported && current.gasPayer === 'station',
+              stationPaysGas: false,
               customFee: current.gasCustomFee
             }
           },
@@ -394,42 +397,13 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         slippageBps: confidential.slippageBps
       })
       const current = getState()
-      const request =
-        current.gasStationSupported && current.gasFeeSelection
-          ? {
-              ...built,
-              feeSelection: current.gasFeeSelection,
-              ...(current.gasPayer === 'station' ? { stationPaysGas: true } : {})
-            }
-          : built
+      const request = current.gasFeeSelection
+        ? applyConfidentialFundingFeeSelection(built, current.gasFeeSelection)
+        : built
       quoteReview.begin(
         confidential.draftKey,
         shieldSwapPreviewTerms(confidential.preview, request.operation)
       )
-      if (current.gasStationSupported && current.gasPayer === 'station') {
-        const fee = await confidentialFundingClient.previewSourceNetworkFee(request)
-        if (sequence !== privateSwap.sequence.current) return
-        if (fee && confidential.stationPayment) {
-          patch({
-            confidentialStationPayment: {
-              ...confidential.stationPayment,
-              request,
-              feeRaw: fee.raw,
-              storageReserveRaw: fee.storageReserveRaw ?? '0',
-              attachedDepositsRaw: fee.attachedDepositsRaw ?? '0',
-              l1FeeWei: fee.l1FeeWei ?? null,
-              expiresAt: confidential.preview.expiresAt
-            },
-            confidentialReview: null,
-            viewStep: 'review',
-            sourceNetworkFee: {
-              amount: formatBaseUnitDecimalAmount(fee.raw, fee.decimals),
-              symbol: fee.symbol
-            }
-          })
-          return
-        }
-      }
       const review = acceptConfidentialFundingReview(
         await confidentialFundingClient.prepare(request),
         sequence === privateSwap.sequence.current,
@@ -444,7 +418,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       }
       patch({
         confidentialReview: review,
-        confidentialStationPayment: null,
+        confidentialRequest: request,
         viewStep: 'review'
       })
     } catch (error) {
@@ -508,7 +482,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       preparationError: null,
       quoteExpired: false,
       stationEvmEstimate: null,
-      confidentialStationPayment: null,
+      confidentialRequest: null,
       swapFeeError: null
     })
   }, [getState, patch, privateSwap, publicSwap, quoteReview])

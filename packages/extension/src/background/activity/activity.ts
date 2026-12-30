@@ -32,6 +32,7 @@ import {
 import type { HistoryProvider } from '@/core/chains/contracts/history'
 import { ActivityCoordinator } from '@/services/activity/activity-coordinator'
 import { gasStationFundingIncomingHashes } from '@/core/gas-station/funding-task'
+import { retireGasStationFundingActivity } from '../gas-station/gas-station-funding-activity'
 import { readGasStationFundingTasks } from '../gas-station/gas-station-funding-task'
 import {
   IndexedDbStorageV2Repository,
@@ -64,6 +65,7 @@ export function createBackgroundActivityCoordinator(
   ) => Promise<void>
 ) {
   const storageRepository = new IndexedDbStorageV2Repository()
+  const transactionRepository = new IndexedDbTransactionRepository()
   const historyCache = new ActivityHistoryCache(DEFAULT_NETWORK)
   const product = createInitialProductChainRegistry(DEFAULT_NETWORK)
   const chains = createAddressGatedChainRegistry(
@@ -373,7 +375,7 @@ export function createBackgroundActivityCoordinator(
         await loadLocalReceiptContext(scope)
       ),
     storageRepository,
-    transactionRepository: new IndexedDbTransactionRepository(),
+    transactionRepository,
     loadZcashTransactions: async (scope, options) => {
       const network = DEFAULT_NETWORK
       if (
@@ -390,7 +392,25 @@ export function createBackgroundActivityCoordinator(
     loadPrivateExecutionAddresses,
     filterLocalGraphs,
     loadHiddenIncomingHashes: async scope =>
-      gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope)
+      gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope),
+    prepareRead: async scope => {
+      try {
+        for (const task of await readGasStationFundingTasks()) {
+          if (
+            task.status === 'completed' &&
+            task.keyDomainId === scope.keyDomainId &&
+            task.accountId === scope.accountId
+          ) {
+            await retireGasStationFundingActivity(transactionRepository, task)
+          }
+        }
+      } catch (error) {
+        console.warn(
+          'Activity Gas Station placeholder cleanup failed',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+      }
+    }
   })
   return Object.assign(coordinator, { refreshSwapReceipt })
 }

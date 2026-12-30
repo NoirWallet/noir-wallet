@@ -39,6 +39,7 @@ function nearReview(quoteHandle, executionId) {
     payloadFingerprint: 'b'.repeat(64),
     expiresAt: Date.now() + 60_000,
     networkFeeYocto: '500',
+    maximumFeeYocto: '500',
     storageReserveYocto: '1000',
     attachedDepositsYocto: '1',
     summaries: [
@@ -678,6 +679,12 @@ test('reads large multi-chain catalogs while isolating and retrying a failed cha
     [10, 1],
     [137, 2]
   ])
+})
+
+test('tells the user they rejected a swap signature', () => {
+  expect(getSwapSubmissionErrorMessage(new Error('Ledger request was cancelled'))).toBe(
+    'You rejected the signature. Review this action again.'
+  )
 })
 
 test('tells the user a signed swap is still being submitted', () => {

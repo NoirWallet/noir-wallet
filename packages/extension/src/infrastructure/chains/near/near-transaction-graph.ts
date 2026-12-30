@@ -64,7 +64,7 @@ export function createNearTransferGraph(input: CreateNearTransferGraphInput): Tr
     chainId: chainId.id,
     sender: input.prepared.signerId,
     recipient,
-    primaryAmount: { assetId: primaryAsset.asset.id, amountRaw },
+    primaryAmount: { assetId: primaryAsset.asset.id, amountRaw, metadata: primaryAsset.metadata },
     feeLimit: { assetId: nativeAsset.asset.id, amountRaw: feeRaw },
     ...(networkFeeRaw === undefined
       ? {}

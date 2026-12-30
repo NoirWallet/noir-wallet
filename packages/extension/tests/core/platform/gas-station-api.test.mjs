@@ -49,6 +49,7 @@ import {
 import {
   estimateGasStationNativeDepositMaximum,
   gasStationDepositPaysFeeFromNativeAsset,
+  gasStationNativeDepositMaximumProbeAddress,
   provisionalGasStationZcashDepositMaximumRaw,
   reserveGasStationDepositMaximumRaw
 } from '../../../src/services/gas-station/deposit-maximum.ts'
@@ -441,8 +442,51 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     null
   )
   assert.equal(resolveGasStationDepositGasCredit(splitFamilyCatalog, 'evm', 'eip155:42161'), null)
-  assert.equal(gasStationPrimaryNeedsZecDepositCredit(splitFamilyCatalog), true)
-  assert.equal(gasStationPrimaryNeedsZecDepositCredit(mainCatalog), false)
+  assert.equal(
+    gasStationPrimaryNeedsZecDepositCredit(splitFamilyCatalog, 'evm', 'eip155:42161'),
+    true
+  )
+  assert.equal(gasStationPrimaryNeedsZecDepositCredit(mainCatalog, 'evm', 'eip155:42161'), false)
+  const zcashAndEvmCatalog = {
+    ...mainCatalog,
+    accounts: [
+      ...mainCatalog.accounts.slice(0, 2),
+      {
+        ...mainCatalog.accounts[2],
+        networks: [
+          {
+            chain: {
+              family: 'zcash',
+              id: 'bip122:00040fe8ec8471911baa1db1266ea15d',
+              network: { kind: 'mainnet' }
+            },
+            addresses: [
+              {
+                value: 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F',
+                scheme: 'zcash-transparent-p2pkh',
+                privacy: 'transparent',
+                preferredForReceive: true
+              }
+            ]
+          },
+          ...mainCatalog.accounts[2].networks
+        ]
+      }
+    ]
+  }
+  assert.deepEqual(
+    resolveGasStationDepositGasCredit(zcashAndEvmCatalog, 'evm', 'eip155:42161'),
+    creditAccount
+  )
+  assert.equal(resolveGasStationDepositGasCredit(zcashAndEvmCatalog, 'near', 'near:mainnet'), null)
+  assert.equal(
+    gasStationPrimaryNeedsZecDepositCredit(zcashAndEvmCatalog, 'near', 'near:mainnet'),
+    true
+  )
+  assert.equal(
+    gasStationPrimaryNeedsZecDepositCredit(zcashAndEvmCatalog, 'evm', 'eip155:42161'),
+    false
+  )
   const zecCredit = {
     chainFamily: 'zec',
     address: '03' + 'ab'.repeat(32)
@@ -630,6 +674,47 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     assert.equal(sentBody.refundTo, '0x' + '34'.repeat(20))
     assert.equal(sentBody.user, '0x' + '34'.repeat(20))
     assert.equal(sentBody.recipient, recipient)
+    const nearRefund = 'alice.near'
+    const nearUsdt = {
+      assetId: 'nep141:usdt.tether-token.near',
+      blockchain: 'near',
+      contractAddress: 'usdt.tether-token.near',
+      symbol: 'USDT',
+      decimals: 6,
+      price: 1,
+      priceUpdatedAt: new Date(0).toISOString()
+    }
+    const nearQuote = await fetchGasStationDepositQuote({
+      network: 'mainnet',
+      assetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      portfolio: {
+        assets: [
+          {
+            asset: {
+              id: 'near:mainnet/nep141:usdt.tether-token.near',
+              chainId: 'near:mainnet',
+              kind: 'token',
+              namespace: 'nep141',
+              reference: 'usdt.tether-token.near'
+            },
+            metadata: { decimals: 6 },
+            freshness: 'fresh',
+            balance: { availableRaw: '1000000', mainRaw: '1000000' }
+          }
+        ]
+      },
+      catalog: [nearUsdt, catalog[1]],
+      target: { recipient, protocolId: `nep141:${contract}` },
+      amount: '500100',
+      refundTo: nearRefund,
+      creditAccount: zecCredit,
+      accountCatalog: zcashAndEvmCatalog,
+      viewer: { chainFamily: 'near', walletAddress: nearRefund, signingMode: 'public' }
+    })
+    assert.equal(nearQuote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'zec')
+    assert.equal(sentBody.gasDepositsAddress, zecCredit.address)
+    assert.equal(sentBody.refundTo, nearRefund)
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -879,7 +964,10 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
   }
   const zecCredit = { chainFamily: 'zec', address: '03' + 'ab'.repeat(32) }
   assert.equal(resolveGasStationDepositGasCredit(zcashOnlyCatalog, 'zcash', zcashChainId), null)
-  assert.equal(gasStationPrimaryNeedsZecDepositCredit(zcashOnlyCatalog), true)
+  assert.equal(
+    gasStationPrimaryNeedsZecDepositCredit(zcashOnlyCatalog, 'zcash', zcashChainId),
+    true
+  )
   const originalFetch = globalThis.fetch
   let sentBody
   globalThis.fetch = async (_url, init) => {
@@ -2282,13 +2370,19 @@ test('Gas Station native NEAR and EVM Max reserve the network fee', async () => 
     chain: { chain: { id: 'near:mainnet' } },
     refundAddress: 'alice.near'
   }
+  const nearImplicitProbe = '0'.repeat(64)
+  assert.equal(gasStationNativeDepositMaximumProbeAddress(nearSource), nearImplicitProbe)
+  assert.equal(
+    gasStationNativeDepositMaximumProbeAddress(nearSource, 'b'.repeat(64)),
+    'b'.repeat(64)
+  )
   assert.equal(
     await estimateGasStationNativeDepositMaximum(
       nearSource,
       { feeTier: 'fast' },
       {
         estimateMaximum: async input => {
-          assert.equal(input.depositAddress, nearSource.refundAddress)
+          assert.equal(input.depositAddress, nearImplicitProbe)
           assert.equal(input.source, nearSource)
           assert.equal(input.executionMode, 'main')
           assert.equal(input.feeTier, 'fast')
@@ -2347,6 +2441,7 @@ test('Gas Station native NEAR and EVM Max reserve the network fee', async () => 
     chain: { chain: { id: 'eip155:1' } },
     refundAddress: address
   }
+  assert.equal(gasStationNativeDepositMaximumProbeAddress(source), address)
   const quote = {
     quoteStatus: 'success',
     quoteSuccessResult: {
