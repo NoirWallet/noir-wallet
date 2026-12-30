@@ -494,9 +494,11 @@ function AccountAddressesList({
   const defaultMode = !receive && executionMode.state?.mode === 'private' ? 'private' : 'public'
   const [networkQuery, setNetworkQuery] = useState('')
   const availableFamilies = useMemo(manageableSoftwareAccountFamilies, [])
-  const canManageNetworks =
-    Boolean(wallet && account) &&
-    (wallet?.keySource === undefined || wallet.keySource === 'software')
+  const canManageNetworks = catalogAccount
+    ? catalogAccount.walletSource.kind === 'software'
+    : Boolean(
+        wallet && account && (wallet.keySource === undefined || wallet.keySource === 'software')
+      )
   const missingFamilies =
     canManageNetworks && account
       ? availableFamilies.filter(
@@ -676,7 +678,28 @@ function AccountAddressesList({
   return (
     <div className="page-container">
       <CopyToast show={showToast} error={copyFailed} message={t('portfolio.addressCopied')} />
-      <PageHeader title={t('portfolio.address')} showBack />
+      <PageHeader
+        title={t('portfolio.address')}
+        showBack
+        rightContent={
+          canManageNetworks ? (
+            <Tooltip content={t('portfolio.manageNetworks')} side="bottom">
+              <button
+                type="button"
+                aria-label={t('portfolio.manageNetworks')}
+                className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/5 hover:text-foreground active:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+                onClick={() =>
+                  navigate(
+                    `/account-networks?walletId=${encodeURIComponent(walletId)}&accountId=${encodeURIComponent(accountId)}`
+                  )
+                }
+              >
+                <Icon icon="lucide:settings-2" width={16} height={16} />
+              </button>
+            </Tooltip>
+          ) : undefined
+        }
+      />
 
       <div className="page-content min-h-0 !px-4 !pt-2">
         <SearchInput
