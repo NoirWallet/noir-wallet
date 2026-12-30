@@ -50,6 +50,7 @@ import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
+import { useSlowRequest } from '@/popup/hooks/useSlowRequest'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { ZCASH_FEE_QUOTE_EXPIRED, ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
@@ -645,6 +646,10 @@ export function useZcashTransfer({
     (isMaxFeeMode ? safeBig(maxTransfer.fee ?? '0').gt(0) : feeEstimate.feeZats !== null)
   const displayedFeeLoading =
     feeRequired && !syncBlocked && !waitingNotice && !feeReady && !feeError
+  // The quote can expire and reload while a confirmed transfer is being submitted.
+  const slowFeeNotice = useSlowRequest(displayedFeeLoading && !isConfirming && !isHardwareSigning)
+    ? { message: t('send.feeSlow'), tone: 'muted' as const }
+    : null
   const retryFeeEstimate = () => {
     if (usesNu8Transfer) return feeEstimate.retry()
     if (moveUnavailable) return
@@ -1333,7 +1338,7 @@ export function useZcashTransfer({
                       message: t('swap.refreshedFee'),
                       tone: 'muted' as const
                     }
-                  : null)
+                  : slowFeeNotice)
   return {
     available: Boolean(currentAccount),
     networkName,
@@ -1537,7 +1542,7 @@ export function useZcashTransfer({
         waitingNotice ??
         (!sendPrivately && !amountErrorCopy && feeError
           ? { message: feeErrorMessage, onRetry: feeErrorRetry }
-          : null),
+          : slowFeeNotice),
       error:
         sendPrivately && privatePreviewError
           ? {

@@ -51,6 +51,11 @@ export const sendMessages = {
     'Zcash 동기화 후 사용 가능한 잔액이 업데이트됩니다.',
     '正在等待 Zcash 同步以更新可用餘額。'
   ],
+  feeSlow: [
+    'Still getting the network fee. Nothing has been sent.',
+    '네트워크 수수료를 아직 확인하고 있습니다. 전송된 금액은 없습니다.',
+    '仍在取得網路手續費，尚未送出任何款項。'
+  ],
   maxDecimals: [
     'Enter up to {count} decimal places.',
     '소수점 이하 {count}자리까지 입력하세요.',

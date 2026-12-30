@@ -16,7 +16,10 @@ import { WarningBox } from '../../components/ui/WarningBox'
 import { useWalletStore } from '@/store/wallet-store'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import {
+  ZCASH_FEE_TIMEOUT_MS,
+  zcashWalletRuntimeClient
+} from '@/popup/services/zcash-wallet-runtime-client'
 import { Icon } from '@iconify/react'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
@@ -25,12 +28,14 @@ import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { StandardTransactionResult } from '../../components/transaction/StandardTransactionResult'
 import { TransactionNotice } from '../../components/transaction/TransactionNotice'
 import { useFeeEstimate } from '../../hooks/useFeeEstimate'
+import { useSlowRequest } from '../../hooks/useSlowRequest'
 import { useSettingsStore } from '@/store/settings-store'
 import { isFundingSource } from '@/core/zcash/address'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import type { FeeTier, QuotedFeeEstimate } from '@/config/fee'
 import type { AddressType, ZcashProviderAddresses } from '@/types/wallet'
 
+import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
 import { classifyError, getResponseErrorMessage } from '@/lib/errors'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
@@ -409,11 +414,15 @@ export function Approval() {
   const estimateApprovalFee = useCallback(
     async (tier: FeeTier): Promise<QuotedFeeEstimate> => {
       if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
-      const response = await chrome.runtime.sendMessage({
-        type: 'ESTIMATE_APPROVAL_FEE',
-        requestId,
-        feeTier: tier
-      })
+      const response = await withTimeout(
+        chrome.runtime.sendMessage({
+          type: 'ESTIMATE_APPROVAL_FEE',
+          requestId,
+          feeTier: tier
+        }),
+        ZCASH_FEE_TIMEOUT_MS,
+        'Zcash fee estimate'
+      )
       if (
         response?.error ||
         typeof response?.fee !== 'string' ||
@@ -454,6 +463,7 @@ export function Approval() {
     feeTier
   })
   latestFee.current = { feeQuote: feeEstimate.feeQuote, feeZats: feeEstimate.feeZats, feeTier }
+  const feeSlow = useSlowRequest(usesFeeTiers && feeEstimate.loading)
 
   const recheckTieredFee = async () => {
     const { feeQuote, feeZats } = feeEstimate
@@ -1452,6 +1462,9 @@ export function Approval() {
             />
             {isBonsai && !bonsaiFee && <InlineError message={t('dapp.invalidFeeReview')} />}
             {preparationError && <InlineError message={preparationError} />}
+            {feeSlow && (
+              <TransactionNotice message={t('send.feeSlow')} tone="muted" presentation="field" />
+            )}
             {!hasEnoughShieldingBalance && (
               <p className="text-xs text-destructive text-center">{minimumShieldMessage(t)}</p>
             )}

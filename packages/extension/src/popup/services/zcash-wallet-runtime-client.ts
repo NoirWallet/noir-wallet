@@ -30,6 +30,8 @@ import { parseDisplayUnitAmount } from '@/lib/number-format'
 
 type RuntimeResponse = Record<string, unknown>
 
+export const ZCASH_FEE_TIMEOUT_MS = 60_000
+
 export interface UnlockResult {
   readonly success: boolean
   readonly needsWalletImport?: boolean
@@ -99,7 +101,9 @@ async function send(message: Readonly<Record<string, unknown>>): Promise<Runtime
     message.type === 'ESTIMATE_ZCASH_MAX_TRANSFER' ||
     message.type === 'ESTIMATE_ZCASH_SHIELD_FEE'
   const response = responseRecord(
-    await (isFeeRequest ? withTimeout(pending, 60_000, 'Zcash fee estimate') : pending)
+    await (isFeeRequest
+      ? withTimeout(pending, ZCASH_FEE_TIMEOUT_MS, 'Zcash fee estimate')
+      : pending)
   )
   if (!response) throw new Error('Wallet Background returned an invalid response')
   return response
