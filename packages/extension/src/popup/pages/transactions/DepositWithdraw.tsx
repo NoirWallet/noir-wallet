@@ -2315,7 +2315,9 @@ function DepositWithdrawForm({
       feeSelection
     ])
   const submittedShieldReview =
-    preparedShield && confirmAttemptedPlanId.current === preparedShield.review.planId
+    preparedShield &&
+    (Boolean(feeState?.submission) ||
+      confirmAttemptedPlanId.current === preparedShield.review.planId)
   const shieldReviewKey = submittedShieldReview
     ? preparedShield.key
     : shieldReviewKeyForFee(evmMoveFee)
@@ -2413,7 +2415,7 @@ function DepositWithdrawForm({
   const busy = preparingShield || confirmingShield || cancellingShield || nativeReceiveState.busy
   const submittingShield =
     confirmingShield && confirmAttemptedPlanId.current === activeShieldReview?.planId
-  const fullHeight = Boolean(shieldActivity || submittingShield)
+  const fullHeight = Boolean(shieldActivity || submittingShield || feeState?.submission)
   useLayoutEffect(() => {
     stateChange.current?.({ reviewing, busy, fullHeight })
   }, [reviewing, busy, fullHeight])
@@ -3022,8 +3024,12 @@ function DepositWithdrawForm({
             ? {
                 beforeFund: async () => {
                   await confidentialFundingClient.cancel(pending.planId).catch(() => {})
-                  setPreparedShield(null)
                 },
+                // The plan was cancelled before funding, so a retry needs a new review.
+                onFundFailed: () =>
+                  setPreparedShield(current =>
+                    current?.review.planId === pending.planId ? null : current
+                  ),
                 describeError: cause => getSwapQuoteFailureMessage(cause),
                 expiresAt: pending.expiresAt,
                 continuation: {

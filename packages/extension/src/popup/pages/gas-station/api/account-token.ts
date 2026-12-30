@@ -1,4 +1,5 @@
 import { request } from '@/lib/fetch'
+import { isGasStationNearProof } from '@/lib/gas-station-near-proof'
 import { NOIR_API_URL } from '@/services/noir-api-client'
 
 type LoginProof = {
@@ -15,9 +16,6 @@ const ZEC_LOGIN_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 const EVM_LOGIN_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const EVM_LOGIN_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
 const NEAR_LOGIN_ADDRESS = /^[a-z0-9_.-]{2,64}$/
-const NEAR_LOGIN_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
-const NEAR_LOGIN_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
-const NEAR_LOGIN_NONCE = /^[A-Za-z0-9+/]{43}=$/
 const SOLANA_LOGIN_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 const SOLANA_LOGIN_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 
@@ -48,11 +46,7 @@ export class AccountTokenClient {
         ? EVM_LOGIN_ADDRESS.test(proof.address) && EVM_LOGIN_SIGNATURE.test(proof.signature)
         : family === 'near'
           ? NEAR_LOGIN_ADDRESS.test(proof.address) &&
-            NEAR_LOGIN_SIGNATURE.test(proof.signature) &&
-            typeof proof.public_key === 'string' &&
-            NEAR_LOGIN_PUBLIC_KEY.test(proof.public_key) &&
-            typeof proof.nonce === 'string' &&
-            NEAR_LOGIN_NONCE.test(proof.nonce)
+            isGasStationNearProof(proof.public_key, proof.nonce, proof.signature)
           : family === 'solana'
             ? SOLANA_LOGIN_ADDRESS.test(proof.address) &&
               SOLANA_LOGIN_SIGNATURE.test(proof.signature)

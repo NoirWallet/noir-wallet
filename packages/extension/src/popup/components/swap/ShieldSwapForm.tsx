@@ -1047,8 +1047,12 @@ export function ShieldSwapForm({
         station: {
           beforeFund: async () => {
             await confidentialFundingClient.cancel(currentPrepared.review.planId).catch(() => {})
-            setPrepared(null)
           },
+          // The plan was cancelled before funding, so a retry needs a new review.
+          onFundFailed: () =>
+            setPrepared(current =>
+              current?.review.planId === currentPrepared.review.planId ? null : current
+            ),
           describeError: cause => getSwapQuoteFailureMessage(cause),
           expiresAt: currentPrepared.review.expiresAt,
           continuation: {

@@ -566,8 +566,8 @@ export function SwapReviewView({
             type="button"
             size="wallet"
             onClick={primaryAction.onConfirm}
-            disabled={isLoading || quoteRefreshing || primaryAction.confirmDisabled}
-            isLoading={isLoading || quoteRefreshing}
+            disabled={isLoading || submitting || quoteRefreshing || primaryAction.confirmDisabled}
+            isLoading={isLoading || submitting || quoteRefreshing}
             aria-label={
               primaryAction.onConfirm === onConfirm && approvalDetails && !combinedNetworkFee
                 ? t('swap.confirmApproval')

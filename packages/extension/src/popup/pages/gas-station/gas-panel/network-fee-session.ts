@@ -11,6 +11,11 @@ export interface NetworkFeeSessionSnapshot {
   readonly fundingTaskId: string | null
 }
 
+interface FundingObserver {
+  readonly owner: unknown
+  readonly notify: (snapshot: NetworkFeeSessionSnapshot) => void
+}
+
 type Session = {
   payer: NetworkFeePayer
   userPayer: NetworkFeePayer | null
@@ -21,7 +26,7 @@ type Session = {
   initializedScope: string | null
   incomingPayer: NetworkFeePayer | null
   listeners: Set<() => void>
-  onStateChange: ((state: unknown) => void) | null
+  fundingObserver: FundingObserver | null
   snapshot: NetworkFeeSessionSnapshot
 }
 
@@ -29,7 +34,7 @@ const sessions = new Map<string, Session>()
 const rememberedPayers = new Map<string, NetworkFeePayer>()
 
 function snapshotOf(
-  session: Omit<Session, 'snapshot' | 'listeners' | 'onStateChange'>
+  session: Omit<Session, 'snapshot' | 'listeners' | 'fundingObserver'>
 ): NetworkFeeSessionSnapshot {
   return {
     payer: session.payer,
@@ -52,7 +57,7 @@ function emptySession(): Session {
     initializedScope: null,
     incomingPayer: null,
     listeners: new Set<() => void>(),
-    onStateChange: null,
+    fundingObserver: null,
     snapshot: {
       payer: 'token' as const,
       userPayer: null,
@@ -108,15 +113,17 @@ export function subscribeNetworkFeeSession(key: string, listener: () => void): (
   }
 }
 
-export function bindNetworkFeeStateChange(
-  key: string,
-  onStateChange: ((state: unknown) => void) | null
-): void {
-  sessionOf(key).onStateChange = onStateChange
-}
-
-export function notifyNetworkFeeState(key: string, state: unknown): void {
-  sessionOf(key).onStateChange?.(state)
+/**
+ * Reports funding progress to the page. The submission view removes the fee row, so this must
+ * outlive the fee component. Each page follows one session; binding a new one drops the previous.
+ */
+export function bindNetworkFeeFunding(key: string, observer: FundingObserver | null): void {
+  if (observer?.owner) {
+    for (const session of sessions.values()) {
+      if (session.fundingObserver?.owner === observer.owner) session.fundingObserver = null
+    }
+  }
+  sessionOf(key).fundingObserver = observer
 }
 
 export function rememberNetworkFeePayer(scope: string, payer: NetworkFeePayer): void {
@@ -190,6 +197,7 @@ export function setNetworkFeeFunding(
   session.fundingStatus = input.status
   if (input.taskId !== undefined) session.fundingTaskId = input.taskId
   emit(session)
+  session.fundingObserver?.notify(session.snapshot)
 }
 
 export function dismissNetworkFeeSession(key: string): void {
