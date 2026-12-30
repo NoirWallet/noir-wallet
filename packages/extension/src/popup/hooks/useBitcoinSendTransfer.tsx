@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { findAssetPrice } from '@/core/prices'
@@ -10,7 +10,12 @@ import {
 import type { BitcoinTransferAmount } from '@/infrastructure/chains/bitcoin'
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
+import {
+  completeHardwareExternalSignature,
+  handoffWalletConfirm,
+  usesWalletSigning,
+  resumeHardwareExternalSignature
+} from '@/popup/services/wallet-signing'
 import {
   formatBitcoinInputAddressType,
   getBitcoinSendApprovalError,
@@ -29,7 +34,6 @@ import {
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import {
@@ -178,45 +182,6 @@ export function useBitcoinSendTransfer({
     await bitcoinWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
   }
 
-  const estimateFee = useCallback(async () => {
-    if (!validAmount || !parsedRecipient || (!sendMaximum && amountRaw === null)) {
-      throw new Error('Incomplete Bitcoin transfer')
-    }
-    let requestedAmount: BitcoinTransferAmount
-    if (sendMaximum) {
-      requestedAmount = { mode: 'max' }
-    } else {
-      if (amountRaw === null) throw new Error('Incomplete Bitcoin transfer')
-      requestedAmount = { mode: 'exact', valueSats: amountRaw }
-    }
-    let value: BitcoinTransferReview | null = null
-    try {
-      value = await bitcoinWalletClient.prepareTransfer(
-        { recipient: parsedRecipient, amount: requestedAmount },
-        { feeTier, bitcoinAddressType }
-      )
-      const feeLimit = value.graph.root.intent?.feeLimit
-      if (!feeLimit || !/^(?:0|[1-9][0-9]*)$/.test(feeLimit.amountRaw)) {
-        throw new Error('Invalid Bitcoin fee estimate')
-      }
-      return feeLimit.amountRaw
-    } finally {
-      if (value) await bitcoinWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
-    }
-  }, [amountRaw, bitcoinAddressType, feeTier, parsedRecipient, sendMaximum, validAmount])
-  const feePreview = useTransferFeePreview({
-    enabled:
-      validAmount && !sendMaximum && parsedRecipient !== null && !preparing && review === null,
-    requestKey: `${parsedRecipient ?? ''}:${amountRaw ?? ''}:${sendMaximum}:${feeTier}:${bitcoinAddressType}`,
-    estimate: estimateFee
-  })
-  const previewFeeRaw = sendMaximum
-    ? maximum.fallbackUsed
-      ? null
-      : maximum.value?.networkFeeRaw
-    : feePreview.amountRaw
-  const previewFee = previewFeeRaw ? formatBaseUnitAmount(previewFeeRaw, 8) : '—'
-
   const handleSelectRecipient = async () => {
     await openModal<string | undefined>({
       title: 'Select Recipient',
@@ -354,6 +319,13 @@ export function useBitcoinSendTransfer({
     setApproving(true)
     setError(null)
     try {
+      const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
+      if (await handoffWalletConfirm(hostedSigning)) {
+        pendingReview.current = null
+        setReview(null)
+        await bitcoinWalletClient.rejectTransfer(review.value.graph.root.id).catch(() => {})
+        return
+      }
       const submission = await bitcoinWalletClient.approveTransfer(
         review.value.graph.root.id,
         review.value.review.payloadFingerprint.digestHex
@@ -362,7 +334,16 @@ export function useBitcoinSendTransfer({
       setReview(null)
       if (submission.status === 'external-signature-required') {
         try {
-          await openMultichainHardwareSignTab(submission.transactionId, 'bitcoin')
+          const outcome = await completeHardwareExternalSignature({
+            family: 'bitcoin',
+            transactionId: submission.transactionId,
+            title: 'Send',
+            network: selection.chain.chain.displayName
+          })
+          if (outcome === 'signed') {
+            onSubmitted(await resumeHardwareExternalSignature('bitcoin', submission.transactionId))
+            return
+          }
         } catch (handoffError) {
           await bitcoinWalletClient.rejectTransfer(submission.transactionId)
           throw handoffError
@@ -393,6 +374,9 @@ export function useBitcoinSendTransfer({
   const testnet = chain.chain.network.kind === 'testnet'
   const input: Omit<SendTransferViewState, 'review'> = {
     family: 'bitcoin',
+    chainId: chain.chain.id,
+    chainFamily: chain.chain.family,
+    sourceDomain: 'public',
     asset: {
       assetId: asset.asset.id,
       symbol: 'BTC',
@@ -423,12 +407,12 @@ export function useBitcoinSendTransfer({
     maxSelected: sendMaximum,
     maxDisabled:
       !balanceKnown || BigInt(selectedAvailableRaw) <= 0n || !parsedRecipient || maximum.loading,
-    feePreviewLoading: feePreview.loading,
-    previewFee,
-    continueDisabled: !validAmount || !parsedRecipient || maximum.loading || feePreview.loading,
-    continueLoading: preparing || maximum.loading || feePreview.loading,
+    feePreviewLoading: false,
+    previewFee: '—',
+    continueDisabled: !validAmount || !parsedRecipient || maximum.loading,
+    continueLoading: preparing || maximum.loading,
     approving,
-    error,
+    error: error === null ? null : { message: error },
     setInputAmount: value => {
       setAmount(value)
       clearMaximum()

@@ -4,6 +4,7 @@ import {
   getRetiredEvmNetworkIdentities
 } from '@/config/networks'
 import { getEvmNativeProtocolAssetId } from '@/config/asset-market-assets'
+import { parseNearChainBridgeProtocolAssetId } from '@/core/chains/near/near-portfolio-assets'
 import {
   createAssetId,
   createAssetRegistry,
@@ -73,6 +74,19 @@ export function resolveRheaSwapCanonicalAssetId(
   }
   const mapped = byProtocolId.get(network)?.get(protocolAssetId)
   if (mapped) return parseAssetId(mapped).id
+  const nearBridgeContract = parseNearChainBridgeProtocolAssetId(protocolAssetId)
+  if (nearBridgeContract) {
+    if (network !== 'mainnet') return null
+    try {
+      return createAssetId(
+        parseChainId(getNearNetworkConfig(network).chainId).id,
+        'nep141',
+        nearBridgeContract.replace(/_/g, '%5F')
+      )
+    } catch {
+      return null
+    }
+  }
   const token = EVM_BRIDGED_TOKEN.exec(protocolAssetId)
   if (network === 'mainnet' && token) {
     const chainId = resolveIntentsEvmChainId(token[1], getKnownEvmNetworkIdentities(network))

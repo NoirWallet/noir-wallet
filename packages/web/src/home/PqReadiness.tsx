@@ -595,7 +595,7 @@ function Questions() {
     ],
     [
       'Will I need a new address?',
-      'It depends on the chain. Zcash requires a new transparent address. On NEAR, compatible wallets can add a post-quantum key to an existing account. Native NEAR accounts are on Noir’s roadmap.'
+      'It depends on the chain. Zcash requires a new transparent address. On NEAR, compatible wallets can add a post-quantum key to an existing account. Noir supports native NEAR accounts.'
     ],
     [
       'Is this related to the BN254 alert?',

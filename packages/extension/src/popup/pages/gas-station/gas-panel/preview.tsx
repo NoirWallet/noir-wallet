@@ -24,6 +24,7 @@ export interface GasStationPanelPreviewModel {
   readonly balanceScope: string | null
   readonly fee: GasStationFeeView
   readonly payer: 'token' | 'station'
+  readonly stationOnly?: boolean
   readonly onPayerChange: (payer: 'token' | 'station') => void
   readonly customGas?: GasStationCustomGasDialog
 }
@@ -38,6 +39,7 @@ export function GasStationPanelPreview({
   balanceScope,
   fee,
   payer,
+  stationOnly,
   onPayerChange,
   customGas
 }: GasStationPanelPreviewProps) {
@@ -54,7 +56,7 @@ export function GasStationPanelPreview({
             type="button"
             aria-label={t('gasStation.gasOptions')}
             aria-expanded={open}
-            className="inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
+            className="group inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
           >
             {children}
           </button>
@@ -73,12 +75,17 @@ export function GasStationPanelPreview({
               balanceScope={balanceScope}
               fee={{
                 ...fee,
+                onSelectSpeed: async speed => {
+                  await fee.onSelectSpeed(speed)
+                  setOpen(false)
+                },
                 onEditCustom: () => {
                   setOpen(false)
                   setCustomGasOpen(true)
                 }
               }}
               payer={payer}
+              stationOnly={stationOnly}
               onPayerChange={onPayerChange}
               onDeposit={() => {
                 setOpen(false)

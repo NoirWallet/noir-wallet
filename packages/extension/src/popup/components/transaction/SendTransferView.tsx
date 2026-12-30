@@ -1,6 +1,5 @@
 import { useTranslation } from '@/i18n'
-import { Icon } from '@iconify/react'
-import type { ComponentProps, ReactNode } from 'react'
+import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { formatInsufficientBalance } from '@/lib/format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { ChainSelector } from '../common/ChainSelector'
@@ -11,7 +10,17 @@ import {
 } from './TransactionReviewView'
 import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
+import { TransactionNotice } from './TransactionNotice'
 import { TransactionReviewParty } from './TransactionReviewParty'
+import {
+  useNetworkFeePayerReset,
+  NetworkFee,
+  type NetworkFeeConfirmInput,
+  type NetworkFeeHandle,
+  type NetworkFeeQuote,
+  type NetworkFeeState,
+  type NetworkFeeTransaction
+} from '@/popup/pages/gas-station/gas-panel'
 
 type DestinationPicker = Pick<
   ComponentProps<typeof ChainSelector>,
@@ -43,12 +52,18 @@ export function SendTransferScreen({
   )
 }
 
+export interface SendTransferNotice {
+  readonly message: string
+  readonly action?: { readonly label: string; readonly onClick: () => void }
+}
+
 interface SendTransferReviewState {
   readonly recipient: string
   readonly sender: string
   readonly amount: string
   readonly fee: string
   readonly total: string | null
+  readonly registration?: string | null
   readonly asset?: TransactionReviewAsset
   readonly feeContent?: ReactNode
   readonly beforeFeeRows?: readonly TransactionReviewRow[]
@@ -60,7 +75,7 @@ export interface SendTransferViewState {
   readonly family: 'solana' | 'near' | 'bitcoin'
   readonly asset: Pick<
     SendFormAdapter['asset'],
-    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain'
+    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain' | 'onSelectAsset'
   >
   readonly networkName: string
   readonly recipientPlaceholder: string
@@ -80,10 +95,13 @@ export interface SendTransferViewState {
   readonly maxDisabled: boolean
   readonly feePreviewLoading: boolean
   readonly previewFee: string
+  readonly previewRegistration?: string | null
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
-  readonly error: string | null
+  readonly accountDisplayName?: string
+  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
+  readonly error: SendTransferNotice | null
   readonly review: SendTransferReviewState | null
   readonly setInputAmount: (value: string) => void
   readonly setInputRecipient: (value: string) => void
@@ -92,6 +110,96 @@ export interface SendTransferViewState {
   readonly continueTransfer: () => Promise<void>
   readonly closeReview: () => Promise<void>
   readonly approveTransfer: () => Promise<void>
+  readonly setError?: (notice: SendTransferNotice | null) => void
+  readonly chainId?: string | null
+  readonly chainFamily?: string | null
+  readonly sourceDomain?: string | null
+  readonly networkFeeTransaction?: NetworkFeeTransaction
+  readonly networkFeeQuote?: NetworkFeeQuote | null
+  readonly stationConfirm?: NetworkFeeConfirmInput['station']
+}
+
+function buildSendReviewRows(input: {
+  readonly review: SendTransferReviewState
+  readonly state: SendTransferViewState
+  readonly family: SendTransferViewState['family']
+  readonly networkName: string
+  readonly feeSymbol: string
+  readonly selectedRecipient: SendTransferViewState['selectedRecipient']
+  readonly feeRef: RefObject<NetworkFeeHandle | null>
+  readonly onFeeStateChange: (state: NetworkFeeState) => void
+  readonly t: ReturnType<typeof useTranslation>['t']
+}): TransactionReviewRow[] {
+  const {
+    review,
+    state,
+    family,
+    networkName,
+    feeSymbol,
+    selectedRecipient,
+    feeRef,
+    onFeeStateChange,
+    t
+  } = input
+  const recipientParty = (
+    <TransactionReviewParty
+      address={review.recipient}
+      chain={{ name: networkName, icon: family }}
+      accountName={
+        selectedRecipient?.address === review.recipient ? selectedRecipient.name : undefined
+      }
+    />
+  )
+  const feeContent = review.feeContent ?? (
+    <NetworkFee
+      ref={feeRef}
+      transaction={state.networkFeeTransaction}
+      fee={state.networkFeeQuote}
+      loading={state.continueLoading}
+      onStateChange={onFeeStateChange}
+      fallback={<AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />}
+    />
+  )
+  return [
+    {
+      label: t('send.recipient'),
+      showDuringSubmission: true,
+      content: recipientParty
+    },
+    {
+      label: t('send.from'),
+      showDuringSubmission: true,
+      content: (
+        <TransactionReviewParty
+          domain="public"
+          address={review.sender}
+          chain={{ name: networkName, icon: family }}
+        />
+      )
+    },
+    ...(review.registration
+      ? [
+          {
+            label: t('send.registration'),
+            content: <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+          }
+        ]
+      : []),
+    ...(review.beforeFeeRows ?? []),
+    {
+      label: t('send.networkFee'),
+      content: feeContent
+    },
+    ...(review.total !== null
+      ? [
+          {
+            label: state.totalLabel,
+            content: <AmountDisplay value={review.total} symbol={feeSymbol} />
+          }
+        ]
+      : []),
+    ...(review.afterTotalRows ?? [])
+  ]
 }
 
 export function SendTransferView({
@@ -105,14 +213,35 @@ export function SendTransferView({
   readonly routeInfo?: ComponentProps<typeof SendRouteInfoCard>
   readonly networkSelection?: {
     readonly trigger: Omit<SendFormAdapter['recipient']['network'], 'name'>
-    readonly picker: DestinationPicker
+    readonly picker?: DestinationPicker
   }
 }) {
   const { t } = useTranslation()
   const { asset, family, networkName, feeSymbol, review, selectedRecipient, approving } = state
+  const feeRef = useRef<NetworkFeeHandle>(null)
+  const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, state.review !== null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
   const titleId = `${family}-send-review-title`
   const balanceKnown = state.balanceKnown ?? true
   const insufficientBalance = balanceKnown && state.insufficientBalance
+  const notice = confirmError ?? feeState?.notice ?? null
+
+  const confirm = async () => {
+    setConfirmError(null)
+    if (state.networkFeeTransaction) {
+      const funded = await feeRef.current?.confirm({
+        payWithWallet: state.approveTransfer,
+        station: state.stationConfirm
+      })
+      if (funded?.error) {
+        setConfirmError(funded.error)
+        state.setError?.({ message: funded.error })
+      }
+      return
+    }
+    await state.approveTransfer()
+  }
 
   return (
     <SendTransferScreen
@@ -148,89 +277,65 @@ export function SendTransferView({
             notice: state.recipientInvalid ? { message: state.invalidRecipientMessage } : null
           }
         },
-        globalNotice: !state.recipientInvalid && state.error ? { message: state.error } : null,
+        globalNotice:
+          !state.recipientInvalid && state.error
+            ? { message: state.error.message, action: state.error.action }
+            : null,
         footer: (
           <SendFormActions
             disabled={state.continueDisabled}
             loading={state.continueLoading}
-            onContinue={() => void state.continueTransfer()}
+            onContinue={() => {
+              setConfirmError(null)
+              void state.continueTransfer()
+            }}
+            privacy={state.privacy}
           />
         ),
         children: (
           <SendRouteInfoCard
-            networkFee={
-              <span>
-                {state.feePreviewLoading && (
-                  <Icon
-                    icon="lucide:loader-circle"
-                    width={14}
-                    height={14}
-                    className="mr-1 inline animate-spin"
-                  />
-                )}
-                {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
-              </span>
-            }
             {...routeInfo}
+            registration={
+              state.previewRegistration
+                ? `${state.previewRegistration} ${feeSymbol}`
+                : routeInfo?.registration
+            }
           />
         )
       }}
       review={{
         titleId,
         description: state.reviewDescription,
-        approving,
-        onCancel: () => void state.closeReview(),
-        onConfirm: () => void state.approveTransfer(),
+        approving: approving || Boolean(feeState?.submission),
+        onCancel: () => {
+          feeRef.current?.dismiss()
+          void state.closeReview()
+        },
+        onConfirm: () => void confirm(),
         review: review && {
           asset: review.asset ?? asset,
           amount: review.amount,
           network: networkName,
-          rows: [
-            {
-              label: t('send.recipient'),
-              showDuringSubmission: true,
-              content: (
-                <TransactionReviewParty
-                  address={review.recipient}
-                  chain={{ name: networkName, icon: family }}
-                  accountName={
-                    selectedRecipient?.address === review.recipient
-                      ? selectedRecipient.name
-                      : undefined
-                  }
-                />
-              )
-            },
-            {
-              label: t('send.from'),
-              showDuringSubmission: true,
-              content: (
-                <TransactionReviewParty
-                  domain="public"
-                  address={review.sender}
-                  chain={{ name: networkName, icon: family }}
-                />
-              )
-            },
-            ...(review.beforeFeeRows ?? []),
-            {
-              label: t('send.networkFee'),
-              content: review.feeContent ?? (
-                <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
-              )
-            },
-            ...(review.total !== null
-              ? [
-                  {
-                    label: state.totalLabel,
-                    content: <AmountDisplay value={review.total} symbol={feeSymbol} />
-                  }
-                ]
-              : []),
-            ...(review.afterTotalRows ?? [])
-          ],
+          rows: buildSendReviewRows({
+            review,
+            state,
+            family,
+            networkName,
+            feeSymbol,
+            selectedRecipient,
+            feeRef,
+            onFeeStateChange: setFeeState,
+            t
+          }),
           confirmLabel: t('common.confirm'),
-          preparing: review.preparing
+          preparing: review.preparing,
+          confirmDisabled: Boolean(feeState?.blocked),
+          error: notice ? (
+            <TransactionNotice message={notice} tone="warning" className="mt-3" />
+          ) : undefined,
+          submissionTitle: feeState?.submission?.submissionTitle,
+          submissionDescription: feeState?.submission?.submissionDescription,
+          submissionAmount: feeState?.submission?.submissionAmount
         }
       }}
     />

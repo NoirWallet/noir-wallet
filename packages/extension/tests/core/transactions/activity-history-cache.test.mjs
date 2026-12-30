@@ -73,6 +73,8 @@ function memoryRepository() {
           if (prefixes.some(prefix => key.startsWith(prefix))) values.delete(key)
         }
       },
+      listKeys: async prefix =>
+        Object.freeze([...values.keys()].filter(key => String(key).startsWith(prefix))),
       clear: async () => values.clear()
     }
   }
@@ -314,4 +316,29 @@ test('does not serve old Chrome history when the current IndexedDB read fails', 
 
   await expect(cache.read(scope)).rejects.toThrow('IndexedDB unavailable')
   expect(memory.values.has(oldKey)).toBe(false)
+})
+
+test('clears NEAR Activity items and leaves the other chains in the account cache', async () => {
+  const memory = memoryStorage()
+  const database = memoryRepository()
+  const cache = new ActivityHistoryCache('mainnet', memory.storage, database.repository)
+  const nearChainId = 'near:mainnet'
+  const partition = 'active-address-p2wpkh-v2'
+  const bitcoin = bitcoinActivityItem()
+  const near = nativeActivityItem(nearChainId, '397', 'rpc:near:pinned-identity')
+  await cache.write(scope, { [chainId]: 2_000, [nearChainId]: 2_000 }, [bitcoin, near], partition)
+  await cache.write(
+    scope,
+    { [nearChainId]: 2_000 },
+    [nativeActivityItem(nearChainId, '397', 'rpc:near:only')],
+    'near-only'
+  )
+
+  await cache.clearNearItems(scope)
+
+  await expect(cache.read(scope, partition)).resolves.toEqual({
+    refreshedAtByChainId: { [chainId]: 2_000 },
+    items: [bitcoin]
+  })
+  await expect(cache.read(scope, 'near-only')).resolves.toBeNull()
 })

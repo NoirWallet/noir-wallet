@@ -18,6 +18,17 @@ export function normalizeAccountName(value: string): string {
   return normalized
 }
 
+export function primarySoftwareAccountName(
+  accounts: readonly { readonly name: string; readonly derivationIndex: number }[],
+  fallback: string
+): string {
+  const primary = [...accounts].sort(
+    (left, right) => left.derivationIndex - right.derivationIndex
+  )[0]
+  const name = primary?.name.trim() ?? ''
+  return name.length > 0 ? name : fallback
+}
+
 export function getAccountNameValidationError(value: string): string | null {
   try {
     normalizeAccountName(value)

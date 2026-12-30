@@ -111,18 +111,18 @@ interface BalanceState {
   clear: (scope: string) => void
 }
 
-/** In-memory only; never persist wallet balances from an extension page. */
+/** In-memory only; the Gas Station balance is shared across wallets on one network. */
 export const useGasStationBalanceStore = create<BalanceState>(set => ({
   snapshot: null,
   setBalance: (scope, balance) => set({ snapshot: { scope, balance } }),
   clear: scope => set(state => (state.snapshot?.scope === scope ? { snapshot: null } : state))
 }))
 
-/** Gas Station balance is shared by every HD account in the same wallet. */
-export function gasStationWalletScope(network: string, walletId: string): string {
-  return JSON.stringify([network, walletId])
+export function gasStationNetworkScope(network: string): string {
+  return JSON.stringify([network])
 }
 
+/** Account-bound actions use this scope; the balance itself is network-shared. */
 export function gasStationBalanceScope(
   network: string,
   walletId: string,

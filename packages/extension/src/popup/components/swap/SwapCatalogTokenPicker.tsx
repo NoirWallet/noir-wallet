@@ -12,7 +12,11 @@ import {
 } from '@/services/tokens/token-address-discovery'
 import { isEvmTokenContractAddress } from '@/core/tokens/evm-swap-token'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
-import { mergeTokenSearchRows, rankTokenSearchFields } from '@/core/tokens/search'
+import {
+  mergeTokenSearchRows,
+  rankTokenSearchFields,
+  type TokenSearchFields
+} from '@/core/tokens/search'
 import { swapSearchChainIds } from '@/core/tokens/swap-search'
 import { useSwapTokenSearch, type SwapSearchScope } from '@/popup/hooks/useSwapTokenSearch'
 import { TokenIcon } from '../tokens/TokenIcon'
@@ -22,10 +26,13 @@ import {
   type TokenSelectorNetwork,
   type TokenSelectionItem
 } from '../tokens/TokenPicker'
-import { sortTokensByBalanceValue } from '@/popup/services/token-balance-order'
+import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
+import { swapTokenBalanceKey } from '@/popup/services/swap-page-model'
 import {
+  createSwapPickerAdapter,
   deduplicateNativeEvmSwapDisplayRows,
-  getNativeEvmSwapDisplayId
+  getNativeEvmSwapDisplayId,
+  selectSwapCatalogCandidates
 } from '@/popup/services/swap-token-selection'
 import { createDebugRequestId, logDebugTiming } from '@/lib/logger'
 import {
@@ -55,6 +62,7 @@ export interface SwapCatalogTokenPickerProps {
   zcashFundingSource?: FundingSource
   catalogLoading?: boolean
   excludeAssetId?: string
+  excludeToken?: (token: SwapToken) => boolean
   emptyMessage?: string
   unavailableNetworks?: readonly Readonly<{ id: string; label: string; iconChain: string }>[]
   availableNetworks?: readonly TokenSelectorNetwork[]
@@ -62,6 +70,8 @@ export interface SwapCatalogTokenPickerProps {
   onDiscoveredToken?: (result: InspectedTokenAddress) => string | void
   acceptsDiscoveredToken?: (match: TokenAddressMatch) => boolean
   extraItems?: readonly TokenSelectorExtraItem[]
+  formatListSymbol?: (token: SwapToken) => string
+  tokenSearchFields?: (token: SwapToken) => TokenSearchFields
   spotPriceNetwork?: Network
 }
 
@@ -77,6 +87,7 @@ export function SwapCatalogTokenPicker({
   zcashFundingSource,
   catalogLoading = false,
   excludeAssetId,
+  excludeToken,
   emptyMessage,
   unavailableNetworks = [],
   availableNetworks,
@@ -84,6 +95,8 @@ export function SwapCatalogTokenPicker({
   onDiscoveredToken,
   acceptsDiscoveredToken,
   extraItems = [],
+  formatListSymbol,
+  tokenSearchFields,
   spotPriceNetwork
 }: SwapCatalogTokenPickerProps) {
   const { t } = useTranslation()
@@ -140,6 +153,7 @@ export function SwapCatalogTokenPicker({
       )
     : []
   const directory = useSwapTokenSearch(searchScope, search, searchChains, onSelect)
+  const isExcluded = (token: SwapToken) => excludeToken?.(token) ?? token.assetId === excludeAssetId
   const selectorNetworks = [
     ...configuredNetworks,
     ...unavailableNetworks
@@ -167,35 +181,40 @@ export function SwapCatalogTokenPicker({
       !searching && previousRows.current?.filter === filterKey
         ? new Map(previousRows.current.keys.map((key, index) => [key, index]))
         : undefined
-    const ranked = [
-      ...sortTokensByBalanceValue(
-        (defaults || tokens).filter(token => {
-          if (availableTokenKeys && !availableTokenKeys.has(tokenKey(token))) return false
-          if (token.assetId === excludeAssetId) return false
-          if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain)
-            return false
-          if (!searching) return true
-          const rank = rankTokenSearchFields(
-            'isNative' in token && token.isNative
-              ? { ...token, searchTerms: [formatChainName(token.blockchain)] }
-              : token,
-            deferredSearch
-          )
-          searchRanks.set(token, rank)
-          return rank < 99
-        }),
-        {
-          balances,
-          priceForToken: token => pricesByTokenKey?.get(tokenKey(token)),
-          previousOrder: previous,
-          defaultOrder: defaults
-            ? new Map(
-                defaults.map((token, index) => [`${token.blockchain}:${token.assetId}`, index])
-              )
-            : undefined
-        }
+    const candidates = selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: effectiveBlockchain,
+      searching
+    }).filter(token => {
+      if (availableTokenKeys && !availableTokenKeys.has(tokenKey(token))) return false
+      if (isExcluded(token)) return false
+      if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain) return false
+      if (!searching) return true
+      const fields: TokenSearchFields = tokenSearchFields?.(token) ?? token
+      const rank = rankTokenSearchFields(
+        'isNative' in token && token.isNative
+          ? {
+              ...fields,
+              searchTerms: [...(fields.searchTerms ?? []), formatChainName(token.blockchain)]
+            }
+          : fields,
+        deferredSearch
       )
-    ]
+      searchRanks.set(token, rank)
+      return rank < 99
+    })
+    const { balance, compareTies } = createSwapPickerAdapter({
+      balances,
+      tokenKey,
+      priceForToken: (token, key) => pricesByTokenKey?.get(key) ?? token.price,
+      previousOrder: previous,
+      defaultOrder:
+        !searching && defaultTokens
+          ? new Map(defaultTokens.map((token, index) => [tokenKey(token), index]))
+          : undefined
+    })
+    const ranked = sortTokenPickerRows(candidates, balance, 'all', compareTies)
     if (searching) ranked.sort((left, right) => searchRanks.get(left)! - searchRanks.get(right)!)
     logDebugTiming(
       selectionTraceId,
@@ -207,6 +226,7 @@ export function SwapCatalogTokenPicker({
     tokens,
     defaultTokens,
     excludeAssetId,
+    excludeToken,
     effectiveBlockchain,
     deferredSearch,
     balances,
@@ -214,12 +234,13 @@ export function SwapCatalogTokenPicker({
     selectionTraceId,
     filterKey,
     tokenKey,
-    selectedTokenKey
+    selectedTokenKey,
+    tokenSearchFields
   ])
   useEffect(() => {
     previousRows.current = {
       filter: filterKey,
-      keys: filteredTokens.map(token => `${token.blockchain}:${token.assetId}`)
+      keys: filteredTokens.map(token => tokenKey(token))
     }
   }, [filterKey, filteredTokens])
   const visibleExtraItems = extraItems.filter(item => {
@@ -236,12 +257,16 @@ export function SwapCatalogTokenPicker({
         .map(({ row }) => row)
     }
   }
-  rows = mergeTokenSearchRows(rows, directory.tokens, deferredSearch)
+  rows = mergeTokenSearchRows(
+    rows,
+    directory.tokens.filter(token => !isExcluded(token)),
+    deferredSearch
+  )
   const toItem = (row: SwapToken | TokenSelectorExtraItem): TokenSelectionItem => {
     if ('onSelect' in row) return row
     const token = row
-    const balance = balances?.get(token.assetId)
-    const symbol = formatSymbol(token.symbol)
+    const balance = balances?.get(swapTokenBalanceKey(token))
+    const symbol = formatListSymbol?.(token) ?? formatSymbol(token.symbol)
     const chainName = formatChainName(token.blockchain)
     const address = searchScope && search.trim() ? token.contractAddress : undefined
     return {
@@ -256,7 +281,7 @@ export function SwapCatalogTokenPicker({
         ) : address && token.name && token.name !== symbol ? (
           <span className="truncate text-xs text-muted">{token.name}</span>
         ) : undefined,
-      icon: <TokenIcon token={token} size={32} />,
+      icon: <TokenIcon token={token} size={32} nativeReceipt={formatListSymbol !== undefined} />,
       subtitle: address ? `${chainName} · ${formatSortAddress(address)}` : chainName,
       ariaLabel:
         symbol +

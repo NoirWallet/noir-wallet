@@ -5,6 +5,7 @@ import {
   type SolanaWalletRuntimeErrorCode
 } from '@/core/chains/solana'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
+import { isLedgerSigningExpiryMessage } from '@/lib/signing-timeout'
 import { parseSigningSummary, type SolanaTransactionSummary } from '@/core/keyring/domain'
 import {
   parseTransactionGraph,
@@ -110,10 +111,13 @@ function parseRuntimeError(value: unknown): SolanaWalletClientError {
     throw new SolanaWalletClientError('invalid-response', 'Invalid Solana runtime error')
   }
   const canonical = createSolanaWalletRuntimeError(record.code as SolanaWalletRuntimeErrorCode)
-  if (record.message !== canonical.message) {
+  if (
+    record.message !== canonical.message &&
+    !(canonical.code === 'expired' && isLedgerSigningExpiryMessage(record.message))
+  ) {
     throw new SolanaWalletClientError('invalid-response', 'Invalid Solana runtime error')
   }
-  return new SolanaWalletClientError(canonical.code, canonical.message)
+  return new SolanaWalletClientError(canonical.code, record.message)
 }
 
 function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {

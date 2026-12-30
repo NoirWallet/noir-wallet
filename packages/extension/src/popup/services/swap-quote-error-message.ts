@@ -3,12 +3,39 @@ import {
   getRheaSwapMinimumAmount,
   NO_SWAP_ROUTE_NOTICE
 } from '@/core/services/rhea-swap/rhea-swap-error'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { english, type Translator } from '@/i18n/translator'
 import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/lib/errors'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
+
+export { readNearBalanceShortage }
 
 export { NO_SWAP_ROUTE_NOTICE }
+export const SWAP_APPROVAL_FAILED = english('swap.unableToSwap')
+export const SWAP_PROVIDER_UNAVAILABLE = 'Selected provider unavailable.'
+export const SWAP_SLIPPAGE_SUGGESTION = 'Unable to swap. Try adjusting slippage.'
+export const SWAP_QUOTE_EXPIRED = english('swap.quoteExpired')
+export const SWAP_QUOTE_UNAVAILABLE = 'Quote unavailable. Please try again.'
 
 const PRICE_CHANGED = 'The price changed. Get a new quote.'
+
+export function presentNearBalanceShortage(
+  message: string | null | undefined,
+  t: Translator
+): string | null {
+  if (!message) return null
+  const shortage = readNearBalanceShortage(message)
+  return shortage ? t('swap.notEnoughNear', shortage) : message
+}
+
+export function getSwapQuoteRetryLabel(
+  message: string | null | undefined,
+  t: Translator
+): string | undefined {
+  if (message === SWAP_QUOTE_EXPIRED) return t('swap.newQuote')
+  if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.findProviders')
+  return undefined
+}
 
 export function getSwapQuoteNotice(
   message: string | null | undefined,
@@ -16,9 +43,10 @@ export function getSwapQuoteNotice(
 ): string | null {
   if (!message) return null
   if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
+  if (message === SWAP_PROVIDER_UNAVAILABLE) return t('swap.providerUnavailable')
   if (message === PRICE_CHANGED) return t('swap.priceChanged')
   if (
-    message === 'Quote expired.' ||
+    message === SWAP_QUOTE_EXPIRED ||
     message === 'Quote expired. Try again.' ||
     message === 'Shield quote expired. Try again.'
   ) {
@@ -105,15 +133,31 @@ export function isSwapRouteUnavailable(error: unknown): boolean {
 
 export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  if (isNearAccessKeyUnavailableMessage(message)) {
+    return english('send.nearAddFullAccessKey')
+  }
+  if (message === 'RHEA Swap quote session was not found') return SWAP_QUOTE_EXPIRED
   const notice = getSwapQuoteNotice(message)
   if (notice) return notice
   if (message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) return message
   if (isSwapQuotePriceMoved(error)) return PRICE_CHANGED
-  if (/\bquote (?:has )?expired\b/i.test(message)) return 'Quote expired.'
-  if (message === 'Gas limit is below the estimated gas required')
+  const reason = readSwapErrorReason(message)
+  if (/\bquote (?:has )?expired\b/i.test(message) || /\bquote (?:has )?expired\b/i.test(reason)) {
+    return SWAP_QUOTE_EXPIRED
+  }
+  if (message === 'Gas limit is below the estimated gas required') {
     return 'Increase the gas limit in network fee settings.'
+  }
+  if (/unsupported destination token|destinationtoken.*not supported/i.test(reason)) {
+    return 'This destination is unavailable for this swap. Choose another asset.'
+  }
+  if (/\b(?:crossChainTimeoutMs|sameChainTimeoutMs|quoteWaitingTimeMs)\b/i.test(reason)) {
+    return SWAP_QUOTE_UNAVAILABLE
+  }
   const classified = classifyError(error, symbols)
-  return classified.requestFailure || classified.balanceAsset || isWalletLockedError(error)
+  if (classified.requestFailure) return classified.userMessage
+  if (hasSwapTimeoutReason(message)) return 'Request timed out.'
+  return classified.balanceAsset || isWalletLockedError(error)
     ? classified.userMessage
     : NO_SWAP_ROUTE_NOTICE
 }

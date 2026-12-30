@@ -13,11 +13,6 @@ export function ledgerBitcoinAppName(network: 'mainnet' | 'testnet'): 'Bitcoin' 
   return network === 'mainnet' ? 'Bitcoin' : 'Bitcoin Test'
 }
 
-export function assertLedgerBitcoinApp(network: 'mainnet' | 'testnet', currentApp: string): void {
-  const expected = ledgerBitcoinAppName(network)
-  if (currentApp !== expected) throw new Error(`Open the ${expected} App on your Ledger`)
-}
-
 export function supportsLedgerBitcoinBip322(appVersion: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(appVersion)
   if (!match) return false

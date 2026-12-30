@@ -12,19 +12,15 @@ import {
   type TokenSelectorExtraItem,
   type SwapCatalogTokenPickerProps
 } from './SwapCatalogTokenPicker'
-import {
-  findVerifiedRheaSwapToken,
-  preferWalletEvmQuoteToken,
-  toManagedEvmSwapToken,
-  toWalletEvmQuoteToken,
-  toWalletEvmSwapToken
-} from '@/core/tokens/evm-swap-token'
+import { findVerifiedRheaSwapToken, toWalletEvmSwapToken } from '@/core/tokens/evm-swap-token'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { retrySwapRead } from '@/popup/services/rhea-swap-client'
-import { buildWalletSwapSourceBalances } from '@/popup/services/swap-page-model'
-import { resolveAccountAvailableRaw } from '@/popup/services/transfer-availability'
+import {
+  buildWalletSwapSourceBalances,
+  swapTokenBalanceKey
+} from '@/popup/services/swap-page-model'
 import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-selection'
 import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -32,11 +28,14 @@ import { findAssetPrice } from '@/core/prices'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import {
-  getSwapCatalogDisplaySeeds,
   getSwapChainCatalog,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
 } from '@/popup/services/swap-catalog-loading'
+import {
+  buildSwapTokenSelectorCatalog,
+  isDefaultSwapSelectorToken
+} from '@/popup/services/swap-token-selector-catalog'
 
 interface SelectorFilter {
   readonly search: string
@@ -48,17 +47,13 @@ function swapTokenKey(token: SwapToken): string {
   return `${swapContractKey(route)}:${route.assetId}:${route.decimals}:${route.isNative}`
 }
 
-function swapTokenAssetRoute(token: RheaSwapToken): string {
-  return `${token.isNative ? `${token.rheaChainId}:native` : swapContractKey(token)}:${token.decimals}`
-}
-
 interface SwapBalanceScope {
   readonly scopeKey: string
   readonly walletId: string
   readonly accountId: string
   readonly receiveTargets: AdditionalReceiveTargetsView | null
   readonly zcashAvailable: string
-  readonly evmExecutionMode: 'main' | 'private'
+  readonly executionMode: 'main' | 'private'
 }
 
 interface SwapTokenSelectorProps extends Omit<
@@ -232,57 +227,17 @@ export function SwapTokenSelector({
     scopedPortfolio?.scope.keyDomainId === walletId && scopedPortfolio.scope.accountId === accountId
       ? scopedPortfolio
       : null
-  const { tokens, defaultRoutes } = useMemo(() => {
-    const configured = new Set(chainIds)
-    const defaultRoutes = new Set<string>()
-    const catalog = catalogTokens.filter(token => !token.isDisplaySeed)
-    const byRoute = new Map<string, RheaSwapToken>()
-    for (const token of catalog) {
-      const route = swapTokenAssetRoute(token)
-      if (!byRoute.has(route)) byRoute.set(route, token)
-    }
-    const held: RheaSwapToken[] = []
-    if (scopedAccountPortfolio && balanceScope) {
-      for (const asset of scopedAccountPortfolio.assets) {
-        if (!asset.asset.chainId.startsWith('eip155:')) continue
-        try {
-          if (
-            BigInt(resolveAccountAvailableRaw(asset.balance, balanceScope.evmExecutionMode)) <= 0n
-          )
-            continue
-        } catch {
-          continue
-        }
-        const walletToken = toWalletEvmQuoteToken(asset)
-        if (!walletToken || !configured.has(walletToken.tokenListChainId)) continue
-        const route = swapTokenAssetRoute(walletToken)
-        defaultRoutes.add(route)
-        const preferred = preferWalletEvmQuoteToken(asset, byRoute.get(route))
-        if (!preferred || byRoute.get(route) === preferred) continue
-        held.push(preferred)
-        byRoute.set(route, preferred)
-      }
-    }
-    const managed = managedRows.flatMap(asset => {
-      const token = toManagedEvmSwapToken(asset)
-      if (!token || !configured.has(token.tokenListChainId)) return []
-      const route = swapTokenAssetRoute(token)
-      defaultRoutes.add(route)
-      if (byRoute.has(route)) return []
-      byRoute.set(route, token)
-      return [token]
-    })
-    const seeds = [
-      ...catalogTokens.filter(token => token.isDisplaySeed),
-      ...getSwapCatalogDisplaySeeds(chainIds)
-    ].flatMap(seed => {
-      const route = swapTokenAssetRoute(seed)
-      if (byRoute.has(route)) return []
-      byRoute.set(route, seed)
-      return [seed]
-    })
-    return { tokens: mergeTokenCatalogs(catalog, held, managed, seeds), defaultRoutes }
-  }, [catalogTokens, chainIds, scopedAccountPortfolio, balanceScope, managedRows])
+  const { tokens, defaultRoutes } = useMemo(
+    () =>
+      buildSwapTokenSelectorCatalog({
+        catalogTokens,
+        chainIds,
+        portfolio: scopedAccountPortfolio && balanceScope ? scopedAccountPortfolio : null,
+        balanceMode: balanceScope?.executionMode ?? 'main',
+        managedRows
+      }),
+    [catalogTokens, chainIds, scopedAccountPortfolio, balanceScope, managedRows]
+  )
   const visibleTokens = useMemo(
     () =>
       !managedReady
@@ -330,19 +285,19 @@ export function SwapTokenSelector({
     }
   }, [walletId, accountId, balanceScope?.scopeKey, scopedReceiveTargets])
   const zcashAvailable = balanceScope?.zcashAvailable
-  const evmExecutionMode = balanceScope?.evmExecutionMode
+  const executionMode = balanceScope?.executionMode
   const balances = useMemo(
     () =>
-      zcashAvailable !== undefined && evmExecutionMode
+      zcashAvailable !== undefined && executionMode
         ? buildWalletSwapSourceBalances({
             tokens: resolvedItems.tokens,
             portfolio: scopedPortfolio,
             receiveTargets: scopedReceiveTargets,
             zcashAvailable,
-            evmExecutionMode
+            executionMode
           })
         : undefined,
-    [resolvedItems.tokens, scopedPortfolio, scopedReceiveTargets, zcashAvailable, evmExecutionMode]
+    [resolvedItems.tokens, scopedPortfolio, scopedReceiveTargets, zcashAvailable, executionMode]
   )
   const network = scopeNetwork ?? activeNetwork
   const prices = useAssetPrices(network)
@@ -351,7 +306,7 @@ export function SwapTokenSelector({
     const displayPrices = new Map<string, string>()
     const zecAssetId = resolveRheaSwapCanonicalAssetId(ZEC_ZCASH_ASSET, network)
     for (const token of resolvedItems.tokens) {
-      if (!balances.has(token.assetId)) continue
+      if (!balances.has(swapTokenBalanceKey(token))) continue
       const evmChainId = /^[1-9]\d*$/.test(token.rheaChainId) ? `eip155:${token.rheaChainId}` : null
       const assetId = isZecToken(token)
         ? zecAssetId
@@ -377,15 +332,19 @@ export function SwapTokenSelector({
     () =>
       resolvedItems.tokens.filter(
         token =>
-          token.isNative ||
-          defaultRoutes.has(swapTokenAssetRoute(token)) ||
+          isDefaultSwapSelectorToken(token, defaultRoutes) ||
           (props.selectedToken && swapTokenKey(token) === swapTokenKey(props.selectedToken))
       ),
     [resolvedItems.tokens, defaultRoutes, props.selectedToken]
   )
   useEffect(() => {
     const { search, network } = filter
-    if (scopeInvalidated.current || !search || loadedNetworks.current.has(network)) {
+    // A selected chain needs its catalog even before the user types a search.
+    if (
+      scopeInvalidated.current ||
+      (!search && network === 'all') ||
+      loadedNetworks.current.has(network)
+    ) {
       setLoadingNetwork(null)
       return
     }
@@ -424,7 +383,7 @@ export function SwapTokenSelector({
     }
   }, [filter])
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <SwapCatalogTokenPicker
         {...props}
         tokenKey={swapTokenKey}

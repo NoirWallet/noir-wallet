@@ -4,6 +4,7 @@ import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import type { Network } from '@/types'
 import type { AccountNetworksView } from './account-networks-client'
 import { availableSoftwareAccountFamilies } from './account-network-selection-client'
@@ -24,11 +25,8 @@ export function resolveShieldZcashVaultEntry(input: {
   const zcashReleased = isNewWalletFamilyEnabled('zcash', enabledFlags)
   const registry = createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(network))
   const zcashInProduct = registry.list().some(chain => chain.family === 'zcash')
-  const supportsZcash =
-    walletSource?.kind === 'software' ||
-    (walletSource?.kind === 'hardware' &&
-      walletSource.hardware.capabilities.includes('zcash') &&
-      hasPortfolioZcash)
+  const { enableNetworks, zcash } = getAccountExecutionCapabilities(walletSource)
+  const supportsZcash = zcash.supported && (enableNetworks || hasPortfolioZcash)
   const showVaultCard = zcashReleased && zcashInProduct && supportsZcash
 
   const hasActiveZcash = hasPortfolioZcash
@@ -39,13 +37,9 @@ export function resolveShieldZcashVaultEntry(input: {
     return Object.freeze({ showVaultCard: true, hasActiveZcash: true, canEnableZcash: false })
   }
 
-  const softwareWallet = walletSource?.kind === 'software'
-  const zcashSelectable = availableSoftwareAccountFamilies().includes('zcash')
-  const canEnableZcash = softwareWallet && zcashSelectable && !hasActiveZcash
-
   return Object.freeze({
     showVaultCard: true,
     hasActiveZcash: false,
-    canEnableZcash
+    canEnableZcash: enableNetworks && availableSoftwareAccountFamilies().includes('zcash')
   })
 }

@@ -6,8 +6,9 @@ import { type MnemonicWordCount } from '@/config/wallet'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { generateCanonicalMnemonic } from '@/infrastructure/keyring/multichain/canonical-mnemonic-generator'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
-import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
+import { credentialLifecycle } from './credential-lifecycle'
+import { restoreAccountIncognitoSetup } from './incognito-setup-retention'
 import { syncScheduler } from './sync-scheduler'
 import { normalizeAccountName } from '@/core/wallet/account-name'
 import {
@@ -15,6 +16,7 @@ import {
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { MnemonicGenerator } from '@/core/wallet/mnemonic'
 import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
@@ -28,6 +30,18 @@ import {
   getNearNetworkConfig,
   getSolanaNetworkConfig
 } from '@/config/networks'
+import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
+import {
+  shouldSyncImportedSoftwareWallet,
+  stageNearImportAccountPage,
+  takeNearMnemonicImportChoice
+} from '@/core/chains/near/mnemonic-import'
+import {
+  nearMnemonicWordCount,
+  takeNearMnemonicCreateKind
+} from '@/core/chains/near/mnemonic-create'
+import { logger } from '@/lib/logger'
+import { prepareImportedMnemonicNearAccount } from './near/near-mnemonic-import'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   parseCredentialGenerationId,
@@ -37,6 +51,8 @@ import {
   type KeyringCommandPayload
 } from '@/core/keyring/ports'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
+import { ownedNearAccountId } from './near/near-import-account-page'
+import { prepareMnemonicNearAccount } from './near/near-mnemonic-create'
 import {
   parseRawEncryptedVault,
   readRecord
@@ -55,6 +71,8 @@ export interface AddSoftwareWalletInput {
 export interface AddSoftwareWalletResult {
   readonly walletId: string
   readonly credentialStatus: string
+  readonly nearCreateRoute: 'named' | 'congratulations'
+  readonly reimportedAccountId?: string
 }
 
 export interface ProvisionPrimarySoftwareWalletInput {
@@ -72,7 +90,44 @@ export interface SoftwareWalletAddressPreview {
   readonly address: string
 }
 
-function parsePreviewAddress(value: unknown, chainId: string): string {
+export type MatchedSoftwareWallet = {
+  readonly walletId: string
+  readonly walletName: string
+}
+
+export type MatchingSoftwareWallet = MatchedSoftwareWallet & {
+  readonly nearAccountId: string | null
+}
+
+export type SoftwareWalletAddressPreviewResult = {
+  readonly status: 'ready'
+  readonly addresses: readonly SoftwareWalletAddressPreview[]
+  readonly matchingWallet: MatchingSoftwareWallet | null
+}
+
+export function softwareWalletAddressPreviewMessage(result: SoftwareWalletAddressPreviewResult): {
+  readonly addresses: readonly SoftwareWalletAddressPreview[]
+  readonly matchingWallet: MatchingSoftwareWallet | null
+} {
+  return {
+    addresses: result.addresses,
+    matchingWallet: result.matchingWallet
+  }
+}
+
+export interface SoftwareWalletPreviewDependencies {
+  readonly matchExistingMnemonic?: (mnemonic: string) => Promise<MatchedSoftwareWallet | null>
+  readonly importedNearAccountId?: (walletId: string) => Promise<string | null>
+  readonly deriveNearPreviewKeys?: (input: {
+    readonly wordCount: 12 | 24
+    readonly chainId: string
+  }) => Promise<{ readonly ed25519PublicKey: string }>
+}
+
+function parsePreviewAddress(
+  value: unknown,
+  chainId: string
+): { readonly address: string; readonly publicKey: string | null } {
   const account = readRecord(value, 'Preview account')
   if (
     account.chainId !== chainId ||
@@ -89,22 +144,39 @@ function parsePreviewAddress(value: unknown, chainId: string): string {
   ) {
     throw new Error('Invalid preview address')
   }
-  return address.value
+  if (account.publicKey !== undefined && typeof account.publicKey !== 'string') {
+    throw new Error('Invalid preview account')
+  }
+  return {
+    address: address.value,
+    publicKey: typeof account.publicKey === 'string' ? account.publicKey : null
+  }
 }
 
-export async function previewSoftwareWalletAddresses(input: {
-  readonly mnemonic: string
-  readonly selectedNetworkFamilies: readonly AccountNetworkFamily[]
-}): Promise<readonly SoftwareWalletAddressPreview[]> {
+export async function previewSoftwareWalletAddresses(
+  input: {
+    readonly mnemonic: string
+    readonly selectedNetworkFamilies: readonly AccountNetworkFamily[]
+  },
+  dependencies: SoftwareWalletPreviewDependencies = {}
+): Promise<SoftwareWalletAddressPreviewResult> {
   const mnemonic = normalizeMnemonic(input.mnemonic)
   const families = importNetworkFamilies(input.selectedNetworkFamilies)
   if (!families) throw new Error('Select at least one supported network')
-  const network = DEFAULT_NETWORK
-  const available = new Set(
-    createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(network))
-      .list()
-      .map(chain => chain.family)
+  const matched = await (dependencies.matchExistingMnemonic ?? matchExistingSoftwareMnemonic)(
+    mnemonic
   )
+  const matchingWallet = matched
+    ? {
+        walletId: matched.walletId,
+        walletName: matched.walletName,
+        nearAccountId: await (dependencies.importedNearAccountId ?? ownedNearAccountId)(
+          matched.walletId
+        )
+      }
+    : null
+  const network = DEFAULT_NETWORK
+  const available = previewAvailableFamilies(network)
   if (!families.every(family => available.has(family))) {
     throw new Error('Selected network is unavailable')
   }
@@ -123,7 +195,16 @@ export async function previewSoftwareWalletAddresses(input: {
   }
 
   const multichainFamilies = families.filter(family => family !== 'zcash')
-  if (multichainFamilies.length === 0) return result
+  const wordCount = mnemonicWordCount(mnemonic)
+  if (dependencies.deriveNearPreviewKeys && multichainFamilies.includes('near')) {
+    const chainId = getNearNetworkConfig(network).chainId
+    const keys = await dependencies.deriveNearPreviewKeys({ wordCount, chainId })
+    result.push(nearImplicitPreview(chainId, keys.ed25519PublicKey))
+  }
+  const sessionFamilies = dependencies.deriveNearPreviewKeys
+    ? multichainFamilies.filter(family => family !== 'near')
+    : multichainFamilies
+  if (sessionFamilies.length === 0) return { status: 'ready', addresses: result, matchingWallet }
 
   const nonce = crypto.randomUUID()
   const password = crypto.randomUUID()
@@ -149,7 +230,7 @@ export async function previewSoftwareWalletAddresses(input: {
       { operation: 'credential.unlock', binding, payload: { vault, password } },
       value => value
     )
-    for (const family of multichainFamilies) {
+    for (const family of sessionFamilies) {
       const chainId =
         family === 'evm'
           ? getEvmNetworkConfig(network).chainId
@@ -174,13 +255,20 @@ export async function previewSoftwareWalletAddresses(input: {
                 addressIndex: 0
               }
             : { family, chainId, accountIndex: 0 }
-      const address = await client.execute(
+      const derived = await client.execute(
         { operation: 'account.derive-public', binding, payload },
         value => parsePreviewAddress(value, chainId)
       )
-      result.push({ family, chainId, address })
+      if (family === 'near') {
+        if (derived.publicKey === null) throw new Error('Invalid preview account')
+        const preview = nearImplicitPreview(chainId, derived.publicKey)
+        if (preview.address !== derived.address) throw new Error('Invalid preview account')
+        result.push(preview)
+        continue
+      }
+      result.push({ family, chainId, address: derived.address })
     }
-    return result
+    return { status: 'ready', addresses: result, matchingWallet }
   } catch (error) {
     operationError = error
     throw error
@@ -200,14 +288,43 @@ export async function previewSoftwareWalletAddresses(input: {
   }
 }
 
+async function matchExistingSoftwareMnemonic(
+  mnemonic: string
+): Promise<MatchedSoftwareWallet | null> {
+  return (await backgroundZcashWalletRuntime.findMatchingUnlockedMnemonic(mnemonic)) ?? null
+}
+
+function mnemonicWordCount(mnemonic: string): 12 | 24 {
+  return mnemonic.split(' ').length === 24 ? 24 : 12
+}
+
+function nearImplicitPreview(
+  chainId: string,
+  ed25519PublicKey: string
+): SoftwareWalletAddressPreview {
+  return {
+    family: 'near',
+    chainId,
+    address: nearImplicitAccountIdFromPublicKey(parseNearPublicKey(ed25519PublicKey))
+  }
+}
+
+function previewAvailableFamilies(network: typeof DEFAULT_NETWORK): Set<AccountNetworkFamily> {
+  if (typeof __ENABLED_CHAIN_FEATURE_FLAGS__ === 'undefined') return new Set()
+  return new Set(
+    createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(network))
+      .list()
+      .map(chain => chain.family)
+  )
+}
+
 function importNetworkFamilies(
   value: readonly AccountNetworkFamily[] | undefined
 ): readonly AccountNetworkFamily[] | undefined {
   if (value === undefined) return undefined
   const families = parseSelectedNetworkFamilies(value)
-  if (
-    !families.every(family => isNewWalletFamilyEnabled(family, __ENABLED_CHAIN_FEATURE_FLAGS__))
-  ) {
+  const flags = readEnabledChainFeatureFlags()
+  if (!families.every(family => isNewWalletFamilyEnabled(family, flags))) {
     throw new Error('Selected network is unavailable')
   }
   return families
@@ -240,7 +357,9 @@ async function requireProvisioningPassword(): Promise<string> {
 async function ensureBackgroundPassword(password: string): Promise<void> {
   await rehydrateWalletStore()
   await backgroundZcashWalletRuntime.initialize()
-  if (backgroundZcashWalletRuntime.getSessionPassword() !== null) return
+  const currentPassword = backgroundZcashWalletRuntime.getSessionPassword()
+  if (currentPassword === password) return
+  if (currentPassword !== null) throw new Error('Wallet provisioning session is invalid')
 
   if (useWalletStore.getState().wallets.length === 0) {
     backgroundZcashWalletRuntime.establishProvisioningPasswordForEmptyRetainedInventory(password)
@@ -258,6 +377,67 @@ async function ensureBackgroundPassword(password: string): Promise<void> {
 
 async function lockProvisioningSession(): Promise<void> {
   await Promise.allSettled([backgroundZcashWalletRuntime.lock(), credentialSession.lock()])
+}
+
+async function sessionStillCommitted(unlockEpoch: string): Promise<boolean> {
+  try {
+    return (await credentialSession.getUnlockEpoch()) === unlockEpoch
+  } catch {
+    return false
+  }
+}
+
+async function logProvisioningFailure(stage: string, unlockEpoch: string | null): Promise<void> {
+  const sessionActive = unlockEpoch !== null && (await sessionStillCommitted(unlockEpoch))
+  logger.warn(
+    `Software wallet provisioning failed at ${stage}; session ${sessionActive ? 'active' : 'inactive'}`
+  )
+}
+
+async function synchronizeNetworkMetadataAfterCommit(
+  walletId: string,
+  unlockEpoch: string,
+  synchronizeNetworkMetadata?: () => Promise<void>
+): Promise<void> {
+  if (!synchronizeNetworkMetadata) return
+  try {
+    await synchronizeNetworkMetadata()
+    return
+  } catch (error) {
+    if (!(await sessionStillCommitted(unlockEpoch))) throw error
+    logger.warn('Software wallet network metadata sync failed; retrying')
+  }
+  try {
+    await synchronizeNetworkMetadata()
+  } catch (error) {
+    if (!(await sessionStillCommitted(unlockEpoch))) throw error
+    logger.warn('Software wallet network metadata sync failed; keeping the unlocked session')
+  }
+  if (!(await credentialSession.bindZcashCredential(walletId))) {
+    throw new Error('Unable to restore the active Zcash credential binding')
+  }
+}
+
+async function resumeImportedNearAccount(
+  mnemonic: string,
+  unlockEpoch: string
+): Promise<'named' | null> {
+  if (!(await sessionStillCommitted(unlockEpoch))) return null
+  const wordCount = nearMnemonicWordCount(mnemonic)
+  if (wordCount === 12 || wordCount === 24) await stageNearImportAccountPage(wordCount)
+  logger.warn('Software wallet provisioning failed at near-setup; session active')
+  return 'named'
+}
+
+async function restoreImportedIncognitoAccount(walletId: string): Promise<void> {
+  const wallet = useWalletStore.getState().getWallet(walletId)
+  const account = wallet?.accounts.find(item => item.derivationIndex === 0) ?? wallet?.accounts[0]
+  if (!account) return
+  await restoreAccountIncognitoSetup({
+    network: DEFAULT_NETWORK,
+    keyDomainId: walletId,
+    accountId: account.id
+  })
 }
 
 export async function generateAddWalletMnemonic(wordCount: MnemonicWordCount): Promise<string> {
@@ -284,9 +464,14 @@ export async function provisionPrimarySoftwareWallet(
   const accountName = normalizeAccountName(input.accountName)
   const selectedNetworkFamilies = importNetworkFamilies(input.selectedNetworkFamilies)
 
+  await credentialLifecycle.assertWalletSetupAvailable()
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
+  let committedEpoch: string | null = null
+  let stage = 'setup'
   try {
+    const stagedKind = await takeNearMnemonicCreateKind()
+    const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
     await backgroundZcashWalletRuntime.importWallet(
@@ -298,7 +483,6 @@ export async function provisionPrimarySoftwareWallet(
       input.mode === 'create' ? 'created' : 'imported'
     )
 
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(input.password)
     const descriptor = await credentialSession.unlock(input.password)
     if (!descriptor) throw new Error('Credential provisioning produced an empty session')
 
@@ -314,11 +498,32 @@ export async function provisionPrimarySoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
-    await synchronizeNetworkMetadata?.()
-
-    if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
-    return Object.freeze({ walletId: currentWalletId, credentialStatus: credentials.status })
+    committedEpoch = descriptor.globalUnlockEpoch
+    if (input.mode === 'import') {
+      await restoreImportedIncognitoAccount(currentWalletId)
+    }
+    stage = 'near-setup'
+    const nearCreateRoute = await finishSoftwareWalletNearAccount({
+      mode: input.mode,
+      mnemonic,
+      selectedNetworkFamilies,
+      duplicate: false,
+      walletId: currentWalletId,
+      onStage: next => {
+        stage = next
+      },
+      stagedKind,
+      importChoice,
+      synchronizeNetworkMetadata,
+      unlockEpoch: committedEpoch
+    })
+    return Object.freeze({
+      walletId: currentWalletId,
+      credentialStatus: 'synchronized',
+      nearCreateRoute
+    })
   } catch (error) {
+    await logProvisioningFailure(stage, committedEpoch)
     await lockProvisioningSession()
     throw error
   } finally {
@@ -338,31 +543,43 @@ export async function addSoftwareWallet(
 
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
+  let committedEpoch: string | null = null
+  let stage = 'setup'
   try {
+    const stagedKind = await takeNearMnemonicCreateKind()
+    const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
     await ensureBackgroundPassword(password)
-    const walletId =
-      input.mode === 'create'
-        ? (
-            await backgroundZcashWalletRuntime.addNewWallet(
+    const knownWalletIds = new Set(useWalletStore.getState().wallets.map(wallet => wallet.id))
+    let created: { walletId: string; reimportedAccountId?: string }
+    let descriptor: Awaited<ReturnType<typeof credentialSession.unlock>>
+    credentialSession.holdDescriptorRemoval()
+    try {
+      created =
+        input.mode === 'create'
+          ? await backgroundZcashWalletRuntime.addNewWallet(
               mnemonic,
               undefined,
               accountName,
               selectedNetworkFamilies
             )
-          ).walletId
-        : await backgroundZcashWalletRuntime.addImportedWallet(
-            mnemonic,
-            undefined,
-            birthdayHeight,
-            accountName,
-            selectedNetworkFamilies
-          )
-
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
-
-    await backgroundZcashWalletRuntime.lock()
-    const descriptor = await credentialSession.unlock(password)
-    if (!descriptor) throw new Error('Credential provisioning produced an empty session')
+          : await backgroundZcashWalletRuntime.addImportedWallet(
+              mnemonic,
+              undefined,
+              birthdayHeight,
+              accountName,
+              selectedNetworkFamilies
+            )
+      await backgroundZcashWalletRuntime.lock()
+      descriptor = await credentialSession.unlock(password)
+      if (!descriptor) throw new Error('Credential provisioning produced an empty session')
+    } finally {
+      credentialSession.releaseDescriptorRemoval()
+    }
+    const { walletId, reimportedAccountId } = created
+    const duplicate =
+      input.mode === 'create'
+        ? knownWalletIds.has(created.walletId)
+        : reimportedAccountId !== undefined
 
     const unlocked = await backgroundZcashWalletRuntime.unlock(password, { skipFailCount: true })
     if (!unlocked.success) throw new Error('Wallet provisioning could not restore the wallet')
@@ -378,14 +595,96 @@ export async function addSoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
-    await synchronizeNetworkMetadata?.()
-
-    if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
-    return Object.freeze({ walletId, credentialStatus: credentials.status })
+    committedEpoch = descriptor.globalUnlockEpoch
+    if (input.mode === 'import' && reimportedAccountId === undefined) {
+      await restoreImportedIncognitoAccount(walletId)
+    }
+    stage = 'near-setup'
+    const nearCreateRoute = await finishSoftwareWalletNearAccount({
+      mode: input.mode,
+      mnemonic,
+      selectedNetworkFamilies,
+      duplicate,
+      walletId,
+      onStage: next => {
+        stage = next
+      },
+      stagedKind,
+      importChoice,
+      synchronizeNetworkMetadata,
+      unlockEpoch: committedEpoch
+    })
+    return Object.freeze({
+      walletId,
+      credentialStatus: duplicate ? 'already-synchronized' : 'synchronized',
+      nearCreateRoute,
+      reimportedAccountId
+    })
   } catch (error) {
+    await logProvisioningFailure(stage, committedEpoch)
     await lockProvisioningSession()
     throw error
   } finally {
     syncScheduler.resumeAfterTx()
   }
+}
+
+async function finishSoftwareWalletNearAccount(input: {
+  readonly mode: SoftwareWalletProvisioningMode
+  readonly mnemonic: string
+  readonly selectedNetworkFamilies: readonly AccountNetworkFamily[] | undefined
+  readonly duplicate: boolean
+  readonly walletId: string
+  readonly stagedKind: Awaited<ReturnType<typeof takeNearMnemonicCreateKind>>
+  readonly importChoice: Awaited<ReturnType<typeof takeNearMnemonicImportChoice>>
+  readonly synchronizeNetworkMetadata?: () => Promise<void>
+  readonly unlockEpoch: string
+  readonly onStage: (stage: string) => void
+}): Promise<AddSoftwareWalletResult['nearCreateRoute']> {
+  if (input.mode === 'import') {
+    let nearCreateRoute: AddSoftwareWalletResult['nearCreateRoute'] = 'congratulations'
+    let resumeNearSetup = false
+    if (!input.duplicate) {
+      try {
+        nearCreateRoute = await prepareImportedMnemonicNearAccount({
+          mnemonic: input.mnemonic,
+          nearSelected: input.selectedNetworkFamilies?.includes('near') ?? false,
+          duplicate: false,
+          walletId: input.walletId,
+          choice: input.importChoice
+        })
+      } catch (error) {
+        const resumed = await resumeImportedNearAccount(input.mnemonic, input.unlockEpoch)
+        if (!resumed) throw error
+        nearCreateRoute = resumed
+        resumeNearSetup = true
+      }
+    }
+    if (!resumeNearSetup && shouldSyncImportedSoftwareWallet(input.duplicate)) {
+      input.onStage('network-metadata')
+      await synchronizeNetworkMetadataAfterCommit(
+        input.walletId,
+        input.unlockEpoch,
+        input.synchronizeNetworkMetadata
+      )
+      if (input.selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
+    }
+    return nearCreateRoute
+  }
+  const nearAccount = await prepareMnemonicNearAccount({
+    mode: input.mode,
+    mnemonic: input.mnemonic,
+    selectedNetworkFamilies: input.selectedNetworkFamilies,
+    duplicate: input.duplicate,
+    walletId: input.walletId,
+    stagedKind: input.stagedKind
+  })
+  input.onStage('network-metadata')
+  await synchronizeNetworkMetadataAfterCommit(
+    input.walletId,
+    input.unlockEpoch,
+    input.synchronizeNetworkMetadata
+  )
+  if (input.selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
+  return nearAccount.finish()
 }

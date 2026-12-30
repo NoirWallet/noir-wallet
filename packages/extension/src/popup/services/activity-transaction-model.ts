@@ -1,4 +1,5 @@
 import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
+import { displayedTransactionNetworkFee } from '@/core/transactions/domain/transaction'
 import { english, type Translator } from '@/i18n/translator'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
@@ -30,6 +31,7 @@ import {
   isDirectAccountMove,
   resolveActivityChainMetadata
 } from './multichain-activity-presentation'
+import type { ActivityExecutionAddressModes } from './activity-balance-route'
 import { getShieldFundsNotice } from './shield-transfer'
 
 type ActivitySwap = NonNullable<ReturnType<typeof getActivitySwapPresentation>>
@@ -102,7 +104,7 @@ export function buildActivityTransactionView(
     readonly network: Network
     readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
     readonly chainMetadata: ReadonlyMap<string, ActivityChainMetadata>
-    readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
+    readonly executionAddressModes?: ActivityExecutionAddressModes
     readonly perspective?: ActivityPerspective
     readonly fallback?: ActivityTransactionFallback
     readonly refunded?: boolean
@@ -268,15 +270,17 @@ export function buildActivityTransactionView(
     })
   }
   let fee: ActivityTransactionView['fee'] = null
-  const feeLimit = item.snapshot?.feeLimit
-  const feeMetadata = feeLimit
-    ? (assetMetadata.get(feeLimit.assetId)?.metadata ?? feeLimit.metadata)
+  const displayedFee = displayedTransactionNetworkFee(item.snapshot)
+  const feeMetadata = displayedFee
+    ? (assetMetadata.get(displayedFee.assetId)?.metadata ?? displayedFee.metadata)
     : undefined
-  if (feeLimit && feeMetadata) {
+  if (displayedFee && feeMetadata) {
     fee = {
-      value: formatBaseUnitAmount(feeLimit.amountRaw, feeMetadata.decimals),
+      value: formatBaseUnitAmount(displayedFee.amountRaw, feeMetadata.decimals),
       symbol: feeMetadata.symbol,
-      label: t(item.snapshot?.evm ? 'send.maxNetworkFee' : 'send.networkFee')
+      label: t(
+        item.snapshot?.evm && !item.snapshot.networkFee ? 'send.maxNetworkFee' : 'send.networkFee'
+      )
     }
   } else if (fallback?.fee) {
     fee = { ...fallback.fee, label: fallback.fee.label ?? t('send.networkFee') }

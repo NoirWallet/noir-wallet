@@ -2,7 +2,7 @@ import type { LedgerChainFamily } from './ledger-hardware-credential'
 
 export interface LedgerImportedAccountLookup {
   readonly walletId: string
-  readonly walletDisplayName: string
+  readonly accountDisplayName: string
   readonly chains: readonly {
     readonly family: LedgerChainFamily
     readonly addresses: readonly string[]
@@ -22,7 +22,7 @@ export function importedLedgerWalletName(
       if (chain.family !== candidate.family) continue
       for (const address of chain.addresses) {
         const actual = candidate.family === 'evm' ? address.toLowerCase() : address
-        if (actual !== '' && actual === expected) return account.walletDisplayName
+        if (actual !== '' && actual === expected) return account.accountDisplayName
       }
     }
   }

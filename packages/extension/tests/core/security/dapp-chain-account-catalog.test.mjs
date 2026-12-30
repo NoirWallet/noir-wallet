@@ -117,6 +117,7 @@ test('lists every supported stored account with a stable wallet and account labe
 test('rechecks saved software selections for an active dApp context', async () => {
   const originalChrome = Object.getOwnPropertyDescriptor(globalThis, 'chrome')
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const deleted = []
   const walletState = {
     state: {
       wallets: [
@@ -136,7 +137,11 @@ test('rechecks saved software selections for an active dApp context', async () =
             Object.fromEntries(
               (Array.isArray(keys) ? keys : [keys]).map(key => [
                 key,
-                key === 'wallet_state' ? walletState : undefined
+                key === 'wallet_state'
+                  ? walletState
+                  : key === 'wallet_deleted_account_keys'
+                    ? deleted
+                    : undefined
               ])
             )
         }
@@ -158,6 +163,11 @@ test('rechecks saved software selections for an active dApp context', async () =
     ).resolves.toEqual({ ...context, keyDomainSource: { kind: 'hardware' } })
     walletState.state.wallets[0].accounts[0].networkSelections.mainnet = ['zcash', 'evm']
     await expect(filterEnabledDAppContext(context, 'evm')).resolves.toBe(context)
+    deleted.push('testnet_wallet-1_account-1')
+    await expect(filterEnabledDAppContext(context, 'evm')).resolves.toBeNull()
+    await expect(
+      filterEnabledDAppContext({ ...context, keyDomainSource: { kind: 'hardware' } }, 'evm')
+    ).resolves.toBeNull()
   } finally {
     if (originalChrome) Object.defineProperty(globalThis, 'chrome', originalChrome)
     else Reflect.deleteProperty(globalThis, 'chrome')

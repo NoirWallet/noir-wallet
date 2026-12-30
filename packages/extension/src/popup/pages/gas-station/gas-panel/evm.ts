@@ -2,7 +2,7 @@ import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
-import { gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import type { GasStationChain } from '../api/endpoints'
 import { calculateGasFunding } from './requirement'
 import { createGasStationOperation, createGasStationQuote } from './operation'
@@ -120,7 +120,7 @@ export function createEvmGasStationPreview(input: {
     },
     balanceScope:
       input.walletId && input.networkMode === 'mainnet'
-        ? gasStationWalletScope(input.networkMode, input.walletId)
+        ? gasStationNetworkScope(input.networkMode)
         : null,
     payer: input.payer,
     onPayerChange: input.onPayerChange,

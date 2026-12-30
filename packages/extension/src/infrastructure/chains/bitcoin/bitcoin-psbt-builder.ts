@@ -4,6 +4,7 @@ import { Buffer } from 'buffer'
 import type { DerivedBitcoinAddress } from '@/core/chains/bitcoin'
 import {
   BITCOIN_MAINNET_CHAIN_ID,
+  BITCOIN_MAXIMUM_PSBT_BASE64_LENGTH,
   BITCOIN_MAXIMUM_SELECTION_UTXOS,
   bitcoinAccountRootFromPath,
   bitcoinDustSats,
@@ -350,8 +351,6 @@ function keyOrigin(
   }
 }
 
-// The signer verifies every non-Taproot input against its full previous transaction, so a
-// SegWit v0 input cannot misstate the amount it spends; Taproot sighashes already commit to it.
 export function bitcoinInputsNeedPreviousTransactions(
   addressType: BitcoinCoinSelection['addressType']
 ): boolean {
@@ -364,7 +363,7 @@ function parsePreviousTransactions(
 ): ReadonlyMap<string, Transaction> {
   if (!bitcoinInputsNeedPreviousTransactions(selection.addressType)) {
     if (value !== undefined) {
-      failInvalidBitcoinTransaction('Previous transactions are not used for Taproot inputs')
+      failInvalidBitcoinTransaction('Previous transactions are only valid for non-Taproot inputs')
     }
     return new Map()
   }
@@ -373,7 +372,7 @@ function parsePreviousTransactions(
     value.length === 0 ||
     value.length > BITCOIN_MAXIMUM_SELECTION_UTXOS
   ) {
-    failInvalidBitcoinTransaction('Bitcoin inputs require previous transactions')
+    failInvalidBitcoinTransaction('Non-Taproot inputs require previous transactions')
   }
   const transactions = new Map<string, Transaction>()
   for (const candidate of value) {
@@ -428,37 +427,20 @@ function addInput(
     utxo.derivationPath,
     masterFingerprint
   )
+  const value = Number(BigInt(utxo.valueSats))
+  const previous = previousTransactions.get(utxo.transactionId)
   if (bitcoinInputsNeedPreviousTransactions(selection.addressType)) {
-    const previous = previousTransactions.get(utxo.transactionId)
     const output = previous?.outs[utxo.outputIndex]
-    if (
-      !previous ||
-      !output ||
-      output.value !== Number(BigInt(utxo.valueSats)) ||
-      !output.script.equals(script)
-    ) {
+    if (!output || output.value !== value || !output.script.equals(script)) {
       failInvalidBitcoinTransaction('Bitcoin previous transaction output does not match discovery')
     }
-    psbt.addInput({
-      hash: utxo.transactionId,
-      index: utxo.outputIndex,
-      sequence: BITCOIN_RBF_SEQUENCE,
-      nonWitnessUtxo: previous.toBuffer(),
-      ...(selection.addressType === 'p2pkh'
-        ? {}
-        : { witnessUtxo: { script, value: Number(BigInt(utxo.valueSats)) } }),
-      ...origin
-    })
-    return
   }
   psbt.addInput({
     hash: utxo.transactionId,
     index: utxo.outputIndex,
     sequence: BITCOIN_RBF_SEQUENCE,
-    witnessUtxo: {
-      script,
-      value: Number(BigInt(utxo.valueSats))
-    },
+    ...(previous ? { nonWitnessUtxo: previous.toBuffer() } : {}),
+    ...(selection.addressType === 'p2pkh' ? {} : { witnessUtxo: { script, value } }),
     ...origin
   })
 }
@@ -505,7 +487,12 @@ export function buildBitcoinPsbt(input: BuildBitcoinPsbtInput): PreparedBitcoinP
 
   const psbt = new Psbt({ network: bitcoinNetwork(selection.chainId) })
   psbt.setVersion(2).setLocktime(lockTime)
+  let previousBytes = 0
   for (const utxo of selection.selectedUtxos) {
+    previousBytes += previousTransactions.get(utxo.transactionId)?.byteLength() ?? 0
+    if (previousBytes > (BITCOIN_MAXIMUM_PSBT_BASE64_LENGTH / 4) * 3) {
+      failInvalidBitcoinTransaction('Bitcoin PSBT exceeds the size limit')
+    }
     addInput(psbt, selection, utxo, masterFingerprint, previousTransactions)
   }
 
@@ -532,6 +519,10 @@ export function buildBitcoinPsbt(input: BuildBitcoinPsbtInput): PreparedBitcoinP
   if (changeOutputPosition === 'last' && changeOutput) psbt.addOutput(changeOutput)
 
   const unsignedTransaction = Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer())
+  const psbtBase64 = psbt.toBase64()
+  if (psbtBase64.length > BITCOIN_MAXIMUM_PSBT_BASE64_LENGTH) {
+    failInvalidBitcoinTransaction('Bitcoin PSBT exceeds the size limit')
+  }
   const recipientOutputIndex = changeOutputPosition === 'first' ? 1 : 0
   const changeOutputIndex =
     changeOutputPosition === null ? null : changeOutputPosition === 'first' ? 0 : 1
@@ -540,7 +531,7 @@ export function buildBitcoinPsbt(input: BuildBitcoinPsbtInput): PreparedBitcoinP
     chainId: selection.chainId,
     accountIndex: selection.accountIndex,
     addressType: selection.addressType,
-    psbtBase64: psbt.toBase64(),
+    psbtBase64,
     unsignedTransactionId: unsignedTransaction.getId(),
     transactionVersion: 2,
     lockTime,

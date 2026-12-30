@@ -26,6 +26,7 @@ packages/extension/.test-wallets/
 .cursor/
 .agent/
 openspec/
+.audit/
 
 tmp
 zcash-wallet-wasm

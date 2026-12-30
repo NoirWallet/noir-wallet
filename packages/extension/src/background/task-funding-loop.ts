@@ -174,6 +174,9 @@ const PENDING_WATCH_INTERVAL_MS = 1_000
 const PENDING_WATCH_MS = 60_000
 // While watching, the transaction is sent again every this many looks.
 const PENDING_WATCH_RESEND_LOOKS = 3
+// A node may answer from before a transaction it already has the receipt of. The step after it is
+// taken only once the node counts it, looked for this many times, and is left to a pass otherwise.
+const LANDED_NONCE_LOOKS = 5
 // The workbench reads a task's holdings each time it polls, and polls every second while trades
 // land, so a read of a loop's legs answers every poll for this long after it came back.
 const HOLDINGS_REUSE_MS = 1_000
@@ -265,7 +268,8 @@ export interface TaskFundingZcashQuote {
 }
 
 export interface TaskFundingZcashStatus {
-  readonly state: 'pending' | 'success' | 'refunded' | 'failed'
+  // 'expired': the Zcash transaction was never mined and no longer can be, so the ZEC never left.
+  readonly state: 'pending' | 'success' | 'refunded' | 'failed' | 'expired'
   // The transaction that paid the task address, once 1Click reports it.
   readonly destinationHash?: string
   readonly expiresAt: number
@@ -506,7 +510,7 @@ export interface TaskFundingLoopView {
 export interface TaskFundingLoopServiceOptions {
   readonly store: TaskFundingLoopStore
   readonly loadContext: () => Promise<TaskFundingContext>
-  readonly resolveAsset: (kind: 'sol' | 'usdc') => TaskFundingAsset | null
+  readonly resolveAsset: (kind: 'sol' | 'usdc') => Promise<TaskFundingAsset | null>
   readonly shield: TaskFundingShieldPort
   readonly chain: TaskFundingChainPort
   readonly signer: TaskFundingLegSigner
@@ -553,6 +557,9 @@ function accountRefusal(loop: TaskFundingLoop, context: TaskFundingContext): str
     ? familyRefusal(context, taskFundingFamily(loop))
     : SWITCH_ACCOUNT
 }
+
+// Nothing was derived, quoted or sent yet, so the user can simply ask again.
+const TOKEN_LIST_UNAVAILABLE = 'Token list is temporarily unavailable. Please try again shortly.'
 
 const TASK_NOT_FUNDED = 'The task is not funded'
 
@@ -690,6 +697,10 @@ export class TaskFundingLoopService {
   private readonly holdingsReads = new Map<string, LoopHoldingsRead>()
   // A token's decimals never change, so each token's are read once.
   private readonly tokenDecimals = new Map<string, Promise<number>>()
+  // The steps each BSC leg went straight on from since the last pass, by loop and leg. One that
+  // comes round again waits for the next pass, so a token that ignores its approval or its sale
+  // never has the leg spend its gas in a tight loop.
+  private readonly followedSteps = new Map<string, Set<string>>()
   // ZEC task legs that have swapped into bnbZEC and approved every contract they trade it with.
   private readonly zecReady = new Set<string>()
   // Top-ups from Zcash quoted for a window that is still open, by quote id.
@@ -749,7 +760,7 @@ export class TaskFundingLoopService {
     source?: 'zec'
   ): Promise<ShieldFundingCheck | null> {
     const evm = principal === 'bnb' ? this.options.evm : undefined
-    const asset = source === 'zec' ? evm?.shieldZecAsset() : evm?.nativeAsset()
+    const asset = await (source === 'zec' ? evm?.shieldZecAsset() : evm?.nativeAsset())
     if (!asset) return null
     const balances = await this.options.shield
       .refreshBalances(this.shieldScope(scope), false)
@@ -798,18 +809,19 @@ export class TaskFundingLoopService {
     }
     const refusal = familyRefusal(context, evm ? 'evm' : 'solana')
     if (refusal) throw new TaskRefusedError(refusal)
-    const principal =
-      input.principal === 'bnb' ? evm!.nativeAsset() : this.options.resolveAsset(input.principal)
-    const gas = !evm && principal?.mint ? this.options.resolveAsset('sol') : null
+    const principal = await (input.principal === 'bnb'
+      ? evm!.nativeAsset()
+      : this.options.resolveAsset(input.principal))
+    const gas = !evm && principal?.mint ? await this.options.resolveAsset('sol') : null
     if (!principal || (principal.mint !== null && !gas)) {
-      throw new Error('Task funding asset is unavailable')
+      throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     }
     if ((gas !== null) !== (input.gasLamportsPerLeg !== undefined)) {
       throw new Error('Fee SOL is required exactly when the principal is a token')
     }
     // What leaves Shield for the principal: the principal itself, or Shield ZEC swapped into it.
-    const shieldAsset = input.source === 'zec' ? evm!.shieldZecAsset() : undefined
-    if (shieldAsset === null) throw new Error('Task funding asset is unavailable')
+    const shieldAsset = input.source === 'zec' ? await evm!.shieldZecAsset() : undefined
+    if (shieldAsset === null) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     const paid = shieldAsset ?? principal
     const principalSplit = splitTaskFundingAmount({
       totalRaw: input.totalRaw,
@@ -972,16 +984,18 @@ export class TaskFundingLoopService {
     return this.options.zcash
   }
 
-  private zcashDestination(): Readonly<{
-    evm: TaskFundingEvmPort
-    principal: TaskFundingAsset
-    shieldAsset: TaskFundingAsset
-  }> {
+  private async zcashDestination(): Promise<
+    Readonly<{
+      evm: TaskFundingEvmPort
+      principal: TaskFundingAsset
+      shieldAsset: TaskFundingAsset
+    }>
+  > {
     const evm = this.options.evm
     if (!evm) throw new TaskRefusedError('BSC task funding is unavailable in this wallet build')
-    const principal = evm.nativeAsset()
-    const shieldAsset = evm.shieldZecAsset()
-    if (!principal || !shieldAsset) throw new Error('Task funding asset is unavailable')
+    const principal = await evm.nativeAsset()
+    const shieldAsset = await evm.shieldZecAsset()
+    if (!principal || !shieldAsset) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     return { evm, principal, shieldAsset }
   }
 
@@ -1004,7 +1018,7 @@ export class TaskFundingLoopService {
     const context = await this.options.loadContext()
     const refusal = familyRefusal(context, 'evm')
     if (refusal) throw new TaskRefusedError(refusal)
-    const { evm, principal, shieldAsset } = this.zcashDestination()
+    const { evm, principal, shieldAsset } = await this.zcashDestination()
     const zcash = this.requireZcash()
     const task = await this.adoptTask(context.scope, input.taskSequence, 1, 'evm')
     const leg = task.legs[0]!
@@ -1186,7 +1200,7 @@ export class TaskFundingLoopService {
       this.notices.set(loop.loopId, errorMessage(error))
       return null
     }
-    if (status.state === 'refunded' || status.state === 'failed') {
+    if (status.state === 'refunded' || status.state === 'failed' || status.state === 'expired') {
       return { outcome: 'failed', failureStatus: status.state.toUpperCase() }
     }
     if (status.state === 'pending') {
@@ -1331,7 +1345,7 @@ export class TaskFundingLoopService {
     const view = await this.ticks.run(async () => {
       const loop = await this.requireActiveLoop(loopId, 'funding')
       if (taskFundingFamily(loop) === 'evm') throw new Error('BSC tasks have no work swap yet')
-      if (!this.workCounter(loop)) throw new Error('Swap asset is unavailable')
+      if (!(await this.workCounter(loop))) throw new Error('Swap asset is unavailable')
       this.workFailures.delete(loopId)
       return this.view(
         await this.options.store.update(loopId, current =>
@@ -1598,8 +1612,16 @@ export class TaskFundingLoopService {
     return queue.run(operation)
   }
 
-  /** Looks for a sent transaction each second until it lands; a pass covers it after that. */
-  private watchPending(loopId: string, legIndex: number, signature: string): void {
+  /**
+   * Looks for a sent transaction each second until it lands; a pass covers it after that.
+   * `onConfirmed` runs when this watch, and not a pass, saw it go through.
+   */
+  private watchPending(
+    loopId: string,
+    legIndex: number,
+    signature: string,
+    onConfirmed?: () => Promise<void>
+  ): void {
     const wait = this.options.wait
     if (!wait) return
     void (async () => {
@@ -1613,10 +1635,63 @@ export class TaskFundingLoopService {
           expire: false,
           resend: look % PENDING_WATCH_RESEND_LOOKS === 0
         }).catch(() => loop)
-        const still = after.legs.find(candidate => candidate.legIndex === legIndex)?.pending
-        if (still?.signature !== signature) return
+        const seen = after.legs.find(candidate => candidate.legIndex === legIndex)
+        if (seen?.pending?.signature === signature) continue
+        const landed = seen?.transactions.find(record => record.signature === signature)
+        if (landed?.outcome === 'confirmed') await onConfirmed?.()
+        return
       }
     })().catch(() => {})
+  }
+
+  /**
+   * Watches a transaction the loop sent for a BSC leg by itself, and takes the leg's next step as
+   * soon as it goes through. One that failed, or that the watch lost, is left to the next pass.
+   */
+  private followLeg(loop: TaskFundingLoop, legIndex: number, step: string): void {
+    const wait = this.options.wait
+    const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
+    const pending = leg?.pending
+    if (!wait || !leg || !pending) return
+    const { loopId } = loop
+    this.watchPending(loopId, legIndex, pending.signature, async () => {
+      const key = `${loopId}:${legIndex}`
+      const followed = this.followedSteps.get(key) ?? new Set<string>()
+      if (followed.has(step)) return
+      this.followedSteps.set(key, followed.add(step))
+      for (let look = 1; look <= LANDED_NONCE_LOOKS; look += 1) {
+        const nonce = await this.requireEvm()
+          .getNonce(leg.address, 'latest')
+          .catch(() => 0)
+        if (nonce > (pending.nonce ?? Number.MAX_SAFE_INTEGER)) {
+          return this.advanceLandedLeg(loopId, legIndex)
+        }
+        await wait(PENDING_WATCH_INTERVAL_MS)
+      }
+    })
+  }
+
+  /** What a pass would do next for one BSC leg, under the same conditions and never beside one. */
+  private advanceLandedLeg(loopId: string, legIndex: number): Promise<void> {
+    return this.ticks.run(async () => {
+      let loop = await this.requireLoop(loopId)
+      if (loop.stage !== 'funding' && loop.stage !== 'unwinding') return
+      if (accountRefusal(loop, await this.options.loadContext())) return
+      try {
+        if (loop.stage === 'funding') {
+          loop = await this.pauseIfLate(loop, await this.options.readPauseAfterMs())
+          if (!loop.pause && loop.endRequestedAt === undefined) {
+            loop = await this.advanceZecSetup(loop, legIndex)
+          }
+        }
+        const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
+        if (leg && leg.unwind.state !== 'idle') {
+          await this.advanceReturningLeg(loop, await this.requireTask(loop), legIndex)
+        }
+      } catch (error) {
+        this.notices.set(loopId, errorMessage(error))
+      }
+    })
   }
 
   /**
@@ -1694,8 +1769,8 @@ export class TaskFundingLoopService {
     const refusal = familyRefusal(context, 'evm')
     if (refusal) throw new TaskRefusedError(refusal)
     const evm = this.requireEvm()
-    const principal = evm.nativeAsset()
-    if (!principal) throw new Error('Task funding asset is unavailable')
+    const principal = await evm.nativeAsset()
+    if (!principal) throw new TaskRefusedError(TOKEN_LIST_UNAVAILABLE)
     const { scope } = context
     // This device knows what the tasks it funded hold.
     const known = new Set(
@@ -2023,6 +2098,7 @@ export class TaskFundingLoopService {
 
   private async advance(loopId: string, pauseAfterMs: number): Promise<void> {
     let loop = await this.requireLoop(loopId)
+    for (const leg of loop.legs) this.followedSteps.delete(`${loopId}:${leg.legIndex}`)
     if (loop.stage === 'funding') {
       loop = await this.pauseIfLate(loop, pauseAfterMs)
       // A paused or ending loop still sees what is in flight land, but starts nothing new.
@@ -2521,7 +2597,7 @@ export class TaskFundingLoopService {
   }
 
   // A SOL principal swaps into USDC, and a token principal into SOL.
-  private workCounter(loop: TaskFundingLoop): TaskFundingAsset | null {
+  private workCounter(loop: TaskFundingLoop): Promise<TaskFundingAsset | null> {
     return this.options.resolveAsset(loop.principal.mint === null ? 'usdc' : 'sol')
   }
 
@@ -2563,7 +2639,7 @@ export class TaskFundingLoopService {
       const amountIn = (BigInt(received) * BigInt(work.shareBps)) / 10_000n
       if (amountIn > 0n) {
         try {
-          const counter = this.workCounter(loop)
+          const counter = await this.workCounter(loop)
           if (!counter) throw new Error('Swap asset is unavailable')
           task ??= await this.requireTask(loop)
           loop = (
@@ -2593,15 +2669,17 @@ export class TaskFundingLoopService {
   }
 
   /**
-   * Gets a ZEC task's legs ready to trade once their funding arrives, one transaction per leg and
-   * pass: each swaps its BNB, all but the gas it keeps, into bnbZEC, then approves the contracts it
-   * trades bnbZEC with. A swap that fails is tried again on a later pass, a limited number of times.
+   * Gets a ZEC task's legs, or only the one given, ready to trade once their funding arrives, one
+   * transaction per leg at a time: each swaps its BNB, all but the gas it keeps, into bnbZEC, then
+   * approves the contracts it trades bnbZEC with. The next goes out once the last one lands. A swap
+   * that fails is tried again on a later pass, a limited number of times.
    */
-  private async advanceZecSetup(loop: TaskFundingLoop): Promise<TaskFundingLoop> {
+  private async advanceZecSetup(loop: TaskFundingLoop, onlyLeg?: number): Promise<TaskFundingLoop> {
     if (loop.evmPay !== 'zec') return loop
     const evm = this.requireEvm()
     let task: TaskPeaTask | null = null
     for (const leg of loop.legs) {
+      if (onlyLeg !== undefined && leg.legIndex !== onlyLeg) continue
       const key = `${loop.loopId}:${leg.legIndex}`
       const swapNeeded = zecSwapNeeded(leg)
       if (leg.pending || leg.unwind.state !== 'idle' || (this.zecReady.has(key) && !swapNeeded)) {
@@ -2620,6 +2698,7 @@ export class TaskFundingLoopService {
             continue
           }
           loop = await this.sendZecSwap(loop, task, leg)
+          this.followLeg(loop, leg.legIndex, 'zec-swap')
           continue
         }
         const allowances = await Promise.all(
@@ -2643,6 +2722,7 @@ export class TaskFundingLoopService {
           this.readLegForSend(leg),
           'trade'
         )
+        this.followLeg(loop, leg.legIndex, `approve:${spender}`)
       } catch (error) {
         this.notices.set(
           loop.loopId,
@@ -2709,12 +2789,23 @@ export class TaskFundingLoopService {
     const task = await this.requireTask(loop)
     for (const leg of loop.legs) {
       try {
-        loop = await this.advanceLeg(loop, task, leg.legIndex)
+        loop = await this.advanceReturningLeg(loop, task, leg.legIndex)
       } catch (error) {
         this.notices.set(loop.loopId, errorMessage(error))
       }
     }
     return loop
+  }
+
+  // A withdrawal ends as soon as nothing of it is left to wait for.
+  private async advanceReturningLeg(
+    loop: TaskFundingLoop,
+    task: TaskPeaTask,
+    legIndex: number
+  ): Promise<TaskFundingLoop> {
+    const next = await this.advanceLeg(loop, task, legIndex)
+    const unwind = next.legs.find(leg => leg.legIndex === legIndex)?.unwind
+    return unwind?.state === 'swept' && unwind.keep ? this.advanceLeg(next, task, legIndex) : next
   }
 
   private async advanceLeg(
@@ -2879,7 +2970,7 @@ export class TaskFundingLoopService {
   ): Promise<TaskFundingLoop> {
     const update = (change: (current: TaskFundingLoop) => TaskFundingLoop) =>
       this.options.store.update(loop.loopId, change)
-    const sol = this.options.resolveAsset('sol')
+    const sol = await this.options.resolveAsset('sol')
     if (!sol) throw new Error('SOL is unavailable for the sweep')
     const deposit = await this.options.shield.createExternalDeposit({
       network: loop.scope.network,
@@ -3047,8 +3138,8 @@ export class TaskFundingLoopService {
   }
 
   /**
-   * An EVM leg returns its tokens to BNB first, one transaction per pass, then sweeps its whole
-   * BNB balance to Shield.
+   * An EVM leg returns its tokens to BNB first, one transaction at a time, then sweeps its whole
+   * BNB balance to Shield. Each goes out once the last one lands.
    */
   private async advanceEvmLeg(
     loop: TaskFundingLoop,
@@ -3058,7 +3149,7 @@ export class TaskFundingLoopService {
     const update = (change: (current: TaskFundingLoop) => TaskFundingLoop) =>
       this.options.store.update(loop.loopId, change)
     const evm = this.requireEvm()
-    // Tokens are sold first, one transaction per pass; dust the curve cannot sell stays. USDT a
+    // Tokens are sold first, one transaction at a time; dust the curve cannot sell stays. USDT a
     // USDT-priced buy was refunded follows them, and then bnbZEC, which tokens priced in ZEC sell
     // for; a residue too small to be worth a swap stays.
     // A withdrawal keeps the tokens the leg bought, and the gas to sell them later.
@@ -3074,7 +3165,10 @@ export class TaskFundingLoopService {
       // Trades on chain need no gap, so a sale goes out while other addresses trade; only the
       // sweep below waits for the others'.
       try {
-        return (await this.sendEvmSale(loop, task, leg, 'swap-back', token, amount.toString())).loop
+        const sent = await this.sendEvmSale(loop, task, leg, 'swap-back', token, amount.toString())
+        const step = sent.result.approval ? 'approve' : 'swap-back'
+        this.followLeg(sent.loop, leg.legIndex, `${step}:${token}`)
+        return sent.loop
       } catch (error) {
         this.notices.set(loop.loopId, errorMessage(error))
         return update(current =>
@@ -3116,13 +3210,15 @@ export class TaskFundingLoopService {
     const retryAt = this.now() + SWEEP_RETRY_BACKOFF_MS
     this.sweepBackoff.set(backoffKey, { retryAt })
     try {
-      return await this.sendEvmSweep(
+      const sent = await this.sendEvmSweep(
         loop,
         task,
         leg,
         gasPrice,
         (balance - fee - reserve).toString()
       )
+      this.followLeg(sent, leg.legIndex, 'sweep')
+      return sent
     } catch (error) {
       const minutes = Math.ceil(SWEEP_RETRY_BACKOFF_MS / 60_000)
       this.sweepBackoff.set(backoffKey, {
@@ -3193,7 +3289,7 @@ export class TaskFundingLoopService {
   }
 
   /**
-   * Sells a token for what it is priced in, or USDT four.meme refunded or bnbZEC for BNB. A token
+   * Sells a token for what the task pays with, or USDT four.meme refunded or bnbZEC for BNB. A token
    * the leg has not yet let the trading contract take is approved first; that approval is the
    * transaction sent this time, and the sale follows on a later call.
    */
@@ -3214,7 +3310,11 @@ export class TaskFundingLoopService {
         ? await planEvmUsdtSale(evm, sale)
         : token === FOUR_MEME_BSC.zec
           ? await planEvmZecSale(evm, sale)
-          : await planEvmTrade(evm, { ...sale, side: 'sell', token }, this.venues)
+          : await planEvmTrade(
+              evm,
+              { ...sale, side: 'sell', token, pay: loop.evmPay === 'zec' ? 'zec' : 'bnb' },
+              this.venues
+            )
     const spender = plan.spender!
     const allowance =
       plan.allowance === undefined

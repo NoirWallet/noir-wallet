@@ -3,7 +3,7 @@ import { GasStationEmpty } from './empty'
 import { GasStationNonEmpty } from './non-empty'
 import { HistorySkeleton } from './components/history'
 import { GasStationHeader } from './components/header'
-import { gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import { gasStationApi } from './api/popup-client'
 import { useBalance } from './hooks/use-balance'
 import { useHistory } from './hooks/use-history'
@@ -12,8 +12,12 @@ import { useGasStationAccountScope } from './hooks/use-gas-station-account-scope
 export function GasStation() {
   const { t } = useTranslation()
   const { network, walletId, loading: identityLoading } = useGasStationAccountScope()
-  const scope = walletId ? gasStationWalletScope(network, walletId) : null
-  const { balance, loading: balanceLoading } = useBalance(gasStationApi, scope)
+  const scope = walletId ? gasStationNetworkScope(network) : null
+  const {
+    balance,
+    loading: balanceLoading,
+    refresh: refreshBalance
+  } = useBalance(gasStationApi, scope)
   const history = useHistory(scope)
   if (identityLoading) {
     return (
@@ -44,7 +48,14 @@ export function GasStation() {
     )
   }
   if (history.result.list.length === 0) {
-    return <GasStationEmpty onUpdate={() => void history.poll()} />
+    return (
+      <GasStationEmpty
+        onUpdate={() => {
+          void history.poll()
+          void refreshBalance()
+        }}
+      />
+    )
   }
   if (!balance && balanceLoading) {
     return (
@@ -67,7 +78,10 @@ export function GasStation() {
     <GasStationNonEmpty
       balance={balance.available}
       history={history}
-      onHistoryUpdate={() => void history.poll()}
+      onHistoryUpdate={() => {
+        void history.poll()
+        void refreshBalance()
+      }}
     />
   )
 }

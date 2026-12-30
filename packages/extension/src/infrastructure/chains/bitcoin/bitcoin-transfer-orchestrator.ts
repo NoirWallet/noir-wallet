@@ -63,13 +63,12 @@ import {
   computeBitcoinSigningPayloadFingerprint,
   createBitcoinSigningSummary,
   createBitcoinSigningPreparePayload,
-  KEYSTONE_BITCOIN_SIGNING_TTL_MS,
+  EXTERNAL_BITCOIN_SIGNING_TTL_MS,
   normalizeBitcoinSigningSummary,
   type BitcoinSigningPreparePayload
 } from './bitcoin-signing-summary-validator'
 import { createBitcoinTransferGraph } from './bitcoin-transaction-graph'
 import { parseBitcoinAddress, type PreparedBitcoinPsbt } from './bitcoin-transaction-model'
-import type { LedgerBitcoinSigningRequest } from '@/lib/ledger/bitcoin'
 import {
   broadcastSignedBitcoinTransaction,
   parseBitcoinFinalityConfirmations,
@@ -127,7 +126,7 @@ export interface PrepareBitcoinTransferInput {
   readonly changeReservation: BitcoinChangeReservation | null
   readonly inputReservation: BitcoinInputReservation
   readonly requiredConfirmations: number
-  readonly signingMode?: 'internal' | 'keystone' | 'ledger'
+  readonly externalCommandId?: SigningCommandId
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
   readonly rheaSwapBinding?: RheaSwapTransactionBinding
   readonly signal?: AbortSignal
@@ -166,8 +165,7 @@ export type BitcoinTransferApprovalResult =
   | BitcoinExternalSignatureRequired
 
 export interface BitcoinExternalSigningRequest {
-  readonly vendor?: 'keystone' | 'ledger'
-  readonly ledgerRequest?: LedgerBitcoinSigningRequest
+  readonly commandId: SigningCommandId
   readonly transactionId: TransactionId
   readonly scope: TransactionAccountScope
   readonly chainId: string
@@ -355,11 +353,9 @@ export class BitcoinTransferOrchestrator {
     try {
       const expectedFingerprint = await computeBitcoinSigningPayloadFingerprint(input.prepared)
       signing =
-        input.signingMode === 'keystone' || input.signingMode === 'ledger'
+        input.externalCommandId !== undefined
           ? Object.freeze({
-              commandId: parseSigningCommandId(
-                `signing-command:${input.signingMode}-bitcoin:${this.createId()}`
-              ),
+              commandId: parseSigningCommandId(input.externalCommandId),
               chainId: input.prepared.chainId,
               operation: 'transaction' as const,
               summary: createBitcoinSigningSummary(input.prepared, signerAddress),
@@ -374,7 +370,7 @@ export class BitcoinTransferOrchestrator {
                   value: input.prepared.psbtBase64
                 })
               }),
-              expiresAt: createdAt + KEYSTONE_BITCOIN_SIGNING_TTL_MS
+              expiresAt: createdAt + EXTERNAL_BITCOIN_SIGNING_TTL_MS
             })
           : await this.signer.prepare(
               scope.keyDomainId,
@@ -681,9 +677,7 @@ export class BitcoinTransferOrchestrator {
       chainId: pending.prepared.chainId,
       summary: pending.signingSummary,
       request: pending.signingExecution.request,
-      ...(pending.signingCommandId.startsWith('signing-command:ledger-bitcoin:')
-        ? { vendor: 'ledger' as const }
-        : {}),
+      commandId: pending.signingCommandId,
       payloadFingerprint: pending.payloadFingerprint,
       expiresAt: pending.expiresAt
     })
@@ -778,10 +772,22 @@ export class BitcoinTransferOrchestrator {
     const scope = normalizeScope(input.scope)
     const transactionId = parseTransactionId(input.transactionId)
     const pending = await this.readPending(scope, transactionId)
-    if (!pending || !scopesMatch(pending.scope, scope) || pending.phase !== 'signed') {
-      throw new Error('Signed Bitcoin transfer was not found')
+    if (pending && scopesMatch(pending.scope, scope) && pending.phase === 'signed') {
+      return this.broadcast(pending, input.signal)
     }
-    return this.broadcast(pending, input.signal)
+    if (!pending) {
+      const graph = await this.repository.get(scope, transactionId)
+      const origin = graph?.segments.find(segment => segment.role === 'origin')
+      if (
+        graph &&
+        origin &&
+        origin.status !== 'failed' &&
+        hasReachedTransactionStatus(origin.status, 'broadcast')
+      ) {
+        return Object.freeze({ status: 'broadcast', graph })
+      }
+    }
+    throw new Error('Signed Bitcoin transfer was not found')
   }
 
   private async broadcast(

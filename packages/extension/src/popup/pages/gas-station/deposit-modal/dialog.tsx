@@ -34,6 +34,7 @@ export function GasStationDepositDialog({
     selectedAsset,
     tokenAmount,
     usdAmount,
+    price,
     quoteLoading,
     shownQuote,
     quoteError,
@@ -101,10 +102,12 @@ export function GasStationDepositDialog({
                   asset={asset}
                   tokenAmount={tokenAmount}
                   usdAmount={usdAmount}
+                  price={price}
                   onSelectAsset={() => setPickerOpen(true)}
                   onAmountChange={deposit.changeAmount}
                   onToggleAmountUnit={deposit.toggleAmountUnit}
-                  onMax={deposit.selectMax}
+                  onMax={() => void deposit.selectMax()}
+                  maxDisabled={deposit.maxDisabled}
                 />
                 <GasStationDepositPresets
                   amountUnit={amountUnit}
@@ -171,7 +174,7 @@ export function GasStationDepositDialog({
           )}
           {reviewActive && (
             <GasStationDepositReview
-              prepared={reviewActive.prepared}
+              prepared={reviewActive}
               quote={reviewActive.quote}
               recipient={reviewActive.recipient}
               busy={busy}

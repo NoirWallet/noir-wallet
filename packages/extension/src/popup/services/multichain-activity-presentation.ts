@@ -15,6 +15,10 @@ import { detectZcashAddressType } from '@/lib/zcash-memo'
 import { zcashFundingLabels } from './account-network-presentation'
 import type { FundingSource, TxFailureReason } from '@/types/wallet'
 import { parseAssetId } from '@/core/chains/registry'
+import {
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type {
@@ -26,7 +30,8 @@ import {
   activityAddressKey,
   getActivityAddressMode,
   isExternalShieldDepositActivity,
-  resolveOwnedActivitySettlement
+  resolveOwnedActivitySettlement,
+  type ActivityExecutionAddressModes
 } from '@/popup/services/activity-balance-route'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatActivityTokenAmount } from '@/popup/services/portfolio-format'
@@ -35,6 +40,7 @@ import type {
   ConfidentialWithdrawRow
 } from '@/core/services/confidential-funding'
 import { getActivityInteractionPresentation } from '@/popup/services/activity-interaction-adapters'
+import { displayNearAccessKey } from '@/popup/components/near/access-keys/display-near-access-key'
 import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
 import {
   getActivityAction,
@@ -306,19 +312,26 @@ export function resolveActivityEvmAssetChainIconAlias(assetId?: string): string 
 
 export function buildActivityExecutionAddressModes(
   networks: readonly AccountNetworkView[]
-): ReadonlyMap<string, 'Public' | 'Confidential'> {
-  const modes = new Map<string, 'Public' | 'Confidential'>()
+): ActivityExecutionAddressModes {
+  const modes = new Map<string, 'Public' | 'Confidential' | 'Shield'>()
   for (const network of networks) {
     for (const address of network.addresses) {
-      modes.set(activityAddressKey(network.chain.id, address.value), 'Public')
-      if (network.chain.family === 'evm') modes.set(address.value.toLowerCase(), 'Public')
+      const mode =
+        network.chain.family === 'zcash' &&
+        (address.privacy === 'shielded' || detectZcashAddressType(address.value) === 'shielded')
+          ? 'Shield'
+          : 'Public'
+      modes.set(activityAddressKey(network.chain.id, address.value), mode)
+      if (network.chain.family === 'evm') modes.set(address.value.toLowerCase(), mode)
     }
-    if (network.chain.family === 'evm' && network.privateExecutionAddress) {
+    if (network.privateExecutionAddress) {
       modes.set(
         activityAddressKey(network.chain.id, network.privateExecutionAddress),
         'Confidential'
       )
-      modes.set(network.privateExecutionAddress.toLowerCase(), 'Confidential')
+      if (network.chain.family === 'evm') {
+        modes.set(network.privateExecutionAddress.toLowerCase(), 'Confidential')
+      }
     }
   }
   return modes
@@ -366,7 +379,7 @@ export function getActivitySwapPresentation(
   item: ActivityItem,
   assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>,
   chainMetadata: ReadonlyMap<string, ActivityChainMetadata>,
-  executionAddressModes: ReadonlyMap<string, 'Public' | 'Confidential'> = new Map(),
+  executionAddressModes: ActivityExecutionAddressModes = new Map(),
   confirmedDestination?: TransactionAssetAmount
 ): ActivitySwapPresentation | null {
   if (
@@ -406,10 +419,17 @@ export function getActivitySwapPresentation(
       change =>
         change.direction === 'incoming' && change.assetId === item.snapshot?.counterAmount?.assetId
     )
-  const destination = resolveActivityDisplayAmount(
-    settledAmount ?? item.snapshot?.counterAmount,
-    assetMetadata
-  )
+  const quotedDestination = settledAmount ?? item.snapshot?.counterAmount
+  const destination =
+    item.snapshot?.shield?.destinationDomain === 'shield'
+      ? resolveShieldCreditDisplayAmount(quotedDestination, assetMetadata)
+      : item.kind === 'swap'
+        ? resolveSwapDestinationDisplayAmount(
+            quotedDestination,
+            assetMetadata,
+            item.snapshot?.primaryAmount?.assetId
+          )
+        : resolveActivityDisplayAmount(quotedDestination, assetMetadata)
   const originSegment = item.segments.find(
     segment => segment.role === 'origin' && segment.target.kind === 'onchain'
   )
@@ -444,7 +464,9 @@ export function getActivitySwapPresentation(
     confidentialDestination || shield?.destinationDomain === 'shield'
       ? undefined
       : (item.snapshot?.protocol?.destination.recipient ??
-        (item.source === 'zcash-v1' || shield ? item.snapshot?.recipient?.address : undefined))
+        (item.kind === 'swap' || item.source === 'zcash-v1' || shield
+          ? item.snapshot?.recipient?.address
+          : undefined))
   const senderAddress = item.snapshot?.sender?.address
   const shieldDomainLabel = (domain: 'public' | 'private' | 'shield') =>
     domain === 'shield' ? 'Shield' : domain === 'private' ? 'Confidential' : 'Public'
@@ -461,7 +483,11 @@ export function getActivitySwapPresentation(
         : shield
           ? shieldDomainLabel(shield.sourceDomain)
           : senderAddress
-            ? executionAddressModes.get(senderAddress.toLowerCase())
+            ? (getActivityAddressMode(
+                executionAddressModes,
+                item.snapshot?.sender?.chainId,
+                senderAddress
+              ) ?? executionAddressModes.get(senderAddress.toLowerCase()))
             : undefined
   const destinationAccountMode = privateWithdraw
     ? 'Public'
@@ -473,7 +499,7 @@ export function getActivitySwapPresentation(
           ? shieldDomainLabel(settlement.domain)
           : (getActivityAddressMode(
               executionAddressModes,
-              item.snapshot?.recipient?.chainId,
+              destinationChainId ?? item.snapshot?.recipient?.chainId,
               recipientAddress
             ) ??
             (recipientAddress
@@ -492,7 +518,13 @@ export function getActivitySwapPresentation(
   return Object.freeze({
     ...(source ? { source } : {}),
     ...(destination ? { destination } : {}),
-    ...(settledAmount ? { destinationIsSettled: true as const } : {}),
+    ...(settledAmount ||
+    (item.kind === 'swap' &&
+      item.status === 'final' &&
+      item.snapshot?.counterAmount &&
+      item.snapshot.protocol?.provider !== 'rhea-cross-chain-dex')
+      ? { destinationIsSettled: true as const }
+      : {}),
     ...(hideDestinationCredit ? { hideDestinationCredit: true as const } : {}),
     ...(isExternalDeposit ? { isExternalDeposit: true as const } : {}),
     ...(recipientAddress ? { recipientAddress } : {}),
@@ -696,6 +728,69 @@ export function getConfirmedFailedActivityAmount(
   return amounts.length === 1 ? resolveActivityDisplayAmount(amounts[0], assetMetadata) : undefined
 }
 
+/** A stored Shield credit of on-chain wNEAR is the confidential NEAR balance. */
+function resolveShieldCreditDisplayAmount(
+  amount: TransactionAssetAmount | undefined,
+  assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
+): ActivityDisplayAmount | undefined {
+  if (amount?.assetId !== NEAR_MAINNET_WRAPPED_ASSET_ID) {
+    return resolveActivityDisplayAmount(amount, assetMetadata)
+  }
+  const nativeId = parseAssetId(NEAR_MAINNET_NATIVE_ASSET_ID).id
+  const native = resolveActivityDisplayAmount(
+    { assetId: nativeId, amountRaw: amount.amountRaw },
+    assetMetadata
+  )
+  if (native) return native
+  const wrapped = resolveActivityDisplayAmount(amount, assetMetadata)
+  if (!wrapped) return undefined
+  return Object.freeze({
+    assetId: nativeId,
+    symbol: 'NEAR',
+    formatted: wrapped.formatted,
+    exact: wrapped.exact
+  })
+}
+
+function parsedNearAsset(assetId: string | undefined): ReturnType<typeof parseAssetId> | undefined {
+  if (!assetId) return undefined
+  try {
+    const parsed = parseAssetId(assetId)
+    return parsed.chainId.startsWith('near:') ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isNearNativeAsset(assetId: string | undefined): boolean {
+  const parsed = parsedNearAsset(assetId)
+  return parsed?.namespace === 'slip44' && parsed.reference === '397'
+}
+
+function isWrappedNearAsset(assetId: string | undefined): boolean {
+  const parsed = parsedNearAsset(assetId)
+  return parsed?.namespace === 'nep141' && parsed.reference === 'wrap.near'
+}
+
+/** A wrap.near swap credit is native NEAR. Wrapping NEAR itself stays wNEAR. */
+function resolveSwapDestinationDisplayAmount(
+  amount: TransactionAssetAmount | undefined,
+  assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>,
+  sourceAssetId?: string
+): ActivityDisplayAmount | undefined {
+  if (!amount || !isWrappedNearAsset(amount.assetId) || isNearNativeAsset(sourceAssetId)) {
+    return resolveActivityDisplayAmount(amount, assetMetadata)
+  }
+  const native = resolveActivityDisplayAmount(
+    {
+      assetId: parseAssetId(`${parseAssetId(amount.assetId).chainId}/slip44:397`).id,
+      amountRaw: amount.amountRaw
+    },
+    assetMetadata
+  )
+  return native ?? resolveActivityDisplayAmount(amount, assetMetadata)
+}
+
 export function resolveActivityDisplayAmount(
   amount: TransactionAssetAmount | undefined,
   assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
@@ -725,7 +820,13 @@ function getActivitySegmentLabel(segment: ActivitySegment, item?: ActivityItem):
   }
   switch (segment.role) {
     case 'origin':
-      return isSignedOrderOrigin(segment) ? 'Order submitted' : 'Origin transaction'
+      return isSignedOrderOrigin(segment)
+        ? 'Order submitted'
+        : item?.snapshot?.protocol?.provider === 'rhea-cross-chain-dex' &&
+            segment.target.kind === 'onchain' &&
+            segment.target.chainId.startsWith('near:')
+          ? (segment.evidence?.progressLabel ?? 'NEAR transaction')
+          : 'Origin transaction'
     case 'relay': {
       if (segment.target.kind !== 'onchain' && isInternalSwapProvider(segment.target.provider)) {
         return 'Crosschain'
@@ -758,6 +859,15 @@ function isSignedOrderOrigin(segment: ActivitySegment): boolean {
   )
 }
 
+const NEAR_ACTIVITY_PUBLIC_KEY_BODY_LIMIT = 6
+
+function nearActivityActionTitle(item: ActivityItem): 'Add Key' | 'Delete Key' | undefined {
+  const action = item.snapshot?.nearAction?.action
+  if (action === 'add-key') return 'Add Key'
+  if (action === 'delete-key') return 'Delete Key'
+  return undefined
+}
+
 export function getActivityDetailTitle(
   item: ActivityItem,
   interactionTitle?: string,
@@ -765,6 +875,8 @@ export function getActivityDetailTitle(
   route?: ActivitySwapPresentation | null,
   t: Translator = english
 ): string {
+  const nearActionTitle = nearActivityActionTitle(item)
+  if (nearActionTitle) return nearActionTitle
   if (isPublicSendToShield(item, perspective, route)) return t('activity.sendToShield')
   if (item.snapshot?.shield || route?.sourceFundingSource) {
     return activityActionLabel(getActivityAction(item, perspective, route).label, t)
@@ -873,9 +985,11 @@ function hasSameIntentSnapshot(
       left.shield?.operation === right.shield?.operation &&
       left.shield?.sourceDomain === right.shield?.sourceDomain &&
       left.shield?.destinationDomain === right.shield?.destinationDomain &&
+      left.shield?.errorStatus === right.shield?.errorStatus &&
       hasSameAssetAmount(left.primaryAmount, right.primaryAmount) &&
       hasSameAssetAmount(left.counterAmount, right.counterAmount) &&
       hasSameAssetAmount(left.feeLimit, right.feeLimit) &&
+      hasSameAssetAmount(left.networkFee, right.networkFee) &&
       hasSameParty(left.sender, right.sender) &&
       hasSameParty(left.recipient, right.recipient))
   )
@@ -1043,30 +1157,39 @@ export function getDirectSwapOrigin(item: ActivityItem): ActivitySegment | undef
     return undefined
   }
   const origins = item.segments.filter(segment => segment.role === 'origin')
-  const origin = origins.length === 1 ? origins[0] : undefined
-  if (origin?.target.kind !== 'onchain') return undefined
-
-  const sourceHash = origin.evidence?.transactionHash?.toLowerCase()
-  const expectsSeparateSettlement = binding.isCrossChain || isRheaIntentsRoute(binding.router)
-  const hasSourceSettlement =
-    sourceHash !== undefined &&
-    item.segments.some(
-      segment =>
-        segment.role === 'destination' &&
-        segment.status === 'final' &&
-        segment.evidence?.transactionHash?.toLowerCase() === sourceHash
-    )
-  if (expectsSeparateSettlement && !hasSourceSettlement) return undefined
-
+  if (origins.length === 0 || origins.some(origin => origin.target.kind !== 'onchain')) {
+    return undefined
+  }
+  // The monitor copies the last source hash onto the destination for same-chain
+  // settlement, including Intents and confidential routes. That copy is not a
+  // second transaction. An unmatched destination or refund hash stays expanded.
+  const sourceHashes = new Set(
+    origins.flatMap(origin => {
+      const hash = origin.evidence?.transactionHash?.toLowerCase()
+      return hash === undefined ? [] : [hash]
+    })
+  )
   const hasIndependentSettlement = item.segments.some(segment => {
     if (segment.role === 'refund') {
       return segment.status !== 'created' || segment.evidence?.transactionHash !== undefined
     }
     if (segment.role !== 'destination') return false
     const hash = segment.evidence?.transactionHash?.toLowerCase()
-    return hash !== undefined && hash !== sourceHash
+    return hash !== undefined && !sourceHashes.has(hash)
   })
-  return hasIndependentSettlement ? undefined : origin
+  if (hasIndependentSettlement) return undefined
+  const destinationHash = item.segments
+    .find(segment => segment.role === 'destination')
+    ?.evidence?.transactionHash?.toLowerCase()
+  return (
+    origins.find(origin => origin.evidence?.transactionHash?.toLowerCase() === destinationHash) ??
+    origins.at(-1)
+  )
+}
+
+function directSwapProgressSegments(item: ActivityItem): readonly ActivitySegment[] | undefined {
+  if (!getDirectSwapOrigin(item)) return undefined
+  return item.segments.filter(segment => segment.role === 'origin')
 }
 
 export function getActivityStatusPresentation(
@@ -1208,13 +1331,31 @@ export function getActivityProgressSteps(
   chainName: (chainId: string) => string
 ): readonly TransactionProgressStep[] {
   const origin = item.segments.find(segment => segment.role === 'origin')
-  const directSwapOrigin = getDirectSwapOrigin(item)
-  const segments = directSwapOrigin ? [directSwapOrigin] : item.segments
+  const segments = directSwapProgressSegments(item) ?? item.segments
+  const sourceHashes = new Set(
+    item.segments.flatMap(segment =>
+      segment.role === 'origin' &&
+      segment.target.kind === 'onchain' &&
+      segment.evidence?.transactionHash
+        ? [`${segment.target.chainId}:${segment.evidence.transactionHash.toLowerCase()}`]
+        : []
+    )
+  )
   const shieldSendAuthorization = resolveShieldAuthorizationOrigin(item, origin)
   return segments
     .filter(
       segment =>
         segment !== shieldSendAuthorization &&
+        !(
+          item.kind === 'swap' &&
+          item.snapshot?.protocol?.provider === 'rhea-cross-chain-dex' &&
+          segment.role === 'destination' &&
+          segment.target.kind === 'onchain' &&
+          segment.evidence?.transactionHash &&
+          sourceHashes.has(
+            `${segment.target.chainId}:${segment.evidence.transactionHash.toLowerCase()}`
+          )
+        ) &&
         (segment.role !== 'refund' ||
           segment.status !== 'created' ||
           segment.evidence?.transactionHash !== undefined) &&
@@ -1339,6 +1480,16 @@ export function getActivityRowTextPresentation(
   labels = zcashFundingLabels,
   t: Translator = english
 ): ActivityRowTextPresentation {
+  const nearActionTitle = nearActivityActionTitle(item)
+  if (nearActionTitle) {
+    const publicKey = item.snapshot?.nearAction?.publicKey
+    return {
+      title: nearActionTitle,
+      subtitle: publicKey
+        ? displayNearAccessKey(publicKey, NEAR_ACTIVITY_PUBLIC_KEY_BODY_LIMIT)
+        : networkName
+    }
+  }
   const interaction = getActivityInteractionPresentation(item, chainId)
   const title = interaction?.title ?? getActivityTitle(item, chainId, perspective, route, t)
   const symbol = formatSymbol(primarySymbol)
@@ -1421,11 +1572,18 @@ export function getActivityFailureLabel(
   failureCode: TransactionFailureCode,
   evidence?: TransactionSegmentEvidence,
   source?: ActivityItem['source'],
-  zcashFailureReason?: TxFailureReason,
+  detail?: TransactionIntentSnapshot | TxFailureReason,
   t: Translator = english
 ): string {
+  if (
+    failureCode === 'relay-failed' &&
+    typeof detail === 'object' &&
+    detail?.shield?.errorStatus === 'APP_FEE_REJECTED_2002'
+  ) {
+    return 'Fee does not match'
+  }
   if (source === 'zcash-v1' && (failureCode === 'expired' || failureCode === 'cancelled')) {
-    return zcashFailureReason === 'timeout' ? t('activity.timeout') : t('activity.miningExpired')
+    return detail === 'timeout' ? t('activity.timeout') : t('activity.miningExpired')
   }
   if (failureCode === 'dropped' && evidence?.replacementTransactionHash) {
     return t('activity.replacedByConfirmed')

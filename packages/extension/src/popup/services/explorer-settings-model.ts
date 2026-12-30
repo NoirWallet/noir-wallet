@@ -5,17 +5,8 @@ import {
   type ChainEndpointSettings,
   type CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
+import { isSameExplorer } from '@/lib/block-explorer-preferences'
 import type { ExplorerChainOption } from './chain-settings-options'
-
-export function isSameExplorer(
-  first: Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'>,
-  second: Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'>
-): boolean {
-  return (
-    first.baseUrl.replace(/\/+$/, '') === second.baseUrl.replace(/\/+$/, '') &&
-    first.transactionPath === second.transactionPath
-  )
-}
 
 function explorerName(baseUrl: string): string {
   const hostname = new URL(baseUrl).hostname

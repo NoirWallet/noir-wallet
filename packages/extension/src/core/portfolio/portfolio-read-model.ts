@@ -69,6 +69,8 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
     if (amount !== undefined) facets[field] = amount
   }
   const hasAccountBreakdown = first.balance.mainRaw !== undefined
+  let privateOnchainRaw = first.balance.privateOnchainRaw
+  let confidentialRaw = first.balance.confidentialRaw
   let updatedAt = first.balance.updatedAt
   let stale = first.sourceStatus !== 'ready'
   const chainAccountIds = new Set<ChainAccountId>([first.chainAccountId])
@@ -87,6 +89,22 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
         facets[field] = addRaw(facets[field] ?? '0', amount)
       }
     }
+    const hasConfidentialBreakdown =
+      privateOnchainRaw !== undefined && confidentialRaw !== undefined
+    const itemHasConfidentialBreakdown =
+      item.balance.privateOnchainRaw !== undefined && item.balance.confidentialRaw !== undefined
+    if (hasConfidentialBreakdown !== itemHasConfidentialBreakdown) {
+      throw new Error('Portfolio asset confidential balance breakdown is inconsistent')
+    }
+    if (
+      privateOnchainRaw !== undefined &&
+      confidentialRaw !== undefined &&
+      item.balance.privateOnchainRaw !== undefined &&
+      item.balance.confidentialRaw !== undefined
+    ) {
+      privateOnchainRaw = addRaw(privateOnchainRaw, item.balance.privateOnchainRaw)
+      confidentialRaw = addRaw(confidentialRaw, item.balance.confidentialRaw)
+    }
     updatedAt = Math.max(updatedAt, item.balance.updatedAt)
     stale ||= item.sourceStatus !== 'ready'
     chainAccountIds.add(item.chainAccountId)
@@ -101,7 +119,9 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
       spendableRaw,
       availableRaw,
       pendingRaw,
-      ...facets
+      ...facets,
+      ...(privateOnchainRaw === undefined ? {} : { privateOnchainRaw }),
+      ...(confidentialRaw === undefined ? {} : { confidentialRaw })
     }),
     chainAccountIds: Object.freeze([...chainAccountIds]),
     freshness: stale ? 'stale' : 'fresh',

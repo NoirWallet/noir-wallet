@@ -4,8 +4,9 @@ import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/ev
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
-  type PendingRheaEvmAfterApproval
-} from '@/popup/services/rhea-evm-review'
+  type PendingRheaEvmAfterApproval,
+  type RheaEvmFeeEstimate
+} from '@/popup/services/rhea-review'
 import {
   quoteDepositTransferClient,
   type PreparedQuoteDepositTransfer,
@@ -14,7 +15,9 @@ import {
 } from '@/popup/services/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
 import { retrySwapRead, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { readNearGasStationFunding } from '@/popup/pages/gas-station/gas-panel/near-funding-client'
 import {
+  displayedEvmMaximumFeeWei,
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
 } from '@/popup/services/network-fee-presentation'
@@ -25,7 +28,8 @@ export function swapFormFeeRequired(
   return (
     executionKind === 'evm-transaction' ||
     executionKind === 'bitcoin-transfer' ||
-    executionKind === 'zcash-transfer'
+    executionKind === 'zcash-transfer' ||
+    executionKind === 'near-transaction-batch'
   )
 }
 
@@ -44,6 +48,16 @@ export interface SwapFormBitcoinFeePreview {
   readonly amount: string
   readonly symbol: string
   readonly prepared: Extract<PreparedQuoteDepositTransfer, { family: 'bitcoin' }>
+}
+
+export interface SwapFormNearFeePreview {
+  readonly amount: string
+  readonly symbol: string
+  readonly amountRaw: string
+  readonly maximumNetworkFee: string
+  readonly storageReserve: string
+  readonly attachedDeposits: string
+  readonly fundingAmountRaw: string | null
 }
 
 interface SwapReviewRequest {
@@ -83,8 +97,7 @@ export async function estimateSwapFormEvmFee(input: {
   readonly review: RheaSwapReviewView
   readonly binding: RheaSwapTransactionBinding
   readonly executionMode: QuoteDepositExecutionMode
-  readonly isHardwareWallet: boolean
-  readonly isLedgerWallet: boolean
+  readonly capabilities: EvmExecutionCapabilities
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
@@ -105,8 +118,7 @@ export async function estimateSwapFormEvmFee(input: {
     execution,
     binding: input.binding,
     executionMode: input.executionMode,
-    isHardwareWallet: input.isHardwareWallet,
-    isLedgerWallet: input.isLedgerWallet,
+    capabilities: input.capabilities,
     allowCombinedApproval: input.allowCombinedApproval,
     feeTier: input.feeTier,
     feeEdit: undefined,
@@ -135,6 +147,52 @@ export async function estimateSwapFormEvmFee(input: {
       ...preview,
       tierMaximumFeeWei: combinedSwapFormTierFees(preview)
     }
+  }
+}
+
+export async function estimateSwapFormNearFee(input: {
+  readonly source: Extract<WalletOwnedQuoteAsset, { family: 'near' }>
+  readonly review: RheaSwapReviewView
+  readonly binding: RheaSwapTransactionBinding
+  readonly executionMode: QuoteDepositExecutionMode
+  readonly stationPaysGas: boolean
+  readonly isCurrent: () => boolean
+}): Promise<SwapFormNearFeePreview | null> {
+  if (input.review.execution.kind !== 'near-transaction-batch') {
+    throw new Error('The source wallet does not support this swap route.')
+  }
+  const signing = await rheaSwapClient.prepareExecution(
+    input.binding,
+    input.executionMode,
+    input.stationPaysGas ? { stationPaysGas: true } : undefined
+  )
+  try {
+    if (!input.isCurrent()) return null
+    if (signing.kind !== 'batch') {
+      throw new Error('The source wallet does not support this swap route.')
+    }
+    const maximumNetworkFee = signing.review.maximumFeeYocto
+    const storageReserve = signing.review.storageReserveYocto
+    const attachedDeposits = signing.review.attachedDepositsYocto
+    const funding = await readNearGasStationFunding({
+      kind: 'rhea-swap',
+      quoteHandle: input.review.quoteHandle
+    }).catch(() => null)
+    if (!input.isCurrent()) return null
+    return {
+      amount: formatBaseUnitAmount(
+        signing.review.networkFeeYocto,
+        input.source.networkFeeAsset.metadata.decimals
+      ),
+      symbol: input.source.networkFeeAsset.metadata.symbol,
+      amountRaw: signing.review.networkFeeYocto,
+      maximumNetworkFee,
+      storageReserve,
+      attachedDeposits,
+      fundingAmountRaw: funding?.amountRaw ?? null
+    }
+  } finally {
+    await rheaSwapClient.cancelExecution(input.binding.quoteHandle).catch(() => {})
   }
 }
 
@@ -213,6 +271,93 @@ export function swapFormEvmTierMaximumFeeWei(
   return preview.tierMaximumFeeWei ?? combinedSwapFormTierFees(preview)
 }
 
+/**
+ * Rebuild a review estimate from a wallet-paid approval when Gas Station has
+ * not re-estimated yet. Combined approval+swap still needs the swap fee.
+ */
+export function rheaEvmPreparedReviewEstimate(input: {
+  readonly stationEstimate: RheaEvmFeeEstimate | null
+  readonly preparedFeeEstimate: EvmFeeEstimate | null
+  readonly afterApproval: PendingRheaEvmAfterApproval | null
+  readonly selection: EvmFeeSelection
+}): RheaEvmFeeEstimate | null {
+  if (input.stationEstimate) return input.stationEstimate
+  if (!input.preparedFeeEstimate) return null
+  const combined = input.afterApproval?.combined
+  return {
+    maximumNetworkFee: combined
+      ? (combined.limit.approvalFeeWei + combined.limit.swapFeeWei).toString()
+      : input.preparedFeeEstimate.maximumFeeWei,
+    feeEstimate: input.preparedFeeEstimate,
+    feeSelection: combined?.feeSelection ?? input.selection,
+    afterApproval: input.afterApproval
+  }
+}
+
+/** Combined approval+swap fee for Gas Station reservation and review display. */
+export function rheaEvmReviewMaximumFeeWei(
+  estimate: RheaEvmFeeEstimate,
+  selection: EvmFeeSelection
+): string {
+  if (!estimate.afterApproval?.combined) {
+    return (
+      displayedEvmMaximumFeeWei(selection, estimate.feeEstimate, estimate.maximumNetworkFee) ??
+      estimate.maximumNetworkFee
+    )
+  }
+  if (selection.kind === 'tier') {
+    const combinedTiers = combinedSwapFormTierFees({
+      amount: '',
+      symbol: '',
+      amountRaw: estimate.maximumNetworkFee,
+      feeSelection: estimate.feeSelection,
+      feeEstimate: estimate.feeEstimate,
+      afterApproval: estimate.afterApproval
+    })
+    const tierFee = combinedTiers?.[selection.tier]
+    if (tierFee) return tierFee
+  }
+  return estimate.maximumNetworkFee
+}
+
+/** Most a prepared transfer can spend on fees, including the swap that follows a combined approval. */
+export function rheaEvmPreparedMaximumFeeWei(
+  preparedMaximumFeeWei: string,
+  afterApproval: PendingRheaEvmAfterApproval | null
+): string {
+  const limit = afterApproval?.combined?.limit
+  return limit ? (limit.approvalFeeWei + limit.swapFeeWei).toString() : preparedMaximumFeeWei
+}
+
+/** Whether a prepared transfer stays within the fee and approval steps the user reviewed. */
+export function rheaEvmPreparationMatchesReview(
+  prepared: {
+    readonly maximumFeeWei: string
+    readonly afterApproval: PendingRheaEvmAfterApproval | null
+  },
+  reviewed: {
+    readonly maximumFeeWei: string | null
+    readonly afterApproval: PendingRheaEvmAfterApproval | null
+  }
+): boolean {
+  const next = prepared.afterApproval
+  const previous = reviewed.afterApproval
+  if (
+    Boolean(next) !== Boolean(previous) ||
+    Boolean(next?.combined) !== Boolean(previous?.combined) ||
+    next?.approval.token !== previous?.approval.token ||
+    next?.approval.spender !== previous?.approval.spender ||
+    next?.approval.amountRaw !== previous?.approval.amountRaw
+  ) {
+    return false
+  }
+  return (
+    reviewed.maximumFeeWei === null ||
+    BigInt(rheaEvmPreparedMaximumFeeWei(prepared.maximumFeeWei, next)) <=
+      BigInt(reviewed.maximumFeeWei)
+  )
+}
+
 function combinedSwapFormTierFees(
   preview: SwapFormEvmFeePreview
 ): Partial<Record<NetworkFeeTier, string>> | undefined {
@@ -248,3 +393,4 @@ export function swapFormEvmTierPreviews(
     reviewedTier
   )
 }
+import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'

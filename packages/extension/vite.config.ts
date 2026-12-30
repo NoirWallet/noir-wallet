@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { crx, type CrxPlugin } from '@crxjs/vite-plugin'
 import zip from 'vite-plugin-zip-pack'
-import manifest from './manifest.config'
+import { createExtensionManifest } from './manifest.config'
 import { providers } from './scripts/lib/transport-providers'
 import path from 'path'
 import { mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
@@ -19,11 +19,16 @@ import {
 import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-policy.mjs'
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
 import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/build-console.mjs'
+import { SERVICE_ENVIRONMENTS } from './src/config/service-environments'
 import {
   isLocalInstallBuild,
   resolveBscTaskRpcUrls,
+  resolveBuildChannel,
+  resolveBuildNetwork,
+  resolveE2eProfile,
   resolveHistoryApiOrigin,
-  resolvePrOrigins
+  resolvePrOrigins,
+  resolveServiceEnvironment
 } from './scripts/lib/extension-build-config'
 
 const require = createRequire(import.meta.url)
@@ -31,21 +36,17 @@ const generatedWasmRoots = [
   path.resolve(__dirname, './src/infrastructure/generated/wasm/multichain'),
   path.resolve(__dirname, './src/lib/wasm-pkg')
 ]
-const requestedNetworkMode = process.env.NETWORK_MODE
-if (
-  requestedNetworkMode !== undefined &&
-  requestedNetworkMode !== 'mainnet' &&
-  requestedNetworkMode !== 'testnet'
-) {
-  throw new Error(`Unsupported NETWORK_MODE: ${requestedNetworkMode}`)
-}
-const networkMode = requestedNetworkMode ?? 'mainnet'
-const buildChannel = process.env.BUILD_CHANNEL || 'development'
+const networkMode = resolveBuildNetwork(process.env.NETWORK_MODE)
+const buildChannel = resolveBuildChannel(process.env.BUILD_CHANNEL)
 const prOrigins = resolvePrOrigins(process.env)
 const debugLogsEnabled = buildChannel !== 'production'
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
 const localDevelopmentEnv =
   buildChannel === 'development' ? loadEnv('development', __dirname, '') : {}
+const serviceEnvironment = resolveServiceEnvironment(
+  process.env.SERVICE_ENV ?? localDevelopmentEnv.SERVICE_ENV,
+  buildChannel
+)
 function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_TOKEN') {
   const token = (process.env[name] ?? localDevelopmentEnv[name])?.trim() ?? ''
   if ((buildChannel === 'beta' || buildChannel === 'production') && !token) {
@@ -58,8 +59,6 @@ function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_
 }
 const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
 const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
-const rheaApiUrl = process.env.RHEA_API_URL ?? localDevelopmentEnv.RHEA_API_URL
-const noirApiUrl = process.env.NOIR_API_URL ?? localDevelopmentEnv.NOIR_API_URL
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
 const bscTaskRpcUrls = resolveBscTaskRpcUrls(
   process.env.BSC_TASK_RPC_URLS ?? localDevelopmentEnv.BSC_TASK_RPC_URLS
@@ -67,17 +66,14 @@ const bscTaskRpcUrls = resolveBscTaskRpcUrls(
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
 const isLocalInstall = isLocalInstallBuild(process.env)
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
-const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
-if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
-  throw new Error(`Invalid E2E_BUILD_PROFILE: ${e2eBuildProfile}`)
-}
-if (isPlaywrightBuild && !e2eBuildProfile.startsWith(`${networkMode}-`)) {
-  throw new Error(`E2E_BUILD_PROFILE ${e2eBuildProfile} does not match NETWORK_MODE ${networkMode}`)
-}
+const e2eBuildProfile = isPlaywrightBuild
+  ? resolveE2eProfile(networkMode, process.env.E2E_BUILD_PROFILE)
+  : undefined
 const enabledChainFeatureFlags = parseEnabledChainFeatureFlags(
   process.env.ENABLED_CHAIN_FEATURE_FLAGS,
   ALL_CHAIN_FEATURE_FLAGS
 )
+const earlyEvmProviderEnabled = enabledChainFeatureFlags.includes(EVM_CHAIN_FEATURE_FLAG)
 const providerIconDataUrl = `data:image/png;base64,${readFileSync(
   path.resolve(__dirname, './public/icons/icon128.png')
 ).toString('base64')}`
@@ -90,7 +86,7 @@ const readEarlyEvmProviderSource = () =>
 const buildOutDir =
   isExtensionDevServer || isLocalInstall
     ? 'dist-dev'
-    : isPlaywrightBuild
+    : e2eBuildProfile
       ? path.posix.join('e2e-dist', e2eBuildProfile)
       : networkMode === 'testnet'
         ? path.posix.join('e2e-dist', 'testnet-build-check')
@@ -147,29 +143,34 @@ function adaptWasmWindowGlobalsForWorker() {
 }
 
 export default defineConfig({
-  cacheDir: path.resolve(__dirname, `../../output/node_modules/.vite/extension-${networkMode}`),
+  envDir: buildChannel === 'development' ? __dirname : false,
+  cacheDir: path.resolve(
+    __dirname,
+    `../../output/node_modules/.vite/extension-${networkMode}-${serviceEnvironment}`
+  ),
   define: {
     __APP_VERSION__: JSON.stringify(version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __BUILD_CHANNEL__: JSON.stringify(buildChannel),
     __PR_APP_ORIGIN__: JSON.stringify(prOrigins.app),
     __PR_WORKBENCH_ORIGIN__: JSON.stringify(prOrigins.workbench),
-    __NETWORK_MODE__: JSON.stringify(networkMode),
+    __BUILD_DEFAULT_NETWORK__: JSON.stringify(networkMode),
     __DEBUG_LOGS__: JSON.stringify(debugLogsEnabled),
     __TRANSPORT_PROVIDERS__: providers.length ? JSON.stringify(providers) : 'undefined',
     __EXTENSION_UPDATES_ENABLED__: JSON.stringify(extensionUpdatesEnabled),
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
-    __RHEA_API_URL__: JSON.stringify(rheaApiUrl),
-    __NOIR_API_URL__: JSON.stringify(noirApiUrl),
+    __SERVICE_CONFIG__: JSON.stringify({
+      environment: serviceEnvironment,
+      ...SERVICE_ENVIRONMENTS[serviceEnvironment]
+    }),
     __BSC_TASK_RPC_URLS__: JSON.stringify(bscTaskRpcUrls),
     __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
     'import.meta.env.NOIR_WALLET_RDNS': JSON.stringify(NOIR_WALLET_RDNS),
     'import.meta.env.NOIR_APP_VERSION': JSON.stringify(version),
-    'import.meta.env.NOIR_NETWORK_MODE': JSON.stringify(networkMode),
     'import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS': JSON.stringify(enabledChainFeatureFlags)
   },
   esbuild: { drop: debugLogsEnabled ? [] : productionConsoleDrop },
@@ -177,7 +178,7 @@ export default defineConfig({
     ...(!debugLogsEnabled ? [stripProductionConsole()] : []),
     react(),
     tailwindcss(),
-    crx({ manifest }),
+    crx({ manifest: createExtensionManifest(serviceEnvironment, earlyEvmProviderEnabled) }),
     {
       name: 'include-project-and-signing-licenses',
       generateBundle() {
@@ -207,8 +208,7 @@ export default defineConfig({
       },
       configureServer(server) {
         // CRXJS dev loaders use dynamic import; prepend the bootstrap before that import runs.
-        if (!isExtensionDevServer || !enabledChainFeatureFlags.includes(EVM_CHAIN_FEATURE_FLAG))
-          return
+        if (!isExtensionDevServer || !earlyEvmProviderEnabled) return
         const outDir = path.resolve(__dirname, buildOutDir)
         const loaderPath = path.join(outDir, 'public/early-evm-provider.js-loader.js')
         const marker = '// Noir early EVM provider bootstrap\n'

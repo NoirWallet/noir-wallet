@@ -581,7 +581,6 @@ export function isAssignedSidePanelPromptSender(
   )
 }
 
-/** Matches the side panel assigned to the open prompt at this route. */
 export function isSidePanelPromptSender(
   sender: chrome.runtime.MessageSender,
   route: string
@@ -589,6 +588,28 @@ export function isSidePanelPromptSender(
   return [...prompts.values()].some(
     prompt =>
       prompt.route === route &&
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
+  )
+}
+
+export function isActiveSidePanelApprovalSender(sender: chrome.runtime.MessageSender): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      !prompt.settled &&
+      prompt.route.startsWith('/approval') &&
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
+  )
+}
+
+export function sidePanelApprovalDocumentMatches(
+  sender: chrome.runtime.MessageSender,
+  documentId: string
+): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      !prompt.settled &&
+      prompt.documentId === documentId &&
+      prompt.route.startsWith('/approval') &&
       isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
   )
 }

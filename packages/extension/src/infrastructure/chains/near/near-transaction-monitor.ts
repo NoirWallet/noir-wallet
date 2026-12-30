@@ -10,7 +10,7 @@ import {
   type TransactionSegment,
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
-import { DedupPromise } from '@/lib/async-utils'
+import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import type { TransactionRepository } from '@/ports/repositories'
 
 import type { NearReadRpc, NearTransactionStatus } from './near-rpc-types'
@@ -98,6 +98,7 @@ export class NearTransactionMonitor {
   private readonly now: () => number
   private readonly createEventId: () => string
   private readonly polls = new Map<string, DedupPromise<NearTransactionMonitorResult>>()
+  private readonly writes = new Map<string, SerialTaskQueue>()
 
   constructor(options: NearTransactionMonitorOptions) {
     const chain = parseChainId(options.chainId)
@@ -139,7 +140,7 @@ export class NearTransactionMonitor {
       }
     }
     const settled = await Promise.allSettled(
-      work.map(item => this.observeAndPersist(item.graph, item.segment, false))
+      work.map(item => this.observeAndPersist(item.graph, item.segment))
     )
     return Object.freeze({
       checked: settled.length,
@@ -152,10 +153,17 @@ export class NearTransactionMonitor {
     })
   }
 
+  private writeQueue(transactionId: string): SerialTaskQueue {
+    const existing = this.writes.get(transactionId)
+    if (existing) return existing
+    const created = new SerialTaskQueue()
+    this.writes.set(transactionId, created)
+    return created
+  }
+
   private async observeAndPersist(
     graph: TransactionGraph,
-    segment: TransactionSegment,
-    retried: boolean
+    segment: TransactionSegment
   ): Promise<'applied' | 'unchanged'> {
     const transactionHash = segment.evidence?.transactionHash
     if (!transactionHash) throw new Error('Monitored NEAR transaction has no hash')
@@ -172,36 +180,49 @@ export class NearTransactionMonitor {
       observedAt
     )
     if (!event) return 'unchanged'
-    const result = await writeLocalActivity('applySegmentEvent', this.repository, {
-      scope: graph.root.scope,
-      transactionId: graph.root.id,
-      segmentId: segment.id,
-      event,
-      expectedRootRevision: graph.root.revision,
-      expectedSegmentRevision: segment.revision
-    })
-    if (result.status === 'applied') return 'applied'
-    if (
-      result.status === 'ignored-stale' ||
-      result.status === 'duplicate-event' ||
-      result.status === 'not-found'
-    ) {
-      return 'unchanged'
+    return this.writeQueue(graph.root.id).run(() =>
+      this.persistObservation(graph.root.scope, graph.root.id, segment.id, event)
+    )
+  }
+
+  private async persistObservation(
+    scope: TransactionGraph['root']['scope'],
+    transactionId: TransactionGraph['root']['id'],
+    segmentId: TransactionSegment['id'],
+    event: TransactionSegmentEvent
+  ): Promise<'applied' | 'unchanged'> {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const latest = await this.repository.get(scope, transactionId)
+      const latestSegment = latest?.segments.find(candidate => candidate.id === segmentId)
+      if (
+        !latest ||
+        !latestSegment ||
+        latestSegment.status === 'final' ||
+        latestSegment.status === 'failed'
+      ) {
+        return 'unchanged'
+      }
+      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
+        scope,
+        transactionId,
+        segmentId,
+        event,
+        expectedRootRevision: latest.root.revision,
+        expectedSegmentRevision: latestSegment.revision
+      })
+      if (result.status === 'applied') return 'applied'
+      if (
+        result.status === 'ignored-stale' ||
+        result.status === 'duplicate-event' ||
+        result.status === 'not-found'
+      ) {
+        return 'unchanged'
+      }
+      if (result.status !== 'revision-conflict') {
+        throw new Error(`NEAR monitor lifecycle update failed: ${result.status}`)
+      }
     }
-    if (result.status !== 'revision-conflict' || retried) {
-      throw new Error(`NEAR monitor lifecycle update failed: ${result.status}`)
-    }
-    const latest = await this.repository.get(graph.root.scope, graph.root.id)
-    const latestSegment = latest?.segments.find(candidate => candidate.id === segment.id)
-    if (
-      !latest ||
-      !latestSegment ||
-      latestSegment.status === 'final' ||
-      latestSegment.status === 'failed'
-    ) {
-      return 'unchanged'
-    }
-    return this.observeAndPersist(latest, latestSegment, true)
+    throw new Error('NEAR monitor lifecycle update failed: revision-conflict')
   }
 
   private timestamp(): number {

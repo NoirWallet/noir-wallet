@@ -6,6 +6,7 @@ export const SOLANA_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'network-unavailable',
   'insufficient-funds',
   'insufficient-fee-funds',
+  'user-rejected',
   'request-failed'
 ] as const)
 
@@ -24,6 +25,7 @@ const ERROR_MESSAGES: Readonly<Record<SolanaWalletRuntimeErrorCode, string>> = O
   'network-unavailable': 'The Solana network is unavailable',
   'insufficient-funds': 'The Solana balance is insufficient',
   'insufficient-fee-funds': 'The SOL fee balance is insufficient',
+  'user-rejected': 'The Solana signing request was rejected',
   'request-failed': 'The Solana wallet request failed'
 })
 

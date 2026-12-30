@@ -241,7 +241,7 @@ export {
 } from './evm-transaction-observer'
 export {
   assertSignedEvmTransactionMatchesPrepared,
-  createKeystoneSignedEvmTransaction,
+  createSignedEvmTransaction,
   serializePreparedEvmUnsignedTransaction,
   type SignedEvmTransactionEnvelope
 } from './evm-signed-transaction'

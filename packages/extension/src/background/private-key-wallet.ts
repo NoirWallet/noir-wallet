@@ -1,5 +1,12 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseChainId } from '@/core/chains/registry'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  detectPrivateKeyImport,
+  normalizeImportedNearPrivateKey,
+  PRIVATE_KEY_IMPORT_MAX_CHARACTERS
+} from '@/core/keyring/application/private-key-import-detection'
+import type { NearPrivateKeyType } from '@/core/keyring/application/private-key-near-import'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
@@ -8,6 +15,11 @@ export interface ImportPrivateKeyWalletInput {
   readonly privateKey: string
   readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
   readonly displayName: string
+}
+
+interface NearPrivateKeyImportFields {
+  readonly nearKeyType?: NearPrivateKeyType
+  readonly nearAccountId?: string
 }
 
 export type PreviewPrivateKeyWalletInput = Pick<
@@ -21,6 +33,7 @@ export interface ExportPrivateKeyInput {
   readonly chainId: string
   readonly password: string
   readonly bitcoinAddressType?: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+  readonly nearScheme?: 'ed25519' | 'ml-dsa-65'
 }
 
 function validateBoundedString(value: string, maximum: number, label: string): string {
@@ -33,6 +46,42 @@ function validateBoundedString(value: string, maximum: number, label: string): s
     throw new Error(`Invalid ${label}`)
   }
   return value
+}
+
+function privateKeyForEngine(
+  privateKey: string,
+  chainFamily: ImportPrivateKeyWalletInput['chainFamily']
+): string {
+  return normalizeImportedNearPrivateKey(
+    validateBoundedString(privateKey, PRIVATE_KEY_IMPORT_MAX_CHARACTERS, 'private key'),
+    chainFamily
+  )
+}
+
+function selectedNearAccountId(displayName: string): string | undefined {
+  try {
+    return parseNearAccountId(displayName)
+  } catch {
+    return undefined
+  }
+}
+
+function nearPrivateKeyImportFields(
+  privateKey: string,
+  chainFamily: ImportPrivateKeyWalletInput['chainFamily'],
+  displayName?: string
+): NearPrivateKeyImportFields {
+  if (chainFamily !== 'near') return {}
+  const detected = detectPrivateKeyImport(privateKey)
+  const nearKeyType: NearPrivateKeyType =
+    detected?.format === 'near-ml-dsa-65' || privateKey.startsWith('ml-dsa-65:')
+      ? 'ml-dsa-65'
+      : 'ed25519'
+  const nearAccountId = displayName === undefined ? undefined : selectedNearAccountId(displayName)
+  return {
+    nearKeyType,
+    ...(nearAccountId === undefined ? {} : { nearAccountId })
+  }
 }
 
 function validatePassword(value: string): string {
@@ -51,12 +100,15 @@ export async function importPrivateKeyWallet(input: ImportPrivateKeyWalletInput)
     throw new Error('Wallet is locked. Please unlock and try again.')
   }
   const password = await credentialSession.getProvisioningPassword()
+  const privateKey = privateKeyForEngine(input.privateKey, input.chainFamily)
+  const displayName = validateBoundedString(input.displayName, 128, 'Wallet name')
   const result = await credentialLifecycle.provisionPrivateKey({
-    privateKey: validateBoundedString(input.privateKey, 512, 'private key'),
+    privateKey,
     chainFamily: input.chainFamily,
-    displayName: validateBoundedString(input.displayName, 128, 'Wallet name'),
+    displayName,
     password,
-    network: DEFAULT_NETWORK
+    network: DEFAULT_NETWORK,
+    ...nearPrivateKeyImportFields(privateKey, input.chainFamily, displayName)
   })
   const descriptor = await credentialSession.unlock(password)
   if (!descriptor) throw new Error('Imported Wallet could not join the active session')
@@ -69,11 +121,13 @@ export async function previewPrivateKeyWallet(input: PreviewPrivateKeyWalletInpu
     throw new Error('Wallet is locked. Please unlock and try again.')
   }
   const password = await credentialSession.getProvisioningPassword()
+  const privateKey = privateKeyForEngine(input.privateKey, input.chainFamily)
   return credentialLifecycle.previewPrivateKey({
-    privateKey: validateBoundedString(input.privateKey, 512, 'private key'),
+    privateKey,
     chainFamily: input.chainFamily,
     password,
-    network: DEFAULT_NETWORK
+    network: DEFAULT_NETWORK,
+    ...nearPrivateKeyImportFields(privateKey, input.chainFamily)
   })
 }
 
@@ -91,6 +145,7 @@ export async function exportPrivateKey(input: ExportPrivateKeyInput) {
     binding,
     ...(input.bitcoinAddressType === undefined
       ? {}
-      : { bitcoinAddressType: input.bitcoinAddressType })
+      : { bitcoinAddressType: input.bitcoinAddressType }),
+    ...(input.nearScheme === undefined ? {} : { nearScheme: input.nearScheme })
   })
 }

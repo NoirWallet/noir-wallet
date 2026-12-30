@@ -48,7 +48,18 @@ export type GasStationFundingContinuation =
       assetId: string
       recipient: string
       amountRaw: string
-      feeSelection: EvmFeeSelection
+      feeSelection?: EvmFeeSelection
+      sourceAddress: string
+    }>
+  | Readonly<{
+      kind: 'near-private-send'
+      source: 'main' | 'incognito'
+      assetId: string
+      amountRaw: string
+      recipient: string
+      slippageTolerance: number
+      deadline: string
+      quote: unknown
       sourceAddress: string
     }>
   | Readonly<{
@@ -56,10 +67,9 @@ export type GasStationFundingContinuation =
       quoteHandle: string
       binding: RheaSwapTransactionBinding
       executionMode: 'main' | 'private'
-      feeSelection: EvmFeeSelection
+      feeSelection?: EvmFeeSelection
       allowCombinedApproval: boolean
-      isHardwareWallet: boolean
-      isLedgerWallet: boolean
+      approvalMode: 'unavailable' | 'separate' | 'combined' | 'hosted'
       sourceChainId: string
       sourceAssetId: string
       sourceAddress: string
@@ -119,7 +129,7 @@ export interface GasStationFundingTask {
 
 export type GasStationFundingResult =
   | Readonly<{
-      kind: 'public-send'
+      kind: 'public-send' | 'near-private-send'
       transactionId: string
       transactionHash?: string
       status: string
@@ -131,6 +141,7 @@ export type GasStationFundingResult =
       transactionHash?: string
       status: string
       combined?: boolean
+      /** `transactionId` is a broadcast approval whose allowance has not confirmed; no swap was sent. */
       approvalPending?: boolean
     }>
   | Readonly<{
@@ -213,7 +224,17 @@ export async function readGasStationFundingTasks(
   const stored = await storage.get(GAS_STATION_FUNDING_TASKS_KEY)
   const value = stored[GAS_STATION_FUNDING_TASKS_KEY]
   if (!Array.isArray(value)) return []
-  return value.filter(isGasStationFundingTask)
+  return value.filter(isGasStationFundingTask).map(task => {
+    const prior = task.continuation
+    if (prior.kind !== 'swap' || prior.approvalMode !== undefined) return task
+    const approvalMode =
+      'isHardwareWallet' in prior && prior.isHardwareWallet === false
+        ? 'combined'
+        : 'isLedgerWallet' in prior && prior.isLedgerWallet === true
+          ? 'hosted'
+          : 'unavailable'
+    return { ...task, continuation: { ...prior, approvalMode } }
+  })
 }
 
 export async function writeGasStationFundingTasks(

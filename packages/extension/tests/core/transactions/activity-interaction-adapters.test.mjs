@@ -48,7 +48,7 @@ test.describe('Activity interaction adapters', () => {
     })
     expect(getActivityInteractionPresentation(interactionItem('near:mainnet'))).toMatchObject({
       family: 'near',
-      title: 'Contract action',
+      title: 'App Interaction',
       targetLabel: 'Contract',
       fallbackChainIconAlias: 'near'
     })
@@ -93,7 +93,7 @@ test.describe('Activity interaction adapters', () => {
     expect(resolveActivityChainId(item)).toBe('near:testnet')
     expect(getActivityInteractionPresentation(item)).toMatchObject({
       family: 'near',
-      title: 'Contract action',
+      title: 'App Interaction',
       fallbackNetworkName: 'NEAR'
     })
   })

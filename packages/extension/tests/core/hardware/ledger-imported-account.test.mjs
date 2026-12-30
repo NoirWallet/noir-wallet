@@ -4,7 +4,7 @@ import { importedLedgerWalletName } from '../../../src/core/wallet/ledger-import
 
 const combined = {
   walletId: 'wallet-combined',
-  walletDisplayName: 'Ledger Travel',
+  accountDisplayName: 'Ledger Travel',
   chains: [
     { family: 'zcash', addresses: ['u1combinedzcash'] },
     { family: 'evm', addresses: ['0xAbCDef0123456789abcDEF0123456789abcdEF01'] }
@@ -12,7 +12,7 @@ const combined = {
 }
 const other = {
   walletId: 'wallet-other',
-  walletDisplayName: 'Ledger Desk',
+  accountDisplayName: 'Ledger Desk',
   chains: [{ family: 'evm', addresses: ['0xAbCDef0123456789abcDEF0123456789abcdEF01'] }]
 }
 

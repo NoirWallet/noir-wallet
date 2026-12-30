@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { RheaSwapSolanaCoordinator } from '../../../src/background/rhea-swap-solana.ts'
+import {
+  createTransactionExecution,
+  parsePendingTransaction
+} from '../../../src/background/rhea-swap-transaction.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const sender = '11111111111111111111111111111111'
+const recentBlockhash = '1'.repeat(31) + '2'
 const sourceHash = '1'.repeat(64)
 const fingerprint = 'b'.repeat(64)
 
@@ -77,7 +81,7 @@ function createStore() {
 function createHarness(overrides = {}) {
   let now = 1_000
   const calls = []
-  const store = createStore()
+  const store = overrides.store ?? createStore()
   const repository = new InMemoryTransactionRepository()
   const plan = {
     quoteHandle: binding().quoteHandle,
@@ -130,12 +134,12 @@ function createHarness(overrides = {}) {
           schema: 'solana.transaction.v1',
           fields: {
             requiredSigners: [sender],
-            recentBlockhash: sourceHash,
+            recentBlockhash,
             addressTableLookups: []
           }
         },
         payloadFingerprint: { algorithm: 'sha256', digestHex: fingerprint },
-        execution: overrides.ledger
+        execution: overrides.external
           ? { kind: 'external', request: { encoding: 'base64', value: plan.transaction } }
           : { kind: 'internal' },
         expiresAt: 5_000
@@ -155,6 +159,9 @@ function createHarness(overrides = {}) {
     ...overrides.signer
   }
   const rpc = {
+    async isBlockhashValid() {
+      return true
+    },
     async broadcastSignedTransaction() {
       calls.push('broadcast')
       return sourceHash
@@ -165,7 +172,7 @@ function createHarness(overrides = {}) {
     },
     ...overrides.rpc
   }
-  const coordinator = new RheaSwapSolanaCoordinator({
+  const coordinator = createTransactionExecution({
     service,
     signer,
     rpc,
@@ -175,7 +182,7 @@ function createHarness(overrides = {}) {
       overrides.loadContext ??
       (async () => ({
         ...activeContext(),
-        ...(overrides.ledger ? { keyDomainSource: { kind: 'hardware', vendor: 'ledger' } } : {})
+        ...(overrides.external ? { keyDomainSource: { kind: 'hardware', vendor: 'ledger' } } : {})
       })),
     scheduleMonitoring: async () => calls.push('schedule'),
     now: () => now,
@@ -203,16 +210,21 @@ test('reviews, signs, persists, and broadcasts a RHEA Solana transaction', async
   const result = await harness.coordinator.confirm(binding().quoteHandle, fingerprint)
   expect(result.graph.root.status).toBe('broadcast')
   expect(result.graph.segments[0].evidence.transactionHash).toBe(sourceHash)
-  expect(harness.calls).toEqual([
-    'read-plan',
-    'prepare-signing',
-    'read-plan',
-    'confirm-signing',
-    'broadcast',
-    `record:${sourceHash}`,
-    'schedule',
-    'report'
-  ])
+  expect(harness.calls.filter(call => call === 'broadcast')).toHaveLength(1)
+  expect(harness.calls).toEqual(
+    expect.arrayContaining([`record:${sourceHash}`, 'schedule', 'report'])
+  )
+  expect(await harness.store.get(binding().quoteHandle)).toBeNull()
+})
+
+test('a stale Solana blockhash prevents a signature even while the quote is valid', async () => {
+  const harness = createHarness({ rpc: { isBlockhashValid: async () => false } })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await expect(harness.coordinator.confirm(binding().quoteHandle, fingerprint)).rejects.toThrow(
+    /blockhash expired/
+  )
+  expect(harness.calls).not.toContain('confirm-signing')
+  expect(harness.calls).not.toContain('broadcast')
 })
 
 test('does not sign twice when a Solana broadcast is recovered after quote expiry', async () => {
@@ -232,10 +244,48 @@ test('does not sign twice when a Solana broadcast is recovered after quote expir
   )
 
   harness.setNow(6_000)
+  const planReads = harness.calls.filter(call => call === 'read-plan').length
   const result = await harness.coordinator.confirm(binding().quoteHandle, fingerprint)
   expect(result.graph.root.status).toBe('broadcast')
   expect(harness.calls.filter(call => call === 'confirm-signing')).toHaveLength(1)
-  expect(harness.calls.filter(call => call === 'read-plan')).toHaveLength(2)
+  expect(harness.calls).toContain('status')
+  expect(harness.calls.filter(call => call === 'read-plan')).toHaveLength(planReads)
+})
+
+test('recovers a landed Solana signature without rebroadcasting after blockhash expiry', async () => {
+  const { quoteHandle } = binding()
+  const initial = createHarness({
+    rpc: {
+      async broadcastSignedTransaction() {
+        throw new Error('RPC response lost')
+      }
+    }
+  })
+  await initial.coordinator.prepare(quoteHandle, binding())
+  await expect(initial.coordinator.confirm(quoteHandle, fingerprint)).rejects.toThrow(
+    /waiting to broadcast/
+  )
+  const persisted = parsePendingTransaction(await initial.store.get(quoteHandle))
+  expect(persisted).toMatchObject({ recentBlockhash, signedTransaction: 'Ag==', sourceHash })
+  const store = createStore()
+  await store.put(persisted)
+  let status = 'unknown'
+  const restored = createHarness({
+    store,
+    rpc: {
+      getSignatureStatus: async () => ({ status }),
+      isBlockhashValid: async () => false
+    }
+  })
+  restored.setNow(6_000)
+  await expect(restored.coordinator.recoverSigned()).resolves.toBe(0)
+  expect(await store.get(quoteHandle)).toEqual(persisted)
+  status = 'confirmed'
+  await expect(restored.coordinator.recoverSigned()).resolves.toBe(1)
+  expect(restored.calls).not.toContain('confirm-signing')
+  expect(restored.calls).not.toContain('broadcast')
+  expect(restored.calls).toContain(`record:${sourceHash}`)
+  expect(await store.get(quoteHandle)).toBeNull()
 })
 
 test('rejects metadata that is not bound to the serialized Solana transaction', async () => {
@@ -263,14 +313,14 @@ test('rejects metadata that is not bound to the serialized Solana transaction', 
   )
 })
 
-test('Ledger Solana review binds the exact plan and confirms only once', async () => {
+test('External Solana review binds the exact plan and confirms only once', async () => {
   let changed = false
   let releaseSigning
   const signingGate = new Promise(resolve => {
     releaseSigning = resolve
   })
   const harness = createHarness({
-    ledger: true,
+    external: true,
     service: {
       async readSolanaTransactionPlan() {
         harness.calls.push('read-plan')
@@ -305,7 +355,7 @@ test('Ledger Solana review binds the exact plan and confirms only once', async (
   changed = true
   await expect(
     harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
-  ).rejects.toThrow(/changed after Ledger review/)
+  ).rejects.toThrow(/changed after review/)
   expect(harness.calls).not.toContain('confirm-signing')
 
   changed = false

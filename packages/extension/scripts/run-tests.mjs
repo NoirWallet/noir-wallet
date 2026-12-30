@@ -109,6 +109,11 @@ function runProject(name, extraArgs = [], overrides = {}) {
   const config = projects[name]
   const env = { ...projectEnvironment(config), ...overrides }
   if (!skipBuild && config.build) run('pnpm', ['run', 'build'], env)
+  if (name === 'extension') {
+    const ledgerBuild = isolated('mainnet-ledger-evm', 'chain.evm')
+    if (!skipBuild) run('pnpm', ['run', 'build'], projectEnvironment(ledgerBuild))
+    env.E2E_LEDGER_BUILD_PROFILE = ledgerBuild.profile
+  }
   run(
     'pnpm',
     [

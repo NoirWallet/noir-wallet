@@ -48,14 +48,14 @@ const STORE_NAMES = Object.freeze({
 })
 
 const ALL_STORE_NAMES = Object.freeze(Object.values(STORE_NAMES))
-const NEAR_ATTACHED_KEY_SLOT_STORE = 'nearAttachedKeySlots'
+export const NEAR_ATTACHED_KEY_SLOT_STORE = 'nearAttachedKeySlots'
 const CREDENTIAL_SET_GENERATION_INDEX = 'byCredentialGenerationId'
 
 export interface IndexedDbCredentialRepositoryOptions {
   readonly databaseName?: string
 }
 
-function openDatabase(databaseName: string): Promise<IDBDatabase> {
+export function openCredentialRepositoryDatabase(databaseName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, CREDENTIAL_REPOSITORY_DATABASE.version)
     request.onerror = () => reject(request.error ?? new Error('Credential database open failed'))
@@ -155,7 +155,7 @@ async function runWithDatabase<T>(
   databaseName: string,
   operation: (database: IDBDatabase) => Promise<T>
 ): Promise<T> {
-  const database = await openDatabase(databaseName)
+  const database = await openCredentialRepositoryDatabase(databaseName)
   try {
     return await operation(database)
   } finally {
@@ -269,6 +269,12 @@ export class IndexedDbCredentialRepository implements CredentialRepository {
       const value = await readOne(database, storeName, key, indexName)
       return value === null ? null : parse(value)
     })
+  }
+
+  readInventory<T>(
+    read: (state: Pick<CredentialRepositoryState, 'validateForActivation' | 'getEnvelope'>) => T
+  ): Promise<T> {
+    return this.readState(read)
   }
 
   private async readState<T>(read: (state: CredentialRepositoryState) => T): Promise<T> {

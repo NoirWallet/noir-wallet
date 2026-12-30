@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import { handleEvmDAppNetworkSwitch } from '../../../src/background/evm-dapp-network-switch.ts'
 import { parseEip1193ChainRequest } from '../../../src/core/dapp/eip1193.ts'
+import { parseDAppRuntimeRequestMessage } from '../../../src/lib/runtime-message-security.ts'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withCustomEvmNetwork
@@ -28,6 +29,13 @@ const request = (chainId = '0x7a69') =>
   )
 
 test('Chainlist account hints do not affect the reviewed network or authorize an account', () => {
+  const bridge = params =>
+    parseDAppRuntimeRequestMessage({
+      type: 'DAPP_REQUEST',
+      requestId: 'add-chain',
+      chainId: 'evm',
+      request: { method: 'wallet_addEthereumChain', params }
+    }).request.params
   const metadata = {
     chainId: '0xdef1',
     chainName: 'Ink',
@@ -37,9 +45,17 @@ test('Chainlist account hints do not affect the reviewed network or authorize an
   }
   const options = { allowAddChainMetadata: true }
   const standard = parseEip1193ChainRequest([metadata], options)
-  for (const hint of ['0x1111111111111111111111111111111111111111', null, undefined]) {
-    assert.deepEqual(parseEip1193ChainRequest([metadata, hint], options), standard)
+  for (const params of [
+    [metadata, '0x1111111111111111111111111111111111111111'],
+    [metadata, null],
+    [metadata, undefined],
+    [{ ...metadata, iconUrls: undefined }]
+  ]) {
+    assert.deepEqual(parseEip1193ChainRequest(bridge(params), options), standard)
   }
+  const noExplorer = bridge([{ ...metadata, blockExplorerUrls: undefined }])
+  assert.deepEqual(parseEip1193ChainRequest(noExplorer, options).metadata.blockExplorerUrls, [])
+  assert.throws(() => bridge([{ ...metadata, rpcUrls: [undefined] }]), /unsupported value/)
   for (const params of [
     [metadata, 'not-an-address'],
     [metadata, { eth_accounts: {} }],
@@ -47,7 +63,7 @@ test('Chainlist account hints do not affect the reviewed network or authorize an
     [{ chainId: '0xdef1' }, '0x1111111111111111111111111111111111111111']
   ]) {
     assert.throws(
-      () => parseEip1193ChainRequest(params, options),
+      () => parseEip1193ChainRequest(bridge(params), options),
       error => error.code === -32602
     )
   }
@@ -99,6 +115,7 @@ function harness() {
   let approved = true
   return {
     options: {
+      switchOnAdd: true,
       readSettings: async () => settings,
       requestApproval: async (...args) => {
         approvals.push(args)
@@ -122,7 +139,7 @@ function harness() {
   }
 }
 
-test('approved add reviews and saves only the selected endpoint without switching', async () => {
+test('one approval saves the reviewed endpoint and switches only the requesting site', async () => {
   const state = harness()
   await handleEvmDAppNetworkSwitch(request(), origin, 'add', state.options)
   assert.deepEqual(state.approvals, [
@@ -131,6 +148,7 @@ test('approved add reviews and saves only the selected endpoint without switchin
       'evmNetwork',
       {
         action: 'add',
+        switchOnAdd: true,
         chainId: 'eip155:31337',
         chainName: 'Local EVM',
         iconChain: 'eip155:31337',
@@ -144,19 +162,13 @@ test('approved add reviews and saves only the selected endpoint without switchin
   assert.equal(state.saved[0].network.explorer.baseUrl, 'https://explorer.example')
   assert.equal(state.saved[0].origin, origin)
   assert.equal(state.getSettings().activeEvmChainId, undefined)
-  assert.deepEqual(state.switches, [])
+  assert.deepEqual(state.switches, [['eip155:31337', origin, true]])
 
+  state.options.isChainAuthorized = async () => true
   await handleEvmDAppNetworkSwitch(request(), origin, 'add', state.options)
   assert.equal(state.approvals.length, 1)
   assert.equal(state.saved.length, 1)
-  await handleEvmDAppNetworkSwitch(request(), origin, 'switch', state.options)
-  assert.deepEqual(state.approvals[1][2], {
-    action: 'switch',
-    chainId: 'eip155:31337',
-    chainName: 'Local EVM',
-    iconChain: 'eip155:31337'
-  })
-  assert.deepEqual(state.switches, [['eip155:31337', origin, true]])
+  assert.deepEqual(state.switches[1], ['eip155:31337', origin, false])
 })
 
 test('rejection and invalid metadata never save a custom network', async () => {
@@ -176,6 +188,7 @@ test('rejection and invalid metadata never save a custom network', async () => {
     error => error.code === -32602 && /required/.test(error.message)
   )
   assert.deepEqual(state.saved, [])
+  assert.deepEqual(state.switches, [])
 })
 
 test('a changed request context blocks commit after approval', async () => {
@@ -189,12 +202,19 @@ test('a changed request context blocks commit after approval', async () => {
   )
   assert.equal(state.approvals.length, 1)
   assert.deepEqual(state.saved, [])
+  assert.deepEqual(state.switches, [])
 })
 
-test('adding a built-in chain leaves its configuration unchanged', async () => {
+test('adding an existing chain requests site permission without changing its configuration', async () => {
   const state = harness()
   await handleEvmDAppNetworkSwitch(request('0x38'), origin, 'add', state.options)
-  assert.deepEqual(state.approvals, [])
+  assert.deepEqual(state.approvals[0][2], {
+    action: 'switch',
+    chainId: 'eip155:56',
+    chainName: 'BNB Chain',
+    iconChain: 'bsc'
+  })
+  assert.deepEqual(state.switches, [['eip155:56', origin, true]])
   assert.deepEqual(state.saved, [])
 })
 

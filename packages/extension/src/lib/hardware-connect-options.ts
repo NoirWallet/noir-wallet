@@ -14,6 +14,7 @@ export function nextHardwareWalletName(
   accounts: readonly {
     readonly walletId: string
     readonly walletDisplayName: string
+    readonly accountDisplayName?: string
     readonly walletSource: {
       readonly kind: string
       readonly hardware?: { readonly vendor?: string }
@@ -22,6 +23,11 @@ export function nextHardwareWalletName(
 ): string {
   const prefix = vendor === 'ledger' ? 'Ledger Wallet' : 'Keystone Wallet'
   const names = new Set(accounts.map(account => account.walletDisplayName))
+  if (vendor === 'ledger') {
+    for (const account of accounts) {
+      if (account.accountDisplayName) names.add(account.accountDisplayName)
+    }
+  }
   let ordinal = 1
   for (const account of accounts) {
     if (
@@ -29,11 +35,18 @@ export function nextHardwareWalletName(
       account.walletSource.hardware?.vendor !== vendor
     )
       continue
-    const match = new RegExp(`^${prefix} ([1-9][0-9]*)$`).exec(account.walletDisplayName)
-    if (match) {
-      const existing = Number(match[1])
-      if (Number.isSafeInteger(existing) && existing < Number.MAX_SAFE_INTEGER)
-        ordinal = Math.max(ordinal, existing + 1)
+    const candidates =
+      vendor === 'ledger'
+        ? [account.walletDisplayName, account.accountDisplayName]
+        : [account.walletDisplayName]
+    for (const candidate of candidates) {
+      if (!candidate) continue
+      const match = new RegExp(`^${prefix} ([1-9][0-9]*)$`).exec(candidate)
+      if (match) {
+        const existing = Number(match[1])
+        if (Number.isSafeInteger(existing) && existing < Number.MAX_SAFE_INTEGER)
+          ordinal = Math.max(ordinal, existing + 1)
+      }
     }
   }
   while (names.has(`${prefix} ${ordinal}`)) ordinal += 1

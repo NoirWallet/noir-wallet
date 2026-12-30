@@ -55,10 +55,14 @@ export function openStorageV2Database(databaseName: string): Promise<IDBDatabase
 }
 
 export function openExistingStorageV2Database(databaseName: string): Promise<IDBDatabase | null> {
+  return openExistingDatabase(databaseName, STORAGE_V2_DATABASE.version)
+}
+
+function openExistingDatabase(databaseName: string, version?: number): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     let missing = false
     let blocked = false
-    const request = indexedDB.open(databaseName, STORAGE_V2_DATABASE.version)
+    const request = indexedDB.open(databaseName, version)
     // Metadata reads must not recreate a database removed by Reset Wallet.
     request.onupgradeneeded = event => {
       if (event.oldVersion !== 0 || !request.transaction) {
@@ -91,6 +95,24 @@ export function openExistingStorageV2Database(databaseName: string): Promise<IDB
       reject(new Error('Storage V2 database open is blocked'))
     }
   })
+}
+
+export async function hasPersistedRecords(databaseName: string): Promise<boolean> {
+  const database = await openExistingDatabase(databaseName)
+  if (!database) return false
+  try {
+    const transaction = database.transaction(database.objectStoreNames, 'readonly')
+    const counts = Array.from(database.objectStoreNames, name =>
+      transaction.objectStore(name).count()
+    )
+    return await new Promise<boolean>((resolve, reject) => {
+      transaction.oncomplete = () => resolve(counts.some(request => request.result > 0))
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error('Wallet storage read aborted'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export async function runWithStorageV2Database<T>(

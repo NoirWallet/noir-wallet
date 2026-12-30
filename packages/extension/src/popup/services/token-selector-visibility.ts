@@ -14,18 +14,6 @@ export interface TokenPickerBalance {
 
 export type TokenPickerPolicy = 'all' | 'grouped' | 'funded' | 'withdrawal'
 
-interface TokenPickerRank {
-  readonly pinned: boolean
-  readonly amount: ReturnType<typeof parseTokenBalanceDecimal>
-}
-
-export function compareTokenPickerPins(left: TokenPickerRank, right: TokenPickerRank): number {
-  if (left.pinned !== right.pinned) return left.pinned ? -1 : 1
-  if (!left.pinned) return 0
-  if (left.amount && right.amount) return right.amount.cmp(left.amount)
-  return Number(Boolean(right.amount)) - Number(Boolean(left.amount))
-}
-
 function balanceAmount(asset: TokenPickerBalance): string | null {
   return asset.availableRaw === undefined
     ? (asset.amount ?? null)
@@ -44,13 +32,13 @@ export function isExtraTokenPickerAsset(asset: TokenPickerBalance): boolean {
   return !asset.pinned && !isDefaultTokenPickerAsset(asset) && !hasTokenPickerBalance(asset)
 }
 
-export function sortTokenPickerRows<Row>(
+export function sortTokenPickerRows<Row, Asset extends TokenPickerBalance = TokenPickerBalance>(
   rows: readonly Row[],
-  getAsset: (row: Row) => TokenPickerBalance,
-  policy: TokenPickerPolicy
+  getAsset: (row: Row) => Asset,
+  policy: TokenPickerPolicy,
+  compareTies?: (left: Asset, right: Asset) => number
 ): Row[] {
   const fundedOnly = policy === 'funded' || policy === 'withdrawal'
-  const grouped = policy === 'grouped'
   return rows
     .map(row => {
       const asset = getAsset(row)
@@ -65,21 +53,23 @@ export function sortTokenPickerRows<Row>(
           : null
       return {
         row,
+        asset,
         available,
-        value: value?.gt(0) ? value : null,
-        groupOrder: !grouped || asset.isNative ? 0 : isDefaultTokenPickerAsset(asset) ? 1 : 2,
-        pinned: Boolean(asset.pinned),
-        amount
+        value: asset.pinned ? amount : value?.gt(0) ? value : null,
+        groupOrder: available || asset.isNative ? 0 : isDefaultTokenPickerAsset(asset) ? 1 : 2
       }
     })
     .filter(entry => !fundedOnly || entry.available)
     .sort((left, right) => {
-      const pinOrder = compareTokenPickerPins(left, right)
-      if (pinOrder !== 0) return pinOrder
+      if (Boolean(left.asset.pinned) !== Boolean(right.asset.pinned))
+        return left.asset.pinned ? -1 : 1
       if (left.available !== right.available) return left.available ? -1 : 1
-      if (!left.available) return left.groupOrder - right.groupOrder
-      if (left.value && right.value) return right.value.cmp(left.value)
-      return Number(Boolean(right.value)) - Number(Boolean(left.value))
+      if (left.groupOrder !== right.groupOrder) return left.groupOrder - right.groupOrder
+      if (left.value && right.value) {
+        const order = right.value.cmp(left.value)
+        if (order !== 0) return order
+      } else if (left.value || right.value) return left.value ? -1 : 1
+      return compareTies?.(left.asset, right.asset) ?? 0
     })
     .map(entry => entry.row)
 }

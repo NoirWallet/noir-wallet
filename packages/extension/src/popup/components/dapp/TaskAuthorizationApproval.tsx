@@ -15,6 +15,7 @@ interface TaskAuthorizationApprovalProps {
   readonly data: unknown
   readonly domain: string
   readonly pageUrl: string
+  readonly favicon?: string
   readonly isLoading: boolean
   readonly onDecision: (approved: boolean) => void
 }
@@ -264,6 +265,7 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={t('tasks.authorizeTask')}
           description={
             view

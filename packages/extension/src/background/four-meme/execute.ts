@@ -391,33 +391,6 @@ export async function executeFourMemeBuild(input: {
   }
 
   if (transaction && input.build.direction === 'shield') {
-    // Approval spends gas first. Recheck with the same signed limit used at broadcast.
-    const gasPrice = BigInt(await rpc.getGasPrice())
-    const gasLimit = await estimateFourMemeTransactionGasLimit(
-      rpc,
-      input.receivingAddress,
-      transaction,
-      approve
-    )
-    await ensureFourMemeSignedGas({
-      rpc,
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      address: input.receivingAddress,
-      direction: input.build.direction,
-      referenceId: input.build.referenceId,
-      requestId: input.requestId,
-      stage: 'execute',
-      transaction,
-      preceding: approve,
-      gasLimit,
-      gasPrice,
-      onStatus: async status => {
-        await input.onStatus?.(status)
-      }
-    })
     transactionHash = await signAndBroadcastReceivingTx({
       rpc,
       network: input.network,

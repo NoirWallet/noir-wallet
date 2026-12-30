@@ -1,26 +1,41 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
 import {
   fallbackTransferMaximum,
-  isTransferAmountSpendable
+  isTransferAmountSpendable,
+  selectNativeMaximumRaw
 } from '@/core/transactions/transfer-maximum'
-import { formatBaseUnitAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
+import {
+  formatBaseUnitAmount,
+  formatBaseUnitDecimalAmount,
+  parsePositiveDisplayUnitAmount
+} from '@/lib/number-format'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
-import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
+import type {
+  SendTransferNotice,
+  SendTransferViewState
+} from '@/popup/components/transaction/SendTransferView'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
+import { getAccountDisplayName } from '@/lib/format'
 import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
+import { isWalletPopupHandoff } from '@/popup/services/wallet-signing'
 import { useWalletStore } from '@/store/wallet-store'
+import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
+import type {
+  NetworkFeeConfirmInput,
+  NetworkFeeQuote,
+  NetworkFeeTransaction
+} from '@/popup/pages/gas-station/gas-panel'
 
 interface TransferReview {
   readonly graph: TransactionGraph
@@ -28,6 +43,7 @@ interface TransferReview {
 }
 
 interface TransferSubmission {
+  readonly status: string
   readonly graph: TransactionGraph
 }
 
@@ -52,7 +68,17 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
   }) => Promise<R>
   readonly approve: (id: TransactionId, fingerprint: string) => Promise<S>
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
-  readonly estimateFeeRaw: (review: R, chainId: string) => string
+  readonly estimateFeeRaw: (
+    review: R,
+    chainId: string
+  ) =>
+    | string
+    | {
+        readonly amountRaw: string
+        readonly details: { readonly registrationDepositRaw: string }
+      }
+  readonly registrationDepositRaw?: (review: R) => string | null
+  readonly attachedDepositsRaw?: (review: R) => string
   readonly matchesReview: (
     review: R,
     asset: PortfolioAssetView,
@@ -60,8 +86,24 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
     amountRaw: string
   ) => boolean
   readonly reviewSender: (review: R) => string
-  readonly prepareError: (error: unknown, networkName: string, symbol: string) => string
+  readonly prepareError: (
+    error: unknown,
+    networkName: string,
+    symbol: string
+  ) => string | SendTransferNotice
   readonly approvalError: (error: unknown) => string
+  readonly blockPublicPrepare?: (input: {
+    readonly recipient: string
+    readonly amountRaw: string
+  }) => string | null
+  readonly onDraftChange?: (draft: { readonly recipient: string; readonly amount: string }) => void
+  readonly onSelectAsset?: (draft: { readonly recipient: string; readonly amount: string }) => void
+  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
+  readonly recipientSelection?: {
+    readonly sendingAddress?: string
+    readonly disablePrivateExecutionAddresses?: boolean
+    readonly recipientExecutionMode?: 'main' | 'private'
+  }
 }
 
 export function useSendTransfer<R extends TransferReview, S extends TransferSubmission>(
@@ -73,7 +115,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     address: string
     name: string
   } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<SendTransferNotice | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [approving, setApproving] = useState(false)
   const [review, setReview] = useState<{ recipient: string; amountRaw: string; value: R } | null>(
@@ -83,8 +125,27 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const { asset, chain } = config.selection
   const isNative = asset.asset.kind === 'native'
   const network = useWalletStore(state => state.currentNetwork)
+  const walletId = useWalletStore(state => state.currentWalletId)
+  const accountId = useWalletStore(state => state.currentAccountId)
+  const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
+  const currentAccount = useWalletStore(state => state.getCurrentAccount())
+  const accountDisplayName =
+    walletId && accountId && currentAccount
+      ? getAccountDisplayName(walletId, accountId, currentAccount.name, accountDisplayNames)
+      : undefined
   const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
+  const nearGasStation = config.family === 'near'
+  const portfolio = usePortfolioSnapshot(walletId, accountId, {
+    enabled: nearGasStation,
+    focusedChainId: chain.chain.id
+  })
+  const nativeFeeAsset =
+    portfolio.model?.assets.find(
+      item => item.asset.chainId === chain.chain.id && item.asset.kind === 'native'
+    ) ?? (isNative ? asset : null)
+  const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? asset.balance.availableRaw
+  const intentKey = `${chain.chain.id}:${asset.asset.id}:${recipient}:${manualAmount}`
 
   const reject = config.reject
   useEffect(
@@ -129,16 +190,19 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
             review === null &&
             !preparing,
           requestKey: `${asset.asset.id}:${asset.balance.availableRaw}:${parsedRecipient}`,
-          fallback: () =>
-            fallbackTransferMaximum(
-              createNativeTransferSource({
-                asset,
-                chain,
-                availableRaw: asset.balance.availableRaw,
-                sender: ''
-              }),
-              priceUsd
-            ),
+          fallback:
+            config.family === 'near'
+              ? undefined
+              : () =>
+                  fallbackTransferMaximum(
+                    createNativeTransferSource({
+                      asset,
+                      chain,
+                      availableRaw: asset.balance.availableRaw,
+                      sender: ''
+                    }),
+                    priceUsd
+                  ),
           estimate: () =>
             estimateNativeTransferMaximum({
               source: createNativeTransferSource({
@@ -147,22 +211,44 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
                 availableRaw: asset.balance.availableRaw,
                 sender: ''
               }),
-              recipient: parsedRecipient ?? ''
+              recipient: parsedRecipient ?? '',
+              ...(nearGasStation ? { stationPaysGas: true } : {})
             })
         }
       : undefined
   })
+  const nativeMaximumRaw = isNative ? selectNativeMaximumRaw(maximum.value?.amountRaw) : null
   const availability = resolvePortfolioTransferAvailability({
     balanceRaw: asset.balance.availableRaw,
     decimals: asset.metadata.decimals,
     isNative,
-    maximumRaw: maximum.value?.amountRaw ?? null
+    maximumRaw: isNative ? nativeMaximumRaw : (maximum.value?.amountRaw ?? null)
   })
-  const amount = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amount = maxSelected
+    ? isNative
+      ? nativeMaximumRaw === null
+        ? ''
+        : formatBaseUnitDecimalAmount(nativeMaximumRaw, asset.metadata.decimals)
+      : (selectedAmount ?? '')
+    : manualAmount
   const amountRaw = maxSelected
-    ? selectedRaw
+    ? isNative
+      ? nativeMaximumRaw
+      : selectedRaw
     : parsePositiveDisplayUnitAmount(manualAmount, asset.metadata.decimals)
+  const maximumNotice =
+    isNative &&
+    maxSelected &&
+    !maximum.loading &&
+    nativeMaximumRaw === null &&
+    maximum.error != null
+      ? asSendNotice(config.prepareError(maximum.error, networkName, asset.metadata.symbol))
+      : null
   const amountWithinBalance = isTransferAmountSpendable(amountRaw, availability.amountRaw)
+  const publicBlock =
+    parsedRecipient && amountRaw
+      ? (config.blockPublicPrepare?.({ recipient: parsedRecipient, amountRaw }) ?? null)
+      : null
 
   const setInputAmount = (value: string) => {
     clearMaximum()
@@ -182,6 +268,11 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       body: resolve => (
         <RecipientSelector
           chainId={chain.chain.id}
+          sendingAddress={config.recipientSelection?.sendingAddress}
+          disablePrivateExecutionAddresses={
+            config.recipientSelection?.disablePrivateExecutionAddresses
+          }
+          recipientExecutionMode={config.recipientSelection?.recipientExecutionMode}
           onSelect={(address, name) => {
             clearMaximum()
             setRecipient(address)
@@ -198,41 +289,21 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     captureMaximum()
   }
 
-  const estimateFee = useCallback(async () => {
-    if (!amountWithinBalance || !amountRaw || !parsedRecipient) {
-      throw new Error(`Incomplete ${config.feeSymbol} transfer`)
-    }
-    let value: R | null = null
-    try {
-      value = await config.prepare({
-        assetId: asset.asset.id,
-        recipient: parsedRecipient,
-        amountRaw
-      })
-      return config.estimateFeeRaw(value, chain.chain.id)
-    } finally {
-      if (value) await config.reject(value.graph.root.id).catch(() => {})
-    }
-  }, [amountRaw, amountWithinBalance, asset.asset.id, chain.chain.id, config, parsedRecipient])
-  const feePreview = useTransferFeePreview({
-    enabled:
-      amountWithinBalance &&
-      parsedRecipient !== null &&
-      !preparing &&
-      !maximum.loading &&
-      review === null,
-    requestKey: `${asset.asset.id}:${parsedRecipient ?? ''}:${amountRaw ?? ''}`,
-    estimate: estimateFee
-  })
+  const onDraftChange = config.onDraftChange
+  useEffect(() => {
+    onDraftChange?.({ recipient, amount })
+  }, [amount, onDraftChange, recipient])
 
   const rejectPrepared = async (value: R) => {
     pendingReview.current = null
     await config.reject(value.graph.root.id).catch(() => {})
   }
-  const continueTransfer = async () => {
-    if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
-    setPreparing(true)
-    setError(null)
+  const reviewFeeRaw =
+    review?.value.graph.root.intent?.networkFee?.amountRaw ??
+    review?.value.graph.root.intent?.feeLimit?.amountRaw ??
+    null
+  const prepareWalletReview = async () => {
+    if (!amountRaw || !parsedRecipient) return
     let value: R | null = null
     try {
       value = await config.prepare({
@@ -242,14 +313,23 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       })
       if (!config.matchesReview(value, asset, parsedRecipient, amountRaw)) {
         await rejectPrepared(value)
-        setError(config.reviewMismatchMessage)
+        setError({ message: config.reviewMismatchMessage })
         return
       }
       pendingReview.current = value
       setReview({ recipient: parsedRecipient, amountRaw, value })
     } catch (prepareError) {
       if (value) await rejectPrepared(value)
-      setError(config.prepareError(prepareError, networkName, asset.metadata.symbol))
+      setError(asSendNotice(config.prepareError(prepareError, networkName, asset.metadata.symbol)))
+    }
+  }
+  const continueTransfer = async () => {
+    if (publicBlock) return
+    if (!amountWithinBalance || !amountRaw || !parsedRecipient || maximumPending) return
+    setPreparing(true)
+    setError(null)
+    try {
+      await prepareWalletReview()
     } finally {
       setPreparing(false)
     }
@@ -260,32 +340,119 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     if (current) await rejectPrepared(current.value)
   }
   const approveTransfer = async () => {
-    if (!review) return
+    const currentReview = review
+    if (!currentReview) {
+      if (!amountRaw || !parsedRecipient) return
+      setApproving(true)
+      setError(null)
+      try {
+        await prepareWalletReview()
+      } finally {
+        setApproving(false)
+      }
+      return
+    }
     setApproving(true)
     setError(null)
     try {
       const submission = await config.approve(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
+        currentReview.value.graph.root.id,
+        currentReview.value.review.payloadFingerprint.digestHex
       )
       pendingReview.current = null
       setReview(null)
       config.onSubmitted(submission)
     } catch (approvalError) {
-      const current = review
+      if (isWalletPopupHandoff(approvalError)) return
       pendingReview.current = null
       setReview(null)
-      setError(config.approvalError(approvalError))
-      void config.reject(current.value.graph.root.id).catch(() => {})
+      setError({ message: config.approvalError(approvalError) })
+      void config.reject(currentReview.value.graph.root.id).catch(() => {})
     } finally {
       setApproving(false)
     }
   }
-
+  const stationConfirm: NetworkFeeConfirmInput['station'] | undefined =
+    nearGasStation && review && amountRaw && parsedRecipient
+      ? {
+          continuation: {
+            kind: 'public-send',
+            assetId: asset.asset.id,
+            recipient: parsedRecipient,
+            amountRaw,
+            sourceAddress: config.reviewSender(review.value)
+          },
+          activity: {
+            kind: 'transfer',
+            senderAddress: config.reviewSender(review.value),
+            recipientAddress: parsedRecipient,
+            recipientChainId: chain.chain.id,
+            assetId: asset.asset.id,
+            amountRaw,
+            feeAssetId: nativeFeeAsset?.asset.id ?? asset.asset.id,
+            feeLimitRaw: reviewFeeRaw ?? '0'
+          },
+          expiresAt: Date.now() + 10 * 60_000,
+          beforeFund: async () => {
+            pendingReview.current = null
+            await config.reject(review.value.graph.root.id).catch(() => {})
+          },
+          // The transfer was rejected before funding, so a retry needs a new review.
+          onFundFailed: () => setReview(current => (current === review ? null : current)),
+          onComplete: async task => {
+            if (task?.result?.kind === 'public-send' && task.result.graph) {
+              pendingReview.current = null
+              setReview(null)
+              config.onSubmitted({
+                status:
+                  task.result.status === 'signed-pending-broadcast'
+                    ? 'signed-pending-broadcast'
+                    : 'broadcast',
+                graph: task.result.graph
+              } as S)
+            }
+          },
+          describeError: cause => {
+            const described = config.prepareError(cause, networkName, asset.metadata.symbol)
+            return typeof described === 'string' ? described : described.message
+          }
+        }
+      : undefined
+  const networkFeeTransaction: NetworkFeeTransaction | undefined = review
+    ? {
+        intentKey,
+        chainId: chain.chain.id,
+        family: chain.chain.family,
+        sourceDomain: 'public',
+        assetKind: asset.asset.kind,
+        amountRaw: review.amountRaw,
+        action: nearGasStation
+          ? { kind: 'near-transfer', transactionId: review.value.graph.root.id }
+          : null,
+        sourceAddress: config.reviewSender(review.value),
+        nativeAvailableRaw,
+        // Token transfers can still attach native deposits, such as recipient registration.
+        nativePrincipalRaw: isNative
+          ? review.amountRaw
+          : (config.attachedDepositsRaw?.(review.value) ?? '0'),
+        nativeSymbol: config.feeSymbol,
+        nativeDecimals: config.feeDecimals
+      }
+    : undefined
+  const networkFeeQuote: NetworkFeeQuote | null = reviewFeeRaw
+    ? {
+        raw: reviewFeeRaw,
+        symbol: config.feeSymbol,
+        decimals: config.feeDecimals
+      }
+    : null
+  const registrationRaw = review ? (config.registrationDepositRaw?.(review.value) ?? null) : null
   const reviewAmounts = review
     ? formatSendReviewAmounts(
         review.amountRaw,
-        review.value.graph.root.intent?.feeLimit?.amountRaw ?? '0',
+        review.value.graph.root.intent?.networkFee?.amountRaw ??
+          review.value.graph.root.intent?.feeLimit?.amountRaw ??
+          '0',
         asset.metadata.decimals,
         config.feeDecimals,
         asset.asset.kind === 'native'
@@ -294,12 +461,18 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
 
   return {
     family: config.family,
+    chainId: chain.chain.id,
+    chainFamily: chain.chain.family,
+    sourceDomain: 'public',
     asset: {
       assetId: asset.asset.id,
       symbol: asset.metadata.symbol,
       icon: asset.metadata.iconUrl,
       nativeChain: asset.asset.kind === 'native' ? config.family : undefined,
-      blockchain: asset.asset.kind === 'token' ? config.family : undefined
+      blockchain: asset.asset.kind === 'token' ? config.family : undefined,
+      onSelectAsset: config.onSelectAsset
+        ? () => config.onSelectAsset?.({ recipient, amount: maxSelected ? '' : amount })
+        : undefined
     },
     networkName,
     recipientPlaceholder: config.recipientPlaceholder,
@@ -319,28 +492,40 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       ? BigInt(asset.balance.availableRaw) <= 0n || !parsedRecipient || maximum.loading
       : selectableAmount === null,
     continueDisabled:
-      !amountWithinBalance || !parsedRecipient || maximumPending || feePreview.loading,
-    continueLoading: preparing || (maxSelected && maximum.loading) || feePreview.loading,
-    feePreviewLoading: feePreview.loading,
-    previewFee: feePreview.amountRaw
-      ? formatBaseUnitAmount(feePreview.amountRaw, config.feeDecimals)
-      : '—',
+      publicBlock !== null || !amountWithinBalance || !parsedRecipient || maximumPending,
+    continueLoading: preparing || (maxSelected && maximum.loading),
+    feePreviewLoading: false,
+    previewFee: '—',
+    previewRegistration: null,
     approving,
-    error,
-    review:
-      review && reviewAmounts
-        ? {
-            recipient: review.recipient,
-            sender: config.reviewSender(review.value),
-            ...reviewAmounts
-          }
-        : null,
+    accountDisplayName,
+    privacy: config.privacy,
+    error: publicBlock === null ? (error ?? maximumNotice) : { message: publicBlock },
     setInputAmount,
     setInputRecipient,
     selectRecipient,
     selectMaximum,
     continueTransfer,
     closeReview,
-    approveTransfer
+    approveTransfer,
+    setError,
+    networkFeeTransaction,
+    networkFeeQuote,
+    stationConfirm,
+    review:
+      review && reviewAmounts
+        ? {
+            recipient: review.recipient,
+            sender: config.reviewSender(review.value),
+            registration: registrationRaw
+              ? formatBaseUnitAmount(registrationRaw, config.feeDecimals)
+              : null,
+            ...reviewAmounts
+          }
+        : null
   }
+}
+
+function asSendNotice(value: string | SendTransferNotice): SendTransferNotice {
+  return typeof value === 'string' ? { message: value } : value
 }

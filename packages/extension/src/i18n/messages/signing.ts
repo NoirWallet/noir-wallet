@@ -1,6 +1,16 @@
 import type { MessageCatalog } from '../translator'
 
 export const signingMessages = {
+  ledgerConfirmationTimedOut: [
+    'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.',
+    'Ledger 확인 시간이 초과되었습니다. Ledger에서 요청을 완료하거나 거부한 뒤 이 작업을 다시 검토하세요.',
+    'Ledger 確認已逾時。請在 Ledger 上完成或拒絕該請求，然後重新檢閱此操作。'
+  ],
+  reviewExpired: [
+    'The review expired. Review this action again.',
+    '검토가 만료되었습니다. 이 작업을 다시 검토하세요.',
+    '檢閱已過期。請重新檢閱此操作。'
+  ],
   contractCreation: ['Contract creation', '컨트랙트 생성', '建立合約'],
   contractCreationDetail: [
     'This transaction creates a contract instead of calling an existing address.',
@@ -292,6 +302,10 @@ export const signingMessages = {
   ],
   domain: ['Domain', '도메인', '網域'],
   nearTransaction: ['Sign NEAR transaction', 'NEAR 거래 서명', '簽署 NEAR 交易'],
+  nearDelegateAction: ['Sign NEAR delegate actions', 'NEAR 위임 작업 서명', '簽署 NEAR 委託操作'],
+  delegateActions: ['Delegate actions', '위임 작업', '委託操作'],
+  delegateActionNumber: ['Delegate action {number}', '위임 작업 {number}', '委託操作 {number}'],
+  maxBlockHeight: ['Max block height', '최대 블록 높이', '最大區塊高度'],
   blockHash: ['Block hash', '블록 해시', '區塊雜湊'],
   actions: ['Actions ({count})', '작업 ({count})', '操作（{count}）'],
   actionNumber: ['Action {number}', '작업 {number}', '操作 {number}'],

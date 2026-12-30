@@ -18,6 +18,8 @@ export interface GasStationFeeView {
   readonly onEditCustom: () => void
   readonly canEditCustom: boolean
   readonly tierAmounts: Partial<Record<'low' | 'standard' | 'fast', string>>
+  /** NEAR token-tab gas budget. Station quotes still use `tierAmounts`. */
+  readonly tokenAmountRaw?: string | null
   readonly gasLimit: string | null
   readonly selectedFeePerGasWei: string | null
   readonly nativeDecimals: number
@@ -31,6 +33,7 @@ export function GasStationPanel({
   balanceScope,
   fee,
   payer,
+  stationOnly = false,
   onPayerChange,
   onDeposit
 }: {
@@ -38,6 +41,7 @@ export function GasStationPanel({
   balanceScope: string | null
   fee: GasStationFeeView
   payer: 'token' | 'station'
+  stationOnly?: boolean
   onPayerChange: (payer: 'token' | 'station') => void
   onDeposit: () => void
 }) {
@@ -48,12 +52,15 @@ export function GasStationPanel({
     onEditCustom,
     canEditCustom,
     tierAmounts,
+    tokenAmountRaw,
     gasLimit,
     selectedFeePerGasWei,
     nativeDecimals,
     customFee
   } = fee
   const feePending = operation.feeLoading
+  const nearChain = operation.chainId.startsWith('near:')
+  const visibleTiers = nearChain ? (['standard'] as const) : tiers
   const stableTiers = feePending ? {} : tierAmounts
   const stableGasLimit = feePending ? null : gasLimit
   const stableFeePerGas = feePending ? null : selectedFeePerGasWei
@@ -72,7 +79,9 @@ export function GasStationPanel({
   const standardAmount = stableTiers.standard
   const { quote, error, loading } = useGasFundingPreview({
     ...resolvedOperation,
-    amount: standardAmount ? addEvmL1FeeWei(standardAmount, operation.l1FeeWei) : null,
+    amount: standardAmount
+      ? addEvmL1FeeWei(standardAmount, operation.l1FeeWei)
+      : resolvedOperation.amount,
     feeLoading: operation.feeLoading
   })
   const tierRates = Object.fromEntries(
@@ -110,7 +119,7 @@ export function GasStationPanel({
   )
   const tokenCosts = Object.fromEntries(
     tiers.flatMap(tier => {
-      const amount = stableTiers[tier]
+      const amount = tokenAmountRaw ?? stableTiers[tier]
       const cost =
         amount && quote ? gasTokenUsd(feeWithL1(amount), nativeDecimals, quote.price) : null
       return cost ? [[tier, cost]] : []
@@ -140,13 +149,13 @@ export function GasStationPanel({
         : []
     })
   )
-  const tiersReady = tiers.every(tier => tierCosts[tier])
+  const tiersReady = visibleTiers.every(tier => tierCosts[tier])
   const noneAffordableRef = useRef(false)
   const computedNoneAffordable =
     payer === 'station' &&
     available != null &&
     tiersReady &&
-    tiers.every(tier => insufficient[tier])
+    visibleTiers.every(tier => insufficient[tier])
   if (tiersReady && available != null) {
     noneAffordableRef.current = computedNoneAffordable
   }
@@ -157,10 +166,12 @@ export function GasStationPanel({
 
   return (
     <div
-      className="flex h-[260px] w-[254px] flex-col rounded-lg bg-[#313141] p-1 text-white shadow-xl"
+      className={`flex w-[254px] flex-col rounded-lg bg-[#313141] p-1 text-white shadow-xl ${
+        nearChain ? 'h-auto' : 'h-[260px]'
+      }`}
       aria-label={t('gasStation.gasOptions')}
     >
-      <GasStationPanelTabs selected={payer} onSelect={onPayerChange} />
+      <GasStationPanelTabs selected={payer} stationOnly={stationOnly} onSelect={onPayerChange} />
       {payer === 'station' ? (
         <div className="flex flex-1 flex-col">
           {noneAffordable ? (
@@ -185,7 +196,7 @@ export function GasStationPanel({
                   tierRates={rateByTier}
                   customFee={customFee}
                   insufficient={insufficient}
-                  speeds={insufficient ? [] : ['custom']}
+                  speeds={nearChain || insufficient ? [] : ['custom']}
                 />
               )}
             </>
@@ -201,7 +212,7 @@ export function GasStationPanel({
               tierRates={rateByTier}
               customFee={customFee}
               insufficient={insufficient}
-              speeds={noStationBalance ? tiers : undefined}
+              speeds={nearChain ? visibleTiers : noStationBalance ? tiers : undefined}
             />
           )}
           {error && (
@@ -222,6 +233,7 @@ export function GasStationPanel({
           tierRates={rateByTier}
           stationCosts={{ ...tokenCosts, ...(customCost ? { custom: customCost } : {}) }}
           customFee={customFee}
+          speeds={nearChain ? visibleTiers : undefined}
         />
       )}
     </div>

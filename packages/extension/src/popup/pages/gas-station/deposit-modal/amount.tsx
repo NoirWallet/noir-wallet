@@ -2,7 +2,8 @@ import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import type { DepositAsset } from './deposit-assets'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
+import { tokenToUsd, type DepositAsset } from './deposit-assets'
 
 interface GasStationDepositAmountProps {
   amount: string
@@ -12,9 +13,11 @@ interface GasStationDepositAmountProps {
   asset: DepositAsset | null
   tokenAmount: string | null
   usdAmount: string | null
+  price: string | null
   onSelectAsset: () => void
   onToggleAmountUnit: () => void
   onMax: () => void
+  maxDisabled?: boolean
 }
 
 export function GasStationDepositAmount({
@@ -25,9 +28,11 @@ export function GasStationDepositAmount({
   asset,
   tokenAmount,
   usdAmount,
+  price,
   onSelectAsset,
   onToggleAmountUnit,
-  onMax
+  onMax,
+  maxDisabled = false
 }: GasStationDepositAmountProps) {
   const { t } = useTranslation()
   const usdMode = amountUnit === 'usd'
@@ -38,6 +43,14 @@ export function GasStationDepositAmount({
     : usdAmount === null
       ? '—'
       : formatFiatAmount(usdAmount, { showSign: true })
+  const availableUsd = asset ? tokenToUsd(asset.available, price) : null
+  const availableLabel = !asset
+    ? '—'
+    : usdMode
+      ? availableUsd === null
+        ? '—'
+        : formatFiatAmount(availableUsd, { showSign: true })
+      : `${formatTokenQuantity(asset.available)} ${asset.symbol}`
 
   return (
     <div className="h-[94px] rounded-[10px] border border-white/10 bg-white/5 p-[9px]">
@@ -65,7 +78,9 @@ export function GasStationDepositAmount({
         <button
           type="button"
           onClick={onSelectAsset}
-          className="flex h-9 min-w-[103px] shrink-0 items-center gap-2 rounded-full bg-white/[0.06] py-[5px] pl-1.5 pr-3 text-base font-medium leading-[21px] text-white focus-visible:outline-2 focus-visible:outline-[#00D18A]"
+          className={`flex h-9 shrink-0 items-center gap-2 rounded-full bg-white/[0.06] py-[5px] pl-1.5 pr-3 text-base font-medium leading-[21px] text-white focus-visible:outline-2 focus-visible:outline-[#00D18A] ${
+            asset?.fundingSource ? 'min-w-[148px]' : 'min-w-[103px]'
+          }`}
           aria-label={t('gasStation.selectDepositAsset')}
         >
           {asset ? (
@@ -78,6 +93,7 @@ export function GasStationDepositAmount({
             />
           ) : null}
           <span className="max-w-[65px] truncate">{asset?.symbol ?? t('gasStation.select')}</span>
+          {asset?.fundingSource ? <ZcashFundingBadge source={asset.fundingSource} /> : null}
           <svg
             aria-hidden="true"
             width="7.65079"
@@ -128,11 +144,11 @@ export function GasStationDepositAmount({
           </button>
         </span>
         <span className="flex shrink-0 items-center gap-1">
-          <span>{asset ? `${formatTokenQuantity(asset.available)} ${asset.symbol}` : '—'}</span>
+          <span>{availableLabel}</span>
           <button
             type="button"
             onClick={onMax}
-            disabled={!asset}
+            disabled={!asset || maxDisabled}
             className="flex h-5 w-[39px] items-center justify-center rounded-[6px] bg-white/[0.06] text-xs font-medium leading-4 text-[#8B8E93] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#00D18A]"
             aria-label={t('gasStation.useMaxBalance')}
           >

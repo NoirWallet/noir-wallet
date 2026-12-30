@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CreateWithdrawalRequest } from '../api/endpoints'
 
-export type WithdrawalIntent = Pick<
-  CreateWithdrawalRequest,
-  'chain' | 'token' | 'recipient' | 'amount'
->
+export type WithdrawalIntent =
+  | {
+      chain: string
+      token: 'USDC' | 'USDT'
+      recipient: string
+      amount: string
+    }
+  | {
+      asset_id: string
+      recipient: string
+      amount: string
+    }
 // Chrome does not provide MessageSender.documentId for every extension popup.
 const pageId = crypto.randomUUID()
 class WithdrawalCommandError extends Error {

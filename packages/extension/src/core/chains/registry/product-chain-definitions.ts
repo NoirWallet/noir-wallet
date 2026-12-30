@@ -61,6 +61,7 @@ export function getEvmChainDefinition(config: EvmNetworkConfig): ChainDefinition
     capabilities: {
       address: {
         status: 'available',
+        privateIdentity: 'evm',
         addressSchemes: ['evm'],
         derivationSchemes: ['bip44', 'imported'],
         supportsRotation: false,
@@ -187,6 +188,7 @@ export function getNearBetaChainDefinition(config: NearNetworkConfig): ChainDefi
     capabilities: {
       address: {
         status: 'available',
+        privateIdentity: 'near',
         addressSchemes: ['near'],
         derivationSchemes: ['slip10', 'imported'],
         supportsRotation: false,
@@ -396,6 +398,23 @@ export function getBundledInitialProductAssetDefinitions(
       },
       source: 'bundled',
       verification: 'trusted'
-    }
+    },
+    ...(network === 'mainnet'
+      ? [
+          {
+            chainId: 'near:mainnet',
+            namespace: 'nep141',
+            reference: 'wrap.near',
+            kind: 'token' as const,
+            metadata: {
+              name: 'Wrapped NEAR',
+              symbol: 'wNEAR',
+              decimals: 24
+            },
+            source: 'bundled' as const,
+            verification: 'trusted' as const
+          }
+        ]
+      : [])
   ])
 }

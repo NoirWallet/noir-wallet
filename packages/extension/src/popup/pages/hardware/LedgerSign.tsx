@@ -16,6 +16,7 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
+import { ledgerSigningStepTitle } from '../../services/ledger-signing-step-title'
 import { presentDAppSite } from '../../services/dapp-site'
 import { buildSigningSummaryReviewModel } from '../../services/signing-review'
 import {
@@ -35,6 +36,7 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
+import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
@@ -80,6 +82,11 @@ export function LedgerSign() {
       : view?.purpose === 'confidential-order-status'
         ? t('hardware.authorizeTracking')
         : undefined
+  const clusterTitle =
+    view?.clusterTransfer === undefined
+      ? undefined
+      : ledgerSigningStepTitle(view.summary, { clusterTransfer: view.clusterTransfer, t })
+  const walletTitle = purposeTitle ?? clusterTitle
   useEffect(() => {
     let disposed = false
     const query = new URLSearchParams(location.hash.split('?')[1] ?? '')
@@ -111,11 +118,7 @@ export function LedgerSign() {
     if (!view) return
     const cancel = () => {
       abort.current?.abort()
-      if (!terminal.current) {
-        void cancelLedgerSigningView(view).catch(() => {})
-        if (view.family === 'evm' && view.transactionId)
-          void swapApprovalContinuationClient.clear(view.transactionId).catch(() => {})
-      }
+      if (!terminal.current) void cancelLedgerSigningView(view).catch(() => {})
     }
     const timer = setTimeout(
       () => {
@@ -187,10 +190,8 @@ export function LedgerSign() {
   const close = async () => {
     abort.current?.abort()
     if (view && !terminal.current) await cancelLedgerSigningView(view).catch(() => {})
-    if (view?.family === 'evm' && view.transactionId && !terminal.current)
-      await swapApprovalContinuationClient.clear(view.transactionId).catch(() => {})
     terminal.current = true
-    window.close()
+    await closeHardwareSignSurface()
   }
   const sign = async (transport: LedgerTransport, knownDevice?: DiscoveredDevice) => {
     if (!view || signing.current || terminal.current || Date.now() >= view.expiresAt) return
@@ -255,22 +256,6 @@ export function LedgerSign() {
       signing.current = false
     }
   }
-  const continueSwap = async () => {
-    if (!swapApprovalId) return
-    try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'CONTINUE_LEDGER_SWAP_IN_PANEL',
-        transactionId: swapApprovalId
-      })
-      if (response?.result === true) {
-        window.close()
-        return
-      }
-    } catch {
-      // The side panel may have been closed while the Ledger tab was active.
-    }
-    navigate(`/swap?resumeApproval=${encodeURIComponent(swapApprovalId)}`)
-  }
   if (step === 'review' && view) {
     const site = presentDAppSite(view.origin)
     const network = resolveLedgerSigningNetworkPresentation(view.scope.chainId, {
@@ -320,7 +305,7 @@ export function LedgerSign() {
         typedDataJson={
           view.request.kind === 'typed-data' ? JSON.stringify(view.request.typedData) : undefined
         }
-        walletTitle={purposeTitle}
+        walletTitle={walletTitle}
         confirmLabel={presentation.label ? t('hardware.connectLedger') : undefined}
         confirmLoading={presentation.loading}
         onReject={() => void close()}
@@ -339,7 +324,7 @@ export function LedgerSign() {
   }
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title={purposeTitle ?? t('hardware.signWith', { device: 'Ledger' })} />
+      <PageHeader title={walletTitle ?? t('hardware.signWith', { device: 'Ledger' })} />
       {step === 'loading' ? (
         <div
           role="status"
@@ -401,7 +386,10 @@ export function LedgerSign() {
       )}
       <div className="page-footer space-y-2">
         {step === 'success' && swapApprovalId && (
-          <Button className="w-full" onClick={() => void continueSwap()}>
+          <Button
+            className="w-full"
+            onClick={() => void swapApprovalContinuationClient.resume(swapApprovalId, navigate)}
+          >
             {t('activity.continueSwap')}
           </Button>
         )}

@@ -4,18 +4,43 @@ export const hardwareMessages = {
   ledgerSigning: ['Ledger signing', 'Ledger 서명', 'Ledger 簽署'],
   connectLedger: ['Connect Ledger', 'Ledger 연결', '連接 Ledger'],
   addLedgerNetworks: ['Add Ledger Networks', 'Ledger 네트워크 추가', '新增 Ledger 網路'],
-  addLedgerAccounts: ['Add Ledger Accounts', 'Ledger 계정 추가', '新增 Ledger 帳戶'],
-  newLedgerWallet: ['New Ledger Wallet', '새 Ledger 지갑', '新 Ledger 錢包'],
-  addAccounts: ['Add Accounts', '계정 추가', '新增帳戶'],
   chains: ['Chains', '체인', '區塊鏈'],
   added: ['Added', '추가됨', '已新增'],
-  ledgerAccountsAdded: [
-    'Ledger accounts added',
-    'Ledger 계정이 추가되었습니다',
-    '已新增 Ledger 帳戶'
+  ledgerNetworksAdded: [
+    'Ledger networks added',
+    'Ledger 네트워크가 추가되었습니다',
+    '已新增 Ledger 網路'
   ],
+  ledgerWalletAdded: ['Ledger account added', 'Ledger 계정이 추가되었습니다', '已新增 Ledger 帳戶'],
   walletCheck: ['Wallet check: {error}', '지갑 확인: {error}', '錢包檢查：{error}'],
   walletCheckFailed: ['Wallet check failed', '지갑 확인 실패', '錢包檢查失敗'],
+  extendIncognito: ['Add Incognito network', 'Incognito 네트워크 추가', '新增 Incognito 網路'],
+  verifyNear: ['Enable NEAR Incognito', 'NEAR Incognito 활성화', '啟用 NEAR Incognito'],
+  verifyNearOffline: [
+    'Sign a 0 NEAR transfer to yourself and a NEP-413 message offline. Reconnect to save the verified address. Nothing will be broadcast.',
+    '자신에게 보내는 0 NEAR 전송과 NEP-413 메시지에 오프라인으로 서명한 후 다시 연결해 주소를 저장하세요. 네트워크에 전송하지 않습니다.',
+    '離線簽署一筆給自己的 0 NEAR 轉帳和 NEP-413 訊息。重新連線後儲存已驗證的地址。不會廣播。'
+  ],
+  verifyNearTransaction: [
+    'Sign the offline 0 NEAR transfer',
+    '오프라인 0 NEAR 전송에 서명하세요',
+    '請簽署離線 0 NEAR 轉帳'
+  ],
+  verifyNearMessage: [
+    'Sign the NEP-413 test message',
+    'NEP-413 테스트 메시지에 서명하세요',
+    '請簽署 NEP-413 測試訊息'
+  ],
+  verifyNearReconnect: [
+    'Both signatures verified. Reconnect your Ledger to check the address again.',
+    '서명 두 개를 확인했습니다. Ledger를 다시 연결해 주소를 확인하세요.',
+    '兩項簽名已驗證。請重新連接 Ledger 以核對地址。'
+  ],
+  verifyNearDone: [
+    'NEAR Incognito enabled.',
+    'NEAR Incognito가 활성화되었습니다.',
+    '已啟用 NEAR Incognito。'
+  ],
   ledgerWalletError: ['Ledger wallet: {error}', 'Ledger 지갑: {error}', 'Ledger 錢包：{error}'],
   ledgerAccountUnavailable: [
     'Ledger account unavailable',
@@ -84,6 +109,71 @@ export const hardwareMessages = {
     'Ledger에서 다른 화면을 닫은 후 다시 시도하세요.',
     '請先關閉 Ledger 上的其他畫面，再試一次。'
   ],
+  ledgerDisconnected: [
+    'Ledger disconnected. Reconnect and unlock it, then try again.',
+    'Ledger 연결이 끊어졌습니다. 다시 연결하고 잠금을 해제한 다음 다시 시도하세요.',
+    'Ledger 已中斷連線。請重新連接並解鎖後再試一次。'
+  ],
+  ledgerSameDeviceMissing: [
+    'Could not find the same Ledger. Connect it again.',
+    '같은 Ledger를 찾지 못했습니다. 다시 연결하세요.',
+    '找不到同一台 Ledger。請重新連接。'
+  ],
+  ledgerAccountChanged: [
+    'Ledger account changed. Select the account again.',
+    'Ledger 계정이 변경되었습니다. 계정을 다시 선택하세요.',
+    'Ledger 帳戶已變更。請重新選擇帳戶。'
+  ],
+  unlockLedgerRetry: [
+    'Unlock your Ledger, then try again.',
+    'Ledger 잠금을 해제한 다음 다시 시도하세요.',
+    '請解鎖您的 Ledger，然後再試一次。'
+  ],
+  ledgerNoResponse: [
+    'Your Ledger did not respond. Check the device, then try again.',
+    'Ledger가 응답하지 않았습니다. 기기를 확인한 다음 다시 시도하세요.',
+    'Ledger 沒有回應。請檢查裝置後再試一次。'
+  ],
+  openLedgerAppRetry: [
+    'Open the {app} app on your Ledger, then try again.',
+    'Ledger에서 {app} 앱을 연 다음 다시 시도하세요.',
+    '請在 Ledger 上開啟 {app} 應用程式，然後再試一次。'
+  ],
+  ledgerImportFailed: [
+    'Could not continue with this Ledger. Check the device, then try again.',
+    '이 Ledger로 계속할 수 없습니다. 기기를 확인한 다음 다시 시도하세요.',
+    '無法繼續使用此 Ledger。請檢查裝置後再試一次。'
+  ],
+  ledgerActionRefused: [
+    'The action was cancelled on your Ledger. Try again and approve it on the device.',
+    'Ledger에서 작업이 취소되었습니다. 다시 시도하고 기기에서 승인하세요.',
+    '已在 Ledger 上取消此操作。請再試一次，並在裝置上核准。'
+  ],
+  ledgerAppMissing: [
+    'The {app} app is not installed on this Ledger. Install it in Ledger Wallet, then try again.',
+    '이 Ledger에 {app} 앱이 설치되어 있지 않습니다. Ledger Wallet에서 설치한 다음 다시 시도하세요.',
+    '此 Ledger 尚未安裝 {app} 應用程式。請在 Ledger Wallet 中安裝後再試一次。'
+  ],
+  ledgerAppMissingGeneric: [
+    'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.',
+    '이 체인용 앱이 Ledger에 설치되어 있지 않습니다. Ledger Wallet에서 설치한 다음 다시 시도하세요.',
+    '此鏈所需的應用程式尚未安裝在 Ledger 上。請在 Ledger Wallet 中安裝後再試一次。'
+  ],
+  ledgerLostStatus: [
+    'Your Ledger did not finish this request. Unlock the device, keep the correct app open, and try again.',
+    'Ledger가 이 요청을 완료하지 못했습니다. 기기 잠금을 해제하고 올바른 앱을 연 상태로 다시 시도하세요.',
+    'Ledger 未完成此請求。請解鎖裝置、保持正確的應用程式開啟，然後再試一次。'
+  ],
+  ledgerLostStatusApp: [
+    'The {app} app did not finish this request. Unlock your Ledger, keep {app} open, and try again.',
+    '{app} 앱이 이 요청을 완료하지 못했습니다. Ledger 잠금을 해제하고 {app}을 연 상태로 다시 시도하세요.',
+    '{app} 應用程式未完成此請求。請解鎖 Ledger、保持 {app} 開啟，然後再試一次。'
+  ],
+  nanoSUnsupported: [
+    'Ledger Nano S is not supported by the Zcash app.',
+    'Zcash 앱은 Ledger Nano S를 지원하지 않습니다.',
+    'Zcash 應用程式不支援 Ledger Nano S。'
+  ],
   selectAccount: ['Select an account', '계정 선택', '選擇帳戶'],
   accountNumber: ['Account {index}', '계정 {index}', '帳戶 {index}'],
   derivationMode: ['Derivation mode', '파생 방식', '衍生模式'],
@@ -134,9 +224,9 @@ export const hardwareMessages = {
   ],
   loadingNear: ['Loading NEAR accounts', 'NEAR 계정 불러오는 중', '正在載入 NEAR 帳戶'],
   nearUnavailable: [
-    'Named NEAR accounts are unavailable.',
-    '이름이 있는 NEAR 계정을 불러올 수 없습니다.',
-    '無法取得具名 NEAR 帳戶。'
+    'Named and bound NEAR accounts are unavailable.',
+    '이름이 있거나 연결된 NEAR 계정을 불러올 수 없습니다.',
+    '無法取得具名或綁定的 NEAR 帳戶。'
   ],
   unavailable: ['Unavailable', '사용 불가', '無法取得'],
   activityFound: ['Activity found', '활동 내역 있음', '有交易記錄'],
@@ -310,6 +400,11 @@ export const hardwareMessages = {
     'Authorize Shield status tracking',
     'Shield 상태 추적 승인',
     '授權追蹤 Shield 狀態'
+  ],
+  clusterTransfer: [
+    'Transfer {current}/{total}',
+    '전송 {current}/{total}',
+    '轉帳 {current}/{total}'
   ],
   loadingRequest: ['Loading signing request', '서명 요청 불러오는 중', '正在載入簽署請求'],
   requestExpired: [

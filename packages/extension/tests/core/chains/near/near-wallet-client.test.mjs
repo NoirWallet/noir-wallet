@@ -30,6 +30,7 @@ const graph = createNearTransferGraph({
     receiverId: recipient,
     depositYocto: amountRaw,
     estimatedFeeYocto: '44636512500000000000',
+    expectedFeeYocto: '44636512500000000000',
     maximumFeeYocto: '446365125000000000000',
     storageReserveYocto: '1000000000000000000000',
     totalRequiredYocto: '2001446365125000000000000',
@@ -56,7 +57,8 @@ function review(receiverId = recipient) {
     graph,
     debit: {
       maximumFeeRaw: '446365125000000000000',
-      storageReserveRaw: '1000000000000000000000'
+      storageReserveRaw: '1000000000000000000000',
+      attachedDepositsRaw: '0'
     },
     review: {
       chainId,
@@ -93,7 +95,8 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
     graph: { root: { id: transactionId, status: 'prepared' } },
     debit: {
       maximumFeeRaw: '446365125000000000000',
-      storageReserveRaw: '1000000000000000000000'
+      storageReserveRaw: '1000000000000000000000',
+      attachedDepositsRaw: '0'
     },
     review: { chainId, summary: { schema: 'near.transaction.v1' } }
   })
@@ -115,6 +118,80 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
   await expect(
     forgedDebit.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw })
   ).rejects.toMatchObject({ code: 'invalid-response' })
+})
+
+test('accepts a NEAR Intents protocol graph for a Gas Station deposit review', async () => {
+  const protocolGraph = createNearTransferGraph({
+    prepared: {
+      chainId,
+      accountIndex: 0,
+      signerId,
+      publicKey,
+      receiverId: recipient,
+      depositYocto: amountRaw,
+      estimatedFeeYocto: '44636512500000000000',
+      expectedFeeYocto: '44636512500000000000',
+      maximumFeeYocto: '446365125000000000000',
+      storageReserveYocto: '1000000000000000000000',
+      totalRequiredYocto: '2001446365125000000000000',
+      transaction: {
+        chainId,
+        accountIndex: 0,
+        signerId,
+        receiverId: recipient,
+        nonce: '42',
+        blockHash,
+        actions: [{ type: 'transfer', depositYocto: amountRaw }]
+      }
+    },
+    scope: { keyDomainId: 'key-domain:near', accountId: 'account:near:0' },
+    transactionId,
+    segmentId: 'segment:near:client',
+    assets,
+    createdAt: 1_000,
+    chainAccountId: 'chain-account:near:0',
+    nearIntents: {
+      binding: {
+        schemaVersion: 1,
+        provider: 'near-intents',
+        kind: 'swap',
+        userAction: 'gas-station-deposit',
+        depositAddress: recipient,
+        refundAddress: signerId,
+        expiresAt: 10_000,
+        origin: {
+          chainId,
+          assetId: `${chainId}/slip44:397`,
+          protocolAssetId: 'nep141:near'
+        },
+        destination: {
+          chainId: 'eip155:1',
+          assetId: 'eip155:1/slip44:60',
+          protocolAssetId: 'nep141:eth.omft.near',
+          recipient: '0x1111111111111111111111111111111111111111',
+          expectedAmountRaw: '1',
+          minimumAmountRaw: '1'
+        }
+      },
+      segmentIds: {
+        relay: 'segment:near:client:relay',
+        destination: 'segment:near:client:destination',
+        refund: 'segment:near:client:refund'
+      }
+    }
+  })
+  const client = createNearWalletClient(async () => ({
+    result: { ...review(), graph: protocolGraph }
+  }))
+
+  await expect(
+    client.prepareTransfer(
+      { assetId: `${chainId}/slip44:397`, recipient, amountRaw },
+      { nearIntentsBinding: protocolGraph.root.intent.protocol }
+    )
+  ).resolves.toMatchObject({
+    graph: { root: { kind: 'swap', status: 'prepared' } }
+  })
 })
 
 test('rejects malformed input and non-canonical runtime errors before UI use', async () => {

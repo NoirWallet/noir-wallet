@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { HDKey } from '@scure/bip32'
+import { payments } from 'bitcoinjs-lib'
+import { testCredentialRepositories, testDevice } from '../../hardware/test-device.mjs'
 
 import { createMultiAccountsHardwareCredential } from '../../../../src/core/wallet/hardware-wallet-data.ts'
 import { BitcoinAddressDerivationRouter } from '../../../../src/infrastructure/keyring/bitcoin-address-derivation-router.ts'
@@ -90,6 +93,40 @@ async function setup() {
 }
 
 test.describe('Bitcoin address derivation router', () => {
+  test('binds registered device change to the authenticated active account', async () => {
+    const path = "m/84'/0'/0'"
+    const root = HDKey.fromMasterSeed(new Uint8Array(32).fill(6)).derive(path)
+    const payment = suffix =>
+      payments.p2wpkh({ pubkey: Buffer.from(root.derive(`m/${suffix}`).publicKey) }).address
+    const keyDomainId = 'key-domain:bitcoin:test'
+    const chainAccount = {
+      scope: { keyDomainId, accountId: 'account:bitcoin:test', chainId: CHAIN_ID },
+      derivation: { scheme: 'bip84', path },
+      identity: { kind: 'account-identifier', value: payment('0/0') },
+      createdAt: 1
+    }
+    const options = await testCredentialRepositories(
+      {
+        generationId: 'generation:bitcoin:test',
+        keyDomainSource: { kind: 'hardware', ...testDevice },
+        chainAccount
+      },
+      { address: chainAccount.identity.value, publicKey: root.publicExtendedKey }
+    )
+    const router = new BitcoinAddressDerivationRouter(options)
+    await expect(
+      router.deriveAddress(keyDomainId, derivationInput({ addressIndex: 0 }))
+    ).resolves.toMatchObject({ address: payment('0/0') })
+    const change = derivationInput({ change: true, addressIndex: 3 })
+    await expect(router.deriveAddress(keyDomainId, change)).resolves.toMatchObject({
+      address: payment('1/3'),
+      derivationPath: `${path}/1/3`
+    })
+    const snapshot = await options.storageRepository.getSnapshot()
+    snapshot.manifest.activeAccount.accountId = 'account:bitcoin:changed'
+    await expect(router.deriveAddress(keyDomainId, change)).rejects.toThrow('active chain account')
+  })
+
   test('derives hardware receive/change addresses without invoking software WASM', async () => {
     const { credentialRepository, storageRepository, result } = await setup()
     let softwareCalls = 0

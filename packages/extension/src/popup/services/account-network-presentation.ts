@@ -3,10 +3,13 @@ import { detectZcashAddressType } from '@/lib/zcash-memo'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
+import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type {
   AccountNetworkAddressView,
-  AccountNetworkView
+  AccountNetworkView,
+  getIncognito
 } from '@/popup/services/account-networks-client'
+import type { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 
 export function accountNetworkLabel(network: AccountNetworkView): string {
   if (network.chain.family === 'zcash') return 'Zcash'
@@ -23,24 +26,28 @@ export function zcashSettingsPath(walletId: string, accountId: string): string {
   return `/zcash-settings?${new URLSearchParams({ walletId, accountId })}`
 }
 
-export function addIncognitoNetworkPath(walletId: string, accountId: string): string {
-  return `/account-networks?${new URLSearchParams({ walletId, accountId, add: 'evm' })}`
+export function addIncognitoNetworkPath(
+  walletId: string,
+  accountId: string,
+  add: AccountNetworkFamily
+): string {
+  return `/account-networks?${new URLSearchParams({ walletId, accountId, add })}`
 }
 
-export function evmExecutionAddresses(networks: readonly AccountNetworkView[]): {
-  readonly mainAddress?: string
-  readonly privateAddress?: string
-} {
-  const network =
-    networks.find(entry => entry.chain.family === 'evm' && entry.privateExecutionAddress) ??
-    networks.find(entry => entry.chain.family === 'evm')
-  if (!network) return {}
-  const mainAddress =
-    network.addresses.find(address => address.preferredForReceive)?.value ??
-    network.addresses[0]?.value
+export function incognitoPresentation(
+  incognito: ReturnType<typeof getIncognito>,
+  status: ReturnType<typeof useIncognitoSetup>['status'],
+  cached = false
+) {
+  const hasAddress = incognito.networks.length > 0
+  const enabled = incognito.requiresBinding
+    ? hasAddress
+    : incognito.canSetup && (cached || status === 'complete')
   return {
-    ...(mainAddress ? { mainAddress } : {}),
-    ...(network.privateExecutionAddress ? { privateAddress: network.privateExecutionAddress } : {})
+    enabled,
+    showAddresses: enabled && hasAddress,
+    canStartSetup:
+      incognito.canSetup && !enabled && (status === 'available' || status === 'complete')
   }
 }
 
@@ -96,7 +103,12 @@ export function receivingAddresses(
   legacyExpanded = true,
   preferredScheme?: AccountNetworkAddressView['scheme']
 ) {
-  const addresses = [...(network?.addresses ?? [])]
+  const storedAddresses = [...(network?.addresses ?? [])]
+  const selectedNearAddress =
+    network?.chain.family === 'near'
+      ? (storedAddresses.find(address => address.preferredForReceive) ?? storedAddresses[0])
+      : undefined
+  const addresses = selectedNearAddress ? [selectedNearAddress] : storedAddresses
   const quantumSafe = network?.chain.family === 'zcash' && bonsai
   if (network?.chain.family === 'zcash')
     addresses.sort(

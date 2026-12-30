@@ -1,6 +1,7 @@
 import { createEvmWalletRuntimeError, type EvmWalletRuntimeError } from '@/core/chains/evm'
 import { KeyringError } from '@/core/keyring/ports'
 import { EvmRpcError, EvmTransactionError } from '@/infrastructure/chains/evm'
+import { isUserRejectedSigning } from '@/lib/signing-rejection'
 
 export function mapEvmWalletRuntimeError(
   error: unknown,
@@ -35,9 +36,6 @@ export function mapEvmWalletRuntimeError(
   }
   if (error instanceof EvmTransactionError && error.code === 'minimum-return-not-met') {
     return createEvmWalletRuntimeError('minimum-return-not-met')
-  }
-  if (error instanceof EvmTransactionError && error.code === 'nonce-recovery-required') {
-    return createEvmWalletRuntimeError('nonce-recovery-required')
   }
   if (error instanceof EvmTransactionError && error.code === 'nonce-queue-unavailable') {
     return createEvmWalletRuntimeError('nonce-queue-unavailable')
@@ -80,6 +78,9 @@ export function mapEvmWalletRuntimeError(
     ].includes(error.message)
   ) {
     return createEvmWalletRuntimeError('review-unavailable')
+  }
+  if (isUserRejectedSigning(error)) {
+    return createEvmWalletRuntimeError('user-rejected')
   }
   return createEvmWalletRuntimeError('request-failed')
 }

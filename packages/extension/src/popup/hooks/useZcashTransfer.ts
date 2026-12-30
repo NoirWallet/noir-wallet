@@ -21,12 +21,18 @@ import { rheaQuoteTerms } from '@/popup/services/quote-review'
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
+import {
+  handoffWalletConfirm,
+  signWalletPczt,
+  usesWalletSigning
+} from '@/popup/services/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { classifyError } from '@/lib/errors'
 import { useWalletStore } from '@/store/wallet-store'
-import { useAccountDataStore } from '@/store/account-data-store'
+import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { useActiveZcashBalance, useZcashFundingOptions } from './usePortfolioSnapshot'
 import {
   useTransactionResultStore,
@@ -259,6 +265,7 @@ export function useZcashTransfer({
     accountDisplayNames
   )
   const isHardwareWallet = isZcashHardwareKeySource(currentWallet?.keySource)
+  const hostedSigning = usesWalletSigning(currentWallet?.keySource)
   const recipientInput = resolveZcashSendRecipientInput(toAddress, currentNetwork)
   const znsInput = recipientInput.recipient?.kind === 'zns' ? recipientInput.recipient.name : null
   const zns = useZnsResolve(active && !isSelfMove ? znsInput : null)
@@ -411,7 +418,6 @@ export function useZcashTransfer({
     isSelfMove &&
     (isConfidentialMove
       ? currentNetwork !== 'mainnet' ||
-        isHardwareWallet ||
         !currentAccount?.addresses.transparent ||
         !currentAccount?.addresses[fundingSource] ||
         Boolean(moveUnavailableReason)
@@ -580,8 +586,9 @@ export function useZcashTransfer({
     fundingSource,
     feeTier,
     enabled: usesNu8Transfer
-      ? receiverQuoteEnabled
-      : active &&
+      ? receiverQuoteEnabled && (showReview || maxSelected)
+      : showReview &&
+        active &&
         balanceKnown &&
         !syncBlocked &&
         !sendPrivately &&
@@ -749,7 +756,7 @@ export function useZcashTransfer({
         : getFundingAmountError(
             amount,
             sourceBalance,
-            isNu8 || sendPrivately ? null : feeAdjustedAvailable
+            isNu8 || sendPrivately || !feeReady ? null : feeAdjustedAvailable
           )
   const amountErrorCopy =
     (coverDebitExceedsBalance ? t('swap.insufficientAsset', { symbol: 'ZEC' }) : undefined) ??
@@ -786,6 +793,10 @@ export function useZcashTransfer({
     setReviewedTransfer(isConfidentialMove ? null : { amount, fee: selectedFeeZec, quoteKey })
     setReviewFeeRefreshed(false)
   }
+  useEffect(() => {
+    if (!showReview || isConfidentialMove || !feeReady || reviewedTransfer) return
+    captureTransferReview()
+  }, [feeReady, isConfidentialMove, reviewedTransfer, showReview])
   const confirmationKey = JSON.stringify([
     privacyScope,
     routeIdentity,
@@ -952,9 +963,9 @@ export function useZcashTransfer({
       )
       return
     }
-    if (recipientReady && !moveUnavailable && isValidAmount && feeReady && !memoUnsupported) {
+    if (recipientReady && !moveUnavailable && isValidAmount && !memoUnsupported) {
       if (isConfidentialMove) beginMoveReview()
-      captureTransferReview()
+      else if (feeReady) captureTransferReview()
       setShowReview(true)
     }
   }
@@ -978,6 +989,7 @@ export function useZcashTransfer({
       return
     const activeScope = getActiveAccountScopeKey()
     if (!activeScope) return
+    let handedOffMoveQuote = false
     confirmationInFlight.current = true
     if (isConfidentialMove) moveQuoteSubmitting.current = reviewedMoveQuote?.quoteId ?? null
     setReviewFeeRefreshed(false)
@@ -1025,6 +1037,13 @@ export function useZcashTransfer({
         return
       }
       const { payment, feeQuote } = checked
+      assertActiveAccountScope(activeScope)
+      let confidentialMove:
+        | Pick<
+            Parameters<typeof sendTransaction>[0],
+            'displayTo' | 'quoteBinding' | 'monitorParams'
+          >
+        | undefined
       if (isSelfMove) {
         const wallet = useWalletStore.getState()
         if (isConfidentialMove) {
@@ -1055,6 +1074,19 @@ export function useZcashTransfer({
             invalidateMoveQuote()
             throw new Error('Quote changed. Review again.')
           }
+          confidentialMove = {
+            displayTo: review.destination.recipient,
+            quoteBinding: review.quoteBinding,
+            monitorParams: {
+              depositAddress: review.depositAddress,
+              tokenInSymbol: 'ZEC',
+              tokenOutSymbol: 'ZEC',
+              amountOut: formatBaseUnitDecimalAmount(review.expectedOutputRaw, ZEC_DECIMALS),
+              actionName: actionLabel,
+              originChain: 'zcash',
+              destinationChain: 'zcash'
+            }
+          }
         } else {
           const currentMove = resolveZcashSelfTransfer(
             wallet.getCurrentAccount()?.addresses,
@@ -1073,27 +1105,65 @@ export function useZcashTransfer({
         }
       }
 
-      // Hardware wallets sign via QR codes in a dedicated tab (camera access
-      // and the multi-step flow don't survive in a popup)
       if (isHardwareWallet) {
         assertActiveAccountScope(activeScope)
         if (!currentWallet || !currentAccount) return
         setShowReview(false)
         const request = {
-          kind: 'send' as const,
+          kind: confidentialMove ? 'swap' : 'send',
           walletId: currentWallet.id,
           accountId: currentAccount.id,
           to: effectiveToAddress,
           amount,
           fundingSource,
-          maxTransfer: maxSelected && isMaxFeeMode,
-          memo: effectiveMemo,
+          ...(confidentialMove ?? {
+            maxTransfer: maxSelected && isMaxFeeMode,
+            memo: effectiveMemo
+          }),
           marginalFeeZats: payment.marginalFeeZats,
           feeQuoteId: payment.feeQuoteId,
           feeTier
+        } satisfies Parameters<typeof openHardwareSignTab>[0]
+        if (hostedSigning) {
+          if (await handoffWalletConfirm(true)) return
+          setIsHardwareSigning(true)
+          try {
+            const txHash = await signWalletPczt({
+              request,
+              title: isSelfMove ? (actionLabel ?? 'Move') : 'Send',
+              network: currentNetwork === 'testnet' ? 'Zcash Testnet' : 'Zcash'
+            })
+            setResult(
+              {
+                type: 'zcash',
+                operation: isSelfMove ? 'move' : 'send',
+                step: 'submitted',
+                amount,
+                fromAddress,
+                toAddress: effectiveToAddress,
+                txHash,
+                accountKey: buildAccountKey(currentNetwork, currentWallet.id, currentAccount.id),
+                showFrom: true,
+                showTo: true
+              },
+              resultReturnPath,
+              retrySend
+            )
+            navigate('/transaction-result', {
+              replace: !isSelfMove && !resultNavigationState,
+              state: resultNavigationState
+            })
+          } catch (cause) {
+            toast.error(t('send.signingFailed'), classifyError(cause).userMessage)
+          } finally {
+            setIsHardwareSigning(false)
+          }
+          return
         }
+
         if (!isSidePanelSurface(window.location.search)) {
           await openHardwareSignTab(request)
+          handedOffMoveQuote = Boolean(confidentialMove)
           window.close()
           return
         }
@@ -1176,25 +1246,7 @@ export function useZcashTransfer({
         amount,
         from: fromAddress,
         fromType: fundingSource,
-        ...(isConfidentialMove && reviewedMoveQuote
-          ? {
-              txType: 'swap' as const,
-              displayTo: reviewedMoveQuote.destination.recipient,
-              quoteBinding: reviewedMoveQuote.quoteBinding,
-              monitorParams: {
-                depositAddress: reviewedMoveQuote.depositAddress,
-                tokenInSymbol: 'ZEC',
-                tokenOutSymbol: 'ZEC',
-                amountOut: formatBaseUnitDecimalAmount(
-                  reviewedMoveQuote.expectedOutputRaw,
-                  ZEC_DECIMALS
-                ),
-                actionName: actionLabel,
-                originChain: 'zcash',
-                destinationChain: 'zcash'
-              }
-            }
-          : {}),
+        ...(confidentialMove && { ...confidentialMove, txType: 'swap' as const }),
         expectedAccountKey: executionScope.accountKey,
         memo: effectiveMemo,
         fee: reviewedFee,
@@ -1236,7 +1288,7 @@ export function useZcashTransfer({
         classifyError(cause).userMessage
       )
     } finally {
-      moveQuoteSubmitting.current = null
+      if (!handedOffMoveQuote) moveQuoteSubmitting.current = null
       confirmationInFlight.current = false
       setConfirmationPhase('idle')
     }
@@ -1258,9 +1310,7 @@ export function useZcashTransfer({
     (moveQuoteLoading ||
       (sendPrivately
         ? Boolean(previewKey && !privatePreviewReady && !privatePreviewError)
-        : feeCalculating ||
-          (maxSelected && maxTransfer.loading) ||
-          (isValidAmount && resolvingRecipientName)))
+        : (maxSelected && maxTransfer.loading) || (isValidAmount && resolvingRecipientName)))
   const actionDisabled =
     !active ||
     !recipientReady ||
@@ -1269,7 +1319,7 @@ export function useZcashTransfer({
     (isConfidentialMove && !moveQuoteReady) ||
     !isValidAmount ||
     memoUnsupported ||
-    (sendPrivately ? !privatePreviewReady : !feeReady) ||
+    (sendPrivately ? !privatePreviewReady : false) ||
     syncBlocked ||
     (isTransparentToShieldMove && !hasEnoughTransparentBalanceToShield(shieldableBalance))
   const reviewDisplay = useReviewSnapshot(showReview && isConfirming ? privacyScope : null, {
@@ -1307,6 +1357,9 @@ export function useZcashTransfer({
   }
   const privatePreviewNotice = getSwapQuoteNotice(privatePreviewError, t)
   const moveQuoteNotice = getSwapQuoteNotice(moveQuoteError, t)
+  const keyNotice = useNearAccessKeyUnavailableNotice(
+    sendPrivately ? privatePreviewError : isConfidentialMove ? moveQuoteError : null
+  )
   const displayedBalance = isTransparentToShieldMove ? shieldableBalance : sourceBalance.available
   const reviewNotice =
     waitingNotice ??
@@ -1317,13 +1370,15 @@ export function useZcashTransfer({
         : nativeMoveMax && feeCalculating
           ? null
           : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
-            ? !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
-              ? {
-                  message: moveQuoteNotice ?? moveQuoteError ?? t('swap.quoteExpired'),
-                  tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
-                  onRetry: moveQuoteError === NO_SWAP_ROUTE_NOTICE ? undefined : retryMoveQuote
-                }
-              : null
+            ? keyNotice
+              ? keyNotice
+              : !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
+                ? {
+                    message: moveQuoteNotice ?? moveQuoteError ?? t('swap.quoteExpired'),
+                    tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
+                    onRetry: moveQuoteError === NO_SWAP_ROUTE_NOTICE ? undefined : retryMoveQuote
+                  }
+                : null
             : hasAmountError
               ? { message: amountErrorCopy }
               : feeError
@@ -1468,7 +1523,7 @@ export function useZcashTransfer({
       moveUnavailable
         ? {
             message: moveUnavailableReason
-              ? t('send.noKeystoneTransparent')
+              ? t('send.transparentUnavailable')
               : t('send.balanceUnavailable')
           }
         : null,
@@ -1535,18 +1590,20 @@ export function useZcashTransfer({
           : null,
       feeError:
         waitingNotice ??
-        (!sendPrivately && !amountErrorCopy && feeError
+        (!sendPrivately && !showReview && maxSelected && feeError
           ? { message: feeErrorMessage, onRetry: feeErrorRetry }
           : null),
       error:
-        sendPrivately && privatePreviewError
-          ? {
-              message: privatePreviewNotice ?? privatePreviewError,
-              tone: privatePreviewNotice ? ('muted' as const) : undefined,
-              onRetry:
-                privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
-            }
-          : null
+        sendPrivately && keyNotice
+          ? keyNotice
+          : sendPrivately && privatePreviewError
+            ? {
+                message: privatePreviewNotice ?? privatePreviewError,
+                tone: privatePreviewNotice ? ('muted' as const) : undefined,
+                onRetry:
+                  privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+              }
+            : null
     },
     action: {
       label: actionLabel,
@@ -1569,6 +1626,7 @@ export function useZcashTransfer({
         { showSign: true }
       ),
       memo: effectiveMemo,
+      fee: isConfidentialMove ? selectedFeeZec : (reviewedTransfer?.fee ?? selectedFeeZec),
       feeControl,
       fixedFee: isNu8
         ? { amount: fixedFee ?? reviewedTransfer?.fee ?? null, loading: false }

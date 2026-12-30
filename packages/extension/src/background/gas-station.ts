@@ -1,15 +1,28 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
+import {
+  getEvmNetworkConfigs,
+  getNearNetworkConfig,
+  getSolanaNetworkConfig
+} from '@/config/networks'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { NearRpcError } from '@/infrastructure/chains/near'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
+import {
+  GasStationBindingFailure,
+  type GasStationBindingFailureCode
+} from '@/lib/gas-station-binding-failure'
+import { isGasStationNearProof } from '@/lib/gas-station-near-proof'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { resolveGasStationPrimaryAccountFromSnapshot } from './gas-station-signer-model'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
-import type { Network } from '@/types'
+import type { FundingSource, Network } from '@/types'
+import { resolveZcashOneClickViewer } from './one-click-status-signing'
 import {
   GasStationApi,
   type ChainFamily,
@@ -19,11 +32,25 @@ import {
 import { NoirApiError } from '@/services/noir-api-client'
 import { getNoirAccountToken } from './noir-account-token'
 import { credentialSession } from './credential-session'
+import { backgroundSwapTokenCatalog } from './swap-token-catalog'
+import {
+  findGasStationWithdrawCatalogToken,
+  resolveGasStationWithdrawFamily
+} from '@/popup/pages/gas-station/withdraw-modal/assets'
+import {
+  isGasStationWithdrawRecipient,
+  normalizeGasStationWithdrawRecipient
+} from '@/lib/gas-station-withdrawal-recipient'
 import {
   deriveEvmGasStationPrivateAddress,
+  deriveNearGasStationPrivateAddress,
   gasStationSignerFields,
   signEvmGasStationMessage,
+  resolveGasStationWalletAddress,
+  resolvePrimaryGasStationSigner,
   signGasStationIdentity,
+  signGasStationWalletIdentity,
+  signNearGasStationMessage,
   supportsGasStationSigning
 } from './gas-station-signer'
 
@@ -40,7 +67,22 @@ function scopedGasStationApi(scope: Scope): GasStationApi {
   return api
 }
 
-type Intent = Pick<CreateWithdrawalRequest, 'chain' | 'token' | 'recipient' | 'amount'>
+type StablecoinIntent = {
+  chain: string
+  token: 'USDC' | 'USDT'
+  recipient: string
+  amount: string
+}
+type AssetIntent = {
+  asset_id: string
+  recipient: string
+  amount: string
+}
+type Intent = StablecoinIntent | AssetIntent
+
+function isAssetIntent(intent: Intent): intent is AssetIntent {
+  return 'asset_id' in intent
+}
 type Scope = { network: Network; keyDomainId: string; accountId: string }
 interface Dependencies {
   network: Network
@@ -64,7 +106,10 @@ let submittingId: string | null = null
 const RECOVERY_KEY = 'gas_station_withdrawal_recovery_v1'
 const RECOVERY_MS = 24 * 60 * 60_000
 const ZEC_SIGNATURE = /^[a-zA-Z0-9+/]{86}==$/
+const ZEC_SIGNER_ADDRESS = /^[0-9a-fA-F]{66}$/
 const EVM_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
+const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const SOLANA_SIGNER_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 interface Recovery {
   id: string
   scope: Scope
@@ -81,12 +126,37 @@ function isSignedWithdrawal(
   const hasFamily = signed.signer_family !== undefined
   const hasAddress = signed.signer_address !== undefined
   if (hasFamily !== hasAddress) return false
+  // Older in-session ZEC withdrawals omitted signer fields and used the base wallet.
   if (!hasFamily) return ZEC_SIGNATURE.test(signed.signature)
-  return (
+  if (
+    signed.signer_family === 'zec' &&
+    typeof signed.signer_address === 'string' &&
+    ZEC_SIGNER_ADDRESS.test(signed.signer_address) &&
+    ZEC_SIGNATURE.test(signed.signature)
+  ) {
+    return true
+  }
+  if (
     signed.signer_family === 'evm' &&
     typeof signed.signer_address === 'string' &&
     /^0x[0-9a-f]{40}$/.test(signed.signer_address) &&
     EVM_SIGNATURE.test(signed.signature)
+  ) {
+    return true
+  }
+  if (
+    signed.signer_family === 'near' &&
+    typeof signed.signer_address === 'string' &&
+    /^[a-z0-9_.-]{2,64}$/.test(signed.signer_address) &&
+    isGasStationNearProof(signed.public_key, signed.nonce, signed.signature)
+  ) {
+    return true
+  }
+  return (
+    signed.signer_family === 'solana' &&
+    typeof signed.signer_address === 'string' &&
+    SOLANA_SIGNER_ADDRESS.test(signed.signer_address) &&
+    SOLANA_SIGNATURE.test(signed.signature)
   )
 }
 function isRecovery(value: unknown): value is Recovery {
@@ -113,7 +183,7 @@ function isRecovery(value: unknown): value is Recovery {
       return false
     const intent = parseIntent(record.intent)
     return Object.entries(intent).every(
-      ([key, value]) => record.signed?.[key as keyof Intent] === value
+      ([key, value]) => record.signed?.[key as keyof CreateWithdrawalRequest] === value
     )
   } catch {
     return false
@@ -133,30 +203,79 @@ function units(value: string): bigint {
     BigInt((fraction + '000000').slice(0, 6))
   return negative ? -magnitude : magnitude
 }
+function parseAmount(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(value) ||
+    units(value) <= 0n
+  )
+    throw new Error('Invalid withdrawal intent')
+  return value
+}
+
 function parseIntent(input: unknown): Intent {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new Error('Invalid withdrawal intent')
   const fields = input as Record<string, unknown>
+  if (typeof fields.asset_id === 'string') {
+    if (fields.chain !== undefined || fields.token !== undefined)
+      throw new Error('Invalid withdrawal intent')
+    if (
+      !fields.asset_id ||
+      fields.asset_id.length > 512 ||
+      /[\s,]/.test(fields.asset_id) ||
+      typeof fields.recipient !== 'string' ||
+      !fields.recipient ||
+      fields.recipient.length > 128 ||
+      /[\s,]/.test(fields.recipient)
+    )
+      throw new Error('Invalid withdrawal intent')
+    return {
+      asset_id: fields.asset_id,
+      recipient: fields.recipient,
+      amount: parseAmount(fields.amount)
+    }
+  }
   if (
     typeof fields.chain !== 'string' ||
     !/^(eth|bnb|base|arb|op|pol|sol|near)$/.test(fields.chain) ||
     (fields.token !== 'USDC' && fields.token !== 'USDT') ||
-    typeof fields.recipient !== 'string' ||
-    typeof fields.amount !== 'string' ||
-    !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(fields.amount) ||
-    units(fields.amount) <= 0n
+    typeof fields.recipient !== 'string'
   )
     throw new Error('Invalid withdrawal intent')
-  const recipient = fields.chain === 'sol' ? fields.recipient : fields.recipient.toLowerCase()
-  if (
-    fields.chain === 'sol'
-      ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
-      : fields.chain === 'near'
-        ? !/^[a-z0-9_.-]{2,64}$/.test(recipient)
-        : !/^0x[0-9a-f]{40}$/.test(recipient)
-  )
+  const family = fields.chain === 'sol' ? 'solana' : fields.chain === 'near' ? 'near' : 'evm'
+  if (!isGasStationWithdrawRecipient(family, fields.recipient))
     throw new Error('Invalid withdrawal recipient')
-  return { chain: fields.chain, token: fields.token, recipient, amount: fields.amount }
+  return {
+    chain: fields.chain,
+    token: fields.token,
+    recipient: normalizeGasStationWithdrawRecipient(family, fields.recipient),
+    amount: parseAmount(fields.amount)
+  }
+}
+async function readWithdrawalSnapshot(
+  dependencies: Dependencies
+): Promise<NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>> {
+  const snapshot = await readActiveStorageV2Snapshot(dependencies.repository)
+  if (!snapshot) throw new Error('Withdrawal unavailable')
+  return snapshot
+}
+function isMainWalletWithdrawalScope(
+  snapshot: NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>,
+  scope: Scope
+): boolean {
+  return (
+    resolveGasStationPrimaryAccountFromSnapshot(snapshot, scope.network).keyDomainId ===
+    scope.keyDomainId
+  )
+}
+function assertStablecoinWithdrawalAccount(
+  snapshot: NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>,
+  scope: Scope,
+  intent: Intent | null
+): void {
+  if (intent && !isAssetIntent(intent) && !isMainWalletWithdrawalScope(snapshot, scope))
+    throw new Error('USDC and USDT withdrawals are available only for the main wallet')
 }
 async function assertScope(entry: Pending, dependencies: Dependencies): Promise<void> {
   const current = await dependencies.readActiveScope()
@@ -170,33 +289,67 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
       entry.unlockEpoch
   )
     throw new Error('Active account changed during withdrawal')
+  const snapshot = await readWithdrawalSnapshot(dependencies)
+  assertStablecoinWithdrawalAccount(snapshot, current, entry.intent)
 }
+async function resolveAssetWithdrawal(
+  intent: AssetIntent,
+  network: Network
+): Promise<{ family: 'evm' | 'solana' | 'near'; recipient: string; chain: string; token: string }> {
+  const catalog = await backgroundSwapTokenCatalog.read()
+  const token = findGasStationWithdrawCatalogToken(catalog, intent.asset_id, network)
+  const family = token ? resolveGasStationWithdrawFamily(token.blockchain, network) : null
+  if (!token || !family) throw new Error('Withdrawal destination or asset unavailable')
+  if (!isGasStationWithdrawRecipient(family, intent.recipient))
+    throw new Error('Invalid withdrawal recipient')
+  const recipient = normalizeGasStationWithdrawRecipient(family, intent.recipient)
+  return { family, recipient, chain: token.blockchain, token: token.symbol }
+}
+
 async function validate(
   entry: Pending,
   api: GasStationApi,
   dependencies: Dependencies
 ): Promise<void> {
   await assertScope(entry, dependencies)
-  const { chain, token, recipient, amount } = entry.intent
-  const family = chain === 'sol' ? 'solana' : chain === 'near' ? 'near' : 'evm'
-  const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
-  if (!local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient))
-    throw new Error('Withdrawal address does not belong to the active account')
+  const { recipient: rawRecipient, amount } = entry.intent
+  let family: string
+  let recipient: string
+  if (isAssetIntent(entry.intent)) {
+    const resolved = await resolveAssetWithdrawal(entry.intent, entry.scope.network)
+    family = resolved.family
+    recipient = resolved.recipient
+  } else {
+    family =
+      entry.intent.chain === 'sol' ? 'solana' : entry.intent.chain === 'near' ? 'near' : 'evm'
+    recipient = rawRecipient
+  }
   const [chains, bindings, balance] = await Promise.all([
-    api.chains(),
-    api.bindings([`${family}:${recipient}`]),
+    isAssetIntent(entry.intent) ? Promise.resolve([]) : api.chains(),
+    isAssetIntent(entry.intent) ? Promise.resolve(null) : api.bindings([`${family}:${recipient}`]),
     api.balance()
   ])
-  const enabled = chains.find(item => item.chain === chain)
-  if (
-    !enabled?.withdraw_enabled ||
-    enabled.chain_family !== family ||
-    !enabled.tokens.some(item => item.symbol === token && item.withdraw_enabled) ||
-    !bindings.items.some(
-      item => item.chain_family === family && item.address === recipient && item.bound
+  if (isAssetIntent(entry.intent)) {
+    if (!isGasStationWithdrawRecipient(family, recipient))
+      throw new Error('Invalid withdrawal recipient')
+  } else {
+    const local = await dependencies.readLocalAddresses(entry.scope.accountId, family)
+    if (
+      !local.some(address => (family === 'solana' ? address : address.toLowerCase()) === recipient)
     )
-  )
-    throw new Error('Withdrawal destination or asset unavailable')
+      throw new Error('Withdrawal address does not belong to the active account')
+    const stablecoin = entry.intent
+    const enabled = chains.find(item => item.chain === stablecoin.chain)
+    if (
+      !enabled?.withdraw_enabled ||
+      enabled.chain_family !== family ||
+      !enabled.tokens.some(item => item.symbol === stablecoin.token && item.withdraw_enabled) ||
+      !bindings?.items.some(
+        item => item.chain_family === family && item.address === recipient && item.bound
+      )
+    )
+      throw new Error('Withdrawal destination or asset unavailable')
+  }
   if (units(balance.debt) !== 0n || units(balance.available) < units(amount))
     throw new Error('Insufficient available Gas Station balance')
   await assertScope(entry, dependencies)
@@ -261,13 +414,17 @@ export function handleGasStationWithdrawal(
     if (message.action === 'prepare' || message.action === 'recover') {
       if (message.action === 'prepare' && pending.size >= 100)
         throw new Error('Too many pending withdrawals')
-      const intent = message.action === 'prepare' ? parseIntent(message.intent) : null
+      let intent = message.action === 'prepare' ? parseIntent(message.intent) : null
+      if (intent && isAssetIntent(intent)) {
+        const resolved = await resolveAssetWithdrawal(intent, dependencies.network)
+        intent = { ...intent, recipient: resolved.recipient }
+      }
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
         throw new Error('Active account unavailable')
-      const keyDomain = (
-        await readActiveStorageV2Snapshot(dependencies.repository)
-      )?.keyDomains.find(item => item.id === scope.keyDomainId)
+      const snapshot = await readWithdrawalSnapshot(dependencies)
+      assertStablecoinWithdrawalAccount(snapshot, scope, intent)
+      const keyDomain = snapshot.keyDomains.find(item => item.id === scope.keyDomainId)
       if (!supportsGasStationSigning(keyDomain?.source))
         throw new Error('Gas Station signing account required')
       const unlockEpoch = (await credentialSession.getCredentialBinding(scope.keyDomainId))
@@ -350,15 +507,42 @@ export function handleGasStationWithdrawal(
         await validate(entry, api, dependencies)
         const time = Date.now()
         const idempotency_key = crypto.randomUUID()
+        const assetIntent = isAssetIntent(entry.intent) ? entry.intent : null
+        const signingIntent = assetIntent
+          ? await resolveAssetWithdrawal(assetIntent, entry.scope.network).then(resolved => ({
+              kind: 'withdrawal' as const,
+              time,
+              idempotency_key,
+              chain: resolved.chain,
+              token: resolved.token,
+              asset_id: assetIntent.asset_id,
+              amount: assetIntent.amount,
+              recipient: resolved.recipient
+            }))
+          : {
+              kind: 'withdrawal' as const,
+              time,
+              idempotency_key,
+              chain: (entry.intent as StablecoinIntent).chain,
+              token: (entry.intent as StablecoinIntent).token,
+              amount: entry.intent.amount,
+              recipient: entry.intent.recipient
+            }
         const proof = await signGasStationIdentity({
           walletId: entry.scope.keyDomainId,
           network: entry.scope.network,
           globalUnlockEpoch: entry.unlockEpoch,
-          intent: { kind: 'withdrawal', time, idempotency_key, ...entry.intent }
+          intent: signingIntent
         })
         await assertScope(entry, dependencies)
         const signed = {
-          ...entry.intent,
+          ...(assetIntent
+            ? {
+                asset_id: assetIntent.asset_id,
+                recipient: signingIntent.recipient,
+                amount: assetIntent.amount
+              }
+            : (entry.intent as StablecoinIntent)),
           idempotency_key,
           time,
           signature: proof.signature,
@@ -433,8 +617,10 @@ async function signBindingBatch(
 ): Promise<{
   base: string
   base_signature: string
-  signer_family?: 'evm'
-  signer_address?: string
+  signer_family: 'zec' | 'evm' | 'near' | 'solana'
+  signer_address: string
+  base_public_key?: string
+  base_nonce?: string
 }> {
   const proof = await signGasStationIdentity({
     walletId: scope.keyDomainId,
@@ -442,14 +628,97 @@ async function signBindingBatch(
     globalUnlockEpoch: epoch,
     intent: { kind: 'binding', time, itemsHash }
   })
+  const fields = gasStationSignerFields(proof)
   return {
-    base: proof.address.toLowerCase(),
+    base: proof.family === 'solana' ? proof.address : proof.address.toLowerCase(),
     base_signature: proof.signature,
-    ...gasStationSignerFields(proof)
+    signer_family: fields.signer_family,
+    signer_address: fields.signer_address,
+    ...(proof.family === 'near'
+      ? { base_public_key: proof.public_key, base_nonce: proof.nonce }
+      : {})
   }
 }
 
-async function signAddress(scope: Scope, family: ChainFamily, address: string, message: string) {
+function bindRequestFields(batch: Awaited<ReturnType<typeof signBindingBatch>>) {
+  return {
+    signer_family: batch.signer_family,
+    signer_address: batch.signer_address,
+    ...(batch.base_public_key && batch.base_nonce
+      ? { base_public_key: batch.base_public_key, base_nonce: batch.base_nonce }
+      : {})
+  }
+}
+
+function normalizeBindAddress(family: ChainFamily, address: string): string {
+  return family === 'solana' ? address : address.toLowerCase()
+}
+
+function isZecBindAddress(address: string): boolean {
+  return /^[0-9a-f]{66}$/.test(address)
+}
+
+async function signZecBindAddress(
+  scope: Scope,
+  epoch: string,
+  time: number,
+  base: string,
+  address: string
+): Promise<{ signature: string }> {
+  if (!isZecBindAddress(address)) throw new Error('Invalid ZEC binding address')
+  const identity = await resolveGasStationWalletAddress({
+    walletId: scope.keyDomainId,
+    accountId: scope.accountId,
+    network: scope.network
+  })
+  if (identity.family !== 'zec' || identity.address !== address) {
+    throw new Error('ZEC binding address does not match Gas Station identity')
+  }
+  const proof = await signGasStationWalletIdentity({
+    walletId: scope.keyDomainId,
+    accountId: scope.accountId,
+    network: scope.network,
+    globalUnlockEpoch: epoch,
+    intent: { kind: 'bind-address', time, base, family: 'zec', address }
+  })
+  if (
+    proof.family !== 'zec' ||
+    proof.address.toLowerCase() !== address ||
+    !ZEC_SIGNATURE.test(proof.signature)
+  )
+    throw new Error('Wrong ZEC binding signer')
+  return { signature: proof.signature }
+}
+
+async function signBindItem(
+  scope: Scope,
+  epoch: string,
+  family: ChainFamily,
+  address: string,
+  time: number,
+  base: string,
+  allowPrivateExecution: boolean
+): Promise<{
+  signature: string
+  public_key?: string
+  nonce?: string
+}> {
+  if (family === 'zec') return signZecBindAddress(scope, epoch, time, base, address)
+  const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${base}\nFamily: ${family}\nAddress: ${address}\nTime: ${time}`
+  return signAddress(scope, family, address, ownMessage, allowPrivateExecution)
+}
+
+async function signAddress(
+  scope: Scope,
+  family: ChainFamily,
+  address: string,
+  message: string,
+  allowPrivateExecution: boolean
+): Promise<{
+  signature: string
+  public_key?: string
+  nonce?: string
+}> {
   const key = parseKeyDomainId(scope.keyDomainId)
   const snapshot = await readActiveStorageV2Snapshot(bindingRepository)
   const wallet = snapshot?.keyDomains.find(item => item.id === scope.keyDomainId)
@@ -458,7 +727,15 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
   )
   if (!wallet || !account || !supportsGasStationSigning(wallet.source))
     throw new Error('Gas Station signing account required for address binding')
-  if (wallet.source.kind === 'private-key' && family !== 'evm')
+  if (
+    wallet.source.kind === 'private-key' &&
+    ((wallet.source.chainFamily === 'eip155' && family !== 'evm') ||
+      (wallet.source.chainFamily === 'near' && family !== 'near') ||
+      (wallet.source.chainFamily === 'solana' && family !== 'solana') ||
+      (wallet.source.chainFamily !== 'eip155' &&
+        wallet.source.chainFamily !== 'near' &&
+        wallet.source.chainFamily !== 'solana'))
+  )
     throw new Error('Imported account cannot bind this address family')
   if (family === 'evm') {
     const expected = address.toLowerCase()
@@ -485,7 +762,7 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
       }
     }
     // Incognito withdrawals and swaps pay Gas Station from the PEA, so binding must sign that address.
-    if (supportsEvmPrivateExecution(wallet.source)) {
+    if (allowPrivateExecution && supportsEvmPrivateExecution(wallet.source)) {
       const seen = new Set<number>()
       for (const chain of accounts) {
         const binding = parseEvmAccountBinding(chain, chain.scope.chainId)
@@ -511,7 +788,9 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
     throw new Error('Refund address does not belong to active EVM account')
   }
   if (family === 'solana') {
-    const chainId = getSolanaNetworkConfig(scope.network).chainId
+    const chainId = getSolanaNetworkConfig(
+      scope.network === 'mainnet' ? 'mainnet' : 'devnet'
+    ).chainId
     const chain = snapshot?.chainAccounts.find(
       item =>
         item.scope.keyDomainId === scope.keyDomainId &&
@@ -550,22 +829,67 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
       if (!consumed) await solanaSigner.cancel(key, prepared.commandId).catch(() => {})
     }
   }
-  // NEAR binding needs the service's oneClick.walletDomain and a verified FullAccess key.
-  // Neither is currently exposed by the Gas Station chains response; never guess a recipient.
-  throw new Error('NEAR address binding requires the configured 1Click wallet domain')
+  if (family === 'near') {
+    const expected = address.toLowerCase()
+    const chainId = getNearNetworkConfig(scope.network).chainId
+    const chain = snapshot?.chainAccounts.find(
+      item =>
+        item.scope.keyDomainId === scope.keyDomainId &&
+        item.scope.accountId === scope.accountId &&
+        item.scope.chainId === chainId &&
+        item.identity.kind === 'account-identifier'
+    )
+    if (!chain) throw new Error('Refund address does not belong to active NEAR account')
+    if (chain.identity.value.toLowerCase() === expected) {
+      return signNearGasStationMessage({
+        keyDomainId: scope.keyDomainId,
+        chainId: chain.scope.chainId,
+        accountIndex: account.accountIndex,
+        address: expected,
+        message
+      })
+    }
+    // Incognito NEAR funding pays from the PEA, so binding must sign that FullAccess account.
+    if (allowPrivateExecution && supportsNearPrivateExecution(wallet.source)) {
+      const privateAddress = await deriveNearGasStationPrivateAddress(
+        scope.keyDomainId,
+        account.accountIndex
+      )
+      if (privateAddress === expected) {
+        return signNearGasStationMessage({
+          keyDomainId: scope.keyDomainId,
+          chainId: chain.scope.chainId,
+          accountIndex: account.accountIndex,
+          address: expected,
+          message,
+          privateExecution: true
+        })
+      }
+    }
+    throw new Error('Refund address does not belong to active NEAR account')
+  }
+  throw new Error('Address binding unavailable')
 }
 
-export async function bindActiveGasStationAddress(input: {
+async function bindGasStationAddress(input: {
   readonly network: Network
-  readonly family: 'evm' | 'solana' | 'near'
+  readonly family: 'evm' | 'solana' | 'near' | 'zec'
   readonly address: string
+  readonly primary: boolean
   readonly readActiveScope: () => Promise<Scope | null>
   readonly isUnavailable: () => boolean
 }): Promise<void> {
   if (input.isUnavailable()) throw new Error('Address binding unavailable')
   const scope = await input.readActiveScope()
-  if (!scope || scope.network !== input.network) throw new Error('Active account changed')
+  if (!scope || scope.network !== input.network) {
+    throw new GasStationBindingFailure('account-changed', 'Active account changed')
+  }
   const epoch = (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch
+  // Deposit credit belongs to the primary account even when another account pays.
+  const primary = input.primary ? await resolvePrimaryGasStationSigner(scope.network) : null
+  const owner: Scope = primary
+    ? { network: scope.network, keyDomainId: primary.keyDomainId, accountId: primary.accountId }
+    : scope
   const assertActive = async () => {
     const latest = await input.readActiveScope()
     if (
@@ -575,58 +899,89 @@ export async function bindActiveGasStationAddress(input: {
       latest.accountId !== scope.accountId ||
       (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch !== epoch
     )
-      throw new Error('Active account changed during binding')
-  }
-  const api = scopedGasStationApi(scope)
-  const existing = await api.bindings([`${input.family}:${input.address}`])
-  if (
-    existing.items.some(
-      item => item.chain_family === input.family && item.address === input.address && item.bound
+      throw new GasStationBindingFailure('account-changed', 'Active account changed during binding')
+    if (!primary) return
+    const latestPrimary = await resolvePrimaryGasStationSigner(scope.network)
+    if (
+      latestPrimary.keyDomainId !== owner.keyDomainId ||
+      latestPrimary.accountId !== owner.accountId ||
+      (await credentialSession.getCredentialBinding(owner.keyDomainId)).globalUnlockEpoch !== epoch
     )
-  ) {
+      throw new GasStationBindingFailure(
+        'account-changed',
+        'Primary account changed during binding'
+      )
+  }
+  const api = scopedGasStationApi(owner)
+  const address = normalizeBindAddress(input.family, input.address)
+  if (input.family === 'zec' && !isZecBindAddress(address)) {
+    throw new Error('Invalid ZEC binding address')
+  }
+  const isBound = async () =>
+    (await api.bindings([`${input.family}:${address}`])).items.some(
+      item => item.chain_family === input.family && item.address === address && item.bound
+    )
+  if (await isBound()) {
     await assertActive()
     return
   }
   await assertActive()
   const time = Date.now()
-  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${input.address}`)))
-  const batch = await signBindingBatch(scope, epoch, time, itemsHash)
-  const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${input.family}\nAddress: ${input.address}\nTime: ${time}`
-  const signed = await signAddress(scope, input.family, input.address, ownMessage)
+  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${address}`)))
+  const batch = await signBindingBatch(owner, epoch, time, itemsHash)
+  const signed = await signBindItem(owner, epoch, input.family, address, time, batch.base, !primary)
   await assertActive()
   await api.bind({
     time,
     base_signature: batch.base_signature,
-    ...(batch.signer_family
-      ? { signer_family: batch.signer_family, signer_address: batch.signer_address }
-      : {}),
+    ...bindRequestFields(batch),
     items: [
       {
         chain_family: input.family,
-        address: input.address,
+        address,
         time,
-        signature: signed.signature
+        signature: signed.signature,
+        ...(signed.public_key && signed.nonce
+          ? { public_key: signed.public_key, nonce: signed.nonce }
+          : {})
       }
     ]
   })
   await assertActive()
-  const verified = await api.bindings([`${input.family}:${input.address}`])
-  if (
-    !verified.items.some(
-      item => item.chain_family === input.family && item.address === input.address && item.bound
-    )
-  )
-    throw new Error('Address binding could not be verified')
+  if (!(await isBound())) {
+    throw new GasStationBindingFailure('unverified', 'Address binding could not be verified')
+  }
 }
 
 export function scopedGasStationApiFor(scope: Scope): GasStationApi {
   return scopedGasStationApi(scope)
 }
 
+export function classifyGasStationBindingFailure(error: unknown): GasStationBindingFailureCode {
+  if (error instanceof GasStationBindingFailure) return error.code
+  if (error instanceof NearRpcError) {
+    if (error.code === 'account-not-found') return 'near-account-inactive'
+    if (error.code === 'access-key-not-found') return 'near-key-unavailable'
+    return 'near-rpc-unavailable'
+  }
+  if (error instanceof NoirApiError) {
+    // A successful status with a non-zero envelope code is still a business rejection.
+    const rejected =
+      error.status !== null &&
+      error.status < 500 &&
+      error.status !== 429 &&
+      (error.status >= 400 || (error.code !== null && error.code !== 0))
+    return rejected ? 'service-rejected' : 'service-unavailable'
+  }
+  return 'unavailable'
+}
+
 export function handleGasStationBinding(
   message: Record<string, unknown>,
   sender: chrome.runtime.MessageSender,
-  sendResponse: (response: { result: { bound: true } } | { error: string }) => void,
+  sendResponse: (
+    response: { result: { bound: true } } | { error: string; code: GasStationBindingFailureCode }
+  ) => void,
   dependencies: {
     network: Network
     readActiveScope: () => Promise<Scope | null>
@@ -634,81 +989,141 @@ export function handleGasStationBinding(
   }
 ): void {
   const family = message.family
-  const address = message.address
+  const address =
+    typeof message.address === 'string' &&
+    (family === 'evm' || family === 'near' || family === 'zec')
+      ? message.address.toLowerCase()
+      : message.address
   if (
     getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
     dependencies.isUnavailable() ||
-    (family !== 'evm' && family !== 'solana' && family !== 'near') ||
+    (family !== 'evm' && family !== 'solana' && family !== 'near' && family !== 'zec') ||
     typeof address !== 'string' ||
     address.length > 128 ||
     (family === 'evm'
       ? !/^0x[0-9a-f]{40}$/.test(address)
       : family === 'solana'
         ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)
-        : !/^[a-z0-9_.-]{2,64}$/.test(address))
+        : family === 'zec'
+          ? !isZecBindAddress(address)
+          : !/^[a-z0-9_.-]{2,64}$/.test(address))
   ) {
-    sendResponse({ error: 'Address binding unavailable' })
+    sendResponse({ error: 'Address binding unavailable', code: 'unavailable' })
+    return
+  }
+  void bindGasStationAddress({
+    ...dependencies,
+    family,
+    address,
+    primary: message.primary === true
+  })
+    .then(() => sendResponse({ result: { bound: true } }))
+    .catch(error =>
+      sendResponse({
+        error: 'Address binding unavailable',
+        code: classifyGasStationBindingFailure(error)
+      })
+    )
+}
+
+export function handleGasStationZecAddress(
+  message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (
+    response: { result: { family: 'zec'; address: string } } | { error: string }
+  ) => void,
+  dependencies: {
+    network: Network
+    readActiveScope: () => Promise<Scope | null>
+    isUnavailable: () => boolean
+  }
+): void {
+  if (
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    dependencies.isUnavailable()
+  ) {
+    sendResponse({ error: 'ZEC Gas Station address unavailable' })
     return
   }
   void (async () => {
     const scope = await dependencies.readActiveScope()
     if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
-    const epoch = (await credentialSession.getCredentialBinding(scope.keyDomainId))
-      .globalUnlockEpoch
-    const assertActive = async () => {
-      const latest = await dependencies.readActiveScope()
-      if (
-        dependencies.isUnavailable() ||
-        latest?.network !== scope.network ||
-        latest.keyDomainId !== scope.keyDomainId ||
-        latest.accountId !== scope.accountId ||
-        (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch !==
-          epoch
-      )
-        throw new Error('Active account changed during binding')
-    }
-    const api = scopedGasStationApi(scope)
-    const existing = await api.bindings([`${family}:${address}`])
-    if (
-      existing.items.some(
-        item => item.chain_family === family && item.address === address && item.bound
-      )
-    ) {
-      await assertActive()
-      return { bound: true as const }
-    }
-    await assertActive()
-    const time = Date.now()
-    const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${family}:${address}`)))
-    const batch = await signBindingBatch(scope, epoch, time, itemsHash)
-    const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${family}\nAddress: ${address}\nTime: ${time}`
-    const signed = await signAddress(scope, family, address, ownMessage)
-    await assertActive()
-    await api.bind({
-      time,
-      base_signature: batch.base_signature,
-      ...(batch.signer_family
-        ? { signer_family: batch.signer_family, signer_address: batch.signer_address }
-        : {}),
-      items: [
-        {
-          chain_family: family,
-          address,
-          time,
-          signature: signed.signature
-        }
-      ]
+    // Gas credit belongs to the Gas Station signing wallet, even when a later account is active.
+    const identitySource =
+      message.primary === true
+        ? await resolvePrimaryGasStationSigner(scope.network)
+        : { keyDomainId: scope.keyDomainId, accountId: scope.accountId }
+    const identity = await resolveGasStationWalletAddress({
+      walletId: identitySource.keyDomainId,
+      accountId: identitySource.accountId,
+      network: scope.network
     })
-    await assertActive()
-    const verified = await api.bindings([`${family}:${address}`])
-    if (
-      !verified.items.some(
-        item => item.chain_family === family && item.address === address && item.bound
-      )
-    )
-      throw new Error('Address binding could not be verified')
-    return { bound: true as const }
+    if (identity.family !== 'zec' || !isZecBindAddress(identity.address)) {
+      throw new Error('ZEC Gas Station address unavailable')
+    }
+    return { family: 'zec' as const, address: identity.address }
   })()
     .then(result => sendResponse({ result }))
-    .catch(() => sendResponse({ error: 'Address binding unavailable' }))
+    .catch(() => sendResponse({ error: 'ZEC Gas Station address unavailable' }))
+}
+
+export function handleGasStationZecQuoteViewer(
+  message: Record<string, unknown>,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (
+    response:
+      | {
+          result: {
+            chainFamily: 'zcash'
+            walletAddress: string
+            signingMode: 'transparent' | 'derived'
+          }
+        }
+      | { error: string }
+  ) => void,
+  dependencies: {
+    network: Network
+    readActiveScope: () => Promise<Scope | null>
+    isUnavailable: () => boolean
+  }
+): void {
+  if (
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    dependencies.isUnavailable()
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  const fundingSource = message.fundingSource
+  const refundTo = message.refundTo
+  if (
+    (fundingSource !== 'transparent' && fundingSource !== 'shielded') ||
+    typeof refundTo !== 'string' ||
+    refundTo.length === 0
+  ) {
+    sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' })
+    return
+  }
+  void (async () => {
+    const scope = await dependencies.readActiveScope()
+    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
+    const viewer = await resolveZcashOneClickViewer(
+      { network: scope.network, walletId: scope.keyDomainId, accountId: scope.accountId },
+      refundTo,
+      fundingSource as FundingSource
+    )
+    if (
+      viewer?.chainFamily !== 'zcash' ||
+      (viewer.signingMode !== 'transparent' && viewer.signingMode !== 'derived')
+    ) {
+      throw new Error('ZEC Gas Station quote viewer unavailable')
+    }
+    return {
+      chainFamily: 'zcash' as const,
+      walletAddress: viewer.walletAddress,
+      signingMode: viewer.signingMode
+    }
+  })()
+    .then(result => sendResponse({ result }))
+    .catch(() => sendResponse({ error: 'ZEC Gas Station quote viewer unavailable' }))
 }

@@ -5,9 +5,12 @@
  * converted to actionable messages the user can understand.
  */
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
+import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
 import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { formatInsufficientBalance } from './format'
+import { LEDGER_CONFIRMATION_TIMED_OUT, SIGNING_REVIEW_EXPIRED } from './signing-timeout'
 
 export const WALLET_SNAPSHOT_RECOVERY_MESSAGE =
   'Wallet data needs to be resynced before sending again.'
@@ -74,6 +77,18 @@ export function isRpcEndpointError(error: unknown): boolean {
 }
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
+  {
+    pattern:
+      /^(?:Ledger request expired\. Review this action again\.|Ledger confirmation timed out\. Finish or reject the request on your Ledger, then review this action again\.)$/,
+    message: LEDGER_CONFIRMATION_TIMED_OUT,
+    retryable: false
+  },
+  {
+    pattern:
+      /^(?:Signing request expired|NEAR signing request expired|The NEAR signing request expired|The Solana signing request expired|RHEA Swap review is unavailable or expired|RHEA Swap review is expired|The review expired\. Review this action again\.)$/,
+    message: SIGNING_REVIEW_EXPIRED,
+    retryable: false
+  },
   {
     pattern: /Unable to confirm NU8 activation/i,
     message: 'Zcash RPC providers could not verify NU8 activation. Try again later.',
@@ -349,6 +364,7 @@ function rawErrorMessage(error: unknown): string {
 export function isUnmappedError(error: unknown): boolean {
   if (isWalletSnapshotRecoveryError(error)) return false
   const raw = rawErrorMessage(error)
+  if (readNearBalanceShortage(raw)) return false
   return (
     !classifyRequestFailure(error) && !ERROR_MAPPINGS.some(mapping => mapping.pattern.test(raw))
   )
@@ -372,6 +388,16 @@ export function classifyError(
     }
   }
 
+  // Keep the available and required amounts. The generic balance rule would drop them.
+  if (readNearBalanceShortage(raw)) {
+    return {
+      userMessage: raw,
+      technicalMessage: raw,
+      retryable: false,
+      balanceAsset: 'source'
+    }
+  }
+
   const failure = classifyRequestFailure(error)
   if (failure) return { ...failure, requestFailure: true, technicalMessage: raw }
 
@@ -389,7 +415,7 @@ export function classifyError(
 
   return {
     userMessage: 'This request could not be completed.',
-    technicalMessage: raw,
+    technicalMessage: sanitizeDiagnosticMessage(raw),
     retryable: true
   }
 }

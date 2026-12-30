@@ -1,11 +1,19 @@
 import type { Network } from '@/types'
 
-export const ONE_CLICK_TOKEN_CATALOG_URL = 'https://api.zknoir.com/v1/1click/v0/tokens'
+export const ONE_CLICK_TOKEN_CATALOG_URL = `${__SERVICE_CONFIG__.noirApiUrl}/v1/1click/v0/tokens`
 export const ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS = 60_000
 export const RHEA_CATALOG_BASE_URL = 'https://assets.zknoir.com/data'
-const configuredRheaApiUrl =
-  typeof __RHEA_API_URL__ === 'string' ? __RHEA_API_URL__.trim().replace(/\/+$/, '') : ''
-export const RHEA_API_URL = configuredRheaApiUrl || 'https://api.rhea.finance'
+export const {
+  rheaApiUrl: RHEA_API_URL,
+  rheaMcaManager: RHEA_MCA_MANAGER,
+  rheaZecWrapper: RHEA_ZEC_WRAPPER
+} = __SERVICE_CONFIG__
+
+export const RHEA_ONE_CLICK_QUOTE_URL = `${RHEA_API_URL}/api/1click/quote`
+
+export function rheaOneClickStatusUrl(depositAddress: string): string {
+  return `${RHEA_API_URL}/api/1click/status?depositAddress=${encodeURIComponent(depositAddress)}`
+}
 
 export interface ConfidentialFundingNetworkConfig {
   readonly oneClickApiUrl: string

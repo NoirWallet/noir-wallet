@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   resolveEffectiveActiveAccountIdentity,
-  resolveEffectiveAccountNetworks
+  resolveEffectiveAccountNetworks,
+  shouldSkipAccountListSwitch
 } from '../../../src/popup/lib/effective-active-account'
 
 test('prefers the persisted wallet pointer while a native account catalog is stale', () => {
@@ -30,6 +31,38 @@ test('falls back to the native account for Storage V2-only wallets', () => {
       }
     }),
     { walletId: 'wallet-native', accountId: 'account-native' }
+  )
+})
+
+test('account list skips switch only when store and catalog both point at the click target', () => {
+  const ledger = { walletId: 'wallet-ledger', accountId: 'account-ledger' }
+  const previous = { walletId: 'wallet-previous', accountId: 'account-previous' }
+  assert.equal(
+    shouldSkipAccountListSwitch({
+      currentWalletId: ledger.walletId,
+      currentAccountId: ledger.accountId,
+      catalogActive: ledger,
+      target: ledger
+    }),
+    true
+  )
+  assert.equal(
+    shouldSkipAccountListSwitch({
+      currentWalletId: ledger.walletId,
+      currentAccountId: ledger.accountId,
+      catalogActive: previous,
+      target: ledger
+    }),
+    false
+  )
+  assert.equal(
+    shouldSkipAccountListSwitch({
+      currentWalletId: null,
+      currentAccountId: null,
+      catalogActive: previous,
+      target: previous
+    }),
+    true
   )
 })
 

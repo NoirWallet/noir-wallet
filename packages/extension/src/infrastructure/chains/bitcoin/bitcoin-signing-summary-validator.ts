@@ -20,7 +20,7 @@ export interface BitcoinSigningPreparePayload {
   readonly psbt: string
 }
 
-export const KEYSTONE_BITCOIN_SIGNING_TTL_MS = 10 * 60 * 1_000
+export const EXTERNAL_BITCOIN_SIGNING_TTL_MS = 10 * 60 * 1_000
 
 function ensureBitcoinEcc(): void {
   if (eccInitialized) return

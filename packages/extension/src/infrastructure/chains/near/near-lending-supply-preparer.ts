@@ -1,19 +1,21 @@
 import {
-  nearPublicKeyFromImplicitAccountId,
+  assertNearImplicitAccountSigner,
   parseNearAccountId,
-  parseNearBase58,
-  parseNearPublicKey
+  parseNearAnyPublicKey,
+  parseNearBase58
 } from '@/core/chains/near'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseNearLendingSupplyBinding } from '@/core/chains/near/near-burrow-supply-binding'
+import {
+  NEAR_STORAGE_DEPOSIT_GAS as STORAGE_DEPOSIT_GAS,
+  NEAR_STORAGE_DEPOSIT_YOCTO as STORAGE_DEPOSIT_YOCTO,
+  NEAR_WRAP_DEPOSIT_GAS as WRAP_NEAR_GAS
+} from '@/core/chains/near/near-intents-deposit-actions'
 import { encodeNearFunctionArgs } from './near-rpc-codecs'
 import type { NearTransferTransaction } from './near-transfer-preparer'
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
-const STORAGE_DEPOSIT_YOCTO = 1_250_000_000_000_000_000_000n
-const STORAGE_DEPOSIT_GAS = 50_000_000_000_000n
-const WRAP_NEAR_GAS = 50_000_000_000_000n
 const LENDING_TRANSFER_GAS = 250_000_000_000_000n
 
 export interface PreparedNearLendingSupply {
@@ -29,6 +31,7 @@ export interface PreparedNearLendingSupply {
   readonly amountRaw: string
   readonly customRecipientMsg: string
   readonly estimatedFeeYocto: string
+  readonly expectedFeeYocto?: string
   readonly maximumFeeYocto: string
   readonly storageReserveYocto: string
   readonly protocolDepositYocto: string
@@ -59,13 +62,15 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function assertSigner(signerId: string, publicKey: string): void {
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
+function readNearSigningPublicKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
   }
+  return parseNearAnyPublicKey(value).publicKey
+}
+
+function assertSigner(signerId: string, publicKey: string): void {
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
 }
 
 export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLendingSupply {
@@ -89,9 +94,17 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
     'totalRequiredYocto',
     'transaction'
   ]
+  const hasExpectedFee = Object.prototype.hasOwnProperty.call(record, 'expectedFeeYocto')
+  const keys = hasExpectedFee
+    ? [
+        ...required.slice(0, required.indexOf('maximumFeeYocto')),
+        'expectedFeeYocto',
+        ...required.slice(required.indexOf('maximumFeeYocto'))
+      ]
+    : required
   if (
-    Object.keys(record).length !== required.length ||
-    !required.every(key => Object.prototype.hasOwnProperty.call(record, key)) ||
+    Object.keys(record).length !== keys.length ||
+    !keys.every(key => Object.prototype.hasOwnProperty.call(record, key)) ||
     record.kind !== 'lending-supply' ||
     (record.sourceKind !== 'native' && record.sourceKind !== 'token') ||
     typeof record.chainId !== 'string' ||
@@ -105,7 +118,7 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
   }
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId)
-  const publicKey = parseNearPublicKey(record.publicKey)
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   assertSigner(signerId, publicKey)
   const binding = parseNearLendingSupplyBinding(
     {
@@ -138,6 +151,9 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
     MAXIMUM_U128,
     'NEAR maximum fee'
   ).toString()
+  const expectedFeeYocto = hasExpectedFee
+    ? parseUnsigned(record.expectedFeeYocto, MAXIMUM_U128, 'NEAR network fee').toString()
+    : undefined
   const storageReserveYocto = parseUnsigned(
     record.storageReserveYocto,
     MAXIMUM_U128,
@@ -155,6 +171,7 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
   ).toString()
   if (
     BigInt(estimatedFeeYocto) > BigInt(maximumFeeYocto) ||
+    (expectedFeeYocto !== undefined && BigInt(expectedFeeYocto) > BigInt(maximumFeeYocto)) ||
     BigInt(totalRequiredYocto) !==
       BigInt(maximumFeeYocto) + BigInt(storageReserveYocto) + BigInt(protocolDepositYocto)
   ) {
@@ -267,6 +284,7 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
     amountRaw,
     customRecipientMsg: binding.customRecipientMsg,
     estimatedFeeYocto,
+    ...(expectedFeeYocto === undefined ? {} : { expectedFeeYocto }),
     maximumFeeYocto,
     storageReserveYocto,
     protocolDepositYocto,

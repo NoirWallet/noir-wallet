@@ -12,7 +12,7 @@ import { DropdownMenuItem } from '../ui/dropdown-menu'
 
 export type AccountPreferenceTarget = { walletId: string } & (
   | { kind: 'retained'; account: AccountData }
-  | { kind: 'private-key'; accountId: string }
+  | { kind: 'catalog'; accountId: string }
 )
 
 export function AccountPreferenceItems({ target }: { target: AccountPreferenceTarget }) {
@@ -26,7 +26,7 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
 
   async function update(field: 'isPinned' | 'isHidden', enabled: boolean) {
     try {
-      if (target.kind === 'private-key') {
+      if (target.kind === 'catalog') {
         const keys = importedAccountPreferenceKeys(walletId, target.accountId)
         useSettingsStore.getState().setImportedAccountPreference(keys[field], enabled)
       } else if (field === 'isPinned') {

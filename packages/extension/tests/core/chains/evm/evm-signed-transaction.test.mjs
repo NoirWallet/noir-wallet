@@ -6,7 +6,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 
 import {
   assertSignedEvmTransactionMatchesPrepared,
-  createKeystoneSignedEvmTransaction,
+  createSignedEvmTransaction,
   serializePreparedEvmUnsignedTransaction
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 
@@ -77,7 +77,7 @@ test.describe('signed EVM transaction host verification', () => {
     const decoded = parseTransaction(raw)
     const parity = Number((BigInt(decoded.v) - 35n - 2n) % 2n)
     await expect(
-      createKeystoneSignedEvmTransaction(
+      createSignedEvmTransaction(
         legacy,
         `${decoded.r}${decoded.s.slice(2)}${parity.toString(16).padStart(2, '0')}`
       )
@@ -107,7 +107,7 @@ test.describe('signed EVM transaction host verification', () => {
       '0x02e80107843b9aca0085012a05f2008252089422222222222222222222222222222222222222227b80c0'
     )
     await expect(
-      createKeystoneSignedEvmTransaction(
+      createSignedEvmTransaction(
         prepared,
         `${decoded.r}${decoded.s.slice(2)}${decoded.yParity.toString(16).padStart(2, '0')}`
       )
@@ -121,12 +121,9 @@ test.describe('signed EVM transaction host verification', () => {
     }
     const signature = `${decoded.r}${decoded.s.slice(2)}`
     await expect(
-      createKeystoneSignedEvmTransaction(
-        prepared,
-        `${signature}${decoded.yParity === 0 ? '01' : '00'}`
-      )
+      createSignedEvmTransaction(prepared, `${signature}${decoded.yParity === 0 ? '01' : '00'}`)
     ).rejects.toThrow(/integrity validation/)
-    await expect(createKeystoneSignedEvmTransaction(prepared, '0x1234')).rejects.toThrow(
+    await expect(createSignedEvmTransaction(prepared, '0x1234')).rejects.toThrow(
       /integrity validation/
     )
   })

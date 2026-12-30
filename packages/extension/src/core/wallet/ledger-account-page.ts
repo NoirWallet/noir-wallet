@@ -107,8 +107,7 @@ export function ledgerPageForIndex(index: LedgerDerivationIndex): LedgerPageNumb
   return pageNumber(Math.floor(index / LEDGER_ACCOUNT_PAGE_SIZE) + 1)
 }
 
-export function ledgerPageIndexes(page: LedgerPageNumber): readonly LedgerDerivationIndex[] {
-  const start = ledgerPageStart(page)
+export function ledgerPageIndexes(start: LedgerDerivationIndex): readonly LedgerDerivationIndex[] {
   const indexes: LedgerDerivationIndex[] = []
   for (let offset = 0; offset < LEDGER_ACCOUNT_PAGE_SIZE; offset += 1) {
     const value = start + offset

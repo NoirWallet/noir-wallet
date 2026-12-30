@@ -7,9 +7,14 @@ const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const address = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
 const transaction = 'AQ=='
 
-function harness({ approved = true, hardware = false } = {}) {
+function harness({
+  approved = true,
+  hardware = false,
+  runActiveOperation = operation => operation()
+} = {}) {
   const calls = []
   let authorized = true
+  let authorizationRevision = 1
   const active = {
     context: {
       chainAccount: {
@@ -40,13 +45,17 @@ function harness({ approved = true, hardware = false } = {}) {
         commandId: 'signing-command:solana:dapp',
         chainId,
         operation: message ? 'message' : 'transaction',
-        summary: message
-          ? { schema: 'solana.message.v1', fields: { signer: address } }
-          : {
-              schema: 'solana.transaction.v1',
-              review: { level: 'standard', issues: [] },
-              fields: { requiredSigners: [address] }
-            },
+        summary: {
+          chainId,
+          operation: message ? 'message' : 'transaction',
+          review: { level: 'standard', issues: [] },
+          ...(message
+            ? { schema: 'solana.message.v1', fields: { signer: address } }
+            : {
+                schema: 'solana.transaction.v1',
+                fields: { requiredSigners: [address] }
+              })
+        },
         payloadFingerprint: { algorithm: 'sha256', digestHex: '11'.repeat(32) },
         execution: { kind: 'internal' },
         expiresAt: Date.now() + 60_000
@@ -94,15 +103,24 @@ function harness({ approved = true, hardware = false } = {}) {
     rpc,
     loadAuthorizedAccount: async () => {
       if (!authorized) throw new Error('Site connection was revoked')
-      return active
+      return { ...active, authorizationRevision }
     },
     requestApproval: async (_origin, action, data) => {
       calls.push(['approval', action, data])
       return { approved, requestId: 'approval:1' }
     },
-    runActiveOperation: operation => operation()
+    runActiveOperation
   })
-  return { handler, calls, signer, rpc, revoke: () => (authorized = false) }
+  return {
+    handler,
+    calls,
+    signer,
+    rpc,
+    revoke: () => (authorized = false),
+    reconnect: () => {
+      authorizationRevision += 1
+    }
+  }
 }
 
 test('signs and broadcasts an authorized serialized Solana transaction', async () => {
@@ -194,6 +212,42 @@ test('returns signed bytes without broadcasting and cancels rejected requests', 
     )
   ).rejects.toMatchObject({ code: 4001 })
   expect(rejected.calls.map(call => call[0])).toEqual(['prepare', 'approval', 'cancel'])
+})
+
+test('discards a signature when the same account reconnects during message signing', async () => {
+  const state = harness()
+  const confirm = state.signer.confirm
+  state.signer.confirm = async (...args) => {
+    const result = await confirm(...args)
+    state.reconnect()
+    return result
+  }
+  await expect(
+    state.handler.request(
+      { method: 'signMessage', params: ['aGVsbG8='] },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({ code: 4100 })
+})
+
+test('does not continue a Solana batch under a new site authorization', async () => {
+  const state = harness({
+    async runActiveOperation(operation) {
+      const result = await operation()
+      state.reconnect()
+      return result
+    }
+  })
+  await expect(
+    state.handler.request(
+      { method: 'signAllTransactions', params: [[transaction, transaction]] },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({ code: 4100 })
+  expect(state.calls.filter(call => call[0] === 'approval')).toHaveLength(1)
+  expect(state.calls.filter(call => call[0] === 'confirm')).toHaveLength(1)
 })
 
 test('signs Solana transaction batches and messages', async () => {

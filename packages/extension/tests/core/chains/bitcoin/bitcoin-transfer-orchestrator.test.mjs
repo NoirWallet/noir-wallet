@@ -2,6 +2,7 @@ import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { address, initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
+import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
@@ -9,6 +10,11 @@ import {
   getBundledBitcoinAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
+import { testDevice } from '../../hardware/test-device.mjs'
+import {
+  bitcoinTransferSigning,
+  bindBitcoinDeviceRequest
+} from '../../../../src/infrastructure/keyring/multichain/bitcoin-signing-client.ts'
 import {
   parseTransactionId,
   parseTransactionSegmentId
@@ -99,17 +105,11 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     identity: { kind: 'account-identifier', value: primary.address },
     createdAt: 1
   }
-  let fundingTransaction
-  let fundingTransactionId = 'a'.repeat(64)
-  // Every non-Taproot input is signed against its full previous transaction.
-  if (addressType !== 'p2tr') {
-    fundingTransaction = new Transaction()
-    fundingTransaction.version = 2
-    fundingTransaction.addInput(Buffer.alloc(32), 0xffffffff)
+  const fundingTransaction = bitcoinFundingTransaction(sender.address)
+  if (addressType === 'p2pkh') {
     fundingTransaction.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
-    fundingTransaction.addOutput(address.toOutputScript(sender.address, networks.bitcoin), 100000)
-    fundingTransactionId = fundingTransaction.getId()
   }
+  const fundingTransactionId = fundingTransaction.getId()
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -138,13 +138,9 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     selection,
     masterFingerprint: '0x01020304',
     lockTime: 900_000,
-    ...(fundingTransaction === undefined
-      ? {}
-      : {
-          previousTransactions: [
-            { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
-          ]
-        }),
+    previousTransactions: [
+      { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
+    ],
     change: { address: change.derived, outputPosition: 'first' }
   })
   const psbt = Psbt.fromBase64(prepared.psbtBase64)
@@ -375,7 +371,9 @@ async function prepare(testHarness) {
   })
 }
 
-async function prepareKeystone(testHarness) {
+const deviceContext = { keyDomainSource: { kind: 'hardware', ...testDevice } }
+
+async function prepareExternal(testHarness) {
   return testHarness.orchestrator.prepare({
     chainAccount: testHarness.context.chainAccount,
     transactionId,
@@ -385,7 +383,7 @@ async function prepareKeystone(testHarness) {
     changeReservation: testHarness.context.changeReservation,
     inputReservation: testHarness.context.inputReservation,
     requiredConfirmations: 6,
-    signingMode: 'keystone'
+    ...bitcoinTransferSigning(deviceContext, 'p2wpkh').execution
   })
 }
 
@@ -512,9 +510,9 @@ test('accepts final BIP-44 and BIP-49 txids that differ from their unsigned PSBT
   }
 })
 
-test('hands a Keystone PSBT off externally and broadcasts only after strict signed-PSBT validation', async () => {
+test('hands a Bitcoin PSBT off externally and broadcasts only after strict signed-PSBT validation', async () => {
   const testHarness = harness()
-  const approval = await prepareKeystone(testHarness)
+  const approval = await prepareExternal(testHarness)
   expect(approval.signing).toMatchObject({
     execution: {
       kind: 'external',
@@ -535,9 +533,9 @@ test('hands a Keystone PSBT off externally and broadcasts only after strict sign
   await expect(
     testHarness.orchestrator.getPendingApproval({ scope, transactionId })
   ).resolves.toBeNull()
-  await expect(
-    testHarness.orchestrator.getExternalSigningRequest({ scope, transactionId })
-  ).resolves.toMatchObject({
+  const request = await testHarness.orchestrator.getExternalSigningRequest({ scope, transactionId })
+  expect(request).toMatchObject({
+    commandId: approval.signing.commandId,
     transactionId,
     scope,
     chainId,
@@ -545,7 +543,9 @@ test('hands a Keystone PSBT off externally and broadcasts only after strict sign
     request: { encoding: 'base64', value: testHarness.context.prepared.psbtBase64 }
   })
 
-  const signedPsbt = Psbt.fromBase64(testHarness.context.prepared.psbtBase64)
+  const bound = await bindBitcoinDeviceRequest(deviceContext, request)
+  expect(bound.vendor).toBe(testDevice.vendor)
+  const signedPsbt = Psbt.fromBase64(bound.request.value)
   signedPsbt.signInput(0, {
     publicKey: testHarness.context.sender.publicKey,
     sign: hash => Buffer.from(secp256k1.sign(hash, testHarness.context.sender.privateKey))
@@ -561,56 +561,15 @@ test('hands a Keystone PSBT off externally and broadcasts only after strict sign
   expect(testHarness.signingCalls).toEqual([])
   expect(testHarness.reservationCalls.map(call => call[0])).toEqual(['commit'])
   expect(testHarness.inputReservationCalls.map(call => call[0])).toEqual(['commit'])
+  await expect(testHarness.pendingStore.get(transactionId)).resolves.toBeNull()
+  await expect(
+    testHarness.orchestrator.resumeBroadcast({ scope, transactionId })
+  ).resolves.toMatchObject({ status: 'broadcast', graph: { root: { id: transactionId } } })
 })
 
-test('routes a Ledger Bitcoin PSBT through the same strict finalizer', async () => {
+test('fails a Bitcoin transfer on tampered, unsigned or mismatched external input', async () => {
   const testHarness = harness()
-  const approval = await testHarness.orchestrator.prepare({
-    chainAccount: testHarness.context.chainAccount,
-    transactionId,
-    segmentId,
-    prepared: testHarness.context.prepared,
-    signerAddress: testHarness.context.sender.address,
-    changeReservation: testHarness.context.changeReservation,
-    inputReservation: testHarness.context.inputReservation,
-    requiredConfirmations: 6,
-    signingMode: 'ledger'
-  })
-  await testHarness.orchestrator.approve({
-    scope,
-    transactionId,
-    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
-  })
-  await expect(
-    testHarness.orchestrator.getExternalSigningRequest({ scope, transactionId })
-  ).resolves.toMatchObject({
-    vendor: 'ledger',
-    scope,
-    chainId,
-    summary: approval.signing.summary,
-    request: { value: testHarness.context.prepared.psbtBase64 }
-  })
-  await expect(
-    testHarness.orchestrator.getPendingApproval({ scope, transactionId })
-  ).resolves.toBeNull()
-  const signed = Psbt.fromBase64(testHarness.context.prepared.psbtBase64)
-  signed.signInput(0, {
-    publicKey: testHarness.context.sender.publicKey,
-    sign: hash => Buffer.from(secp256k1.sign(hash, testHarness.context.sender.privateKey))
-  })
-  await expect(
-    testHarness.orchestrator.submitExternalSignature({
-      scope,
-      transactionId,
-      payloadFingerprint: approval.signing.payloadFingerprint.digestHex,
-      signedPsbtBase64: signed.toBase64()
-    })
-  ).resolves.toMatchObject({ status: 'broadcast' })
-})
-
-test('fails a Keystone Bitcoin transfer on tampered, unsigned or mismatched external input', async () => {
-  const testHarness = harness()
-  const approval = await prepareKeystone(testHarness)
+  const approval = await prepareExternal(testHarness)
   await testHarness.orchestrator.approve({
     scope,
     transactionId,
@@ -798,7 +757,7 @@ test('cancels pending approvals for an Account scope and releases every reservat
 
 test('expires an external signing handoff and releases its reservations before the next send', async () => {
   const testHarness = harness()
-  const approval = await prepareKeystone(testHarness)
+  const approval = await prepareExternal(testHarness)
   await testHarness.orchestrator.approve({
     scope,
     transactionId,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type {
   RheaSwapQuoteView,
   RheaSwapReviewView,
@@ -51,8 +52,7 @@ export function usePublicPrivateSendFormFee(input: {
   readonly accountId: string | null
   readonly feeSelection: EvmFeeSelection
   readonly stationPaysGas: boolean
-  readonly isHardwareWallet: boolean
-  readonly isLedgerWallet: boolean
+  readonly capabilities: EvmExecutionCapabilities
 }): PublicPrivateSendFormFeeState {
   const [state, setState] = useState<PublicPrivateSendFormFeeState>(idleState)
   const sequence = useRef(0)
@@ -161,8 +161,7 @@ export function usePublicPrivateSendFormFee(input: {
             confidentiality: 'basic'
           }),
           executionMode: 'main',
-          isHardwareWallet: input.isHardwareWallet,
-          isLedgerWallet: input.isLedgerWallet,
+          capabilities: input.capabilities,
           feeTier: 'standard',
           customFee,
           stationPaysGas: input.stationPaysGas,
@@ -220,8 +219,7 @@ export function usePublicPrivateSendFormFee(input: {
     feeKey,
     input.accountId,
     input.enabled,
-    input.isHardwareWallet,
-    input.isLedgerWallet,
+    input.capabilities,
     input.portfolio,
     input.quote,
     input.requestedAmount,

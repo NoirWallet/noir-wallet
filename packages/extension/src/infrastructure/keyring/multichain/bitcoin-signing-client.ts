@@ -13,7 +13,16 @@ import {
   type SigningCommandId,
   type SigningResult
 } from '@/core/keyring/ports'
-import type { BitcoinSigningPreparePayload } from '@/infrastructure/chains/bitcoin'
+import { bitcoinDeviceTransfer } from '@/core/keyring/protocol/device-transfer'
+import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import { hardwareOperations } from '@/core/keyring/domain/hardware-capabilities'
+import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
+import type { BitcoinMultichainDerivationClient } from './bitcoin-derivation-client'
+import type {
+  ActiveBitcoinDiscoveryContext,
+  BitcoinExternalSigningRequest,
+  BitcoinSigningPreparePayload
+} from '@/infrastructure/chains/bitcoin'
 import {
   assertExactKeys,
   readBoolean,
@@ -26,6 +35,97 @@ import {
   BackgroundMultichainTransport,
   type BackgroundMultichainForwarder
 } from './background-transport'
+
+export type BitcoinDeviceIdentityReader = (context: ActiveBitcoinDiscoveryContext) => Promise<{
+  readonly accountPath: string
+  readonly masterFingerprintHex: string
+  readonly expectedAddress: string
+  readonly network: 'mainnet' | 'testnet'
+}>
+
+export async function readBitcoinDeviceIdentity(
+  context: ActiveBitcoinDiscoveryContext,
+  derivation: Pick<BitcoinMultichainDerivationClient, 'deriveAddress'>,
+  network: 'mainnet' | 'testnet',
+  expected?: { readonly address: string; readonly publicKey: string }
+) {
+  const { chainId, keyDomainId } = context.chainAccount.scope
+  const derived = await derivation.deriveAddress(keyDomainId, {
+    chainId,
+    addressType: 'p2wpkh',
+    accountIndex: context.accountIndex,
+    change: false,
+    addressIndex: 0
+  })
+  if (
+    expected &&
+    (derived.address !== expected.address || derived.publicKey !== expected.publicKey)
+  )
+    throw new Error('Bitcoin device account does not match the active account')
+  if (!derived.masterFingerprint || !/^0x[0-9a-f]{8}$/.test(derived.masterFingerprint))
+    throw new Error('Bitcoin device fingerprint is unavailable')
+  return Object.freeze({
+    accountPath: bitcoinAccountRootFromPath(derived.derivationPath, chainId, 'p2wpkh', false, 0),
+    masterFingerprintHex: derived.masterFingerprint.slice(2),
+    expectedAddress: derived.address,
+    network
+  })
+}
+
+export function bitcoinTransferSigning(
+  context: ActiveBitcoinDiscoveryContext,
+  addressType?: BitcoinSupportedAddressType
+) {
+  const { keyDomainSource: source } = context
+  if (source.kind !== 'hardware')
+    return {
+      execution: {},
+      interactionRequired: false
+    }
+  if (!hardwareOperations(source, 'bitcoin')?.transaction)
+    throw new Error('The active Wallet is not a Bitcoin-capable hardware Wallet')
+  if (addressType !== undefined && addressType !== 'p2wpkh')
+    throw new Error('Hardware Bitcoin transfers support only the Native SegWit account')
+  return {
+    execution:
+      addressType === undefined
+        ? {}
+        : {
+            externalCommandId: parseSigningCommandId(
+              `signing-command:${source.vendor}-bitcoin:${crypto.randomUUID()}`
+            )
+          },
+    interactionRequired: true
+  }
+}
+
+export async function bindBitcoinDeviceRequest(
+  context: ActiveBitcoinDiscoveryContext,
+  request: BitcoinExternalSigningRequest | null,
+  readIdentity?: BitcoinDeviceIdentityReader
+) {
+  if (!request) return null
+  const { commandId, ...review } = request
+  const source = context.keyDomainSource
+  if (
+    source.kind !== 'hardware' ||
+    !commandId.startsWith(`signing-command:${source.vendor}-bitcoin:`)
+  )
+    throw new Error('Bitcoin signing account changed')
+  const operations = hardwareOperations(source, 'bitcoin')
+  if (
+    !operations?.transaction ||
+    !operations.transfer ||
+    request.request.encoding !== 'base64' ||
+    typeof request.request.value !== 'string'
+  )
+    throw new Error('Bitcoin signing request is unavailable')
+  const device = await bitcoinDeviceTransfer(source.vendor, request.request.value, async () => {
+    if (!readIdentity) throw new Error('Bitcoin device identity is unavailable')
+    return readIdentity(context)
+  })
+  return Object.freeze({ ...review, ...device })
+}
 
 export interface BitcoinSigningCredentialBindingProvider {
   readonly getCredentialBinding: (

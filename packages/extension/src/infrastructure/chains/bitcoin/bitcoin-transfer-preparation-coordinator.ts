@@ -69,7 +69,7 @@ export interface PrepareBitcoinTransferFromDiscoveryInput extends BitcoinDiscove
   readonly feeTargetBlocks?: number
   readonly feeRateSatsPerVbyte?: number
   readonly signal?: AbortSignal
-  readonly ledgerAccount?: boolean
+  readonly accountRoot?: string
 }
 
 export interface PreparedBitcoinTransferPlan {
@@ -90,15 +90,15 @@ function assertNotCancelled(signal?: AbortSignal): void {
 function assertDiscoveryComplete(
   cursors: ReturnType<typeof parseCheckpoint>['cursors'],
   addressType: BitcoinSupportedAddressType,
-  ledgerAccount: boolean
+  requireChange: boolean
 ): void {
   const selected = cursors.filter(cursor => cursor.target.addressType === addressType)
   const receive = selected.find(cursor => !cursor.target.change)
   if (!receive?.complete) {
     throw new Error('Bitcoin receive address discovery must complete before spending')
   }
-  if (ledgerAccount && !selected.find(cursor => cursor.target.change)?.complete) {
-    throw new Error('Ledger Bitcoin change address discovery must complete before spending')
+  if (requireChange && !selected.find(cursor => cursor.target.change)?.complete) {
+    throw new Error('Bitcoin change address discovery must complete before spending')
   }
 }
 
@@ -128,7 +128,7 @@ export class BitcoinTransferPreparationCoordinator {
       !hasExactKeys(
         input,
         ['chainAccount', 'accountIndex', 'transactionId', 'addressType', 'recipient', 'amount'],
-        ['feeTargetBlocks', 'feeRateSatsPerVbyte', 'signal', 'ledgerAccount']
+        ['feeTargetBlocks', 'feeRateSatsPerVbyte', 'signal', 'accountRoot']
       ) ||
       (input.signal !== undefined && !(input.signal instanceof AbortSignal))
     ) {
@@ -143,16 +143,21 @@ export class BitcoinTransferPreparationCoordinator {
     const addressType = parseBitcoinAddressType(input.addressType)
     const recipient = parseBitcoinAddress(input.recipient, chainId)
     const amount = parseBitcoinTransferAmount(input.amount)
-    const ledgerAccount = input.ledgerAccount === true
-    if (input.ledgerAccount !== undefined && typeof input.ledgerAccount !== 'boolean') {
-      throw new Error('Invalid Ledger Bitcoin account selection')
+    const { accountRoot } = input
+    if (
+      accountRoot !== undefined &&
+      (addressType !== 'p2wpkh' ||
+        accountRoot !==
+          bitcoinAccountRootFromPath(
+            scope.chainAccount.derivation.path,
+            chainId,
+            addressType,
+            false,
+            0
+          ))
+    ) {
+      throw new Error('Bitcoin transfer scope does not match the selected account')
     }
-    if (ledgerAccount && addressType !== 'p2wpkh') {
-      throw new Error('Ledger Bitcoin transfer requires Native SegWit')
-    }
-    const ledgerRoot = ledgerAccount
-      ? bitcoinAccountRootFromPath(scope.chainAccount.derivation.path, chainId, 'p2wpkh', false, 0)
-      : undefined
     if (input.feeTargetBlocks !== undefined && input.feeRateSatsPerVbyte !== undefined) {
       throw new Error('Bitcoin fee target and explicit fee rate are mutually exclusive')
     }
@@ -181,7 +186,7 @@ export class BitcoinTransferPreparationCoordinator {
     }
     const checkpoint = parseCheckpoint(state.checkpoint, scope)
     const discoveryUpdatedAt = parseTimestamp(state.updatedAt)
-    assertDiscoveryComplete(checkpoint.cursors, addressType, ledgerAccount)
+    assertDiscoveryComplete(checkpoint.cursors, addressType, accountRoot !== undefined)
     const observations = state.observations.map(value => parseObservation(value, scope))
     const signer = observations.find(
       observation =>
@@ -208,15 +213,14 @@ export class BitcoinTransferPreparationCoordinator {
       },
       input.signal
     )
-    if (ledgerAccount && derivedSigner.derivationPath !== scope.chainAccount.derivation.path) {
-      throw new Error('Ledger Bitcoin signer path does not match the selected account')
+    if (
+      accountRoot !== undefined &&
+      derivedSigner.derivationPath !== scope.chainAccount.derivation.path
+    ) {
+      throw new Error('Bitcoin signer path does not match the selected account')
     }
     if (derivedSigner.address !== signer) {
-      throw new Error(
-        ledgerAccount
-          ? 'Ledger Bitcoin signer does not match discovery'
-          : 'WASM-derived Bitcoin signer does not match discovery'
-      )
+      throw new Error('Bitcoin signer does not match discovery')
     }
     const masterFingerprint = parseBitcoinMasterFingerprint(derivedSigner.masterFingerprint)
 
@@ -244,7 +248,7 @@ export class BitcoinTransferPreparationCoordinator {
           reservation.outpoints.map(outpoint => `${outpoint.transactionId}:${outpoint.outputIndex}`)
         )
     )
-    const utxos = collectBitcoinSpendableUtxos(observations, addressType, ledgerRoot).filter(
+    const utxos = collectBitcoinSpendableUtxos(observations, addressType, accountRoot).filter(
       utxo => !unavailableOutpoints.has(`${utxo.transactionId}:${utxo.outputIndex}`)
     )
     if (utxos.some(utxo => utxo.blockHeight > tipHeight)) {
@@ -300,9 +304,9 @@ export class BitcoinTransferPreparationCoordinator {
         lockTime: tipHeight,
         ...(previousTransactions === undefined ? {} : { previousTransactions })
       } as const
-      if (ledgerAccount && BigInt(selection.changeSats) > 0n) {
+      if (accountRoot !== undefined && BigInt(selection.changeSats) > 0n) {
         if (!this.options.changeReservations) {
-          throw new Error('Ledger Bitcoin change reservation is unavailable')
+          throw new Error('Bitcoin change reservation is unavailable')
         }
         changeReservation = await this.options.changeReservations.reserve({
           ...scope,
@@ -311,7 +315,7 @@ export class BitcoinTransferPreparationCoordinator {
           signal: input.signal
         })
         if (!changeReservation.address || changeReservation.state !== 'reserved') {
-          throw new Error('Ledger Bitcoin change reservation is not ready')
+          throw new Error('Bitcoin change reservation is not ready')
         }
       }
       const prepared: PreparedBitcoinPsbt =

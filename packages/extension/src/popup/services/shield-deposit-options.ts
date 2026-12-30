@@ -20,6 +20,13 @@ import {
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolveManagedIntentsCatalogAsset } from './intents-asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import {
+  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
+} from '@/background/confidential-near-quote'
+import { parseNearOriginRefundAccount } from '@/core/chains/near'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import Big from '@/lib/big'
@@ -41,6 +48,14 @@ const bundledAssetMappings = getAssetProtocolSourceMappings(
 
 export function depositSourceAssetId(token: SwapToken, network: ChainDefinition): string | null {
   if (depositTokenChainId(token) !== network.id) return null
+  if (
+    readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
+    network.id === 'near:mainnet' &&
+    token.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
+    token.decimals === 24
+  ) {
+    return NEAR_CONFIDENTIAL_CHAIN_ASSET_ID
+  }
   if (network.family === 'solana')
     return resolveShieldSolanaAsset(token, 'mainnet')?.assetId ?? null
   const bundled = bundledAssetMappings.find(
@@ -55,6 +70,7 @@ export function depositSourceAssetId(token: SwapToken, network: ChainDefinition)
 export function depositTokenChainId(token: SwapToken): string | null {
   const blockchain = token.blockchain.trim().toLowerCase()
   if (blockchain === 'zec' || blockchain === 'zcash') return getZcashChainId('mainnet')
+  if (blockchain === 'near') return DEFAULT_NETWORK === 'mainnet' ? 'near:mainnet' : null
   if (blockchain === 'sol') return getSolanaNetworkConfig('mainnet').chainId
   return resolveIntentsEvmChainId(
     blockchain,
@@ -71,7 +87,11 @@ export function depositSourceNetworks(): readonly ChainDefinition[] {
   return createBuildAddressGatedChainRegistry(createInitialProductChainRegistry('mainnet', custom))
     .list()
     .filter(
-      chain => chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'solana'
+      chain =>
+        chain.family === 'evm' ||
+        chain.family === 'zcash' ||
+        chain.family === 'near' ||
+        chain.family === 'solana'
     )
 }
 
@@ -146,10 +166,25 @@ export function defaultDepositRefundAddress(
   network: ChainDefinition | null,
   accountNetworks: readonly AccountNetworkView[]
 ): string {
-  const accountNetwork = accountNetworks.find(item => item.chain.id === network?.id)
-  if (network?.family === 'evm' && accountNetwork?.privateExecutionAddress)
-    return accountNetwork.privateExecutionAddress
-  return accountNetwork?.addresses.find(address => address.privacy === 'transparent')?.value ?? ''
+  if (!network) return ''
+  const accountNetwork = accountNetworks.find(item => item.chain.id === network.id)
+  if (!accountNetwork) return ''
+  const transparent = accountNetwork.addresses.find(address => address.privacy === 'transparent')
+  if (network.family === 'near') {
+    const value =
+      accountNetwork.addresses.find(address => address.preferredForReceive)?.value ??
+      transparent?.value
+    try {
+      return value ? parseNearOriginRefundAccount(value) : ''
+    } catch {
+      return ''
+    }
+  }
+  if (network.family === 'evm' && accountNetwork.privateExecutionAddress) {
+    const address = accountNetwork.privateExecutionAddress
+    return depositRefundAddressError(address, network) ? '' : address
+  }
+  return transparent?.value ?? ''
 }
 
 export function depositRefundAddressError(
@@ -159,6 +194,14 @@ export function depositRefundAddressError(
   if (!network) return 'Select a network'
   const value = address.trim()
   if (!value) return 'Enter a refund address'
+  if (network.family === 'near') {
+    try {
+      parseNearOriginRefundAccount(value)
+      return null
+    } catch {
+      return 'Enter a NEAR account'
+    }
+  }
   if (network.family === 'evm') {
     return isAddress(value) && value.toLowerCase() !== zeroAddress
       ? null
@@ -208,17 +251,39 @@ export function formatMinimumDepositPaymentAmount(
   })
 }
 
-export function formatShieldReceiveNetworkMinimum(
+function positiveCatalogPrice(priceUsd: string | undefined): Big | null {
+  if (!priceUsd) return null
+  try {
+    const price = new Big(priceUsd)
+    return price.gt(0) ? price : null
+  } catch {
+    return null
+  }
+}
+
+function formatRoundedUpDepositUsd(value: Big): string {
+  const [whole, fraction] = value.round(2, Big.roundUp).toFixed(2).split('.')
+  return `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction}`
+}
+
+export function formatShieldReceiveMinimumDeposit(
   record: ExternalShieldDeposit,
-  priceUsd: number | undefined
-): string | null {
+  priceUsd: string | undefined,
+  symbol: string,
+  t: Translator = english
+): string {
   const minimumRaw = record.minimumInputRaw ?? record.amountRaw
   const amount = formatDepositAmount(minimumRaw, record.sourceDecimals)
-  if (amount === null) return null
-  if (priceUsd !== undefined && Number.isFinite(priceUsd) && priceUsd > 0) {
-    if (new Big(amount).times(priceUsd).lte(1)) return null
-  }
-  return formatMinimumDepositPaymentAmount(minimumRaw, record.sourceDecimals)
+  const price = positiveCatalogPrice(priceUsd)
+  const value = amount !== null && price ? price.times(amount) : null
+  if (value?.lte(1)) return t('portfolio.minimumDeposit')
+  const tokenAmount = formatMinimumDepositPaymentAmount(minimumRaw, record.sourceDecimals)
+  if (!tokenAmount) return t('portfolio.minimumDeposit')
+  return t('portfolio.minimumOnNetwork', {
+    usd: value ? formatRoundedUpDepositUsd(value) : '$1',
+    amount: tokenAmount,
+    symbol
+  })
 }
 
 export function hasDepositSettlementShortfall(record: ExternalShieldDeposit): boolean {

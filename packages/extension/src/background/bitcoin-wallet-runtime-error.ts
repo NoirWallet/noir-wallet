@@ -7,6 +7,7 @@ import {
   BitcoinRpcError,
   BitcoinTransactionBuildError
 } from '@/infrastructure/chains/bitcoin'
+import { isUserRejectedSigning } from '@/lib/signing-rejection'
 
 export function mapBitcoinWalletRuntimeError(error: unknown): BitcoinWalletRuntimeError {
   if (error instanceof BitcoinTransactionBuildError) {
@@ -31,6 +32,9 @@ export function mapBitcoinWalletRuntimeError(error: unknown): BitcoinWalletRunti
   }
   if (error instanceof Error && /expired/i.test(error.message)) {
     return createBitcoinWalletRuntimeError('expired')
+  }
+  if (isUserRejectedSigning(error)) {
+    return createBitcoinWalletRuntimeError('user-rejected')
   }
   return createBitcoinWalletRuntimeError('request-failed')
 }

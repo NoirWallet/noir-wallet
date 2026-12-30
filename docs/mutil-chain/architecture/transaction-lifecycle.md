@@ -44,6 +44,7 @@ The usual progression is `created → prepared → approved → signed → broad
 - Late reorg or poller results cannot downgrade a terminal record. An anomaly after finality requires a separate reconciliation or incident process.
 - `failed` requires a structured failure code and time. Timeout is not a failure code because it does not prove transaction failure. `unknown` is reserved for migration of V1 failures without a recorded reason.
 - EVM finality is checked against the RPC `finalized` block, including reverted receipts. A reverted but unfinalized receipt remains `confirming`. One null `eth_getTransactionReceipt` response is not proof of a reorg; the same RPC must also show the original hash as pending through `eth_getTransactionByHash` before old inclusion evidence is cleared. Unknown or still-included results leave the current state unchanged.
+- NEAR adapter finality treats a top-level `SuccessValue` with any failed receipt as `failed`.
 
 EVM preparation adds a 20% gas-limit margin, rounded up, to ERC-20 transfers, contract calls, and native transfers with estimates above 21,000. Plain 21,000-gas native transfers keep that estimate. The padded limit is used consistently for the funding check, signed payload, and maximum fee shown in review. Gas estimation and this reserve cannot guarantee success after arbitrary contract-state changes. Native EVM Max additionally leaves 25% of the prepared maximum network fee in the source account as balance headroom; this does not increase the signed fee or the fee shown in review. RHEA routes keep their amount and calldata bound to a fresh quote. A smaller fee probe may first calculate Max, after which re-quotes only reduce it when needed. An insufficient-funds result during preparation can trigger a bounded lower-amount re-quote before review; repeated failures surface to the user.
 
@@ -110,7 +111,7 @@ The Popup reads only the current account through trusted `GET_ACTIVITY`. Content
 | Enabled EVM chains         | Worker if listed by `GET /v1/history/capabilities`, otherwise Blockscout where configured      |
 | Bitcoin Mainnet / Testnet3 | Configured Esplora directly, with custom RPC, network checks, and managed endpoint failover    |
 | Solana Mainnet / Devnet    | Configured Solana RPC directly, with custom RPC, network checks, and managed endpoint failover |
-| NEAR Mainnet               | FastNear transfers indexer directly                                                            |
+| NEAR Mainnet               | FastNear transfers plus bounded NearBlocks add-key and delete-key actions                      |
 
 EVM chains without an approved source and NEAR Testnet use cache and local records. Adapters provide bounded recent history, not complete account history. For client verification, see the [History proxy release procedure](../../release-workflow.md#history-proxy-deployment).
 

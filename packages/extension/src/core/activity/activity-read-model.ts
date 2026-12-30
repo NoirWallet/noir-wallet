@@ -18,6 +18,7 @@ import {
   type TransactionLifecycleStatus,
   type TransactionSegmentRole
 } from '@/core/transactions/domain'
+import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import type {
   ActivityCompleteness,
   ActivityItem,
@@ -194,7 +195,7 @@ export function mapTransactionGraphToActivityItem(
     ...(graph.root.intent === undefined
       ? {}
       : {
-          snapshot: graph.root.intent
+          snapshot: activitySnapshotFromIntent(graph.root.kind, graph.root.intent)
         }),
     segments: Object.freeze(
       graph.segments
@@ -217,7 +218,8 @@ export function mapTransactionGraphToActivityItem(
                       : segment.evidence
                 }),
             ...(segment.failure === undefined ? {} : { failureCode: segment.failure.code }),
-            ...(segment.reconfirming === true ? { reconfirming: true as const } : {})
+            ...(segment.reconfirming === true ? { reconfirming: true as const } : {}),
+            updatedAt: segment.updatedAt
           })
         )
     ),
@@ -226,6 +228,23 @@ export function mapTransactionGraphToActivityItem(
     updatedAt: graph.root.updatedAt,
     ...(graph.root.failure === undefined ? {} : { failureCode: graph.root.failure.code }),
     ...(graph.root.reconfirming === true ? { reconfirming: true as const } : {})
+  })
+}
+
+function activitySnapshotFromIntent(
+  kind: TransactionKind,
+  intent: NonNullable<TransactionGraph['root']['intent']>
+): NonNullable<ActivityItem['snapshot']> {
+  if (kind !== 'approve' || intent.evmApproval) return intent
+  const decoded = decodeErc20CalldataRequest(intent.evm?.unsignedTransaction?.input)
+  if (!decoded || decoded.kind !== 'approve') return intent
+  return Object.freeze({
+    ...intent,
+    evmApproval: Object.freeze({
+      schemaVersion: 1 as const,
+      spender: decoded.spender,
+      amountRaw: decoded.amountRaw
+    })
   })
 }
 
@@ -347,7 +366,7 @@ function itemIdentityKeys(item: ActivityItem): readonly string[] {
     }
     const namespace = segment.target.chainId.split(':', 1)[0]
     const mode =
-      namespace === 'eip155'
+      namespace === 'eip155' || namespace === 'near'
         ? `:${item.accountMode ?? 'main'}`
         : item.source === 'zcash-v1' && item.assetDomains?.[0] === 'shield'
           ? ':shield'
@@ -534,7 +553,7 @@ function parseActivitySegment(value: unknown): ActivityItem['segments'][number] 
     !hasExactKeys(
       value,
       ['id', 'role', 'target', 'status'],
-      ['evidence', 'failureCode', 'reconfirming']
+      ['evidence', 'failureCode', 'reconfirming', 'updatedAt']
     ) ||
     typeof value.role !== 'string' ||
     !TRANSACTION_SEGMENT_ROLES.includes(value.role as TransactionSegmentRole) ||
@@ -570,7 +589,10 @@ function parseActivitySegment(value: unknown): ActivityItem['segments'][number] 
     status,
     ...(evidence === undefined ? {} : { evidence }),
     ...(failureCode === undefined ? {} : { failureCode }),
-    ...(value.reconfirming === true ? { reconfirming: true as const } : {})
+    ...(value.reconfirming === true ? { reconfirming: true as const } : {}),
+    ...(value.updatedAt === undefined
+      ? {}
+      : { updatedAt: parseNonNegativeInteger(value.updatedAt, 'Activity segment updatedAt') })
   })
 }
 
@@ -786,7 +808,7 @@ export function buildActivityReadModel(input: {
   const privateAddressValues = input.privateExecutionAddresses ?? []
   if (
     privateAddressValues.length > 32 ||
-    privateAddressValues.some(address => !/^0x[0-9a-fA-F]{40}$/.test(address))
+    privateAddressValues.some(address => !/^(?:0x[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(address))
   ) {
     throw new Error('Invalid Activity Private Execution Address set')
   }

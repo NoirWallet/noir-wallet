@@ -30,6 +30,7 @@ import {
   getActivityInteractionPresentation,
   type ActivityInteractionPresentation
 } from '@/popup/services/activity-interaction-adapters'
+import { getActivityApprovalPresentation } from '@/popup/services/activity-approval-presentation'
 import { ActivityInteractionIcon } from './ActivityInteractionIcon'
 import type {
   ActivityAssetMetadata,
@@ -38,6 +39,10 @@ import type {
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
+import {
+  getActivityAddressMode,
+  type ActivityExecutionAddressModes
+} from '@/popup/services/activity-balance-route'
 import { SMALL_TRANSFER_WARNING } from '@/popup/services/activity-small-transfer-warning'
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
@@ -54,10 +59,21 @@ interface MultichainActivityRowProps {
   readonly networkName: string
   readonly chainIconAlias?: string
   readonly chainId?: string
-  readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
+  readonly executionAddressModes?: ActivityExecutionAddressModes
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
   readonly settledDestination?: TransactionAssetAmount
+}
+
+function activityPartyMode(
+  modes: ActivityExecutionAddressModes | undefined,
+  party: { readonly chainId: string; readonly address: string } | undefined
+): 'Public' | 'Confidential' | 'Shield' | undefined {
+  if (!modes || !party) return undefined
+  return (
+    getActivityAddressMode(modes, party.chainId, party.address) ??
+    modes.get(party.address.toLowerCase())
+  )
 }
 
 function SmallTransferWarningIcon() {
@@ -317,12 +333,8 @@ export function MultichainActivityRow({
     getActivityAssetEffects(item) !== undefined &&
     !(item.kind === 'transfer' && item.snapshot?.direction === 'self')
   const accountRoute = {
-    sourceAccountMode: item.snapshot?.sender?.address
-      ? executionAddressModes?.get(item.snapshot.sender.address.toLowerCase())
-      : undefined,
-    destinationAccountMode: item.snapshot?.recipient?.address
-      ? executionAddressModes?.get(item.snapshot.recipient.address.toLowerCase())
-      : undefined
+    sourceAccountMode: activityPartyMode(executionAddressModes, item.snapshot?.sender),
+    destinationAccountMode: activityPartyMode(executionAddressModes, item.snapshot?.recipient)
   }
   const actionSide = getActivityAction(item, perspective, accountRoute).side
   const preferredDirection =
@@ -392,10 +404,23 @@ export function MultichainActivityRow({
       ? t('activity.contractCall')
       : text.title
   const showChanges = observed && summaryChange !== undefined
+  const hideEmptyNearAmount =
+    item.snapshot?.nearAction !== undefined ||
+    (interaction?.family === 'near' && item.snapshot?.primaryAmount === undefined)
+  const approval = getActivityApprovalPresentation(item, assetMetadata)
+  const approvalSpender = approval?.spender
+  const subtitleAddress = approvalSpender ?? interaction?.targetAddress
   const subtitle =
-    interaction?.family === 'evm' && interaction.targetAddress
-      ? `${resolvedNetworkName} · ${getActivityAddressAlias(chainId, interaction.targetAddress) ?? formatSortAddress(interaction.targetAddress)}`
+    interaction?.family === 'evm' && subtitleAddress
+      ? `${resolvedNetworkName} · ${getActivityAddressAlias(chainId, subtitleAddress) ?? formatSortAddress(subtitleAddress)}`
       : text.subtitle
+  const subtitleTitle = approvalSpender ? `${resolvedNetworkName} · ${approvalSpender}` : subtitle
+  const approvalAmountLabel =
+    approval?.amountRaw === undefined
+      ? undefined
+      : approval.unlimited
+        ? `${t('dapp.unlimited')}${approval.tokenSymbol ? ` ${approval.tokenSymbol}` : ''}`
+        : `${approval.formattedAmount}${approval.tokenSymbol ? ` ${approval.tokenSymbol}` : ''}`
 
   return (
     <div className="relative">
@@ -427,7 +452,7 @@ export function MultichainActivityRow({
             <p className="min-w-0 truncate text-sm font-medium">{accessibleTitle}</p>
             {item.accountMode === 'private' && <ExecutionAccountBadge mode="private" iconOnly />}
           </div>
-          <p className="truncate text-xs text-muted" title={subtitle}>
+          <p className="truncate text-xs text-muted" title={subtitleTitle}>
             {subtitle}
           </p>
         </div>
@@ -435,10 +460,20 @@ export function MultichainActivityRow({
         <div
           className={cn(
             'w-full min-w-0 justify-self-end text-right',
-            showChanges && 'max-w-[145px]'
+            showChanges && !approvalAmountLabel && 'max-w-[145px]'
           )}
         >
-          {showChanges && summaryChange ? (
+          {approvalAmountLabel ? (
+            <p
+              className={cn(
+                'flex items-center justify-end gap-1 break-all font-sans text-sm font-medium tabular-nums',
+                approval?.unlimited && 'text-danger'
+              )}
+              title={approvalAmountLabel}
+            >
+              {approvalAmountLabel}
+            </p>
+          ) : showChanges && summaryChange ? (
             <div data-activity-asset-changes>
               <p
                 className={cn(
@@ -453,7 +488,7 @@ export function MultichainActivityRow({
                 <span className="max-w-16 shrink-0 truncate">{summaryChange.symbol}</span>
               </p>
             </div>
-          ) : primary || (!observed && item.status !== 'failed') ? (
+          ) : primary || (!hideEmptyNearAmount && !observed && item.status !== 'failed') ? (
             <p
               className={cn(
                 'flex items-center justify-end gap-1 break-all font-sans text-sm font-medium tabular-nums',

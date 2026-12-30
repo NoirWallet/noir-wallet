@@ -56,14 +56,17 @@ const handlers = {
     message: Readonly<{ quoteId: string }>
   ) => coordinator.cancelNativeZecIntentsSwap(message.quoteId),
   PREPARE_CONFIDENTIAL_FUNDING: ({ coordinator }: FundingContext, message: PrepareMessage) =>
-    coordinator.prepare(message.request),
+    coordinator.prepare(
+      { ...message.request, stationPaysGas: true, allowInactiveSender: true },
+      { recoverSoftwareAuthorization: true }
+    ),
   PREVIEW_CONFIDENTIAL_FUNDING: (
     { coordinator }: FundingContext,
     message: PrepareMessage & Readonly<{ clusterFeeOnly?: boolean }>
   ) =>
     message.clusterFeeOnly
-      ? coordinator.preview(message.request, true)
-      : coordinator.preview(message.request),
+      ? coordinator.preview({ ...message.request, stationPaysGas: true }, true)
+      : coordinator.preview({ ...message.request, stationPaysGas: true }),
   CREATE_EXTERNAL_SHIELD_DEPOSIT: (
     { coordinator }: FundingContext,
     message: Readonly<{ request: CreateExternalShieldDepositInput }>
@@ -89,6 +92,10 @@ const handlers = {
     message: PlanMessage
   ) =>
     accountContextTransition.runActiveOperation(() => coordinator.checkSubmission(message.planId)),
+  ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS: (
+    { coordinator }: FundingContext,
+    message: PlanMessage
+  ) => coordinator.ensureDepositOrderStatus(message.planId),
   CANCEL_CONFIDENTIAL_FUNDING: async ({ coordinator }: FundingContext, message: PlanMessage) => {
     await coordinator.cancel(message.planId)
     return true

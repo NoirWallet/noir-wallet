@@ -124,7 +124,6 @@ async function estimateCallGas(
       }
     }
     try {
-      // estimateGasAfterCall already returns a 20% padded limit from simulation gasUsed.
       const estimated = padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
       return inflateGasStationGas(estimated)
     } catch (error) {
@@ -264,8 +263,6 @@ async function fundFourMemeNativeShortfall(input: {
     await fundFourMemeReceivingAddress({
       network: input.network,
       keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
       address: input.address,
       amount: shortfall.toString(),
       direction: input.direction,

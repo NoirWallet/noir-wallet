@@ -6,6 +6,21 @@ export interface DAppSite {
   readonly domain: string
   readonly embeddingHost?: string
   readonly pageUrl: string
+  readonly favicon?: string
+}
+
+function presentFavicon(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object' || !('favicon' in data)) return undefined
+  if (typeof data.favicon !== 'string' || data.favicon.length === 0) return undefined
+  const favicon = data.favicon
+  if (favicon.startsWith('data:image/')) return favicon
+  try {
+    const parsed = new URL(favicon)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return favicon
+  } catch {
+    return undefined
+  }
+  return undefined
 }
 
 function faviconPageUrl(origin: string, data: unknown): string {
@@ -30,11 +45,13 @@ export function presentDAppSite(key: unknown, data?: unknown): DAppSite | null {
     const { origin, topOrigin } = parseDappSiteKey(key)
     const host = new URL(origin).host
     const embeddingHost = topOrigin === origin ? undefined : new URL(topOrigin).host
+    const favicon = presentFavicon(data)
     return {
       origin,
       domain: host === embeddingHost ? origin : host,
       embeddingHost: host === embeddingHost ? topOrigin : embeddingHost,
-      pageUrl: faviconPageUrl(origin, data)
+      pageUrl: faviconPageUrl(origin, data),
+      ...(favicon ? { favicon } : {})
     }
   } catch {
     return null

@@ -7,6 +7,8 @@ import { resolveNearRpcEndpointOptions } from '../managed-rpc-endpoints'
 import { createJsonRpcFailoverFetch } from '../json-rpc-failover-fetch'
 import { createNearRpcClient } from './near-rpc-client'
 
+const nearRpcCooldowns = new Map<string, number>()
+
 export function createConfiguredNearRpcClient(network: {
   readonly chainId: string
   readonly rpcUrl: string
@@ -18,10 +20,16 @@ export function createConfiguredNearRpcClient(network: {
     candidate => candidate.chainId === network.chainId
   )?.network
   if (!nearNetwork) throw new Error('Unsupported NEAR chain')
-  const endpoints = resolveNearRpcEndpointOptions(nearNetwork).slice(0, 5)
-  const failoverFetch = createJsonRpcFailoverFetch(endpoints, async (url, signal) => {
-    await createNearRpcClient({ chainId: network.chainId, rpcUrl: url }).assertExpectedChain(signal)
-  })
+  const failoverFetch = createJsonRpcFailoverFetch(
+    () => resolveNearRpcEndpointOptions(nearNetwork).slice(0, 5),
+    async (url, signal) => {
+      await createNearRpcClient({ chainId: network.chainId, rpcUrl: url }).assertExpectedChain(
+        signal
+      )
+    },
+    undefined,
+    { blockedUntil: nearRpcCooldowns }
+  )
   return createNearRpcClient(
     { chainId: network.chainId, rpcUrl: network.rpcUrl },
     undefined,

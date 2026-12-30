@@ -1,6 +1,27 @@
 import type { MessageCatalog } from '../translator'
 
 export const swapMessages = {
+  notEnoughNear: [
+    'Not enough NEAR. Available {available} NEAR. Required {required} NEAR.',
+    'NEAR가 부족합니다. 사용 가능 {available} NEAR. 필요 {required} NEAR.',
+    'NEAR 不足。可用 {available} NEAR，需要 {required} NEAR。'
+  ],
+  omniAccount: ['OmniTrade account', 'OmniTrade 계정', 'OmniTrade 帳戶'],
+  omniSigner: ['Signing address', '서명 주소', '簽署地址'],
+  omniSignerRecipient: ['Signer & recipient', '서명자 및 수신자', '簽署及收款地址'],
+  omniCreate: ['Create OmniTrade account', 'OmniTrade 계정 만들기', '建立 OmniTrade 帳戶'],
+  omniUpgrade: ['Update OmniTrade account', 'OmniTrade 계정 업데이트', '更新 OmniTrade 帳戶'],
+  omniPayment: ['Setup payment', '계정 생성 비용 결제', '開戶付款'],
+  omniCreating: ['Account creation', '계정 생성', '建立帳戶'],
+  omniUpgrading: ['Account update', '계정 업데이트', '更新帳戶'],
+  omniReady: ['Account ready', '계정 준비 완료', '帳戶已就緒'],
+  omniRefresh: ['Refresh', '새로 고침', '重新整理'],
+  omniPay: ['Pay', '결제', '支付'],
+  omniPayToken: ['Pay with {token}', '{token}로 결제', '以 {token} 支付'],
+  omniUpdate: ['Update', '업데이트', '更新'],
+  omniUpdateFee: ['Update fee', '업데이트 수수료', '更新費用'],
+  omniOrder: ['OmniTrade order', 'OmniTrade 주문', 'OmniTrade 訂單'],
+  omniSign: ['Sign order', '주문 서명', '簽署訂單'],
   inputsChanged: [
     'Swap inputs changed. Check the selected assets and amount.',
     '스왑 입력 내용이 변경되었습니다. 선택한 자산과 수량을 확인하세요.',
@@ -130,12 +151,8 @@ export const swapMessages = {
   fasterQuote: ['Faster quote response', '더 빠르게 견적을 받습니다', '更快取得報價'],
   slippage: ['Slippage', '슬리피지', '滑價'],
   slippageTolerance: ['Slippage tolerance', '허용 슬리피지', '滑價容許度'],
-  slippageExceeded: [
-    'Slippage limit exceeded.',
-    '허용 슬리피지를 초과했습니다.',
-    '已超過滑價容許度。'
-  ],
-  adjustSlippage: ['Adjust slippage', '슬리피지 조정', '調整滑價'],
+  unableToSwap: ['Unable to swap.', '지금은 스왑할 수 없습니다.', '暫時無法兌換。'],
+  tryAdjustingSlippage: ['Try adjusting slippage', '슬리피지를 조정해 보세요', '試著調整滑價'],
   invalidSlippage: [
     'Enter 0 to {max} with up to 2 decimals.',
     '0~{max} 사이의 값을 소수점 이하 두 자리까지 입력하세요.',
@@ -163,6 +180,12 @@ export const swapMessages = {
   ],
   refreshProvider: ['Refresh provider', '제공업체 새로 고침', '重新整理服務提供者'],
   refreshProviders: ['Refresh providers', '제공업체 목록 새로 고침', '重新整理服務提供者清單'],
+  providerUnavailable: [
+    'Selected provider unavailable.',
+    '선택한 제공업체를 사용할 수 없습니다.',
+    '所選服務提供者暫時無法使用。'
+  ],
+  findProviders: ['Find other providers', '다른 제공업체 찾기', '尋找其他服務提供者'],
   enableNetwork: ['Enable receive network', '받는 네트워크 활성화', '啟用收款網路'],
   receiveAt: ['Receive at', '받는 주소', '收款地址'],
   rate: ['Rate', '교환 비율', '兌換比率'],

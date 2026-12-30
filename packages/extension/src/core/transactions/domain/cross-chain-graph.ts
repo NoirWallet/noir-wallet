@@ -235,6 +235,7 @@ export function createRheaSwapSignedBatchGraph(input: {
   readonly scope: TransactionAccountScope
   readonly binding: RheaSwapTransactionBinding
   readonly sourceHashes: readonly string[]
+  readonly sourceLabels?: readonly string[]
   readonly segmentIds: Readonly<{
     origins: readonly TransactionSegmentId[]
     relay: TransactionSegmentId
@@ -254,6 +255,7 @@ export function createRheaSwapSignedBatchGraph(input: {
     input.segmentIds.origins.length === 0 ||
     input.segmentIds.origins.length > 16 ||
     input.sourceHashes.length !== input.segmentIds.origins.length ||
+    (input.sourceLabels !== undefined && input.sourceLabels.length !== input.sourceHashes.length) ||
     new Set(ids).size !== ids.length ||
     !Number.isSafeInteger(input.now) ||
     input.now < 0
@@ -301,6 +303,7 @@ export function createRheaSwapSignedBatchGraph(input: {
         dependsOn: [],
         evidence: {
           transactionHash: input.sourceHashes[index],
+          ...(input.sourceLabels?.[index] ? { progressLabel: input.sourceLabels[index] } : {}),
           requiredConfirmations: 1
         },
         createdAt: input.now,

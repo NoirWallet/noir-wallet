@@ -24,6 +24,7 @@ export function AccountNetworkFamilyChoices({
   requireSelection = false,
   showZcashSyncWarning = false,
   addressPreviews,
+  pathPreviews,
   addressesLoading = false,
   hideMissingAddressPreviews = false,
   variant = 'default'
@@ -36,9 +37,10 @@ export function AccountNetworkFamilyChoices({
   readonly requireSelection?: boolean
   readonly showZcashSyncWarning?: boolean
   readonly addressPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
+  readonly pathPreviews?: Readonly<Partial<Record<AccountNetworkFamily, string>>>
   readonly addressesLoading?: boolean
   readonly hideMissingAddressPreviews?: boolean
-  readonly variant?: 'default' | 'import' | 'management'
+  readonly variant?: 'default' | 'import' | 'management' | 'drawer'
 }) {
   const { t } = useTranslation()
   const initial = initialSelectedFamilies ?? selectedFamilies
@@ -60,6 +62,11 @@ export function AccountNetworkFamilyChoices({
     >
       {orderedFamilies.map(family => {
         const checked = selectedFamilies.includes(family)
+        const pathPreview = pathPreviews?.[family]
+        const showAddressPreview = Boolean(
+          addressPreviews &&
+          (!hideMissingAddressPreviews || addressPreviews[family] || (addressesLoading && checked))
+        )
         return (
           <div key={family}>
             {variant === 'management' && family === firstAvailable && (
@@ -77,7 +84,8 @@ export function AccountNetworkFamilyChoices({
                 'flex min-h-14 cursor-pointer items-center gap-3 rounded-md px-1 hover:bg-white/5',
                 variant === 'import' && 'min-h-[66px] px-0',
                 variant === 'management' &&
-                  'min-h-[71px] rounded-lg bg-wallet-surface px-4 hover:bg-white/10'
+                  'min-h-[71px] rounded-lg bg-wallet-surface px-4 hover:bg-white/10',
+                pathPreview && showAddressPreview && 'min-h-[76px]'
               )}
             >
               {family === 'evm' ? (
@@ -102,30 +110,36 @@ export function AccountNetworkFamilyChoices({
                 <span
                   className={cn(
                     'block text-sm font-medium',
-                    (variant === 'import' || variant === 'management') && 'text-base'
+                    (variant === 'import' || variant === 'management' || variant === 'drawer') &&
+                      'text-base'
                   )}
                 >
                   {family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
                 </span>
-                {addressPreviews &&
-                  (!hideMissingAddressPreviews ||
-                    addressPreviews[family] ||
-                    (addressesLoading && checked)) && (
-                    <span
-                      className="mt-0.5 block truncate font-mono text-xs text-muted"
-                      title={addressPreviews[family]}
-                      aria-label={t('onboarding.networkAddress', {
-                        network:
-                          family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]
-                      })}
-                    >
-                      {addressPreviews[family]
-                        ? formatSortAddress(addressPreviews[family])
-                        : addressesLoading
-                          ? t('onboarding.loading')
-                          : '—'}
-                    </span>
-                  )}
+                {pathPreview && (
+                  <span
+                    className="mt-0.5 block truncate font-mono text-xs text-muted"
+                    title={pathPreview}
+                  >
+                    {pathPreview}
+                  </span>
+                )}
+                {showAddressPreview && addressPreviews && (
+                  <span
+                    className="mt-0.5 block truncate font-mono text-xs text-muted"
+                    title={addressPreviews[family]}
+                    aria-label={t('onboarding.networkAddress', {
+                      network:
+                        family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]
+                    })}
+                  >
+                    {addressPreviews[family]
+                      ? formatSortAddress(addressPreviews[family])
+                      : addressesLoading
+                        ? t('onboarding.loading')
+                        : '—'}
+                  </span>
+                )}
               </span>
               <Checkbox
                 checked={checked}
@@ -144,7 +158,7 @@ export function AccountNetworkFamilyChoices({
                 aria-label={family === 'evm' ? t('onboarding.evmNetworks') : FAMILY_LABELS[family]}
                 className={cn(
                   'size-6 rounded-md data-[state=checked]:bg-foreground data-[state=checked]:text-background data-[state=checked]:border-foreground',
-                  variant === 'import' && 'size-5'
+                  (variant === 'import' || variant === 'drawer') && 'size-5'
                 )}
               />
             </label>

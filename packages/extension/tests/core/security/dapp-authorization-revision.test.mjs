@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import {
   connectionAuthorizesAccount,
   DAppManager,
+  evmNetworkAuthorizationSnapshot,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
   parseStoredDAppConnection
@@ -12,6 +13,7 @@ import {
 import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
 import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
+import { readPromptSourceWindowId } from '../../../src/background/extension-prompt-surface.ts'
 import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
 import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
@@ -364,6 +366,10 @@ function balanceHandlerFixture(manager) {
     requestPassiveSync() {},
     onRequestSync() {}
   }
+  const withSyncPriority = operation => {
+    sync.pauses += 1
+    return operation()
+  }
   const balance = {
     transparent: '1',
     shielded: '2',
@@ -417,15 +423,13 @@ function balanceHandlerFixture(manager) {
     },
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     // Requests in these tests come from no window, so prompts open without a source window.
-    './extension-prompt-surface': { readPromptSourceWindowId: () => undefined },
     './sync-scheduler': {
       syncScheduler: sync,
-      withTxSyncPause: (_walletId, operation) => {
-        sync.pauses += 1
-        return operation()
-      }
+      withSyncPriority,
+      withTxSyncPause: (_walletId, operation) => withSyncPriority(operation)
     },
     './dapp-message-signing': { signApprovedDAppMessage },
+    './extension-prompt-surface': { readPromptSourceWindowId },
     './dapp-document': { dappApprovalMetadata },
     './dapp-session-accounts': sessionAccounts,
     '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
@@ -833,6 +837,15 @@ async function verifySavedZcashSelection(site, kind) {
   const isCurrent = ref =>
     handler.isAuthorizedZcashAccountCurrent(site, ref.walletId, ref.accountId, revision)
   assert.equal(await isCurrent(account), true)
+  assert.equal(
+    await handler.isAuthorizedZcashAccountCurrent(
+      site,
+      account.walletId,
+      account.accountId,
+      revision + 1
+    ),
+    false
+  )
 
   state.currentAccountId = second.accountId
   await handler.notifyAccountsChanged({ transparent: 't-second', shielded: 'zs-second' })
@@ -1176,6 +1189,7 @@ test('ready Zcash dApp identity operations leave sync running and discard revoke
   await manager.setAuthorizedAccounts(origin, {}, [account], account)
   const { handler, runtime, sync, session } = balanceHandlerFixture(manager)
   await handler.initialize()
+  sync.running = true
   const identity = { pubkey: 'synthetic-key', address: 't-first' }
   session.getZcashPublicKey = async (walletId, network, index) => {
     assert.deepEqual([walletId, network, index], [account.walletId, 'mainnet', 0])
@@ -1386,6 +1400,74 @@ test('shared EVM authorization projects onto custom chains and revokes without r
   )
 })
 
+test('adding a site network persists only the active account and the source EVM scope', async () => {
+  const { manager, storage } = managerFixture()
+  const other = { walletId: 'wallet-2', accountId: 'account-2' }
+  const accounts = [account, other]
+  const source = { chainId: 'eip155:1', methods: ['eth_accounts'], notifications: ['chainChanged'] }
+  const target = 'eip155:31337'
+  await manager.setCaip25Session(
+    origin,
+    {},
+    [{ chainId: source.chainId, accounts, binding: account }],
+    { scopes: [source], properties: { name: 'example' } }
+  )
+  const expectedRevision = await manager.getAuthorizationRevision(origin)
+  const context = { account, expectedActiveChainId: source.chainId, expectedRevision }
+  await assert.rejects(
+    manager.setEvmActiveChain(origin, target, { ...context, approve: false }),
+    /not authorized/
+  )
+  await manager.setEvmActiveChain(origin, target, { ...context, approve: true })
+  const restored = new DAppManager(storage)
+  const session = await restored.getCaip25Session(origin)
+  assert.deepEqual(session.scopes, [
+    { ...source, accounts },
+    { ...source, chainId: target, accounts: [account] }
+  ])
+  assert.deepEqual({ ...session.properties }, { name: 'example' })
+  assert.deepEqual((await restored.getChainAuthorization(origin, target)).accounts, [account])
+  assert.deepEqual(await restored.getEvmNetworkState(origin), {
+    activeChainId: target,
+    approvedChainIds: [source.chainId, target]
+  })
+  await restored.setEvmActiveChain(origin, source.chainId, { account, approve: false })
+  await assert.rejects(
+    restored.setEvmActiveChain(origin, target, { account: other, approve: true }),
+    /not authorized/
+  )
+  assert.deepEqual(
+    (await restored.getChainAuthorization(origin, source.chainId)).accounts,
+    accounts
+  )
+})
+
+test('a pending network approval cannot copy methods from a replacement session', async () => {
+  const { manager } = managerFixture()
+  const chainId = 'eip155:1'
+  const connect = methods =>
+    manager.setCaip25Session(origin, {}, [{ chainId, accounts: [account], binding: account }], {
+      scopes: [{ chainId, methods, notifications: [] }]
+    })
+  await connect(['eth_accounts'])
+  const reviewed = {
+    account,
+    approve: true,
+    expectedActiveChainId: chainId,
+    expectedRevision: await manager.getAuthorizationRevision(origin),
+    expectedAuthorizationSnapshot: evmNetworkAuthorizationSnapshot(
+      await manager.getConnection(origin)
+    )
+  }
+  await connect(['eth_accounts', 'personal_sign'])
+  await assert.rejects(
+    manager.setEvmActiveChain(origin, 'eip155:56', reviewed),
+    /authorization changed/
+  )
+  assert.equal((await manager.getCaip25Session(origin)).scopes.length, 1)
+  assert.equal((await manager.getEvmNetworkState(origin)).activeChainId, chainId)
+})
+
 test('CAIP-25 EVM account selections stay chain-scoped and an ordinary reconnect replaces them', async () => {
   const { manager, storage } = managerFixture()
   const other = { walletId: 'wallet-2', accountId: 'account-2' }
@@ -1408,6 +1490,9 @@ test('CAIP-25 EVM account selections stay chain-scoped and an ordinary reconnect
   assert.deepEqual((await restored.getChainAuthorization(origin, 'eip155:1'))?.accounts, [account])
   assert.deepEqual((await restored.getChainAuthorization(origin, 'eip155:56'))?.accounts, [other])
   assert.equal(await restored.getChainAuthorization(origin, 'eip155:137'), null)
+  await restored.setEvmActiveChain(origin, 'eip155:137', { account, approve: true })
+  assert.deepEqual((await restored.getChainAuthorization(origin, 'eip155:137')).accounts, [account])
+  assert.deepEqual((await restored.getChainAuthorization(origin, 'eip155:56')).accounts, [other])
   await manager.setEvmAuthorizedAccounts(origin, {}, [other], other)
   assert.deepEqual(await manager.getChainAuthorization(origin, 'eip155:1'), {
     chainId: 'eip155:1',

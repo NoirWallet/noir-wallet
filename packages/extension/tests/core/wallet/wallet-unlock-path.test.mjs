@@ -17,12 +17,12 @@ it('unlocks native Ledger V3 with Zcash without invoking retained V1 migration',
   })
 })
 
-it('keeps retained V1 Zcash wallets on credential reconciliation', () => {
-  assert.deepEqual(resolveWalletUnlockPath('retained-v1-backed', true, true), {
-    kind: 'retained-v1'
+it('restores the Zcash runtime for wallets with a local Zcash account', () => {
+  assert.deepEqual(resolveWalletUnlockPath('software-or-zcash', true, true), {
+    kind: 'zcash-runtime'
   })
   assert.deepEqual(resolveWalletUnlockPath('inactive', null, true), {
-    kind: 'retained-v1'
+    kind: 'zcash-runtime'
   })
   assert.deepEqual(resolveWalletUnlockPath('inactive', null, false), {
     kind: 'native-v2',

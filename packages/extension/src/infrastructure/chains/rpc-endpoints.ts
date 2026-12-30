@@ -6,7 +6,8 @@ import {
 } from '@/lib/wallet-settings-storage'
 import type { Network } from '@/types'
 import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network-mode'
 import {
   fetchRpcRegistry,
   parseRpcRegistryDocument,
@@ -105,6 +106,7 @@ const RPC_REGISTRY_TIMING_KEY = 'rpc_registry_refresh_v1'
 const REGISTRY_TTL_MS = 30 * 60_000
 const CHROME_STORE_EXTENSION_ID = 'mfoghjbpfanobmnoemoepenjjcmfpmdn'
 let mainnetRollout: { successAt: number; enabled: boolean } | undefined
+let nymRecommendedAt: number | undefined
 let installChannel: 'chromeStore' | 'nonStore' | undefined
 const registryListeners = new Set<() => void>()
 
@@ -134,6 +136,10 @@ export function isBonsaiEnabled(network: Network): boolean {
   )
 }
 
+export function isNymRecommended(): boolean {
+  return recent(nymRecommendedAt, REGISTRY_TTL_MS)
+}
+
 export async function ensureBonsaiEnabled(network: Network): Promise<boolean> {
   if (network === 'mainnet' && !recent(mainnetRollout?.successAt, REGISTRY_TTL_MS)) {
     await refreshRpcEndpointRegistry()
@@ -157,10 +163,7 @@ function applyBonsaiRollout(
 }
 
 function syncChainSettings(raw: unknown): void {
-  const network = resolvePersistedNetworkMode(
-    raw,
-    typeof __NETWORK_MODE__ === 'string' && __NETWORK_MODE__ === 'testnet' ? 'testnet' : 'mainnet'
-  )
+  const network = resolvePersistedNetworkMode(raw, BUILD_DEFAULT_NETWORK)
   setActiveChainEndpointSettings(resolvePersistedNetworkChainEndpointSettings(raw, network))
 }
 
@@ -175,6 +178,8 @@ function applyRegistryGroups(
 ): void {
   ensureRuntimeRpcGroups()
   applyBonsaiRollout(registry, successAt)
+  nymRecommendedAt =
+    registry?.nymRecommended && recent(successAt, REGISTRY_TTL_MS) ? successAt : undefined
   if (registry) applyRegistryEndpoints(registry)
   for (const listener of registryListeners) listener()
 }

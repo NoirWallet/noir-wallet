@@ -13,7 +13,8 @@ export const SIGNING_SUMMARY_SCHEMAS = Object.freeze([
   'tron.transaction.v1',
   'tron.sign-message-v2.v1',
   'near.transaction.v1',
-  'near.nep413-message.v1'
+  'near.nep413-message.v1',
+  'near.delegate-action.v1'
 ] as const)
 
 export type SigningSummarySchema = (typeof SIGNING_SUMMARY_SCHEMAS)[number]
@@ -535,6 +536,25 @@ export type NearNep413MessageSummary = SigningSummaryEnvelope<
   }
 >
 
+export interface NearDelegateActionItemSummary {
+  readonly receiverId: string
+  readonly nonce: string
+  readonly maxBlockHeight: string
+  readonly signingHash: string
+  readonly totalDepositYocto: string
+  readonly actions: readonly NearActionSummary[]
+}
+
+export type NearDelegateActionSummary = SigningSummaryEnvelope<
+  'near.delegate-action.v1',
+  'transaction',
+  {
+    readonly signerId: string
+    readonly publicKey: string
+    readonly items: readonly NearDelegateActionItemSummary[]
+  }
+>
+
 export type SigningSummary =
   | ZcashTransactionSummary
   | ZcashMessageSummary
@@ -549,6 +569,7 @@ export type SigningSummary =
   | TronSignMessageV2Summary
   | NearTransactionSummary
   | NearNep413MessageSummary
+  | NearDelegateActionSummary
 
 export interface SigningSummaryExpectation {
   readonly chainId: ChainId

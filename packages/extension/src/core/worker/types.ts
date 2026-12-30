@@ -638,9 +638,32 @@ export interface RPCSchema {
             time: number
             idempotency_key: string
             chain: string
-            token: 'USDC' | 'USDT'
+            token: string
             recipient: string
             amount: string
+            asset_id?: string
+          }
+        | {
+            kind: 'gas'
+            time: number
+            idempotency_key: string
+            chain: string
+            recipient: string
+            amount: string
+          }
+        | {
+            kind: 'merge'
+            time: number
+            idempotency_key: string
+            from: readonly { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }[]
+            to: { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }
+          }
+        | {
+            kind: 'bind-address'
+            time: number
+            base: string
+            family: 'zec'
+            address: string
           }
     }
     response: { address: string; signature: string }

@@ -9,6 +9,7 @@ import {
   type TransactionGraph
 } from '@/core/transactions/domain'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import type { TransactionRepository } from '@/ports/repositories'
 import { gasStationFundingReference, type GasStationFundingTask } from './gas-station-funding-task'
 
@@ -96,6 +97,20 @@ export async function createGasStationFundingActivity(
     throw new Error('Gas Station funding activity ID conflict')
   }
   return created.graph
+}
+
+export async function retireGasStationFundingActivity(
+  repository: TransactionRepository,
+  task: Pick<GasStationFundingTask, 'keyDomainId' | 'accountId' | 'transactionId'>
+): Promise<void> {
+  const scope = {
+    keyDomainId: parseKeyDomainId(task.keyDomainId),
+    accountId: parseAccountId(task.accountId)
+  }
+  const transactionId = parseTransactionId(task.transactionId)
+  const graph = await repository.get(scope, transactionId)
+  if (!graph || graph.root.status !== 'created' || !isGasStationFundingActivityGraph(graph)) return
+  await repository.deleteUnsignedGasStationActivity(scope, transactionId)
 }
 
 export async function failGasStationFundingActivity(

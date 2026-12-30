@@ -76,8 +76,9 @@ export function changelogDates(markdown: string): ReadonlyMap<string, string> {
 }
 
 /**
- * The releases in changelog.json, newest first, with their days from CHANGELOG.md. A file the
- * wallet could not read either stops the build; a single release without notes is left out.
+ * The releases in changelog.json that have a dated CHANGELOG.md section, newest first. Draft
+ * notes for an extension version not yet released remain available to the wallet but stay off
+ * the website. A file the wallet could not read stops the build; releases without notes are omitted.
  */
 export function releasesFrom(notes: unknown, markdown: string): Release[] {
   if (!isRecord(notes) || notes.schemaVersion !== 1 || !isRecord(notes.releases)) {
@@ -91,8 +92,9 @@ export function releasesFrom(notes: unknown, markdown: string): Release[] {
       .filter((change): change is string => typeof change === 'string')
       .map(change => change.trim())
       .filter(change => change.length > 0)
-    if (changes.length === 0) continue
-    releases.push({ version, date: dates.get(version) ?? null, changes })
+    const date = dates.get(version)
+    if (changes.length === 0 || date === undefined) continue
+    releases.push({ version, date, changes })
   }
   if (releases.length === 0) throw new Error('changelog.json lists no releases')
   return releases.sort((left, right) => compareVersions(right.version, left.version))

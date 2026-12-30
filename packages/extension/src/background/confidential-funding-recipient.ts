@@ -1,10 +1,19 @@
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { getZcashChainId, parseChainId } from '@/core/chains/registry'
 import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
 import type { ConfidentialFundingPurpose } from '@/core/services/confidential-funding'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import type { Network } from '@/types'
+
+function isCanonicalNearAccount(address: string): boolean {
+  try {
+    return parseNearAccountId(address) === address
+  } catch {
+    return false
+  }
+}
 
 export function isValidExternalRecipient(
   address: unknown,
@@ -22,6 +31,7 @@ export function isValidExternalRecipient(
       return false
     }
   }
+  if (destinationChainId.startsWith('near:')) return isCanonicalNearAccount(address)
   if (parseChainId(destinationChainId).namespace === 'solana') {
     try {
       return parseSolanaPublicKey(address) === address
@@ -38,8 +48,8 @@ export function externalRecipientsMatch(
   destinationChainId: string,
   network: Network
 ): boolean {
-  // Zcash and Solana encodings are case-sensitive; only EVM hex compares without case.
   return destinationChainId === getZcashChainId(network) ||
+    destinationChainId.startsWith('near:') ||
     parseChainId(destinationChainId).namespace === 'solana'
     ? left === right
     : left.toLowerCase() === right.toLowerCase()

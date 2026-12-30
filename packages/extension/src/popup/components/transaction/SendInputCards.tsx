@@ -138,11 +138,13 @@ export function SendFormActions({
   onContinue,
   disabled,
   loading,
+  continueLabel,
   privacy
 }: {
   readonly onContinue: () => void
   readonly disabled: boolean
   readonly loading?: boolean
+  readonly continueLabel?: string
   readonly privacy?: {
     readonly checked: boolean
     readonly onChange: () => void
@@ -177,7 +179,7 @@ export function SendFormActions({
         isLoading={loading}
         onClick={onContinue}
       >
-        {t('send.continue')}
+        {continueLabel ?? t('send.continue')}
       </Button>
     </>
   )
@@ -373,6 +375,7 @@ export function SendRouteInfoCard({
   provider,
   fee,
   networkFee,
+  registration,
   networkFeeNotice,
   time,
   extra,
@@ -381,6 +384,7 @@ export function SendRouteInfoCard({
   readonly provider?: ReactNode
   readonly fee?: ReactNode
   readonly networkFee?: ReactNode
+  readonly registration?: ReactNode
   readonly networkFeeNotice?: TransactionNoticeContent | null
   readonly time?: ReactNode
   readonly extra?: ReactNode
@@ -409,6 +413,12 @@ export function SendRouteInfoCard({
         <div className="flex min-h-5 items-center justify-between gap-3">
           <span className="text-muted">{t('send.networkFee')}</span>
           <div className="min-w-0 text-right">{networkFee}</div>
+        </div>
+      )}
+      {registration !== undefined && (
+        <div className="flex min-h-5 items-center justify-between gap-3">
+          <span className="text-muted">{t('send.registration')}</span>
+          <div className="min-w-0 text-right">{registration}</div>
         </div>
       )}
       {networkFeeNotice && <TransactionNotice {...networkFeeNotice} presentation="field" />}

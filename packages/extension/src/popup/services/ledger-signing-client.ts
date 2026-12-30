@@ -12,6 +12,7 @@ import { signLedgerSolanaRequest } from '@/lib/ledger/solana'
 import { signLedgerNearRequest } from '@/lib/ledger/near'
 import type { LedgerSessionOptions } from '@/lib/ledger/device'
 import type { LedgerSigningView } from './ledger-signing-view'
+import { swapApprovalContinuationClient } from './swap-approval-continuation-client'
 
 export { loadLedgerSigningView } from './ledger-signing-view'
 export type { LedgerSigningView } from './ledger-signing-view'
@@ -30,7 +31,11 @@ export function signLedgerDeviceRequest(
   if (request.kind === 'psbt' || request.kind === 'bip322-simple')
     return signLedgerBitcoinRequest(request, options)
   if (request.kind === 'solana-transaction') return signLedgerSolanaRequest(request, options)
-  if (request.kind === 'near-transaction' || request.kind === 'near-nep413-message')
+  if (
+    request.kind === 'near-transaction' ||
+    request.kind === 'near-nep413-message' ||
+    request.kind === 'near-delegate-action'
+  )
     return signLedgerNearRequest(request, options)
   if ('derivationPath' in request) return signLedgerEvmRequest(request, options)
   throw new Error('Unsupported Ledger signing request')
@@ -38,7 +43,7 @@ export function signLedgerDeviceRequest(
 export async function submitLedgerSigningView(
   view: LedgerSigningView,
   response: LedgerDeviceSigningResponse
-): Promise<void> {
+) {
   if (view.requestId) {
     await send({ type: 'SUBMIT_LEDGER_SIGNING_RESPONSE', requestId: view.requestId, response })
     return
@@ -46,20 +51,18 @@ export async function submitLedgerSigningView(
   if (!view.transactionId) throw new Error('Ledger request unavailable')
   const transactionId = parseTransactionId(view.transactionId)
   if (view.family === 'evm' && 'signatureHex' in response) {
-    await evmWalletClient.submitExternalSignature(
+    return evmWalletClient.submitExternalSignature(
       transactionId,
       view.payloadFingerprint.digestHex,
       response.signatureHex
     )
-    return
   }
   if (view.family === 'bitcoin' && 'signedPsbtBase64' in response) {
-    await bitcoinWalletClient.submitExternalSignature(
+    return bitcoinWalletClient.submitExternalSignature(
       transactionId,
       view.payloadFingerprint.digestHex,
       response.signedPsbtBase64
     )
-    return
   }
   throw new Error('Ledger response does not match chain')
 }
@@ -68,16 +71,25 @@ export async function cancelLedgerSigningView(view: LedgerSigningView): Promise<
     await send({ type: 'CANCEL_LEDGER_SIGNING_REQUEST', requestId: view.requestId })
     return
   }
-  if (view.transactionId)
-    await (view.family === 'evm' ? evmWalletClient : bitcoinWalletClient).rejectTransfer(
-      parseTransactionId(view.transactionId)
-    )
+  if (!view.transactionId) return
+  const transactionId = parseTransactionId(view.transactionId)
+  if (view.family === 'evm') {
+    await evmWalletClient.rejectTransfer(transactionId)
+    await swapApprovalContinuationClient.clear(transactionId).catch(() => {})
+  } else {
+    await bitcoinWalletClient.rejectTransfer(transactionId)
+  }
 }
 export function ledgerRequestDeviceApp(request: LedgerDeviceSigningRequest): string {
   if (request.kind === 'psbt' || request.kind === 'bip322-simple')
     return ledgerBitcoinAppName(request.network)
   if (request.kind === 'solana-transaction') return 'Solana'
-  if (request.kind === 'near-transaction' || request.kind === 'near-nep413-message') return 'NEAR'
+  if (
+    request.kind === 'near-transaction' ||
+    request.kind === 'near-nep413-message' ||
+    request.kind === 'near-delegate-action'
+  )
+    return 'NEAR'
   return 'Ethereum'
 }
 export function ledgerRequestAddress(request: LedgerDeviceSigningRequest): string {

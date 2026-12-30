@@ -70,6 +70,10 @@ export function validateTransactionEvidence(
   evidence: TransactionSegmentEvidence | undefined
 ): void {
   if (!evidence) return
+  if (evidence.progressLabel != null) {
+    assertNonEmptyString(evidence.progressLabel, 'progressLabel')
+    if (evidence.progressLabel.length > 80) throw new Error('progressLabel is too long')
+  }
   if (evidence.transactionHash != null) {
     assertNonEmptyString(evidence.transactionHash, 'transactionHash')
   }

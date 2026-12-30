@@ -32,11 +32,20 @@ interface TokenIconProps {
   icon?: string
   blockchain?: string
   nativeChain?: string
+  contractAddress?: string | null
+  isNative?: boolean
+  nativeReceipt?: boolean
   size?: number | 'sm' | 'md' | 'lg' | 'xl'
   className?: string
   showChainBadge?: boolean
   showBadge?: boolean
   badgeType?: 'send' | 'receive'
+}
+
+function readTokenIsNative(token: SwapToken | undefined, explicit: boolean | undefined) {
+  if (explicit !== undefined) return explicit
+  if (!token || !('isNative' in token)) return undefined
+  return typeof token.isNative === 'boolean' ? token.isNative : undefined
 }
 
 const sizeMap = {
@@ -59,6 +68,9 @@ export function TokenIcon({
   icon: iconProp,
   blockchain: blockchainProp,
   nativeChain,
+  contractAddress,
+  isNative,
+  nativeReceipt,
   size = 32,
   className,
   showChainBadge = true,
@@ -92,13 +104,25 @@ export function TokenIcon({
     identity: string
     icon: string
   } | null>(null)
+  const holdingIsNative = readTokenIsNative(token, isNative)
   const iconCandidates = getTokenIconCandidates({
-    token,
+    token:
+      token || contractAddress !== undefined || holdingIsNative !== undefined
+        ? {
+            blockchain: token?.blockchain,
+            contractAddress:
+              contractAddress !== undefined ? contractAddress : (token?.contractAddress ?? null),
+            icon: token?.icon,
+            coingeckoIcon: token?.coingeckoIcon,
+            isNative: holdingIsNative
+          }
+        : undefined,
     icon: iconProp ?? catalogIcon,
     assetId,
     symbol,
     blockchain,
     nativeChain,
+    nativeReceipt,
     bundledIcon,
     contractIcon: contractIcon?.identity === contractIdentity ? contractIcon.icon : undefined
   })
@@ -150,12 +174,13 @@ export function TokenIcon({
         </span>
       </div>
       {iconUrl && (
+        // Same plate as the letter placeholder, so transparent artwork does not reveal it.
         <img
           key={iconIdentity}
           src={iconUrl}
           crossOrigin="anonymous"
           alt={symbol}
-          className="absolute inset-0 h-full w-full rounded-full object-cover"
+          className="absolute inset-0 h-full w-full rounded-full bg-[#34343f] object-cover"
           onLoad={() => {
             clearTokenIconUrlFailure(iconUrl)
           }}

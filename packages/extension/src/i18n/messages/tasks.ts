@@ -468,7 +468,11 @@ export const tasksMessages = {
   timeLeft: ['Time left', '남은 시간', '剩餘時間'],
   spent: ['{symbol} spent', '사용한 {symbol}', '已使用的 {symbol}'],
   ofTotal: ['{amount} of {total}', '{amount} / {total}', '{amount} / {total}'],
-  mayBuy: ['Token it may buy', '구매 가능한 토큰', '可買入的代幣'],
+  tradesWithoutAsking: [
+    'Token traded without asking',
+    '별도 승인 없이 거래하는 토큰',
+    '免授權買賣的代幣'
+  ],
   tokenSpent: ['Token spent', '사용한 토큰', '已使用的代幣'],
   rawUnits: ['raw units', '최소 단위', '最小單位'],
   loadingAuthorizations: [

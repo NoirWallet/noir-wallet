@@ -35,12 +35,17 @@ export interface TaskPeaSolanaSigner {
   cancel(keyDomainId: KeyDomainId, commandId: SigningCommandId): Promise<void>
 }
 
-// Shows the ordinary per-transaction approval for a prepared task PEA transaction.
 export type TaskPeaTransactionApproval = (
   origin: string,
   prepared: PreparedSigningCommand,
   denial: TaskPeaGateDenial
-) => Promise<boolean>
+) => Promise<
+  | boolean
+  | {
+      readonly approved: boolean
+      readonly finishInlinePrompt?: () => void
+    }
+>
 
 export interface SignedTaskPeaTransaction {
   readonly legIndex: number
@@ -129,6 +134,7 @@ export class TaskPeaSigningService {
       input.signal
     )
     let confirmAttempted = false
+    let finishInlinePrompt: (() => void) | undefined
     try {
       if (
         prepared.summary.schema !== 'solana.transaction.v1' ||
@@ -158,11 +164,14 @@ export class TaskPeaSigningService {
           authorization: reserveTaskPeaSpend(current.authorization, decision.spend)
         }
       })
-      if (
-        denial !== undefined &&
-        !(await this.approveTransaction(input.origin, prepared, denial))
-      ) {
-        throw new TaskPeaTransactionRejectedError()
+      if (denial !== undefined) {
+        const approval = await this.approveTransaction(input.origin, prepared, denial)
+        if (typeof approval === 'object' && approval !== null) {
+          finishInlinePrompt = approval.finishInlinePrompt
+          if (!approval.approved) throw new TaskPeaTransactionRejectedError()
+        } else if (!approval) {
+          throw new TaskPeaTransactionRejectedError()
+        }
       }
       // A reservation is kept even if confirmation fails: the outcome may be unknown, and caps
       // must never undercount a transaction that could have been signed.
@@ -190,6 +199,7 @@ export class TaskPeaSigningService {
       if (!confirmAttempted) {
         await this.signer.cancel(keyDomainId, prepared.commandId).catch(() => {})
       }
+      finishInlinePrompt?.()
     }
   }
 

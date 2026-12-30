@@ -26,10 +26,14 @@ test.describe('Native hardware Wallet Popup client', () => {
       status: 'renamed',
       generationId: `storage-v2:wallet-metadata:${'a'.repeat(64)}`
     })
-    await expect(client.removeWallet('wallet:one')).resolves.toBeUndefined()
+    const accountIds = ['account:one', 'account:two']
+    await expect(client.removeWallet('wallet:one', accountIds)).resolves.toBeUndefined()
+    const verification = { wordIndices: [0, 11], words: ['abandon', 'about'] }
+    await client.removeWallet('wallet:two', ['account:three'], verification)
     expect(messages).toEqual([
       { type: 'RENAME_WALLET', walletId: 'wallet:one', displayName: 'Daily Hardware' },
-      { type: 'REMOVE_WALLET', walletId: 'wallet:one' }
+      { type: 'REMOVE_WALLET', walletId: 'wallet:one', accountIds },
+      { type: 'REMOVE_WALLET', walletId: 'wallet:two', accountIds: ['account:three'], verification }
     ])
   })
 
@@ -55,7 +59,8 @@ test.describe('Native hardware Wallet Popup client', () => {
 
     await expect(
       createNativeHardwareWalletClient(async () => ({ success: true, removed: true })).removeWallet(
-        'wallet:one'
+        'wallet:one',
+        ['account:one']
       )
     ).rejects.toBeInstanceOf(NativeHardwareWalletClientError)
   })

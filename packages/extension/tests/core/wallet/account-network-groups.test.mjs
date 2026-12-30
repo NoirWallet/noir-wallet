@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { groupAccountNetworksForDisplay } from '../../../src/popup/services/account-network-presentation.ts'
+import {
+  groupAccountNetworksForDisplay,
+  incognitoPresentation
+} from '../../../src/popup/services/account-network-presentation.ts'
 
 function network(id, family, displayName, address) {
   return {
@@ -40,4 +43,32 @@ test('keeps distinct EVM addresses separate', () => {
     network('eip155:56', 'evm', 'BNB Chain', `0x${'2'.repeat(40)}`)
   ])
   expect(groups).toHaveLength(2)
+})
+
+test('cached setup cannot replace a required Incognito address binding', () => {
+  const unbound = { canSetup: true, requiresBinding: true, networks: [] }
+  expect(incognitoPresentation(unbound, 'complete', true)).toEqual({
+    enabled: false,
+    showAddresses: false,
+    canStartSetup: true
+  })
+  const bound = {
+    ...unbound,
+    networks: [
+      {
+        ...network('eip155:1', 'evm', 'Ethereum', `0x${'1'.repeat(40)}`),
+        privateExecutionAddress: `0x${'2'.repeat(40)}`
+      }
+    ]
+  }
+  expect(incognitoPresentation(bound, 'loading')).toMatchObject({
+    enabled: true,
+    showAddresses: true
+  })
+  expect(
+    incognitoPresentation({ ...unbound, requiresBinding: false }, 'loading', true)
+  ).toMatchObject({
+    enabled: true,
+    showAddresses: false
+  })
 })

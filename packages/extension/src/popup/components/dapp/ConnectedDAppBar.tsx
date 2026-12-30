@@ -45,7 +45,11 @@ export function ConnectedDAppBar({
   const hasEvm = permissions.some(
     permission => permission.chainId === 'evm' || permission.chainId.startsWith('eip155:')
   )
-  const walletPalette = resolveDAppFooterPalette(darkPalette, hasEvm ? executionMode : null)
+  const hasNear = permissions.some(
+    permission => permission.chainId.startsWith('near:') || permission.iconChain === 'near'
+  )
+  const hasModeSwitch = hasEvm || hasNear
+  const walletPalette = resolveDAppFooterPalette(darkPalette, hasModeSwitch ? executionMode : null)
   return (
     <footer
       aria-label={t('dapp.currentConnection')}
@@ -93,7 +97,7 @@ export function ConnectedDAppBar({
           </span>
         )
       )}
-      {hasEvm && modeControl && (
+      {hasModeSwitch && modeControl && (
         <DAppAddressModeSelector
           executionMode={executionMode}
           palette={walletPalette}
@@ -185,6 +189,7 @@ function DAppNetworkSelector({
       id: option.chainId,
       name: option.displayName,
       icon: option.iconChain,
+      note: option.requiresApproval ? t('dapp.connectAndSwitch') : undefined,
       disabled: loading || switching !== null
     })) ?? []
   if (!loading && !state && !error) return null

@@ -1,5 +1,7 @@
-import { createEvmWalletRuntimeError, supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { createEvmWalletRuntimeError } from '@/core/chains/evm'
+import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { classifyError, isUnmappedError } from '../lib/errors'
+import { isEvmMessageSigningRejected } from '@/lib/hardware-signing-error'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
 import type { EvmNetworkConfig } from '@/config/networks'
 import type { SigningSummary } from '@/core/keyring/domain'
@@ -15,7 +17,10 @@ import {
   type EvmDAppReadRpc
 } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
-import type { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
+import type {
+  EvmMessageExecution,
+  EvmMessageRequest
+} from '@/infrastructure/keyring/evm-message-signing'
 import {
   Eip1193ProviderError,
   EVM_DAPP_READ_METHODS,
@@ -37,7 +42,6 @@ import {
   type AccountRef,
   type DAppManager
 } from '@/core/dapp/dapp-manager'
-import type { SigningResult } from '@/core/keyring/ports'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
 import type { EvmDAppOperationRecord } from './evm-dapp-operation-store'
@@ -57,18 +61,7 @@ import {
   type DAppSessionAccountProposal,
   type DAppSessionAccountSelection
 } from './dapp-session-accounts'
-import { toHex, type Hex } from 'viem'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
-import {
-  digestLedgerPayload,
-  ledgerEvmPersonalSummary,
-  ledgerEvmTypedDataSummary
-} from './ledger-evm-dapp-review'
-import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
-import {
-  evmPersonalSignatureRecovers,
-  evmTypedDataSignatureRecovers
-} from '@/lib/ledger/evm-signature'
+import type { DAppHandler } from './dapp-handler'
 
 export interface EvmDAppApprovalPort {
   readonly requestExternalApproval: (
@@ -82,12 +75,7 @@ export interface EvmDAppApprovalPort {
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
     }
-  ) => Promise<{
-    readonly approved: boolean
-    readonly requestId: string
-    readonly selectedIds?: readonly string[]
-    readonly transferPrivacyRevision?: number
-  }>
+  ) => ReturnType<DAppHandler['requestExternalApproval']>
   readonly broadcastProviderEvent: (
     origin: string,
     chainId: 'evm',
@@ -113,24 +101,23 @@ export interface BackgroundEvmDAppHandlerOptions {
   readonly readDisabledNetworkAccount?: () => Promise<ActiveEvmPortfolioContext | null>
   readonly enableAccountNetwork?: (account: AccountRef) => Promise<void>
   readonly listAccounts?: () => Promise<readonly DAppChainAccountDescriptor[]>
-  readonly hasUnlockSession: () => Promise<boolean>
+  readonly getUnlockEpoch: () => Promise<string | null>
   readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
   readonly transferController: BackgroundEvmTransferController | null
   readonly privateTransfer?: EvmDAppPrivateTransferPort
   readonly onTransactionSubmitted?: () => Promise<void>
-  readonly onSendQueueBlocked?: (reason: EvmDAppSendQueueBlock) => Promise<void>
+  readonly onSendQueueBlocked?: () => Promise<void>
   readonly operationStore: Readonly<{
     put: (record: EvmDAppOperationRecord) => Promise<void>
     delete: (transactionId: string) => Promise<void>
   }>
-  readonly signer: EvmMultichainSigningClient
+  readonly messageExecution: Pick<EvmMessageExecution, 'prepare' | 'confirm' | 'cancel'>
   readonly rpc: Pick<EvmBalanceRpc, 'getNativeBalance'> & EvmDAppReadRpc
   readonly resolveExecutionIdentity?: (
     account: Readonly<{
       context: ActiveEvmPortfolioContext
       reference: AccountRef
       mainAddress: string
-      mainAddressIndex: number
     }>
   ) => Promise<EvmDAppExecutionIdentity>
   readonly switchNetwork?: (
@@ -144,25 +131,18 @@ export interface BackgroundEvmDAppHandlerOptions {
 export interface EvmDAppExecutionIdentity {
   readonly mode: DAppExecutionMode
   readonly address: string
+  readonly revision?: number
 }
 
-export type EvmDAppSendQueueBlock = 'nonce-recovery-required' | 'nonce-queue-unavailable'
-
-function sendQueueBlock(error: unknown): EvmDAppSendQueueBlock | null {
-  return error instanceof EvmTransactionError &&
-    (error.code === 'nonce-recovery-required' || error.code === 'nonce-queue-unavailable')
-    ? error.code
-    : null
+function isSendQueueUnavailable(error: unknown): boolean {
+  return error instanceof EvmTransactionError && error.code === 'nonce-queue-unavailable'
 }
 
 export function mapEvmTransactionPreparationError(error: unknown): unknown {
-  const reason = sendQueueBlock(error)
-  if (reason) {
+  if (isSendQueueUnavailable(error)) {
     return new Eip1193ProviderError(
       -32000,
-      reason === 'nonce-recovery-required'
-        ? 'Open Activity in Noir Wallet to review the pending transaction before retrying. No transaction was sent.'
-        : createEvmWalletRuntimeError(reason).message
+      createEvmWalletRuntimeError('nonce-queue-unavailable').message
     )
   }
   return error instanceof EvmTransactionError && error.code === 'insufficient-funds'
@@ -170,68 +150,12 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
     : error
 }
 
-const LEDGER_BLIND_SIGNING_MESSAGE =
-  'The Ethereum app did not sign this message. If the device asks for blind signing, enable Blind signing in the Ethereum app settings and try again.'
-
-export function mapLedgerMessageSigningError(error: unknown): unknown {
+export function mapEvmMessageSigningError(error: unknown): Eip1193ProviderError {
   if (error instanceof Eip1193ProviderError) return error
-  // CoW repeats eth_sign when the provider returns -32603, including after the request is already eth_sign.
-  return explicitLedgerSignatureRejection(error)
-    ? new Eip1193ProviderError(4001, 'User rejected the signature request.')
-    : new Eip1193ProviderError(-32000, LEDGER_BLIND_SIGNING_MESSAGE)
-}
-
-function explicitLedgerSignatureRejection(error: unknown): boolean {
-  let rejected = false
-  let blindSigningStatus = false
-  visitLedgerFailure(error, (record, message) => {
-    const codes = `${record.errorCode ?? ''} ${message}`
-    if (/\b6985\b/i.test(codes)) blindSigningStatus = true
-    if (/\b(?:6982|5501)\b/i.test(codes)) rejected = true
-    if (
-      record._tag === 'ActionRefusedError' ||
-      record._tag === 'ConditionOfUseNotSatisfiedError' ||
-      record.name === 'AbortError'
-    ) {
-      rejected = true
-    }
-    if (isLedgerCancelText(message)) rejected = true
-  })
-  return rejected && !blindSigningStatus
-}
-
-function isLedgerCancelText(message: string): boolean {
-  return (
-    message.includes('User rejected the signature request.') ||
-    message.includes('Ledger request was cancelled') ||
-    message.includes('Ledger signing tab was closed') ||
-    message.includes('Ledger operation was cancelled') ||
-    message.includes('Canceled by user') ||
-    message.includes('Action refused on device') ||
-    message.includes('Request was rejected on the Ledger device.') ||
-    message.includes('The action was cancelled on your Ledger.')
-  )
-}
-
-function visitLedgerFailure(
-  error: unknown,
-  visit: (record: Record<string, unknown>, message: string) => void
-): void {
-  const seen = new Set<object>()
-  const step = (value: unknown): void => {
-    if (typeof value === 'string') {
-      visit({}, value)
-      return
-    }
-    if (!value || typeof value !== 'object' || seen.has(value)) return
-    seen.add(value)
-    const record = value as Record<string, unknown>
-    visit(record, typeof record.message === 'string' ? record.message : '')
-    step(record.cause)
-    step(record.originalError)
-    step(record.err)
+  if (isEvmMessageSigningRejected(error)) {
+    return new Eip1193ProviderError(4001, 'User rejected the signature request.')
   }
-  step(error)
+  return new Eip1193ProviderError(-32000, 'Unable to sign the reviewed message.')
 }
 
 function describePrivateTransferPreparationError(error: unknown): string {
@@ -293,9 +217,14 @@ interface ActiveEvmDAppAccount {
   readonly context: ActiveEvmPortfolioContext
   readonly reference: AccountRef
   readonly address: string
-  readonly addressIndex: number
   readonly executionMode: DAppExecutionMode
+  readonly modeRevision: number
+  readonly unlockEpoch: string
   readonly networkEnabled: boolean
+}
+
+interface AuthorizedEvmDAppAccount extends ActiveEvmDAppAccount {
+  readonly authorizationRevision: number
 }
 
 function accountRefsEqual(left: AccountRef, right: AccountRef): boolean {
@@ -305,6 +234,10 @@ function accountRefsEqual(left: AccountRef, right: AccountRef): boolean {
 function activeAccountsEqual(left: ActiveEvmDAppAccount, right: ActiveEvmDAppAccount): boolean {
   return (
     accountRefsEqual(left.reference, right.reference) &&
+    left.context.generationId === right.context.generationId &&
+    left.context.chainAccount.id === right.context.chainAccount.id &&
+    left.unlockEpoch === right.unlockEpoch &&
+    left.modeRevision === right.modeRevision &&
     left.address === right.address &&
     left.executionMode === right.executionMode
   )
@@ -336,7 +269,7 @@ function permissionsFor(
 export class BackgroundEvmDAppHandler {
   private readonly chainId: ReturnType<typeof parseChainId>['id']
   private readonly eip1193ChainId: `0x${string}`
-  private active = true
+  private readonly lifetime = new AbortController()
 
   constructor(private readonly options: BackgroundEvmDAppHandlerOptions) {
     this.chainId = parseChainId(options.network.chainId).id
@@ -344,11 +277,11 @@ export class BackgroundEvmDAppHandler {
   }
 
   deactivate(): void {
-    this.active = false
+    this.lifetime.abort()
   }
 
   private assertActiveRuntime(): void {
-    if (!this.active) {
+    if (this.lifetime.signal.aborted) {
       throw new Eip1193ProviderError(
         4901,
         'The active EVM network changed. Review the request again.'
@@ -442,9 +375,18 @@ export class BackgroundEvmDAppHandler {
       case 'eth_sendTransaction':
         return this.sendTransaction(params, origin, tabInfo)
       case 'personal_sign':
-        return this.signPersonalMessage(params, origin, tabInfo)
-      case 'eth_signTypedData_v4':
-        return this.signTypedData(params, origin, tabInfo)
+      case 'eth_signTypedData_v4': {
+        const payload =
+          request.method === 'personal_sign'
+            ? parsePersonalSignRequest(params)
+            : parseTypedDataV4Request(params, this.options.network.numericChainId)
+        try {
+          return await this.signMessage(origin, payload, tabInfo)
+        } catch (error) {
+          this.assertActiveRuntime()
+          throw mapEvmMessageSigningError(error)
+        }
+      }
     }
   }
 
@@ -567,6 +509,7 @@ export class BackgroundEvmDAppHandler {
     try {
       const chain = parseChainId(sessionChainId ?? this.chainId)
       if (chain.namespace !== 'eip155') return Object.freeze([])
+      const revision = await this.options.manager.getAuthorizationRevision(origin)
       const active = await this.requireUnlockedActiveAccount()
       const authorization = await this.options.manager.getChainAuthorization(
         origin,
@@ -581,6 +524,12 @@ export class BackgroundEvmDAppHandler {
         return Object.freeze([])
       }
       const available = await this.listAvailableAccounts(active)
+      if (
+        !activeAccountsEqual(active, await this.requireUnlockedActiveAccount()) ||
+        revision !== (await this.options.manager.getAuthorizationRevision(origin))
+      ) {
+        return Object.freeze([])
+      }
       return Object.freeze([
         ...new Set(
           available
@@ -599,7 +548,12 @@ export class BackgroundEvmDAppHandler {
     return this.chainId
   }
 
-  private async loadActiveAccount(allowDisabled = false): Promise<ActiveEvmDAppAccount> {
+  private async requireUnlockedActiveAccount(allowDisabled = false): Promise<ActiveEvmDAppAccount> {
+    this.assertActiveRuntime()
+    const unlockEpoch = await this.options.getUnlockEpoch()
+    if (!unlockEpoch) {
+      throw new Eip1193ProviderError(4100, 'Unlock Noir Wallet before connecting this site.')
+    }
     const enabledContext = await this.options.loadActiveContext()
     const context =
       enabledContext ?? (allowDisabled ? await this.options.readDisabledNetworkAccount?.() : null)
@@ -610,13 +564,12 @@ export class BackgroundEvmDAppHandler {
       accountId: context.chainAccount.scope.accountId
     })
     const mainAddress = binding.address.toLowerCase()
-    const executionIdentity = this.options.resolveExecutionIdentity
+    const executionIdentity: EvmDAppExecutionIdentity = this.options.resolveExecutionIdentity
       ? await this.options.resolveExecutionIdentity(
           Object.freeze({
             context,
             reference,
-            mainAddress,
-            mainAddressIndex: binding.addressIndex
+            mainAddress
           })
         )
       : Object.freeze({ mode: 'main' as const, address: mainAddress })
@@ -627,30 +580,33 @@ export class BackgroundEvmDAppHandler {
     if (executionIdentity.mode === 'private' && address === mainAddress) {
       throw new Error('Confidential address must differ from the Main EVM account')
     }
+    this.assertActiveRuntime()
     return Object.freeze({
       context,
       reference,
       address,
-      addressIndex: binding.addressIndex,
       executionMode: executionIdentity.mode,
+      modeRevision: executionIdentity.revision ?? 0,
+      unlockEpoch,
       networkEnabled: enabledContext !== null
     })
   }
 
-  private assertSoftwareSigningAccount(active: ActiveEvmDAppAccount): void {
-    if (!supportsEvmPrivateExecution(active.context.keyDomainSource)) {
+  private requireCapability(
+    active: ActiveEvmDAppAccount,
+    operation: 'transaction' | 'approval' | 'personalSign' | 'typedData'
+  ): void {
+    const capabilities = getEvmExecutionCapabilities(active.context.keyDomainSource, {
+      network: this.options.network.networkMode,
+      mode: active.executionMode,
+      bound: active.executionMode === 'private'
+    })
+    if (!capabilities.dapp || !capabilities[operation]) {
       throw new Eip1193ProviderError(
         4200,
-        'Keystone EVM signing is available only from the Noir Wallet transaction screen.'
+        'This signing operation is unavailable for the active account.'
       )
     }
-  }
-
-  private async requireUnlockedActiveAccount(allowDisabled = false): Promise<ActiveEvmDAppAccount> {
-    if (!(await this.options.hasUnlockSession())) {
-      throw new Eip1193ProviderError(4100, 'Unlock Noir Wallet before connecting this site.')
-    }
-    return this.loadActiveAccount(allowDisabled)
   }
 
   private async listAvailableAccounts(
@@ -678,7 +634,8 @@ export class BackgroundEvmDAppHandler {
   private async requireAuthorizedAccount(
     origin: string,
     requestedAddress?: string
-  ): Promise<ActiveEvmDAppAccount> {
+  ): Promise<AuthorizedEvmDAppAccount> {
+    const authorizationRevision = await this.options.manager.getAuthorizationRevision(origin)
     const active = await this.requireUnlockedActiveAccount()
     const authorization = await this.options.manager.getChainAuthorization(
       origin,
@@ -687,7 +644,8 @@ export class BackgroundEvmDAppHandler {
     )
     if (
       !authorization ||
-      !authorization.accounts.some(account => accountRefsEqual(account, active.reference))
+      !authorization.accounts.some(account => accountRefsEqual(account, active.reference)) ||
+      authorizationRevision !== (await this.options.manager.getAuthorizationRevision(origin))
     ) {
       throw new Eip1193ProviderError(
         4100,
@@ -697,16 +655,20 @@ export class BackgroundEvmDAppHandler {
     if (requestedAddress && requestedAddress.toLowerCase() !== active.address) {
       throw new Eip1193ProviderError(4100, 'The requested EVM account is not authorized.')
     }
-    return active
+    return Object.freeze({ ...active, authorizationRevision })
   }
 
   private async requireUnchangedExecutionIdentity(
     origin: string,
-    expected: ActiveEvmDAppAccount
+    expected: AuthorizedEvmDAppAccount
   ): Promise<ActiveEvmDAppAccount> {
     this.assertActiveRuntime()
     const current = await this.requireAuthorizedAccount(origin, expected.address)
-    if (!activeAccountsEqual(current, expected)) {
+    this.assertActiveRuntime()
+    if (
+      !activeAccountsEqual(current, expected) ||
+      current.authorizationRevision !== expected.authorizationRevision
+    ) {
       throw new Eip1193ProviderError(
         4100,
         'The active EVM account changed. Review the request again.'
@@ -920,14 +882,12 @@ export class BackgroundEvmDAppHandler {
           })
     })
     const active = await this.requireAuthorizedAccount(origin, parsed.from)
+    this.requireCapability(active, 'transaction')
     if (
-      !supportsEvmPrivateExecution(active.context.keyDomainSource) &&
-      !(
-        active.context.keyDomainSource.kind === 'hardware' &&
-        active.context.keyDomainSource.vendor === 'ledger'
-      )
+      'calldata' in parsed.intent &&
+      decodeErc20CalldataRequest(parsed.intent.calldata)?.kind === 'approve'
     ) {
-      this.assertSoftwareSigningAccount(active)
+      this.requireCapability(active, 'approval')
     }
     const isContractCall = parsed.kind === 'contract-call'
     const privateTransferInput =
@@ -938,12 +898,12 @@ export class BackgroundEvmDAppHandler {
             account: Object.freeze({
               keyDomainId: active.reference.walletId,
               accountId: active.reference.accountId,
-              address: active.address,
-              addressIndex: active.addressIndex
+              address: active.address
             }),
             intent: parsed.intent,
             ...(parsed.tokenContract === undefined ? {} : { tokenContract: parsed.tokenContract }),
             tabInfo,
+            signal: this.lifetime.signal,
             ensureIdentity: async () => {
               await tabInfo.sourceDocument?.check()
               await this.requireUnchangedExecutionIdentity(origin, active)
@@ -957,23 +917,16 @@ export class BackgroundEvmDAppHandler {
         return recovered
       }
     }
-    const executionAccount =
-      active.executionMode === 'private'
-        ? Object.freeze({
-            kind: 'pea' as const,
-            address: active.address,
-            addressIndex: active.addressIndex
-          })
-        : undefined
     const prepareTransaction = () =>
       isContractCall
         ? transferController.prepareContractCall(
             parsed.intent,
             undefined,
             undefined,
-            executionAccount
+            undefined,
+            active.executionMode
           )
-        : transferController.prepare(parsed.intent, undefined, undefined, 'main', executionAccount)
+        : transferController.prepare(parsed.intent, undefined, undefined, active.executionMode)
     let prepared: Awaited<ReturnType<typeof prepareTransaction>>
     while (true) {
       try {
@@ -986,7 +939,8 @@ export class BackgroundEvmDAppHandler {
           this.options.network.networkMode !== 'mainnet' ||
           !funding
         ) {
-          this.notifySendQueueBlock(error)
+          if (isSendQueueUnavailable(error))
+            void this.options.onSendQueueBlocked?.().catch(() => {})
           throw mapEvmTransactionPreparationError(error)
         }
         const decision = await this.options.approval.requestExternalApproval(
@@ -1029,6 +983,8 @@ export class BackgroundEvmDAppHandler {
       throw new Error('The dApp transaction could not be persisted for approval')
     }
     let submitted = false
+    let reportSigningFailure: ((error: unknown) => Promise<void>) | undefined
+    let finishInlinePrompt: (() => void) | undefined
     let approvalActive = true
     let sendPrivately = false
     let transferPrivacyRevision = 0
@@ -1143,8 +1099,8 @@ export class BackgroundEvmDAppHandler {
             contractIntent(calldata),
             feeSelection,
             undefined,
-            executionAccount,
-            'main',
+            undefined,
+            active.executionMode,
             undefined,
             undefined,
             replacedTransactionId
@@ -1155,8 +1111,8 @@ export class BackgroundEvmDAppHandler {
           parsed.intent,
           undefined,
           feeSelection,
-          'main',
-          executionAccount,
+          active.executionMode,
+          undefined,
           undefined,
           undefined,
           replacedTransactionId
@@ -1179,8 +1135,8 @@ export class BackgroundEvmDAppHandler {
           contractIntent(nextCalldata),
           selectedFee,
           undefined,
-          executionAccount,
-          'main',
+          undefined,
+          active.executionMode,
           undefined,
           undefined,
           replacedTransactionId
@@ -1212,14 +1168,12 @@ export class BackgroundEvmDAppHandler {
               ? transferController.estimateContractCallFee(
                   contractIntent(requireSelectedCalldata()),
                   { kind: 'tier', tier },
-                  'main',
-                  executionAccount
+                  active.executionMode
                 )
               : transferController.estimateTransferFee(
                   parsed.intent,
                   { kind: 'tier', tier },
-                  'main',
-                  executionAccount
+                  active.executionMode
                 )
           )
         )
@@ -1301,6 +1255,8 @@ export class BackgroundEvmDAppHandler {
       if (!decision.approved) {
         throw new Eip1193ProviderError(4001, 'User rejected the transaction request.')
       }
+      reportSigningFailure = decision.reportSigningFailure
+      finishInlinePrompt = decision.finishInlinePrompt
       if (privateTransferInput && decision.transferPrivacyRevision !== transferPrivacyRevision) {
         throw new Eip1193ProviderError(-32000, 'The transfer review changed. Review it again.')
       }
@@ -1317,14 +1273,15 @@ export class BackgroundEvmDAppHandler {
         await this.requireUnchangedExecutionIdentity(origin, active)
         await tabInfo.sourceDocument?.check()
         privateState.prepared = null
-        const destinationHash = await confidential.execute()
+        const destinationHash = await confidential.execute(decision.signingHost ?? {})
         await this.requireUnchangedExecutionIdentity(origin, active)
         return destinationHash
       }
       if (!directPrepared || privacyError) {
         throw new Eip1193ProviderError(-32000, 'Review the direct transfer again before sending.')
       }
-      let submission = await this.options.transferController.approveForDApp(
+      reportSigningFailure = undefined
+      const submission = await transferController.approveForDApp(
         prepared.graph.root.id,
         prepared.review.payloadFingerprint.digestHex,
         async context => {
@@ -1339,54 +1296,17 @@ export class BackgroundEvmDAppHandler {
               'The active EVM account changed. Review the transaction request again.'
             )
           }
+        },
+        {
+          origin,
+          displayTokenMetadata,
+          signal: this.lifetime.signal,
+          ...decision.signingHost
         }
       )
-      if (submission.status === 'external-signature-required') {
-        if (
-          active.context.keyDomainSource.kind !== 'hardware' ||
-          active.context.keyDomainSource.vendor !== 'ledger'
-        ) {
-          throw new Eip1193ProviderError(4200, 'Unsupported external EVM signer')
-        }
-        const external = await transferController.getExternalSigningRequest(prepared.graph.root.id)
-        if (
-          external?.vendor !== 'ledger' ||
-          !external.ledgerRequest ||
-          external.ledgerRequest.kind !== 'transaction'
-        ) {
-          throw new Error('Ledger EVM signing request is unavailable')
-        }
-        const signed = await requestLedgerSignature(external.ledgerRequest, {
-          scope: { ...active.context.chainAccount.scope, chainId: this.chainId },
-          payloadFingerprint: { algorithm: 'sha256', digestHex: external.payloadFingerprint },
-          expiresAt: external.expiresAt,
-          origin,
-          summary: prepared.review.summary,
-          ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
-          validate: async () => {
-            await tabInfo.sourceDocument?.check()
-            await this.requireUnchangedExecutionIdentity(origin, active)
-            const current = await transferController.getExternalSigningRequest(
-              prepared.graph.root.id
-            )
-            if (
-              current?.vendor !== 'ledger' ||
-              current.payloadFingerprint !== external.payloadFingerprint ||
-              JSON.stringify(current.ledgerRequest) !== JSON.stringify(external.ledgerRequest)
-            ) {
-              throw new Error('Ledger EVM transaction changed before signing')
-            }
-          }
-        })
-        await tabInfo.sourceDocument?.check()
-        submission = await transferController.submitExternalSignature(
-          prepared.graph.root.id,
-          external.payloadFingerprint,
-          signed.signatureHex
-        )
-      }
       submitted = true
       await this.options.operationStore.delete(prepared.graph.root.id).catch(() => {})
+      await this.requireUnchangedExecutionIdentity(origin, active)
       const transactionHash = submission.graph.segments.find(segment => segment.role === 'origin')
         ?.evidence?.transactionHash
       if (!transactionHash || !/^0x[0-9a-fA-F]{64}$/.test(transactionHash)) {
@@ -1395,130 +1315,71 @@ export class BackgroundEvmDAppHandler {
       await this.options.onTransactionSubmitted?.().catch(() => {})
       return transactionHash.toLowerCase()
     } catch (error) {
-      this.notifySendQueueBlock(error)
-      throw sendQueueBlock(error) ? mapEvmTransactionPreparationError(error) : error
+      await reportSigningFailure?.(error)
+      if (!isSendQueueUnavailable(error)) throw error
+      void this.options.onSendQueueBlocked?.().catch(() => {})
+      throw mapEvmTransactionPreparationError(error)
     } finally {
       if (privateState.prepared) await privateState.prepared.cancel().catch(() => {})
       if (!submitted) {
         await this.options.transferController.reject(prepared.graph.root.id).catch(() => {})
         await this.options.operationStore.delete(prepared.graph.root.id).catch(() => {})
       }
+      finishInlinePrompt?.()
     }
-  }
-
-  private notifySendQueueBlock(error: unknown): void {
-    const reason = sendQueueBlock(error)
-    if (reason) void this.options.onSendQueueBlocked?.(reason).catch(() => {})
-  }
-
-  private async signPersonalMessage(
-    params: readonly unknown[] | undefined,
-    origin: string,
-    tabInfo: EvmDAppTabInfo
-  ): Promise<string> {
-    const parsed = parsePersonalSignRequest(params)
-    const active = await this.requireAuthorizedAccount(origin, parsed.address)
-    if (
-      active.context.keyDomainSource.kind === 'hardware' &&
-      active.context.keyDomainSource.vendor === 'ledger'
-    ) {
-      return this.signLedgerMessage(
-        origin,
-        active,
-        {
-          kind: 'personal-sign',
-          messageHex: toHex(parsed.message),
-          derivationPath: active.context.chainAccount.derivation.path,
-          expectedAddress: active.address
-        },
-        await ledgerEvmPersonalSummary(this.chainId, active.address, parsed.message),
-        parsed.message,
-        tabInfo
-      )
-    }
-    this.assertSoftwareSigningAccount(active)
-    return this.signMessage(
-      origin,
-      active,
-      {
-        kind:
-          active.executionMode === 'private' ? 'pea-evm-personal-message' : 'evm-personal-message',
-        chainId: this.chainId,
-        addressIndex: active.addressIndex,
-        message: parsed.message
-      },
-      tabInfo
-    )
-  }
-
-  private async signTypedData(
-    params: readonly unknown[] | undefined,
-    origin: string,
-    tabInfo: EvmDAppTabInfo
-  ): Promise<string> {
-    const parsed = parseTypedDataV4Request(params, this.options.network.numericChainId)
-    const active = await this.requireAuthorizedAccount(origin, parsed.address)
-    if (
-      active.context.keyDomainSource.kind === 'hardware' &&
-      active.context.keyDomainSource.vendor === 'ledger'
-    ) {
-      const typedData = JSON.parse(parsed.typedDataJson) as Readonly<Record<string, unknown>>
-      return this.signLedgerMessage(
-        origin,
-        active,
-        {
-          kind: 'typed-data',
-          typedData,
-          derivationPath: active.context.chainAccount.derivation.path,
-          expectedAddress: active.address
-        },
-        ledgerEvmTypedDataSummary(this.chainId, active.address, typedData),
-        new TextEncoder().encode(parsed.typedDataJson),
-        tabInfo,
-        parsed.typedDataJson
-      )
-    }
-    this.assertSoftwareSigningAccount(active)
-    return this.signMessage(
-      origin,
-      active,
-      {
-        kind: active.executionMode === 'private' ? 'pea-evm-typed-data' : 'evm-typed-data',
-        chainId: this.chainId,
-        addressIndex: active.addressIndex,
-        typedDataJson: parsed.typedDataJson
-      },
-      tabInfo
-    )
   }
 
   private async signMessage(
     origin: string,
-    active: ActiveEvmDAppAccount,
-    payload: Parameters<EvmMultichainSigningClient['prepare']>[1],
+    request:
+      | ReturnType<typeof parsePersonalSignRequest>
+      | ReturnType<typeof parseTypedDataV4Request>,
     tabInfo: EvmDAppTabInfo
   ): Promise<string> {
-    const prepared = await this.options.signer.prepare(
-      active.context.chainAccount.scope.keyDomainId,
-      payload
-    )
+    const active = await this.requireAuthorizedAccount(origin, request.address)
+    this.requireCapability(active, 'message' in request ? 'personalSign' : 'typedData')
+    const payload: EvmMessageRequest = {
+      chainId: this.chainId,
+      mode: active.executionMode,
+      address: active.address,
+      origin,
+      signal: this.lifetime.signal,
+      ...('message' in request
+        ? { message: request.message }
+        : { typedDataJson: request.typedDataJson })
+    }
+    const execution = this.options.messageExecution
+    const prepared = await execution.prepare(payload)
     let confirmed = false
+    let finishInlinePrompt: (() => void) | undefined
     try {
-      await this.requireUnchangedExecutionIdentity(origin, active)
+      const { summary, payloadFingerprint, expiresAt } = prepared
+      const validate = async () => {
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        await tabInfo.sourceDocument?.check()
+        if (Date.now() >= expiresAt) {
+          throw new Eip1193ProviderError(-32000, 'The signing review has expired.')
+        }
+      }
       const typedDataJson =
         'typedDataJson' in payload
-          ? evmTypedDataJsonForDigest(prepared.summary, payload.typedDataJson)
+          ? evmTypedDataJsonForDigest(summary, payload.typedDataJson)
           : null
       const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
         this.options.rpc,
         this.options.network,
-        prepared.summary
+        summary
       )
+      await validate()
       const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
         chainName: this.options.network.displayName,
         iconChain: this.options.network.iconChain,
         executionMode: active.executionMode,
-        review: prepared,
+        review: {
+          summary,
+          payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
+          expiresAt
+        },
         displayTokenMetadata,
         ...(typedDataJson ? { typedDataJson } : {}),
         ...dappApprovalMetadata(tabInfo)
@@ -1526,144 +1387,24 @@ export class BackgroundEvmDAppHandler {
       if (!decision.approved) {
         throw new Eip1193ProviderError(4001, 'User rejected the signature request.')
       }
-      const signed = await this.options.runActiveOperation(async () => {
-        const current = await this.requireUnchangedExecutionIdentity(origin, active)
-        await tabInfo.sourceDocument?.check()
-        const result = await this.options.signer.confirm(
-          current.context.chainAccount.scope.keyDomainId,
-          prepared.commandId
-        )
-        const verified = await this.requireAuthorizedAccount(origin, active.address)
-        this.assertActiveRuntime()
-        if (!activeAccountsEqual(verified, current)) {
-          throw new Eip1193ProviderError(
-            4100,
-            'The EVM account authorization changed before signing completed.'
-          )
-        }
-        return result
-      })
-      confirmed = true
-      return this.requireMatchingSignature(signed, active.address)
-    } finally {
-      if (!confirmed) {
-        await this.options.signer
-          .cancel(active.context.chainAccount.scope.keyDomainId, prepared.commandId)
-          .catch(() => {})
+      finishInlinePrompt = decision.finishInlinePrompt
+      try {
+        await validate()
+      } catch (error) {
+        await decision.reportSigningFailure?.(error)
+        throw error
       }
-    }
-  }
-
-  private async signLedgerMessage(
-    origin: string,
-    active: ActiveEvmDAppAccount,
-    request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
-    summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
-    payload: Uint8Array,
-    tabInfo: EvmDAppTabInfo,
-    typedDataJson?: string
-  ): Promise<string> {
-    try {
-      return await this.signApprovedLedgerMessage(
-        origin,
-        active,
-        request,
-        summary,
-        payload,
-        tabInfo,
-        typedDataJson
+      const signature = await execution.confirm(
+        { ...payload, displayTokenMetadata, ...decision.signingHost },
+        prepared,
+        validate
       )
-    } catch (error) {
-      throw mapLedgerMessageSigningError(error)
+      await validate()
+      confirmed = true
+      return signature
+    } finally {
+      if (!confirmed) await execution.cancel(prepared).catch(() => {})
+      finishInlinePrompt?.()
     }
-  }
-
-  private async signApprovedLedgerMessage(
-    origin: string,
-    active: ActiveEvmDAppAccount,
-    request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
-    summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
-    payload: Uint8Array,
-    tabInfo: EvmDAppTabInfo,
-    typedDataJson?: string
-  ): Promise<string> {
-    if (!this.options.transferController)
-      throw new Eip1193ProviderError(4200, 'Ledger EVM signing is unavailable')
-    const binding = await this.options.transferController.getLedgerSignerBinding(
-      active.context.chainAccount
-    )
-    if (
-      binding.derivationPath !== request.derivationPath ||
-      binding.address.toLowerCase() !== active.address
-    ) {
-      throw new Error('Ledger EVM signing account binding changed')
-    }
-    const payloadFingerprint = await digestLedgerPayload(payload)
-    const expiresAt = Date.now() + 10 * 60_000
-    const typedDataCopy =
-      request.kind === 'typed-data' ? evmTypedDataJsonForDigest(summary, typedDataJson) : null
-    const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
-      this.options.rpc,
-      this.options.network,
-      summary
-    )
-    const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
-      chainName: this.options.network.displayName,
-      iconChain: this.options.network.iconChain,
-      executionMode: active.executionMode,
-      review: {
-        summary,
-        payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-        expiresAt
-      },
-      displayTokenMetadata,
-      ...(typedDataCopy ? { typedDataJson: typedDataCopy } : {}),
-      ...dappApprovalMetadata(tabInfo)
-    })
-    if (!decision.approved)
-      throw new Eip1193ProviderError(4001, 'User rejected the signature request.')
-    const signed = await requestLedgerSignature(request, {
-      scope: { ...active.context.chainAccount.scope, chainId: this.chainId },
-      payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-      expiresAt,
-      origin,
-      summary,
-      ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
-      validate: async () => {
-        await tabInfo.sourceDocument?.check()
-        await this.requireUnchangedExecutionIdentity(origin, active)
-        const current = await this.options.transferController!.getLedgerSignerBinding(
-          active.context.chainAccount
-        )
-        if (
-          current.derivationPath !== binding.derivationPath ||
-          current.address !== binding.address
-        ) {
-          throw new Error('Ledger EVM account changed before signing')
-        }
-      }
-    })
-    const valid =
-      request.kind === 'personal-sign'
-        ? evmPersonalSignatureRecovers(
-            active.address,
-            request.messageHex as Hex,
-            signed.signatureHex as Hex
-          )
-        : evmTypedDataSignatureRecovers(request.typedData, active.address, signed.signatureHex)
-    if (!valid) throw new Error('Ledger EVM signature does not match the approved request')
-    await this.requireUnchangedExecutionIdentity(origin, active)
-    return signed.signatureHex
-  }
-
-  private requireMatchingSignature(result: SigningResult, expectedAddress: string): string {
-    if (
-      result.kind !== 'signature' ||
-      result.signature.encoding !== 'hex' ||
-      result.address?.toLowerCase() !== expectedAddress
-    ) {
-      throw new Error('EVM signature result does not match the approved account')
-    }
-    return result.signature.value
   }
 }

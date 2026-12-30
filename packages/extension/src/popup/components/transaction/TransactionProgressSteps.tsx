@@ -8,12 +8,14 @@ interface TransactionProgressStepsProps {
   readonly steps: readonly TransactionProgressStep[]
   readonly className?: string
   readonly referenceByStepId?: ReadonlyMap<string, ReactNode>
+  readonly hideHeading?: boolean
 }
 
 export function TransactionProgressSteps({
   steps,
   className,
-  referenceByStepId
+  referenceByStepId,
+  hideHeading = false
 }: TransactionProgressStepsProps) {
   const { t } = useTranslation()
   return (
@@ -22,7 +24,9 @@ export function TransactionProgressSteps({
       aria-live="polite"
       className={cn('w-full', className)}
     >
-      <h3 className="mb-3 text-sm font-medium">{t('transaction.progress')}</h3>
+      {hideHeading ? null : (
+        <h3 className="mb-3 text-sm font-medium">{t('transaction.progress')}</h3>
+      )}
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li

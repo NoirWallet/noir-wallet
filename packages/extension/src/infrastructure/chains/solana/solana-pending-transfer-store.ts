@@ -154,14 +154,14 @@ export function parsePendingSolanaTransfer(value: unknown): PendingSolanaTransfe
               return { kind: 'internal' as const }
             }
             assertExactKeys(execution, ['kind', 'request'], 'Solana signing execution')
-            const request = readRecord(execution.request, 'Solana Ledger signing request')
-            assertExactKeys(request, ['encoding', 'value'], 'Solana Ledger signing request')
+            const request = readRecord(execution.request, 'Solana external signing request')
+            assertExactKeys(request, ['encoding', 'value'], 'Solana external signing request')
             if (
               execution.kind !== 'external' ||
               request.encoding !== 'base64' ||
               request.value !== prepared.transactionBase64
             ) {
-              throw new Error('Invalid pending Solana Ledger signing request')
+              throw new Error('Invalid pending Solana external signing request')
             }
             return {
               kind: 'external' as const,

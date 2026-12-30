@@ -30,7 +30,15 @@ import {
   type SolanaTransferReview
 } from '@/popup/services/solana-wallet-client'
 import { useWalletStore } from '@/store/wallet-store'
+import {
+  handoffWalletConfirm,
+  usesWalletSigning,
+  runWalletConfirm
+} from '@/popup/services/wallet-signing'
 import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { signingFailureMessage } from '@/popup/services/signing-error'
+import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
+import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/services/shield-hardware-tab'
 
 const SOL_DECIMALS = 9
 
@@ -46,6 +54,8 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 }
 
 function failureMessage(cause: unknown, t: Translator): string {
+  const signing = signingFailureMessage(cause)
+  if (signing) return signing
   const message = externalShieldDepositFailureMessage(cause)
   return (
     getSwapQuoteNotice(message, t) ||
@@ -229,9 +239,13 @@ export function SolanaShieldDepositForm({
     setBusy(true)
     setError(null)
     try {
-      await solanaWalletClient.approveTransfer(
-        pending.transfer.graph.root.id,
-        pending.transfer.review.payloadFingerprint.digestHex
+      const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
+      if (await handoffWalletConfirm(hostedSigning)) return
+      await runWalletConfirm(hostedSigning, () =>
+        solanaWalletClient.approveTransfer(
+          pending.transfer.graph.root.id,
+          pending.transfer.review.payloadFingerprint.digestHex
+        )
       )
       preparedRef.current = null
       setPrepared(null)
@@ -241,6 +255,15 @@ export function SolanaShieldDepositForm({
     } finally {
       setBusy(false)
     }
+  }
+
+  if (needsHardwareWalletTab(usesWalletSigning(activeAccount?.walletSource))) {
+    return (
+      <div className="flex h-full flex-col">
+        {header}
+        <ShieldHardwareTabNotice path={currentWalletRoute()} surface="hardware-shield" />
+      </div>
+    )
   }
 
   if (sent) {

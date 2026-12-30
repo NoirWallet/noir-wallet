@@ -52,6 +52,7 @@ export function canTransitionTransactionStatus(
   next: TransactionLifecycleStatus,
   cause: TransactionTransitionCause
 ): boolean {
+  if (cause === 'correction') return current === 'failed' && next === 'final'
   if (current === next) return cause !== 'reorg' || !isTerminalTransactionStatus(current)
   if (isTerminalTransactionStatus(current)) return false
 
@@ -72,6 +73,13 @@ function assertStableEvidence(
   cause: TransactionTransitionCause
 ): void {
   if (
+    current.progressLabel != null &&
+    next.progressLabel != null &&
+    current.progressLabel !== next.progressLabel
+  ) {
+    throw new Error('progressLabel cannot change within one transaction segment')
+  }
+  if (
     current.transactionHash != null &&
     next.transactionHash != null &&
     current.transactionHash !== next.transactionHash
@@ -88,7 +96,10 @@ function assertStableEvidence(
   if (
     current.externalReference != null &&
     next.externalReference != null &&
-    current.externalReference !== next.externalReference
+    current.externalReference !== next.externalReference &&
+    // A deposit handle can move until a transaction hash exists. Broadcast
+    // references stay fixed for the life of the segment.
+    (cause !== 'progress' || current.transactionHash != null || next.transactionHash != null)
   ) {
     throw new Error('externalReference cannot change within one transaction segment')
   }
@@ -145,6 +156,7 @@ function mergeEvidence(
   assertStableEvidence(current, next, cause)
   if (cause === 'reorg') {
     return {
+      ...(current.progressLabel == null ? {} : { progressLabel: current.progressLabel }),
       ...(current.transactionHash == null ? {} : { transactionHash: current.transactionHash }),
       ...(current.replacementTransactionHash == null
         ? {}
@@ -241,7 +253,8 @@ export function applyTransactionGraphEvent(
   const root = reconcileTransactionRoot(graph.root, frozenSegments, {
     id: event.id,
     observedAt: event.observedAt,
-    ...(event.cause === 'reorg' ? { allowReorg: true } : {})
+    ...(event.cause === 'reorg' ? { allowReorg: true } : {}),
+    ...(event.cause === 'correction' ? { allowCorrection: true } : {})
   })
   validateTransactionGraph(root, frozenSegments)
   return Object.freeze({ root: Object.freeze(root), segments: frozenSegments })
@@ -326,7 +339,15 @@ export function reconcileTransactionRoot(
     root.status !== 'failed' &&
     STATUS_RANK[nextStatus] < STATUS_RANK[root.status]
   const cause: TransactionTransitionCause =
-    nextStatus === 'failed' ? 'failure' : isBackward ? 'reorg' : 'reconciliation'
+    nextStatus === 'failed'
+      ? 'failure'
+      : root.status === 'failed' &&
+          nextStatus === 'final' &&
+          reconciliation.allowCorrection === true
+        ? 'correction'
+        : isBackward
+          ? 'reorg'
+          : 'reconciliation'
 
   if (cause === 'reorg' && reconciliation.allowReorg !== true) {
     return root

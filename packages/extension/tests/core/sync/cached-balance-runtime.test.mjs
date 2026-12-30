@@ -63,7 +63,7 @@ function createRuntime(overrides = {}) {
   const dependencies = {
     '@/store/wallet-store': {
       useWalletStore: { getState: () => walletState },
-      async prepareWalletStoreForUse() {},
+      async waitForHydration() {},
       async flushWalletStore() {}
     },
     '@/core/wallet/secure-storage': {

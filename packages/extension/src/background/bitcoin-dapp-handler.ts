@@ -1,4 +1,3 @@
-import type { BitcoinNetworkConfig } from '@/config/networks'
 import type { AccountRef, DAppManager } from '@/core/dapp/dapp-manager'
 import {
   BitcoinProviderError,
@@ -13,17 +12,20 @@ import {
   parseBitcoinSendRequest,
   type BitcoinDAppRuntimeMethod
 } from '@/core/dapp/bitcoin-provider'
-import type { SigningResult } from '@/core/keyring/ports'
+import {
+  approveBitcoinTransfer,
+  bitcoinAccountSigner,
+  type BitcoinAccountSigner,
+  type BitcoinSigningAccount,
+  type BitcoinSigningOptions
+} from './bitcoin-signing'
+import type { DAppHandler } from './dapp-handler'
 import type {
   ActiveBitcoinDiscoveryContext,
   ActiveBitcoinPortfolioSource
 } from '@/infrastructure/chains/bitcoin'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
-import type { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
-import type { BitcoinMultichainSigningClient } from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
-import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
-import { bitcoinInputsNeedPreviousTransactions } from '@/infrastructure/chains/bitcoin/bitcoin-psbt-builder'
-import { base64ToBytes, bytesToBase64, bytesToHex, hexToBytes } from '@/lib/bytes'
+import { base64ToBytes, bytesToHex } from '@/lib/bytes'
 import type {
   BackgroundBitcoinTransferController,
   BackgroundBitcoinTransferReview
@@ -32,14 +34,6 @@ import { mapBitcoinWalletRuntimeError } from './bitcoin-wallet-runtime-error'
 import { dappApprovalMetadata, type DAppTabInfo as BitcoinDAppTabInfo } from './dapp-document'
 import type { BitcoinTransactionRpc } from '@/infrastructure/chains/bitcoin'
 import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
-import { Buffer } from 'buffer'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
-import { ledgerBitcoinMessageSummary, ledgerBitcoinPsbtSummary } from './ledger-bitcoin-dapp-review'
-import { digestLedgerPayload } from './ledger-evm-dapp-review'
-import {
-  verifyLedgerBitcoinBip322Signature,
-  verifyLedgerBitcoinPsbtResponse
-} from '@/lib/ledger/bitcoin-model'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
 import {
   activeDAppSessionAccountMatches,
@@ -49,19 +43,7 @@ import {
 } from './dapp-session-accounts'
 
 export interface BitcoinDAppApprovalPort {
-  readonly requestExternalApproval: (
-    origin: string,
-    action: string,
-    data?: unknown,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
-    }
-  ) => Promise<{
-    readonly approved: boolean
-    readonly requestId: string
-    readonly selectedIds?: readonly string[]
-  }>
+  readonly requestExternalApproval: DAppHandler['requestExternalApproval']
   readonly broadcastProviderEvent: (
     origin: string,
     chainId: 'bitcoin',
@@ -71,8 +53,7 @@ export interface BitcoinDAppApprovalPort {
   readonly cancelPendingApprovals: (origin: string, chainId: 'bitcoin') => number
 }
 
-export interface BackgroundBitcoinDAppHandlerOptions {
-  readonly network: BitcoinNetworkConfig
+export interface BackgroundBitcoinDAppHandlerOptions extends BitcoinSigningOptions {
   readonly manager: Pick<
     DAppManager,
     | 'getAllConnections'
@@ -84,13 +65,10 @@ export interface BackgroundBitcoinDAppHandlerOptions {
   readonly loadActiveContext: () => Promise<ActiveBitcoinDiscoveryContext | null>
   readonly listAccounts?: () => Promise<readonly DAppChainAccountDescriptor[]>
   readonly hasUnlockSession: () => Promise<boolean>
-  readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
   readonly getAddressType: (
     context: ActiveBitcoinDiscoveryContext
   ) => Promise<BitcoinSupportedAddressType>
   readonly transferController: BackgroundBitcoinTransferController | null
-  readonly derivation: Pick<BitcoinMultichainDerivationClient, 'deriveAddress'>
-  readonly signer: Pick<BitcoinMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
   readonly portfolio: Pick<
     import('@/infrastructure/chains/bitcoin').BitcoinPortfolioCoordinator,
     'refreshActiveSource'
@@ -103,12 +81,8 @@ export interface BitcoinDAppRequest {
   readonly params?: readonly unknown[]
 }
 
-interface ActiveBitcoinDAppAccount {
-  readonly context: ActiveBitcoinDiscoveryContext
+interface ActiveBitcoinDAppAccount extends BitcoinSigningAccount {
   readonly reference: AccountRef
-  readonly address: string
-  readonly publicKey: string
-  readonly addressType: BitcoinSupportedAddressType
 }
 
 export interface ActiveBitcoinWalletIdentity {
@@ -128,6 +102,10 @@ function activeAccountsEqual(
 ): boolean {
   return (
     accountRefsEqual(left.reference, right.reference) &&
+    left.context.generationId === right.context.generationId &&
+    left.context.chainAccount.id === right.context.chainAccount.id &&
+    left.context.chainAccount.scope.chainId === right.context.chainAccount.scope.chainId &&
+    left.context.accountIndex === right.context.accountIndex &&
     left.address === right.address &&
     left.publicKey === right.publicKey &&
     left.addressType === right.addressType
@@ -532,15 +510,7 @@ export class BackgroundBitcoinDAppHandler {
     const transferController = this.options.transferController
     const parsed = parseBitcoinSendRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    if (
-      active.context.keyDomainSource.kind !== 'software' &&
-      !(
-        active.context.keyDomainSource.kind === 'hardware' &&
-        active.context.keyDomainSource.vendor === 'ledger'
-      )
-    ) {
-      this.assertSoftwareSigningAccount(active)
-    }
+    const signer = bitcoinAccountSigner(active, this.options, 'transaction')
     let prepared: BackgroundBitcoinTransferReview
     try {
       prepared = await transferController.prepare(
@@ -563,8 +533,9 @@ export class BackgroundBitcoinDAppHandler {
     }
     let submitted = false
     let approvalActive = true
+    let finishInlinePrompt: (() => void) | undefined
     try {
-      let decision: Awaited<ReturnType<typeof this.options.approval.requestExternalApproval>>
+      let decision: Awaited<ReturnType<BitcoinDAppApprovalPort['requestExternalApproval']>>
       try {
         decision = await this.options.approval.requestExternalApproval(
           origin,
@@ -609,70 +580,28 @@ export class BackgroundBitcoinDAppHandler {
       if (!decision.approved) {
         throw new BitcoinProviderError(4001, 'User rejected the transaction request.')
       }
-      let submission = await this.options.transferController.approveForDApp(
-        prepared.graph.root.id,
-        prepared.review.payloadFingerprint.digestHex,
-        async context => {
-          await tabInfo.sourceDocument?.check()
-          const current = await this.requireAuthorizedAccount(origin)
-          if (
-            !activeAccountsEqual(current, active) ||
-            current.context.generationId !== context.generationId ||
-            current.context.chainAccount.id !== context.chainAccount.id
-          ) {
-            throw new BitcoinProviderError(
-              4100,
-              'The active Bitcoin account changed. Review the transaction request again.'
-            )
-          }
-        }
-      )
-      if (submission.status === 'external-signature-required') {
-        if (
-          active.context.keyDomainSource.kind !== 'hardware' ||
-          active.context.keyDomainSource.vendor !== 'ledger'
-        ) {
-          throw new BitcoinProviderError(4200, 'Unsupported external Bitcoin signer')
-        }
-        const external = await transferController.getExternalSigningRequest(prepared.graph.root.id)
-        if (external?.vendor !== 'ledger' || external.ledgerRequest?.kind !== 'psbt') {
-          throw new Error('Ledger Bitcoin signing request is unavailable')
-        }
-        const signed = await requestLedgerSignature(external.ledgerRequest, {
-          scope: {
-            ...active.context.chainAccount.scope,
-            chainId: active.context.chainAccount.scope.chainId
-          },
-          payloadFingerprint: { algorithm: 'sha256', digestHex: external.payloadFingerprint },
-          expiresAt: external.expiresAt,
-          origin,
-          summary: prepared.review.summary,
-          validate: async () => {
-            await tabInfo.sourceDocument?.check()
-            const current = await this.requireAuthorizedAccount(origin, active.address)
-            const latest = await transferController.getExternalSigningRequest(
-              prepared.graph.root.id
-            )
-            if (
-              !activeAccountsEqual(current, active) ||
-              current.context.generationId !== active.context.generationId ||
-              latest?.vendor !== 'ledger' ||
-              latest.payloadFingerprint !== external.payloadFingerprint ||
-              JSON.stringify(latest.ledgerRequest) !== JSON.stringify(external.ledgerRequest)
-            ) {
-              throw new Error('Ledger Bitcoin transaction changed before signing')
-            }
-          }
-        })
-        if (signed.kind !== 'psbt')
-          throw new Error('Ledger Bitcoin signer returned the wrong response')
+      finishInlinePrompt = decision.finishInlinePrompt
+      const authorize = async (context = active.context) => {
+        const current = await this.requireAuthorizedAccount(origin, active.address)
         await tabInfo.sourceDocument?.check()
-        submission = await transferController.submitExternalSignature(
-          prepared.graph.root.id,
-          external.payloadFingerprint,
-          signed.signedPsbtBase64
-        )
+        if (
+          !activeAccountsEqual(current, active) ||
+          current.context.generationId !== context.generationId ||
+          current.context.chainAccount.id !== context.chainAccount.id
+        ) {
+          throw new BitcoinProviderError(
+            4100,
+            'The active Bitcoin account changed. Review the transaction request again.'
+          )
+        }
       }
+      const submission = await approveBitcoinTransfer(
+        transferController,
+        prepared,
+        signer,
+        { origin, decision },
+        authorize
+      )
       submitted = true
       if (submission.status !== 'broadcast') {
         throw new BitcoinProviderError(
@@ -690,6 +619,7 @@ export class BackgroundBitcoinDAppHandler {
       if (!submitted) {
         await this.options.transferController.reject(prepared.graph.root.id).catch(() => {})
       }
+      finishInlinePrompt?.()
     }
   }
 
@@ -700,80 +630,7 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinMessageRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    if (
-      active.context.keyDomainSource.kind === 'hardware' &&
-      active.context.keyDomainSource.vendor === 'ledger'
-    ) {
-      const binding = await this.ledgerBinding(active)
-      const summary = await ledgerBitcoinMessageSummary(
-        active.context.chainAccount.scope.chainId,
-        active.address,
-        parsed.displayMessage
-      )
-      const payloadFingerprint = await digestLedgerPayload(parsed.message)
-      const expiresAt = Date.now() + 10 * 60_000
-      const decision = await this.options.approval.requestExternalApproval(
-        origin,
-        'bitcoinMessage',
-        {
-          chainName: this.options.network.displayName,
-          review: {
-            summary,
-            payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-            expiresAt
-          },
-          ...dappApprovalMetadata(tabInfo)
-        }
-      )
-      if (!decision.approved)
-        throw new BitcoinProviderError(4001, 'User rejected the signature request.')
-      const response = await requestLedgerSignature(
-        { kind: 'bip322-simple', message: parsed.displayMessage, ...binding },
-        {
-          scope: {
-            ...active.context.chainAccount.scope,
-            chainId: active.context.chainAccount.scope.chainId
-          },
-          payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-          expiresAt,
-          origin,
-          summary,
-          validate: async () => {
-            await tabInfo.sourceDocument?.check()
-            await this.requireUnchangedLedgerAccount(origin, active, binding)
-          }
-        }
-      )
-      if (response.kind !== 'bip322-simple')
-        throw new Error('Ledger Bitcoin signer returned the wrong response')
-      if (
-        !verifyLedgerBitcoinBip322Signature({
-          message: parsed.displayMessage,
-          signature: response.signature,
-          address: active.address,
-          publicKey: active.publicKey,
-          masterFingerprintHex: binding.masterFingerprintHex,
-          accountPath: binding.accountPath,
-          network: binding.network
-        })
-      )
-        throw new Error('Ledger BIP322 signature does not match the approved message')
-      await this.requireUnchangedLedgerAccount(origin, active, binding)
-      return response.signature
-    }
-    this.assertSoftwareSigningAccount(active)
-    const prepared = await this.options.signer.prepare(
-      active.context.chainAccount.scope.keyDomainId,
-      {
-        kind: 'bitcoin-bip322-message',
-        chainId: active.context.chainAccount.scope.chainId,
-        addressType: active.addressType,
-        accountIndex: active.context.accountIndex,
-        change: false,
-        addressIndex: 0,
-        message: parsed.message
-      }
-    )
+    const prepared = await bitcoinAccountSigner(active, this.options, 'message').prepare(parsed)
     const result = await this.confirmSigning(origin, active, prepared, 'bitcoinMessage', tabInfo)
     if (
       result.kind !== 'signature' ||
@@ -793,104 +650,7 @@ export class BackgroundBitcoinDAppHandler {
   ): Promise<string> {
     const parsed = parseBitcoinPsbtRequest(params)
     const active = await this.requireAuthorizedAccount(origin)
-    if (
-      active.context.keyDomainSource.kind === 'hardware' &&
-      active.context.keyDomainSource.vendor === 'ledger'
-    ) {
-      const binding = await this.ledgerBinding(active)
-      const network = binding.network === 'mainnet' ? networks.bitcoin : networks.testnet
-      const original = Psbt.fromHex(parsed.psbtHex, { network })
-      const owned: number[] = []
-      const summary = await ledgerBitcoinPsbtSummary({
-        chainId: active.context.chainAccount.scope.chainId,
-        network: binding.network,
-        signer: active.address,
-        psbt: original,
-        ownsInput: async index => {
-          const owns = await this.ledgerOwnsInput(active, binding, original, index)
-          if (owns) owned.push(index)
-          return owns
-        }
-      })
-      const psbtBase64 = original.toBase64()
-      const payloadFingerprint = await digestLedgerPayload(base64ToBytes(psbtBase64))
-      const expiresAt = Date.now() + 10 * 60_000
-      const decision = await this.options.approval.requestExternalApproval(
-        origin,
-        'bitcoinTransaction',
-        {
-          chainName: this.options.network.displayName,
-          review: {
-            summary,
-            payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-            expiresAt
-          },
-          ...dappApprovalMetadata(tabInfo)
-        }
-      )
-      if (!decision.approved)
-        throw new BitcoinProviderError(4001, 'User rejected the signature request.')
-      const response = await requestLedgerSignature(
-        { kind: 'psbt', psbtBase64, ...binding },
-        {
-          scope: {
-            ...active.context.chainAccount.scope,
-            chainId: active.context.chainAccount.scope.chainId
-          },
-          payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
-          expiresAt,
-          origin,
-          summary,
-          validate: async () => {
-            await tabInfo.sourceDocument?.check()
-            await this.requireUnchangedLedgerAccount(origin, active, binding)
-          }
-        }
-      )
-      if (response.kind !== 'psbt')
-        throw new Error('Ledger Bitcoin signer returned the wrong response')
-      const signedPsbt = Psbt.fromBase64(response.signedPsbtBase64, { network })
-      const verified = verifyLedgerBitcoinPsbtResponse({
-        original,
-        signed: signedPsbt,
-        ownedIndexes: owned,
-        masterFingerprintHex: binding.masterFingerprintHex,
-        accountPath: binding.accountPath
-      })
-      await this.requireUnchangedLedgerAccount(origin, active, binding)
-      if (!parsed.autoFinalized) return verified.toHex()
-      try {
-        finalizeIncompletePsbtInputs(verified)
-        return verified.toHex()
-      } catch {
-        throw new BitcoinProviderError(
-          -32603,
-          'Noir Wallet signed the owned inputs but could not finalize every PSBT input.'
-        )
-      }
-    }
-    this.assertSoftwareSigningAccount(active)
-    const psbtBase64 = await this.withPreviousTransactions(parsed.psbtHex, active.addressType)
-    const prepared = await this.options.signer.prepare(
-      active.context.chainAccount.scope.keyDomainId,
-      {
-        kind: 'bitcoin-psbt',
-        chainId: active.context.chainAccount.scope.chainId,
-        addressType: active.addressType,
-        accountIndex: active.context.accountIndex,
-        psbt: psbtBase64
-      }
-    )
-    if (
-      prepared.summary.schema !== 'bitcoin.psbt.v1' ||
-      prepared.summary.fields.signer !== active.address ||
-      prepared.summary.fields.signingInputIndexes.length === 0
-    ) {
-      await this.options.signer
-        .cancel(active.context.chainAccount.scope.keyDomainId, prepared.commandId)
-        .catch(() => {})
-      throw new BitcoinProviderError(4100, 'The PSBT has no input owned by the active account.')
-    }
+    const prepared = await bitcoinAccountSigner(active, this.options, 'transaction').prepare(parsed)
     const result = await this.confirmSigning(
       origin,
       active,
@@ -915,57 +675,6 @@ export class BackgroundBitcoinDAppHandler {
         'Noir Wallet signed the owned inputs but could not finalize every PSBT input.'
       )
     }
-  }
-
-  // The signer checks every input of a non-Taproot account against its full previous transaction,
-  // while dApps usually send only witness UTXOs, so the missing transactions come from the chain.
-  // The signer rejects a witness UTXO that disagrees with the fetched transaction.
-  private async withPreviousTransactions(
-    psbtHex: string,
-    addressType: BitcoinSupportedAddressType
-  ): Promise<string> {
-    if (!bitcoinInputsNeedPreviousTransactions(addressType)) {
-      return bytesToBase64(hexToBytes(psbtHex))
-    }
-    const network =
-      this.options.network.networkMode === 'mainnet' ? networks.bitcoin : networks.testnet
-    let psbt: Psbt
-    try {
-      psbt = Psbt.fromHex(psbtHex, { network })
-    } catch {
-      // The signer rejects a malformed PSBT with its own error.
-      return bytesToBase64(hexToBytes(psbtHex))
-    }
-    const missing = new Map<string, number[]>()
-    psbt.data.inputs.forEach((input, index) => {
-      if (input.nonWitnessUtxo) return
-      const transactionId = Buffer.from(psbt.txInputs[index].hash).reverse().toString('hex')
-      missing.set(transactionId, [...(missing.get(transactionId) ?? []), index])
-    })
-    if (missing.size === 0) return psbt.toBase64()
-    let previous: (readonly [string, Buffer])[]
-    try {
-      previous = await Promise.all(
-        [...missing.keys()].map(
-          async transactionId =>
-            [
-              transactionId,
-              Buffer.from(await this.options.rpc.getRawTransaction(transactionId), 'hex')
-            ] as const
-        )
-      )
-    } catch {
-      throw new BitcoinProviderError(
-        -32603,
-        'Noir Wallet could not load the previous transactions this PSBT spends.'
-      )
-    }
-    for (const [transactionId, transaction] of previous) {
-      for (const index of missing.get(transactionId) ?? []) {
-        psbt.updateInput(index, { nonWitnessUtxo: transaction })
-      }
-    }
-    return psbt.toBase64()
   }
 
   private async signPsbts(
@@ -1029,161 +738,62 @@ export class BackgroundBitcoinDAppHandler {
   private async confirmSigning(
     origin: string,
     active: ActiveBitcoinDAppAccount,
-    prepared: Awaited<ReturnType<BitcoinMultichainSigningClient['prepare']>>,
+    prepared: Awaited<ReturnType<BitcoinAccountSigner['prepare']>>,
     action: 'bitcoinMessage' | 'bitcoinTransaction',
     tabInfo: BitcoinDAppTabInfo
-  ): Promise<SigningResult> {
+  ) {
     let confirmed = false
+    let finishInlinePrompt: (() => void) | undefined
     try {
+      const { summary, expiresAt } = prepared.review
+      if (
+        summary.chainId !== active.context.chainAccount.scope.chainId ||
+        summary.review.level === 'blocked'
+      )
+        throw new BitcoinProviderError(4100, 'The Bitcoin signing review is unavailable.')
+      if (
+        action === 'bitcoinTransaction' &&
+        (summary.schema !== 'bitcoin.psbt.v1' ||
+          summary.fields.signer !== active.address ||
+          summary.fields.signingInputIndexes.length === 0)
+      )
+        throw new BitcoinProviderError(4100, 'The PSBT has no input owned by the active account.')
+      if (
+        action === 'bitcoinMessage' &&
+        (summary.schema !== 'bitcoin.bip322-message.v1' ||
+          summary.fields.address !== active.address)
+      )
+        throw new BitcoinProviderError(
+          4100,
+          'The message signer does not match the active account.'
+        )
       const decision = await this.options.approval.requestExternalApproval(origin, action, {
         chainName: this.options.network.displayName,
-        review: prepared,
+        review: prepared.review,
         ...dappApprovalMetadata(tabInfo)
       })
-      if (!decision.approved) {
+      if (!decision.approved)
         throw new BitcoinProviderError(4001, 'User rejected the signature request.')
-      }
-      const result = await this.options.runActiveOperation(async () => {
-        const current = await this.requireAuthorizedAccount(origin)
-        if (!activeAccountsEqual(current, active)) {
-          throw new BitcoinProviderError(
-            4100,
-            'The active Bitcoin account changed. Review the signature request again.'
-          )
-        }
+      finishInlinePrompt = decision.finishInlinePrompt
+      const validate = async () => {
+        const current = await this.requireAuthorizedAccount(origin, active.address)
         await tabInfo.sourceDocument?.check()
-        const signed = await this.options.signer.confirm(
-          current.context.chainAccount.scope.keyDomainId,
-          prepared.commandId
+        if (
+          !activeAccountsEqual(current, active) ||
+          !Number.isSafeInteger(expiresAt) ||
+          Date.now() >= expiresAt
         )
-        const verified = await this.requireAuthorizedAccount(origin)
-        if (!activeAccountsEqual(verified, current)) {
           throw new BitcoinProviderError(
             4100,
-            'The Bitcoin account authorization changed before signing completed.'
+            'The Bitcoin account or approval changed. Review the request again.'
           )
-        }
-        return signed
-      })
+      }
+      const result = await prepared.confirm({ origin, decision, validate })
       confirmed = true
       return result
     } finally {
-      if (!confirmed) {
-        await this.options.signer
-          .cancel(active.context.chainAccount.scope.keyDomainId, prepared.commandId)
-          .catch(() => {})
-      }
+      if (!confirmed) await prepared.cancel?.().catch(() => {})
+      finishInlinePrompt?.()
     }
-  }
-
-  private assertSoftwareSigningAccount(active: ActiveBitcoinDAppAccount): void {
-    if (active.context.keyDomainSource.kind === 'hardware') {
-      throw new BitcoinProviderError(
-        4200,
-        'Bitcoin dApp signing is not yet available for Keystone Wallets. Use Noir Wallet Send instead.'
-      )
-    }
-  }
-
-  private async ledgerBinding(active: ActiveBitcoinDAppAccount) {
-    if (active.addressType !== 'p2wpkh')
-      throw new BitcoinProviderError(
-        4200,
-        'Ledger Bitcoin signing requires the Native SegWit account.'
-      )
-    const derived = await this.options.derivation.deriveAddress(
-      active.context.chainAccount.scope.keyDomainId,
-      {
-        chainId: active.context.chainAccount.scope.chainId,
-        addressType: 'p2wpkh',
-        accountIndex: active.context.accountIndex,
-        change: false,
-        addressIndex: 0
-      }
-    )
-    if (
-      derived.address !== active.address ||
-      derived.publicKey !== active.publicKey ||
-      !derived.masterFingerprint ||
-      !/^0x[0-9a-f]{8}$/.test(derived.masterFingerprint)
-    ) {
-      throw new Error('Ledger Bitcoin account export does not match the active account')
-    }
-    return Object.freeze({
-      accountPath: bitcoinAccountRootFromPath(
-        derived.derivationPath,
-        active.context.chainAccount.scope.chainId,
-        'p2wpkh',
-        false,
-        0
-      ),
-      masterFingerprintHex: derived.masterFingerprint.slice(2),
-      expectedAddress: active.address,
-      network: this.options.network.networkMode
-    })
-  }
-
-  private async requireUnchangedLedgerAccount(
-    origin: string,
-    active: ActiveBitcoinDAppAccount,
-    binding: Awaited<ReturnType<BackgroundBitcoinDAppHandler['ledgerBinding']>>
-  ) {
-    const current = await this.requireAuthorizedAccount(origin, active.address)
-    if (
-      !activeAccountsEqual(current, active) ||
-      current.context.generationId !== active.context.generationId ||
-      JSON.stringify(await this.ledgerBinding(current)) !== JSON.stringify(binding)
-    ) {
-      throw new BitcoinProviderError(
-        4100,
-        'The authorized Ledger Bitcoin account changed before signing.'
-      )
-    }
-  }
-
-  private async ledgerOwnsInput(
-    active: ActiveBitcoinDAppAccount,
-    binding: Awaited<ReturnType<BackgroundBitcoinDAppHandler['ledgerBinding']>>,
-    psbt: Psbt,
-    index: number
-  ): Promise<boolean> {
-    const entries = psbt.data.inputs[index].bip32Derivation ?? []
-    const matched = entries.filter(
-      entry =>
-        Buffer.from(entry.masterFingerprint).toString('hex') === binding.masterFingerprintHex &&
-        entry.path.startsWith(`${binding.accountPath}/`)
-    )
-    if (matched.length === 0) return false
-    if (matched.length !== 1) throw new Error('Ambiguous Ledger Bitcoin PSBT derivation')
-    const match = /^\/([01])\/(0|[1-9][0-9]*)$/.exec(
-      matched[0].path.slice(binding.accountPath.length)
-    )
-    if (!match) throw new Error('Unsupported Ledger Bitcoin PSBT child path')
-    const derived = await this.options.derivation.deriveAddress(
-      active.context.chainAccount.scope.keyDomainId,
-      {
-        chainId: active.context.chainAccount.scope.chainId,
-        addressType: 'p2wpkh',
-        accountIndex: active.context.accountIndex,
-        change: match[1] === '1',
-        addressIndex: Number(match[2])
-      }
-    )
-    let utxo = psbt.data.inputs[index].witnessUtxo
-    if (!utxo && psbt.data.inputs[index].nonWitnessUtxo) {
-      const previous = Transaction.fromBuffer(psbt.data.inputs[index].nonWitnessUtxo)
-      const txInput = psbt.txInputs[index]
-      if (previous.getId() !== Buffer.from(txInput.hash).reverse().toString('hex')) {
-        throw new Error('Ledger Bitcoin PSBT previous transaction mismatch')
-      }
-      utxo = previous.outs[txInput.index]
-    }
-    if (
-      !Buffer.from(matched[0].pubkey).equals(Buffer.from(derived.publicKey.slice(2), 'hex')) ||
-      !utxo?.script.equals(Buffer.from(derived.scriptPubKey?.slice(2) ?? '', 'hex'))
-    ) {
-      throw new Error('Ledger Bitcoin PSBT input does not match its derivation')
-    }
-    return true
   }
 }

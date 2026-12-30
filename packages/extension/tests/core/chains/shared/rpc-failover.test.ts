@@ -95,6 +95,19 @@ test('bundles the primary Zcash endpoint and a fallback before the registry is l
   ])
 })
 
+test('bundles NEAR failover endpoints before the registry is loaded', () => {
+  setActiveRpcRegistryDocument(null)
+  expect(resolveNearRpcEndpointOptions('mainnet').map(option => option.id)).toEqual([
+    'fastnear',
+    'delta',
+    'official'
+  ])
+  expect(resolveNearRpcEndpointOptions('testnet').map(option => option.id)).toEqual([
+    'official',
+    'fastnear'
+  ])
+})
+
 test('validates the versioned multi-chain RPC registry at the extension boundary', () => {
   const registry = parseRpcRegistryDocument({
     version: 1,

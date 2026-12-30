@@ -1,4 +1,5 @@
 export const EVM_MINIMUM_RETURN_NOTICE = 'Adjust slippage.'
+export const EVM_APPROVAL_SIMULATION_NOTICE = 'Token approval failed during simulation.'
 
 export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',
@@ -13,9 +14,9 @@ export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'simulation-failed',
   'minimum-return-not-met',
   'network-unavailable',
-  'nonce-recovery-required',
   'nonce-queue-unavailable',
   'replacement-unavailable',
+  'user-rejected',
   'request-failed'
 ] as const)
 
@@ -44,9 +45,9 @@ const ERROR_MESSAGES: Readonly<Record<EvmWalletRuntimeErrorCode, string>> = Obje
   'simulation-failed': 'The EVM transaction failed simulation',
   'minimum-return-not-met': EVM_MINIMUM_RETURN_NOTICE,
   'network-unavailable': 'The EVM network is unavailable',
-  'nonce-recovery-required': 'Resolve the current EVM nonce before sending another transaction',
   'nonce-queue-unavailable': 'Unable to verify the send queue. Try again.',
   'replacement-unavailable': 'This transaction is no longer available for replacement',
+  'user-rejected': 'The EVM signing request was rejected',
   'request-failed': 'The EVM wallet request failed'
 })
 

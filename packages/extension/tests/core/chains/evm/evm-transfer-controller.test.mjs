@@ -40,7 +40,7 @@ const hardwareContext = Object.freeze({
   })
 })
 
-function setup(active = activeContext) {
+function setup(active = activeContext, validateRheaSwapQuote) {
   const calls = []
   const signing = Object.freeze({
     commandId: 'signing-command:internal',
@@ -101,6 +101,7 @@ function setup(active = activeContext) {
     results,
     controller: new BackgroundEvmTransferController({
       orchestrator,
+      validateRheaSwapQuote,
       loadActiveContext: async () => active,
       resolveExternalSigner: async () => {
         throw new Error('unexpected hardware signer resolution')
@@ -189,7 +190,7 @@ test.describe('Background EVM transfer controller', () => {
       kind: 'swap',
       depositAddress: intent.recipient,
       refundAddress: chainAccount.identity.value,
-      expiresAt: 5_000,
+      expiresAt: Date.now() + 60_000,
       origin: {
         chainId: 'eip155:1',
         assetId: intent.assetId,
@@ -205,6 +206,18 @@ test.describe('Background EVM transfer controller', () => {
       }
     }
 
+    await expect(
+      controller.prepare(intent, {
+        ...nearIntentsBinding,
+        refundAddress: privateExecutionAccount.address
+      })
+    ).rejects.toThrow(/refund/)
+    await expect(
+      controller.prepare(intent, { ...nearIntentsBinding, expiresAt: 1 })
+    ).rejects.toThrow(/binding/)
+    await expect(
+      controller.prepare(intent, nearIntentsBinding, 'low', 'main', undefined, {})
+    ).rejects.toThrow(/multiple/)
     const review = await controller.prepare(intent, nearIntentsBinding, 'low')
     expect(review).toEqual({
       graph: results.prepare.graph,
@@ -331,6 +344,7 @@ test.describe('Background EVM transfer controller', () => {
   test('binds a Keystone transfer to the exact active hardware signing context', async () => {
     const calls = []
     const externalSigner = Object.freeze({
+      vendor: 'keystone',
       derivationPath: "m/44'/60'/0'/0/0",
       masterFingerprintHex: 'e9181cf3',
       address: chainAccount.identity.value.toLowerCase()
@@ -371,8 +385,25 @@ test.describe('Background EVM transfer controller', () => {
     })
     expect(calls).toEqual([
       ['resolve', chainAccount],
-      ['prepare', { chainAccount, intent, signingMode: 'keystone', externalSigner }]
+      [
+        'prepare',
+        {
+          chainAccount,
+          intent,
+          signingMode: 'external',
+          externalSigner: {
+            address: externalSigner.address,
+            bindingId: expect.stringMatching(/^0x[0-9a-f]{64}$/)
+          }
+        }
+      ]
     ])
+    await expect(controller.prepare(intent, undefined, undefined, 'private')).rejects.toThrow(
+      /signer does not match/
+    )
+    await expect(
+      controller.prepare(intent, undefined, undefined, 'main', privateExecutionAccount)
+    ).rejects.toThrow(/signer does not match/)
   })
 
   test('resolves the active scope for review, approval, rejection, and raw transaction recovery', async () => {
@@ -418,6 +449,7 @@ test.describe('Background EVM transfer controller', () => {
         {
           scope: chainAccount.scope,
           transactionId: 'transaction:evm:dapp',
+          authorize: expect.any(Function),
           payloadFingerprint: fingerprint
         }
       ],
@@ -436,6 +468,204 @@ test.describe('Background EVM transfer controller', () => {
     ])
   })
 
+  test('binds a Private contract call to the prepared quote, including value and calldata', async t => {
+    const { RheaSwapService } = await import('../../../../src/background/rhea-swap-service.ts')
+    for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+      Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })
+      t.after(() =>
+        previous
+          ? Object.defineProperty(globalThis, key, previous)
+          : Reflect.deleteProperty(globalThis, key)
+      )
+    }
+    const { controller, calls } = setup(activeContext, async (_, mode, binding) => {
+      expect(mode).toBe('private')
+      return binding
+    })
+    const chainId = chainAccount.scope.chainId
+    const origin = {
+      chainId,
+      assetId: `${chainId}/slip44:60`,
+      protocolChainId: '1',
+      protocolAssetId: 'nep141:eth.omft.near'
+    }
+    const sender = privateExecutionAccount.address
+    const receivedAt = Date.now()
+    const expiresAt = receivedAt + 60_000
+    const target = `0x${'4'.repeat(40)}`
+    const binding = {
+      schemaVersion: 1,
+      provider: 'rhea-cross-chain-dex',
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:contract',
+      executionId: 'reviewed',
+      router: 'swap',
+      sender,
+      sourceTarget: target,
+      originAmountRaw: '123',
+      expiresAt,
+      isCrossChain: false,
+      origin,
+      destination: {
+        ...origin,
+        recipient: sender,
+        expectedAmountRaw: '100',
+        minimumAmountRaw: '99'
+      }
+    }
+    const service = RheaSwapService.prototype
+    t.mock.method(service, 'readQuoteSecurityContext', async () => ({
+      scope: {
+        walletId: chainAccount.scope.keyDomainId,
+        accountId: chainAccount.scope.accountId,
+        purpose: 'private-swap'
+      },
+      request: {
+        fromChain: '1',
+        sender,
+        recipient: sender,
+        tokenIn: { address: `0x${'0'.repeat(40)}` }
+      }
+    }))
+    t.mock.method(service, 'readQuoteView', async () => ({ receivedAt, expiresAt }))
+    t.mock.method(service, 'readPreparedBuild', async () => ({
+      fromChain: '1',
+      toChain: '1',
+      executionId: 'reviewed',
+      router: 'swap',
+      amountIn: '123',
+      estimatedOut: '100',
+      minAmountOut: '99',
+      isCrossChain: false,
+      execution: {
+        kind: 'evm-transaction',
+        tx: { chainId: 1, to: target, value: '123', data: '0x12345678' }
+      }
+    }))
+    const call = { chainId, contractAddress: target, valueRaw: '123', calldata: '0x12345678' }
+    const prepare = change =>
+      controller.prepareContractCall(
+        { ...call, ...change },
+        undefined,
+        binding,
+        undefined,
+        'private'
+      )
+    await expect(prepare({ calldata: '0x12345679' })).rejects.toThrow(/reviewed quote/)
+    await expect(prepare({ valueRaw: '124' })).rejects.toThrow(/reviewed quote/)
+    await prepare({})
+    expect(calls.filter(([kind]) => kind === 'prepare')).toEqual([
+      [
+        'prepare',
+        expect.objectContaining({
+          intent: call,
+          rheaSwapBinding: binding,
+          executionAccount: privateExecutionAccount
+        })
+      ]
+    ])
+  })
+
+  test('binds a native empty-calldata transfer to the prepared quote', async t => {
+    const { RheaSwapService } = await import('../../../../src/background/rhea-swap-service.ts')
+    for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+      Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })
+      t.after(() =>
+        previous
+          ? Object.defineProperty(globalThis, key, previous)
+          : Reflect.deleteProperty(globalThis, key)
+      )
+    }
+    const { controller, calls } = setup(activeContext, async (_, mode, binding) => {
+      expect(mode).toBe('main')
+      return binding
+    })
+    const chainId = chainAccount.scope.chainId
+    const origin = {
+      chainId,
+      assetId: `${chainId}/slip44:60`,
+      protocolChainId: '1',
+      protocolAssetId: 'nep141:eth.omft.near'
+    }
+    const sender = chainAccount.identity.value
+    const receivedAt = Date.now()
+    const expiresAt = receivedAt + 60_000
+    const target = `0x${'4'.repeat(40)}`
+    const binding = {
+      schemaVersion: 1,
+      provider: 'rhea-cross-chain-dex',
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:native-transfer',
+      executionId: 'reviewed',
+      router: 'swap',
+      sender,
+      sourceTarget: target,
+      originAmountRaw: '123',
+      expiresAt,
+      isCrossChain: true,
+      origin,
+      destination: {
+        chainId: 'near:mainnet',
+        assetId: 'near:mainnet/slip44:397',
+        protocolChainId: 'near',
+        protocolAssetId: 'nep141:wrap.near',
+        recipient: sender,
+        expectedAmountRaw: '100',
+        minimumAmountRaw: '99'
+      }
+    }
+    const service = RheaSwapService.prototype
+    t.mock.method(service, 'readQuoteSecurityContext', async () => ({
+      scope: {
+        walletId: chainAccount.scope.keyDomainId,
+        accountId: chainAccount.scope.accountId,
+        purpose: 'wallet-swap'
+      },
+      request: {
+        fromChain: '1',
+        sender,
+        recipient: sender,
+        tokenIn: { address: `0x${'0'.repeat(40)}` }
+      }
+    }))
+    t.mock.method(service, 'readQuoteView', async () => ({ receivedAt, expiresAt }))
+    let buildData = '0x'
+    t.mock.method(service, 'readPreparedBuild', async () => ({
+      fromChain: '1',
+      toChain: 'near',
+      executionId: 'reviewed',
+      router: 'swap',
+      amountIn: '123',
+      estimatedOut: '100',
+      minAmountOut: '99',
+      isCrossChain: true,
+      execution: {
+        kind: 'evm-transaction',
+        tx: { chainId: 1, to: target, value: '123', data: buildData }
+      }
+    }))
+    const intent = { assetId: origin.assetId, recipient: target, amountRaw: '123' }
+    const prepare = (change = {}) =>
+      controller.prepare({ ...intent, ...change }, undefined, undefined, 'main', undefined, binding)
+    await expect(prepare({ amountRaw: '124' })).rejects.toThrow(/reviewed/)
+    await expect(prepare({ recipient: `0x${'5'.repeat(40)}` })).rejects.toThrow(/reviewed/)
+    buildData = '0x12345678'
+    await expect(prepare()).rejects.toThrow(/reviewed quote/)
+    buildData = '0x'
+    await prepare()
+    expect(calls.filter(([kind]) => kind === 'prepare')).toEqual([
+      [
+        'prepare',
+        expect.objectContaining({
+          intent,
+          rheaSwapBinding: binding
+        })
+      ]
+    ])
+  })
+
   test('checks a persisted RHEA quote before approving an already prepared EVM transaction', async () => {
     const binding = {
       provider: 'rhea-cross-chain-dex',
@@ -444,7 +674,7 @@ test.describe('Background EVM transfer controller', () => {
       destination: { recipient: chainAccount.identity.value }
     }
     let approved = false
-    const controller = new BackgroundEvmTransferController({
+    const options = {
       orchestrator: {
         getPendingApproval: async () => ({ graph: { root: { intent: { protocol: binding } } } }),
         approve: async () => {
@@ -456,7 +686,14 @@ test.describe('Background EVM transfer controller', () => {
       resolveExternalSigner: async () => {
         throw new Error('unexpected signer')
       },
-      readTokenAllowance: async () => '0',
+      readTokenAllowance: async () => '0'
+    }
+    const unverified = new BackgroundEvmTransferController(options)
+    await expect(unverified.approve('transaction:evm:legacy', 'a'.repeat(64))).rejects.toThrow(
+      /authorization/
+    )
+    const controller = new BackgroundEvmTransferController({
+      ...options,
       validateRheaSwapQuote: async quoteHandle => {
         expect(quoteHandle).toBe(binding.quoteHandle)
         throw new Error('Private quote needs to be refreshed before signing.')

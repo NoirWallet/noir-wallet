@@ -3,18 +3,18 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { parseNearAccountId } from '@/core/chains/near'
 import { dappManager } from '@/core/dapp/dapp-manager'
-import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provider'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 import { accountContextTransition } from './account-context-transition'
 import { credentialSession } from './credential-session'
-import { nearLedgerSigningBridge } from './ledger-signing-bridge'
+import { createNearSigner } from './native-signing'
 import { dappHandler } from './dapp-handler'
 import { BackgroundNativeTransferDAppHandler } from './native-transfer-dapp-handler'
 import { BackgroundNearDAppHandler } from './near-dapp-handler'
+import { resolveNearDAppExecutionIdentity } from './near-dapp-identity'
 import { loadActiveNearTransferContext } from './near-transfer'
+import type { ActiveNearTransferContext } from './near-transfer-controller'
 import {
   filterEnabledDAppContext,
   isDAppNetworkEnabled,
@@ -26,6 +26,17 @@ export function createBackgroundNearDAppHandler(
 ): BackgroundNearDAppHandler {
   const network = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
   const storageRepository = new IndexedDbStorageV2Repository()
+  const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+  const signer = createNearSigner(rpc)
+  const resolveExecutionIdentity = (account: {
+    readonly context: ActiveNearTransferContext
+    readonly reference: { readonly walletId: string; readonly accountId: string }
+  }) =>
+    resolveNearDAppExecutionIdentity({
+      context: account.context,
+      reference: account.reference,
+      deriveNearPea: (keyDomainId, accountIndex) => signer.deriveNearPea(keyDomainId, accountIndex)
+    })
   const native = new BackgroundNativeTransferDAppHandler({
     providerId: 'near',
     familyName: 'NEAR',
@@ -53,49 +64,19 @@ export function createBackgroundNearDAppHandler(
       }),
     hasUnlockSession: () => credentialSession.hasUnlockSession(),
     runActiveOperation: operation => accountContextTransition.runActiveOperation(operation),
-    parseAddress: parseNearAccountId
+    parseAddress: parseNearAccountId,
+    resolveExecutionIdentity: ({ context, reference }) =>
+      resolveExecutionIdentity({ context, reference })
   })
-  const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
   return new BackgroundNearDAppHandler({
     native,
     network,
     rpc,
-    signer: new NearMultichainSigningClient({
-      credentials: credentialSession,
-      ledger: nearLedgerSigningBridge
-    }),
+    signer,
     requestApproval: (origin, action, data) =>
       dappHandler.requestExternalApproval(origin, action, data),
     runActiveOperation: operation => accountContextTransition.runActiveOperation(operation),
-    loadAuthorizedAccount: async origin => {
-      if (!(await credentialSession.hasUnlockSession())) {
-        throw new NativeTransferProviderError(4100, 'Unlock Noir Wallet before signing.')
-      }
-      const context = await filterEnabledDAppContext(
-        await loadActiveNearTransferContext(storageRepository, network.chainId),
-        'near'
-      )
-      if (!context || context.chainAccount.identity.kind !== 'account-identifier') {
-        throw new NativeTransferProviderError(4100, 'The active wallet has no NEAR account.')
-      }
-      const reference = Object.freeze({
-        walletId: context.chainAccount.scope.keyDomainId,
-        accountId: context.chainAccount.scope.accountId
-      })
-      const authorization = await dappManager.getChainAuthorization(origin, network.chainId)
-      if (
-        !authorization?.accounts.some(
-          account =>
-            account.walletId === reference.walletId && account.accountId === reference.accountId
-        )
-      ) {
-        throw new NativeTransferProviderError(4100, 'This site is not authorized for NEAR.')
-      }
-      return Object.freeze({
-        context,
-        reference,
-        address: parseNearAccountId(context.chainAccount.identity.value)
-      })
-    }
+    loadAuthorizedAccount: origin => native.loadAuthorizedAccount(origin),
+    resolveExecutionIdentity: account => resolveExecutionIdentity(account)
   })
 }

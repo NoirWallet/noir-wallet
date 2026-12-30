@@ -11,6 +11,7 @@ import { Eip1193ProviderError, type ParsedEip1193ChainRequest } from '@/core/dap
 
 export interface EvmDAppNetworkSwitchOptions {
   readonly readSettings: () => Promise<ChainEndpointSettings>
+  readonly switchOnAdd: boolean
   readonly commitActiveChain: (
     chainId: string,
     origin: string,
@@ -24,6 +25,7 @@ export interface EvmDAppNetworkSwitchOptions {
     action: 'evmNetwork',
     data: Readonly<{
       action: 'switch' | 'add'
+      switchOnAdd?: boolean
       chainId: `eip155:${number}`
       chainName: string
       iconChain: string
@@ -69,8 +71,8 @@ export async function handleEvmDAppNetworkSwitch(
   const configuredNetwork = resolveEvmNetworkCatalog(DEFAULT_NETWORK, current).find(
     network => network.chainId === requestedChainId
   )
-  if (action === 'add') {
-    if (configuredNetwork) return
+  if (action === 'add' && configuredNetwork && !options.switchOnAdd) return
+  if (action === 'add' && !configuredNetwork) {
     if (
       getEvmNetworkConfigs(DEFAULT_NETWORK === 'mainnet' ? 'testnet' : 'mainnet').some(
         network => network.chainId === requestedChainId
@@ -118,6 +120,7 @@ export async function handleEvmDAppNetworkSwitch(
     }
     const decision = await options.requestApproval(origin, 'evmNetwork', {
       action: 'add',
+      switchOnAdd: options.switchOnAdd,
       chainId: requestedChainId,
       chainName: network.displayName,
       iconChain: resolveEvmChainIconAlias(requestedChainId),
@@ -130,6 +133,9 @@ export async function handleEvmDAppNetworkSwitch(
     }
     await options.validateRequest?.()
     await options.commitCustomNetwork(network, origin)
+    if (options.switchOnAdd) {
+      await options.commitActiveChain(requestedChainId, origin, true)
+    }
     return
   }
   if (!configuredNetwork) {

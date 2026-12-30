@@ -606,6 +606,7 @@ function graph() {
       }
     },
     sourceHashes,
+    sourceLabels: ['Wrap NEAR', 'Swap token deposit'],
     segmentIds: {
       origins: [
         parseTransactionSegmentId('segment:rhea-near:origin:0:monitor'),
@@ -632,8 +633,10 @@ test('reads legacy NEAR swap progress labels without weakening graph validation'
       )
     }
   }
+  assert.deepEqual(parseStoredTransactionGraphRecord(stored).graph, stored.graph)
   const recovered = parseStoredTransactionGraphRecord(legacy).graph
-  assert.deepEqual(recovered, stored.graph)
+  assert.deepEqual(recovered, legacy.graph)
+  assert.equal(recovered.segments[0].evidence.progressLabel, 'Step 1')
   assert.equal(legacy.graph.segments[0].evidence.progressLabel, 'Step 1')
 
   for (const evidence of [
@@ -680,6 +683,10 @@ async function broadcast(repository, current, segmentIndex, observedAt) {
 }
 
 test('waits for every NEAR origin before reporting the final batch hash', async () => {
+  const initialLabels = graph()
+    .segments.filter(segment => segment.role === 'origin')
+    .map(segment => segment.evidence.progressLabel)
+  assert.deepEqual(initialLabels, ['Wrap NEAR', 'Swap token deposit'])
   const calls = []
   const service = {
     async recordTransactionSubmission(_handle, sourceHash) {

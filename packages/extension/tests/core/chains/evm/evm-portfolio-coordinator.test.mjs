@@ -263,7 +263,7 @@ test.describe('EVM active Portfolio coordinator', () => {
     await expect(absent.readCachedActive()).resolves.toBeNull()
   })
 
-  test('does not query or expose EVM for a hardware Wallet', async () => {
+  test('does not query or expose EVM for a Zcash-only hardware Wallet', async () => {
     let reads = 0
     const coordinator = new EvmPortfolioCoordinator({
       storageRepository: storage({
@@ -294,7 +294,7 @@ test.describe('EVM active Portfolio coordinator', () => {
     expect(reads).toBe(0)
   })
 
-  test('normalizes legacy Ledger Public cache and refreshes without a Private address', async () => {
+  test('keeps legacy Ledger Public balances and only includes a verified Private binding', async () => {
     const cacheRepository = cache()
     const ledgerChainAccount = {
       ...chainAccount,
@@ -343,13 +343,25 @@ test.describe('EVM active Portfolio coordinator', () => {
       }
     })
     let privateAddressCalls = 0
+    let boundAddress
+    let locked = false
     const coordinator = new EvmPortfolioCoordinator({
       storageRepository: storage({ getSnapshot: async () => hardwareSnapshot }),
       cacheRepository,
       chainId: 'eip155:1',
       chains,
       assets,
-      rpc: rpc(),
+      rpc: rpc(undefined, {
+        getErc20Balance: async (_, owner) => {
+          if (owner === chainAccount.identity.value) return '2000000'
+          if (owner === boundAddress) return '450'
+          throw new Error('Unexpected owner')
+        }
+      }),
+      readHardwarePrivateAddress: async account => {
+        if (locked) throw new Error('Wallet is locked')
+        return account.id === ledgerChainAccount.id ? boundAddress : undefined
+      },
       resolvePrivateExecutionAddress: async () => {
         privateAddressCalls += 1
         return '0x2222222222222222222222222222222222222222'
@@ -367,6 +379,28 @@ test.describe('EVM active Portfolio coordinator', () => {
       expect.arrayContaining([
         expect.objectContaining({ totalRaw: '2000000', mainRaw: '2000000', privateRaw: '0' })
       ])
+    )
+    boundAddress = '0x3333333333333333333333333333333333333333'
+    const bound = await coordinator.refreshActiveSource()
+    expect(bound.source.balances[1]).toMatchObject({
+      totalRaw: '2000450',
+      mainRaw: '2000000',
+      privateRaw: '450'
+    })
+    locked = true
+    const publicOnly = {
+      totalRaw: '2000000',
+      spendableRaw: '2000000',
+      availableRaw: '2000000',
+      privateRaw: '0'
+    }
+    expect((await coordinator.readCachedActiveSource()).source.balances[1]).toMatchObject(
+      publicOnly
+    )
+    expect((await coordinator.refreshActiveSource()).source.balances[1]).toMatchObject(publicOnly)
+    locked = false
+    expect((await coordinator.readCachedActiveSource()).source.balances).toEqual(
+      bound.source.balances
     )
     expect(privateAddressCalls).toBe(0)
   })

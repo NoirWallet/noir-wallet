@@ -7,12 +7,7 @@ import {
 import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
 import { getSwapTransactionReferences } from '../../../../src/popup/services/swap-status-model.ts'
-import {
-  formatChainAddressExplorerUrl,
-  formatChainAssetExplorerUrl,
-  formatChainTransactionExplorerUrl,
-  resolveChainExplorerTarget
-} from '../../../../src/popup/services/chain-explorer.ts'
+import { formatExplorerUrl } from '../../../../src/lib/format.ts'
 
 test.describe('chain explorer resolution', () => {
   test.afterEach(() => {
@@ -33,17 +28,17 @@ test.describe('chain explorer resolution', () => {
       network: 'mainnet'
     })
     expect(destination.url).toBe(`https://private.zecblock.com/#tx=${txid}`)
-    expect(formatChainAddressExplorerUrl(chainId, address, 'mainnet')).toBe(
+    expect(formatExplorerUrl(chainId, address, 'account', 'mainnet')).toBe(
       `https://private.zecblock.com/#address=${address}`
     )
-    expect(formatChainAddressExplorerUrl(chainId, 'u1shielded', 'mainnet')).toBe('')
+    expect(formatExplorerUrl(chainId, 'u1shielded', 'account', 'mainnet')).toBe('')
   })
 
   test('preserves the legacy Zcash preference when no chain override exists', () => {
     setActiveBlockExplorerPreferences({ zcash: 'zcashexplorer' })
-    expect(
-      formatChainTransactionExplorerUrl(getZcashChainId('mainnet'), 'abc 123', 'mainnet')
-    ).toBe('https://mainnet.zcashexplorer.app/transactions/abc%20123')
+    expect(formatExplorerUrl(getZcashChainId('mainnet'), 'abc 123', 'transaction', 'mainnet')).toBe(
+      'https://mainnet.zcashexplorer.app/transactions/abc%20123'
+    )
   })
 
   test('resolves Swap transaction links without substituting an unrelated chain', () => {
@@ -130,7 +125,7 @@ test.describe('chain explorer resolution', () => {
     })
 
     expect(
-      formatChainTransactionExplorerUrl(getZcashChainId('mainnet'), 'zec-hash', 'mainnet')
+      formatExplorerUrl(getZcashChainId('mainnet'), 'zec-hash', 'transaction', 'mainnet')
     ).toBe('https://zcash-explorer.example/transactions/zec-hash')
     for (const originAsset of ['nep141:zec.omft.near', undefined]) {
       expect(
@@ -149,9 +144,9 @@ test.describe('chain explorer resolution', () => {
       ])
     }
     expect(
-      formatChainTransactionExplorerUrl(getBitcoinChainId('mainnet'), 'btc-hash', 'mainnet')
+      formatExplorerUrl(getBitcoinChainId('mainnet'), 'btc-hash', 'transaction', 'mainnet')
     ).toBe('https://bitcoin-explorer.example/tx/btc-hash')
-    expect(formatChainTransactionExplorerUrl('eip155:56', '0xhash', 'mainnet')).toBe(
+    expect(formatExplorerUrl('eip155:56', '0xhash', 'transaction', 'mainnet')).toBe(
       'https://bsc-explorer.example/transaction/0xhash'
     )
     expect(
@@ -164,54 +159,58 @@ test.describe('chain explorer resolution', () => {
     ).toEqual([
       { role: 'origin', hash: '0xhash', url: 'https://bsc-explorer.example/transaction/0xhash' }
     ])
-    expect(formatChainAddressExplorerUrl('eip155:56', '0x1234/5678', 'mainnet')).toBe(
+    expect(formatExplorerUrl('eip155:56', '0x1234/5678', 'account', 'mainnet')).toBe(
       'https://bsc-explorer.example/address/0x1234%2F5678'
     )
     expect(
-      formatChainTransactionExplorerUrl(
+      formatExplorerUrl(
         'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
         'sol/hash',
+        'transaction',
         'mainnet'
       )
     ).toBe('https://solana-explorer.example/transaction/sol%2Fhash')
     expect(
-      formatChainAddressExplorerUrl(
+      formatExplorerUrl(
         'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
         'sol/address',
+        'account',
         'mainnet'
       )
     ).toBe('https://solana-explorer.example/address/sol%2Faddress')
-    expect(formatChainTransactionExplorerUrl('near:mainnet', 'near hash', 'mainnet')).toBe(
+    expect(formatExplorerUrl('near:mainnet', 'near hash', 'transaction', 'mainnet')).toBe(
       'https://near-explorer.example/transactions/near%20hash'
     )
-    expect(formatChainAddressExplorerUrl('near:mainnet', 'alice.near', 'mainnet')).toBe(
+    expect(formatExplorerUrl('near:mainnet', 'alice.near', 'account', 'mainnet')).toBe(
       'https://near-explorer.example/address/alice.near'
     )
     expect(
-      formatChainAssetExplorerUrl(
+      formatExplorerUrl(
         'eip155:56',
         {
           kind: 'token',
           namespace: 'erc20',
           reference: '0x1234'
         },
+        'asset',
         'mainnet'
       )
     ).toBe('https://bsc-explorer.example')
     expect(
-      formatChainAssetExplorerUrl(
+      formatExplorerUrl(
         getBitcoinChainId('mainnet'),
         { kind: 'native', namespace: 'slip44', reference: '0' },
+        'asset',
         'mainnet'
       )
     ).toBe('https://bitcoin-explorer.example')
-    expect(resolveChainExplorerTarget('eip155:31337', 'mainnet')).toBeNull()
-    expect(formatChainTransactionExplorerUrl('eip155:31337', '0xlocal', 'mainnet')).toBe('')
-    expect(formatChainAddressExplorerUrl('eip155:31337', '0x1234', 'mainnet')).toBe('')
+    expect(formatExplorerUrl('eip155:31337', '0xlocal', 'transaction', 'mainnet')).toBe('')
+    expect(formatExplorerUrl('eip155:31337', '0x1234', 'account', 'mainnet')).toBe('')
     expect(
-      formatChainAssetExplorerUrl(
+      formatExplorerUrl(
         'eip155:31337',
         { kind: 'native', namespace: 'slip44', reference: '60' },
+        'asset',
         'mainnet'
       )
     ).toBe('')
@@ -219,13 +218,14 @@ test.describe('chain explorer resolution', () => {
 
   test('links bundled ERC-20 assets to their explorer token page', () => {
     expect(
-      formatChainAssetExplorerUrl(
+      formatExplorerUrl(
         'eip155:56',
         {
           kind: 'token',
           namespace: 'erc20',
           reference: '0x1234'
         },
+        'asset',
         'mainnet'
       )
     ).toBe('https://bscscan.com/token/0x1234')
@@ -235,23 +235,25 @@ test.describe('chain explorer resolution', () => {
     const solanaHash = 'solana/hash'
     const nearHash = 'near hash'
     expect(
-      formatChainTransactionExplorerUrl(
+      formatExplorerUrl(
         'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
         solanaHash,
+        'transaction',
         'mainnet'
       )
     ).toBe('https://solscan.io/tx/solana%2Fhash')
     expect(
-      formatChainTransactionExplorerUrl(
+      formatExplorerUrl(
         'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
         solanaHash,
+        'transaction',
         'testnet'
       )
     ).toBe('https://solscan.io/tx/solana%2Fhash?cluster=devnet')
-    expect(formatChainTransactionExplorerUrl('near:mainnet', nearHash, 'mainnet')).toBe(
+    expect(formatExplorerUrl('near:mainnet', nearHash, 'transaction', 'mainnet')).toBe(
       'https://nearblocks.io/txns/near%20hash'
     )
-    expect(formatChainTransactionExplorerUrl('near:testnet', nearHash, 'testnet')).toBe(
+    expect(formatExplorerUrl('near:testnet', nearHash, 'transaction', 'testnet')).toBe(
       'https://testnet.nearblocks.io/txns/near%20hash'
     )
   })

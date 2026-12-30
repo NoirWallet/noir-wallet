@@ -17,9 +17,11 @@ import { QRScanner } from '@/popup/components/hardware/QRScanner'
 import { CenteredNotice } from '@/popup/components/hardware/CenteredNotice'
 import { HardwareSigningProgress } from '@/popup/components/hardware/HardwareSigningProgress'
 import { DetailRow } from '@/popup/components/common/DetailRow'
-import { useLocation } from '@/popup/provider/Router'
+import { useLocation, useNavigate } from '@/popup/provider/Router'
+import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
+import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 
@@ -69,6 +71,8 @@ function KeystoneTransferSigning<SigningId extends string>({
   signingId: SigningId | null
 }) {
   const { client } = adapter
+  const { navigate } = useNavigate()
+  const [swapApprovalId, setSwapApprovalId] = useState<string | null>(null)
   const { t } = useTranslation()
   const bitcoin = family === 'bitcoin'
   const [step, setStep] = useState<Step>('loading')
@@ -89,7 +93,7 @@ function KeystoneTransferSigning<SigningId extends string>({
     [requestBase64]
   )
   const networkName = request ? adapter.networkName(request.chainId) : ''
-  const personalSign = request?.kind === 'personal-sign'
+  const messageSign = request?.kind === 'personal-sign' || request?.kind === 'typed-data'
 
   const expire = useCallback(() => {
     if (terminal.current || submitting.current) return
@@ -197,6 +201,12 @@ function KeystoneTransferSigning<SigningId extends string>({
         if (terminal.current) return
         setSubmission(value)
         terminal.current = true
+        if (
+          family === 'evm' &&
+          !adapter.signatureOnly &&
+          (await swapApprovalContinuationClient.get(signingId).catch(() => null))
+        )
+          setSwapApprovalId(signingId)
         setStep('success')
       } catch (cause) {
         if (terminal.current) return
@@ -208,7 +218,7 @@ function KeystoneTransferSigning<SigningId extends string>({
         submitting.current = false
       }
     },
-    [adapter, client, request, signingId, expire]
+    [adapter, client, request, signingId, expire, family]
   )
 
   const close = async () => {
@@ -217,7 +227,7 @@ function KeystoneTransferSigning<SigningId extends string>({
     if (signingId && shouldReject) {
       await client.rejectTransfer(signingId).catch(() => {})
     }
-    window.close()
+    await closeHardwareSignSurface()
   }
 
   return (
@@ -266,11 +276,11 @@ function KeystoneTransferSigning<SigningId extends string>({
                 </div>
                 <div>
                   <p className="text-sm font-medium">{t('hardware.approved')}</p>
-                  {adapter.showNetworkInReview && !personalSign && (
+                  {adapter.showNetworkInReview && request?.kind !== 'personal-sign' && (
                     <p className="mt-1 text-xs font-medium text-foreground">{networkName}</p>
                   )}
                   <p className="mt-1 text-xs leading-5 text-muted">
-                    {personalSign
+                    {messageSign
                       ? t('hardware.verifyMessage')
                       : bitcoin
                         ? t('hardware.verifyBitcoin')
@@ -320,14 +330,14 @@ function KeystoneTransferSigning<SigningId extends string>({
         <div className="page-content space-y-5 pt-5">
           <HardwareSigningProgress
             title={
-              personalSign ? t('hardware.verifyingSignature') : t('hardware.verifyingTransaction')
+              messageSign ? t('hardware.verifyingSignature') : t('hardware.verifyingTransaction')
             }
           >
             <div className="space-y-3 rounded-lg bg-card p-4">
               <DetailRow label={t('hardware.signature')}>
                 <span className="text-sm">{t('hardware.received')}</span>
               </DetailRow>
-              {!personalSign && (
+              {request.kind !== 'personal-sign' && (
                 <DetailRow label={bitcoin ? t('portfolio.asset') : t('send.network')}>
                   <span className="text-sm">{networkName}</span>
                 </DetailRow>
@@ -350,7 +360,7 @@ function KeystoneTransferSigning<SigningId extends string>({
               ? bitcoin
                 ? t('hardware.bitcoinSent')
                 : t('hardware.transactionSent')
-              : personalSign
+              : messageSign
                 ? t('hardware.messageSigned')
                 : t('hardware.transactionSigned')
           }
@@ -363,8 +373,12 @@ function KeystoneTransferSigning<SigningId extends string>({
                 ? t('hardware.returnToWallet')
                 : t('hardware.broadcastPending')
           }
-          actionText={t('common.done')}
-          onAction={() => void close()}
+          actionText={swapApprovalId ? t('activity.continueSwap') : t('common.done')}
+          onAction={() =>
+            swapApprovalId
+              ? void swapApprovalContinuationClient.resume(swapApprovalId, navigate)
+              : void close()
+          }
         />
       )}
 

@@ -1,6 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
-import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
-import { bytesToBase64, hexToBytes } from '@/lib/bytes'
+import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import { parseActivityReadModel, type ActivityReadModel } from '@/core/activity'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
@@ -104,9 +103,7 @@ export interface EvmContractCallPrepareOptions {
   readonly stationPaysGas?: boolean
 }
 
-export interface EvmExternalSigningRequest {
-  readonly vendor: 'keystone' | 'ledger'
-  readonly ledgerRequest?: Extract<LedgerEvmSigningRequest, { kind: 'transaction' }>
+export interface EvmExternalSigningRequest extends DeviceTransfer<'evm'> {
   readonly transactionId: TransactionId
   readonly scope: { readonly keyDomainId: string; readonly accountId: string }
   readonly summary: SigningSummary
@@ -176,11 +173,6 @@ export interface EvmWalletClient {
     action: 'cancel' | 'speed-up',
     chainId: string,
     originalTransactionId: TransactionId,
-    executionMode: 'main' | 'private',
-    feeSelection: EvmFeeSelection
-  ) => Promise<EvmFeeEstimate>
-  readonly estimateNonceRecoveryFee: (
-    chainId: string,
     executionMode: 'main' | 'private',
     feeSelection: EvmFeeSelection
   ) => Promise<EvmFeeEstimate>
@@ -568,43 +560,6 @@ function parseExternalSigningRequest(
 ): EvmExternalSigningRequest | null {
   if (value === null) return null
   const record = readRecord(value, 'EVM external signing request')
-  const vendor = record.vendor === 'ledger' ? 'ledger' : 'keystone'
-  assertExactKeys(
-    record,
-    vendor === 'ledger'
-      ? [
-          'transactionId',
-          'chainId',
-          'scope',
-          'summary',
-          'request',
-          'payloadFingerprint',
-          'expiresAt',
-          'vendor',
-          'ledgerRequest'
-        ]
-      : record.vendor === 'keystone'
-        ? [
-            'transactionId',
-            'chainId',
-            'scope',
-            'summary',
-            'request',
-            'payloadFingerprint',
-            'expiresAt',
-            'vendor'
-          ]
-        : [
-            'transactionId',
-            'chainId',
-            'scope',
-            'summary',
-            'request',
-            'payloadFingerprint',
-            'expiresAt'
-          ],
-    'EVM external signing request'
-  )
   const request = readRecord(record.request, 'EVM external signing payload')
   assertExactKeys(request, ['encoding', 'value'], 'EVM external signing payload')
   if (
@@ -629,43 +584,16 @@ function parseExternalSigningRequest(
     chainId: chainId.id,
     operation: 'transaction'
   })
-  let ledgerRequest: Extract<LedgerEvmSigningRequest, { kind: 'transaction' }> | undefined
-  if (vendor === 'ledger') {
-    const ledger = readRecord(record.ledgerRequest, 'Ledger EVM signing request')
-    assertExactKeys(
-      ledger,
-      ['kind', 'derivationPath', 'expectedAddress', 'unsignedTransactionHex'],
-      'Ledger EVM signing request'
-    )
-    if (
-      ledger.kind !== 'transaction' ||
-      typeof ledger.derivationPath !== 'string' ||
-      !/^m\/44'\/60'\/(?:0|[1-9][0-9]*)'\/0\/(?:0|[1-9][0-9]*)$/.test(ledger.derivationPath) ||
-      typeof ledger.expectedAddress !== 'string' ||
-      !/^0x[0-9a-fA-F]{40}$/.test(ledger.expectedAddress) ||
-      typeof ledger.unsignedTransactionHex !== 'string' ||
-      !/^0x02(?:[0-9a-fA-F]{2})+$/.test(ledger.unsignedTransactionHex) ||
-      bytesToBase64(hexToBytes(ledger.unsignedTransactionHex)) !== request.value
-    ) {
-      throw new Error('Ledger EVM signing request does not match its transaction')
-    }
-    ledgerRequest = Object.freeze({
-      kind: 'transaction',
-      derivationPath: ledger.derivationPath,
-      expectedAddress: ledger.expectedAddress,
-      unsignedTransactionHex: ledger.unsignedTransactionHex
-    })
-  }
+  const bytes = parseCanonicalBase64(request.value, 'EVM signing request')
   return Object.freeze({
-    vendor,
-    ...(ledgerRequest ? { ledgerRequest } : {}),
+    ...parseDeviceTransfer('evm', record, chainId.id, bytes),
     transactionId: expectedTransactionId,
     scope: Object.freeze({ keyDomainId, accountId }),
     summary,
     chainId: chainId.id,
     request: Object.freeze({
       encoding: 'base64' as const,
-      value: parseCanonicalBase64(request.value, 'EVM signing request')
+      value: bytes
     }),
     payloadFingerprint: record.payloadFingerprint,
     expiresAt: readTimestamp(record.expiresAt, 'EVM signing expiry')
@@ -1049,29 +977,6 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
         value => parseFeeEstimate(value, parsedChainId, false)
       )
     },
-    estimateNonceRecoveryFee: async (
-      chainId: string,
-      executionMode: 'main' | 'private',
-      feeSelection: EvmFeeSelection
-    ) => {
-      const parsedChainId = parseClientInput(() => parseChainId(chainId).id)
-      const parsedFeeSelection = parseClientInput(() => parseEvmFeeSelection(feeSelection))
-      if (!parsedChainId.startsWith('eip155:')) {
-        throw new EvmWalletClientError(
-          'invalid-request',
-          'Invalid EVM nonce recovery estimate request'
-        )
-      }
-      return send(
-        {
-          type: 'ESTIMATE_EVM_NONCE_RECOVERY_FEE',
-          chainId: parsedChainId,
-          executionMode,
-          feeSelection: parsedFeeSelection
-        },
-        value => parseFeeEstimate(value, parsedChainId, false)
-      )
-    },
     getNonceRecovery: async (chainId: string, executionMode: 'main' | 'private' = 'main') => {
       const parsedChainId = parseClientInput(() => parseChainId(chainId).id)
       if (!parsedChainId.startsWith('eip155:')) {
@@ -1195,7 +1100,7 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
           signatureCborBase64: parseClientInput(() =>
             /^0x[0-9a-f]{130}$/.test(signatureCborBase64)
               ? signatureCborBase64
-              : parseCanonicalBase64(signatureCborBase64, 'Keystone EVM signature')
+              : parseCanonicalBase64(signatureCborBase64, 'EVM device signature')
           )
         },
         value => parseSubmission(value, parsedTransactionId)

@@ -1,18 +1,25 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
+import { highlightPhraseOrdinals } from '../../components/seed-phrase/highlight-phrase-ordinals'
 import { WordTag } from '../../components/seed-phrase/WordTag'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  nearMnemonicCreateOpensAccountPage
+} from '@/core/chains/near/mnemonic-create'
 import { shuffleVerificationWordOptions } from '@/core/wallet/recovery-phrase-confirmation'
 import { useTranslation } from '@/i18n'
+import { useWalletStore } from '@/store/wallet-store'
 
 const englishOrdinal = new Intl.PluralRules('en', { type: 'ordinal' })
 const ordinalSuffix = { one: 'st', two: 'nd', few: 'rd', other: 'th', zero: 'th', many: 'th' }
 
 export function ConfirmPhrase() {
   const { t, locale } = useTranslation()
-  const { navigate } = useNavigate()
+  const { navigate, replace, goBack } = useNavigate()
+  const [mismatchMessage, setMismatchMessage] = useState<string | null>(null)
   const {
     flowMode,
     seedPhrase,
@@ -22,6 +29,7 @@ export function ConfirmPhrase() {
     isLoading,
     selectVerificationWord,
     verifySeedPhrase,
+    clearError,
     createWallet,
     addWallet
   } = useOnboardingStore()
@@ -33,33 +41,49 @@ export function ConfirmPhrase() {
 
   const formatPosition = (number: number) =>
     locale === 'en' ? `${number}${ordinalSuffix[englishOrdinal.select(number)]}` : number
+  const firstPosition = formatPosition(verificationIndices[0] + 1)
+  const secondPosition = formatPosition(verificationIndices[1] + 1)
+
+  const handleBack = () => {
+    clearError()
+    goBack()
+  }
 
   const handleNext = async () => {
-    if (verifySeedPhrase()) {
-      if (flowMode === 'addWallet') {
-        const success = await addWallet()
-        if (success) {
-          navigate('/onboarding/congratulations')
-        }
-      } else {
-        const success = await createWallet()
-        if (success) {
-          navigate('/onboarding/congratulations')
-        }
-      }
+    if (!verifySeedPhrase()) {
+      setMismatchMessage(t('onboarding.phraseWordsMismatch'))
+      return
     }
+    setMismatchMessage(null)
+    const state = useOnboardingStore.getState()
+    const network = useWalletStore.getState().currentNetwork
+    if (
+      nearMnemonicCreateOpensAccountPage({
+        network: network === 'mainnet' ? 'mainnet' : 'testnet',
+        nearSelected: state.selectedNetworkFamilies?.includes('near') ?? false,
+        wordCount: state.seedPhrase.length
+      })
+    ) {
+      navigate(NEAR_NAMED_ACCOUNT_PATH)
+      return
+    }
+    const destination = flowMode === 'addWallet' ? await addWallet() : await createWallet()
+    if (destination) replace(destination)
   }
 
   return (
     <div className="page-container">
-      <PageHeader title={t('onboarding.confirmPhrase')} showBack />
+      <PageHeader title={t('onboarding.confirmPhrase')} showBack onBack={handleBack} />
 
       <div className="flex-1 px-5 pt-3 overflow-y-auto">
         <p className="text-sm text-muted mb-4">
-          {t('onboarding.selectPhraseWords', {
-            first: formatPosition(verificationIndices[0] + 1),
-            second: formatPosition(verificationIndices[1] + 1)
-          })}
+          {highlightPhraseOrdinals(
+            t('onboarding.selectPhraseWords', {
+              first: firstPosition,
+              second: secondPosition
+            }),
+            [String(firstPosition), String(secondPosition)]
+          )}
         </p>
 
         <div className="flex flex-wrap gap-2">
@@ -70,7 +94,11 @@ export function ConfirmPhrase() {
               selected={selectedVerificationWords.some(
                 selected => selected.optionId === option.optionId
               )}
-              onClick={() => !isLoading && selectVerificationWord(option)}
+              onClick={() => {
+                if (isLoading) return
+                setMismatchMessage(null)
+                selectVerificationWord(option)
+              }}
             />
           ))}
         </div>
@@ -91,9 +119,9 @@ export function ConfirmPhrase() {
           </div>
         )}
 
-        {error && (
+        {(mismatchMessage ?? error) && (
           <p role="alert" className="mt-4 text-sm text-danger">
-            {error}
+            {mismatchMessage ?? error}
           </p>
         )}
 

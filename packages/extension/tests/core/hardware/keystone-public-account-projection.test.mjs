@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   deriveKeystoneBitcoinAccountAddress,
+  deriveKeystoneIncognito,
   deriveKeystoneMultiCoinBitcoinAddress,
   projectKeystoneBitcoinAccounts,
   projectKeystoneMultiCoinAccounts
@@ -54,6 +55,42 @@ function bitcoinDerivationInput(overrides = {}) {
 }
 
 test.describe('Keystone public account projection', () => {
+  test('binds the Incognito branch to the registered nonzero Public address index', () => {
+    const payload = multiAccounts([
+      {
+        derivationPath: "m/44'/60'/0'",
+        sourceFingerprintHex: 'e9181cf3',
+        publicKeyHex: '03fd433450b6924b4f7efdd5d1ed017d364be95ab2b592dc8bddb3b00c1c24f63f',
+        chainCodeHex: '72ede7334d5acf91c6fda622c205199c595a31f9218ed30792d301d5ee9e3a88'
+      }
+    ])
+    const address = '0xbbc0490d911c118849f2460d80b190af02b3d64d'
+    const path = "m/44'/60'/0'/0/7"
+    expect(deriveKeystoneIncognito(payload, path, address)).toBeNull()
+    expect(deriveKeystoneIncognito(payload, path, address, 'hardware-incognito-v1')).toMatchObject({
+      derivationPath: "m/44'/60'/0'/1/7",
+      address: '0xc8b0fb04c3729a6e99845f21995c1865a252e586'
+    })
+    const exported = multiAccounts([
+      ...payload.keys,
+      {
+        ...payload.keys[0],
+        derivationPath: "m/44'/60'/1000000'",
+        publicKeyHex: '03f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9'
+      }
+    ])
+    expect(projectKeystoneMultiCoinAccounts(exported, 'mainnet')).toEqual(
+      projectKeystoneMultiCoinAccounts(payload, 'mainnet')
+    )
+    expect(deriveKeystoneIncognito(exported, path, address)).toMatchObject({
+      derivationPath: "m/44'/60'/1000000'/0/7",
+      address: '0x654eaf3a464b90964f5105afe760273344c19346'
+    })
+    expect(() => deriveKeystoneIncognito(exported, "m/44'/60'/0'/0/0", address)).toThrow(
+      /Public address/
+    )
+  })
+
   test('projects the product EVM, Solana, TRON and NEAR derivation policies', () => {
     const result = projectKeystoneMultiCoinAccounts(
       multiAccounts([

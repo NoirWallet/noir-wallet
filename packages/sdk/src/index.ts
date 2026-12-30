@@ -69,6 +69,8 @@ export type {
 export type {
   DetectNearProviderOptions,
   NearAction,
+  NearBroadcastResult,
+  NearChainId,
   NearFunctionCallAction,
   NearProvider,
   NearProviderListener,

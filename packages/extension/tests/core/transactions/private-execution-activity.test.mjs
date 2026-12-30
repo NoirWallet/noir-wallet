@@ -3,10 +3,14 @@ import { test } from 'node:test'
 
 import {
   buildActivityReadModel,
-  inferPrivateExecutionAddressFromLocalGraphs
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mergeActivityHistoryItems
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
-import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity.ts'
+import {
+  resolveOptionalEvmPrivateHistoryAddress,
+  retainedAfterNearRpcRefresh
+} from '../../../src/background/activity.ts'
 import { recoverRheaWithdrawActivity } from '../../../src/background/rhea-swap.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
@@ -320,4 +324,90 @@ test('reconstructs Private Activity from scoped graphs across independent coordi
       context
     )
   }
+})
+
+function nearRpcItem(id, hash, accountMode) {
+  return {
+    id,
+    source: 'rpc',
+    ...(accountMode ? { accountMode } : {}),
+    segments: [
+      {
+        target: { kind: 'onchain', chainId: 'near:mainnet' },
+        evidence: { transactionHash: hash }
+      }
+    ]
+  }
+}
+
+test('NEAR refresh replaces cached rows for the fetched hashes and keeps older ones', () => {
+  const fresh = nearRpcItem('rpc:near:swap', 'swap-hash')
+  fresh.segments.push({
+    role: 'origin',
+    target: { kind: 'onchain', chainId: 'near:mainnet' },
+    evidence: { transactionHash: 'wrap-hash' }
+  })
+  const cached = [
+    nearRpcItem('rpc:near:swap-hash:1', 'swap-hash'),
+    nearRpcItem('rpc:near:wrap-hash:2', 'wrap-hash'),
+    nearRpcItem('rpc:near:older:0', 'older-hash'),
+    nearRpcItem('rpc:near:private:swap-hash:1', 'swap-hash', 'private'),
+    {
+      id: 'rpc:solana:keep',
+      source: 'rpc',
+      segments: [
+        {
+          target: { kind: 'onchain', chainId: 'solana:mainnet' },
+          evidence: { transactionHash: 'swap-hash' }
+        }
+      ]
+    }
+  ]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [fresh])
+  assert.deepEqual(
+    retained.map(item => item.id),
+    ['rpc:near:older:0', 'rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+  const cleared = retainedAfterNearRpcRefresh(cached, 'main', [])
+  assert.deepEqual(
+    cleared.map(item => item.id),
+    ['rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+})
+
+test('keeps prior NEAR key rows when NearBlocks fails and FastNear returns no transfers', () => {
+  const cached = [nearRpcItem('rpc:near:key:add-hash', 'add-hash')]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: true })
+  assert.deepEqual(
+    retained.map(item => item.id),
+    ['rpc:near:key:add-hash']
+  )
+})
+
+test('clears prior NEAR key rows when NearBlocks succeeds with an empty list', () => {
+  const cached = [nearRpcItem('rpc:near:key:add-hash', 'add-hash')]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [], { keyActionsFailed: false })
+  assert.deepEqual(retained.map(item => item.id), [])
+})
+
+test('keeps NEAR key rows across a NearBlocks failure and recovers without duplicates', () => {
+  const key = nearRpcItem('rpc:near:key:add-hash', 'add-hash')
+  const transfer = nearRpcItem('rpc:near:plain-send:0', 'plain-send')
+  const retainedOnFail = retainedAfterNearRpcRefresh([key], 'main', [transfer], {
+    keyActionsFailed: true
+  })
+  const afterFail = mergeActivityHistoryItems(retainedOnFail, [transfer])
+  assert.deepEqual(
+    afterFail.map(item => item.id).sort(),
+    ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
+  )
+  const recovered = [key, transfer]
+  const retainedOnRecover = retainedAfterNearRpcRefresh(afterFail, 'main', recovered, {
+    keyActionsFailed: false
+  })
+  const afterRecover = mergeActivityHistoryItems(retainedOnRecover, recovered)
+  assert.deepEqual(
+    afterRecover.map(item => item.id).sort(),
+    ['rpc:near:key:add-hash', 'rpc:near:plain-send:0']
+  )
 })

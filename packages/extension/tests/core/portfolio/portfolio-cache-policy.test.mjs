@@ -583,6 +583,48 @@ test('shares the automatic Confidential balance failure across subscribers witho
   }
 })
 
+test('keeps a missing Shield login key visible instead of rewriting it as an unavailable account', async () => {
+  const previousChrome = globalThis.chrome
+  const keyMessage = 'The derived NEAR access key is not registered on the sender account'
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      onMessage: { addListener() {}, removeListener() {} },
+      sendMessage: async message =>
+        message.action === 'read'
+          ? { result: { model: null, userAssets: [], detectedAssets: [], protocolAssets: [] } }
+          : {
+              error: keyMessage,
+              balanceErrorCode: 'access_key_unavailable'
+            }
+    }
+  }
+  const subscriptions = []
+  try {
+    const {
+      store: { getPortfolioSnapshot, subscribePortfolioSnapshot },
+      key
+    } = await registerScope('shield-wallet-key', 'shield-account-key')
+    subscriptions.push(
+      subscribePortfolioSnapshot(key, () => {}, {
+        autoRefresh: false,
+        refreshConfidential: false,
+        confidentialAuthorize: true
+      })
+    )
+    await expect
+      .poll(() => getPortfolioSnapshot(key).confidential.failure)
+      .toEqual({
+        message: keyMessage,
+        code: 'access_key_unavailable'
+      })
+  } finally {
+    subscriptions.forEach(unsubscribe => unsubscribe())
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  }
+})
+
 test('Bitcoin consumers share reads and reject stale or unrelated balance notifications', async t => {
   const previousChrome = globalThis.chrome
   const listeners = new Set()

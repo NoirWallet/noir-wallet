@@ -136,8 +136,8 @@ test('buildXIntentUrl includes an optional url', () => {
   assert.equal(url.searchParams.get('url'), 'https://zknoir.com/campaign/christmas')
 })
 
-test('christmas uses the test scratch API and shield and win stays on production', () => {
-  assert.equal(shieldScratchApiBase(), 'https://apinoir.refburrow.top/v1/shield-scratch')
+test('christmas and shield and win use the production activity APIs', () => {
+  assert.equal(shieldScratchApiBase(), 'https://api.zknoir.com/v1/shield-scratch')
   assert.equal(shieldWinApiBase(), 'https://api.zknoir.com/v1/shield-win')
 })
 

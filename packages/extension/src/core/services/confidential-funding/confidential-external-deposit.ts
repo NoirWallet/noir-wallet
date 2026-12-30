@@ -17,6 +17,7 @@ import {
   type TransactionGraph
 } from '@/core/transactions/domain'
 import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 
 export interface ExternalShieldDeposit {
   readonly schemaVersion: 1
@@ -241,11 +242,13 @@ export function externalShieldDepositFailureMessage(error: unknown): string {
     message === 'External Shield deposit Account has no EVM identity'
   )
     return 'Select a software account with Ethereum enabled, then try again.'
+  if (message === 'NEAR refund account was not found') return 'Enter a NEAR account'
   if (
     message === 'External Shield deposit refund address is invalid' ||
     message === 'External Shield deposit requires a transparent Zcash refund address'
   )
     return 'A receiving address is unavailable for this account on the selected network.'
+  if (readNearBalanceShortage(message)) return message
   const stage = (error as { depositStage?: unknown } | null)?.depositStage
   if (stage === 'account')
     return 'Could not access this account. Unlock your wallet again and retry.'

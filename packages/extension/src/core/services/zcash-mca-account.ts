@@ -1,8 +1,7 @@
+import { RHEA_MCA_MANAGER } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import { getMcaCacheKey, runMcaCheckDeduped } from './zcash-mca-cache'
-
-const RHEA_MCA_CONTRACT = 'multica.near'
 
 export type McaSigningMode = 'derived' | 'legacy' | 'legacy_index0'
 export type ResolveZcashMcaPublicKey = (mode: McaSigningMode) => Promise<string>
@@ -32,7 +31,7 @@ export async function checkZcashMcaAccount(
   const cacheKey = getMcaCacheKey(walletId, accountId)
   const getMcaByPublicKey = async (publicKey: string): Promise<string | null> => {
     const result = await rpc.viewFunction(
-      RHEA_MCA_CONTRACT,
+      RHEA_MCA_MANAGER,
       'get_mca_by_wallet',
       { wallet: { Zcash: publicKey } },
       { finality: 'optimistic' }

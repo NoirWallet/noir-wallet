@@ -1,11 +1,15 @@
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
+import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import { productChainForPath } from '@/core/wallet/hardware-wallet-data'
 import {
   KEYSTONE_PRODUCT_CHAINS_BY_PROFILE,
   type KeystoneChainSelection,
   type KeystoneMultiAccountsPayload
 } from '@/lib/keystone'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
+import {
+  deferredChainChoices,
+  isSelectableChainFamily
+} from '@/popup/services/chain-selection-availability'
 import { MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION } from '@/lib/zcash-hardware-compatibility'
 
 export interface KeystoneNetworkBundle {
@@ -20,41 +24,43 @@ export interface KeystoneNetworkBundle {
 export function buildKeystoneNetworkBundles(
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): readonly KeystoneNetworkBundle[] {
-  const enabledNetworks = (networks: readonly KeystoneChainSelection[]) =>
-    networks.filter(network => isSelectableChainFamily(network, enabledFlags))
-  const comingSoonNetworks = (networks: readonly KeystoneChainSelection[]) =>
-    networks.filter(
-      network =>
-        (network === 'bitcoin' || network === 'solana' || network === 'near') &&
-        !isSelectableChainFamily(network, enabledFlags)
+  const deferred = deferredChainChoices(enabledFlags)
+  const bundleNetworks = (networks: readonly KeystoneChainSelection[]) => {
+    const supported = networks.filter(network => deviceOperations('keystone', network)?.transaction)
+    const requestedNetworks = supported.filter(network =>
+      isSelectableChainFamily(network, enabledFlags)
     )
-  const multiCoin = enabledNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['multi-coin'])
-  const cypherpunk = enabledNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE.cypherpunk)
-  const bitcoinOnly = enabledNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['bitcoin-only'])
+    return {
+      requestedNetworks,
+      comingSoonNetworks: supported.filter(network =>
+        deferred.some(choice => choice.family === network)
+      ),
+      disabled: requestedNetworks.length === 0
+    }
+  }
+  const multiCoin = bundleNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['multi-coin'])
+  const cypherpunk = bundleNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE.cypherpunk)
   return Object.freeze([
     {
       id: 'multi-chain',
-      name: multiCoin.length === 1 && multiCoin[0] === 'evm' ? 'EVM networks' : 'Multi-chain',
+      name:
+        multiCoin.requestedNetworks.length === 1 && multiCoin.requestedNetworks[0] === 'evm'
+          ? 'EVM networks'
+          : 'Multi-chain',
       firmwareDescription: 'Multi-Coin firmware',
-      requestedNetworks: multiCoin,
-      comingSoonNetworks: comingSoonNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['multi-coin']),
-      disabled: multiCoin.length === 0
+      ...multiCoin
     },
     {
       id: 'zcash',
-      name: cypherpunk.includes('bitcoin') ? 'Zcash + BTC' : 'Zcash',
+      name: cypherpunk.requestedNetworks.includes('bitcoin') ? 'Zcash + BTC' : 'Zcash',
       firmwareDescription: `Cypherpunk firmware ${MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION}+`,
-      requestedNetworks: cypherpunk,
-      comingSoonNetworks: comingSoonNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE.cypherpunk),
-      disabled: cypherpunk.length === 0
+      ...cypherpunk
     },
     {
       id: 'bitcoin-only',
       name: 'Bitcoin only',
       firmwareDescription: 'Bitcoin-Only firmware',
-      requestedNetworks: bitcoinOnly,
-      comingSoonNetworks: comingSoonNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['bitcoin-only']),
-      disabled: bitcoinOnly.length === 0
+      ...bundleNetworks(KEYSTONE_PRODUCT_CHAINS_BY_PROFILE['bitcoin-only'])
     }
   ])
 }

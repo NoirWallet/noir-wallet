@@ -1,3 +1,4 @@
+import '../buffer-polyfill'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { HDKey, publicKeyToAddress } from 'viem/accounts'
 import { keccak256, toHex } from 'viem'
@@ -10,6 +11,11 @@ import type {
   KeystoneMultiAccountsPayload
 } from './account-ur'
 import type { DeriveBitcoinAddressInput, DerivedBitcoinAddress } from '@/core/chains/bitcoin'
+import {
+  HARDWARE_INCOGNITO_SCHEME,
+  hardwareIncognitoPath,
+  type HardwareIncognitoScheme
+} from '@/core/wallet/hardware-incognito-path'
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const BITCOIN_TESTNET_VERSIONS = Object.freeze({ private: 0x04358394, public: 0x043587cf })
@@ -124,10 +130,10 @@ function assertSourceFingerprint(
   }
 }
 
-function evmAccount(key: KeystoneHdPublicKey): KeystoneMultiCoinPublicAccount {
+function evmAccount(key: KeystoneHdPublicKey, index = 0): KeystoneMultiCoinPublicAccount {
   const accountLevel = /^m\/44'\/60'\/0'$/.test(key.derivationPath)
   const accountIndex = accountLevel
-    ? 0
+    ? index
     : parseAccountIndex(key.derivationPath, /^m\/44'\/60'\/0'\/0\/([0-9]+)$/, 'Keystone EVM path')
   const compressed = accountLevel
     ? derivePublicKey(key, [0, accountIndex], 'Keystone EVM account')
@@ -141,6 +147,57 @@ function evmAccount(key: KeystoneHdPublicKey): KeystoneMultiCoinPublicAccount {
     accountIndex,
     derivationPath: accountLevel ? `${key.derivationPath}/0/${accountIndex}` : key.derivationPath,
     identity
+  })
+}
+
+export function deriveKeystoneIncognito(
+  payload: Pick<KeystoneMultiAccountsPayload, 'masterFingerprintHex' | 'keys'>,
+  publicPath: string,
+  publicAddress: string,
+  scheme: HardwareIncognitoScheme = HARDWARE_INCOGNITO_SCHEME
+) {
+  const derivationPath = hardwareIncognitoPath(publicPath, scheme)
+  const index = parseAccountIndex(publicPath, /^m\/44'\/60'\/0'\/0\/(\d+)$/, 'Keystone EVM path')
+  const legacy = scheme === 'hardware-incognito-v1'
+  const accountPath = derivationPath.split('/').slice(0, 4).join('/')
+  const matches = payload.keys.filter(
+    key =>
+      (key.derivationPath === accountPath || (!legacy && key.derivationPath === derivationPath)) &&
+      (key.note === undefined || key.note === 'account.standard')
+  )
+  if (matches.length > 1) throw new Error('Ambiguous Keystone EVM account export')
+  const key = matches[0]
+  if (!key) return null
+  assertSourceFingerprint(key, payload.masterFingerprintHex, 'Keystone EVM account', true)
+  const anchors = legacy
+    ? [key]
+    : payload.keys.filter(
+        item =>
+          (item.derivationPath === "m/44'/60'/0'" || item.derivationPath === publicPath) &&
+          (item.note === undefined || item.note === 'account.standard')
+      )
+  if (anchors.length !== 1) throw new Error('Missing or ambiguous Keystone Public address proof')
+  const anchor = anchors[0]
+  assertSourceFingerprint(anchor, payload.masterFingerprintHex, 'Keystone Public account', true)
+  if (anchor.derivationPath !== publicPath && !anchor.chainCodeHex) return null
+  if (evmAccount(anchor, index).identity.toLowerCase() !== publicAddress.toLowerCase()) {
+    throw new Error('Keystone account export does not match the registered Public address')
+  }
+  if (key.derivationPath === accountPath && !key.chainCodeHex) return null
+  const publicKeyHex =
+    key.derivationPath === derivationPath
+      ? key.publicKeyHex
+      : Buffer.from(derivePublicKey(key, [legacy ? 1 : 0, index], 'Keystone EVM account')).toString(
+          'hex'
+        )
+  const publicKey = toHex(uncompressedSecp256k1PublicKey(publicKeyHex))
+  const address = publicKeyToAddress(publicKey).toLowerCase()
+  if (address === publicAddress.toLowerCase()) throw new Error('Keystone Incognito matches Public')
+  return Object.freeze({
+    address,
+    derivationPath,
+    publicKey,
+    masterFingerprintHex: payload.masterFingerprintHex
   })
 }
 

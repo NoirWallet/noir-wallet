@@ -54,7 +54,7 @@ test('CHANGELOG.md gives each version its day', () => {
   assert.equal(changelogDates('## [2.1.0]\n## 2.0.0 - 2026-11-19\n').size, 0)
 })
 
-test('releases come from changelog.json, newest first, dated from CHANGELOG.md', () => {
+test('releases come from changelog.json, newest first, only when dated in CHANGELOG.md', () => {
   const notes = {
     schemaVersion: 1,
     releases: {
@@ -73,7 +73,6 @@ test('releases come from changelog.json, newest first, dated from CHANGELOG.md',
     [
       ['2.1.0', '2026-11-26'],
       ['2.0.0', '2026-11-19'],
-      ['1.0.41', null],
       ['1.0.40', '2026-10-25']
     ]
   )
@@ -155,19 +154,23 @@ test("the repository's own release notes read cleanly", () => {
   )
   const markdown = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8')
   const releases = releasesFrom(notes, markdown)
-  assert.equal(releases.length, Object.keys(notes.releases).length)
+  const dates = changelogDates(markdown)
+  assert.equal(
+    releases.length,
+    Object.keys(notes.releases).filter(version => dates.has(version)).length
+  )
   for (let index = 1; index < releases.length; index += 1) {
     assert.ok(compareVersions(releases[index - 1].version, releases[index].version) > 0)
   }
-  const [latest, previous] = releases
+  const [latest] = releases
   const { version } = JSON.parse(
     readFileSync(new URL('../../extension/package.json', import.meta.url), 'utf8')
   )
   const firstHeading = markdown.split(/\r?\n/).find(line => line.startsWith('## '))
-  const isCandidate = latest.version === version && firstHeading === `## [${version}]`
-  extractChangelogVersion(markdown, latest.version)
-  const published = isCandidate ? previous : latest
-  assert.notEqual(published.date, null, `CHANGELOG.md has no day for ${published.version}`)
+  if (firstHeading === `## [${version}]` || firstHeading?.startsWith(`## [${version}] - `)) {
+    extractChangelogVersion(markdown, version)
+  }
+  assert.notEqual(latest.date, null, `CHANGELOG.md has no day for ${latest.version}`)
 })
 
 test('the hero note lasts 7 days from the GitHub release, and GitHub is asked only near it', () => {

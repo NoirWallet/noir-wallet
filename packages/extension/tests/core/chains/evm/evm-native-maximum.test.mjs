@@ -38,7 +38,7 @@ test('native Max checks the candidate amount when a contract changes gas use', a
   assert.ok(amounts.includes(maximum.amountRaw))
 })
 
-test('native Max refuses a value-sensitive gas estimate that does not settle', async () => {
+test('native Max keeps a payable amount when gas depends on the transferred value', async () => {
   const balanceRaw = 1_000n
   const transfer = createQuoteDepositTransferClient({
     evm: {
@@ -48,23 +48,58 @@ test('native Max refuses a value-sensitive gas estimate that does not settle', a
       })
     }
   })
-  await assert.rejects(
-    transfer.estimateMaximum({
-      source: {
-        family: 'evm',
-        chain: { chain: { id: 'eip155:1' } },
-        asset: {
-          asset: { id: 'eip155:1/slip44:60', kind: 'native' },
-          metadata: { decimals: 18 },
-          balance: { availableRaw: balanceRaw.toString() }
-        },
-        networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+  const maximum = await transfer.estimateMaximum({
+    source: {
+      family: 'evm',
+      chain: { chain: { id: 'eip155:1' } },
+      asset: {
+        asset: { id: 'eip155:1/slip44:60', kind: 'native' },
+        metadata: { decimals: 18 },
+        balance: { availableRaw: balanceRaw.toString() }
       },
-      depositAddress: '0x1111111111111111111111111111111111111111',
-      feeTier: 'standard'
-    }),
-    /Unable to calculate a spendable EVM maximum/
-  )
+      networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+    },
+    depositAddress: '0x1111111111111111111111111111111111111111',
+    feeTier: 'standard'
+  })
+  assert.equal(maximum.amountRaw, '750')
+  assert.equal(maximum.networkFeeRaw, '100')
+  assert.ok(BigInt(maximum.amountRaw) + 100n + 25n <= balanceRaw)
+})
+
+test('native Max still fills when Arbitrum-style fee quotes drift between estimates', async () => {
+  const balanceRaw = 1_000_000n
+  let calls = 0
+  const transfer = createQuoteDepositTransferClient({
+    evm: {
+      estimateTransferFee: async () => {
+        calls += 1
+        return {
+          maximumFeeWei: (21_428n + BigInt(calls)).toString(),
+          amountIndependent: false
+        }
+      }
+    }
+  })
+  const maximum = await transfer.estimateMaximum({
+    source: {
+      family: 'evm',
+      chain: { chain: { id: 'eip155:42161' } },
+      asset: {
+        asset: { id: 'eip155:42161/slip44:60', kind: 'native' },
+        metadata: { decimals: 18 },
+        balance: { availableRaw: balanceRaw.toString() }
+      },
+      networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+    },
+    depositAddress: '0x1111111111111111111111111111111111111111',
+    feeTier: 'standard'
+  })
+  const feeRaw = BigInt(maximum.networkFeeRaw)
+  const headroomRaw = (feeRaw + 3n) / 4n
+  assert.ok(BigInt(maximum.amountRaw) > balanceRaw / 2n)
+  assert.ok(BigInt(maximum.amountRaw) + feeRaw + headroomRaw <= balanceRaw)
+  assert.ok(calls <= 3)
 })
 
 test('native Max reserves the OP Stack L1 fee with the L2 gas cap', async () => {

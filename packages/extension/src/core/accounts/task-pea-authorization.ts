@@ -16,7 +16,8 @@ import type { TaskPeaTask } from './task-pea'
 // A task authorization lets one workbench origin get task PEA signatures without a prompt per
 // transaction. It only ever covers operations the wallet can fully decode; anything else still
 // needs the ordinary per-transaction approval.
-export const MAX_TASK_PEA_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000
+export const MAX_TASK_PEA_AUTHORIZATION_MS = 60 * 60 * 1000
+const LEGACY_MAX_TASK_PEA_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_TASK_PEA_DESTINATIONS = 8
 export const MAX_TASK_PEA_TOKEN_CAPS = 16
 
@@ -243,7 +244,10 @@ export function parseTaskPeaAuthorization(value: unknown): TaskPeaAuthorization 
   readLiteral(record.schemaVersion, [1], `${label}.schemaVersion`)
   const authorizedAt = readTimestamp(record.authorizedAt, `${label}.authorizedAt`)
   const expiresAt = readTimestamp(record.expiresAt, `${label}.expiresAt`)
-  if (expiresAt <= authorizedAt || expiresAt - authorizedAt > MAX_TASK_PEA_AUTHORIZATION_MS) {
+  if (
+    expiresAt <= authorizedAt ||
+    expiresAt - authorizedAt > LEGACY_MAX_TASK_PEA_AUTHORIZATION_MS
+  ) {
     throw new Error(`${label} lifetime is invalid`)
   }
   const policy: TaskPeaPolicy =
@@ -254,7 +258,7 @@ export function parseTaskPeaAuthorization(value: unknown): TaskPeaAuthorization 
     schemaVersion: 1,
     origin: readOrigin(record.origin),
     authorizedAt,
-    expiresAt,
+    expiresAt: Math.min(expiresAt, authorizedAt + MAX_TASK_PEA_AUTHORIZATION_MS),
     ...policy,
     spent: parseTaskPeaSpend(record.spent, policy)
   })
@@ -268,11 +272,12 @@ export function createTaskPeaAuthorization(
   }> &
     (Readonly<{ solana: TaskPeaSolanaPolicy }> | Readonly<{ evm: TaskPeaEvmPolicy }>)
 ): TaskPeaAuthorization {
+  const durationMs = readSafeInteger(input.durationMs, 'durationMs', MAX_TASK_PEA_AUTHORIZATION_MS)
   return parseTaskPeaAuthorization({
     schemaVersion: 1,
     origin: input.origin,
     authorizedAt: input.now,
-    expiresAt: input.now + input.durationMs,
+    expiresAt: input.now + durationMs,
     ...('solana' in input ? { solana: input.solana } : { evm: input.evm }),
     spent: EMPTY_SPEND
   })

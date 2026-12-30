@@ -9,6 +9,7 @@ interface WorkbenchConnectApprovalProps {
   readonly data: unknown
   readonly domain: string
   readonly pageUrl: string
+  readonly favicon?: string
   readonly isLoading: boolean
   readonly onDecision: (approved: boolean) => void
 }
@@ -59,6 +60,7 @@ export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
         <DAppConnectionHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           description={t('dapp.taskConnection')}
         />
         {names ? (

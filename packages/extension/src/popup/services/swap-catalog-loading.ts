@@ -1,3 +1,5 @@
+import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
+import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   getRheaSwapTokenRouteAddress,
@@ -171,6 +173,15 @@ export interface SwapInitialCatalogOptions {
 
 export function getEnabledSwapChains(enabledChains: readonly ChainDefinition[] = []) {
   return DEFAULT_NETWORK === 'mainnet' ? getSwapDisplayChains(enabledChains) : []
+}
+
+export function isSwapNetworkEnabled(
+  chain: ChainDefinition,
+  enabledFlags: readonly ChainFeatureFlagValue[]
+) {
+  return (
+    isNewWalletFamilyEnabled(chain.family, enabledFlags) && getSwapDisplayChains([chain]).length > 0
+  )
 }
 
 export function getSwapDisplayChains(enabledChains: readonly ChainDefinition[] = []) {
@@ -388,10 +399,10 @@ export function mergeTokenCatalogs(
       const address = /^[1-9]\d*$/.test(token.rheaChainId)
         ? token.rheaAddress.toLowerCase()
         : token.rheaAddress
-      tokens.set(
-        `${token.rheaChainId}:${address}:${token.assetId}:${token.decimals}:${token.isNative}`,
-        token
-      )
+      const key = `${token.rheaChainId}:${address}:${token.assetId}:${token.decimals}:${token.isNative}`
+      const previous = tokens.get(key)
+      if (previous && !previous.isDisplaySeed && token.isDisplaySeed) continue
+      tokens.set(key, token)
     }
   }
   const values = [...tokens.values()]

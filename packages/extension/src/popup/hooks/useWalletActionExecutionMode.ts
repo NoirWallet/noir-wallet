@@ -7,6 +7,7 @@ interface WalletActionExecutionModeState {
   readonly scopeKey: string | null
   readonly mode: DAppExecutionMode
   readonly privateAvailable: boolean
+  readonly privateSetupCompleted: boolean
   readonly loading: boolean
   readonly selectedByUser: boolean
 }
@@ -21,6 +22,7 @@ export function useWalletActionExecutionMode(
     scopeKey: null,
     mode: 'main',
     privateAvailable: false,
+    privateSetupCompleted: false,
     loading: Boolean(scopeKey),
     selectedByUser: false
   })
@@ -32,6 +34,7 @@ export function useWalletActionExecutionMode(
         scopeKey: null,
         mode: 'main',
         privateAvailable: false,
+        privateSetupCompleted: false,
         loading: false,
         selectedByUser: false
       })
@@ -44,6 +47,7 @@ export function useWalletActionExecutionMode(
       scopeKey,
       mode: 'main',
       privateAvailable: false,
+      privateSetupCompleted: false,
       loading: true,
       selectedByUser: false
     })
@@ -55,6 +59,7 @@ export function useWalletActionExecutionMode(
           scopeKey,
           mode: current.scopeKey === scopeKey && current.selectedByUser ? current.mode : next.mode,
           privateAvailable: next.privateAvailable,
+          privateSetupCompleted: next.privateSetupCompleted,
           loading: false,
           selectedByUser: current.scopeKey === scopeKey && current.selectedByUser
         }))
@@ -65,6 +70,7 @@ export function useWalletActionExecutionMode(
           scopeKey,
           mode: current.scopeKey === scopeKey && current.selectedByUser ? current.mode : 'main',
           privateAvailable: false,
+          privateSetupCompleted: false,
           loading: false,
           selectedByUser: current.scopeKey === scopeKey && current.selectedByUser
         }))
@@ -82,6 +88,7 @@ export function useWalletActionExecutionMode(
         scopeKey,
         mode,
         privateAvailable: current.scopeKey === scopeKey && current.privateAvailable,
+        privateSetupCompleted: current.scopeKey === scopeKey && current.privateSetupCompleted,
         loading: false,
         selectedByUser: true
       }))
@@ -93,6 +100,7 @@ export function useWalletActionExecutionMode(
     () => ({
       mode: state.scopeKey === scopeKey ? state.mode : 'main',
       privateAvailable: state.scopeKey === scopeKey && state.privateAvailable,
+      privateSetupCompleted: state.scopeKey === scopeKey && state.privateSetupCompleted,
       loading: state.scopeKey !== scopeKey || state.loading,
       setMode
     }),

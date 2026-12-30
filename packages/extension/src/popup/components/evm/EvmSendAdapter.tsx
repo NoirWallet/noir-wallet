@@ -1,6 +1,6 @@
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Icon } from '@iconify/react'
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import {
   TransactionNotice,
@@ -10,20 +10,14 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatInsufficientBalance } from '@/lib/format'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
-  GasStationFeeControl,
-  createGasStationPreview,
-  gasStationSubmissionCopy,
-  useGasStationCatalog,
-  useGasStationFormFeeBalance,
-  resolveGasPayerBalanceNotice,
-  useGasStationSupport
+  useNetworkFeePayerReset,
+  NetworkFee,
+  type NetworkFeeHandle,
+  type NetworkFeeState
 } from '@/popup/pages/gas-station/gas-panel'
-import {
-  getEvmSendNativeFeeError,
-  resolveEvmSendNetworkFeeNotice
-} from '@/popup/services/evm-send-validation'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
   SendFormActions,
@@ -37,10 +31,11 @@ import {
   NearConfidentialProviderLabel
 } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import { confidentialFeeCoverageAmounts } from '@/popup/services/near-confidential-send'
-import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { displayedEvmMaximumFeeWei } from '@/popup/services/network-fee-presentation'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'
 import { useTranslation, type Translator } from '@/i18n'
+import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 
 export type EvmSendAdapterProps = Parameters<typeof useEvmSendTransfer>[0] & {
   readonly shieldModeRequest?: number
@@ -58,56 +53,170 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
   }, [props.shieldModeRequest, state])
 
   const { t } = useTranslation()
+  const feeRef = useRef<NetworkFeeHandle>(null)
+  const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, state.review !== null)
   const fields = getEvmSendFields(state, t)
-  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state, t)
-  const gasStation = useGasStationCatalog({
-    chainId: state.chain.chain.id,
-    family: state.chain.chain.family,
-    sourceDomain: 'public'
-  })
-  const nativeFeeError = getEvmSendNativeFeeError({
-    assetKind: state.asset.asset.kind,
-    payer: state.gasPayer,
-    tokenFeeBalanceError: state.tokenFeeBalanceError,
-    previewBalanceError: state.previewBalanceError
-  })
-  const stationFee = useGasStationFormFeeBalance({
-    enabled:
-      gasStation.supported && !state.feePreview.loading && state.feePreview.amountRaw !== null,
-    walletId: state.walletId,
-    networkMode: state.networkMode,
-    chainId: state.chain.chain.id,
-    feeAmountRaw: state.feePreview.amountRaw,
-    standardFeeAmountRaw: state.feePreview.details?.tierMaximumFeeWei?.standard ?? null,
-    nativeDecimals: state.nativeDecimals,
-    feeLoading: state.feePreview.loading,
-    l1FeeWei: state.feePreview.details?.l1FeeWei
-  })
-  const networkFeeMessage =
-    state.asset.asset.kind === 'token' && state.feePreview.amountRaw && !state.feePreview.loading
-      ? (resolveGasPayerBalanceNotice(
-          {
-            payer: gasStation.supported ? state.gasPayer : 'token',
-            nativeSymbol: state.nativeSymbol,
-            nativeAvailableRaw: state.nativeAvailableRaw,
-            feeRaw: state.feePreview.amountRaw,
-            l1FeeWei: state.feePreview.details?.l1FeeWei,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
-        ) ?? (state.gasPayer === 'token' ? nativeFeeError : null))
-      : resolveEvmSendNetworkFeeNotice(
-          {
-            nativeFeeError,
-            nativeSymbol: state.nativeSymbol,
-            gasStationSupported: gasStation.supported,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
+  const keyNotice = useNearAccessKeyUnavailableNotice(
+    state.sendPrivately && !state.privatePreviewLoading ? state.privatePreviewError : null
+  )
+  const globalNotice = fields.recipient.invalid
+    ? null
+    : keyNotice && !(state.error && state.error !== state.tokenFeeBalanceError)
+      ? keyNotice
+      : getEvmSendGlobalNotice(state, t)
+  const review = getEvmSendReview(state, t)
+  const reviewedFallbackFeeRaw =
+    state.summary?.schema === 'evm.transaction.v1' ? state.summary.fields.maximumFeeWei : null
+  const reviewFeeRaw = displayedEvmMaximumFeeWei(
+    state.feeSelection,
+    state.reviewedFeeDetails,
+    reviewedFallbackFeeRaw
+  )
+  const reviewFeeAmount = reviewFeeRaw
+    ? formatBaseUnitAmount(reviewFeeRaw, state.nativeDecimals)
+    : state.fee
+  const actions = getEvmSendActions(state, t('send.sendPrivately'))
+  const reviewFeeDetails = state.reviewedFeeDetails
+    ? {
+        gasLimit: state.reviewedFeeDetails.gasLimit,
+        maxFeePerGasWei: state.reviewedFeeDetails.maxFeePerGasWei,
+        maxPriorityFeePerGasWei: state.reviewedFeeDetails.maxPriorityFeePerGasWei,
+        gasPriceWei: state.reviewedFeeDetails.gasPriceWei ?? null,
+        transactionType:
+          state.reviewedFeeDetails.transactionType === 'legacy'
+            ? ('legacy' as const)
+            : ('eip1559' as const),
+        ...(state.reviewedFeeDetails.tierMaximumFeeWei
+          ? { tierMaximumFeeWei: state.reviewedFeeDetails.tierMaximumFeeWei }
+          : {}),
+        ...(state.reviewedFeeDetails.l1FeeWei
+          ? { l1FeeWei: state.reviewedFeeDetails.l1FeeWei }
+          : {})
+      }
+    : state.summary?.schema === 'evm.transaction.v1'
+      ? {
+          gasLimit: state.summary.fields.gasLimit,
+          maxFeePerGasWei: state.summary.fields.maxFeePerGasWei ?? '0',
+          maxPriorityFeePerGasWei: state.summary.fields.maxPriorityFeePerGasWei ?? '0',
+          gasPriceWei: state.summary.fields.gasPriceWei,
+          transactionType:
+            state.summary.fields.transactionType === 'legacy'
+              ? ('legacy' as const)
+              : ('eip1559' as const)
+        }
+      : null
+  const reviewFeeControl = (
+    <NetworkFee
+      ref={feeRef}
+      transaction={
+        state.review
+          ? {
+              intentKey: state.review.intentKey,
+              chainId: state.chain.chain.id,
+              family: state.chain.chain.family,
+              sourceDomain: 'public',
+              assetKind: state.asset.asset.kind,
+              amountRaw: state.review.amountRaw,
+              sourceAddress: state.review.sourceAddress,
+              nativeAvailableRaw: state.nativeAvailableRaw,
+              nativeSymbol: state.nativeSymbol,
+              nativeDecimals: state.nativeDecimals
+            }
+          : undefined
+      }
+      fee={
+        reviewFeeRaw
+          ? {
+              raw: reviewFeeRaw,
+              symbol: state.nativeSymbol,
+              decimals: state.nativeDecimals,
+              l1FeeWei: state.reviewedFeeDetails?.l1FeeWei,
+              details: reviewFeeDetails,
+              standardFeeAmountRaw:
+                state.reviewedFeeDetails?.tierMaximumFeeWei?.standard ?? reviewFeeRaw
+            }
+          : null
+      }
+      feeSelection={state.feeSelection}
+      onFeeSelectionChange={state.handleReviewFeeSelectionChange}
+      loading={state.updatingFee}
+      onStateChange={setFeeState}
+      loadTierPreviews={state.loadTierPreviews}
+      fallback={
+        <NetworkFeeTierPicker
+          chainFamily="evm"
+          tier={state.feeSelection.kind === 'tier' ? state.feeSelection.tier : 'standard'}
+          selection={state.feeSelection}
+          feeModel={
+            reviewFeeDetails?.transactionType ??
+            (state.feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')
+          }
+          customDefaults={reviewFeeDetails}
+          amount={reviewFeeAmount ?? '—'}
+          symbol={state.nativeSymbol}
+          onTierChange={tier => state.handleReviewFeeSelectionChange({ kind: 'tier', tier })}
+          onSelectionChange={state.handleReviewFeeSelectionChange}
+          loadTierPreviews={reviewFeeDetails ? state.loadTierPreviews : undefined}
+          disabled={state.updatingFee || state.approving}
+          details={
+            state.summary?.schema === 'evm.transaction.v1' ? (
+              <div className="space-y-2 border-t border-border/60 pt-3 text-xs">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted">{t('send.gasLimit')}</span>
+                  <span>{state.summary.fields.gasLimit}</span>
+                </div>
+                {state.summary.fields.transactionType === 'legacy' ? (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted">{t('send.gasPrice')}</span>
+                    <AmountDisplay
+                      value={formatEvmWeiAsGwei(state.summary.fields.gasPriceWei ?? '0')}
+                      symbol="GWEI"
+                      profile="fee"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted">{t('send.feePerGas')}</span>
+                      <AmountDisplay
+                        value={formatEvmWeiAsGwei(state.summary.fields.maxFeePerGasWei ?? '0')}
+                        symbol="GWEI"
+                        profile="fee"
+                      />
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted">{t('send.priorityFeePerGas')}</span>
+                      <AmountDisplay
+                        value={formatEvmWeiAsGwei(
+                          state.summary.fields.maxPriorityFeePerGasWei ?? '0'
+                        )}
+                        symbol="GWEI"
+                        profile="fee"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : undefined
+          }
+        />
+      }
+    />
+  )
+  const reviewWithUsdFee = review
+    ? {
+        ...review,
+        rows: review.rows.map(row =>
+          row.label === t('send.networkFee')
+            ? {
+                ...row,
+                content: reviewFeeControl
+              }
+            : row
         )
-  const actions = getEvmSendActions(state, t('send.sendPrivately'), Boolean(networkFeeMessage))
+      }
+    : review
   return (
     <SendTransferScreen
       form={{
@@ -115,28 +224,42 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
         adapter: fields,
         footer: <SendFormActions {...actions} />,
         globalNotice,
-        children: (
-          <EvmSendRouteDetails
-            state={state}
-            networkFeeNotice={
-              !fields.recipient.invalid && networkFeeMessage
-                ? { message: networkFeeMessage }
-                : state.sendPrivately && state.privateFormFeeError
-                  ? { message: state.privateFormFeeError, tone: 'warning' }
-                  : null
-            }
-          />
-        )
+        children: <EvmSendRouteDetails state={state} networkFeeNotice={null} />
       }}
       review={{
         active: state.active,
-        approving: state.approving || state.fundingPhase !== null,
-        cancelDisabled: state.approving && state.fundingPhase === null,
-        review: getEvmSendReview(state, t),
+        approving: state.approving || Boolean(feeState?.submission),
+        cancelDisabled: state.approving && !feeState?.submission,
+        review: reviewWithUsdFee
+          ? {
+              ...reviewWithUsdFee,
+              confirmDisabled:
+                Boolean(reviewWithUsdFee.confirmDisabled) || Boolean(feeState?.blocked),
+              error: feeState?.notice ? (
+                <TransactionNotice message={feeState.notice} tone="warning" className="mt-3" />
+              ) : (
+                reviewWithUsdFee.error
+              ),
+              submissionTitle: feeState?.submission?.submissionTitle,
+              submissionDescription: feeState?.submission?.submissionDescription,
+              submissionAmount: feeState?.submission?.submissionAmount
+            }
+          : reviewWithUsdFee,
         titleId: 'evm-send-review-title',
         description: t('send.reviewEvm'),
-        onCancel: () => void state.handleCloseReview(),
-        onConfirm: state.handleApprove
+        onCancel: () => {
+          feeRef.current?.dismiss()
+          void state.handleCloseReview()
+        },
+        onConfirm: () => {
+          void (async () => {
+            const funded = await feeRef.current?.confirm({
+              payWithWallet: state.handleApprove,
+              station: state.stationConfirm
+            })
+            if (funded?.error) state.setError(funded.error)
+          })()
+        }
       }}
       destinationPicker={
         fields.recipient.network.onSelect
@@ -163,7 +286,6 @@ function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormA
   const recipientInvalid = Boolean(state.recipient && !state.validRecipient)
   const insufficientBalance =
     state.coverDebitExceedsBalance ||
-    (asset.asset.kind === 'native' && Boolean(state.previewBalanceError)) ||
     (state.domainAvailableRaw !== null &&
       state.amountRaw !== null &&
       !(sendPrivately && state.feeCoverage === 'cover') &&
@@ -234,10 +356,9 @@ function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormA
 
 function getEvmSendActions(
   state: EvmSendTransferState,
-  privacyLabel: string,
-  insufficientNetworkFee: boolean
+  privacyLabel: string
 ): ComponentProps<typeof SendFormActions> {
-  const { route, sendPrivately, feePreview, maximum } = state
+  const { route, sendPrivately, maximum } = state
   return {
     privacy:
       state.sourceMode === 'main' &&
@@ -248,25 +369,13 @@ function getEvmSendActions(
     disabled:
       !state.validAmount ||
       !state.validRecipient ||
-      Boolean(state.previewBalanceError) ||
-      insufficientNetworkFee ||
       state.maximumPending ||
       !state.sourceAddress ||
       route === 'pending' ||
-      (sendPrivately && (!state.privatePreviewReady || state.coverDebitExceedsBalance)) ||
-      (sendPrivately && !state.privateFormFeeReady) ||
-      (state.tokenFeeBalanceError !== null && state.gasPayer !== 'station') ||
-      (state.gasPayer === 'station' && route === 'onchain' && !feePreview.amountRaw) ||
-      (state.gasPayer === 'station' &&
-        sendPrivately &&
-        state.privateFormFeeReady &&
-        feePreview.details !== null &&
-        !feePreview.amountRaw) ||
-      ((route === 'onchain' || sendPrivately) && feePreview.loading),
+      (sendPrivately && (!state.privatePreviewReady || state.coverDebitExceedsBalance)),
     loading:
       state.preparing ||
       (state.maxSelected && maximum.loading) ||
-      ((route === 'onchain' || sendPrivately) && feePreview.loading) ||
       (state.privatePreviewKey !== null && state.privatePreviewLoading),
     onContinue: state.handleContinue
   }
@@ -274,7 +383,6 @@ function getEvmSendActions(
 
 function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendReview | null {
   const {
-    approving,
     review,
     summary,
     asset,
@@ -285,84 +393,13 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
     reviewRecipientRole,
     recipientContactName,
     fee,
-    loadTierPreviews,
     nativeSymbol,
-    handleReviewFeeSelectionChange,
     updatingFee,
     confirmationTime,
     maximumTotal,
     intentKey,
-    error,
-    stationReview,
-    fundingPhase,
-    fundingStatus,
-    nativeDecimals,
-    sourceAddress
+    error
   } = state
-  if (stationReview && !review) {
-    const stale =
-      stationReview.intentKey !== intentKey ||
-      stationReview.feeKey !== `${intentKey}:${JSON.stringify(state.feeSelection)}`
-    const submission = gasStationSubmissionCopy(fundingPhase, fundingStatus, t)
-    return {
-      asset: {
-        assetId: asset.asset.id,
-        symbol: asset.metadata.symbol,
-        icon: asset.metadata.iconUrl
-      },
-      amount: state.amount,
-      fiatValue: reviewFiat,
-      network: formatPortfolioNetworkName(chain),
-      rows: [
-        {
-          label: t('send.sendFrom'),
-          showDuringSubmission: true,
-          content: (
-            <TransactionReviewParty
-              accountName={accountDisplayName}
-              domain="public"
-              address={stationReview.sourceAddress}
-              chain={chain.chain}
-            />
-          )
-        },
-        {
-          label: t('send.recipient'),
-          showDuringSubmission: true,
-          content: (
-            <TransactionReviewParty
-              accountName={recipientContactName}
-              domain={
-                reviewRecipientRole === 'unknown'
-                  ? undefined
-                  : reviewRecipientRole === 'confidential'
-                    ? 'private'
-                    : 'public'
-              }
-              address={state.recipient}
-              chain={chain.chain}
-            />
-          )
-        },
-        {
-          label: t('send.networkFee'),
-          showDuringSubmission: true,
-          content: (
-            <AmountDisplay
-              value={formatBaseUnitAmount(stationReview.feeRaw, nativeDecimals)}
-              symbol={nativeSymbol}
-              profile="fee"
-            />
-          )
-        }
-      ],
-      confirmLabel: t('send.confirm'),
-      confirmDisabled: stale || !sourceAddress,
-      submissionTitle: submission?.submissionTitle,
-      submissionDescription: submission?.submissionDescription,
-      error: error ? <TransactionNotice message={error} className="mt-3" /> : undefined
-    }
-  }
   if (!review || summary?.schema !== 'evm.transaction.v1') return null
   return {
     asset: {
@@ -424,63 +461,7 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
       },
       {
         label: t('send.networkFee'),
-        content: (
-          <NetworkFeeTierPicker
-            chainFamily="evm"
-            tier={review.feeSelection.kind === 'tier' ? review.feeSelection.tier : 'standard'}
-            selection={review.feeSelection}
-            feeModel={summary.fields.transactionType === 'legacy' ? 'legacy' : 'eip1559'}
-            customDefaults={{
-              gasLimit: summary.fields.gasLimit,
-              maxFeePerGasWei: summary.fields.maxFeePerGasWei ?? '0',
-              maxPriorityFeePerGasWei: summary.fields.maxPriorityFeePerGasWei ?? '0',
-              gasPriceWei: summary.fields.gasPriceWei
-            }}
-            amount={fee}
-            symbol={nativeSymbol}
-            onTierChange={tier => handleReviewFeeSelectionChange({ kind: 'tier', tier })}
-            onSelectionChange={handleReviewFeeSelectionChange}
-            loadTierPreviews={loadTierPreviews}
-            disabled={updatingFee || approving}
-            details={
-              <div className="space-y-2 border-t border-border/60 pt-3 text-xs">
-                <div className="flex justify-between gap-3">
-                  <span className="text-muted">{t('send.gasLimit')}</span>
-                  <span>{summary.fields.gasLimit}</span>
-                </div>
-                {summary.fields.transactionType === 'legacy' ? (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-muted">{t('send.gasPrice')}</span>
-                    <AmountDisplay
-                      value={formatEvmWeiAsGwei(summary.fields.gasPriceWei ?? '0')}
-                      symbol="GWEI"
-                      profile="fee"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex justify-between gap-3">
-                      <span className="text-muted">{t('send.feePerGas')}</span>
-                      <AmountDisplay
-                        value={formatEvmWeiAsGwei(summary.fields.maxFeePerGasWei ?? '0')}
-                        symbol="GWEI"
-                        profile="fee"
-                      />
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <span className="text-muted">{t('send.priorityFeePerGas')}</span>
-                      <AmountDisplay
-                        value={formatEvmWeiAsGwei(summary.fields.maxPriorityFeePerGasWei ?? '0')}
-                        symbol="GWEI"
-                        profile="fee"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            }
-          />
-        )
+        content: <AmountDisplay value={fee} symbol={nativeSymbol} profile="fee" />
       },
       {
         label: t('send.estimatedTime'),
@@ -517,9 +498,6 @@ function getEvmSendGlobalNotice(
     support
   } = state
   if (error && error !== tokenFeeBalanceError) return { message: error }
-  if (sendPrivately && state.privateFormFeeError) {
-    return { message: state.privateFormFeeError, tone: 'warning' }
-  }
   if (sendPrivately && !privatePreviewLoading && privatePreviewError) {
     const quoteNotice = getSwapQuoteNotice(privatePreviewError, t)
     return {
@@ -556,79 +534,13 @@ function EvmSendRouteDetails({
     privateRouteCostFiat,
     asset,
     route,
-    feeSelection,
-    feePreview,
-    loadTierPreviews,
-    previewFee,
-    nativeSymbol,
-    handleFormFeeSelectionChange,
     confirmationTime
   } = state
-  const gasStationSupported = useGasStationSupport({
-    chainId: state.chain.chain.id,
-    family: state.chain.chain.family,
-    sourceDomain: 'public'
-  })
   const coverageAmounts = confidentialFeeCoverageAmounts({
     entered: state.amount,
     quotedReceive: privatePreviewReady && privatePreview ? privatePreview.estimatedReceive : null,
     exactInput: state.feeCoverage === 'deduct'
   })
-  const networkFeeControl = gasStationSupported ? (
-    <GasStationFeeControl
-      preview={createGasStationPreview({
-        walletId: state.walletId,
-        accountId: state.accountId,
-        networkMode: state.networkMode,
-        chainId: state.chain.chain.id,
-        feeSelection: state.feeSelection,
-        feePreview: state.feePreview,
-        nativeDecimals: state.nativeDecimals,
-        nativeSymbol,
-        payer: state.gasPayer,
-        onPayerChange: state.setGasPayer,
-        onSelectSpeed: tier => state.handleFormFeeSelectionChange({ kind: 'tier', tier }),
-        onFeeSelectionChange: handleFormFeeSelectionChange
-      })}
-    >
-      <NetworkFeeTierPicker
-        chainFamily="evm"
-        tier={feeSelection.kind === 'tier' ? feeSelection.tier : 'standard'}
-        selection={feeSelection}
-        customDefaults={feePreview.details}
-        feeModel={
-          feePreview.details?.transactionType ??
-          (feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')
-        }
-        amount={previewFee}
-        symbol={nativeSymbol}
-        layout="inline"
-        presentation="display"
-        disabled={feePreview.loading}
-        onTierChange={tier => handleFormFeeSelectionChange({ kind: 'tier', tier })}
-        onSelectionChange={handleFormFeeSelectionChange}
-        loadTierPreviews={feePreview.details ? loadTierPreviews : undefined}
-      />
-    </GasStationFeeControl>
-  ) : (
-    <NetworkFeeTierPicker
-      chainFamily="evm"
-      tier={feeSelection.kind === 'tier' ? feeSelection.tier : 'standard'}
-      selection={feeSelection}
-      customDefaults={feePreview.details}
-      feeModel={
-        feePreview.details?.transactionType ??
-        (feeSelection.kind === 'legacy' ? 'legacy' : 'eip1559')
-      }
-      amount={previewFee}
-      symbol={nativeSymbol}
-      layout="inline"
-      disabled={feePreview.loading}
-      onTierChange={tier => handleFormFeeSelectionChange({ kind: 'tier', tier })}
-      onSelectionChange={handleFormFeeSelectionChange}
-      loadTierPreviews={feePreview.details ? loadTierPreviews : undefined}
-    />
-  )
   return (
     <>
       {sendPrivately && (
@@ -644,7 +556,6 @@ function EvmSendRouteDetails({
       {sendPrivately && (
         <SendRouteInfoCard
           networkFeeNotice={networkFeeNotice}
-          networkFee={networkFeeControl}
           provider={
             <NearConfidentialProviderLabel>
               {privatePreviewLoading && (
@@ -703,7 +614,6 @@ function EvmSendRouteDetails({
       {route === 'onchain' && (
         <SendRouteInfoCard
           networkFeeNotice={networkFeeNotice}
-          networkFee={networkFeeControl}
           time={
             confirmationTime === '—' ? undefined : (
               <span title={t('send.confirmationDependsOnNetwork')}>{confirmationTime}</span>

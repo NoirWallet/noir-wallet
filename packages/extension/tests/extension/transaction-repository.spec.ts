@@ -78,6 +78,32 @@ test('persists V2 transaction graphs, events, indexes, and CAS across reloads', 
   await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
 })
 
+test('deletes only an unsigned Gas Station Activity placeholder from IndexedDB', async ({
+  popup,
+  extensionId
+}) => {
+  const databaseName = `transaction-v2-gas-station-${crypto.randomUUID()}`
+  await popup.goto(
+    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
+  )
+  await expect
+    .poll(() => popup.evaluate(() => Boolean(window.transactionRepositoryIntegration)))
+    .toBe(true)
+  await expect(
+    popup.evaluate(
+      name => window.transactionRepositoryIntegration!.deleteUnsignedGasStationPlaceholder(name),
+      databaseName
+    )
+  ).resolves.toEqual({
+    refusedSigned: false,
+    signedKept: 'transaction:signed',
+    deletedPlaceholder: true,
+    placeholderGone: true,
+    secondDelete: false
+  })
+  await popup.evaluate(name => window.transactionRepositoryIntegration!.reset(name), databaseName)
+})
+
 test('invalidates affected Portfolio chains only after durable transaction changes', async ({
   popup,
   extensionId

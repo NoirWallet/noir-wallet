@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { sortTokensByBalanceValue } from '../../../src/popup/services/token-balance-order.ts'
+import { swapTokenBalanceKey } from '../../../src/popup/services/swap-page-model.ts'
+import { createSwapPickerAdapter } from '../../../src/popup/services/swap-token-selection.ts'
+import { sortTokenPickerRows } from '../../../src/popup/services/token-selector-visibility.ts'
 
 function token(assetId, symbol, price, blockchain = 'eth') {
   return { assetId, symbol, price, blockchain, decimals: 18, priceUpdatedAt: '' }
@@ -17,10 +19,10 @@ test('ranks held tokens using shared prices even when catalog prices disagree', 
     token('native-zec', 'ZEC', 1, 'zec')
   ]
   const balances = new Map([
-    ['zero', '0'],
-    ['unpriced', '500'],
-    ['second', '10'],
-    ['first', '100']
+    [swapTokenBalanceKey(tokens[1]), '0'],
+    [swapTokenBalanceKey(tokens[2]), '500'],
+    [swapTokenBalanceKey(tokens[3]), '10'],
+    [swapTokenBalanceKey(tokens[4]), '100']
   ])
 
   const prices = new Map([
@@ -28,15 +30,22 @@ test('ranks held tokens using shared prices even when catalog prices disagree', 
     ['second', '10']
   ])
 
+  const { balance, compareTies } = createSwapPickerAdapter({
+    balances,
+    tokenKey: item => item.assetId,
+    priceForToken: item => prices.get(item.assetId),
+    previousOrder: new Map(tokens.map((item, index) => [item.assetId, index]))
+  })
   expect(
-    sortTokensByBalanceValue(tokens, {
-      balances,
-      priceForToken: item => prices.get(item.assetId)
-    }).map(item => item.assetId)
+    sortTokenPickerRows(tokens, balance, 'all', compareTies).map(item => item.assetId)
   ).toEqual(['native-zec', 'first', 'second', 'unpriced', 'zero', 'missing'])
 })
 
 test('does not mutate provider order when balances are unavailable', () => {
-  const tokens = [token('b', 'B', 1), token('a', 'A', 1)]
-  expect(sortTokensByBalanceValue(tokens)).toBe(tokens)
+  const tokens = Object.freeze([token('b', 'B', 1), token('a', 'A', 1)])
+  const { balance, compareTies } = createSwapPickerAdapter({
+    tokenKey: item => item.assetId,
+    priceForToken: item => item.price
+  })
+  expect(sortTokenPickerRows(tokens, balance, 'all', compareTies)).toEqual(tokens)
 })

@@ -24,6 +24,26 @@ it('pages independent device paths and preserves Ledger Live versus legacy addre
     })[4],
     "m/44'/397'/2'/0'/4'"
   )
+  assert.deepEqual(
+    ledgerCandidatePaths('near', 'standard', 0, 'mainnet', undefined, undefined, {
+      heldIndex: 10,
+      paging: 'follower'
+    }),
+    [
+      "m/44'/397'/0'/0'/10'",
+      "m/44'/397'/1'/0'/10'",
+      "m/44'/397'/2'/0'/10'",
+      "m/44'/397'/3'/0'/10'",
+      "m/44'/397'/4'/0'/10'"
+    ]
+  )
+  assert.equal(
+    ledgerCandidatePaths('near', 'standard', 5, 'mainnet', undefined, undefined, {
+      heldIndex: 10,
+      paging: 'follower'
+    })[0],
+    "m/44'/397'/5'/0'/10'"
+  )
   assert.throws(() => ledgerCandidatePaths('near', 'noir', 2, 'mainnet'))
   assert.deepEqual(ledgerCandidatePaths('evm', 'standard', 2147483645, 'mainnet'), [
     "m/44'/60'/0'/0/2147483645",
@@ -49,6 +69,82 @@ it('pages independent device paths and preserves Ledger Live versus legacy addre
     "m/32'/133'/4'"
   ])
   assert.equal(ledgerCandidatePaths('zcash', 'standard', 2, 'testnet')[0], "m/32'/1'/2'")
+})
+
+it('pages the EVM field selected by the mode and keeps the other field', () => {
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'ledger-live', 20, 'mainnet', undefined, {
+      held: 0,
+      paging: 'free'
+    }),
+    [
+      "m/44'/60'/20'/0/0",
+      "m/44'/60'/21'/0/0",
+      "m/44'/60'/22'/0/0",
+      "m/44'/60'/23'/0/0",
+      "m/44'/60'/24'/0/0"
+    ]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'ledger-live', 20, 'mainnet', undefined, {
+      held: 3,
+      paging: 'free'
+    }),
+    [
+      "m/44'/60'/20'/0/3",
+      "m/44'/60'/21'/0/3",
+      "m/44'/60'/22'/0/3",
+      "m/44'/60'/23'/0/3",
+      "m/44'/60'/24'/0/3"
+    ]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'standard', 20, 'mainnet', undefined, {
+      held: 4,
+      paging: 'free'
+    }),
+    [
+      "m/44'/60'/4'/0/20",
+      "m/44'/60'/4'/0/21",
+      "m/44'/60'/4'/0/22",
+      "m/44'/60'/4'/0/23",
+      "m/44'/60'/4'/0/24"
+    ]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'legacy', 5, 'mainnet', undefined, { held: 2, paging: 'free' }),
+    ["m/44'/60'/2'/5", "m/44'/60'/2'/6", "m/44'/60'/2'/7", "m/44'/60'/2'/8", "m/44'/60'/2'/9"]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'ledger-live', 0, 'mainnet', undefined, {
+      held: 7,
+      paging: 'follower'
+    }),
+    [
+      "m/44'/60'/7'/0/0",
+      "m/44'/60'/7'/0/1",
+      "m/44'/60'/7'/0/2",
+      "m/44'/60'/7'/0/3",
+      "m/44'/60'/7'/0/4"
+    ]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'standard', 0, 'mainnet', undefined, {
+      held: 7,
+      paging: 'follower'
+    }),
+    [
+      "m/44'/60'/0'/0/7",
+      "m/44'/60'/1'/0/7",
+      "m/44'/60'/2'/0/7",
+      "m/44'/60'/3'/0/7",
+      "m/44'/60'/4'/0/7"
+    ]
+  )
+  assert.deepEqual(
+    ledgerCandidatePaths('evm', 'legacy', 0, 'mainnet', undefined, { held: 7, paging: 'follower' }),
+    ["m/44'/60'/0'/7", "m/44'/60'/1'/7", "m/44'/60'/2'/7", "m/44'/60'/3'/7", "m/44'/60'/4'/7"]
+  )
 })
 
 it('marks an existing device root as registered across logical account indexes and separates networks', () => {

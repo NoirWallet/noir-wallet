@@ -168,11 +168,8 @@ function signingFailureMessage(
       return `${step} signing is no longer available. ${retry}`
     }
   }
-  if (error instanceof EvmTransactionError) {
-    if (error.code === 'stale-nonce') return `Your recent transactions changed. ${retry}`
-    if (error.code === 'nonce-recovery-required') {
-      return 'Check your pending transactions in Activity before continuing.'
-    }
+  if (error instanceof EvmTransactionError && error.code === 'stale-nonce') {
+    return `Your recent transactions changed. ${retry}`
   }
   if (error instanceof CombinedEvmSwapReviewError) return error.message
   if (error instanceof Error) {

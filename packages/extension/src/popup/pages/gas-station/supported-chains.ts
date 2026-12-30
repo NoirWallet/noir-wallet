@@ -31,6 +31,7 @@ export function isBuiltinGasStationEvmChainId(chainId: string): boolean {
 function supportedGasStationWalletChainIds(network: Network): ReadonlySet<string> {
   return new Set([
     getZcashChainId(network),
+    getNearNetworkConfig(network).chainId,
     ...getEvmNetworkConfigs(network).map(config => config.chainId)
   ])
 }

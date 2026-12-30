@@ -69,19 +69,17 @@ export function createBackgroundWorkbenchDAppHandler(
         solanaSigner.confirm(keyDomainId, commandId, signal, origin),
       cancel: (keyDomainId, commandId) => solanaSigner.cancel(keyDomainId, commandId)
     },
-    approveTransaction: async (origin, prepared) =>
-      (
-        await dappHandler.requestExternalApproval(origin, 'solanaTransaction', {
-          chainName: network.displayName,
-          review: {
-            chainId: prepared.chainId,
-            operation: prepared.operation,
-            summary: prepared.summary,
-            payloadFingerprint: prepared.payloadFingerprint,
-            expiresAt: prepared.expiresAt
-          }
-        })
-      ).approved,
+    approveTransaction: (origin, prepared) =>
+      dappHandler.requestExternalApproval(origin, 'solanaTransaction', {
+        chainName: network.displayName,
+        review: {
+          chainId: prepared.chainId,
+          operation: prepared.operation,
+          summary: prepared.summary,
+          payloadFingerprint: prepared.payloadFingerprint,
+          expiresAt: prepared.expiresAt
+        }
+      }),
     associatedTokenAccount: (owner, mint, tokenProgram) => {
       if (!isTokenProgramId(tokenProgram)) throw new Error('Unsupported Solana token program')
       return deriveSolanaAssociatedTokenAccount(owner, mint, tokenProgram)

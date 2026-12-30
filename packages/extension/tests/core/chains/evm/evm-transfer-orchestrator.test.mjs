@@ -1,7 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { Buffer } from 'buffer'
-import { encodeFunctionData, parseAbi, parseTransaction } from 'viem'
+import { encodeFunctionData, keccak256, parseAbi, parseSignature, parseTransaction } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import { bindHardwareAdapters } from '../../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../../src/infrastructure/keyring/evm-device-adapter.ts'
+import { BackgroundEvmTransferController } from '../../../../src/background/evm-transfer-controller.ts'
+import { testDevice, testEvmCredential } from '../../hardware/test-device.mjs'
+import {
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mapTransactionGraphToActivityItem
+} from '../../../../src/core/activity/activity-read-model.ts'
 
 import {
   createAssetRegistry,
@@ -202,24 +211,24 @@ function harness(options = {}) {
   return { orchestrator, repository, pendingStore, session, calls }
 }
 
-async function keystoneSignatureCborBase64(overrides = {}) {
-  const { DataItem, extend } = await import('@keystonehq/bc-ur-registry')
+function transactionSignatureHex() {
   const decoded = parseTransaction(rawTransaction)
   if (decoded.r === undefined || decoded.s === undefined || decoded.yParity === undefined) {
     throw new Error('The fixed EVM transaction is missing its signature')
   }
+  return `${decoded.r}${decoded.s.slice(2)}${decoded.yParity.toString(16).padStart(2, '0')}`
+}
+
+async function keystoneSignatureCborBase64(overrides = {}) {
+  const { DataItem, extend } = await import('@keystonehq/bc-ur-registry')
   const requestId = (overrides.requestId ?? '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d').replaceAll(
     '-',
     ''
   )
-  const signature = Buffer.from(
-    `${decoded.r.slice(2)}${decoded.s.slice(2)}${decoded.yParity.toString(16).padStart(2, '0')}`,
-    'hex'
-  )
   const cbor = extend.encodeDataItem(
     new DataItem({
       1: new DataItem(Buffer.from(requestId, 'hex'), extend.RegistryTypes.UUID.getTag()),
-      2: signature,
+      2: Buffer.from(transactionSignatureHex().slice(2), 'hex'),
       3: 'Keystone'
     })
   )
@@ -539,8 +548,9 @@ test('approves an ERC-20 allowance review without rejecting its approve activity
   const prepared = await testHarness.orchestrator.prepare({
     chainAccount: account,
     intent: { chainId, contractAddress: customToken, valueRaw: '0', calldata },
-    signingMode: 'keystone',
+    signingMode: 'external',
     externalSigner: {
+      vendor: 'keystone',
       derivationPath: "m/44'/60'/0'/0/0",
       masterFingerprintHex: 'e9181cf3',
       address: from
@@ -565,6 +575,7 @@ test('approves an ERC-20 allowance review without rejecting its approve activity
 
 test('reuses the nonce of an unbroadcast review when that review is replaced', async () => {
   const externalSigner = {
+    vendor: 'keystone',
     derivationPath: "m/44'/60'/0'/0/0",
     masterFingerprintHex: 'e9181cf3',
     address: from
@@ -575,7 +586,7 @@ test('reuses the nonce of an unbroadcast review when that review is replaced', a
     orchestrator.prepare({
       chainAccount: account,
       intent,
-      signingMode: 'keystone',
+      signingMode: 'external',
       externalSigner
     })
   const nonceOf = async (pendingStore, transactionId) => {
@@ -602,7 +613,7 @@ test('reuses the nonce of an unbroadcast review when that review is replaced', a
   const replacement = await reused.orchestrator.prepare({
     chainAccount: account,
     intent,
-    signingMode: 'keystone',
+    signingMode: 'external',
     externalSigner,
     ignoredPendingTransactionId: current.graph.root.id
   })
@@ -665,8 +676,9 @@ test('preserves a custom Token metadata snapshot through approval integrity chec
       recipient,
       amountRaw: '500000000000000000'
     },
-    signingMode: 'keystone',
+    signingMode: 'external',
     externalSigner: {
+      vendor: 'keystone',
       derivationPath: "m/44'/60'/0'/0/0",
       masterFingerprintHex: 'e9181cf3',
       address: from
@@ -692,8 +704,9 @@ test('hands an exact EIP-1559 request to Keystone and verifies its UUID-bound si
   const prepared = await testHarness.orchestrator.prepare({
     chainAccount: account,
     intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
-    signingMode: 'keystone',
+    signingMode: 'external',
     externalSigner: {
+      vendor: 'keystone',
       derivationPath: "m/44'/60'/0'/0/0",
       masterFingerprintHex: 'e9181cf3',
       address: from
@@ -753,8 +766,8 @@ test('binds a Ledger EIP-1559 signature to the prepared transaction and sender',
   const prepared = await testHarness.orchestrator.prepare({
     chainAccount: account,
     intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
-    signingMode: 'ledger',
-    externalSigner: { derivationPath: "m/44'/60'/0'/0/0", address: from }
+    signingMode: 'external',
+    externalSigner: { vendor: 'ledger', derivationPath: "m/44'/60'/0'/0/0", address: from }
   })
   await testHarness.orchestrator.approve({
     scope,
@@ -779,16 +792,350 @@ test('binds a Ledger EIP-1559 signature to the prepared transaction and sender',
   await expect(
     testHarness.orchestrator.getPendingApproval({ scope, transactionId: prepared.graph.root.id })
   ).resolves.toBeNull()
-  const decoded = parseTransaction(rawTransaction)
-  const signatureHex = `${decoded.r}${decoded.s.slice(2)}${decoded.yParity.toString(16).padStart(2, '0')}`
   await expect(
     testHarness.orchestrator.submitExternalSignature({
       scope,
       transactionId: prepared.graph.root.id,
       payloadFingerprint: prepared.signing.payloadFingerprint.digestHex,
-      signatureCborBase64: signatureHex
+      signatureCborBase64: transactionSignatureHex()
     })
   ).resolves.toMatchObject({ status: 'broadcast' })
+})
+
+test('returns the already broadcast transfer when resume runs after hardware submit', async () => {
+  let broadcasts = 0
+  const testHarness = harness({
+    rpc: rpc({
+      broadcastRawTransaction: async () => {
+        broadcasts += 1
+        return transactionHash
+      }
+    })
+  })
+  const prepared = await testHarness.orchestrator.prepare({
+    chainAccount: account,
+    intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
+    signingMode: 'external',
+    externalSigner: { vendor: 'ledger', derivationPath: "m/44'/60'/0'/0/0", address: from }
+  })
+  await testHarness.orchestrator.approve({
+    scope,
+    transactionId: prepared.graph.root.id,
+    payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
+  })
+  await expect(
+    testHarness.orchestrator.submitExternalSignature({
+      scope,
+      transactionId: prepared.graph.root.id,
+      payloadFingerprint: prepared.signing.payloadFingerprint.digestHex,
+      signatureCborBase64: transactionSignatureHex()
+    })
+  ).resolves.toMatchObject({ status: 'broadcast' })
+  await expect(testHarness.pendingStore.get(prepared.graph.root.id)).resolves.toBeNull()
+  await expect(
+    testHarness.orchestrator.resumeBroadcast({
+      scope,
+      transactionId: prepared.graph.root.id
+    })
+  ).resolves.toMatchObject({
+    status: 'broadcast',
+    graph: { root: { id: prepared.graph.root.id, status: 'broadcast' } }
+  })
+  expect(broadcasts).toBe(1)
+})
+
+test('keeps the hardware Private sender through signing, broadcast retries and replacement', async () => {
+  for (const vendor of ['ledger', 'keystone', testDevice.vendor]) {
+    let broadcasts = 0
+    const { orchestrator, calls, repository } = harness({
+      rpc: rpc({
+        getTransactionLocation: async () => ({ status: 'pending' }),
+        hasTransaction: async () => false,
+        broadcastRawTransaction: async () => {
+          if (++broadcasts === 1) throw new Error('offline')
+          return transactionHash
+        }
+      })
+    })
+    const chainAccount = { ...account, identity: { ...account.identity, value: customToken } }
+    const binding = {
+      vendor,
+      address: from,
+      derivationPath: "m/44'/60'/0'/1/0",
+      ...(vendor === 'keystone' && { masterFingerprintHex: 'e9181cf3' })
+    }
+    let active = binding
+    const controller = new BackgroundEvmTransferController({
+      orchestrator,
+      loadActiveContext: async () => ({
+        chainAccount,
+        keyDomainSource: { kind: 'hardware', vendor, capabilities: ['evm'] }
+      }),
+      resolveExternalSigner: async (_, mode) =>
+        mode === 'private'
+          ? active
+          : {
+              ...binding,
+              address: customToken,
+              derivationPath: account.derivation.path
+            }
+    })
+    const intent = { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' }
+    const { graph, review } = await controller.prepare(intent, undefined, undefined, 'private')
+    const id = graph.root.id
+    const fingerprint = review.payloadFingerprint.digestHex
+    expect(graph.root.intent.sender.address).toBe(from)
+    await controller.approve(id, fingerprint)
+    const request = await controller.getExternalSigningRequest(id)
+    if (vendor === 'ledger') {
+      expect(request.ledgerRequest).toMatchObject({
+        expectedAddress: from,
+        derivationPath: binding.derivationPath
+      })
+    }
+    const signature =
+      vendor === 'keystone' ? await keystoneSignatureCborBase64() : transactionSignatureHex()
+    const other =
+      vendor === 'keystone'
+        ? { ...binding, masterFingerprintHex: '12345678' }
+        : { ...binding, derivationPath: "m/44'/60'/0'/1/1" }
+    active = other
+    await expect(controller.submitExternalSignature(id, fingerprint, signature)).rejects.toThrow(
+      'Hardware signing account changed'
+    )
+    expect(broadcasts).toBe(0)
+    active = binding
+    await expect(
+      controller.submitExternalSignature(id, fingerprint, signature)
+    ).resolves.toMatchObject({ status: 'signed-pending-broadcast' })
+    active = other
+    await expect(controller.resumeBroadcast(id)).rejects.toThrow('Hardware signing account changed')
+    expect(broadcasts).toBe(1)
+    active = binding
+    await expect(controller.resumeBroadcast(id)).resolves.toMatchObject({ status: 'broadcast' })
+    const recovered = await repository.get(scope, id)
+    const identity = inferPrivateExecutionAddressFromLocalGraphs([recovered], scope, customToken)
+    expect(identity).toBe(from.toLowerCase())
+    expect(mapTransactionGraphToActivityItem(recovered, new Set([identity]))).toMatchObject({
+      id,
+      accountMode: 'private'
+    })
+    const replace = vendor === 'ledger' ? 'prepareSpeedUp' : 'prepareCancel'
+    await expect(controller[replace](id, 'main')).rejects.toThrow(/signer|sped up/)
+    const replacement = await controller[replace](id, 'private')
+    expect(replacement.graph.root.intent.sender.address).toBe(from)
+    await expect(
+      controller.approve(replacement.graph.root.id, replacement.review.payloadFingerprint.digestHex)
+    ).resolves.toMatchObject({ status: 'external-signature-required' })
+    expect(calls).toEqual([])
+  }
+})
+
+test('signs both dApp transfer identities with the reviewed device credential', async t => {
+  const channel = globalThis.__BUILD_CHANNEL__
+  t.after(() => {
+    globalThis.__BUILD_CHANNEL__ = channel
+  })
+  globalThis.__BUILD_CHANNEL__ = 'development'
+  const keys = ['01', '02'].map(byte => privateKeyToAccount(`0x${byte.repeat(32)}`))
+  for (const mode of ['main', 'private']) {
+    const [main, incognito] = mode === 'private' ? [...keys].reverse() : keys
+    const context = {
+      generationId: 'generation:one',
+      keyDomainSource: { kind: 'hardware', ...testDevice },
+      chainAccount: {
+        ...account,
+        identity: { ...account.identity, value: main.address.toLowerCase() }
+      }
+    }
+    const resolver = await testEvmCredential(context, main, incognito)
+    const lookup = bindHardwareAdapters({
+      [testDevice.vendor]: {
+        evm: {
+          async sign(identity, payload, approval) {
+            await approval.validate()
+            const key = identity.derivationPath === account.derivation.path ? main : incognito
+            expect(identity.address).toBe(from)
+            const { r, s, yParity } = parseSignature(
+              await key.sign({ hash: keccak256(payload.unsignedTransactionHex) })
+            )
+            return { signatureHex: `${r}${s.slice(2)}0${yParity}` }
+          }
+        }
+      }
+    })
+    const sign = createEvmDeviceSigner(
+      vendor => lookup(vendor)?.evm?.sign,
+      () => 1_000
+    )
+    const { orchestrator, calls } = harness()
+    const controller = new BackgroundEvmTransferController({
+      orchestrator,
+      loadActiveContext: async () => context,
+      resolveExternalSigner: resolver.resolve.bind(resolver),
+      requestTransactionSignature: (pending, options, dispatch) =>
+        dispatch(async (identity, unsignedTransactionHex) => {
+          const result = await sign(
+            identity,
+            { kind: 'transaction', unsignedTransactionHex },
+            {
+              ...options,
+              scope: context.chainAccount.scope,
+              summary: pending.signingSummary,
+              expiresAt: pending.expiresAt
+            }
+          )
+          return result.signatureHex
+        })
+    })
+    const { graph, review } = await controller.prepare(
+      { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
+      undefined,
+      undefined,
+      mode
+    )
+    await expect(
+      controller.approveForDApp(graph.root.id, review.payloadFingerprint.digestHex, async () => {})
+    ).resolves.toMatchObject({ status: 'broadcast' })
+    expect(calls).toEqual([])
+  }
+})
+
+test('binds hardware Private allowance, contract review and dApp execution to the authenticated sender', async t => {
+  const channel = globalThis.__BUILD_CHANNEL__
+  t.after(() => {
+    globalThis.__BUILD_CHANNEL__ = channel
+  })
+  for (const vendor of ['ledger', 'keystone']) {
+    const chainAccount = { ...account, identity: { ...account.identity, value: customToken } }
+    const executionAccount = { kind: 'pea', address: from, addressIndex: 0 }
+    const intent = { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' }
+    const approval = {
+      chainId,
+      contractAddress: customToken,
+      valueRaw: '0',
+      calldata: `0x095ea7b3${recipient.slice(2).padStart(64, '0')}${'123'.padStart(64, '0')}`
+    }
+    let authorized = true
+    let broadcasts = 0
+    const { orchestrator, calls } = harness({
+      rpc: rpc({
+        getPendingNonce: async sender => {
+          expect(sender).toBe(from)
+          return '7'
+        },
+        broadcastRawTransaction: async () => {
+          broadcasts++
+          return transactionHash
+        }
+      })
+    })
+    const controller = new BackgroundEvmTransferController({
+      orchestrator,
+      loadActiveContext: async () => ({
+        chainAccount,
+        keyDomainSource: { kind: 'hardware', vendor, capabilities: ['evm'] }
+      }),
+      resolveExternalSigner: async (_, mode) => {
+        expect(mode).toBe('private')
+        return {
+          vendor,
+          address: from,
+          derivationPath: "m/44'/60'/1000000'/0/0",
+          ...(vendor === 'keystone' && { masterFingerprintHex: 'e9181cf3' })
+        }
+      },
+      readTokenAllowance: async (_, owner) => {
+        expect(owner).toBe(from)
+        return '123'
+      },
+      requestTransactionSignature: async (pending, options) => {
+        expect(pending.externalSigner).toEqual({
+          address: from,
+          mode: 'private',
+          bindingId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+          requestId: expect.any(String)
+        })
+        await options.validate()
+        await expect(controller.getExternalSigningRequest(pending.transactionId)).rejects.toThrow(
+          /authorization/
+        )
+        if (vendor === 'keystone') authorized = false
+        return transactionSignatureHex()
+      }
+    })
+    globalThis.__BUILD_CHANNEL__ = 'production'
+    if (vendor === 'ledger') {
+      const productionPrivate = await controller.prepareContractCall(
+        approval,
+        undefined,
+        undefined,
+        undefined,
+        'private'
+      )
+      expect(productionPrivate.graph.root.intent.sender.address).toBe(from)
+      await controller.reject(productionPrivate.graph.root.id)
+    } else {
+      await expect(
+        controller.prepareContractCall(approval, undefined, undefined, undefined, 'private')
+      ).rejects.toThrow(/unavailable/)
+    }
+    globalThis.__BUILD_CHANNEL__ = 'development'
+    await expect(
+      controller.getTokenAllowance(customToken, recipient, from, 'private')
+    ).resolves.toBe('123')
+    await expect(
+      controller.getTokenAllowance(customToken, recipient, customToken, 'private')
+    ).rejects.toThrow(/owner/)
+    await expect(
+      controller.estimateContractCallFee(approval, undefined, 'private')
+    ).resolves.toMatchObject({ chainId })
+    await expect(
+      controller.prepareContractCall(approval, undefined, undefined, {
+        ...executionAccount,
+        addressIndex: 1
+      })
+    ).rejects.toThrow(/bound account/)
+    const reviewed = await controller.prepareContractCall(
+      approval,
+      undefined,
+      undefined,
+      undefined,
+      'private'
+    )
+    expect(reviewed.graph.root.intent.sender.address).toBe(from)
+    await controller.reject(reviewed.graph.root.id)
+    const { graph, review } = await controller.prepare(
+      intent,
+      undefined,
+      undefined,
+      'main',
+      executionAccount
+    )
+    const submission = controller.approveForDApp(
+      graph.root.id,
+      review.payloadFingerprint.digestHex,
+      async () => {
+        if (!authorized) throw new Error('Authorization revoked')
+      }
+    )
+    if (vendor === 'keystone') await expect(submission).rejects.toThrow(/revoked/)
+    else await expect(submission).resolves.toMatchObject({ status: 'broadcast' })
+    expect(broadcasts).toBe(authorized ? 1 : 0)
+    expect(calls).toEqual([])
+  }
+})
+
+test('rejects a quote refund address outside the EVM funding identity before preparing a signature', async () => {
+  const { orchestrator, calls } = harness()
+  await expect(
+    orchestrator.prepare({
+      chainAccount: account,
+      intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
+      nearIntentsBinding: { ...nearIntentsBinding(), refundAddress: customToken }
+    })
+  ).rejects.toThrow(/refund address/)
+  expect(calls).toEqual([])
 })
 
 test('fails the graph on a substituted Keystone EVM request ID', async () => {
@@ -796,8 +1143,9 @@ test('fails the graph on a substituted Keystone EVM request ID', async () => {
   const prepared = await testHarness.orchestrator.prepare({
     chainAccount: account,
     intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
-    signingMode: 'keystone',
+    signingMode: 'external',
     externalSigner: {
+      vendor: 'keystone',
       derivationPath: "m/44'/60'/0'/0/0",
       masterFingerprintHex: 'e9181cf3',
       address: from
@@ -1159,6 +1507,56 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
   await expect(testHarness.pendingStore.get(prepared.graph.root.id)).resolves.toBeNull()
 })
 
+test('clears terminal history while preserving an exact signed broadcast retry', async () => {
+  const submittedBytes = []
+  let available = false
+  const { orchestrator, pendingStore, repository } = harness({
+    rpc: rpc({
+      broadcastRawTransaction: async raw => {
+        submittedBytes.push(raw)
+        if (!available) throw new Error('network unavailable')
+        return transactionHash
+      },
+      hasTransaction: async () => false
+    })
+  })
+  const review = await prepare(orchestrator)
+  const signed = await orchestrator.approve({
+    scope,
+    transactionId: review.graph.root.id,
+    payloadFingerprint: review.signing.payloadFingerprint.digestHex
+  })
+  expect(signed.status).toBe('signed-pending-broadcast')
+  const history = localBroadcastGraph(9)
+  history.root.status = 'final'
+  delete history.root.intent.evm
+  history.segments[0].status = 'final'
+  delete history.segments[0].evidence.externalReference
+  await repository.create(history)
+
+  await expect(orchestrator.clearActivity(scope, chainId)).resolves.toBe(1)
+  await expect(repository.get(scope, history.root.id)).resolves.toBeNull()
+  await expect(repository.get(scope, review.graph.root.id)).resolves.toEqual(signed.graph)
+  await expect(pendingStore.get(review.graph.root.id)).resolves.toMatchObject({
+    phase: 'signed',
+    rawTransaction,
+    transactionHash
+  })
+  await expect(orchestrator.getNonceRecovery({ chainAccount: account })).resolves.toMatchObject({
+    action: 'retry-broadcast',
+    pendingNonce: '7',
+    transactionId: review.graph.root.id
+  })
+  available = true
+  await expect(
+    orchestrator.resumeBroadcast({ scope, transactionId: review.graph.root.id })
+  ).resolves.toMatchObject({
+    status: 'broadcast',
+    graph: { segments: [{ evidence: { transactionHash, externalReference: 'evm-nonce:7' } }] }
+  })
+  expect(submittedBytes).toEqual([rawTransaction, rawTransaction])
+})
+
 test('returns a completed broadcast without waiting for monitoring callbacks', async () => {
   let release
   const blocked = new Promise(resolve => {
@@ -1403,6 +1801,7 @@ test('does not offer a paid nonce recovery when a confirmed cancellation is ahea
   })
   await testHarness.repository.create(cleared)
   await testHarness.repository.create(later)
+  await expect(testHarness.orchestrator.clearActivity(scope, chainId)).resolves.toBe(0)
 
   await expect(
     testHarness.orchestrator.getNonceRecovery({ chainAccount: account })

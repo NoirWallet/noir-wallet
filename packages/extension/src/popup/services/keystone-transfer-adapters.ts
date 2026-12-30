@@ -7,7 +7,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { bitcoinWalletClient } from './bitcoin-wallet-client'
 import { evmWalletClient } from './evm-wallet-client'
 import type { OnchainTransferSubmission } from './onchain-result-adapters'
-import type { KeystoneEvmSigningView } from '@/background/keystone-evm-message-signing'
+import type { KeystoneEvmSigningView } from '@/background/hardware/keystone-evm-message-signing'
 
 type KeystoneSigningRequest = Pick<
   NonNullable<Awaited<ReturnType<typeof bitcoinWalletClient.getExternalSigningRequest>>>,

@@ -6,6 +6,7 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import type {
   PreparedSigningCommand,
   SigningCommandId,
+  SigningCommandResume,
   SigningExecution,
   SigningResult
 } from '@/core/keyring/ports'
@@ -21,8 +22,6 @@ import {
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
-import type { SolanaTransactionSigningPreparePayload } from '@/infrastructure/keyring/multichain/solana-signing-client'
-import type { LedgerSigningResume } from '@/infrastructure/keyring/multichain/ledger-signing-bridge'
 import {
   hasReachedTransactionStatus,
   persistSignedTransactionGraph,
@@ -37,17 +36,24 @@ import {
 import type { SolanaBroadcastRpc, SolanaReadRpc } from './solana-rpc-types'
 import {
   assertSolanaTransferSigningMatchesPrepared,
-  computeSolanaTransactionFingerprint,
   prepareSolanaNativeTransfer,
   prepareSolanaTokenTransfer
 } from './solana-transfer-preparer'
 import { createSolanaTransferGraph } from './solana-transaction-graph'
 import { parseSignedSolanaTransaction } from './solana-signed-transaction'
 
+function solanaTransferPayload(
+  chainId: ChainAccount['scope']['chainId'],
+  accountIndex: number,
+  transaction: string
+) {
+  return Object.freeze({ kind: 'solana-transaction' as const, chainId, accountIndex, transaction })
+}
+
 export interface SolanaTransferSigningPort {
   readonly prepare: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
-    payload: SolanaTransactionSigningPreparePayload,
+    payload: ReturnType<typeof solanaTransferPayload>,
     signal?: AbortSignal
   ) => Promise<PreparedSigningCommand>
   readonly confirm: (
@@ -56,7 +62,7 @@ export interface SolanaTransferSigningPort {
     signal?: AbortSignal,
     origin?: string,
     execution?: SigningExecution,
-    resume?: LedgerSigningResume<SolanaTransactionSigningPreparePayload>
+    resume?: SigningCommandResume<ReturnType<typeof solanaTransferPayload>>
   ) => Promise<SigningResult>
   readonly cancel: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
@@ -227,12 +233,11 @@ export class SolanaTransferOrchestrator {
           })
     const signing = await this.signer.prepare(
       input.chainAccount.scope.keyDomainId,
-      Object.freeze({
-        kind: 'solana-transaction' as const,
-        chainId: input.chainAccount.scope.chainId,
+      solanaTransferPayload(
+        input.chainAccount.scope.chainId,
         accountIndex,
-        transaction: prepared.transactionBase64
-      }),
+        prepared.transactionBase64
+      ),
       input.signal
     )
     try {
@@ -376,12 +381,11 @@ export class SolanaTransferOrchestrator {
         pending.signingExecution?.kind === 'external' && pending.accountIndex !== undefined
           ? {
               accountId: pending.scope.accountId,
-              payload: {
-                kind: 'solana-transaction',
-                chainId: parseChainId(pending.prepared.chainId).id,
-                accountIndex: pending.accountIndex,
-                transaction: pending.prepared.transactionBase64
-              },
+              payload: solanaTransferPayload(
+                parseChainId(pending.prepared.chainId).id,
+                pending.accountIndex,
+                pending.prepared.transactionBase64
+              ),
               prepared: pendingSigning(pending)
             }
           : undefined
@@ -613,18 +617,7 @@ export class SolanaTransferOrchestrator {
     const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
     const intent = graph.root.intent
     try {
-      await assertSolanaTransferSigningMatchesPrepared(pending.prepared, {
-        commandId: pending.signingCommandId,
-        chainId: parseChainId(pending.prepared.chainId).id,
-        operation: 'transaction',
-        summary: pending.signingSummary,
-        payloadFingerprint: {
-          algorithm: 'sha256',
-          digestHex: pending.payloadFingerprint
-        },
-        execution: pending.signingExecution ?? { kind: 'internal' },
-        expiresAt: pending.expiresAt
-      })
+      await assertSolanaTransferSigningMatchesPrepared(pending.prepared, pendingSigning(pending))
       const tokenTransfer = 'kind' in pending.prepared
       const primaryAssetId = tokenTransfer
         ? pending.prepared.assetId
@@ -633,8 +626,6 @@ export class SolanaTransferOrchestrator {
         ? pending.prepared.amountRaw
         : pending.prepared.lamports
       return (
-        pending.payloadFingerprint ===
-          (await computeSolanaTransactionFingerprint(pending.prepared.transactionBase64)) &&
         graph.root.id === pending.transactionId &&
         scopesMatch(graph.root.scope, pending.scope) &&
         graph.root.kind === 'transfer' &&

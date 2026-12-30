@@ -110,21 +110,13 @@ export function sumBitcoinUtxos(utxos: readonly BitcoinSpendableUtxo[]): bigint 
 
 export function isActiveBitcoinAddressObservation(
   observation: BitcoinAddressObservation,
-  addressType: BitcoinSupportedAddressType
+  addressType: BitcoinSupportedAddressType,
+  accountRoot?: string
 ): boolean {
-  return (
-    observation.derived.addressType === addressType &&
-    observation.derived.change === false &&
-    observation.derived.addressIndex === 0
-  )
-}
-
-export function isLedgerBitcoinAccountObservation(
-  observation: BitcoinAddressObservation,
-  accountRoot: string
-): boolean {
-  if (observation.derived.addressType !== 'p2wpkh') return false
   const derived = observation.derived
+  if (derived.addressType !== addressType) return false
+  if (accountRoot === undefined) return derived.change === false && derived.addressIndex === 0
+  if (addressType !== 'p2wpkh') return false
   if (
     bitcoinAccountRootFromPath(
       derived.derivationPath,
@@ -134,7 +126,7 @@ export function isLedgerBitcoinAccountObservation(
       derived.addressIndex
     ) !== accountRoot
   ) {
-    failInvalidBitcoinTransaction('Ledger Bitcoin address belongs to another account')
+    failInvalidBitcoinTransaction('Bitcoin address belongs to another account')
   }
   return true
 }
@@ -142,7 +134,7 @@ export function isLedgerBitcoinAccountObservation(
 export function collectBitcoinSpendableUtxos(
   observations: readonly BitcoinAddressObservation[],
   addressType: BitcoinSupportedAddressType,
-  ledgerAccountRoot?: string
+  accountRoot?: string
 ): readonly BitcoinSpendableUtxo[] {
   parseBitcoinAddressType(addressType)
   if (!Array.isArray(observations)) {
@@ -151,13 +143,7 @@ export function collectBitcoinSpendableUtxos(
   const seen = new Set<string>()
   const candidates: BitcoinSpendableUtxo[] = []
   for (const observation of observations) {
-    if (
-      ledgerAccountRoot === undefined
-        ? !isActiveBitcoinAddressObservation(observation, addressType)
-        : observation.derived.addressType !== addressType ||
-          !isLedgerBitcoinAccountObservation(observation, ledgerAccountRoot)
-    )
-      continue
+    if (!isActiveBitcoinAddressObservation(observation, addressType, accountRoot)) continue
     if (!Array.isArray(observation.utxos)) {
       failInvalidBitcoinTransaction('Invalid Bitcoin discovery observation')
     }

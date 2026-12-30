@@ -103,9 +103,9 @@ export const accountMessages = {
     '要從這部裝置移除「{name}」嗎？若要重新新增，您必須再次連接硬體錢包。'
   ],
   removeAccountWarning: [
-    'Remove "{name}"? This cannot be undone. If this is the only account in the wallet, the wallet will also be removed.',
-    '“{name}” 계정을 제거할까요? 이 작업은 취소할 수 없습니다. 지갑에 이 계정만 있으면 지갑도 함께 제거됩니다.',
-    '要移除「{name}」嗎？此操作無法復原。如果這是錢包中唯一的帳戶，錢包也會一併移除。'
+    'Remove "{name}"? This cannot be undone.',
+    '“{name}” 계정을 제거할까요? 이 작업은 취소할 수 없습니다.',
+    '要移除「{name}」嗎？此操作無法復原。'
   ],
   removeImportedWarning: [
     'Remove "{name}" from this device? You will need its private key to import it again.',
@@ -117,10 +117,10 @@ export const accountMessages = {
     '지갑 목록을 불러올 수 없습니다',
     '無法取得錢包清單'
   ],
-  lastWallet: [
-    'Cannot remove the last wallet. Use Reset Wallet instead.',
-    '마지막 지갑은 제거할 수 없습니다. 대신 ‘지갑 초기화’를 사용하세요.',
-    '無法移除最後一個錢包。請改用「重設錢包」。'
+  removeLastWalletNotice: [
+    'Deleting the last wallet returns this device to the welcome screen. The next wallet needs a new password.',
+    '마지막 지갑을 삭제하면 이 기기는 환영 화면으로 돌아갑니다. 다음 지갑에는 새 비밀번호가 필요합니다.',
+    '刪除最後一個錢包後，這部裝置會回到歡迎頁。下一個錢包需要設定新密碼。'
   ],
   removeWalletFailed: ['Unable to remove wallet', '지갑 제거 실패', '無法移除錢包'],
   walletNotRemoved: [

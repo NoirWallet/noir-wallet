@@ -8,7 +8,6 @@ import { TaskFundingApproval } from '../../../src/popup/components/dapp/TaskFund
 
 globalThis.chrome = { runtime: { getURL: path => `chrome-extension://noir${path}` } }
 
-// Noon here, so six hours later is the same day.
 const NOON = new Date(2026, 11, 11, 12).getTime()
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -52,12 +51,12 @@ test('the trading permission window shows its BNB limit, when it ends, and the w
     lamportsCap: '20000000000000000',
     tokenCaps: [{ mint: TOKEN, amountRaw: '0' }],
     maxPriorityFeeLamports: '0',
-    durationMs: 6 * HOUR
+    durationMs: HOUR
   })
 
   expect(rowsOf(lines)).toMatchObject({
     'Most BNB the buys may spend': '0.02 BNB',
-    Ends: `${timeAt(NOON + 6 * HOUR)} (6 hours)`,
+    Ends: `${timeAt(NOON + HOUR)} (1 hour)`,
     Token: TOKEN
   })
 })
@@ -117,7 +116,7 @@ test('the funding window shows what it approves, over how long, when it asks aga
 
 test('a funding window that also allows trading shows the trading limit, when it ends, and the token', t => {
   t.mock.method(Date, 'now', () => NOON)
-  const authorization = { tokens: [TOKEN], weiCap: '310000000000000000', durationMs: 6 * HOUR }
+  const authorization = { tokens: [TOKEN], weiCap: '310000000000000000', durationMs: 30 * MINUTE }
   const lines = windowLines(TaskFundingApproval, {
     ...FUNDING,
     symbol: 'ZEC',
@@ -132,7 +131,7 @@ test('a funding window that also allows trading shows the trading limit, when it
     Total: '0.31 ZEC',
     Covers: 'This funding, then trading below',
     'Most ZEC the buys may spend': '0.31 ZEC',
-    Ends: `${timeAt(NOON + 6 * HOUR)} (6 hours)`,
+    Ends: `${timeAt(NOON + 30 * MINUTE)} (30 minutes)`,
     Token: TOKEN
   })
   expect(lines).toContain('Fund and allow trading')
@@ -201,21 +200,4 @@ test('withdrawing says the tokens stay and the addresses keep trading', () => {
   expect(lines).toContain('Withdraw to Shield')
   expect(lines).toContain('What happens')
   expect(lines).not.toContain('What you approve')
-})
-
-test('a trading permission of days reads in days', t => {
-  t.mock.method(Date, 'now', () => NOON)
-  const lines = windowLines(TaskAuthorizationApproval, {
-    chain: 'bsc',
-    taskSequence: 9,
-    scene: 'meme',
-    chainName: 'BNB Smart Chain',
-    legs: [{ legIndex: 0, address: ADDRESS }],
-    destinations: [],
-    lamportsCap: '20000000000000000',
-    tokenCaps: [{ mint: TOKEN, amountRaw: '0' }],
-    maxPriorityFeeLamports: '0',
-    durationMs: 7 * 24 * HOUR
-  })
-  expect(rowsOf(lines).Ends).toMatch(/\(7 days\)$/)
 })

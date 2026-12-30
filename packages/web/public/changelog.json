@@ -1,6 +1,19 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.4.0": {
+      "notifyUpdate": false,
+      "changes": [
+        "Send, receive, swap, and shield NEAR and supported tokens on the NEAR network.",
+        "Choose which networks to use when adding a software account.",
+        "Top up Gas Station with ZEC from a Legacy or Shield address.",
+        "Withdraw supported tokens from Gas Station to an external address.",
+        "Search for tokens by name in Swap and get fresh quotes automatically.",
+        "Approve additional EVM networks for a connected app without reconnecting.",
+        "Fixed a freeze when requesting a Private Swap quote with ZEC.",
+        "Fixed missing balances in ZEC details when a Quantum-Safe address holds funds."
+      ]
+    },
     "2.3.2": {
       "notifyUpdate": false,
       "changes": [

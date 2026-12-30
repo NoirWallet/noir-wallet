@@ -8,6 +8,114 @@ import {
   type V1MetadataDiscovery
 } from './v1-metadata-discovery'
 import { bytesToHex } from '@/lib/bytes'
+import type { WalletItem } from '@/types'
+import { parseV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
+import {
+  DELETED_WALLETS_KEY,
+  parseDeletedIds,
+  parseWalletSnapshot,
+  withMetadataLock
+} from '@/lib/wallet-metadata-storage'
+
+export function migrateRetainedV1NetworkSelections(): Promise<boolean> {
+  return withMetadataLock(async () => {
+    const saved = await chrome.storage.local.get(V1_WALLET_STATE_KEY)
+    const snapshot = parseWalletSnapshot(saved[V1_WALLET_STATE_KEY])
+    if (!snapshot) return false
+
+    const candidates = snapshot.state.wallets.filter(
+      wallet =>
+        wallet.secretPhraseOrigin === undefined &&
+        (wallet.keySource === undefined || wallet.keySource === 'software') &&
+        wallet.accounts.some(
+          account =>
+            account.networkSelections?.mainnet === undefined ||
+            account.networkSelections?.testnet === undefined
+        )
+    )
+    if (candidates.length === 0) return false
+
+    const credentialKeys = candidates.map(wallet => `seed_${wallet.id}`)
+    const credentials = await chrome.storage.local.get(credentialKeys)
+    const retainedWalletIds = new Set<string>()
+    for (const [index, wallet] of candidates.entries()) {
+      try {
+        parseV1EncryptedCredentialEnvelope(credentials[credentialKeys[index]])
+        retainedWalletIds.add(wallet.id)
+      } catch {
+        continue
+      }
+    }
+    if (retainedWalletIds.size === 0) return false
+
+    await chrome.storage.local.set({
+      [V1_WALLET_STATE_KEY]: {
+        ...snapshot,
+        state: {
+          ...snapshot.state,
+          wallets: snapshot.state.wallets.map(wallet =>
+            retainedWalletIds.has(wallet.id)
+              ? {
+                  ...wallet,
+                  accounts: wallet.accounts.map(account => ({
+                    ...account,
+                    networkSelections: {
+                      mainnet: account.networkSelections?.mainnet ?? ['zcash'],
+                      testnet: account.networkSelections?.testnet ?? ['zcash']
+                    }
+                  }))
+                }
+              : wallet
+          )
+        }
+      }
+    })
+    return true
+  })
+}
+
+export function markIncompatibleRetainedHardwareWallet(
+  walletId: string,
+  keySource: 'ledger' | 'keystone',
+  expectedSnapshot: unknown,
+  expectedEnvelope: unknown
+): Promise<boolean> {
+  return withMetadataLock(async () => {
+    const credentialStorageKey = `hw_${walletId}`
+    const saved = await chrome.storage.local.get([
+      V1_WALLET_STATE_KEY,
+      DELETED_WALLETS_KEY,
+      credentialStorageKey
+    ])
+    const snapshot = parseWalletSnapshot(saved[V1_WALLET_STATE_KEY])
+    const wallet = snapshot?.state.wallets.find(item => item.id === walletId)
+    const expectedWallet = parseWalletSnapshot(expectedSnapshot)?.state.wallets.find(
+      item => item.id === walletId
+    )
+    const bindings = (item: WalletItem) =>
+      item.accounts.map(account => ({
+        id: account.id,
+        derivationIndex: account.derivationIndex,
+        addresses: account.addresses
+      }))
+    if (
+      !snapshot ||
+      !wallet ||
+      parseDeletedIds(saved[DELETED_WALLETS_KEY]).has(walletId) ||
+      wallet.keySource !== keySource ||
+      !expectedWallet ||
+      expectedWallet.createdAt !== wallet.createdAt ||
+      expectedEnvelope == null ||
+      JSON.stringify(bindings(wallet)) !== JSON.stringify(bindings(expectedWallet)) ||
+      JSON.stringify(saved[credentialStorageKey]) !== JSON.stringify(expectedEnvelope)
+    ) {
+      return false
+    }
+    wallet.needsReconnect = true
+    await chrome.storage.local.set({ [V1_WALLET_STATE_KEY]: snapshot })
+    return true
+  })
+}
 
 export interface LegacyWalletDataMigrationStorage {
   getAll(): Promise<Readonly<Record<string, unknown>>>
@@ -75,7 +183,10 @@ function getRetainedRecordReason(value: unknown, sourceFingerprint: string): str
   return value.reason
 }
 
-function discoveriesMatch(source: V1MetadataDiscovery, target: V1MetadataDiscovery): boolean {
+export function discoveriesMatch(
+  source: V1MetadataDiscovery,
+  target: V1MetadataDiscovery
+): boolean {
   if (source.status !== 'ready' || target.status !== 'ready') return false
   if (
     source.currentWalletId !== target.currentWalletId ||

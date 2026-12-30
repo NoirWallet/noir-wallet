@@ -93,9 +93,9 @@ export function fallbackTransferMaximum(
     readonly asset: Pick<PortfolioAssetView, 'balance' | 'metadata'>
     readonly networkFeeAsset: Pick<PortfolioAssetView, 'metadata'>
   },
-  priceUsd?: string | null
+  priceUsd?: string | null,
+  availableRaw = source.asset.balance.availableRaw
 ) {
-  const { availableRaw } = source.asset.balance
   const amountRaw = resolveTransferMaximum({
     family: source.family,
     availableRaw,
@@ -108,6 +108,16 @@ export function fallbackTransferMaximum(
     networkFeeSymbol: source.networkFeeAsset.metadata.symbol,
     networkFeeDecimals: source.networkFeeAsset.metadata.decimals
   }
+}
+
+const NATIVE_MAXIMUM_RAW = /^(?:0|[1-9][0-9]*)$/
+
+/** Zero cannot be sent. A failed Max stays empty instead of filling the amount. */
+export function selectNativeMaximumRaw(amountRaw: string | null | undefined): string | null {
+  if (typeof amountRaw !== 'string' || !NATIVE_MAXIMUM_RAW.test(amountRaw) || amountRaw === '0') {
+    return null
+  }
+  return amountRaw
 }
 
 export function isTransferAmountSpendable(

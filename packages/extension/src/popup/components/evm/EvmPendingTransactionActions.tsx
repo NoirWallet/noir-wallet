@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivityItem } from '@/core/activity'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import {
+  completeHardwareExternalSignature,
+  handoffWalletConfirm,
+  usesWalletSigning,
+  resumeHardwareExternalSignature
+} from '@/popup/services/wallet-signing'
 import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
 import { useTranslation } from '@/i18n'
@@ -203,6 +209,8 @@ export function EvmPendingTransactionActions({
   readonly className?: string
 }) {
   const { t } = useTranslation()
+  const { activeAccount } = useActiveAccountNetworks()
+  const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [busy, setBusy] = useState<PendingAction | null>(null)
   const [submittedFor, setSubmittedFor] = useState<{
     id: string
@@ -422,6 +430,11 @@ export function EvmPendingTransactionActions({
         if (confirmed && stillCurrent()) throw new Error('Transaction review expired. Try again.')
         return
       }
+      if (await handoffWalletConfirm(hostedSigning)) {
+        await evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
+        review = null
+        return
+      }
       const submission = await evmWalletClient.approveTransfer(
         review.graph.root.id,
         review.review.payloadFingerprint.digestHex
@@ -429,7 +442,27 @@ export function EvmPendingTransactionActions({
       review = null
       if (submission.status === 'external-signature-required') {
         if (!stillCurrent()) return
-        await openMultichainHardwareSignTab(submission.transactionId, 'evm')
+        const outcome = await completeHardwareExternalSignature({
+          family: 'evm',
+          transactionId: submission.transactionId,
+          title: action === 'cancel' ? 'Cancel' : 'Speed up',
+          network: chainId
+        })
+        if (outcome === 'signed') {
+          const resumed = await resumeHardwareExternalSignature('evm', submission.transactionId)
+          if (stillCurrent()) {
+            setSubmittedFor({
+              id: item.id,
+              updatedAt: item.updatedAt,
+              replacement: {
+                id: resumed.graph.root.id,
+                action,
+                status: resumed.status === 'broadcast' ? 'broadcast' : 'signed'
+              }
+            })
+          }
+          return
+        }
         window.close()
         return
       }

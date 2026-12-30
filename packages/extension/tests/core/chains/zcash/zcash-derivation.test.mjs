@@ -243,6 +243,7 @@ test('display uses the registered device path and never associates another recei
   const response = () => ({
     result: {
       generationId: 'storage-v2:generation:derivation',
+      mainKeyDomainId: 'wallet:derivation',
       accounts: [
         {
           walletId: 'wallet:derivation',

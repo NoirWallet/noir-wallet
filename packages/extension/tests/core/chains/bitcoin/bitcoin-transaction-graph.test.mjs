@@ -1,13 +1,8 @@
 import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  address as bitcoinAddress,
-  initEccLib,
-  networks,
-  payments,
-  Transaction
-} from 'bitcoinjs-lib'
+import { initEccLib, networks, payments } from 'bitcoinjs-lib'
+import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
@@ -39,19 +34,11 @@ function keyMaterial(digit) {
   return { publicKey, address }
 }
 
-// SegWit v0 inputs are signed against their full previous transaction.
-function fundingTransaction(owner, valueSats) {
-  const funding = new Transaction()
-  funding.version = 2
-  funding.addInput(Buffer.alloc(32, 1), 0xffffffff)
-  funding.addOutput(bitcoinAddress.toOutputScript(owner, networks.bitcoin), valueSats)
-  return funding
-}
-
 function preparedTransfer() {
   const sender = keyMaterial(1)
   const recipient = keyMaterial(2)
-  const funding = fundingTransaction(sender.address, 50300)
+  const funding = bitcoinFundingTransaction(sender.address, 50300)
+  const fundingTransactionId = funding.getId()
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -69,7 +56,7 @@ function preparedTransfer() {
         address: sender.address,
         derivationPath: "m/84'/0'/0'/0/0",
         publicKey: `0x${sender.publicKey.toString('hex')}`,
-        transactionId: funding.getId(),
+        transactionId: fundingTransactionId,
         outputIndex: 0,
         valueSats: '50300',
         blockHeight: 899_999
@@ -82,7 +69,9 @@ function preparedTransfer() {
       selection,
       masterFingerprint: '0x01020304',
       lockTime: 900_000,
-      previousTransactions: [{ transactionId: funding.getId(), rawTransactionHex: funding.toHex() }]
+      previousTransactions: [
+        { transactionId: fundingTransactionId, rawTransactionHex: funding.toHex() }
+      ]
     })
   }
 }

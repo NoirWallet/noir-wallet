@@ -7,6 +7,8 @@ import { InsufficientBalanceError } from '@/lib/errors'
 import { exceedsGasStationBalance } from '@/popup/pages/gas-station/gas-panel/fee-display'
 import { assertRoutableAssetId } from './send-transfer-model'
 import { EvmWalletClientError } from './evm-wallet-client'
+import { signingFailureMessage } from './signing-error'
+import { USER_REJECTED_SIGNATURE_MESSAGE } from '@/lib/signing-rejection'
 
 export type EvmSendSourceMode = 'main' | 'private'
 
@@ -174,16 +176,14 @@ export function resolveEvmSendNetworkFeeNotice(
   t: Translator = english
 ): string | null {
   if (!input.nativeFeeError) return null
-  if (
-    input.gasStationSupported &&
-    input.stationAvailable !== null &&
-    (input.stationAvailable === '0' ||
-      (input.stationFreezeUsd !== null &&
-        exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable)))
-  ) {
-    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
-  }
-  return input.nativeFeeError
+  if (!input.gasStationSupported) return input.nativeFeeError
+  const stationInsufficient =
+    input.stationAvailable === '0' ||
+    (input.stationAvailable !== null &&
+      input.stationFreezeUsd !== null &&
+      exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable))
+  if (!stationInsufficient) return null
+  return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
 }
 
 export function resolveEvmNativeMaximumAmount(
@@ -199,13 +199,16 @@ export function resolveEvmNativeMaximumAmount(
   return maximum.toString()
 }
 export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): string {
+  if (signingFailureMessage(error) === USER_REJECTED_SIGNATURE_MESSAGE) {
+    return USER_REJECTED_SIGNATURE_MESSAGE
+  }
   if (!(error instanceof EvmWalletClientError)) {
     return 'The transfer could not be prepared. Please try again.'
   }
   if (error.code === 'network-unavailable') {
     return 'The network is unavailable. Check your connection and try again.'
   }
-  if (error.code === 'nonce-recovery-required' || error.code === 'nonce-queue-unavailable') {
+  if (error.code === 'nonce-queue-unavailable') {
     return 'Check your pending transactions in Activity before sending.'
   }
   if (error.code === 'account-unavailable') return 'This wallet does not have an EVM account.'

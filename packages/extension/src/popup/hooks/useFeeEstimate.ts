@@ -50,6 +50,7 @@ interface UseFeeEstimateArgs {
   debounceMs?: number
   estimate?: (tier: FeeTier) => Promise<DepositEstimate>
   scopeKey?: string
+  refreshOnExpiry?: boolean
   syncRecovery?: ZcashSendSyncRecoveryOptions
 }
 
@@ -80,7 +81,8 @@ function useEstimateForTier(
     enabled = true,
     debounceMs = 500,
     estimate,
-    scopeKey
+    scopeKey,
+    refreshOnExpiry = true
   }: UseFeeEstimateArgs,
   draftKey: string,
   selected: boolean,
@@ -224,10 +226,10 @@ function useEstimateForTier(
   }, [markSyncRequired, selected, syncRequiredAtHeight])
   const quote = currentState?.feeQuote
   useEffect(() => {
-    if (!quote) return
+    if (!quote || refreshOnExpiry === false) return
     const timer = setTimeout(retry, Math.max(0, quote.expiresAt - Date.now()))
     return () => clearTimeout(timer)
-  }, [quote, retry])
+  }, [quote, refreshOnExpiry, retry])
 
   const {
     key: _key,

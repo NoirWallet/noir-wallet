@@ -1,6 +1,7 @@
 import type { MnemonicWordCount } from '@/config/wallet'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { AccountNetworkFamily } from './account-network-selection'
+import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 
 type SoftwareWalletProvisioningMode = 'create' | 'import'
 
@@ -30,7 +31,10 @@ export async function provisionAdditionalSoftwareWallet(input: {
   readonly accountName: string
   readonly birthdayHeight?: number
   readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-}): Promise<string> {
+}): Promise<{
+  readonly walletId: string
+  readonly nearCreateRoute: NearMnemonicCreateRouteName
+}> {
   const record = responseRecord(
     await chrome.runtime.sendMessage({
       type: 'ADD_SOFTWARE_WALLET',
@@ -46,5 +50,8 @@ export async function provisionAdditionalSoftwareWallet(input: {
   if (record?.success !== true || typeof record.walletId !== 'string') {
     throw new Error(getResponseErrorMessage(record) ?? 'Wallet setup failed')
   }
-  return record.walletId
+  return {
+    walletId: record.walletId,
+    nearCreateRoute: record.nearCreateRoute === 'named' ? 'named' : 'congratulations'
+  }
 }

@@ -1,7 +1,23 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import { request, type RequestOptions } from '@/lib/fetch'
+import { FetchHttpError, request, type RequestOptions } from '@/lib/fetch'
 
 export type OneClickStatusRequest = (url: URL, options: RequestOptions) => Promise<unknown>
+
+export class OneClickUnsupportedWalletError extends Error {
+  readonly code = 'unsupported_wallet_type'
+
+  constructor() {
+    super('unsupported_wallet_type')
+    this.name = 'OneClickUnsupportedWalletError'
+  }
+}
+
+export function isOneClickUnsupportedWalletError(error: unknown): boolean {
+  if (error instanceof OneClickUnsupportedWalletError) return true
+  if (!(error instanceof FetchHttpError) || error.status !== 400) return false
+  const detail = `${error.detail ?? ''} ${error.message}`
+  return detail.includes('unsupported_wallet_type')
+}
 
 export interface OneClickChallenge {
   readonly id: string
@@ -13,8 +29,7 @@ export interface OneClickChallenge {
 const STATEMENT = 'Rhea 1Click Order Status Read Authorization v1'
 const STATUS_REQUEST = {
   maxBytes: 1024 * 1024,
-  timeoutMs: 15_000,
-  errorDetails: false
+  timeoutMs: 15_000
 } as const
 const SIGNING_METHODS = {
   evm: ['personal_sign'],
@@ -77,8 +92,23 @@ export function parseOneClickChallenge(
   return { id: data.challengeId, message: input.message, expiresAt }
 }
 
+const requestStatus: OneClickStatusRequest = async (url, options) => {
+  const { ok, status, body, parseError } = await request(url, {
+    ...options,
+    responseType: 'jsonResponse'
+  })
+  if (!ok) {
+    if (status === 400 && JSON.stringify(body).includes('unsupported_wallet_type')) {
+      throw new OneClickUnsupportedWalletError()
+    }
+    throw new FetchHttpError(status, '')
+  }
+  if (parseError) throw parseError
+  return body
+}
+
 export class OneClickStatusApi {
-  constructor(private readonly send: OneClickStatusRequest = request) {}
+  constructor(private readonly send: OneClickStatusRequest = requestStatus) {}
 
   private authorize(
     endpoint: string,

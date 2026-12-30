@@ -26,6 +26,7 @@ interface ActivityHistoryStore {
   readonly write: (key: string, value: unknown) => Promise<void>
   readonly removeLegacyProjections: () => Promise<void>
   readonly deleteByPrefixes: (prefixes: readonly string[]) => Promise<void>
+  readonly listKeys: (prefix: string) => Promise<readonly string[]>
   readonly clear: () => Promise<void>
 }
 
@@ -148,6 +149,25 @@ const indexedDbActivityHistoryStore: ActivityHistoryStore = {
         cursor.continue()
       }
       await completion
+    } finally {
+      database.close()
+    }
+  },
+  async listKeys(prefix) {
+    const database = await openDatabase()
+    try {
+      const transaction = database.transaction(STORE_NAME, 'readonly')
+      const completion = transactionDone(transaction)
+      const keys: string[] = []
+      const request = transaction.objectStore(STORE_NAME).openKeyCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        if (typeof cursor.key === 'string' && cursor.key.startsWith(prefix)) keys.push(cursor.key)
+        cursor.continue()
+      }
+      await completion
+      return Object.freeze(keys)
     } finally {
       database.close()
     }
@@ -343,6 +363,40 @@ export class ActivityHistoryCache {
       refreshedAtByChainId: parsed.refreshedAtByChainId,
       items: parsed.items
     })
+  }
+
+  async clearNearItems(scope: ActivityScope): Promise<void> {
+    await this.removeLegacyChromeRecords()
+    const prefix = `${STORAGE_KEY_PREFIX}${this.network}:${scope.keyDomainId}:${scope.accountId}:`
+    const keys = await this.repository.listKeys(prefix)
+    for (const key of keys) {
+      const partition = key.slice(prefix.length)
+      const record = await this.read(scope, partition)
+      if (!record) continue
+      const refreshedAtByChainId = Object.fromEntries(
+        Object.entries(record.refreshedAtByChainId).filter(
+          ([chainId]) => !chainId.startsWith('near:')
+        )
+      )
+      const items = record.items.filter(
+        item =>
+          !item.segments.some(
+            segment =>
+              segment.target.kind === 'onchain' && segment.target.chainId.startsWith('near:')
+          )
+      )
+      if (
+        items.length === record.items.length &&
+        Object.keys(refreshedAtByChainId).length === Object.keys(record.refreshedAtByChainId).length
+      ) {
+        continue
+      }
+      if (items.length === 0 && Object.keys(refreshedAtByChainId).length === 0) {
+        await this.repository.deleteByPrefixes([key])
+        continue
+      }
+      await this.write(scope, refreshedAtByChainId, items, partition)
+    }
   }
 
   async deleteByScope(scope: ActivityScope): Promise<void> {

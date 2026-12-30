@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { afterEach, test } from 'node:test'
+import {
+  buildExplorerChainOptions,
+  buildNetworkSettingsOptions,
+  buildRpcChainOptions
+} from '../../../../src/popup/services/chain-settings-options.ts'
+import {
+  DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+  withCustomEvmNetwork,
+  withSavedChainRpcEndpoint
+} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import {
+  buildRpcSelectionSettings,
+  getRpcAutoFirstEndpoint,
+  getSavedRpcEndpoints
+} from '../../../../src/popup/services/rpc-endpoint-model.ts'
 
-globalThis.__NETWORK_MODE__ = 'mainnet'
-globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = []
-
-const { buildNetworkSettingsOptions, buildRpcChainOptions } =
-  await import('../../../../src/popup/services/chain-settings-options.ts')
-const { DEFAULT_CHAIN_ENDPOINT_SETTINGS, withCustomEvmNetwork, withSavedChainRpcEndpoint } =
-  await import('../../../../src/core/chains/chain-endpoint-settings.ts')
-const { buildRpcSelectionSettings, getRpcAutoFirstEndpoint, getSavedRpcEndpoints } =
-  await import('../../../../src/popup/services/rpc-endpoint-model.ts')
+afterEach(() => {
+  delete globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+})
 
 const custom = {
   chainId: 'eip155:57073',
@@ -58,6 +67,27 @@ test('network management includes each enabled chain once and keeps custom ident
     }
   )
   assert.equal(options.find(option => option.chainId === 'eip155:1').source, 'builtin')
+})
+
+test('includes enabled Solana and NEAR networks in block explorer settings', () => {
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.solana', 'chain.near']
+  assert.partialDeepStrictEqual(
+    buildExplorerChainOptions(DEFAULT_CHAIN_ENDPOINT_SETTINGS).slice(-2),
+    [
+      {
+        chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+        label: 'Solana',
+        defaultUrl: 'https://solscan.io',
+        defaultTransactionPath: 'tx'
+      },
+      {
+        chainId: 'near:mainnet',
+        label: 'NEAR',
+        defaultUrl: 'https://nearblocks.io',
+        defaultTransactionPath: 'txns'
+      }
+    ]
+  )
 })
 
 test('custom network default RPC appears once as a selectable preset', () => {

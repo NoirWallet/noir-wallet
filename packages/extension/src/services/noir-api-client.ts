@@ -1,9 +1,6 @@
 import { request } from '@/lib/fetch'
 
-/** Backend service selection follows NOIR_API_URL, never wallet Mainnet/Testnet Mode. */
-const configuredNoirApiUrl =
-  typeof __NOIR_API_URL__ === 'string' ? __NOIR_API_URL__.trim().replace(/\/+$/, '') : ''
-export const NOIR_API_URL = configuredNoirApiUrl || 'https://api.zknoir.com'
+export const NOIR_API_URL = __SERVICE_CONFIG__.noirApiUrl
 
 /** Shared transport; feature clients restrict paths and authentication. */
 export type TokenProvider = () => string | null | undefined | Promise<string | null | undefined>

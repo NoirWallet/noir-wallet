@@ -6,9 +6,6 @@ import WalletIcon from '@/images/wallet-icon.svg'
 import { license } from '../../../../package.json'
 import { SocialLinks } from '@/popup/components/settings/SocialLinks'
 
-declare const __APP_VERSION__: string
-declare const __BUILD_TIME__: string
-
 export function About() {
   const { locale, t } = useTranslation()
   const { navigate } = useNavigate()

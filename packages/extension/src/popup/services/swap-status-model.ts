@@ -6,18 +6,7 @@ import type { SwapStatus } from '@/core/services/intents-api'
 import { isRheaIntentsRoute } from '@/core/transactions/domain'
 import { isZcashDestination } from '@/lib/cross-chain-transaction'
 import type { TransactionResultCopy, TransactionResultStatus } from '@/lib/transaction-status-copy'
-import {
-  getKnownEvmNetworkIdentities,
-  getNearNetworkConfig,
-  getSolanaNetworkConfig
-} from '@/config/networks'
-import {
-  getBitcoinChainId,
-  getZcashChainId,
-  parseAssetId,
-  parseChainId
-} from '@/core/chains/registry'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
+import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { formatExplorerUrl, getChainFromAssetId } from '@/lib/format'
 import type { Network } from '@/types'
 import { isInternalSwapProvider } from './rhea-swap-client'
@@ -68,6 +57,46 @@ export function getSwapResultStatus(
   }
 }
 
+export function directSwapResultIsComplete({
+  direct,
+  activityStatus,
+  intentsStatus
+}: {
+  readonly direct: boolean
+  readonly activityStatus?: string | null
+  readonly intentsStatus?: string | null
+}): boolean {
+  return (
+    direct &&
+    activityStatus === 'final' &&
+    (intentsStatus == null ||
+      intentsStatus === 'PENDING_DEPOSIT' ||
+      intentsStatus === 'KNOWN_DEPOSIT_TX')
+  )
+}
+
+export function isDirectSameChainSwapResult({
+  sourceNetwork,
+  destinationNetwork,
+  signedOrder,
+  internalDestination,
+  hasSeparateSettlement
+}: {
+  readonly sourceNetwork?: string
+  readonly destinationNetwork?: string
+  readonly signedOrder?: boolean
+  readonly internalDestination: boolean
+  readonly hasSeparateSettlement: boolean
+}): boolean {
+  return (
+    !!sourceNetwork &&
+    sourceNetwork === destinationNetwork &&
+    !signedOrder &&
+    !internalDestination &&
+    !hasSeparateSettlement
+  )
+}
+
 export function getSwapResultProgressSteps({
   steps,
   sourceNetwork,
@@ -88,14 +117,13 @@ export function getSwapResultProgressSteps({
   readonly submittingOrigin: boolean
 }): readonly TransactionProgressStep[] {
   const intents = !!router && isRheaIntentsRoute(router)
-  const direct =
-    !!sourceNetwork &&
-    sourceNetwork === destinationNetwork &&
-    !!router &&
-    !intents &&
-    !signedOrder &&
-    !internalDestination &&
-    !hasSeparateSettlement
+  const direct = isDirectSameChainSwapResult({
+    sourceNetwork,
+    destinationNetwork,
+    signedOrder,
+    internalDestination,
+    hasSeparateSettlement
+  })
   return steps
     .filter(step => !direct || step.id === 'origin')
     .map(step => {
@@ -127,22 +155,6 @@ export function getSwapResultProgressSteps({
     })
 }
 
-function getNativeExplorerChainId(alias: string, network: Network): string | undefined {
-  switch (alias) {
-    case 'zec':
-    case 'zcash':
-      return getZcashChainId(network)
-    case 'btc':
-    case 'bitcoin':
-      return getBitcoinChainId(network)
-    case 'sol':
-    case 'solana':
-      return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
-    case 'near':
-      return getNearNetworkConfig(network).chainId
-  }
-}
-
 function getSwapTransactionExplorerUrl(
   assetId: string | undefined,
   fallbackChain: string | undefined,
@@ -169,18 +181,7 @@ function getSwapTransactionExplorerUrl(
       : inferredChain || normalizedHint || ''
   const rheaHint =
     network === 'mainnet' && chainId?.startsWith('rhea:') ? normalizedHint : undefined
-  const configuredChain = getKnownEvmNetworkIdentities(network).find(chain =>
-    chainId && !rheaHint ? chain.chainId === chainId : chain.iconChain === (rheaHint ?? legacyChain)
-  )
-  const nativeChainId =
-    !chainId || rheaHint ? getNativeExplorerChainId(rheaHint ?? legacyChain, network) : undefined
-  const resolvedChainId = configuredChain?.chainId ?? nativeChainId ?? chainId
-  const chainUrl = resolvedChainId
-    ? formatChainTransactionExplorerUrl(resolvedChainId, hash, network)
-    : ''
-  const legacyUrl =
-    !resolvedChainId && network === 'mainnet' ? formatExplorerUrl(legacyChain, hash) : ''
-  return chainUrl || legacyUrl
+  return formatExplorerUrl(rheaHint ?? chainId ?? legacyChain, hash, 'transaction', network)
 }
 
 export function getSwapTransactionReferences({

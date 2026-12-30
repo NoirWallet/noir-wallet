@@ -13,6 +13,7 @@ import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed
 import {
   evmPersonalMessageReview,
   evmTypedDataReview,
+  formatEvmTypedDataMessageRows,
   type EvmReviewPresentationOptions
 } from './protocol-review'
 import type { SigningSummaryReviewPresentation, TokenAuthorizationReview } from './review-model'
@@ -68,26 +69,6 @@ export type EvmDappConfirmation =
       readonly messageRows: readonly { readonly label: string; readonly value: string }[]
       readonly copyText: string | null
     }
-
-export function evmDappConfirmationTitle(confirmation: EvmDappConfirmation): string {
-  switch (confirmation.kind) {
-    case 'spending-cap-transaction':
-    case 'spending-cap-signature':
-      return 'Spending cap request'
-    case 'sending':
-      return 'Sending'
-    case 'transaction-request':
-      return 'Transaction request'
-    case 'signature-request':
-      return 'Signature request'
-    default:
-      return assertNever(confirmation)
-  }
-}
-
-function assertNever(value: never): never {
-  return value
-}
 
 function validDecimals(decimals: number): boolean {
   return Number.isInteger(decimals) && decimals >= 0 && decimals <= 255
@@ -258,7 +239,7 @@ function presentTypedData(
   t: Translator
 ): EvmDappConfirmation {
   const reviewed = evmTypedDataReview(summary, presentation, t)
-  const rows = messageRows(reviewed)
+  const rows = formatEvmTypedDataMessageRows(summary, presentation, t)
   const copyText = evmTypedDataJsonForDigest(summary, copy)
   if (decodeEvmPermitReview(summary) && reviewed.tokenAuthorization) {
     return {

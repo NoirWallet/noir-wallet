@@ -58,6 +58,36 @@ test.describe('V1 metadata discovery', () => {
     })
   }
 
+  test('keeps marked hardware out of migration even when it is still selected', () => {
+    const local = clone(
+      V1_MIGRATION_FIXTURES.find(item => item.id === 'software-and-keystone').local
+    )
+    const { state } = JSON.parse(local.wallet_state)
+    const [software, hardware] = state.wallets
+    hardware.needsReconnect = true
+    state.currentWalletId = hardware.id
+    state.currentAccountId = hardware.accounts[0].id
+    local.wallet_state = { state }
+    const before = clone(local)
+    const discovery = discoverV1Metadata(local)
+    expect(discovery).toMatchObject({
+      status: 'ready',
+      currentWalletId: software.id,
+      currentAccountId: software.accounts[0].id,
+      reconnectWalletIds: [hardware.id]
+    })
+    expect(discovery.wallets.map(wallet => wallet.id)).toEqual([software.id])
+    expect(local).toEqual(before)
+    state.wallets = [hardware]
+    expect(discoverV1Metadata(local)).toMatchObject({
+      status: 'empty',
+      wallets: [],
+      reconnectWalletIds: [hardware.id],
+      currentWalletId: null,
+      currentAccountId: null
+    })
+  })
+
   test('verifies retained hardware against its original addresses while the other network is active', () => {
     const fixture = V1_MIGRATION_FIXTURES.find(item => item.id === 'software-and-keystone')
     const local = clone(fixture.local)

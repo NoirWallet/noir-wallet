@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { normalizeSavedSwapTokenSelection } from '../../../src/store/saved-swap-selection.ts'
 import {
   buildInitialSwapCatalogPlan,
   findSwapTokenInCatalog,
@@ -344,4 +345,85 @@ test('display seeds cover configured native and USDC assets and resolve only to 
       baseUsdc
     )
   ).toBeUndefined()
+
+  const nearSeed = getSwapCatalogDisplaySeeds([900001]).find(
+    token => token.isNative && token.symbol === 'NEAR'
+  )
+  const catalogNative = {
+    ...nearSeed,
+    name: 'NEAR',
+    price: 5,
+    isDisplaySeed: undefined,
+    sources: ['nearintents']
+  }
+  const wrappedNear = {
+    ...catalogNative,
+    symbol: 'wNEAR',
+    name: 'Wrapped NEAR',
+    contractAddress: 'wrap.near',
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    price: 4
+  }
+  const merged = mergeTokenCatalogs([catalogNative, wrappedNear], getSwapCatalogDisplaySeeds([900001]))
+  const nearRows = merged.filter(token => token.assetId === 'nep141:wrap.near')
+  expect(nearRows.map(token => [token.symbol, token.isNative, token.price, token.isDisplaySeed])).toEqual([
+    ['NEAR', true, 5, undefined],
+    ['wNEAR', false, 4, undefined]
+  ])
+  const presentedNative = { ...catalogNative, rheaAddress: 'wrap.near' }
+  const presented = mergeTokenCatalogs(
+    [presentedNative, wrappedNear],
+    getSwapCatalogDisplaySeeds([900001])
+  )
+  expect(presented.filter(token => token.assetId === 'nep141:wrap.near')).toHaveLength(2)
+  expect(presented.find(token => token.isNative && token.symbol === 'NEAR')).toMatchObject({
+    price: 5,
+    rheaAddress: 'wrap.near'
+  })
+  expect(presented.some(token => token.isDisplaySeed && token.assetId === 'nep141:wrap.near')).toBe(
+    false
+  )
+})
+
+test('loads the NEAR catalog when a saved rNEAR contract is restored', () => {
+  const saved = normalizeSavedSwapTokenSelection({
+    tokenInId: 'lst.rhealab.near',
+    tokenInSymbol: 'rNEAR',
+    tokenOutId: 'nep141:usdt.tether-token.near',
+    tokenOutSymbol: 'USDT'
+  })
+
+  expect(saved.tokenInId).toBe('nep141:lst.rhealab.near')
+  expect(
+    buildInitialSwapCatalogPlan({
+      savedSourceAssetId: saved.tokenInId,
+      savedDestinationAssetId: saved.tokenOutId,
+      enabledChains: [zcashChain, ethereumChain, nearChain]
+    })
+  ).toEqual({ sourceChainIds: [900001], destinationChainIds: [] })
+})
+
+test('does not rewrite a lowercase EVM address or a bridge contract into a NEAR token id', () => {
+  const evmAddress = `0x${'ab'.repeat(20)}`
+  const bridgeContract = 'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near'
+
+  expect(
+    normalizeSavedSwapTokenSelection({ tokenInId: evmAddress, tokenOutId: null }).tokenInId
+  ).toBe(evmAddress)
+  expect(
+    normalizeSavedSwapTokenSelection({ tokenInId: bridgeContract, tokenOutId: null }).tokenInId
+  ).toBe(bridgeContract)
+  expect(
+    buildInitialSwapCatalogPlan({
+      savedSourceAssetId: evmAddress,
+      enabledChains: [zcashChain, ethereumChain, nearChain]
+    }).sourceChainIds
+  ).toEqual([900010])
+  expect(
+    buildInitialSwapCatalogPlan({
+      savedSourceAssetId: bridgeContract,
+      enabledChains: [zcashChain, ethereumChain, nearChain]
+    }).sourceChainIds
+  ).toEqual([900010])
 })

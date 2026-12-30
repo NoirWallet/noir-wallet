@@ -85,48 +85,7 @@ export function createStoredTransactionGraphRecord(
   })
 }
 
-// Older NEAR RHEA batches persisted a display-only label that is no longer in the evidence schema.
-function normalizeLegacyRheaProgressLabels(value: unknown): unknown {
-  if (!isTransactionRepositoryRecord(value) || !isTransactionRepositoryRecord(value.graph)) {
-    return value
-  }
-  const { root, segments } = value.graph
-  if (!isTransactionRepositoryRecord(root) || !Array.isArray(segments)) return value
-  let changed = false
-  const normalizedSegments = segments.map(segment => {
-    if (
-      !isTransactionRepositoryRecord(segment) ||
-      !isTransactionRepositoryRecord(segment.evidence)
-    ) {
-      return segment
-    }
-    const { progressLabel, ...evidence } = segment.evidence
-    if (progressLabel === undefined) return segment
-    if (
-      !isTransactionRepositoryRecord(root.intent) ||
-      !isTransactionRepositoryRecord(root.intent.protocol) ||
-      root.intent.protocol.provider !== 'rhea-cross-chain-dex' ||
-      segment.role !== 'origin' ||
-      !isTransactionRepositoryRecord(segment.target) ||
-      segment.target.kind !== 'onchain' ||
-      typeof segment.target.chainId !== 'string' ||
-      !segment.target.chainId.startsWith('near:') ||
-      typeof progressLabel !== 'string' ||
-      progressLabel.length === 0 ||
-      progressLabel.length > 80 ||
-      progressLabel.trim() !== progressLabel ||
-      /[\u0000-\u001f\u007f-\u009f]/.test(progressLabel)
-    ) {
-      return segment
-    }
-    changed = true
-    return { ...segment, evidence }
-  })
-  return changed ? { ...value, graph: { ...value.graph, segments: normalizedSegments } } : value
-}
-
 export function parseStoredTransactionGraphRecord(value: unknown): StoredTransactionGraphRecord {
-  value = normalizeLegacyRheaProgressLabels(value)
   if (
     !isTransactionRepositoryRecord(value) ||
     !hasExactKeys(value, [

@@ -5,6 +5,7 @@ import { mergeSwapProgressStatus } from '@/core/services/swap-progress'
 import type { CreateAddressBookContactInput } from '@/core/address-book/address-book'
 import type { FundingSource, Network } from '@/types'
 import type { HomeAssetDomain } from '@/popup/services/home-navigation'
+import type { ActivityItem } from '@/core/activity'
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import type { SwapReviewDetails } from '@/popup/services/activity-transaction-model'
 import type {
@@ -49,6 +50,9 @@ interface SwapTransactionResult {
   originChain?: string
   originTxHash?: string
   activityTransactionId?: string
+  /** Submitted graph projection for the first render, before the activity query finishes. */
+  initialActivity?: ActivityItem
+  initialActivityNetwork?: Network
   reviewDetails?: SwapReviewDetails & { readonly accountKey: string }
   approvalProgress?: SwapApprovalProgress
   zcashAccountKey?: string

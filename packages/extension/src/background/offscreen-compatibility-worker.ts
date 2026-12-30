@@ -1,11 +1,11 @@
 import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
-import type { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration'
+import type { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
 import { parseCompatibilityWorkerResult } from '@/infrastructure/keyring/migration/compatibility-worker-protocol'
 import {
   parseKeystoneZcashVerificationResult,
   type KeystoneZcashVerificationInput,
   type KeystoneZcashVerificationPort
-} from '@/infrastructure/keyring/migration'
+} from '@/infrastructure/keyring/migration/keystone-hardware-verification'
 
 export class OffscreenCompatibilityWorkerPort {
   async migrate(input: Parameters<CompatibilityWorkerHost['migrate']>[0], timeoutMs?: number) {

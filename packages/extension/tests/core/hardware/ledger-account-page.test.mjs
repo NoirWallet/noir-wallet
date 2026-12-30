@@ -27,7 +27,7 @@ it('pages five derivation indexes and keeps the last page partial', () => {
   if (!first.ok) return
   assert.equal(isLedgerPageNumber(first.page), true)
   assert.equal(ledgerPageStart(first.page), 0)
-  assert.deepEqual(ledgerPageIndexes(first.page), [0, 1, 2, 3, 4])
+  assert.deepEqual(ledgerPageIndexes(ledgerPageStart(first.page)), [0, 1, 2, 3, 4])
   assert.equal(ledgerPageForIndex(0), first.page)
   assert.equal(ledgerPageForIndex(4), first.page)
 
@@ -41,14 +41,17 @@ it('pages five derivation indexes and keeps the last page partial', () => {
   assert.equal(last.ok, true)
   if (!last.ok) return
   assert.equal(ledgerPageStart(last.page), 2147483645)
-  assert.deepEqual(ledgerPageIndexes(last.page), [2147483645, 2147483646, 2147483647])
+  assert.deepEqual(
+    ledgerPageIndexes(ledgerPageStart(last.page)),
+    [2147483645, 2147483646, 2147483647]
+  )
 
   const limit = parseLedgerDerivationIndex(String(LEDGER_PAGED_INDEX_LIMIT))
   assert.equal(limit.ok, true)
   if (!limit.ok) return
   assert.equal(isLedgerDerivationIndex(limit.index), true)
   assert.equal(ledgerPageForIndex(limit.index), last.page)
-  assert.equal(ledgerPageIndexes(ledgerPageForIndex(2147483645)).length, 3)
+  assert.equal(ledgerPageIndexes(2147483645).length, 3)
 })
 
 it('accepts canonical page and index text and rejects the rest with one message', () => {

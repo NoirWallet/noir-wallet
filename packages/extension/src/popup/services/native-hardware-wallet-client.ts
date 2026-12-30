@@ -1,3 +1,4 @@
+import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
 import type { StorageV2GenerationId } from '@/ports/repositories'
 
@@ -70,9 +71,18 @@ export function createNativeHardwareWalletClient(
       return Object.freeze({ status: result.status, generationId })
     },
 
-    async removeWallet(walletId: string): Promise<void> {
+    async removeWallet(
+      walletId: string,
+      accountIds: readonly string[],
+      verification?: WalletBackupVerification
+    ): Promise<void> {
       const response = readRecord(
-        await send({ type: 'REMOVE_WALLET', walletId }),
+        await send({
+          type: 'REMOVE_WALLET',
+          walletId,
+          accountIds,
+          ...(verification ? { verification } : {})
+        }),
         'Wallet removal response'
       )
       if (response.success !== true) runtimeError(response, 'Wallet removal failed')

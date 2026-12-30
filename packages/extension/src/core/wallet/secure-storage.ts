@@ -1,16 +1,4 @@
 import { WALLET_CONFIG } from '@/config/wallet'
-import type { HardwareWalletData } from '@/types'
-import {
-  createZcashHardwareCredential,
-  legacyZcashHardwareWalletData,
-  parseKeystoneHardwareCredential,
-  parseLedgerHardwareCredential,
-  parseStoredHardwareCredential,
-  parseStoredKeystoneHardwareCredential,
-  type KeystoneHardwareCredential,
-  type LedgerHardwareCredential,
-  type StoredHardwareCredential
-} from './hardware-wallet-data'
 
 interface StoredData {
   encryptedData: string
@@ -84,36 +72,10 @@ export class SecureStorage {
     return decoder.decode(decryptedBuffer)
   }
 
-  // ==================== Storage Operations ====================
-
-  static async saveEncrypted(key: string, data: any, password: string): Promise<void> {
-    const jsonData = JSON.stringify(data)
-    const encrypted = await this.encrypt(jsonData, password)
-    await chrome.storage.local.set({ [key]: encrypted })
-  }
-
-  static async loadEncrypted(key: string, password: string): Promise<any> {
-    const result = await chrome.storage.local.get(key)
-    if (!result[key]) {
-      return null
-    }
-
-    try {
-      const decrypted = await this.decrypt(result[key], password)
-      return JSON.parse(decrypted)
-    } catch (error) {
-      // Decryption failed (wrong password or corrupted data)
-      // Return null to trigger failed attempt tracking in unlock flow
-      console.warn('[SecureStorage] Decryption failed for key:', key)
-      return null
-    }
-  }
-
-  static async inspectEncryptedCredential(
-    key: string,
+  static async inspectEnvelope(
+    saved: StoredData | undefined,
     password: string
   ): Promise<CredentialInspection> {
-    const saved = (await chrome.storage.local.get(key))[key]
     if (saved == null) return { status: 'missing' }
     if (
       !saved ||
@@ -154,101 +116,6 @@ export class SecureStorage {
     } catch {
       return { status: 'invalid' }
     }
-  }
-
-  static async saveWalletSeedPhrase(
-    walletId: string,
-    seedPhrase: string,
-    password: string
-  ): Promise<void> {
-    const key = `seed_${walletId}`
-    await this.saveEncrypted(key, { seedPhrase }, password)
-  }
-
-  static async loadWalletSeedPhrase(walletId: string, password: string): Promise<string | null> {
-    const key = `seed_${walletId}`
-    const data = await this.loadEncrypted(key, password)
-    return data?.seedPhrase || null
-  }
-
-  static async removeWalletSeedPhrase(walletId: string): Promise<void> {
-    await chrome.storage.local.remove(`seed_${walletId}`)
-  }
-
-  // ==================== Hardware Wallet Credentials ====================
-  // Encrypted with the same password-derived key as seed phrases, so a
-  // successful decrypt doubles as password verification for hardware wallets.
-
-  static async saveHardwareWalletData(
-    walletId: string,
-    data: HardwareWalletData,
-    password: string
-  ): Promise<void> {
-    await this.saveKeystoneHardwareCredential(
-      walletId,
-      createZcashHardwareCredential(data),
-      password
-    )
-  }
-
-  static async saveKeystoneHardwareCredential(
-    walletId: string,
-    credential: KeystoneHardwareCredential,
-    password: string
-  ): Promise<void> {
-    await this.saveEncrypted(
-      `hw_${walletId}`,
-      parseKeystoneHardwareCredential(credential),
-      password
-    )
-  }
-
-  static async loadKeystoneHardwareCredential(
-    walletId: string,
-    password: string
-  ): Promise<KeystoneHardwareCredential | null> {
-    const data = await this.loadEncrypted(`hw_${walletId}`, password)
-    if (!data) return null
-    try {
-      return parseStoredKeystoneHardwareCredential(data)
-    } catch {
-      console.warn('[SecureStorage] Invalid hardware wallet data for key:', `hw_${walletId}`)
-      return null
-    }
-  }
-
-  static async saveLedgerHardwareCredential(
-    walletId: string,
-    credential: LedgerHardwareCredential,
-    password: string
-  ): Promise<void> {
-    await this.saveEncrypted(`hw_${walletId}`, parseLedgerHardwareCredential(credential), password)
-  }
-
-  static async loadStoredHardwareCredential(
-    walletId: string,
-    password: string
-  ): Promise<StoredHardwareCredential | null> {
-    const data = await this.loadEncrypted(`hw_${walletId}`, password)
-    if (!data) return null
-    try {
-      return parseStoredHardwareCredential(data)
-    } catch {
-      console.warn('[SecureStorage] Invalid hardware wallet data for key:', `hw_${walletId}`)
-      return null
-    }
-  }
-
-  static async loadHardwareWalletData(
-    walletId: string,
-    password: string
-  ): Promise<HardwareWalletData | null> {
-    const credential = await this.loadStoredHardwareCredential(walletId, password)
-    return credential ? legacyZcashHardwareWalletData(credential) : null
-  }
-
-  static async removeHardwareWalletData(walletId: string): Promise<void> {
-    await chrome.storage.local.remove(`hw_${walletId}`)
   }
 
   // ==================== Login Attempt Limiting ====================

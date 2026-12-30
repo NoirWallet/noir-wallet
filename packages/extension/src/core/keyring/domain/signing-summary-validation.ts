@@ -71,7 +71,8 @@ export const SCHEMA_EXPECTATIONS: Readonly<
   'tron.transaction.v1': Object.freeze({ family: 'tron', operation: 'transaction' }),
   'tron.sign-message-v2.v1': Object.freeze({ family: 'tron', operation: 'message' }),
   'near.transaction.v1': Object.freeze({ family: 'near', operation: 'transaction' }),
-  'near.nep413-message.v1': Object.freeze({ family: 'near', operation: 'message' })
+  'near.nep413-message.v1': Object.freeze({ family: 'near', operation: 'message' }),
+  'near.delegate-action.v1': Object.freeze({ family: 'near', operation: 'transaction' })
 })
 
 export type UnknownRecord = Record<string, unknown>

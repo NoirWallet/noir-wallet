@@ -1,12 +1,16 @@
+import {
+  bitcoinTransferSigning,
+  bindBitcoinDeviceRequest,
+  type BitcoinDeviceIdentityReader
+} from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import type { SigningSummary } from '@/core/keyring/domain'
 import {
-  parseNearIntentsTransactionBinding,
-  parseRheaSwapTransactionBinding,
   parseNetworkFeeTier,
   parseTransactionId,
   parseTransactionSegmentId,
   type TransactionAccountScope,
+  type TransactionId,
   type TransactionGraph
 } from '@/core/transactions/domain'
 import {
@@ -14,18 +18,25 @@ import {
   parseBitcoinAddressType,
   parseBitcoinFeeRate,
   bitcoinFeeTargetBlocks,
+  bitcoinDiscoveryAccountRoot,
   type ActiveBitcoinDiscoveryContext,
   type BitcoinDiscoveryState,
   type BitcoinTransferOrchestrator,
   type BitcoinTransferPreparationCoordinator,
-  type BitcoinExternalSigningRequest,
   type BitcoinTransferApprovalResult,
   type BitcoinTransferSubmission,
   type PreparedBitcoinTransferApproval
 } from '@/infrastructure/chains/bitcoin'
 import { accountContextTransition } from './account-context-transition'
+import type { TransactionRepository } from '@/ports/repositories'
+import {
+  bindTransfer,
+  parseTransferBinding,
+  validateTransferBinding
+} from './protocols/transfer-binding'
 
 export interface BackgroundBitcoinTransferControllerOptions {
+  readonly transactions: Pick<TransactionRepository, 'get'>
   readonly preparation: Pick<BitcoinTransferPreparationCoordinator, 'prepare'>
   readonly orchestrator: Pick<
     BitcoinTransferOrchestrator,
@@ -50,12 +61,7 @@ export interface BackgroundBitcoinTransferControllerOptions {
     context: ActiveBitcoinDiscoveryContext
   ) => Promise<BitcoinSupportedAddressType>
   readonly requiredConfirmations: number
-  readonly resolveLedgerSigner?: (context: ActiveBitcoinDiscoveryContext) => Promise<{
-    readonly accountPath: string
-    readonly masterFingerprintHex: string
-    readonly expectedAddress: string
-    readonly network: 'mainnet' | 'testnet'
-  }>
+  readonly readDeviceIdentity?: BitcoinDeviceIdentityReader
   readonly createId?: () => string
 }
 
@@ -113,23 +119,16 @@ export class BackgroundBitcoinTransferController {
 
   async prepare(
     intentValue: unknown,
-    nearIntentsBindingValue?: unknown,
+    depositBinding?: unknown,
     feeTierValue?: unknown,
     addressTypeValue?: unknown,
     feeRateSatsPerVbyteValue?: unknown,
-    rheaSwapBindingValue?: unknown
+    executionBinding?: unknown
   ): Promise<BackgroundBitcoinTransferReview> {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
       const intent = parseBitcoinTransferIntent(intentValue, context.chainAccount.scope.chainId)
-      const nearIntentsBinding =
-        nearIntentsBindingValue === undefined
-          ? undefined
-          : parseNearIntentsTransactionBinding(nearIntentsBindingValue)
-      const rheaSwapBinding =
-        rheaSwapBindingValue === undefined
-          ? undefined
-          : parseRheaSwapTransactionBinding(rheaSwapBindingValue)
+      const binding = parseTransferBinding(depositBinding, executionBinding)
       const feeTier = parseNetworkFeeTier(feeTierValue ?? 'standard')
       const feeRateSatsPerVbyte =
         feeRateSatsPerVbyteValue === undefined
@@ -139,12 +138,29 @@ export class BackgroundBitcoinTransferController {
         addressTypeValue === undefined
           ? ((await this.options.getAddressType?.(context)) ?? DEFAULT_ADDRESS_TYPE)
           : parseBitcoinAddressType(addressTypeValue)
-      if (context.keyDomainSource.kind === 'hardware' && addressType !== DEFAULT_ADDRESS_TYPE) {
-        throw new Error('Hardware Bitcoin transfers support only the Native SegWit account')
-      }
+      const signing = bitcoinTransferSigning(context, addressType)
       const discovery = await this.options.scanActive(addressType)
       if (!discovery) throw new Error('Bitcoin discovery did not complete for the active Account')
       assertDiscoveryMatchesContext(discovery, context)
+      let protocol
+      if (binding) {
+        const sender =
+          addressType === DEFAULT_ADDRESS_TYPE
+            ? context.chainAccount.identity.value
+            : discovery.observations.find(
+                ({ derived }) =>
+                  derived.addressType === addressType &&
+                  !derived.change &&
+                  derived.addressIndex === 0
+              )?.derived.address
+        if (!sender || intent.amount.mode !== 'exact')
+          throw new Error('A quoted transfer requires a selected account and exact amount')
+        protocol = await bindTransfer(binding, context.chainAccount.scope, sender, {
+          recipient: intent.recipient,
+          assetId: `${context.chainAccount.scope.chainId}/slip44:0`,
+          amountRaw: intent.amount.valueSats
+        })
+      }
       await this.options.orchestrator.cancelExpiredApprovalsForScope(context.chainAccount.scope)
       const id = this.createId()
       const transactionId = parseTransactionId(`transaction:bitcoin:${id}`)
@@ -156,10 +172,7 @@ export class BackgroundBitcoinTransferController {
         addressType,
         recipient: intent.recipient,
         amount: intent.amount,
-        ...(context.keyDomainSource.kind === 'hardware' &&
-        context.keyDomainSource.vendor === 'ledger'
-          ? { ledgerAccount: true }
-          : {}),
+        accountRoot: bitcoinDiscoveryAccountRoot(context),
         ...(feeRateSatsPerVbyteValue === undefined
           ? { feeTargetBlocks: bitcoinFeeTargetBlocks(feeTier) }
           : { feeRateSatsPerVbyte })
@@ -174,14 +187,8 @@ export class BackgroundBitcoinTransferController {
           changeReservation: plan.changeReservation,
           inputReservation: plan.inputReservation,
           requiredConfirmations: this.options.requiredConfirmations,
-          signingMode:
-            context.keyDomainSource.kind === 'hardware'
-              ? context.keyDomainSource.vendor === 'ledger'
-                ? 'ledger'
-                : 'keystone'
-              : 'internal',
-          ...(nearIntentsBinding === undefined ? {} : { nearIntentsBinding }),
-          ...(rheaSwapBinding === undefined ? {} : { rheaSwapBinding })
+          ...signing.execution,
+          ...protocol
         })
       )
     })
@@ -202,6 +209,18 @@ export class BackgroundBitcoinTransferController {
     return this.approveWithGuard(transactionIdValue, payloadFingerprint, authorize)
   }
 
+  private async validateReview(
+    context: ActiveBitcoinDiscoveryContext,
+    transactionId: TransactionId
+  ) {
+    const scope = context.chainAccount.scope
+    const { keyDomainId, accountId } = scope
+    const graph = await this.options.transactions.get({ keyDomainId, accountId }, transactionId)
+    if (!graph) throw new Error('Bitcoin transfer review is unavailable')
+    const binding = graph.root.intent?.protocol
+    if (binding) await validateTransferBinding(binding, scope, {}, graph)
+  }
+
   private async approveWithGuard(
     transactionIdValue: string,
     payloadFingerprint: string,
@@ -210,6 +229,7 @@ export class BackgroundBitcoinTransferController {
     const transactionId = parseTransactionId(transactionIdValue)
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
+      await this.validateReview(context, transactionId)
       await authorize?.(context)
       return this.options.orchestrator.approve({
         scope: context.chainAccount.scope,
@@ -221,39 +241,30 @@ export class BackgroundBitcoinTransferController {
 
   async getExternalSigningRequest(
     transactionIdValue: string
-  ): Promise<BitcoinExternalSigningRequest | null> {
+  ): ReturnType<typeof bindBitcoinDeviceRequest> {
     const transactionId = parseTransactionId(transactionIdValue)
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveHardwareContext()
+      await this.validateReview(context, transactionId)
       const request = await this.options.orchestrator.getExternalSigningRequest({
         scope: context.chainAccount.scope,
         transactionId
       })
-      if (!request || request.vendor !== 'ledger') return request
-      if (!this.options.resolveLedgerSigner) throw new Error('Ledger Bitcoin signer is unavailable')
-      if (request.request.encoding !== 'base64' || typeof request.request.value !== 'string') {
-        throw new Error('Invalid Ledger Bitcoin PSBT request')
-      }
-      const signer = await this.options.resolveLedgerSigner(context)
-      return Object.freeze({
-        ...request,
-        ledgerRequest: Object.freeze({
-          kind: 'psbt' as const,
-          psbtBase64: request.request.value,
-          ...signer
-        })
-      })
+      return bindBitcoinDeviceRequest(context, request, this.options.readDeviceIdentity)
     })
   }
 
   async submitExternalSignature(
     transactionIdValue: string,
     payloadFingerprint: string,
-    signedPsbtBase64: string
+    signedPsbtBase64: string,
+    authorize?: (context: ActiveBitcoinDiscoveryContext) => Promise<void>
   ): Promise<BitcoinTransferSubmission> {
     const transactionId = parseTransactionId(transactionIdValue)
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveHardwareContext()
+      await this.validateReview(context, transactionId)
+      await authorize?.(context)
       return this.options.orchestrator.submitExternalSignature({
         scope: context.chainAccount.scope,
         transactionId,
@@ -323,12 +334,7 @@ export class BackgroundBitcoinTransferController {
 
   private async requireActiveHardwareContext(): Promise<ActiveBitcoinDiscoveryContext> {
     const context = await this.requireActiveContext()
-    if (
-      context.keyDomainSource.kind !== 'hardware' ||
-      (context.keyDomainSource.vendor !== 'keystone' &&
-        context.keyDomainSource.vendor !== 'ledger') ||
-      !context.keyDomainSource.capabilities.includes('bitcoin')
-    ) {
+    if (!bitcoinTransferSigning(context).interactionRequired) {
       throw new Error('The active Wallet is not a Bitcoin-capable hardware Wallet')
     }
     return context

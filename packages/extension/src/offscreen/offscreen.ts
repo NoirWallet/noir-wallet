@@ -4,6 +4,7 @@ self.addEventListener('unhandledrejection', e => e.preventDefault())
 import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
+import { zcashDeviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import {
   TRANSPORT_PRIVATE_BROADCAST_PORT_MESSAGE,
   TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE,
@@ -69,12 +70,12 @@ import {
 } from '@/lib/runtime-message-security'
 import { MultichainWorkerHost } from '@/infrastructure/keyring/multichain/worker-host'
 import { decodeChromeRuntimeCommand } from '@/infrastructure/keyring/multichain/chrome-runtime-codec'
-import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration'
+import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
 import {
+  incompatibleHardwareCredentialError,
   parseKeystoneZcashVerificationInput,
   parseKeystoneZcashVerificationResult
-} from '@/infrastructure/keyring/migration'
-import { incompatibleHardwareCredentialError } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
+} from '@/infrastructure/keyring/migration/keystone-hardware-verification'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { getRetainedZcashHardwareBirthdayHeight } from '@/core/wallet/birthday-height'
 import {
@@ -148,7 +149,7 @@ async function verifyKeystoneZcashAccount(value: unknown) {
       ufvk: account.ufvk,
       seedFingerprintHex: account.seedFingerprintHex,
       accountHdIndex: account.accountHdIndex,
-      keySource: credential.vendor,
+      keySource: zcashDeviceOperations(credential.vendor).pcztFormat,
       birthdayHeight: getRetainedZcashHardwareBirthdayHeight(
         input.account.birthdayHeight,
         input.network

@@ -10,12 +10,13 @@ export const DEFAULT_ETHEREUM_SIGN_REQUEST_FRAGMENT_LENGTH = 200
 
 const ETHEREUM_TYPED_TRANSACTION_DATA_TYPE = 4
 const ETHEREUM_PERSONAL_MESSAGE_DATA_TYPE = 3
+const ETHEREUM_TYPED_DATA_TYPE = 2
 const ETHEREUM_LEGACY_TRANSACTION_DATA_TYPE = 1
 const MAX_CBOR_BYTES = 256 * 1024
 const MAX_SIGNING_DATA_BYTES = 128 * 1024
 const MAX_PATH_INDEX = 0x7fffffff
 
-type EthereumSignatureKind = 'personal-sign' | 'transaction' | 'legacy-transaction'
+type EthereumSignatureKind = 'personal-sign' | 'typed-data' | 'transaction' | 'legacy-transaction'
 
 interface KeystoneEthereumRequestBinding {
   readonly requestId: string
@@ -116,7 +117,7 @@ function assertCanonicalUnsignedTransaction(value: string): string {
 
 function createRequestCbor(
   input: KeystoneEthereumRequestBinding,
-  dataHex: string,
+  data: Buffer,
   dataType: number
 ): Uint8Array {
   const requestId = parseUuid(input.requestId)
@@ -135,7 +136,7 @@ function createRequestCbor(
   taggedKeypath.setTag(keypath.getRegistryType().getTag())
   const map: Record<number, unknown> = {
     1: new DataItem(Buffer.from(requestId), extend.RegistryTypes.UUID.getTag()),
-    2: Buffer.from(dataHex.slice(2), 'hex'),
+    2: data,
     3: dataType,
     4: chainId,
     5: taggedKeypath,
@@ -155,7 +156,7 @@ export function createKeystoneEthereumSignRequest(
   const unsignedTransactionHex = assertCanonicalUnsignedTransaction(input.unsignedTransactionHex)
   const cbor = createRequestCbor(
     input,
-    unsignedTransactionHex,
+    Buffer.from(unsignedTransactionHex.slice(2), 'hex'),
     ETHEREUM_TYPED_TRANSACTION_DATA_TYPE
   )
   return Object.freeze({
@@ -178,7 +179,22 @@ export function createKeystoneEthereumPersonalSignRequest(
   ) {
     throw new Error('Invalid Keystone Ethereum personal message')
   }
-  const cbor = createRequestCbor(input, input.messageHex, ETHEREUM_PERSONAL_MESSAGE_DATA_TYPE)
+  const cbor = createRequestCbor(
+    input,
+    Buffer.from(input.messageHex.slice(2), 'hex'),
+    ETHEREUM_PERSONAL_MESSAGE_DATA_TYPE
+  )
+  return Object.freeze({ cborBase64: Buffer.from(cbor).toString('base64') })
+}
+
+export function createKeystoneEthereumTypedDataSignRequest(
+  input: KeystoneEthereumRequestBinding & { readonly typedData: Readonly<Record<string, unknown>> }
+): { readonly cborBase64: string } {
+  const data = Buffer.from(JSON.stringify(input.typedData), 'utf8')
+  if (data.byteLength > MAX_SIGNING_DATA_BYTES) {
+    throw new Error('Keystone Ethereum typed data is too large')
+  }
+  const cbor = createRequestCbor(input, data, ETHEREUM_TYPED_DATA_TYPE)
   return Object.freeze({ cborBase64: Buffer.from(cbor).toString('base64') })
 }
 
@@ -194,7 +210,7 @@ export function createKeystoneEthereumLegacySignRequest(input: KeystoneEthereumS
   }
   const cbor = createRequestCbor(
     input,
-    unsignedTransactionHex,
+    Buffer.from(unsignedTransactionHex.slice(2), 'hex'),
     ETHEREUM_LEGACY_TRANSACTION_DATA_TYPE
   )
   return Object.freeze({ cborBase64: Buffer.from(cbor).toString('base64') })
@@ -275,7 +291,7 @@ function parseSignatureCbor(
     kind !== 'legacy-transaction' &&
     recovery !== 0 &&
     recovery !== 1 &&
-    !(kind === 'personal-sign' && (recovery === 27 || recovery === 28))
+    !((kind === 'personal-sign' || kind === 'typed-data') && (recovery === 27 || recovery === 28))
   ) {
     throw new Error('Invalid Keystone Ethereum signature recovery ID')
   }

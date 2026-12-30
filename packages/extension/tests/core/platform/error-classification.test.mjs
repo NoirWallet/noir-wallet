@@ -31,6 +31,15 @@ test.describe('Error classification', () => {
       userMessage: 'Check your selected wallet and try again.',
       retryable: true
     })
+    expect(
+      classifyError(
+        new Error(
+          'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+        )
+      ).userMessage
+    ).toBe(
+      'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+    )
     expect(isUnmappedError(new Error('Unknown private backend details'))).toBe(true)
     expect(isUnmappedError(new Error('InsufficientFunds'))).toBe(false)
     for (const error of [

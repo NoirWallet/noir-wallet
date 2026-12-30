@@ -1,6 +1,5 @@
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { matchesAccountSearch } from '@/lib/account-search'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/store/account-data-store'
@@ -12,6 +11,15 @@ import type {
   AccountNetworkView
 } from './account-networks-client'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import {
+  importedAccountFlags,
+  type ImportedAccountPreferences
+} from '@/core/wallet/imported-account-preferences'
+
+export {
+  importedAccountFlags,
+  importedAccountPreferenceKeys
+} from '@/core/wallet/imported-account-preferences'
 
 export interface AccountListItem {
   readonly nativeAccount?: AccountNetworksView
@@ -31,7 +39,7 @@ export type RegularAccountItem =
 export type WalletAddAccountAction = Readonly<{ kind: 'software'; walletId: string }>
 
 export interface RegularAccountEntry {
-  readonly kind: 'wallet' | 'private-key'
+  readonly kind: 'wallet' | 'private-key' | 'ledger'
   readonly id: string
   readonly walletId: string | null
   readonly displayName: string
@@ -45,6 +53,7 @@ export interface SwitcherAccount {
   readonly accountId: string
   readonly name: string
   readonly networks: readonly AccountNetworkView[]
+  readonly walletSourceKind: 'software' | 'private-key' | 'hardware'
   readonly active: boolean
 }
 
@@ -68,6 +77,33 @@ function compareAccountDisplayOrder(left: AccountDisplayOrder, right: AccountDis
   )
 }
 
+function isLedgerCatalogAccount(account: {
+  readonly walletSource: {
+    readonly kind: string
+    readonly hardware?: { readonly vendor?: string }
+  }
+}): boolean {
+  return (
+    account.walletSource.kind === 'hardware' && account.walletSource.hardware?.vendor === 'ledger'
+  )
+}
+
+function isLedgerRetainedWallet(wallet: { readonly keySource?: string } | undefined): boolean {
+  return wallet?.keySource === 'ledger'
+}
+
+function catalogSwitcherGroupId(account: AccountNetworksView): string {
+  if (account.walletSource.kind === 'private-key') return 'private-keys'
+  if (isLedgerCatalogAccount(account)) return 'ledger'
+  return `wallet:${account.walletId}`
+}
+
+function catalogSwitcherGroupName(account: AccountNetworksView): string {
+  if (account.walletSource.kind === 'private-key') return 'Imported Private Keys'
+  if (isLedgerCatalogAccount(account)) return 'Ledger Wallet'
+  return account.walletDisplayName
+}
+
 export function catalogAccountDisplayName(
   account: AccountNetworksView,
   accountDisplayNames: Readonly<Record<string, string>>
@@ -80,22 +116,6 @@ export function catalogAccountDisplayName(
       : account.accountDisplayName,
     accountDisplayNames
   )
-}
-
-export function importedAccountPreferenceKeys(walletId: string, accountId: string) {
-  const scope = buildAccountKey(DEFAULT_NETWORK, walletId, accountId)
-  return { isPinned: `${scope}:pinned`, isHidden: `${scope}:hidden` }
-}
-
-type ImportedAccountPreferences = Readonly<Record<string, true>>
-
-export function importedAccountFlags(
-  walletId: string,
-  accountId: string,
-  preferences?: ImportedAccountPreferences
-) {
-  const keys = importedAccountPreferenceKeys(walletId, accountId)
-  return { isPinned: !!preferences?.[keys.isPinned], isHidden: !!preferences?.[keys.isHidden] }
 }
 
 export function buildAccountSwitcherGroups(input: {
@@ -117,11 +137,14 @@ export function buildAccountSwitcherGroups(input: {
   )
   const retained = new Set<string>()
   for (const wallet of wallets) {
-    const group = {
-      name: formatWalletName(wallet, wallets),
+    const ledger = isLedgerRetainedWallet(wallet)
+    const groupId = ledger ? 'ledger' : `wallet:${wallet.id}`
+    const group = groups.get(groupId) ?? {
+      name: ledger ? 'Ledger Wallet' : formatWalletName(wallet, wallets),
       createdAt: wallet.createdAt,
       accounts: [] as SwitcherAccount[]
     }
+    group.createdAt = Math.min(group.createdAt, wallet.createdAt)
     for (const account of wallet.accounts) {
       const key = accountListKey(wallet.id, account.id)
       retained.add(key)
@@ -131,36 +154,31 @@ export function buildAccountSwitcherGroups(input: {
         createdAt: wallet.createdAt,
         accountIndex: account.derivationIndex
       })
+      const catalogAccount = catalogByKey.get(key)
       const item = {
         walletId: wallet.id,
         accountId: account.id,
         name: getAccountDisplayName(wallet.id, account.id, account.name, accountDisplayNames),
-        networks: catalogByKey.get(key)?.networks ?? [],
+        networks: catalogAccount?.networks ?? [],
+        walletSourceKind: catalogAccount?.walletSource.kind ?? (ledger ? 'hardware' : 'software'),
         active: wallet.id === currentWalletId && account.id === currentAccountId
       }
       if (account.isPinned) pinnedAccounts.push(item)
       else group.accounts.push(item)
     }
-    groups.set(`wallet:${wallet.id}`, group)
+    groups.set(groupId, group)
   }
   for (const account of catalogAccounts) {
     if (retained.has(accountListKey(account.walletId, account.accountId))) continue
-    const flags =
-      account.walletSource.kind === 'private-key'
-        ? importedAccountFlags(
-            account.walletId,
-            account.accountId,
-            input.importedAccountPreferences
-          )
-        : null
-    if (flags?.isHidden) continue
-    const groupId =
-      account.walletSource.kind === 'private-key' ? 'private-keys' : `wallet:${account.walletId}`
+    const flags = importedAccountFlags(
+      account.walletId,
+      account.accountId,
+      input.importedAccountPreferences
+    )
+    if (flags.isHidden) continue
+    const groupId = catalogSwitcherGroupId(account)
     const group = groups.get(groupId) ?? {
-      name:
-        account.walletSource.kind === 'private-key'
-          ? 'Imported Private Keys'
-          : account.walletDisplayName,
+      name: catalogSwitcherGroupName(account),
       createdAt: account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER,
       accounts: []
     }
@@ -171,7 +189,7 @@ export function buildAccountSwitcherGroups(input: {
       )
     }
     accountOrder.set(accountListKey(account.walletId, account.accountId), {
-      isPinned: flags?.isPinned ?? false,
+      isPinned: flags.isPinned,
       createdAt: account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER,
       accountIndex: account.accountIndex
     })
@@ -180,9 +198,10 @@ export function buildAccountSwitcherGroups(input: {
       accountId: account.accountId,
       name: catalogAccountDisplayName(account, accountDisplayNames),
       networks: account.networks,
+      walletSourceKind: account.walletSource.kind,
       active: account.active && !hasRetainedSelection
     }
-    if (flags?.isPinned) pinnedAccounts.push(item)
+    if (flags.isPinned) pinnedAccounts.push(item)
     else group.accounts.push(item)
     groups.set(groupId, group)
   }
@@ -374,6 +393,25 @@ export function buildVisibleAccountList(input: {
     }
   >()
   const retainedWallets = new Map(input.wallets.map(wallet => [wallet.id, wallet]))
+  const ensureLedgerGroup = (createdAt: number) => {
+    const id = 'ledger'
+    let group = groups.get(id)
+    if (!group) {
+      group = {
+        kind: 'ledger',
+        id,
+        walletId: null,
+        displayName: 'Ledger Wallet',
+        hardwareVendor: 'ledger',
+        addAccount: null,
+        createdAt,
+        accounts: []
+      }
+      groups.set(id, group)
+    }
+    group.createdAt = Math.min(group.createdAt, createdAt)
+    return group
+  }
   const ensureWalletGroup = (walletId: string, catalog?: AccountNetworksView) => {
     const id = `wallet:${walletId}`
     const existing = groups.get(id)
@@ -408,33 +446,15 @@ export function buildVisibleAccountList(input: {
         !filteredAccountKeys.has(accountListKey(wallet.id, account.id))
       )
         continue
-      ensureWalletGroup(
-        wallet.id,
-        catalogByAccount.get(accountListKey(wallet.id, account.id))
-      ).accounts.push({ kind: 'retained', wallet, account })
+      const catalog = catalogByAccount.get(accountListKey(wallet.id, account.id))
+      if (isLedgerRetainedWallet(wallet) || (catalog && isLedgerCatalogAccount(catalog))) {
+        ensureLedgerGroup(wallet.createdAt).accounts.push({ kind: 'retained', wallet, account })
+        continue
+      }
+      ensureWalletGroup(wallet.id, catalog).accounts.push({ kind: 'retained', wallet, account })
     }
   }
   for (const account of nativeAccounts) {
-    if (account.walletSource.kind !== 'private-key') {
-      ensureWalletGroup(account.walletId, account).accounts.push({ kind: 'native', account })
-      continue
-    }
-    const id = 'private-keys'
-    let group = groups.get(id)
-    if (!group) {
-      group = {
-        kind: 'private-key',
-        id,
-        walletId: null,
-        displayName: 'Imported Private Keys',
-        hardwareVendor: null,
-        addAccount: null,
-        createdAt: Number.MAX_SAFE_INTEGER,
-        accounts: []
-      }
-      groups.set(id, group)
-    }
-    group.createdAt = Math.min(group.createdAt, account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
     const flags = importedAccountFlags(
       account.walletId,
       account.accountId,
@@ -457,6 +477,33 @@ export function buildVisibleAccountList(input: {
       })
       continue
     }
+    if (isLedgerCatalogAccount(account)) {
+      ensureLedgerGroup(account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER).accounts.push({
+        kind: 'native',
+        account
+      })
+      continue
+    }
+    if (account.walletSource.kind !== 'private-key') {
+      ensureWalletGroup(account.walletId, account).accounts.push({ kind: 'native', account })
+      continue
+    }
+    const id = 'private-keys'
+    let group = groups.get(id)
+    if (!group) {
+      group = {
+        kind: 'private-key',
+        id,
+        walletId: null,
+        displayName: 'Imported Private Keys',
+        hardwareVendor: null,
+        addAccount: null,
+        createdAt: Number.MAX_SAFE_INTEGER,
+        accounts: []
+      }
+      groups.set(id, group)
+    }
+    group.createdAt = Math.min(group.createdAt, account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
     group.accounts.push({ kind: 'native', account })
   }
   sortedAccounts.sort(
@@ -474,16 +521,22 @@ export function buildVisibleAccountList(input: {
       )
     )
     .map(({ createdAt: _createdAt, ...group }) => {
-      if (group.kind === 'private-key') {
-        group.accounts.sort(
-          (left, right) =>
-            (left.kind === 'native'
-              ? (left.account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
-              : 0) -
-            (right.kind === 'native'
-              ? (right.account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
-              : 0)
-        )
+      if (group.kind === 'private-key' || group.kind === 'ledger') {
+        group.accounts.sort((left, right) => {
+          const leftCreated =
+            left.kind === 'retained'
+              ? left.wallet.createdAt
+              : (left.account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
+          const rightCreated =
+            right.kind === 'retained'
+              ? right.wallet.createdAt
+              : (right.account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
+          const leftIndex =
+            left.kind === 'retained' ? left.account.derivationIndex : left.account.accountIndex
+          const rightIndex =
+            right.kind === 'retained' ? right.account.derivationIndex : right.account.accountIndex
+          return leftCreated - rightCreated || (leftIndex ?? 0) - (rightIndex ?? 0)
+        })
       } else {
         group.accounts.sort(
           (left, right) =>

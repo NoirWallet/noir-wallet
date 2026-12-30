@@ -37,7 +37,7 @@ export function AddAccountZcashHistoryContent({
   const { t } = useTranslation()
   const fullRecoveryHeight = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
   const [historyMode, setHistoryMode] = useState<ZcashHistoryMode | null>(
-    priorUsageDetected ? 'restore' : null
+    priorUsageDetected ? 'restore' : 'new'
   )
   const [restoreMethod, setRestoreMethod] = useState<ZcashRestoreMethod>('date')
   const [syncDate, setSyncDate] = useState<dayjs.Dayjs | null>(null)

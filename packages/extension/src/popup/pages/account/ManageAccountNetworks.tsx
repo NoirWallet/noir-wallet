@@ -7,10 +7,14 @@ import { Input } from '../../components/ui/input'
 import { DatePicker } from '../../components/ui/date-picker'
 import { AccountNetworkFamilyChoices } from '../../components/account/AccountNetworkFamilyChoices'
 import { useNavigate } from '../../provider/Router'
+import {
+  nearAccountChoicePath,
+  planAccountNetworkFamilySave
+} from '@/core/chains/near/near-choice-entry'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import {
-  availableSoftwareAccountFamilies,
+  manageableSoftwareAccountFamilies,
   setAccountNetworkSelection
 } from '../../services/account-network-selection-client'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
@@ -28,6 +32,7 @@ import {
 } from '../../services/import-zcash-history-selection'
 import dayjs from '@/lib/dayjs'
 import {
+  isAccountNetworkEnabled,
   isRetainedV1UpgradeAccount,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
@@ -37,6 +42,13 @@ import {
 } from '@/core/chains/registry'
 
 type ZcashHistory = 'new' | 'date' | 'height'
+
+function sameFamilies(
+  left: readonly AccountNetworkFamily[],
+  right: readonly AccountNetworkFamily[]
+): boolean {
+  return left.length === right.length && left.every(family => right.includes(family))
+}
 
 export function ManageAccountNetworks() {
   const { t } = useTranslation()
@@ -52,14 +64,10 @@ export function ManageAccountNetworks() {
   const loadSettings = useSettingsStore(state => state.loadSettings)
   const account = wallet?.accounts.find(item => item.id === accountId)
   const bonsai = useBonsaiAddress(walletId, accountId)
-  const addEvm = params.get('add') === 'evm'
+  const available = useMemo<readonly AccountNetworkFamily[]>(manageableSoftwareAccountFamilies, [])
+  const addFamily = available.find(family => family === params.get('add'))
   const guideMode =
     params.get('guide') === 'v1' && isRetainedV1UpgradeAccount(wallet, account, currentNetwork)
-  const available = useMemo<readonly AccountNetworkFamily[]>(
-    () =>
-      availableSoftwareAccountFamilies().filter(family => family === 'zcash' || family === 'evm'),
-    []
-  )
   const chains = useMemo(
     () =>
       createBuildFeatureGatedChainRegistry(
@@ -77,13 +85,13 @@ export function ManageAccountNetworks() {
   const initial = useMemo(
     () =>
       available.filter(
-        family => account?.networkSelections?.[DEFAULT_NETWORK]?.includes(family) ?? true
+        family => !!account && isAccountNetworkEnabled(account, DEFAULT_NETWORK, family)
       ),
     [account, available]
   )
   const suggested = useMemo(
-    () => available.filter(family => initial.includes(family) || (addEvm && family === 'evm')),
-    [addEvm, available, initial]
+    () => available.filter(family => initial.includes(family) || family === addFamily),
+    [addFamily, available, initial]
   )
   const [selected, setSelected] = useState<readonly AccountNetworkFamily[]>(suggested)
   const [history, setHistory] = useState<ZcashHistory>('new')
@@ -121,11 +129,14 @@ export function ManageAccountNetworks() {
         )?.networks
         const zcash = networks?.find(network => network.chain.family === 'zcash')
         const evm = networks?.find(network => network.chain.family === 'evm')
+        const near = networks?.find(network => network.chain.family === 'near')
         const zcashAddress = receivingAddresses(zcash, bonsai).addresses[0]?.value
         const evmAddress = evm?.addresses.find(address => address.preferredForReceive)?.value
+        const nearAddress = near?.addresses.find(address => address.preferredForReceive)?.value
         setAddressPreviews({
           ...(zcashAddress ? { zcash: zcashAddress } : {}),
-          ...(evmAddress ? { evm: evmAddress } : {})
+          ...(evmAddress ? { evm: evmAddress } : {}),
+          ...(nearAddress ? { near: nearAddress } : {})
         })
         setAddressPreviewScope(previewScope)
       })
@@ -153,7 +164,7 @@ export function ManageAccountNetworks() {
       initializedScope.current = null
       return
     }
-    const scope = `${currentNetwork}:${walletId}:${accountId}:${addEvm}`
+    const scope = `${currentNetwork}:${walletId}:${accountId}:${addFamily}`
     if (initializedScope.current === scope) return
     initializedScope.current = scope
     setSelected(suggested)
@@ -164,7 +175,7 @@ export function ManageAccountNetworks() {
     attempts.current.invalidate()
     savingRef.current = false
     setSaving(false)
-  }, [walletId, accountId, currentNetwork, account, addEvm, suggested])
+  }, [walletId, accountId, currentNetwork, account, addFamily, suggested])
 
   if (
     !walletId ||
@@ -226,6 +237,32 @@ export function ManageAccountNetworks() {
       if (current.currentWalletId !== walletId || current.currentAccountId !== accountId) {
         await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
         if (!attempts.current.isCurrent(attempt)) return
+      }
+      const familyPlan = planAccountNetworkFamilySave({ initial, selected })
+      const softwareMnemonic =
+        wallet !== undefined && (wallet.keySource === undefined || wallet.keySource === 'software')
+      if (familyPlan.action === 'choose-near' && softwareMnemonic && walletId && accountId) {
+        const keeping = familyPlan.families
+        if (keeping.length > 0 && !sameFamilies(keeping, initial)) {
+          await setAccountNetworkSelection({
+            walletId,
+            accountId,
+            families: keeping,
+            chainIds: chains.filter(chain => keeping.includes(chain.family)).map(chain => chain.id),
+            ...(birthdayHeight === undefined ? {} : { birthdayHeight })
+          })
+          await rehydrateWalletStore()
+        }
+        if (!attempts.current.isCurrent(attempt)) return
+        navigate(
+          nearAccountChoicePath({
+            kind: 'enable',
+            walletId,
+            accountId,
+            ...(keeping.length === 0 ? { nearOnly: true } : {})
+          })
+        )
+        return
       }
       await setAccountNetworkSelection({
         walletId,

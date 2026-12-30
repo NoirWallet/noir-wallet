@@ -320,7 +320,19 @@ test('an interrupted commit resumes one replacement and does not revive Account 
     (await state.credentialRepository.findIncompleteJournal('remove')).phase,
     'committing'
   )
-  await state.removal().resumePendingAccountReplacement(PASSWORD)
+  await assert.rejects(state.removal().resumePendingRemoval(PASSWORD), /confirmed deletion/)
+  assert.equal(state.storageRepository.pointer.generationId, state.snapshot.manifest.generationId)
+  await state
+    .removal()
+    .resumePendingRemoval(PASSWORD, 'mainnet', async (target, snapshot, generation) => {
+      assert.deepEqual(target, {
+        kind: 'account',
+        keyDomainId: state.keyDomain.id,
+        accountId: state.first.id
+      })
+      assert.equal(snapshot.manifest.generationId, state.snapshot.manifest.generationId)
+      assert.equal(generation, state.sourceSet.manifest.credentialGenerationId)
+    })
   const active = await state.storageRepository.getSnapshot(
     state.storageRepository.pointer.generationId
   )
@@ -334,7 +346,7 @@ test('an interrupted commit resumes one replacement and does not revive Account 
     'active'
   )
   assert.equal(await state.credentialRepository.findIncompleteJournal('remove'), null)
-  await state.removal().resumePendingAccountReplacement()
+  await state.removal().resumePendingRemoval()
   assert.equal(state.storageRepository.pointer.generationId, active.manifest.generationId)
 })
 
@@ -375,7 +387,7 @@ async function verifyCommittedCleanupRetry(failure) {
     active.accounts.map(account => account.id),
     [state.retained.id]
   )
-  await state.removal(NOW + 10_000).resumePendingAccountReplacement()
+  await state.removal(NOW + 10_000).resumePendingRemoval()
   assert.equal(await state.credentialRepository.findIncompleteJournal('remove'), null)
   assert.deepEqual(
     await state.credentialRepository.getRetirement(state.sourceSet.credentialSetRef),
@@ -414,9 +426,8 @@ test('a pointer conflict keeps the original account and a recoverable journal', 
   )
 })
 
-test('retained V1 reconciliation does not restore a deleted anchor Account', async () => {
+test('retained V1 reconciliation neither deletes a missing anchor Account nor restores a committed deletion', async () => {
   const state = await fixture()
-  await state.removal().removeAccount(state.keyDomain.id, state.first.id, PASSWORD)
   const local = structuredClone(
     V1_MIGRATION_FIXTURES.find(item => item.id === 'software-multi-account').local
   )
@@ -432,12 +443,29 @@ test('retained V1 reconciliation does not restore a deleted anchor Account', asy
     compatibilityWorker: state.compatibilityWorker,
     now: () => NOW + 2
   })
-  await reconciliation.synchronize({
+  const key = `mainnet_${state.keyDomain.id}_${state.first.id}`
+  const input = {
     discovery: discoverV1Metadata(local),
-    credentialEnvelopes: local,
+    credentialEnvelopes: {
+      ...local,
+      wallet_deleted_account_keys: [key],
+      wallet_pending_account_cleanup: {
+        [key]: {
+          derivationIndex: state.first.accountIndex,
+          credentialGenerationId: 'previous-generation'
+        }
+      }
+    },
     password: PASSWORD,
     chains: CHAINS
-  })
+  }
+  const result = await reconciliation.synchronize(input)
+  const preserved = await state.storageRepository.getSnapshot(result.generationId)
+  assert.deepEqual(preserved.accounts, state.snapshot.accounts)
+  assert.deepEqual(preserved.keyDomains, state.snapshot.keyDomains)
+  assert.deepEqual(preserved.chainAccounts, state.snapshot.chainAccounts)
+  await state.removal().removeAccount(state.keyDomain.id, state.first.id, PASSWORD)
+  await reconciliation.synchronize(input)
   const active = await state.storageRepository.getSnapshot(
     state.storageRepository.pointer.generationId
   )

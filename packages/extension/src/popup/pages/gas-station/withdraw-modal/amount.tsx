@@ -1,15 +1,16 @@
 import { useTranslation } from '@/i18n'
 import { isAmountDraft } from '@/lib/number-format'
+import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { AmountInput } from '@/popup/components/ui/amount-input'
+import type { GasStationWithdrawAsset } from './assets'
 import { WITHDRAW_USD_DECIMALS } from './quote'
 
 interface GasStationWithdrawAmountProps {
   amount: string
   available: string | null
   onAmountChange: (amount: string) => void
-  asset: 'USDT' | 'USDC'
-  assets: readonly string[]
-  onAssetChange: (asset: 'USDT' | 'USDC') => void
+  asset: GasStationWithdrawAsset | undefined
+  onSelectAsset: () => void
 }
 
 export function GasStationWithdrawAmount({
@@ -17,32 +18,30 @@ export function GasStationWithdrawAmount({
   available,
   onAmountChange,
   asset,
-  assets,
-  onAssetChange
+  onSelectAsset
 }: GasStationWithdrawAmountProps) {
   const { t } = useTranslation()
   return (
     <section className="flex flex-col items-center">
-      <div
-        className="flex h-8 items-center rounded-lg border border-white/15 bg-white/5 p-[2px]"
-        role="group"
+      <button
+        type="button"
+        onClick={onSelectAsset}
+        className="flex h-8 max-w-full items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2 text-sm font-medium leading-[18px] text-white"
         aria-label={t('gasStation.withdrawalAsset')}
       >
-        {(['USDT', 'USDC'] as const).map(option => (
-          <button
-            key={option}
-            type="button"
-            disabled={!assets.includes(option)}
-            aria-pressed={asset === option}
-            onClick={() => onAssetChange(option)}
-            className={`h-[26px] rounded-md px-[14px] text-sm font-medium leading-[18px] disabled:cursor-not-allowed disabled:opacity-40 ${
-              asset === option ? 'border border-white/10 bg-[#414152] text-white' : 'text-white'
-            }`}
-          >
-            {option}
-          </button>
-        ))}
-      </div>
+        {asset ? (
+          <TokenIcon
+            assetId={asset.kind === 'asset' ? asset.assetId : asset.key}
+            symbol={asset.symbol}
+            icon={asset.iconUrl}
+            blockchain={asset.iconChain}
+            size={20}
+          />
+        ) : null}
+        <span className="min-w-0 truncate">
+          {asset ? `${asset.symbol} · ${asset.chainLabel}` : t('common.selectToken')}
+        </span>
+      </button>
       <div className="mt-[25px] gap-[6px] flex max-w-full items-center justify-center text-[30px] font-semibold leading-[39px] text-white">
         <span aria-hidden="true" className="shrink-0">
           $
