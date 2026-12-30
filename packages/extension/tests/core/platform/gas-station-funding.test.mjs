@@ -7,7 +7,12 @@ import {
   resolveNativePrincipalRaw,
   resolveStationQuoteFees
 } from '../../../src/services/gas-station/requirement.ts'
-import { nearTransferNativePrincipalRaw } from '../../../src/background/gas-station/near-gas-station-funding.ts'
+import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/index.ts'
+import {
+  nearTransferNativePrincipalRaw,
+  readNearGasStationFunding,
+  waitForNearAccount
+} from '../../../src/background/gas-station/near-gas-station-funding.ts'
 import {
   defaultGasPayer,
   resolveGasStationFamily,
@@ -49,8 +54,12 @@ import {
 import { runGasStationFunding } from '../../../src/services/gas-station/funding-session.ts'
 import { GasStationFundingTaskMissingError } from '../../../src/services/gas-station/funding-client.ts'
 import { english } from '../../../src/i18n/translator.ts'
+import { getNearNetworkConfigs } from '../../../src/config/networks.ts'
 import { confirmWithGasStation } from '../../../src/services/gas-station/confirm.ts'
-import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
+import {
+  gasStationSubmission,
+  gasStationSubmissionCopy
+} from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
 import {
   ensureGasStationAddressBound,
   ensureGasStationDepositBindings
@@ -293,11 +302,10 @@ test('Gas Station funds the full network fee regardless of native balance and ne
     /principal/
   )
   const nearPrice = {
-    gasPriceYocto: '1000000000',
-    minimumGasPurchasePriceYocto: '1000000000'
+    gasPriceYocto: '100000000'
   }
-  const nearTarget = '1000000000000000000000000'
-  const nearBuffer = '100000000000000000000000'
+  const nearTarget = '100000000000000000000000'
+  const nearBuffer = '10000000000000000000000'
   assert.equal(
     calculateNearGasFunding({
       nativeBalance: '2000000000000000000000000',
@@ -316,35 +324,25 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   )
   assert.equal(
     calculateNearGasFunding({
-      nativeBalance: '400000000000000000000000',
+      nativeBalance: '40000000000000000000000',
       nativePrincipal: '0',
       ...nearPrice
     }),
-    '600000000000000000000000'
+    '60000000000000000000000'
   )
   assert.equal(
     calculateNearGasFunding({
-      nativeBalance: '1500000000000000000000000',
+      nativeBalance: '1050000000000000000000000',
       nativePrincipal: '1000000000000000000000000',
       ...nearPrice
     }),
-    '500000000000000000000000'
+    '50000000000000000000000'
   )
   assert.equal(
     calculateNearGasFunding({
       nativeBalance: '4000000000000000000000000',
       nativePrincipal: '0',
-      gasPriceYocto: '2000000000',
-      minimumGasPurchasePriceYocto: '1000000000'
-    }),
-    '200000000000000000000000'
-  )
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: '4000000000000000000000000',
-      nativePrincipal: '0',
-      gasPriceYocto: '1000000000',
-      minimumGasPurchasePriceYocto: '2000000000'
+      gasPriceYocto: '2000000000'
     }),
     '200000000000000000000000'
   )
@@ -681,6 +679,47 @@ test('Gas Station confirm continues token payers and funds station payers only w
   assert.equal(gasStationSubmissionCopy(null, null), undefined)
 })
 
+test('Gas Station submission shows the requested gas only while funding', async () => {
+  const sessionKey = 'requested-amount'
+  const native = { symbol: 'ETH', decimals: 18 }
+  const shown = () =>
+    gasStationSubmission(readNetworkFeeSession(sessionKey), native)?.submissionAmount
+  const seen = []
+
+  setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING', amount: null })
+  assert.deepEqual(shown(), { value: null, symbol: 'ETH' })
+
+  await runGasStationFunding(
+    {
+      sessionKey,
+      start: { amount: '1200000000000000' },
+      continue: async () => {},
+      describeError: cause => cause.message,
+      t: english
+    },
+    {
+      start: async () => {
+        seen.push(shown())
+        return { id: 'task-1' }
+      },
+      wait: async (_id, onUpdate) => {
+        const task = { id: 'task-1', amount: '1300000000000000' }
+        onUpdate({ ...task, status: 'funding', gasStatus: 'SENT' })
+        seen.push(shown())
+        onUpdate({ ...task, status: 'submitting', gasStatus: 'SETTLED' })
+        seen.push(shown())
+        return { ...task, status: 'completed', gasStatus: 'SETTLED' }
+      }
+    }
+  )
+  assert.deepEqual(seen, [
+    { value: '0.0012', symbol: 'ETH' },
+    { value: '0.0013', symbol: 'ETH' },
+    undefined
+  ])
+  assert.equal(readNetworkFeeSession(sessionKey).fundingAmount, null)
+})
+
 test('Network fee funding keeps reporting to the page until another session replaces it', () => {
   const owner = {}
   const seen = []
@@ -1015,6 +1054,153 @@ test('NEAR transfer funding counts registration deposits as sender principal', (
     nearTransferNativePrincipalRaw('near:mainnet/slip44:397', '900', { attachedDepositsRaw: '0' }),
     '900'
   )
+})
+
+test('funding an inactive NEAR sender covers deposits and prepaid gas but never principal', async t => {
+  const main = 'aa'.repeat(32)
+  const pea = 'bb'.repeat(32)
+  const near = getNearNetworkConfigs().find(network => network.chainId === 'near:mainnet')
+  let existing = main
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { id, method, params } = JSON.parse(init.body)
+    const reply = body => Response.json({ jsonrpc: '2.0', id, ...body })
+    if (method === 'gas_price') return reply({ result: { gas_price: '100000000' } })
+    if (method === 'status') {
+      return reply({
+        result: {
+          chain_id: near.network,
+          sync_info: { latest_block_hash: '11111111111111111111111111111111' }
+        }
+      })
+    }
+    if (method === 'genesis_config') {
+      return reply({
+        result: {
+          chain_id: near.network,
+          genesis_height: near.genesisHeight,
+          genesis_time: near.genesisTime
+        }
+      })
+    }
+    if (method === 'block') {
+      return reply({
+        result: { header: { height: near.genesisHeight, hash: near.genesisHash } }
+      })
+    }
+    assert.equal(params.request_type, 'view_account')
+    if (params.account_id !== existing) {
+      return reply({
+        error: {
+          name: 'HANDLER_ERROR',
+          cause: { name: 'UNKNOWN_ACCOUNT', info: { requested_account_id: params.account_id } },
+          code: -32000,
+          message: 'Server error',
+          data: `account ${params.account_id} does not exist while viewing`
+        }
+      })
+    }
+    return reply({
+      result: {
+        amount: '0',
+        locked: '0',
+        code_hash: '11111111111111111111111111111111',
+        storage_usage: 182,
+        storage_paid_at: 0,
+        block_height: 1,
+        block_hash: '11111111111111111111111111111111'
+      }
+    })
+  })
+  const read = (address, pending) =>
+    readNearGasStationFunding(
+      { kind: 'rhea-swap', quoteHandle: 'rhea-quote:near' },
+      {
+        network: 'mainnet',
+        isUnavailable: () => false,
+        readQuote: async () => ({
+          request: { fromChain: 'near', tokenIn: { address }, sender: pea, amountIn: '1000' }
+        }),
+        readPendingSwapFunding: async () => pending,
+        readPendingNearTransfer: async () => null,
+        readConfidentialPlan: async () => assert.fail('not a confidential plan')
+      }
+    )
+  const spotTarget = 100000000000000000000000n
+  const deposits = 1250000000000000000001n
+
+  // Main exists, but the Incognito sender is what has to be created and funded.
+  assert.deepEqual(await read('usdt.tether-token.near', { depositsRaw: deposits.toString() }), {
+    sourceAddress: pea,
+    accountActive: false,
+    amountRaw: (spotTarget + deposits).toString()
+  })
+  // The protocol makes the sender prepay more than the spot target.
+  assert.equal(
+    (
+      await read('usdt.tether-token.near', {
+        depositsRaw: deposits.toString(),
+        inactiveSenderFeeRaw: (spotTarget * 3n).toString()
+      })
+    ).amountRaw,
+    (spotTarget * 3n + deposits).toString()
+  )
+  await assert.rejects(read('native', null), /principal/)
+
+  existing = pea
+  assert.deepEqual(await read('usdt.tether-token.near', { depositsRaw: '0' }), {
+    sourceAddress: pea,
+    accountActive: true,
+    amountRaw: spotTarget.toString()
+  })
+})
+
+test('NEAR continuation waits for a created account and its key, and gives up at the deadline', async () => {
+  const accountId = 'cc'.repeat(32)
+  const implicitKey = nearPublicKeyFromImplicitAccountId(accountId)
+  const run = async (accounts, keys, listed = []) => {
+    let now = 0
+    let keyReads = 0
+    await waitForNearAccount(
+      accountId,
+      {
+        getAccount: async () => {
+          const next = accounts.length > 1 ? accounts.shift() : accounts[0]
+          if (next instanceof Error) throw next
+          return next
+        },
+        getAccessKey: async () => {
+          keyReads += 1
+          return keys.length > 1 ? keys.shift() : keys[0]
+        },
+        listAccessKeys: async () => ({ keys: listed.map(publicKey => ({ publicKey })) })
+      },
+      {
+        now: () => now,
+        delay: async ms => {
+          now += ms
+        }
+      }
+    )
+    return { now, keyReads }
+  }
+  assert.deepEqual(await run([{}], [{}]), { now: 0, keyReads: 1 })
+  // The account can already be visible on the first read while its key is not.
+  for (const listed of [[], [implicitKey]]) {
+    const lagging = await run([{}], [null, {}], listed)
+    assert.equal(lagging.keyReads, 2)
+    assert.ok(lagging.now > 0)
+  }
+  // An established account that replaced its implicit key must not wait for it.
+  assert.deepEqual(await run([{}], [null], ['ml-dsa-65-hash:replacement']), {
+    now: 0,
+    keyReads: 1
+  })
+  await assert.rejects(run([{}], [null]), /not active yet/)
+  const created = await run([null, new Error('offline'), {}], [null, {}])
+  assert.equal(created.keyReads, 2)
+  assert.ok(created.now > 0)
+  await assert.rejects(run([null], [null]), /not active yet/)
+  await assert.rejects(run([null, {}], [null]), /not active yet/)
 })
 
 test('unsupported Gas Station accounts still block confirm when native gas is insufficient', () => {
@@ -1977,6 +2163,10 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
   const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
   const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
   let preparedIds = null
+  const waitedFor = []
+  const waitForNearAccount = async accountId => {
+    waitedFor.push(accountId)
+  }
   const coordinator = new GasStationFundingCoordinator({
     network: 'mainnet',
     repository,
@@ -1999,6 +2189,7 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
     storage,
     continueTask: task =>
       continueGasStationFunding(task, {
+        waitForNearAccount,
         now: () => 1_000,
         isUnlocked: async () => true,
         readActiveScope: async () => scope,
@@ -2077,8 +2268,12 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
   assert.equal(preparedIds?.existingTransactionId, started.transactionId)
   assert.equal(preparedIds?.existingSegmentId, started.segmentId)
   assert.equal(preparedIds?.stationPaysGas, true)
+  // The funded transaction is prepared from chain state, never from the review-only sender.
+  assert.equal(preparedIds?.allowInactiveSender, undefined)
+  assert.deepEqual(waitedFor, [started.recipient])
 
   const base = {
+    waitForNearAccount,
     now: () => 1_000,
     isUnlocked: async () => true,
     readActiveScope: async () => scope,
@@ -2138,6 +2333,20 @@ test('NEAR public send reserves a NEAR Activity id and reuses it after gas settl
     }
   )
   assert.deepEqual(swapOptions, [{ stationPaysGas: true }, { stationPaysGas: true }])
+
+  let unlocked = true
+  await assert.rejects(
+    continueGasStationFunding(started, {
+      ...base,
+      isUnlocked: async () => unlocked,
+      waitForNearAccount: async () => {
+        unlocked = false
+      },
+      near: () => ({
+        prepare: async () => assert.fail('a wallet locked during the wait must not prepare')
+      })
+    })
+  )
 })
 
 test('NEAR Gas Station swap retires the Activity placeholder after the swap completes', async () => {

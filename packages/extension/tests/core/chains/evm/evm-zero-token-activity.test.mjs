@@ -102,6 +102,13 @@ test('zero ERC-20 events do not become asset transfers or mask the outer transac
   assert.equal(approve.length, 1)
   assert.equal(approve[0].kind, 'approve')
   assert.equal(approve[0].snapshot.primaryAmount, undefined)
+  assert.deepEqual(approve[0].snapshot.evmApproval, {
+    schemaVersion: 1,
+    spender: recipient,
+    amountRaw: '1'
+  })
+  assert.equal(approve[0].snapshot.evm, undefined)
+  assert.equal(JSON.stringify(approve[0]).includes(approveInput), false)
 
   const call = map([transaction('3')], [tokenTransfer('3', '0')])
   assert.equal(call.length, 1)

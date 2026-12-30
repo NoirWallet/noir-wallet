@@ -203,6 +203,7 @@ import {
   parseNearOriginRefundAccount
 } from '@/core/chains/near/identifiers'
 import {
+  isNearPlaceholderNonce,
   parsePreparedNearConfidentialDeposit,
   type NearTransactionStatus
 } from '@/infrastructure/chains/near'
@@ -304,6 +305,16 @@ function isUnsignedDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
     !plan.frozenRequest &&
     !plan.withdraws.some(row => row.signedPayload)
   )
+}
+
+function isInactiveSenderPlan(plan: ConfidentialFundingPlan): boolean {
+  if (!plan.preparedDeposit || parseChainId(plan.source.chainId).namespace !== 'near') return false
+  // The deposit adapter validates the whole transfer before signing. Only the nonce matters here.
+  const transfer = plan.preparedDeposit.preparedTransfer as {
+    readonly transaction?: { readonly nonce?: unknown }
+  } | null
+  const nonce = transfer?.transaction?.nonce
+  return typeof nonce === 'string' && /^[0-9]+$/.test(nonce) && isNearPlaceholderNonce(nonce)
 }
 
 function confidentialSpendViewer(
@@ -625,7 +636,8 @@ export class ConfidentialFundingCoordinator {
         : { sourceDomain: input.sourceDomain === 'private' ? 'private' : 'public' }),
       ...(feeSelection ? { feeSelection } : { feeTier }),
       ...(gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-      ...(stationPaysGas === true ? { stationPaysGas: true } : {})
+      ...(stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
     })
   }
 
@@ -1884,7 +1896,10 @@ export class ConfidentialFundingCoordinator {
           plan.source.protocolAssetId === input.source.protocolAssetId
       )
       .sort((left, right) => left.createdAt - right.createdAt)
-    const duplicate = sourcePlans.find(plan => plan.dedupKey === dedupKey)
+    // An unsignable review is cancelled below and prepared again.
+    const duplicate = sourcePlans.find(
+      plan => plan.dedupKey === dedupKey && !isInactiveSenderPlan(plan)
+    )
     if (duplicate) {
       if (duplicate.phase === 'prepared' || duplicate.phase === 'needs-auth') {
         return reviewFromPlan(duplicate, this.options.assets)
@@ -2031,11 +2046,14 @@ export class ConfidentialFundingCoordinator {
         plan.accountId === input.accountId &&
         !(plan.phase === 'prepared' && plan.approvalExpiresAt <= this.now())
     )
-    const duplicate = plans.find(
-      plan =>
-        plan.operation === input.operation &&
-        plan.dedupKey === dedupKey &&
-        !isTerminalPhase(plan.phase)
+    const duplicate = await this.reusablePlan(
+      plans.find(
+        plan =>
+          plan.operation === input.operation &&
+          plan.dedupKey === dedupKey &&
+          !isTerminalPhase(plan.phase)
+      ),
+      sourceIdentity
     )
     if (duplicate) {
       if (duplicate.dappSiteFingerprint !== dappSiteFingerprint) {
@@ -2161,6 +2179,19 @@ export class ConfidentialFundingCoordinator {
     return this.savePreparedReview(plan, sourceIdentity)
   }
 
+  /** The account may be active by now, so an unsignable review is discarded instead of reused. */
+  private async reusablePlan(
+    plan: ConfidentialFundingPlan | undefined,
+    identity: ConfidentialSigningIdentity
+  ): Promise<ConfidentialFundingPlan | undefined> {
+    if (!plan?.preparedDeposit || !isInactiveSenderPlan(plan)) return plan
+    await this.depositAdapter(identity, plan.source.chainId)
+      .cancelDeposit({ identity, commandId: plan.preparedDeposit.commandId })
+      .catch(() => {})
+    await this.options.store.deletePlan(plan.planId)
+    return undefined
+  }
+
   private async prepareCluster(
     input: ClusterFundingInput,
     sourceIdentity: ConfidentialSigningIdentity,
@@ -2173,11 +2204,14 @@ export class ConfidentialFundingCoordinator {
         plan.keyDomainId === input.keyDomainId &&
         plan.accountId === input.accountId
     )
-    const duplicate = accountPlans.find(
-      plan =>
-        plan.operation === 'cluster' &&
-        plan.dedupKey === dedupKey &&
-        (!isTerminalPhase(plan.phase) || plan.phase === 'prepared')
+    const duplicate = await this.reusablePlan(
+      accountPlans.find(
+        plan =>
+          plan.operation === 'cluster' &&
+          plan.dedupKey === dedupKey &&
+          (!isTerminalPhase(plan.phase) || plan.phase === 'prepared')
+      ),
+      sourceIdentity
     )
     if (duplicate && (duplicate.phase !== 'prepared' || duplicate.approvalExpiresAt > this.now()))
       return reviewFromPlan(duplicate, this.options.assets)
@@ -2338,6 +2372,9 @@ export class ConfidentialFundingCoordinator {
         approvalFingerprint
     ) {
       throw new Error('Confidential funding approval content changed')
+    }
+    if (isInactiveSenderPlan(plan)) {
+      throw new Error('NEAR account is not active. Fund it with Gas Station and review again.')
     }
     if (
       (plan.phase !== 'prepared' && plan.phase !== 'needs-auth') ||

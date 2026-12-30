@@ -100,7 +100,11 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
   ) => ClientError,
   errorContract:
     | ((value: unknown) => ClientError)
-    | { codes: readonly Code[]; create: (code: Code) => { code: Code; message: string } }
+    | {
+        codes: readonly Code[]
+        create: (code: Code) => { code: Code; message: string }
+        isExpiryMessage?: (message: string) => boolean
+      }
 ) {
   const chain = CHAIN_FAMILY_POLICY[family].label
   const routeChain = family.toUpperCase()
@@ -132,10 +136,13 @@ export function createWalletRuntimeClient<Code extends string, ClientError exten
       throw new ClientError('invalid-response', `Invalid ${chain} runtime error`)
     }
     const canonical = errorContract.create(record.code as Code)
-    if (record.message !== canonical.message) {
+    if (
+      record.message !== canonical.message &&
+      !(canonical.code === 'expired' && errorContract.isExpiryMessage?.(record.message))
+    ) {
       throw new ClientError('invalid-response', `Invalid ${chain} runtime error`)
     }
-    return new ClientError(canonical.code, canonical.message)
+    return new ClientError(canonical.code, record.message)
   }
 
   function throwRuntimeError(response: Record<string, unknown>, label: string): void {

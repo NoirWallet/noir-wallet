@@ -85,15 +85,46 @@ export function ledgerNearImportedAccountIds(
   )
 }
 
+const LEDGER_INCREMENT_NAME = /^Ledger Wallet [1-9][0-9]*$/
+
+export interface LedgerNewAccountNameInput {
+  readonly requestedName: string
+  readonly importAccounts: readonly LedgerPublicAccount[]
+}
+
+function ledgerImportFamilies(
+  accounts: readonly LedgerPublicAccount[]
+): ReadonlySet<LedgerPublicAccount['family']> {
+  return new Set(accounts.map(account => account.family))
+}
+
+function ledgerSingleChainAddress(accounts: readonly LedgerPublicAccount[]): string | null {
+  const first = accounts[0]
+  if (!first || first.family === 'zcash' || first.family === 'near') return null
+  return first.address
+}
+
 export function ledgerNewAccountDisplayName(
   index: number,
-  accounts: readonly LedgerPublicAccount[]
+  accounts: readonly LedgerPublicAccount[],
+  input?: LedgerNewAccountNameInput
 ): string {
   const first = accounts[0]
   if (first?.family === 'near' && accounts.every(account => account.family === 'near')) {
     return ledgerNearChainIdentity(first)
   }
-  return `Account ${index + 1}`
+  const importAccounts = input?.importAccounts ?? accounts
+  const families = ledgerImportFamilies(importAccounts)
+  if (!input) return `Account ${index + 1}`
+  if (families.size !== 1) return input.requestedName
+  const address = ledgerSingleChainAddress(accounts)
+  if (
+    address &&
+    (input.requestedName === address || LEDGER_INCREMENT_NAME.test(input.requestedName))
+  ) {
+    return address
+  }
+  return input.requestedName
 }
 
 export function ledgerPublicAccountIdentity(account: LedgerPublicAccount): string {

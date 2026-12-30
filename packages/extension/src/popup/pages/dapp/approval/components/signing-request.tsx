@@ -10,7 +10,7 @@ import {
 import { bundledTrustedErc20Metadata } from '@/services/hardware/signing-review/evm-review-metadata'
 import type { DAppSite } from '@/services/dapp/dapp-site'
 import type { ApprovalActionFlags } from '../utils/actions'
-import { readNativeCurrency } from '../utils/fees'
+import { evmReviewLocalAccountsFromCatalog } from '@/services/hardware/signing-review'
 import type { parseApprovalReview } from '../utils/review'
 import type { useDecision } from '../hooks/use-decision'
 import type { useFees } from '../hooks/use-fees'
@@ -64,7 +64,12 @@ export function renderSigningRequest({
     scope.currentNetwork,
     review.evmMessageSummary?.chainId ?? review.evmTransactionSummary?.chainId
   )
-  const evmDisplayTokenMetadata = readDisplayedErc20MetadataList(data.displayTokenMetadata)
+  const evmPresentation = {
+    nativeCurrency: fees.nativeCurrency,
+    tokenMetadata: evmTokenMetadata,
+    displayTokenMetadata: readDisplayedErc20MetadataList(data.displayTokenMetadata),
+    localAccounts: evmReviewLocalAccountsFromCatalog(scope.catalog)
+  }
 
   const renderSigningReview = (reviewNode: Parameters<typeof SigningReviewHost>[0]['review']) => (
     <SigningReviewHost
@@ -86,10 +91,7 @@ export function renderSigningRequest({
           typeof data.iconChain === 'string' ? data.iconChain : undefined
         )}
         accountAddress={review.evmMessageSummary.fields.signer}
-        evmPresentation={{
-          tokenMetadata: evmTokenMetadata,
-          displayTokenMetadata: evmDisplayTokenMetadata
-        }}
+        evmPresentation={evmPresentation}
         typedDataJson={typeof data.typedDataJson === 'string' ? data.typedDataJson : undefined}
       />
     )
@@ -125,7 +127,7 @@ export function renderSigningRequest({
   }
 
   if (flags.isEvmTransaction && review.evmTransactionSummary) {
-    const { decimals: nativeDecimals, symbol: nativeSymbol } = readNativeCurrency(data)
+    const { decimals: nativeDecimals, symbol: nativeSymbol } = fees.nativeCurrency
     const feeAmount = formatBaseUnitDecimalAmount(
       review.evmTransactionSummary.fields.maximumFeeWei,
       nativeDecimals
@@ -143,10 +145,8 @@ export function renderSigningRequest({
         confirmDisabled={!!privacy.privacyUpdateError || !privacy.privacyRevisionReady}
         notice={evmPrivacyControl}
         evmPresentation={{
-          nativeCurrency: { symbol: nativeSymbol, decimals: nativeDecimals },
-          directContract: data.privacyRoute === 'direct-contract',
-          tokenMetadata: evmTokenMetadata,
-          displayTokenMetadata: evmDisplayTokenMetadata
+          ...evmPresentation,
+          directContract: data.privacyRoute === 'direct-contract'
         }}
         siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
         onEditSpendingCap={

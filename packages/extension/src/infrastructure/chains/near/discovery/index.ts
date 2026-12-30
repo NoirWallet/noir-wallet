@@ -202,8 +202,8 @@ function isOtherImplicitAccountId(
 }
 
 // ML-DSA has no implicit account of its own, so an indexed 64-hex account is the
-// account that key controls. Ed25519 private-key and Ledger imports still ignore
-// implicit accounts that are not their own.
+// account that key controls. Ed25519 private-key import still ignores implicit
+// accounts that are not its own. Ledger keeps other Full Access 64-hex accounts.
 function keepsIndexedImplicitAccount(
   flow: NearDiscoveryFlow,
   scheme: NearCandidateKeyScheme,
@@ -211,7 +211,7 @@ function keepsIndexedImplicitAccount(
   derivedImplicitIds: ReadonlySet<string>
 ): boolean {
   if (!isOtherImplicitAccountId(accountId, derivedImplicitIds)) return false
-  return flow === 'mnemonic' || scheme === 'ml-dsa-65'
+  return flow === 'mnemonic' || flow === 'ledger' || scheme === 'ml-dsa-65'
 }
 
 async function readAccountViews(input: {
@@ -314,8 +314,9 @@ async function confirmAccessKey(
 
 // The derived implicit account stays off the mnemonic list. The page reads it
 // from the derived address. Other 64-hex accounts stay when they exist and a
-// queried key is full access. Private-key and Ledger keep their own ed25519
-// implicit row, plus an implicit account an ML-DSA key fully controls.
+// queried key is full access. Private-key keeps its own ed25519 implicit row,
+// plus an implicit account an ML-DSA key fully controls. Ledger keeps its own
+// ed25519 implicit row and other Full Access 64-hex accounts.
 // A failed read of the ed25519 row stays listed with an unknown balance, even
 // when a named account was confirmed. Private-key omits a confirmed-missing
 // implicit account. Ledger still lists that missing row when no named account
@@ -350,7 +351,7 @@ function selectCandidates(input: {
     readable,
     implicit,
     input.importedAccountIds,
-    'ml-dsa-65'
+    input.flow === 'ledger' ? null : 'ml-dsa-65'
   )
   const implicitCandidates = input.implicitAccountIds.flatMap(accountId => {
     const view = viewById.get(accountId)

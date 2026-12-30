@@ -10,6 +10,8 @@ import {
 } from '../../../../src/infrastructure/chains/evm/erc20-approve-amount.ts'
 import { evmApprovalIconChain } from '../../../../src/config/icons.ts'
 import { presentEvmDappConfirmation } from '../../../../src/services/hardware/signing-review/evm-confirmation-template.ts'
+import { evmDisplayTokenContracts } from '../../../../src/infrastructure/chains/evm/evm-display-token-contracts.ts'
+import { evmReviewLocalAccountsFromCatalog } from '../../../../src/services/hardware/signing-review/protocol-review.ts'
 
 const from = '0x1111111111111111111111111111111111111111'
 const spender = '0x2222222222222222222222222222222222222222'
@@ -403,4 +405,144 @@ test('leaves non-EVM summaries outside the EVM confirmation', () => {
   ]) {
     expect(presentEvmDappConfirmation({ schema })).toBeNull()
   }
+})
+
+const usdt = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+const nativeEth = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE'
+const orderReceiver = '0xAAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa'
+const privateReceiver = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+const sellAmount = '1000000'
+const buyAmount = '500000000000000000'
+const validTo = '1735689600'
+
+function orderSummary(primaryType = 'Order') {
+  return {
+    schema: 'evm.typed-data.v1',
+    chainId: 'eip155:1',
+    operation: 'message',
+    review: { level: 'standard', issues: [] },
+    fields: {
+      signer: from,
+      primaryType,
+      domain: struct('EIP712Domain', [
+        ['name', scalar('string', 'Gnosis Protocol')],
+        ['version', scalar('string', 'v2')],
+        ['chainId', scalar('uint256', '1')],
+        ['verifyingContract', scalar('address', '0x9008D19f58AAbD9eD0D60971565AA8510560ab41')]
+      ]),
+      message: struct(primaryType, [
+        ['sellToken', scalar('address', usdt)],
+        ['buyToken', scalar('address', nativeEth)],
+        ['receiver', scalar('address', orderReceiver)],
+        ['sellAmount', scalar('uint256', sellAmount)],
+        ['buyAmount', scalar('uint256', buyAmount)],
+        ['validTo', scalar('uint32', validTo)],
+        ['appData', scalar('bytes32', `0x${'ab'.repeat(32)}`)],
+        ['feeAmount', scalar('uint256', '0')],
+        ['kind', scalar('string', 'sell')],
+        ['partiallyFillable', scalar('bool', 'false')]
+      ]),
+      digestHex: `0x${'11'.repeat(32)}`
+    }
+  }
+}
+
+test('presents a CoW Order Message with symbols, dates, and local account names', () => {
+  const confirmation = presentEvmDappConfirmation(orderSummary(), {
+    nativeCurrency: { symbol: 'ETH', decimals: 18 },
+    tokenMetadata: [{ contractAddress: usdt, symbol: 'USDT', decimals: 6 }],
+    localAccounts: [
+      {
+        address: orderReceiver.toLowerCase(),
+        walletName: 'Main Wallet',
+        accountName: 'Account 1'
+      }
+    ]
+  })
+
+  expect(confirmation.kind).toBe('signature-request')
+  expect(confirmation.messageRows).toEqual(
+    expect.arrayContaining([
+      { label: 'Message.sellToken', value: 'USDT' },
+      { label: 'Message.buyToken', value: 'ETH' },
+      { label: 'Message.receiver', value: 'Main Wallet · Account 1' },
+      { label: 'Message.sellAmount', value: sellAmount },
+      { label: 'Message.buyAmount', value: buyAmount },
+      { label: 'Message.validTo', value: 'Jan 1, 2025, 12:00:00 AM UTC' },
+      { label: 'Message.appData', value: `0x${'ab'.repeat(32)}` },
+      { label: 'Message.kind', value: 'sell' },
+      { label: 'Message.partiallyFillable', value: 'false' }
+    ])
+  )
+  expect(confirmation.messageRows.map(row => row.value).join('\n')).not.toMatch(
+    /(?:address|uint256|uint32|bytes32|string|bool) · /
+  )
+})
+
+test('matches a private execution address and keeps unknown Order tokens as addresses', () => {
+  const unknownBuy = '0xcccccccccccccccccccccccccccccccccccccccc'
+  const summary = orderSummary('OrderComponents')
+  summary.fields.message.fields[1].value.value = unknownBuy
+  summary.fields.message.fields[2].value.value = privateReceiver
+
+  const confirmation = presentEvmDappConfirmation(summary, {
+    nativeCurrency: { symbol: 'ETH', decimals: 18 },
+    displayTokenMetadata: [{ contractAddress: usdt, symbol: 'USDT', decimals: 6 }],
+    localAccounts: evmReviewLocalAccountsFromCatalog({
+      accounts: [
+        {
+          walletDisplayName: 'Main Wallet',
+          accountDisplayName: 'Account 1',
+          networks: [
+            {
+              chain: { family: 'evm' },
+              addresses: [{ value: from }],
+              privateExecutionAddress: privateReceiver
+            }
+          ]
+        }
+      ]
+    })
+  })
+
+  expect(confirmation.messageRows).toEqual(
+    expect.arrayContaining([
+      { label: 'Message.sellToken', value: 'USDT' },
+      { label: 'Message.buyToken', value: unknownBuy },
+      { label: 'Message.receiver', value: 'Main Wallet · Account 1' },
+      { label: 'Message.validTo', value: 'Jan 1, 2025, 12:00:00 AM UTC' }
+    ])
+  )
+})
+
+test('does not treat a non-Order uint named validTo as a date', () => {
+  const confirmation = presentEvmDappConfirmation({
+    schema: 'evm.typed-data.v1',
+    chainId: 'eip155:1',
+    operation: 'message',
+    review: { level: 'standard', issues: [] },
+    fields: {
+      signer: from,
+      primaryType: 'Mail',
+      domain: struct('EIP712Domain', [['name', scalar('string', 'Mail')]]),
+      message: struct('Mail', [['validTo', scalar('uint32', validTo)]]),
+      digestHex: `0x${'11'.repeat(32)}`
+    }
+  })
+
+  expect(confirmation.messageRows).toEqual([{ label: 'Message.validTo', value: validTo }])
+})
+
+test('collects Order sell and buy tokens and still returns Permit tokens', () => {
+  const buyToken = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+  const summary = orderSummary()
+  summary.fields.message.fields[1].value.value = buyToken
+
+  expect(evmDisplayTokenContracts(summary, [])).toEqual([usdt, buyToken])
+  expect(evmDisplayTokenContracts(summary, [usdt])).toEqual([buyToken])
+  expect(evmDisplayTokenContracts(orderSummary(), [])).toEqual([usdt])
+
+  const permit = permitSummary(`0x${'11'.repeat(32)}`)
+  expect(evmDisplayTokenContracts(permit, [])).toEqual([token])
+  expect(evmDisplayTokenContracts(permit, [token])).toEqual([])
 })

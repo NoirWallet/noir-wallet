@@ -2,7 +2,7 @@ import { isActivityReceive, type ActivityItem, type ActivityScope } from '@/core
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import type { TransactionAssetAmount, TransactionAssetEffects } from '@/core/transactions/domain'
 import { EvmRpcError } from './evm-rpc-client'
-import { decodeErc20CalldataRequest } from './evm-contract-call-classification'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 
 export const EVM_HISTORY_LIMIT = 200
 export const EVM_ACTIVITY_ITEM_LIMIT = 2_000
@@ -302,7 +302,16 @@ function mapNormalActivityItem(
       sender: Object.freeze({ chainId, address: tokenTransfer?.from ?? transaction.from }),
       ...(snapshotRecipient === undefined
         ? {}
-        : { recipient: Object.freeze({ chainId, address: snapshotRecipient }) })
+        : { recipient: Object.freeze({ chainId, address: snapshotRecipient }) }),
+      ...(isApproval && calldata?.kind === 'approve'
+        ? {
+            evmApproval: Object.freeze({
+              schemaVersion: 1 as const,
+              spender: calldata.spender,
+              amountRaw: calldata.amountRaw
+            })
+          }
+        : {})
     }),
     segments: Object.freeze([
       Object.freeze({

@@ -209,7 +209,13 @@ describe('NEAR account candidate discovery', () => {
       accountsByKey: new Map([
         [
           ed.publicKey,
-          [ed.implicitAccountId, fullAccessImplicit, functionCallImplicit, 'funded.testnet', 'nope.tg']
+          [
+            ed.implicitAccountId,
+            fullAccessImplicit,
+            functionCallImplicit,
+            'funded.testnet',
+            'nope.tg'
+          ]
         ],
         [ml.publicKey, [mlDsaImplicit]]
       ]),
@@ -392,6 +398,63 @@ describe('NEAR account candidate discovery', () => {
     assert.deepEqual(result, { candidates: [], truncated: false, namedLookup: 'ready' })
   })
 
+  test('ledger lists another Full Access 64-hex account and keeps the derived implicit row', async () => {
+    const key = ed25519(0x23)
+    const bound = 'd'.repeat(64)
+    const limited = 'e'.repeat(64)
+    const near = fakeNear({
+      accountsByKey: new Map([
+        [key.publicKey, [key.implicitAccountId, bound, limited, 'alice.near']]
+      ]),
+      chain: chainAccounts([
+        {
+          accountId: key.implicitAccountId,
+          amountRaw: '3',
+          keys: [[key.publicKey, FULL_ACCESS]]
+        },
+        { accountId: bound, amountRaw: '8', keys: [[key.publicKey, FULL_ACCESS]] },
+        { accountId: limited, amountRaw: '9', keys: [[key.publicKey, FUNCTION_CALL]] },
+        { accountId: 'alice.near', amountRaw: '5', keys: [[key.publicKey, FULL_ACCESS]] }
+      ])
+    })
+    const result = await discover({
+      flow: 'ledger',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(
+      result.candidates.map(candidate => candidate.accountId),
+      ['alice.near', bound, key.implicitAccountId]
+    )
+  })
+
+  test('private-key still drops another Full Access 64-hex account', async () => {
+    const key = ed25519(0x24)
+    const bound = 'd'.repeat(64)
+    const near = fakeNear({
+      accountsByKey: new Map([[key.publicKey, [key.implicitAccountId, bound]]]),
+      chain: chainAccounts([
+        {
+          accountId: key.implicitAccountId,
+          amountRaw: '3',
+          keys: [[key.publicKey, FULL_ACCESS]]
+        },
+        { accountId: bound, amountRaw: '8', keys: [[key.publicKey, FULL_ACCESS]] }
+      ])
+    })
+    const result = await discover({
+      flow: 'private-key',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(
+      result.candidates.map(candidate => candidate.accountId),
+      [key.implicitAccountId]
+    )
+  })
+
   test('ledger still lists a missing implicit account when no named account exists', async () => {
     const key = ed25519(0x16)
     const near = fakeNear({
@@ -524,9 +587,7 @@ describe('NEAR account candidate discovery', () => {
       const accountId = flow === 'ledger' ? 'cd'.repeat(32) : 'ab'.repeat(32)
       const near = fakeNear({
         accountsByKey: new Map([[key.publicKey, [accountId]]]),
-        chain: chainAccounts([
-          { accountId, amountRaw: '9', keys: [[key.publicKey, FULL_ACCESS]] }
-        ])
+        chain: chainAccounts([{ accountId, amountRaw: '9', keys: [[key.publicKey, FULL_ACCESS]] }])
       })
       const result = await discover({
         flow,

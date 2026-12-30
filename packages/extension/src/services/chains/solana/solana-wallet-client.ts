@@ -6,6 +6,7 @@ import {
   type SolanaWalletRuntimeErrorCode
 } from '@/core/chains/solana'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
+import { isLedgerSigningExpiryMessage } from '@/lib/signing-timeout'
 import { parseSigningSummary, type SolanaTransactionSummary } from '@/core/keyring/domain'
 import {
   parseTransactionGraph,
@@ -79,7 +80,8 @@ const {
   bindMessenger
 } = createWalletRuntimeClient('solana', SolanaWalletClientError, {
   codes: SOLANA_WALLET_RUNTIME_ERROR_CODES,
-  create: createSolanaWalletRuntimeError
+  create: createSolanaWalletRuntimeError,
+  isExpiryMessage: isLedgerSigningExpiryMessage
 })
 
 function parseIntent(value: TransferIntent): TransferIntent {

@@ -1,7 +1,18 @@
+import {
+  isNearImplicitAccountId,
+  nearImplicitAccountIdFromPublicKey
+} from '@/core/chains/near/identifiers'
 import { NearTransferError } from './near-transfer-preparer'
 import type { NearReadRpc } from './near-rpc-types'
 
-const IMPLICIT_NEAR_ACCOUNT_ID = /^[0-9a-f]{64}$/
+function isDerivedImplicitSigner(accountId: string, publicKey: string): boolean {
+  if (!isNearImplicitAccountId(accountId)) return false
+  try {
+    return nearImplicitAccountIdFromPublicKey(publicKey) === accountId
+  } catch {
+    return false
+  }
+}
 
 export async function assertNearNamedAccountSigningKey(input: {
   readonly rpc: Pick<NearReadRpc, 'getAccessKey'>
@@ -9,7 +20,7 @@ export async function assertNearNamedAccountSigningKey(input: {
   readonly publicKey: string
   readonly signal?: AbortSignal
 }): Promise<void> {
-  if (IMPLICIT_NEAR_ACCOUNT_ID.test(input.accountId)) return
+  if (isDerivedImplicitSigner(input.accountId, input.publicKey)) return
   const accessKey = await input.rpc.getAccessKey(input.accountId, input.publicKey, input.signal)
   if (accessKey === null) {
     throw new NearTransferError(

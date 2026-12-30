@@ -135,7 +135,14 @@ test.describe('EVM Blockscout history client', () => {
         id: `rpc:evm:eip155:1:${hash('f')}:native`,
         kind: 'approve',
         status: 'final',
-        snapshot: expect.objectContaining({ direction: 'contract' })
+        snapshot: expect.objectContaining({
+          direction: 'contract',
+          evmApproval: {
+            schemaVersion: 1,
+            spender: OTHER,
+            amountRaw: '1'
+          }
+        })
       }),
       expect.objectContaining({
         id: expect.stringContaining(`rpc:evm:eip155:1:${hash('d')}:token-receive:`),

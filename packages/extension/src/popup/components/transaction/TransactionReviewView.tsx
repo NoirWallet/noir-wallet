@@ -14,6 +14,7 @@ import {
 } from '@/popup/components/ui/dialog'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import {
   fullHeightTransactionDialogClassName,
   TransactionResult,
@@ -103,6 +104,8 @@ interface TransactionReviewViewProps {
   readonly submitting?: boolean
   readonly submissionTitle?: string
   readonly submissionDescription?: string
+  /** Shown instead of the transaction amount during submission. */
+  readonly submissionAmount?: GasStationSubmissionAmount
   readonly preparing?: boolean
   readonly confirmDisabled?: boolean
   readonly cancelDisabled?: boolean
@@ -190,6 +193,7 @@ export function TransactionReviewView({
   submitting = false,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   preparing = false,
   confirmDisabled = false,
   cancelDisabled = false,
@@ -211,7 +215,15 @@ export function TransactionReviewView({
       >
         <div>
           <TransactionResultDetailRow label={t('send.amount')}>
-            <AmountDisplay value={amount} symbol={asset?.symbol} prefix={amountPrefix} />
+            {submissionAmount ? (
+              <AmountDisplay
+                value={submissionAmount.value}
+                symbol={submissionAmount.symbol}
+                profile="fee"
+              />
+            ) : (
+              <AmountDisplay value={amount} symbol={asset?.symbol} prefix={amountPrefix} />
+            )}
           </TransactionResultDetailRow>
           {submissionDestination && (
             <TransactionResultDetailRow label={submissionDestination.label}>

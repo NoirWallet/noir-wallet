@@ -13,13 +13,29 @@ import {
   renewShieldDepositFee
 } from '@/services/dapp/dapp-approval-request'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import type { parseApprovalReview } from '../utils/review'
+import type { useScope } from './use-scope'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import { readDappEvmFeeSelection, readDappNetworkFeeTier, readNativeCurrency } from '../utils/fees'
 import type { ApprovalActionFlags } from '../utils/actions'
 import type { ApprovalRequestState } from './use-request'
 
-export function useFees(input: ApprovalRequestState, { isSend, isShield }: ApprovalActionFlags) {
+export function useFees(
+  input: ApprovalRequestState,
+  { isSend, isShield }: ApprovalActionFlags,
+  currentNetwork: ReturnType<typeof useScope>['currentNetwork'],
+  review: ReturnType<typeof parseApprovalReview>
+) {
   const { t } = useTranslation()
+  const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
+  const chainId = review.evmMessageSummary?.chainId ?? review.evmTransactionSummary?.chainId
+  const catalogCurrency = chainId
+    ? resolveEvmNetworkCatalog(currentNetwork, endpointSettings).find(
+        network => network.chainId === chainId
+      )?.nativeCurrency
+    : undefined
+  const nativeCurrency = readNativeCurrency(input.data, catalogCurrency)
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
   const shieldFeeSubscription = useRef<AbortController | null>(null)
@@ -140,16 +156,14 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
   )
   const loadEvmFeeTierPreviews = useCallback(async () => {
     if (!input.requestId) throw new Error(t('dapp.approvalUnavailable'))
-    return loadEvmApprovalFeeTierPreviews(
-      input.requestId,
-      readNativeCurrency(input.data),
-      dappEvmFeeSelection,
-      { unavailable: t('dapp.feePreviewUnavailable'), invalid: t('dapp.invalidFeePreview') }
-    )
+    return loadEvmApprovalFeeTierPreviews(input.requestId, nativeCurrency, dappEvmFeeSelection, {
+      unavailable: t('dapp.feePreviewUnavailable'),
+      invalid: t('dapp.invalidFeePreview')
+    })
   }, [
     input.requestId,
-    input.data.nativeCurrency?.decimals,
-    input.data.nativeCurrency?.symbol,
+    nativeCurrency.decimals,
+    nativeCurrency.symbol,
     input.data.feeSelection,
     input.data.feeTier,
     t
@@ -160,6 +174,7 @@ export function useFees(input: ApprovalRequestState, { isSend, isShield }: Appro
   }
 
   return {
+    nativeCurrency,
     feeTier,
     setFeeTier,
     hasShieldDepositFee,

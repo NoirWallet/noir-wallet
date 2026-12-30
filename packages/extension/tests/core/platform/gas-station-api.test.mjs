@@ -1055,15 +1055,25 @@ test('Gas Station deposit quote accepts Legacy and Shield ZEC sources', async ()
 test('Gas Station NEAR withdrawal drops the same-key implicit receive address', () => {
   const named = 'alice.near'
   const implicit = 'ab'.repeat(32)
+  const bound = 'cd'.repeat(32)
   assert.deepEqual(
     selectGasStationWithdrawAddresses('near', [
-      { value: named, privacy: 'transparent' },
-      { value: implicit, privacy: 'transparent' }
+      { value: named, privacy: 'transparent', preferredForReceive: true },
+      { value: implicit, privacy: 'transparent', preferredForReceive: false }
     ]),
     [named]
   )
   assert.deepEqual(
-    selectGasStationWithdrawAddresses('near', [{ value: implicit, privacy: 'transparent' }]),
+    selectGasStationWithdrawAddresses('near', [
+      { value: bound, privacy: 'transparent', preferredForReceive: true },
+      { value: implicit, privacy: 'transparent', preferredForReceive: false }
+    ]),
+    [bound]
+  )
+  assert.deepEqual(
+    selectGasStationWithdrawAddresses('near', [
+      { value: implicit, privacy: 'transparent', preferredForReceive: true }
+    ]),
     [implicit]
   )
   assert.deepEqual(

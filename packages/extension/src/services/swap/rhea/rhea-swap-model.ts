@@ -49,6 +49,7 @@ import {
 import {
   type AssetRef,
   type ChainRef,
+  normalizeRheaSwapNearTokenAssetId,
   type RheaSwapQuoteRequest,
   type OmniSetupFeeToken,
   RHEA_SWAP_CHAIN_CATALOG,
@@ -862,7 +863,16 @@ export function toRheaSwapToken(item: SwapTokenListItem): RheaSwapToken {
         : readString(item.address, 'RHEA Swap quote token address')
   const assetId = isNative
     ? (evmNativeAssetId ?? chainScopedCatalogAssetId)
-    : normalizeRheaSwapEvmTokenAssetId(chainScopedCatalogAssetId, item.chain, quoteAddress, false)
+    : normalizeRheaSwapNearTokenAssetId(
+        normalizeRheaSwapEvmTokenAssetId(
+          chainScopedCatalogAssetId,
+          item.chain,
+          quoteAddress,
+          false
+        ),
+        item.chain,
+        item.contractAddress ?? quoteAddress
+      )
   return Object.freeze({
     assetId: readString(assetId, 'RHEA Swap asset ID'),
     blockchain: descriptor.blockchain,

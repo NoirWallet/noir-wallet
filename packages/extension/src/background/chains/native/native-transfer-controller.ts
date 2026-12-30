@@ -72,6 +72,7 @@ export interface NativeTransferControllerOptions<Context, PrepareInput, Prepared
 
 export interface NativeTransferPrepareOptions {
   readonly stationPaysGas?: boolean
+  readonly allowInactiveSender?: boolean
   readonly existingTransactionId?: string
   readonly existingSegmentId?: string
 }

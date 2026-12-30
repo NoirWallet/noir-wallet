@@ -6,6 +6,7 @@ import {
   type NearWalletRuntimeErrorCode
 } from '@/core/chains/near'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
+import { isLedgerSigningExpiryMessage } from '@/lib/signing-timeout'
 import { parseSigningSummary, type NearTransactionSummary } from '@/core/keyring/domain'
 import {
   getTransactionProtocolIntentKind,
@@ -105,7 +106,8 @@ const {
   bindMessenger
 } = createWalletRuntimeClient('near', NearWalletClientError, {
   codes: NEAR_WALLET_RUNTIME_ERROR_CODES,
-  create: createNearWalletRuntimeError
+  create: createNearWalletRuntimeError,
+  isExpiryMessage: isLedgerSigningExpiryMessage
 })
 
 function parsePrivateSendIntent(value: NearPrivateSendIntent): NearPrivateSendIntent {

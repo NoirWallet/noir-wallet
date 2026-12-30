@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { openHardwareConnectTab } from '@/lib/hardware-tab'
 import { Icon } from '@iconify/react'
 import { useNavigate } from '@/popup/provider/Router'
 import { nativeHardwareWalletClient } from '@/services/hardware/native-hardware-wallet-client'
@@ -94,6 +95,12 @@ export function WalletGroup({
         <GroupActionRow
           label={t('account.importPrivateKeyMenu')}
           onClick={() => navigate('/import-private-key')}
+        />
+      )}
+      {!collapsed && entry.kind === 'ledger' && (
+        <GroupActionRow
+          label={t('hardware.connectLedger')}
+          onClick={() => openHardwareConnectTab('ledger')}
         />
       )}
     </section>

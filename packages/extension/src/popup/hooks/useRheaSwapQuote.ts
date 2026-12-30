@@ -6,7 +6,10 @@ import {
   isRheaSwapQuoteFresh
 } from '@/core/transactions/rhea-swap-quote-validity'
 import { requiresOmniAccount } from '@/services/clients/crosschain-dex/protocol'
-import { SWAP_PROVIDER_UNAVAILABLE } from '@/services/swap/swap-quote-error-message'
+import {
+  SWAP_PROVIDER_UNAVAILABLE,
+  SWAP_QUOTE_EXPIRED
+} from '@/services/swap/swap-quote-error-message'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { isCurrentRheaSwapQuote } from '@/services/swap/quote-review'
 import {
@@ -180,7 +183,7 @@ export function useRheaSwapQuote({
       }
       if (previous) discard(previous)
       const failure = getRheaSwapQuoteFailure(
-        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? 'Quote expired.' : error
+        previous && error !== SWAP_PROVIDER_UNAVAILABLE ? SWAP_QUOTE_EXPIRED : error
       )
       reviewRefreshTarget.current = null
       update({
@@ -213,7 +216,7 @@ export function useRheaSwapQuote({
         ) {
           if (!isRheaSwapQuoteFresh(quote)) {
             discard(quote)
-            fail('Quote expired.')
+            fail(SWAP_QUOTE_EXPIRED)
             return
           }
           update({ quote, amountOut: amount })

@@ -13,6 +13,7 @@ import {
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/core/gas-station/signing'
 import type { StorageV2Snapshot } from '@/core/storage/storage-v2-types'
+import { GasStationBindingFailure } from '@/core/gas-station/binding-failure'
 import type { Network } from '@/types'
 
 export type GasStationSigner =
@@ -176,7 +177,12 @@ export function selectGasStationNearSigner(input: {
         sameNearChainPublicKey(chainKey.publicKey, walletKey.publicKey)
     )
   })
-  if (usable.length === 0) throw new Error('NEAR Gas Station requires a FullAccess key')
+  if (usable.length === 0) {
+    throw new GasStationBindingFailure(
+      'near-key-unavailable',
+      'NEAR Gas Station requires a FullAccess key'
+    )
+  }
   if (input.primaryPublicKey) {
     const primary = usable.find(key =>
       sameNearChainPublicKey(input.primaryPublicKey as string, key.publicKey)

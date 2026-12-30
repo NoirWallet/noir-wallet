@@ -85,6 +85,29 @@ test('binds a strict native transfer intent to the active NEAR account index', a
   expect(calls).toHaveLength(1)
 })
 
+test('allows an inactive review only for a Mainnet software account', async () => {
+  const mainnet = 'near:mainnet'
+  const mainnetAccount = { ...chainAccount, scope: { ...chainAccount.scope, chainId: mainnet } }
+  const allowed = async context => {
+    const { calls, controller } = setup({ ...activeContext, ...context })
+    const network = context.chainAccount ? mainnet : chainId
+    await controller.prepare(
+      { assetId: `${network}/slip44:397`, recipient: 'cc'.repeat(32), amountRaw: '1' },
+      undefined,
+      { stationPaysGas: true, allowInactiveSender: true }
+    )
+    return calls[0][1].allowInactiveSender === true
+  }
+  expect(await allowed({ chainAccount: mainnetAccount })).toBe(true)
+  expect(await allowed({})).toBe(false)
+  for (const keyDomainSource of [
+    { kind: 'hardware', vendor: 'ledger', capabilities: ['near'] },
+    { kind: 'private-key', chainFamily: 'near' }
+  ]) {
+    expect(await allowed({ chainAccount: mainnetAccount, keyDomainSource })).toBe(false)
+  }
+})
+
 test('rechecks dApp authorization inside the serialized NEAR approval boundary', async () => {
   const { calls, controller } = setup()
   await expect(

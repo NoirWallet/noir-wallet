@@ -186,6 +186,7 @@ export function TaskFundingApproval(props: SiteApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={actionName(view, t)}
           description={
             view

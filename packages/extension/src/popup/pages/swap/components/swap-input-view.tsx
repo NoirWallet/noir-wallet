@@ -6,7 +6,6 @@ import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-key
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
-import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
@@ -36,7 +35,9 @@ import {
   NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
   readNearBalanceShortage,
-  SWAP_PROVIDER_UNAVAILABLE
+  SWAP_APPROVAL_FAILED,
+  SWAP_PROVIDER_UNAVAILABLE,
+  SWAP_SLIPPAGE_SUGGESTION
 } from '@/services/swap/swap-quote-error-message'
 import {
   Dialog,
@@ -683,6 +684,7 @@ export function SwapInputView({
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const suggestSlippage = quoteError === SWAP_SLIPPAGE_SUGGESTION
   const outputSymbol = (token: SwapToken | null | undefined, fallbackSymbol?: string) =>
     catalogSymbols
       ? formatSymbol(token?.symbol ?? fallbackSymbol)
@@ -968,12 +970,12 @@ export function SwapInputView({
           />
         ) : !isQuoting && isNearAccessKeyUnavailableMessage(quoteError) ? (
           <NearAccessKeyUnavailableNotice message={quoteError} className="mt-2" />
-        ) : !isQuoting && quoteError === EVM_MINIMUM_RETURN_NOTICE ? (
+        ) : !isQuoting && (suggestSlippage || quoteError === SWAP_APPROVAL_FAILED) ? (
           <TransactionNotice
-            message={t('swap.slippageExceeded')}
-            tone="error"
-            onRetry={onAdjustSlippage}
-            retryLabel={t('swap.adjustSlippage')}
+            message={t('swap.unableToSwap')}
+            tone={suggestSlippage ? 'warning' : 'error'}
+            onRetry={suggestSlippage ? onAdjustSlippage : onRetryQuote}
+            retryLabel={suggestSlippage ? t('swap.tryAdjustingSlippage') : undefined}
             className="mt-2"
           />
         ) : !isQuoting && quoteError ? (

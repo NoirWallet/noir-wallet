@@ -98,7 +98,10 @@ test.describe('EVM RPC client', () => {
     const sequenceError = { code: 3, message: `execution reverted: ${ADDRESS}`, data: '0x08c379a0' }
     const minimumReturn = { code: 3, message: 'execution reverted: Min return not reached' }
     for (const [failedSimulation, cause, minimumReturnNotMet] of [
-      [simulationResponse({ approvalReturnData: `0x${'0'.repeat(64)}` }), undefined],
+      [
+        simulationResponse({ approvalReturnData: `0x${'0'.repeat(64)}` }),
+        { status: '0x1', returnData: `0x${'0'.repeat(64)}` }
+      ],
       [simulationResponse({ swap: { status: '0x0', error: swapError } }), swapError],
       [{ error: sequenceError }, sequenceError],
       [simulationResponse({ swap: { status: '0x0', error: minimumReturn } }), minimumReturn, true],
@@ -456,11 +459,7 @@ test.describe('EVM RPC client', () => {
     expect(transport.requests.map(item => item.request)).toMatchObject([
       {
         method: 'eth_call',
-        params: [
-          { from: ADDRESS, to: USDC, value: '0x0', data: '0xa9059cbb' },
-          'pending',
-          balance
-        ]
+        params: [{ from: ADDRESS, to: USDC, value: '0x0', data: '0xa9059cbb' }, 'pending', balance]
       },
       {
         method: 'eth_estimateGas',

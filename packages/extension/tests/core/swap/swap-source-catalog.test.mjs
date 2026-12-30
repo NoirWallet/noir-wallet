@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { RheaSwapCatalog } from '../../../src/services/swap/rhea/rhea-swap-catalog.ts'
-import { toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
+import { parseRheaSwapToken, toRheaSwapToken } from '../../../src/services/swap/rhea/index.ts'
 import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
 import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
@@ -285,4 +285,64 @@ it('shares a repaired destination snapshot and retains it after a failed explici
   assert.equal(calls, 3)
   assert.deepEqual(await catalog.listTokens(request), repaired)
   assert.equal(calls, 3)
+})
+
+it('gives empty NEAR catalog rows a protocol id and keeps the two rNEAR contracts distinct', () => {
+  const rows = normalizeFromTokenList(
+    {
+      official: {
+        address: 'lst.rhealab.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'lst.rhealab.near',
+        decimals: 24,
+        symbol: 'rNEAR',
+        platform: 'rhea'
+      },
+      other: {
+        address: 'lst100.ref-dev-team.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'lst100.ref-dev-team.near',
+        decimals: 24,
+        symbol: 'rNEAR',
+        platform: 'rhea'
+      },
+      bridge: {
+        address: 'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near',
+        assetId: '',
+        blockchain: 'near',
+        contractAddress: 'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near',
+        decimals: 8,
+        symbol: 'DARK',
+        platform: 'rhea'
+      },
+      zec: {
+        address: 'zec.omft.near',
+        assetId: '1cs_v1:near:nep141:zec.omft.near',
+        blockchain: 'near',
+        contractAddress: 'zec.omft.near',
+        decimals: 8,
+        symbol: 'ZEC',
+        platform: 'nearIntents'
+      }
+    },
+    900001
+  )
+  const tokens = Object.fromEntries(rows.map(row => [row.contractAddress, toRheaSwapToken(row)]))
+
+  assert.equal(tokens['lst.rhealab.near'].assetId, 'nep141:lst.rhealab.near')
+  assert.equal(tokens['lst100.ref-dev-team.near'].assetId, 'nep141:lst100.ref-dev-team.near')
+  assert.equal(
+    tokens['sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near'].assetId,
+    'sol-0xd31e793eff8104551603bfac6e1222af303d4c5b.omdep.near'
+  )
+  assert.equal(tokens['zec.omft.near'].assetId, '1cs_v1:near:nep141:zec.omft.near')
+  assert.equal(
+    parseRheaSwapToken({
+      ...tokens['lst.rhealab.near'],
+      assetId: 'lst.rhealab.near'
+    }).assetId,
+    'nep141:lst.rhealab.near'
+  )
 })

@@ -41,6 +41,7 @@ import {
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
 } from '@/services/clients/near-intents/confidential/near-quote'
+import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import {
   ConfidentialFundingApiError,
   isRecord,
@@ -501,7 +502,7 @@ function parseSession(value: unknown, previous?: ConfidentialSession): Confident
 export class ConfidentialFundingApi {
   constructor(
     private readonly config: ConfidentialFundingNetworkConfig,
-    private readonly nearRpcUrl: string,
+    private readonly viewNearContract: NearReadRpc['viewFunction'],
     private readonly accessTokens: RheaAccessTokens,
     private readonly historyRequestOrigin: string | undefined = globalThis.location?.origin
   ) {}
@@ -737,29 +738,7 @@ export class ConfidentialFundingApi {
     signerId: string,
     signerChainFamily: 'evm' | 'near' = 'evm'
   ): Promise<Readonly<{ standard: 'erc191' | 'nep413'; payload: string; expiresAt: number }>> {
-    const response = await requestConfidential(this.nearRpcUrl, {
-      json: {
-        jsonrpc: '2.0',
-        id: 'confidential-auth-salt',
-        method: 'query',
-        params: {
-          request_type: 'call_function',
-          finality: 'final',
-          account_id: INTENTS_CONTRACT,
-          method_name: 'current_salt',
-          args_base64: 'e30='
-        }
-      }
-    })
-    if (
-      !isRecord(response) ||
-      !isRecord(response.result) ||
-      !Array.isArray(response.result.result)
-    ) {
-      throw new Error('NEAR Intents nonce salt response is invalid')
-    }
-    const encoded = String.fromCharCode(...response.result.result.map(Number))
-    const saltHex = JSON.parse(encoded) as unknown
+    const saltHex = await this.viewNearContract(INTENTS_CONTRACT, 'current_salt', {})
     if (typeof saltHex !== 'string' || !/^[0-9a-fA-F]{8}$/.test(saltHex)) {
       throw new Error('NEAR Intents nonce salt is invalid')
     }

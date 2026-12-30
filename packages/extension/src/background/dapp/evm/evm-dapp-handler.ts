@@ -50,7 +50,7 @@ import type {
   EvmDAppPrivateTransferPreparation
 } from './evm-dapp-private-transfer'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
-import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 import { replaceErc20ApproveAmount } from '@/infrastructure/chains/evm/erc20-approve-amount'
 import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed-data-copy'
 import {

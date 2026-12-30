@@ -302,8 +302,8 @@ export const contentScriptHandlers: RuntimeHandlerMap = {
         if (!backgroundServices.rheaSwapSessions) throw new Error('RHEA Swap is unavailable')
         return backgroundServices.rheaSwapSessions.readQuoteSecurityContext(quoteHandle)
       },
-      readPendingSwapDeposits: async quoteHandle =>
-        backgroundState.swapActions?.readNearPendingDeposits(quoteHandle) ?? null,
+      readPendingSwapFunding: async quoteHandle =>
+        backgroundState.swapActions?.readNearPendingFunding(quoteHandle) ?? null,
       readPendingNearTransfer: async transactionId =>
         chainRuntimes.near.controller()?.getPendingApproval(transactionId) ?? null,
       readConfidentialPlan: async planId => {

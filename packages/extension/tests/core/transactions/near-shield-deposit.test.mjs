@@ -16,6 +16,7 @@ import {
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/portfolio/confidential-balances.ts'
 import { NEAR_ML_DSA_VIEWER_UNAVAILABLE } from '../../../src/services/clients/crosschain-dex/protocol.ts'
+import { prepareNearIntentsDeposit } from '../../../src/infrastructure/chains/near/index.ts'
 import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
@@ -30,6 +31,9 @@ const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
   oneClickDirectApiUrl: 'https://direct.example.test/v0',
   rheaSwapApiUrl: 'https://example.test'
+}
+const unusedNearContractView = async () => {
+  throw new Error('NEAR contract view is unavailable')
 }
 const checksummedRecipient = '0x52908400098527886E0F7030069857D2E4169EE7'
 const lowercaseRecipient = checksummedRecipient.toLowerCase()
@@ -127,7 +131,7 @@ test('NEAR Shield quotes lowercase a confidential EVM recipient and omit order c
     return new Response(JSON.stringify(quoteBody(request)), { status: 200 })
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, {
       send: 'test-token',
       swap: 'swap-token'
     })
@@ -232,7 +236,7 @@ test('a NEAR Shield quote with a memo is rejected before use', async () => {
     )
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, {
       send: 'test-token',
       swap: 'swap-token'
     })
@@ -2249,7 +2253,7 @@ function principalIdentity(kind, chainId, loginKind) {
   }
 }
 
-function createPrincipalCoordinator(loginKind) {
+function createPrincipalCoordinator(loginKind, nearAdapter = {}) {
   const quotes = []
   const records = new Map()
   const plans = new Map()
@@ -2271,7 +2275,8 @@ function createPrincipalCoordinator(loginKind) {
     },
     assetMappings: [
       { assetId: `${principalEvmChainId}/slip44:60`, protocolAssetId: 'nep141:eth.omft.near' },
-      { assetId: 'near:mainnet/slip44:397', protocolAssetId: 'nep141:wrap.near' }
+      { assetId: 'near:mainnet/slip44:397', protocolAssetId: 'nep141:wrap.near' },
+      { assetId: 'near:mainnet/nep141:wrap.near', protocolAssetId: 'nep141:wrap.near' }
     ],
     store: {
       getSession: async () => ({
@@ -2373,7 +2378,8 @@ function createPrincipalCoordinator(loginKind) {
         async confirmDeposit() {
           throw new Error('confirm was not expected')
         },
-        async cancelDeposit() {}
+        async cancelDeposit() {},
+        ...nearAdapter
       },
       async broadcastSignedTransaction() {
         throw new Error('broadcast was not expected')
@@ -2470,6 +2476,96 @@ test('NEAR principal Shield deposits credit the NEAR account from every source c
   expect(confirmIdentities).toHaveLength(1)
   expect(confirmIdentities[0].kind).toBe('evm')
   expect(confirmIdentities[0].address).toBe(principalEvmAddress)
+})
+
+test('a Shield deposit reviewed for an inactive NEAR sender is replaced and never confirmed', async () => {
+  const block = { blockHash: '1'.repeat(32), blockHeight: 10 }
+  const noCost = { executionGas: '0', sendNotSirGas: '0', sendSirGas: '0' }
+  let active = false
+  let prepared = 0
+  const cancelled = []
+  const { coordinator, plans } = createPrincipalCoordinator('near', {
+    async prepareDeposit(input) {
+      const preparedTransfer = await prepareNearIntentsDeposit({
+        chainId: 'near:mainnet',
+        accountIndex: 0,
+        signerId: nearAccount,
+        publicKey: `ed25519:${encodeNearBase58(Buffer.from(nearAccount, 'hex'))}`,
+        depositAddress: input.recipient,
+        amountRaw: input.amountRaw,
+        wrapShortfall: false,
+        stationPaysGas: input.stationPaysGas,
+        allowInactiveSender: input.allowInactiveSender,
+        rpc: {
+          assertExpectedChain: async () => {},
+          getAccount: async accountId =>
+            active
+              ? {
+                  accountId,
+                  amountRaw: '9'.repeat(24),
+                  lockedRaw: '0',
+                  storageUsage: 182,
+                  ...block
+                }
+              : null,
+          getAccessKey: async (accountId, publicKey) =>
+            active
+              ? { accountId, publicKey, nonce: '1', permission: { kind: 'full-access' }, ...block }
+              : null,
+          getFinalBlock: async () => ({ hash: block.blockHash, height: block.blockHeight }),
+          getGasPrice: async () => '100000000',
+          getNativeTransferCostConfig: async () => ({
+            chainId: 'near:mainnet',
+            minGasPurchasePriceRaw: '1000000000',
+            accountCreationChargeRaw: '0',
+            storageAmountPerByteRaw: '10000000000000000000',
+            actionReceiptCreation: noCost,
+            transfer: noCost,
+            createAccount: noCost,
+            addFullAccessKey: noCost,
+            functionCall: noCost,
+            functionCallPerByte: noCost
+          }),
+          getFungibleTokenBalance: async (contractId, accountId) => ({
+            contractId,
+            accountId,
+            amountRaw: '1000',
+            ...block
+          }),
+          isFungibleTokenAccountRegistered: async () => true,
+          isTransferRecipientRegistered: async () => true
+        }
+      })
+      prepared += 1
+      return {
+        commandId: `command-near-${prepared}`,
+        payloadFingerprint: String(prepared).repeat(64),
+        expiresAt: principalNow + 60_000,
+        preparedTransfer
+      }
+    },
+    async cancelDeposit({ commandId }) {
+      cancelled.push(commandId)
+    }
+  })
+  const request = {
+    ...principalDeposit('near:mainnet', 'near:mainnet/nep141:wrap.near', 'nep141:wrap.near'),
+    stationPaysGas: true
+  }
+  await expect(coordinator.prepare(request)).rejects.toMatchObject({ code: 'sender-not-found' })
+  const reviewRequest = { ...request, allowInactiveSender: true }
+  const review = await coordinator.prepare(reviewRequest)
+  await expect(coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
+    /not active/
+  )
+  active = true
+  const replacement = await coordinator.prepare(reviewRequest)
+  expect(replacement.planId).not.toBe(review.planId)
+  expect(plans.has(review.planId)).toBe(false)
+  expect(cancelled).toContain('command-near-1')
+  await expect(
+    coordinator.confirm(replacement.planId, replacement.payloadFingerprint)
+  ).rejects.toThrow('confirm was not expected')
 })
 
 test('EVM principal Shield deposits credit the EVM account from every source chain', async () => {

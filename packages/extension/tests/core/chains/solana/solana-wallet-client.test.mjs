@@ -160,6 +160,15 @@ test('rejects malformed client inputs and non-canonical runtime errors', async (
   ).rejects.toMatchObject({ code: 'invalid-response' })
 })
 
+test('a Ledger signing timeout keeps the Ledger expiry sentence', () => {
+  expect(
+    mapSolanaWalletRuntimeError(new Error('Ledger request expired. Review this action again.'))
+  ).toEqual({
+    code: 'expired',
+    message: 'Ledger request expired. Review this action again.'
+  })
+})
+
 test('maps a Ledger signature rejection to the Solana send sentence', () => {
   expect(mapSolanaWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
     code: 'user-rejected',

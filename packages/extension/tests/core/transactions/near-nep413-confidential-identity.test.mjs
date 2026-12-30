@@ -6,6 +6,9 @@ import { ConfidentialFundingApi } from '../../../src/services/clients/near-inten
 import { confidentialSigningChainId } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'
 import { ChromeConfidentialFundingStore } from '../../../src/background/confidential/confidential-funding-store.ts'
+import { NEAR_NETWORKS } from '../../../src/config/networks.ts'
+import { createConfiguredNearRpcClient } from '../../../src/infrastructure/chains/near/near-configured-rpc-client.ts'
+import { setActiveRpcRegistryDocument } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
 import {
   NEAR_MOVE_EVM_PRINCIPAL,
   planNearIncognitoCluster
@@ -68,6 +71,8 @@ function createNearSigner({
   accountIndex = 0,
   pea = PEA,
   hasKey = false,
+  delayFinalViews = 0,
+  commitFailure = false,
   loadContext,
   execution
 }) {
@@ -76,6 +81,7 @@ function createNearSigner({
   let broadcasts = 0
   let derives = 0
   let registered = hasKey
+  let remainingDelayedViews = delayFinalViews
   const signature = Buffer.from(new Uint8Array(64).fill(7)).toString('base64')
   const client = {
     async deriveNearPea() {
@@ -111,15 +117,23 @@ function createNearSigner({
       if (contract !== 'intents.near' || method !== 'has_public_key') {
         throw new Error('unexpected NEAR view')
       }
-      return registered
+      if (!registered) return false
+      if (remainingDelayedViews > 0) {
+        remainingDelayedViews -= 1
+        return false
+      }
+      return true
     },
     async getAccessKey() {
       return { nonce: '4', blockHash: 'block-hash', permission: { kind: 'full-access' } }
     },
     async broadcastSignedTransactionAndWait() {
       broadcasts += 1
+      if (commitFailure) {
+        return { status: { Failure: { error_message: 'add_public_key failed' } } }
+      }
       registered = true
-      return {}
+      return { status: { SuccessValue: '' } }
     }
   }
   const signer = new ConfidentialFundingSigner(unusedEvm, unexpectedEvmContext, undefined, {
@@ -171,11 +185,8 @@ test('selects a NEAR signing chain only after both sides miss eip155', () => {
 
 test('creates a nep413 auth payload whose signer_id is the NEAR account', async () => {
   const originalFetch = globalThis.fetch
-  const salt = [...JSON.stringify('aabbccdd')].map(character => character.charCodeAt(0))
-  globalThis.fetch = async () =>
-    new Response(JSON.stringify({ jsonrpc: '2.0', result: { result: salt } }), { status: 200 })
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, async () => 'aabbccdd', {
       send: 'swap-jwt',
       swap: 'swap-jwt'
     })
@@ -228,6 +239,92 @@ test('creates a nep413 auth payload whose signer_id is the NEAR account', async 
     await api.submitWithdraws(request, 'near')
     await api.submitWithdraws(request)
     expect(bodies.map(body => body.signer_chain_family)).toEqual(['near', 'evm'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Shield login salt fails over when Fastnear returns 429', async () => {
+  setActiveRpcRegistryDocument(null)
+  const originalFetch = globalThis.fetch
+  const salt = [...JSON.stringify('aabbccdd')].map(character => character.charCodeAt(0))
+  const calls = []
+  const blockHash = '11111111111111111111111111111111'
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const body = JSON.parse(init.body)
+    calls.push({
+      host: new URL(url).host,
+      method: body.method,
+      methodName: body.params?.method_name
+    })
+    if (url.includes('free.rpc.fastnear.com')) {
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    if (body.method === 'status') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          sync_info: { latest_block_hash: blockHash }
+        }
+      })
+    }
+    if (body.method === 'genesis_config') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          genesis_height: NEAR_NETWORKS.mainnet.genesisHeight,
+          genesis_time: NEAR_NETWORKS.mainnet.genesisTime
+        }
+      })
+    }
+    if (body.method === 'block') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          header: {
+            height: NEAR_NETWORKS.mainnet.genesisHeight,
+            hash: NEAR_NETWORKS.mainnet.genesisHash
+          }
+        }
+      })
+    }
+    if (body.params?.method_name === 'current_salt') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          block_hash: blockHash,
+          block_height: 1,
+          logs: [],
+          result: salt
+        }
+      })
+    }
+    return Response.json({ jsonrpc: '2.0', id: body.id, result: {} })
+  }
+  try {
+    const nearRpc = createConfiguredNearRpcClient({
+      chainId: NEAR_NETWORKS.mainnet.chainId,
+      rpcUrl: NEAR_NETWORKS.mainnet.rpcUrl
+    })
+    const api = new ConfidentialFundingApi(apiConfig, nearRpc.viewFunction.bind(nearRpc), {
+      send: 'swap-jwt',
+      swap: 'swap-jwt'
+    })
+    const near = await api.createAuthPayload(NAMED, 'near')
+    expect(near.standard).toBe('nep413')
+    expect(JSON.parse(JSON.parse(near.payload).message).signer_id).toBe(NAMED)
+    expect(
+      calls.some(
+        call => call.host === 'nearinner.deltarpc.com' && call.methodName === 'current_salt'
+      )
+    ).toBe(true)
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -292,6 +389,40 @@ test('implicit NEAR accounts skip add_public_key and named accounts register a m
   })
   expect(named.counts()).toMatchObject({ views: 3, broadcasts: 1 })
   expect(named.prepares.filter(payload => payload.kind === 'near-transaction')).toHaveLength(1)
+})
+
+test('named NEAR accounts wait until a delayed Intents public key becomes visible', async () => {
+  const named = createNearSigner({
+    address: NAMED,
+    source: { kind: 'software' },
+    delayFinalViews: 1
+  })
+  const identity = await named.signer.resolveIdentity('near:mainnet')
+  const signed = await named.signer.signMessage({
+    identity,
+    chainId: 'near:mainnet',
+    payload: authEnvelope(NAMED)
+  })
+  expect(signed.standard).toBe('nep413')
+  expect(named.counts().broadcasts).toBe(1)
+  expect(named.prepares.filter(payload => payload.kind === 'near-transaction')).toHaveLength(1)
+})
+
+test('named NEAR accounts report a failed add_public_key commit', async () => {
+  const named = createNearSigner({
+    address: NAMED,
+    source: { kind: 'software' },
+    commitFailure: true
+  })
+  const identity = await named.signer.resolveIdentity('near:mainnet')
+  await expect(
+    named.signer.signMessage({
+      identity,
+      chainId: 'near:mainnet',
+      payload: authEnvelope(NAMED)
+    })
+  ).rejects.toThrow('NEAR add_public_key transaction failed')
+  expect(named.counts().broadcasts).toBe(1)
 })
 
 test('rejects hardware and non-zero imported NEAR keys before deriving a confidential identity', async () => {

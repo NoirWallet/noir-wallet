@@ -2,7 +2,10 @@ import { padEvmGasEstimate } from '@/core/chains/evm/fee-selection'
 import { isPlainRecord as isRecord, hasAllowedKeys as hasExactKeys } from '@/lib/record'
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
-import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
+import {
+  EVM_APPROVAL_SIMULATION_NOTICE,
+  EVM_MINIMUM_RETURN_NOTICE
+} from '@/core/chains/evm/runtime-contract'
 import { parseChainId } from '@/core/chains/registry'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
@@ -57,9 +60,11 @@ export class EvmSequentialSimulationRevertedError extends Error {
 
   constructor(cause?: unknown, call: 'approval' | 'swap' | 'sequence' = 'sequence') {
     super(
-      call !== 'approval' && isRecord(cause) && isEvmMinimumReturnRevert(cause.code, cause.message)
-        ? EVM_MINIMUM_RETURN_NOTICE
-        : 'The approval or Swap transaction reverted during simulation.',
+      call === 'approval'
+        ? EVM_APPROVAL_SIMULATION_NOTICE
+        : isRecord(cause) && isEvmMinimumReturnRevert(cause.code, cause.message)
+          ? EVM_MINIMUM_RETURN_NOTICE
+          : 'The approval or Swap transaction reverted during simulation.',
       isRecord(cause) ? { cause } : undefined
     )
   }
@@ -378,19 +383,15 @@ function readSequentialSimulation(
   if (!isRecord(preceding) || !isRecord(transaction)) return null
   const simulatedBlock = parseQuantity(number, 'simulation block number')
   if (simulatedBlock !== block && simulatedBlock !== block + 1n) return null
-  if (preceding.status === '0x0') {
+  if (preceding.status !== '0x0' && preceding.status !== '0x1') return null
+  if (preceding.status === '0x0' || preceding.returnData === `0x${'0'.repeat(64)}`) {
+    const cause = isRecord(preceding.error)
+      ? preceding.error
+      : { status: preceding.status, returnData: preceding.returnData }
     return {
       kind: 'approval-reverted',
       block: simulatedBlock,
-      error: new EvmSequentialSimulationRevertedError(preceding.error, 'approval')
-    }
-  }
-  if (preceding.status !== '0x1') return null
-  if (preceding.returnData === `0x${'0'.repeat(64)}`) {
-    return {
-      kind: 'approval-reverted',
-      block: simulatedBlock,
-      error: new EvmSequentialSimulationRevertedError()
+      error: new EvmSequentialSimulationRevertedError(cause, 'approval')
     }
   }
   if (transaction.status === '0x0') {

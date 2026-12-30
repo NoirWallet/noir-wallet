@@ -14,7 +14,7 @@ import {
   isAmountDraft
 } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
-import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { presentSigningTimeout, signingFailureMessage } from '@/services/hardware/signing-error'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
@@ -1056,7 +1056,10 @@ export function ConfidentialSendForm({
         setError(
           result.kind === 'checked'
             ? t('send.reviewAgain')
-            : (signingFailureMessage(result.cause) ?? classifyError(result.cause).userMessage)
+            : presentSigningTimeout(
+                signingFailureMessage(result.cause) ?? classifyError(result.cause).userMessage,
+                t
+              )
         )
       } else if (result.kind === 'recovered' && result.status === 'pending') {
         setUncertain(true)
@@ -1433,6 +1436,7 @@ export function ConfidentialSendForm({
           }
           submissionTitle={feeState?.submission?.submissionTitle}
           submissionDescription={feeState?.submission?.submissionDescription}
+          submissionAmount={feeState?.submission?.submissionAmount}
           cancelDisabled={false}
           preparing={refreshingReview}
           onCancel={() => void cancelReview()}

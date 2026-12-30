@@ -1,6 +1,7 @@
 import { createNearWalletRuntimeError, type NearWalletRuntimeError } from '@/core/chains/near'
 import { NearRpcError, NearTransferError } from '@/infrastructure/chains/near'
 import { isUserRejectedSigning } from '@/lib/signing-rejection'
+import { isLedgerSigningExpiryMessage } from '@/lib/signing-timeout'
 
 export function mapNearWalletRuntimeError(error: unknown): NearWalletRuntimeError {
   if (error instanceof NearTransferError) {
@@ -27,6 +28,9 @@ export function mapNearWalletRuntimeError(error: unknown): NearWalletRuntimeErro
   }
   if (error instanceof Error && /no (?:usable )?NEAR ChainAccount/i.test(error.message)) {
     return createNearWalletRuntimeError('account-unavailable')
+  }
+  if (error instanceof Error && isLedgerSigningExpiryMessage(error.message)) {
+    return Object.freeze({ code: 'expired' as const, message: error.message })
   }
   if (error instanceof Error && /expired/i.test(error.message)) {
     return createNearWalletRuntimeError('expired')

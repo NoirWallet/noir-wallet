@@ -93,6 +93,7 @@ import { estimateNearNativeSwapMaximum } from '@/services/swap/rhea/route-maximu
 import {
   presentNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE,
+  SWAP_APPROVAL_FAILED,
   SWAP_PROVIDER_UNAVAILABLE
 } from '@/services/swap/swap-quote-error-message'
 import type { SwapQuoteRefreshTarget } from '@/services/swap/swap-page-model'
@@ -190,6 +191,7 @@ export function usePublicIncognitoSwap(
   const sequence = useRef(0)
   const lastRequestedKey = useRef<string | null>(null)
   const reviewRefreshTarget = useRef<SwapQuoteRefreshTarget | null>(null)
+  const prepareRequoteKey = useRef<string | null>(null)
   const autoReviewStartedScope = useRef<string | null>(null)
   const sourceMode: 'private' | 'main' = domain === 'private' ? 'private' : 'main'
   const purpose: 'private-swap' | 'wallet-swap' =
@@ -1324,7 +1326,8 @@ export function usePublicIncognitoSwap(
       if (getState().quoteError === SWAP_PROVIDER_UNAVAILABLE) {
         inputQuote.selectedProvider.current = null
       }
-      if (getState().viewStep === 'review') {
+      if (getState().quoteError === SWAP_APPROVAL_FAILED) prepareRequoteKey.current = null
+      if (getState().viewStep === 'review' || prepareRequoteKey.current === liveQuoteRequest?.key) {
         // The quote hook ignores review-step ticks unless this target is set.
         const target = createSwapQuoteRefreshTarget(liveQuoteRequest)
         if (!target) return
@@ -1388,6 +1391,7 @@ export function usePublicIncognitoSwap(
     sourceCapabilities,
     sequence,
     reviewRefreshTarget,
+    prepareRequoteKey,
     purpose,
     session,
     customFee: gasCustomFee

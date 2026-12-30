@@ -12,6 +12,7 @@ import {
 } from '@/services/swap/swap-quote-error-message'
 import { localizedQuoteAction, insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { isSwapAwaitingBroadcastMessage } from '@/services/swap/rhea/rhea-swap-client'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { TransactionReviewView } from './TransactionReviewView'
@@ -36,6 +37,7 @@ export function CrossChainSendReviewView({
   submitting,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   cancelDisabled,
   reviewedQuoteReady,
   quoteExpired,
@@ -73,6 +75,7 @@ export function CrossChainSendReviewView({
   readonly submitting?: boolean
   readonly submissionTitle?: string
   readonly submissionDescription?: string
+  readonly submissionAmount?: GasStationSubmissionAmount
   readonly cancelDisabled?: boolean
   readonly reviewedQuoteReady: boolean
   readonly quoteExpired: boolean
@@ -276,6 +279,7 @@ export function CrossChainSendReviewView({
       submitting={submitting ?? isSending}
       submissionTitle={submissionTitle}
       submissionDescription={submissionDescription}
+      submissionAmount={submissionAmount}
       cancelDisabled={cancelDisabled}
       onCancel={onCancel}
     />

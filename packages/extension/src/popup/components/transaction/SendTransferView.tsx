@@ -321,7 +321,8 @@ export function SendTransferView({
             <TransactionNotice message={notice} tone="warning" className="mt-3" />
           ) : undefined,
           submissionTitle: feeState?.submission?.submissionTitle,
-          submissionDescription: feeState?.submission?.submissionDescription
+          submissionDescription: feeState?.submission?.submissionDescription,
+          submissionAmount: feeState?.submission?.submissionAmount
         }
       }}
     />

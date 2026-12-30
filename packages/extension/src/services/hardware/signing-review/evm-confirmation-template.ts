@@ -5,7 +5,7 @@ import type {
   SigningSummary
 } from '@/core/keyring/domain'
 import { english, type Translator } from '@/i18n/translator'
-import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 import { unlimitedSpendingCapRaw } from '@/infrastructure/chains/evm/erc20-approve-amount'
 import { decodeEvmPermitReview } from '@/infrastructure/chains/evm/evm-permit-review'
 import { isDisplayedErc20Symbol } from '@/core/chains/evm/displayed-erc20-metadata'
@@ -13,6 +13,7 @@ import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed
 import {
   evmPersonalMessageReview,
   evmTypedDataReview,
+  formatEvmTypedDataMessageRows,
   type EvmReviewPresentationOptions
 } from './protocol-review'
 import type { SigningSummaryReviewPresentation, TokenAuthorizationReview } from './review-model'
@@ -238,7 +239,7 @@ function presentTypedData(
   t: Translator
 ): EvmDappConfirmation {
   const reviewed = evmTypedDataReview(summary, presentation, t)
-  const rows = messageRows(reviewed)
+  const rows = formatEvmTypedDataMessageRows(summary, presentation, t)
   const copyText = evmTypedDataJsonForDigest(summary, copy)
   if (decodeEvmPermitReview(summary) && reviewed.tokenAuthorization) {
     return {

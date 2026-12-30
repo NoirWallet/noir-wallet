@@ -1,15 +1,14 @@
-import { isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 import { normalizeGasStationBindingAddress } from './supported-chains'
 
 export interface GasStationWithdrawAddress {
   readonly value: string
   readonly privacy: string
+  readonly preferredForReceive?: boolean
 }
 
 /**
- * Named NEAR accounts also store the same-key implicit receive address.
- * Withdrawal binds and pays only the current named account. Implicit-only
- * wallets keep that implicit identity because it is the account itself.
+ * NEAR withdrawal binds and pays the current account identity. Named and bound
+ * implicit accounts also store the same-key derived implicit receive address.
  */
 export function selectGasStationWithdrawAddresses(
   family: string,
@@ -23,6 +22,14 @@ export function selectGasStationWithdrawAddresses(
     )
   ]
   if (family !== 'near') return unique
-  const named = unique.filter(address => !isNearImplicitAccountId(address))
-  return named.length > 0 ? named : unique
+  const preferred = [
+    ...new Set(
+      addresses
+        .filter(
+          address => address.privacy === 'transparent' && address.preferredForReceive === true
+        )
+        .map(address => normalizeGasStationBindingAddress(family, address.value))
+    )
+  ]
+  return preferred.length > 0 ? preferred : unique
 }

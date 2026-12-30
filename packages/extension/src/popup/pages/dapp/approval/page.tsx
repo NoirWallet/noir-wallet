@@ -54,7 +54,7 @@ export function Approval() {
       isEvmGasFunding: flags.isEvmGasFunding
     })
   )
-  const fees = useFees(requestState, flags)
+  const fees = useFees(requestState, flags, scope.currentNetwork, review)
   const privacy = usePrivacy(requestState, flags.isEvmTransaction, review.evmExecutionMode)
   const decision = useDecision(requestState, flags, fees, privacy)
   const onDecision = (approved: boolean) => void decision.handleDecision(approved)
@@ -113,7 +113,7 @@ export function Approval() {
   })
   if (signingReview) return signingReview
 
-  const taskProps = { data, domain: site.domain, pageUrl: site.pageUrl }
+  const taskProps = { data, domain: site.domain, pageUrl: site.pageUrl, favicon: site.favicon }
   const promptProps = { ...taskProps, isLoading, onDecision }
   if (action === 'taskAuthorization') return <TaskAuthorizationApproval {...promptProps} />
   if (action === 'taskFunding') return <TaskFundingApproval {...promptProps} />

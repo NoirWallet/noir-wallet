@@ -40,6 +40,10 @@ import {
   parseRheaSwapQuoteRequest
 } from '../../../src/core/swap/rhea-swap-request.ts'
 
+const unusedNearContractView = async () => {
+  throw new Error('NEAR contract view is unavailable')
+}
+
 const sourceAsset = Object.freeze({
   chain: 'zcash',
   address: 'nep141:zec.omft.near',
@@ -153,7 +157,10 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     let status = null
     const reads = []
     const adapter = new OneClickSwapProvider(
-      new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
+      new ConfidentialFundingApi(config, unusedNearContractView, {
+        send: 'send-jwt',
+        swap: 'swap-jwt'
+      }),
       async input => {
         reads.push(input)
         return status
@@ -404,7 +411,10 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
   }
   try {
     const adapter = new OneClickSwapProvider(
-      new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
+      new ConfidentialFundingApi(config, unusedNearContractView, {
+        send: 'send-jwt',
+        swap: 'swap-jwt'
+      }),
       async () => {
         throw new Error('Order status is not read while quoting a NEAR confidential deposit')
       },
@@ -532,7 +542,10 @@ test('names the Shield account on a live NEAR Directly withdraw quote', async ()
   }
   try {
     const adapter = new OneClickSwapProvider(
-      new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
+      new ConfidentialFundingApi(config, unusedNearContractView, {
+        send: 'send-jwt',
+        swap: 'swap-jwt'
+      }),
       async () => {
         throw new Error('Order status is not read while quoting a NEAR confidential withdraw')
       },
@@ -1635,7 +1648,7 @@ test('public cross-chain cover quotes through 1click with the same-chain cover b
           oneClickDirectApiUrl: 'https://example.test/1click',
           rheaSwapApiUrl: 'https://example.test'
         },
-        '',
+        unusedNearContractView,
         { send: 'send-jwt', swap: 'swap-jwt' }
       ),
       async () => null,

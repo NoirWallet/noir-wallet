@@ -756,6 +756,14 @@ export class NearMultichainSigningClient {
     )
   }
 
+  refreshExpiry(
+    keyDomainId: KeyDomainId,
+    commandId: SigningCommandId,
+    deadlineAt?: number
+  ): number | null {
+    return this.commands.refreshExpiry(keyDomainId, commandId, deadlineAt)
+  }
+
   async cancel(
     keyDomainId: KeyDomainId,
     commandId: SigningCommandId,
@@ -826,7 +834,11 @@ async function locateStoredNearSigner(input: {
   const wallet = nearTransferSigningWallet({
     walletKind: source.kind,
     nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
-    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+    implicitAddress: readStoredNearImplicitAddress(
+      snapshot.addresses,
+      chainAccount.id,
+      chainAccount.identity.value
+    )
   })
   try {
     const resolved = await nearAccessKeys.resolveSigner(

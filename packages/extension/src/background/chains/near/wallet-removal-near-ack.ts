@@ -105,7 +105,13 @@ export async function decideWalletRemovalNearAck(
   }
 
   const wordCount = keyDomain.source.mnemonicWordCount === 24 ? 24 : 12
-  const implicitAddress = readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+  const identity =
+    chainAccount.identity.kind === 'account-identifier' ? chainAccount.identity.value : ''
+  const implicitAddress = readStoredNearImplicitAddress(
+    snapshot.addresses,
+    chainAccount.id,
+    identity
+  )
   const nearAccountId =
     chainAccount.identity.kind === 'account-identifier'
       ? chainAccount.identity.value

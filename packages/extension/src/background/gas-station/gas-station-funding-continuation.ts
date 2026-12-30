@@ -44,6 +44,8 @@ export interface GasStationFundingContinuationDeps {
   readonly combined: CombinedEvmSwap | null
   readonly confidential: () => ConfidentialFundingCoordinator | null
   readonly openHardwareSignTab: (transactionId: string) => Promise<void>
+  /** Resolves once the funded account can sign, which takes a moment when funding created it. */
+  readonly waitForNearAccount: (accountId: string) => Promise<void>
 }
 
 function originHash(graph: {
@@ -605,6 +607,11 @@ export async function continueGasStationFunding(
         status: recovered.status
       }
     }
+  }
+  if (chainFamilyForId(task.chainId) === 'near') {
+    await deps.waitForNearAccount(task.recipient)
+    // The wallet can lock or switch accounts during the wait.
+    await assertContinuationScope(task, deps)
   }
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
   if (task.continuation.kind === 'near-private-send') return continueNearPrivateSend(task, deps)

@@ -33,6 +33,8 @@ import {
   presentNearBalanceShortage,
   readNearBalanceShortage
 } from '@/services/swap/swap-quote-error-message'
+import { presentSigningTimeout } from '@/services/hardware/signing-error'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
 
@@ -77,6 +79,8 @@ interface SwapReviewViewProps {
   submitting?: boolean
   submissionTitle?: string
   submissionDescription?: string
+  /** Shown instead of the transaction amount during submission. */
+  submissionAmount?: GasStationSubmissionAmount
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
   onRetryPreparation?: () => void
@@ -152,6 +156,7 @@ export function SwapReviewView({
   submitting,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   appFee,
   preparationError,
   onRetryPreparation,
@@ -253,7 +258,15 @@ export function SwapReviewView({
               </div>
             ) : null}
             <DetailItem label={t('send.amount')}>
-              <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
+              {submissionAmount ? (
+                <AmountDisplay
+                  value={submissionAmount.value}
+                  symbol={submissionAmount.symbol}
+                  profile="fee"
+                />
+              ) : (
+                <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
+              )}
             </DetailItem>
             <DetailItem label={t('activity.expected')}>
               <AmountDisplay
@@ -545,7 +558,10 @@ export function SwapReviewView({
           <NearAccessKeyUnavailableNotice message={preparationError} className="mt-3" />
         ) : preparationError ? (
           <TransactionNotice
-            message={presentNearBalanceShortage(preparationError, t)}
+            message={presentSigningTimeout(
+              presentNearBalanceShortage(preparationError, t) ?? preparationError,
+              t
+            )}
             tone={nearBalanceShortage ? 'warning' : 'error'}
             className="mt-3"
           />

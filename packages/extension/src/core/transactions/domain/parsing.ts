@@ -221,7 +221,8 @@ const intentDetailParsers: {
   protocol: parseTransactionProtocolBinding,
   shield: parseShieldIntent,
   evm: parseEvmIntent,
-  nearAction: parseNearAction
+  nearAction: parseNearAction,
+  evmApproval: parseEvmApproval
 }
 
 const intentDetailKeys = Object.keys(intentDetailParsers) as (keyof TransactionIntentDetails)[]
@@ -276,6 +277,26 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
       ? {}
       : { recipient: parseParty(value.recipient, 'recipient') }),
     ...parseIntentDetails(value)
+  })
+}
+
+function parseEvmApproval(value: unknown): TransactionIntentDetails['evmApproval'] {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['schemaVersion', 'spender', 'amountRaw']) ||
+    value.schemaVersion !== 1 ||
+    typeof value.spender !== 'string' ||
+    !/^0x[0-9a-fA-F]{40}$/.test(value.spender) ||
+    typeof value.amountRaw !== 'string' ||
+    !RAW_AMOUNT_PATTERN.test(value.amountRaw) ||
+    BigInt(value.amountRaw) > (1n << 256n) - 1n
+  ) {
+    throw new Error('Invalid EVM approval intent')
+  }
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    spender: value.spender,
+    amountRaw: value.amountRaw
   })
 }
 

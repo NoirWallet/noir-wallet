@@ -3,7 +3,7 @@ import type { AccountNetworksCatalogView } from '@/services/account/account-netw
 import type { FullDetailScope } from '../hooks/use-scope'
 
 export function walletRemoval(
-  { walletId, accountId, wallet, accountName, isHardwareWallet }: FullDetailScope,
+  { walletId, accountId, wallet, accountName, isHardwareWallet, isLedgerWallet }: FullDetailScope,
   catalog: AccountNetworksCatalogView | null,
   t: Translator
 ) {
@@ -18,7 +18,9 @@ export function walletRemoval(
   }
 
   const warning = isHardwareWallet
-    ? t('account.removeHardwareWarning', { name: wallet?.name ?? current.walletDisplayName })
+    ? t('account.removeHardwareWarning', {
+        name: isLedgerWallet ? accountName : (wallet?.name ?? current.walletDisplayName)
+      })
     : t('account.removeImportedWarning', { name: accountName })
   return {
     kind: 'wallet',

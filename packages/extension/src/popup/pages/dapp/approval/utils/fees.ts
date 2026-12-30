@@ -1,7 +1,10 @@
 import { parseNetworkFeeTier } from '@/core/transactions/domain'
 import { type EvmFeeSelection, parseEvmFeeSelection } from '@/core/chains/evm/fee-selection'
 
-export function readNativeCurrency(data: any): {
+export function readNativeCurrency(
+  data: any,
+  fallback?: { decimals: number; symbol: string }
+): {
   readonly decimals: number
   readonly symbol: string
 } {
@@ -10,9 +13,11 @@ export function readNativeCurrency(data: any): {
     data.nativeCurrency.decimals >= 0 &&
     data.nativeCurrency.decimals <= 255
       ? data.nativeCurrency.decimals
-      : 18
+      : (fallback?.decimals ?? 18)
   const symbol =
-    typeof data.nativeCurrency?.symbol === 'string' ? data.nativeCurrency.symbol : 'Native'
+    typeof data.nativeCurrency?.symbol === 'string'
+      ? data.nativeCurrency.symbol
+      : (fallback?.symbol ?? 'Native')
   return { decimals, symbol }
 }
 

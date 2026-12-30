@@ -40,6 +40,11 @@ export function NearNetworkSendForm({
   const { navigate } = useNavigate()
   const source = params.get('source') === 'incognito' ? 'incognito' : 'main'
   const [sendPrivately, setSendPrivately] = useState(source === 'incognito' || initialSendPrivately)
+  const [privacySwapType, setPrivacySwapType] = useState(flow.publicPrivateDraft?.swapType)
+  const togglePrivacy = () => {
+    setPrivacySwapType('EXACT_INPUT')
+    setSendPrivately(current => !current)
+  }
   const [draft, setDraft] = useState({
     recipient: initialRecipient ?? '',
     amount: initialAmount ?? ''
@@ -73,11 +78,12 @@ export function NearNetworkSendForm({
         accountState={{ scope, account, activeAccount, status: accountStatus }}
         initialRecipient={draft.recipient}
         initialAmount={draft.amount}
+        initialSwapType={privacySwapType}
         destinationNetworks={publicNetworks}
         onSelectDestinationNetwork={selectPublicNetwork}
         onSelectAsset={onSelectAsset}
         onDraftChange={setDraft}
-        onTogglePrivacy={source === 'incognito' ? undefined : () => setSendPrivately(false)}
+        onTogglePrivacy={source === 'incognito' ? undefined : togglePrivacy}
         onSubmitted={onSubmitted}
       />
     )
@@ -140,9 +146,7 @@ export function NearNetworkSendForm({
               recipient
             )
           }),
-        privacy: mainnetPrivateAsset
-          ? { checked: false, onChange: () => setSendPrivately(true) }
-          : undefined
+        privacy: mainnetPrivateAsset ? { checked: false, onChange: togglePrivacy } : undefined
       }}
     />
   )

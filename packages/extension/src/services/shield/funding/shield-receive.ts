@@ -3,11 +3,13 @@ import {
   type ExternalShieldDepositError
 } from './external-deposit'
 import type { Translator } from '@/i18n/translator'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { classifyError, NO_SWAP_ROUTE_NOTICE } from '@/lib/errors'
 import {
   ConfidentialFundingApiError,
   isRecord
 } from '@/services/clients/near-intents/confidential/http'
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 
 const NO_ROUTE = 'RECEIVE_NO_ROUTE'
 const INVALID_QUOTE = 'RECEIVE_INVALID_QUOTE'
@@ -32,10 +34,14 @@ export function shieldDepositErrorMessage(error: ExternalShieldDepositError, req
 }
 
 export function shieldReceiveFailureMessage(error: unknown, t: Translator): string {
+  const signing = signingFailureMessage(error)
+  if (signing) return signing
   if (error instanceof Error && 'depositStage' in error && error.depositStage === 'quote') {
     if (error.message === NO_ROUTE) return t('portfolio.receiveRouteUnavailable')
     if (error.message === INVALID_QUOTE) return t('portfolio.receiveVerificationFailed')
     return t('portfolio.receiveAddressFailed')
   }
-  return externalShieldDepositFailureMessage(error)
+  const message = externalShieldDepositFailureMessage(error)
+  const shortage = readNearBalanceShortage(message)
+  return shortage ? t('swap.notEnoughNear', shortage) : message
 }

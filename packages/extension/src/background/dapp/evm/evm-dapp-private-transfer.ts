@@ -456,7 +456,13 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
     if (this.exactOutputApi) return this.exactOutputApi
     const config = getConfidentialFundingNetworkConfig(this.options.network.networkMode)
     if (!config) throw new Error('Confidential exact-output transfers require mainnet')
-    this.exactOutputApi = new ConfidentialFundingApi(config, '', getRheaAccessTokens())
+    this.exactOutputApi = new ConfidentialFundingApi(
+      config,
+      async () => {
+        throw new Error('NEAR contract view is unavailable')
+      },
+      getRheaAccessTokens()
+    )
     return this.exactOutputApi
   }
 

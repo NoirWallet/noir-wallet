@@ -9,12 +9,10 @@ const storage = {
 globalThis.chrome = {
   storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
 }
-const {
-  buildAccountSwitcherGroups,
-  buildVisibleAccountList,
-  hasAccountMenuAddAction
-} = await import('../../../src/services/account/account-list-model.ts')
-const { importedAccountPreferenceKeys } = await import('../../../src/core/wallet/imported-account-preferences.ts')
+const { buildAccountSwitcherGroups, buildVisibleAccountList, hasAccountMenuAddAction } =
+  await import('../../../src/services/account/account-list-model.ts')
+const { importedAccountPreferenceKeys } =
+  await import('../../../src/core/wallet/imported-account-preferences.ts')
 
 const wallet = {
   id: 'wallet-1',
@@ -359,7 +357,7 @@ test('groups imported private keys while keeping their account identities and na
   assert.deepEqual(buildVisibleAccountList({ ...input, searchQuery: 'missing' }).regularEntries, [])
 })
 
-test('keeps different hardware wallets separate and groups retained and native accounts of one wallet', () => {
+test('groups Ledger accounts under one locked Ledger Wallet and keeps Keystone separate', () => {
   const retained = {
     ...wallet,
     keySource: 'ledger',
@@ -370,6 +368,7 @@ test('keeps different hardware wallets separate and groups retained and native a
     walletId,
     accountId,
     walletDisplayName: 'Custom device name',
+    walletCreatedAt: walletId === 'other-ledger' ? 40 : 100,
     walletSource: {
       kind: 'hardware',
       hardware: { vendor, firmwareProfile: vendor === 'ledger' ? 'multi-app' : 'multi-coin' }
@@ -379,6 +378,7 @@ test('keeps different hardware wallets separate and groups retained and native a
     hardware('wallet-1', 'account-1', 'ledger'),
     hardware('wallet-1', 'account-2', 'ledger'),
     hardware('other-ledger', 'account-1', 'ledger'),
+    hardware('v1-ledger', 'account-1', 'ledger'),
     hardware('keystone', 'account-1', 'keystone')
   ]
   const input = {
@@ -388,45 +388,68 @@ test('keeps different hardware wallets separate and groups retained and native a
     searchQuery: ''
   }
   const result = buildVisibleAccountList(input)
-  assert.equal(result.regularEntries.length, 3)
-  const group = result.regularEntries.find(entry => entry.walletId === 'wallet-1')
-  assert.equal(group.displayName, 'Main Wallet')
-  assert.equal(group.hardwareVendor, 'ledger')
-  assert.equal(group.addAccount, null)
+  assert.equal(result.regularEntries.length, 2)
+  const ledger = result.regularEntries.find(entry => entry.kind === 'ledger')
+  assert.equal(ledger.id, 'ledger')
+  assert.equal(ledger.displayName, 'Ledger Wallet')
+  assert.equal(ledger.walletId, null)
+  assert.equal(ledger.hardwareVendor, 'ledger')
+  assert.equal(ledger.addAccount, null)
   assert.deepEqual(
-    group.accounts.map(item => item.kind),
-    ['retained', 'native']
-  )
-  assert.deepEqual(
-    group.accounts.map(item =>
-      item.kind === 'retained' ? item.account.id : item.account.accountId
+    ledger.accounts.map(item =>
+      item.kind === 'retained'
+        ? `${item.wallet.id}:${item.account.id}`
+        : `${item.account.walletId}:${item.account.accountId}`
     ),
-    ['account-1', 'account-2']
+    ['other-ledger:account-1', 'wallet-1:account-1', 'wallet-1:account-2', 'v1-ledger:account-1']
   )
-  assert.equal(
-    result.regularEntries.find(entry => entry.walletId === 'other-ledger').addAccount,
-    null
-  )
-  assert.equal(result.regularEntries.find(entry => entry.walletId === 'keystone').addAccount, null)
+  const keystone = result.regularEntries.find(entry => entry.walletId === 'keystone')
+  assert.equal(keystone.kind, 'wallet')
+  assert.equal(keystone.displayName, 'Custom device name')
+  assert.equal(keystone.hardwareVendor, 'keystone')
+  assert.equal(keystone.addAccount, null)
+  const privateKeys = buildVisibleAccountList({
+    wallets: [],
+    accountDisplayNames: {},
+    nativeAccounts: [
+      {
+        ...catalogAccount,
+        walletId: 'evm-key',
+        accountId: 'account-1',
+        walletDisplayName: 'eip155 import',
+        walletSource: { kind: 'private-key', chainFamily: 'eip155' }
+      }
+    ],
+    searchQuery: ''
+  })
+  assert.equal(privateKeys.regularEntries[0].kind, 'private-key')
+  assert.equal(privateKeys.regularEntries[0].id, 'private-keys')
   const filtered = buildVisibleAccountList({ ...input, searchQuery: 'Custom device name' })
-  assert.equal(
-    filtered.regularEntries.find(entry => entry.walletId === 'wallet-1').accounts.length,
-    1
-  )
+  assert.equal(filtered.regularEntries.find(entry => entry.kind === 'ledger').accounts.length, 3)
   const switcher = buildAccountSwitcherGroups({
     wallets: [retained],
     catalogAccounts: native,
     accountDisplayNames: {},
     currentWalletId: retained.id,
     currentAccountId: 'account-1'
-  }).flatMap(group => group.accounts)
+  })
+  assert.deepEqual(
+    switcher.map(group => group.id),
+    ['ledger', 'wallet:keystone']
+  )
+  assert.equal(switcher[0].name, 'Ledger Wallet')
+  assert.deepEqual(
+    switcher[0].accounts.map(account => `${account.walletId}:${account.accountId}`),
+    ['other-ledger:account-1', 'wallet-1:account-1', 'wallet-1:account-2', 'v1-ledger:account-1']
+  )
   assert.equal(
-    switcher.find(account => account.walletId === 'wallet-1' && account.accountId === 'account-1')
-      .walletSourceKind,
+    switcher[0].accounts.find(
+      account => account.walletId === 'wallet-1' && account.accountId === 'account-1'
+    ).walletSourceKind,
     'hardware'
   )
   assert.equal(
-    switcher.find(account => account.walletId === 'keystone').walletSourceKind,
+    switcher[1].accounts.find(account => account.walletId === 'keystone').walletSourceKind,
     'hardware'
   )
 })
@@ -507,7 +530,15 @@ test('pins and hides catalog-only hardware accounts from imported account prefer
     ['keystone-native']
   )
   assert.deepEqual(
-    result.regularEntries.map(entry => entry.walletId),
+    result.regularEntries.map(entry => ({
+      kind: entry.kind,
+      id: entry.id,
+      walletId: entry.walletId
+    })),
+    [{ kind: 'ledger', id: 'ledger', walletId: null }]
+  )
+  assert.deepEqual(
+    result.regularEntries[0].accounts.map(item => item.account.walletId),
     ['ledger-visible']
   )
   const switcher = buildAccountSwitcherGroups({
@@ -525,7 +556,7 @@ test('pins and hides catalog-only hardware accounts from imported account prefer
     })),
     [
       { id: 'pinned', walletIds: ['ledger-native'] },
-      { id: 'wallet:ledger-visible', walletIds: ['ledger-visible'] }
+      { id: 'ledger', walletIds: ['ledger-visible'] }
     ]
   )
 })

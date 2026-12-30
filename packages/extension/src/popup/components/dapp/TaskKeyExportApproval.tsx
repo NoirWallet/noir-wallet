@@ -24,6 +24,7 @@ interface TaskKeyExportApprovalProps {
   readonly data: unknown
   readonly domain: string
   readonly pageUrl: string
+  readonly favicon?: string
   readonly requestId: string
   readonly onCancel: () => void
 }
@@ -203,6 +204,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={t('tasks.exportKeys')}
           description={view ? taskRequestLine(view, 'BSC', t) : t('tasks.reviewRequest')}
           tone="caution"
