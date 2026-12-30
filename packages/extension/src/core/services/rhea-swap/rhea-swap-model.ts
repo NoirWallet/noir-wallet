@@ -791,6 +791,32 @@ export function normalizeRheaSwapEvmTokenAssetId(
     : assetId
 }
 
+const EVM_CONTRACT_ID = /^0x[0-9a-fA-F]{40}$/
+
+function isRheaSwapProtocolAssetId(assetId: string): boolean {
+  return (
+    assetId.startsWith('nep141:') || assetId.startsWith('1cs_v1:') || assetId.startsWith('nep245:')
+  )
+}
+
+export function normalizeRheaSwapNearTokenAssetId(
+  assetId: string,
+  chain: ChainRef,
+  contractId: string | null
+): string {
+  if (
+    chain !== 'near' ||
+    !contractId ||
+    EVM_CONTRACT_ID.test(contractId) ||
+    EVM_CONTRACT_ID.test(assetId)
+  ) {
+    return assetId
+  }
+  // Bridge contracts keep a matching 1cs_v1 catalog id. A bare contract is not a protocol id.
+  const catalogProtocolAssetId = isRheaSwapProtocolAssetId(assetId) ? assetId : undefined
+  return nearOperationProtocolAssetId({ contractId, catalogProtocolAssetId }) ?? assetId
+}
+
 export interface RheaSwapQuoteRequest {
   readonly fromChain: ChainRef
   readonly toChain: ChainRef
@@ -1194,7 +1220,16 @@ export function toRheaSwapToken(item: SwapTokenListItem): RheaSwapToken {
         : readString(item.address, 'RHEA Swap quote token address')
   const assetId = isNative
     ? (evmNativeAssetId ?? chainScopedCatalogAssetId)
-    : normalizeRheaSwapEvmTokenAssetId(chainScopedCatalogAssetId, item.chain, quoteAddress, false)
+    : normalizeRheaSwapNearTokenAssetId(
+        normalizeRheaSwapEvmTokenAssetId(
+          chainScopedCatalogAssetId,
+          item.chain,
+          quoteAddress,
+          false
+        ),
+        item.chain,
+        item.contractAddress ?? quoteAddress
+      )
   return Object.freeze({
     assetId: readString(assetId, 'RHEA Swap asset ID'),
     blockchain: descriptor.blockchain,

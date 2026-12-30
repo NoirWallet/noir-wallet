@@ -12,6 +12,7 @@ import {
   readRheaSwapRouterName,
   RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
+  normalizeRheaSwapNearTokenAssetId,
   rheaSwapCatalogTokenKey,
   type RheaSwapCatalogResult,
   type RheaSwapExecutionView,
@@ -416,13 +417,17 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
   ) {
     throw new Error('RHEA Swap token metadata is invalid')
   }
+  const rheaAddress = readString(value.rheaAddress, 'RHEA Swap token address')
+  const assetId = normalizeRheaSwapEvmTokenAssetId(
+    readString(value.assetId, 'RHEA Swap token asset ID'),
+    chain,
+    rheaAddress,
+    value.isNative
+  )
   return Object.freeze({
-    assetId: normalizeRheaSwapEvmTokenAssetId(
-      readString(value.assetId, 'RHEA Swap token asset ID'),
-      chain,
-      readString(value.rheaAddress, 'RHEA Swap token address'),
-      value.isNative
-    ),
+    assetId: value.isNative
+      ? assetId
+      : normalizeRheaSwapNearTokenAssetId(assetId, chain, value.contractAddress ?? rheaAddress),
     blockchain: descriptor.blockchain,
     contractAddress: value.contractAddress,
     decimals: value.decimals,
@@ -435,7 +440,7 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
       : { name: readString(value.name, 'RHEA Swap token name', 256) }),
     rheaChainId: chain,
     tokenListChainId: descriptor.tokenListChainId,
-    rheaAddress: readString(value.rheaAddress, 'RHEA Swap token address'),
+    rheaAddress,
     isNative: value.isNative,
     sources: Object.freeze(
       (value.sources ?? []).map((source: unknown) =>

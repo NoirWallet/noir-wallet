@@ -1,3 +1,6 @@
+import { isNearBridgeFungibleContract } from '@/core/chains/near/near-portfolio-assets'
+import { normalizeRheaSwapNearTokenAssetId } from '@/core/services/rhea-swap/rhea-swap-model'
+
 export interface SavedSwapTokenSelection {
   readonly tokenInId: string | null
   readonly tokenOutId: string | null
@@ -6,6 +9,19 @@ export interface SavedSwapTokenSelection {
   /** Present for the wrap.near holding. True is native NEAR. False is wNEAR. */
   readonly tokenInNative?: boolean
   readonly tokenOutNative?: boolean
+}
+
+function rewriteSavedBareNearTokenId(assetId: string | null): string | null {
+  if (
+    assetId === null ||
+    assetId.includes(':') ||
+    assetId.includes('/') ||
+    /^0x[0-9a-f]{40}$/.test(assetId) ||
+    isNearBridgeFungibleContract(assetId)
+  ) {
+    return assetId
+  }
+  return normalizeRheaSwapNearTokenAssetId(assetId, 'near', assetId)
 }
 
 const WRAP_PROTOCOL_ASSET_ID = 'nep141:wrap.near'
@@ -35,19 +51,21 @@ export function inferSavedWrapNative(
 export function normalizeSavedSwapTokenSelection(
   selection: SavedSwapTokenSelection
 ): SavedSwapTokenSelection {
+  const tokenInId = rewriteSavedBareNearTokenId(selection.tokenInId)
+  const tokenOutId = rewriteSavedBareNearTokenId(selection.tokenOutId)
   const tokenInNative = inferSavedWrapNative(
-    selection.tokenInId,
+    tokenInId,
     selection.tokenInSymbol,
     selection.tokenInNative
   )
   const tokenOutNative = inferSavedWrapNative(
-    selection.tokenOutId,
+    tokenOutId,
     selection.tokenOutSymbol,
     selection.tokenOutNative
   )
   return {
-    tokenInId: selection.tokenInId,
-    tokenOutId: selection.tokenOutId,
+    tokenInId,
+    tokenOutId,
     ...(selection.tokenInSymbol === undefined ? {} : { tokenInSymbol: selection.tokenInSymbol }),
     ...(selection.tokenOutSymbol === undefined ? {} : { tokenOutSymbol: selection.tokenOutSymbol }),
     ...(tokenInNative === undefined ? {} : { tokenInNative }),
