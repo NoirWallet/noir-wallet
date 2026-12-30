@@ -4,7 +4,6 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
-import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapProviderView } from '@/core/services/rhea-swap'
 import type { SwapProviderOptions } from '@/popup/services/rhea-swap-client'
@@ -29,7 +28,12 @@ import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { AmountInput } from '@/popup/components/ui/amount-input'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteNotice,
+  NO_SWAP_ROUTE_NOTICE,
+  SWAP_APPROVAL_FAILED,
+  SWAP_SLIPPAGE_SUGGESTION
+} from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
 function ProviderSummary({
@@ -672,6 +676,7 @@ export function SwapInputView({
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const suggestSlippage = quoteError === SWAP_SLIPPAGE_SUGGESTION
   const providerNetworkFeeLabel =
     !networkFeeControl && isZecSource && networkFee !== undefined
       ? `${formatFeeAmount(networkFee)} ZEC`
@@ -943,12 +948,12 @@ export function SwapInputView({
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />
-        ) : !isQuoting && quoteError === EVM_MINIMUM_RETURN_NOTICE ? (
+        ) : !isQuoting && (suggestSlippage || quoteError === SWAP_APPROVAL_FAILED) ? (
           <TransactionNotice
-            message={t('swap.slippageExceeded')}
-            tone="error"
-            onRetry={onAdjustSlippage}
-            retryLabel={t('swap.adjustSlippage')}
+            message={t('swap.unableToSwap')}
+            tone={suggestSlippage ? 'warning' : 'error'}
+            onRetry={suggestSlippage ? onAdjustSlippage : onRetryQuote}
+            retryLabel={suggestSlippage ? t('swap.tryAdjustingSlippage') : undefined}
             className="mt-2"
           />
         ) : !isQuoting && quoteError ? (

@@ -27,16 +27,24 @@ import {
 } from '@/core/services/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { FundingSource } from '@/types/wallet'
-import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
-import { classifyError, isRpcEndpointError } from '@/lib/errors'
+import {
+  EVM_APPROVAL_SIMULATION_NOTICE,
+  EVM_MINIMUM_RETURN_NOTICE
+} from '@/core/chains/evm/runtime-contract'
+import { classifyError, isRpcEndpointError, isUnmappedError } from '@/lib/errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { EvmWalletClientError } from './evm-wallet-client'
+import { isCurrentRheaSwapQuote } from './quote-review'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
+  isSwapRouteUnavailable,
   NO_SWAP_ROUTE_NOTICE,
-  isSwapRouteUnavailable
+  SWAP_APPROVAL_FAILED,
+  SWAP_QUOTE_EXPIRED,
+  SWAP_QUOTE_UNAVAILABLE,
+  SWAP_SLIPPAGE_SUGGESTION
 } from './swap-quote-error-message'
 
 export function isInternalSwapProvider(router: string): boolean {
@@ -159,7 +167,9 @@ function isMinimumReturnFailure(error: unknown): boolean {
 }
 
 export function getRheaSwapErrorMessage(error: unknown): string {
-  if (isMinimumReturnFailure(error)) return EVM_MINIMUM_RETURN_NOTICE
+  if (isMinimumReturnFailure(error)) return SWAP_SLIPPAGE_SUGGESTION
+  if (error instanceof Error && error.message === EVM_APPROVAL_SIMULATION_NOTICE)
+    return SWAP_APPROVAL_FAILED
   if (
     error instanceof Error &&
     (error.message === 'RHEA Swap quote does not match its request' ||
@@ -178,32 +188,77 @@ export function getSwapSubmissionErrorMessage(error: unknown): string {
     : classifyError(error).userMessage
 }
 
-export function getSwapPrepareRequoteMessage(stage: string, error: unknown): string | null {
-  if (
-    (stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval') &&
-    isMinimumReturnFailure(error)
-  )
-    return EVM_MINIMUM_RETURN_NOTICE
-  if (stage !== 'rhea-prepare') return null
-  if (isSwapQuotePriceMoved(error)) return getRheaSwapErrorMessage(error)
-  return error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)
-    ? 'Swap quote expired. Refresh it and try again.'
-    : null
+interface SwapPreparationContext {
+  stage: string
+  ordinarySwap: boolean
+  quote: RheaSwapQuoteView | null
+  quoteKey: string | null
+  requestKey: string
 }
 
-export function getRheaSwapQuoteFailure(error: unknown): {
-  message: string
-  retryable: boolean
-} {
+export function getRheaSwapQuoteFailure(
+  error: unknown,
+  preparation?: SwapPreparationContext
+): { message: string; retryable: boolean; requote?: true; feeShortfall?: true } {
   const message = getRheaSwapErrorMessage(error)
-  return {
-    message,
-    retryable:
-      message === 'Quote expired.' ||
-      (message === NO_SWAP_ROUTE_NOTICE &&
-        !isSwapRouteUnavailable(error) &&
-        (isRetryableSwapRead(error) || classifyError(error).retryable))
+  const stage = preparation?.stage
+  const simulation =
+    stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval'
+  const build = stage === 'rhea-prepare'
+  if ((simulation && isMinimumReturnFailure(error)) || (build && isSwapQuotePriceMoved(error))) {
+    return { message, retryable: true, requote: true }
   }
+  if (
+    build &&
+    (message === SWAP_QUOTE_EXPIRED ||
+      (error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)))
+  ) {
+    return { message: SWAP_QUOTE_EXPIRED, retryable: true, requote: true }
+  }
+  if (
+    preparation?.ordinarySwap &&
+    stage === 'evm-prepare-contract-call' &&
+    error instanceof EvmWalletClientError &&
+    error.code === 'insufficient-funds' &&
+    error.shortfallRaw
+  ) {
+    return { message, retryable: false, feeShortfall: true }
+  }
+  const preparingSwap = build || simulation || stage === 'rhea-prepare-execution'
+  if (
+    preparation &&
+    (!preparation.ordinarySwap || (!preparingSwap && stage !== 'refresh-review-quote'))
+  ) {
+    return { message, retryable: classifyError(error).retryable }
+  }
+  if (message !== NO_SWAP_ROUTE_NOTICE) {
+    return {
+      message,
+      retryable:
+        message === SWAP_APPROVAL_FAILED ||
+        message === SWAP_QUOTE_EXPIRED ||
+        message === 'Request timed out.'
+    }
+  }
+  if (isSwapRouteUnavailable(error)) return { message, retryable: false }
+  const retryRead = isRetryableSwapRead(error)
+  if (
+    !preparingSwap ||
+    !preparation?.quote?.router ||
+    !isCurrentRheaSwapQuote(preparation.quote, preparation.quoteKey, preparation.requestKey)
+  ) {
+    return { message, retryable: retryRead || classifyError(error).retryable }
+  }
+  if (retryRead) return { message: SWAP_QUOTE_UNAVAILABLE, retryable: true }
+  if (
+    error instanceof EvmWalletClientError
+      ? error.code === 'simulation-failed'
+      : isUnmappedError(error)
+  ) {
+    return { message: SWAP_SLIPPAGE_SUGGESTION, retryable: false }
+  }
+  const classified = classifyError(error)
+  return { message: classified.userMessage, retryable: classified.retryable }
 }
 
 interface RuntimeMessenger {
