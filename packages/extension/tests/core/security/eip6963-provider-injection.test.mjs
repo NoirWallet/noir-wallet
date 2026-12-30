@@ -569,8 +569,10 @@ test.describe('EIP-6963 provider injection', () => {
     expect(harness.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
     expect(harness.windowMock.noirwallet.near.getDelegateActionSupport).toBeUndefined()
 
-    harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
     expect(harness.nearConnectWallets).toHaveLength(1)
+    harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+    expect(harness.nearConnectWallets).toHaveLength(2)
+    expect(harness.nearConnectWallets[1]).toBe(harness.nearConnectWallets[0])
     expect(harness.nearConnectWallets[0]).toMatchObject({
       manifest: {
         id: 'noir-wallet',
