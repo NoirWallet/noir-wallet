@@ -345,6 +345,12 @@ export const swapMessages = {
     'Shield 잔액을 확인할 수 없습니다.',
     '無法取得 Shield 餘額。'
   ],
+  connectShieldToViewBalances: [
+    'Connect your Shield account. Sign with {device} to view Shield balances.',
+    'Shield 계정을 연결하세요. {device}로 서명한 뒤 Shield 잔액을 확인할 수 있습니다.',
+    '請連接 Shield 帳戶。使用 {device} 簽署後即可查看 Shield 餘額。'
+  ],
+  hardwareWalletName: ['hardware wallet', '하드웨어 지갑', '硬體錢包'],
   refreshBalances: ['Refresh balances', '잔액 새로 고침', '重新整理餘額'],
   shieldFirst: ['Shield First', '먼저 Shield 실행', '先執行 Shield'],
   depositFirst: ['Deposit First', '먼저 입금', '先存入'],

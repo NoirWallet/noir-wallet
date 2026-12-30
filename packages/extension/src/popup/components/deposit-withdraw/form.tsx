@@ -18,6 +18,7 @@ import {
 import { formatSymbol, formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
+import { HARDWARE_CONNECT_OPTIONS } from '@/lib/hardware-connect-options'
 import { cn } from '@/lib/utils'
 import {
   INCOGNITO_VIEWER_UNAUTHORIZED,
@@ -434,6 +435,14 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
   const shieldNeedsAuthorization =
     hardwareShield &&
     (shieldBalanceErrorCode === 'authorization_required' || hardwareReviewNeedsAuthorization)
+  const shieldHardwareVendor =
+    activeAccount?.walletSource.kind === 'hardware'
+      ? activeAccount.walletSource.hardware.vendor
+      : undefined
+  const shieldDeviceLabel =
+    HARDWARE_CONNECT_OPTIONS.find(option => option.vendor === shieldHardwareVendor)?.name ??
+    t('swap.hardwareWalletName')
+  const connectShieldMessage = t('swap.connectShieldToViewBalances', { device: shieldDeviceLabel })
   const shieldConnection = shieldNeedsAuthorization
     ? 'required'
     : shieldBalances
@@ -3171,7 +3180,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
                 message={
                   shieldNotice ??
                   shieldError ??
-                  shieldBalanceError ??
+                  (shieldNeedsAuthorization ? connectShieldMessage : shieldBalanceError) ??
                   t('swap.shieldBalanceUnavailable')
                 }
                 onRetry={() =>
@@ -3250,15 +3259,6 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
         }}
         title={t('swap.selectAsset')}
       >
-        {connectShieldRequired && (
-          <TransactionNotice
-            className="mx-4 mb-2"
-            message={shieldBalanceError}
-            retryLabel={t('dapp.connect')}
-            retrying={shieldConnecting}
-            onRetry={() => void connectShield()}
-          />
-        )}
         <TokenPicker<TransferPickerRow>
           networks={
             shieldAssetPicker
@@ -3286,6 +3286,17 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
           adapter={transferAssetSearch}
           loading={
             loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
+          }
+          toolbar={
+            connectShieldRequired ? (
+              <TransactionNotice
+                className="mt-2"
+                message={connectShieldMessage}
+                retryLabel={t('dapp.connect')}
+                retrying={shieldConnecting}
+                onRetry={() => void connectShield()}
+              />
+            ) : undefined
           }
           visibility={{
             policy: !groupedAssetPicker ? 'all' : withdrawalPicker ? 'withdrawal' : 'grouped',
