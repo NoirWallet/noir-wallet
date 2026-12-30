@@ -20,7 +20,7 @@ on:
       - 'scripts/lib/chrome-web-store.mjs'
       - 'scripts/lib/store-release-journal.mjs'
       - 'packages/extension/src/config/extension.ts'
-      - 'packages/extension/src/lib/extension-update.ts'
+      - 'packages/extension/src/core/extension-update/**'
       - 'packages/extension/src/lib/fetch/**'
       - '.node-version'
 

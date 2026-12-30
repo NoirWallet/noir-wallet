@@ -1,95 +1,168 @@
 import {
-  clearExtensionUpdateState,
-  compareVersions,
+  hasNewerRelease,
+  isAutomaticCheckDue,
+  nextDownloadedUpdate,
   parseExtensionUpdateState,
-  readExtensionUpdateState,
-  selectExtensionUpdateNotes,
-  writeExtensionUpdateState
-} from '@/lib/extension-update'
-import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { request } from '@/lib/fetch'
+  resolveUpdateCheck,
+  selectExtensionUpdateNotes
+} from '@/core/extension-update/policy'
+import { isVersion } from '@/core/extension-update/release-notes'
+import {
+  EXTENSION_UPDATE_STORAGE_KEY,
+  type ExtensionUpdateApplyResult,
+  type ExtensionUpdateCheckResult,
+  type ExtensionUpdateState,
+  type ProductRelease
+} from '@/core/extension-update/types'
+import { DedupPromise, SerialTaskQueue, withTimeout } from '@/lib/async-utils'
 import { logger } from '@/lib/logger'
+import {
+  getOwnExtensionSenderContext,
+  hasExactRuntimeKeys,
+  isRuntimeRecord
+} from '@/lib/runtime-message-security'
+import { fetchProductReleases } from '@/services/extension-update/changelog'
 
-const PRODUCT_RELEASE_NOTES_URL = 'https://www.zknoir.com/changelog.json'
+const LAST_CHECK_KEY = 'extension_update_last_check'
 const updateQueue = new SerialTaskQueue()
-const refreshOperation = new DedupPromise<void>()
+const automaticCheck = new DedupPromise<void>()
+const releaseRequest = new DedupPromise<ProductRelease[]>()
+const storeRequest = new DedupPromise<ExtensionUpdateCheckResult>()
+let storeCheckSequence = 0
 
-async function clearInstalledUpdate(): Promise<void> {
-  const state = await readExtensionUpdateState()
-  if (state && compareVersions(state.version, chrome.runtime.getManifest().version) <= 0) {
-    await clearExtensionUpdateState()
-  }
+function installedVersion(): string {
+  return chrome.runtime.getManifest().version
 }
 
-async function reconcileUpdateNotice(): Promise<void> {
-  await clearInstalledUpdate()
-  const state = await readExtensionUpdateState()
-  if (!state) return
+async function readUpdate(): Promise<ExtensionUpdateState | null> {
+  const stored = await chrome.storage.local.get(EXTENSION_UPDATE_STORAGE_KEY)
+  const raw = stored[EXTENSION_UPDATE_STORAGE_KEY]
+  const state = parseExtensionUpdateState(raw, installedVersion())
+  if (raw !== undefined && !state) await chrome.storage.local.remove(EXTENSION_UPDATE_STORAGE_KEY)
+  return state
+}
 
-  const manifest = await request(PRODUCT_RELEASE_NOTES_URL, {
-    redirect: 'follow',
-    timeoutMs: 5_000,
-    maxBytes: 64 * 1024
-  })
-  const releaseNotes = selectExtensionUpdateNotes(
-    manifest,
-    chrome.runtime.getManifest().version,
-    state.version
-  )
-  const { version, detectedAt } = state
-  if (releaseNotes.length) {
+function writeUpdate(state: ExtensionUpdateState): Promise<void> {
+  return chrome.storage.local.set({ [EXTENSION_UPDATE_STORAGE_KEY]: state })
+}
+
+function refreshDownloadedUpdate(releases: ProductRelease[]): Promise<boolean> {
+  return updateQueue.run(async () => {
+    const state = await readUpdate()
+    if (!state) return false
+    const releaseNotes = selectExtensionUpdateNotes(releases, installedVersion(), state.version)
     if (
-      state.status === 'available' &&
-      JSON.stringify(state.releaseNotes) === JSON.stringify(releaseNotes)
+      releaseNotes.length &&
+      JSON.stringify(state.releaseNotes) !== JSON.stringify(releaseNotes)
+    ) {
+      await writeUpdate({ ...state, releaseNotes })
+    }
+    return true
+  })
+}
+
+async function recordDownloadedUpdate(version: string): Promise<void> {
+  const changed = await updateQueue.run(async () => {
+    const state = await readUpdate()
+    const next = nextDownloadedUpdate(state, version, installedVersion(), Date.now())
+    if (!next) return false
+    await writeUpdate(next)
+    return true
+  })
+  if (changed) await refreshDownloadedUpdate(await releaseRequest.run(fetchProductReleases))
+}
+
+function checkStore(knownReleases?: ProductRelease[]): Promise<ExtensionUpdateCheckResult> {
+  return storeRequest.run(async () => {
+    if (await updateQueue.run(readUpdate)) return { status: 'ready' }
+    storeCheckSequence++
+    const response = await withTimeout(
+      chrome.runtime.requestUpdateCheck(),
+      20_000,
+      'Extension update'
     )
-      return
-    await writeExtensionUpdateState({ status: 'available', version, detectedAt, releaseNotes })
-  } else if (state.status === 'available') {
-    await writeExtensionUpdateState({ status: 'detected', version, detectedAt })
-  }
-}
-
-export function refreshExtensionUpdateNotice(): Promise<void> {
-  return refreshOperation.run(() => updateQueue.run(reconcileUpdateNotice))
-}
-
-async function handleUpdateAvailable(version: string): Promise<void> {
-  const candidate = parseExtensionUpdateState({
-    status: 'detected',
-    version,
-    detectedAt: Date.now()
+    if (await updateQueue.run(readUpdate)) return { status: 'ready' }
+    const releases =
+      response.status === 'no_update' && !knownReleases
+        ? await releaseRequest.run(fetchProductReleases)
+        : knownReleases
+    return resolveUpdateCheck(response.status, releases, installedVersion())
   })
-  if (!candidate) throw new Error('Invalid available extension update')
-
-  await clearInstalledUpdate()
-  const state = await readExtensionUpdateState()
-  if (compareVersions(version, chrome.runtime.getManifest().version) <= 0) return
-
-  if (!state || compareVersions(version, state.version) > 0) {
-    // An existing verified milestone still applies while a newer version is checked.
-    await writeExtensionUpdateState({ ...candidate, status: state?.status ?? 'detected' })
-  }
-
-  await reconcileUpdateNotice()
 }
 
-function handleInstalled(details: chrome.runtime.InstalledDetails): void {
-  if (details.reason !== 'install' && details.reason !== 'update') return
-  void updateQueue.run(clearInstalledUpdate).catch(() => {
-    logger.warn('[Update] Failed to clear installed update notice')
+function refreshExtensionUpdateNotice(): Promise<void> {
+  return automaticCheck.run(async () => {
+    const storeWasBusy = storeRequest.isPending
+    const sequenceAtStart = storeCheckSequence
+    const { [LAST_CHECK_KEY]: lastCheck } = await chrome.storage.local.get(LAST_CHECK_KEY)
+    const now = Date.now()
+    if (!isAutomaticCheckDue(lastCheck, now)) return
+    await chrome.storage.local.set({ [LAST_CHECK_KEY]: now })
+    const releases = await releaseRequest.run(fetchProductReleases)
+    if (await refreshDownloadedUpdate(releases)) return
+    if (storeWasBusy || sequenceAtStart !== storeCheckSequence) return
+    if (hasNewerRelease(releases, installedVersion())) await checkStore(releases)
   })
+}
+
+function applyUpdate(version: string): Promise<ExtensionUpdateApplyResult> {
+  return updateQueue.run(async () => {
+    const state = await readUpdate()
+    if (state?.version !== version) return { status: 'unavailable' }
+    chrome.runtime.reload()
+    return { status: 'restarting' }
+  })
+}
+
+export function handleExtensionUpdateMessage(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response: unknown) => void
+): boolean {
+  if (!isRuntimeRecord(message)) return false
+  const { type, version } = message
+  if (
+    type !== 'REFRESH_EXTENSION_UPDATE' &&
+    type !== 'CHECK_EXTENSION_UPDATE' &&
+    type !== 'APPLY_EXTENSION_UPDATE'
+  )
+    return false
+
+  const fail = () =>
+    sendResponse(type === 'REFRESH_EXTENSION_UPDATE' ? { success: false } : { status: 'failed' })
+  if (
+    !__EXTENSION_UPDATES_ENABLED__ ||
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
+    !hasExactRuntimeKeys(
+      message,
+      type === 'APPLY_EXTENSION_UPDATE' ? ['type', 'version'] : ['type']
+    )
+  ) {
+    fail()
+  } else if (type === 'REFRESH_EXTENSION_UPDATE') {
+    void refreshExtensionUpdateNotice().then(() => sendResponse({ success: true }), fail)
+  } else if (type === 'CHECK_EXTENSION_UPDATE') {
+    void checkStore().then(sendResponse, fail)
+  } else if (isVersion(version)) {
+    void applyUpdate(version).then(sendResponse, fail)
+  } else {
+    fail()
+  }
+  return true
 }
 
 export function initializeExtensionUpdates(): void {
   chrome.runtime.onUpdateAvailable.addListener(details => {
-    void updateQueue
-      .run(() => handleUpdateAvailable(details.version))
-      .catch(() => {
-        logger.warn('[Update] Failed to refresh update notice')
-      })
+    return recordDownloadedUpdate(details.version).catch(() => {
+      logger.warn('[Update] Failed to refresh update notice')
+    })
   })
-
-  chrome.runtime.onInstalled.addListener(handleInstalled)
+  chrome.runtime.onInstalled.addListener(details => {
+    if (details.reason !== 'install' && details.reason !== 'update') return
+    return updateQueue.run(readUpdate).catch(() => {
+      logger.warn('[Update] Failed to clear installed update notice')
+    })
+  })
   chrome.runtime.onStartup.addListener(() => {
     void refreshExtensionUpdateNotice().catch(() => {
       logger.warn('[Update] Failed to refresh update notice on startup')

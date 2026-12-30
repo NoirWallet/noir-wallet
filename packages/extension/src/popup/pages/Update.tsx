@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { Button } from '../components/ui/button'
@@ -12,26 +11,40 @@ import {
   DialogTitle
 } from '../components/ui/dialog'
 import { useExtensionUpdate } from '../hooks/useExtensionUpdate'
-import { useNavigate } from '../provider/Router'
+import { useLocation, useNavigate } from '../provider/Router'
+
+const checkTitles = {
+  checking: 'settings.checkingForUpdates',
+  current: 'settings.upToDate',
+  waiting: 'settings.updateWaiting',
+  preparing: 'settings.updatePreparing',
+  throttled: 'settings.updateCheckThrottled',
+  failed: 'settings.updateCheckFailed',
+  ready: 'settings.updatePreparing'
+} as const
 
 export function Update() {
   const { t } = useTranslation()
-  const { state, isLoading, applyUpdate } = useExtensionUpdate()
   const { goBack } = useNavigate()
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const handleUpdate = async () => {
-    if (state?.status !== 'available') return
-    setIsSubmitting(true)
-    setError(null)
-    try {
-      await applyUpdate(state.version)
-    } catch (updateError) {
-      setError(updateError instanceof Error ? updateError.message : t('settings.updateFailed'))
-      setIsSubmitting(false)
-    }
-  }
+  const { state: navigationState } = useLocation()
+  const {
+    state,
+    isLoading,
+    checkStatus,
+    canRetry,
+    isSubmitting,
+    applyError,
+    checkUpdate,
+    applyUpdate
+  } = useExtensionUpdate(navigationState?.checkOnOpen === true ? 'manual' : 'notice')
+  const isChecking = checkStatus === 'checking'
+  const errorTitle =
+    applyError === 'failed' ? 'settings.updateFailed' : 'settings.updateUnavailable'
+  const checkTitle = isSubmitting
+    ? 'settings.restartingForUpdate'
+    : applyError || !checkStatus
+      ? errorTitle
+      : checkTitles[checkStatus]
 
   return (
     <div className="page-container bg-background">
@@ -62,7 +75,7 @@ export function Update() {
             onOpenAutoFocus={event => event.preventDefault()}
             className="max-w-[335px] gap-0 rounded-2xl border border-border bg-popover p-5"
           >
-            {state?.status === 'available' ? (
+            {state ? (
               <>
                 <DialogHeader className="shrink-0 flex-row items-center text-left">
                   <Icon icon="lucide:circle-arrow-up" className="size-6 shrink-0 text-primary" />
@@ -102,12 +115,12 @@ export function Update() {
                   <p>{t('settings.finishBeforeRestart')}</p>
                 </div>
 
-                {error && (
+                {applyError && (
                   <div
                     role="alert"
                     className="mt-3 rounded-lg bg-danger/10 p-3 text-xs text-danger"
                   >
-                    {error}
+                    {t(errorTitle)}
                   </div>
                 )}
 
@@ -115,7 +128,7 @@ export function Update() {
                   <Button variant="ghost" className="bg-foreground/[0.06]" onClick={goBack}>
                     {t('transport.later')}
                   </Button>
-                  <Button isLoading={isSubmitting} onClick={handleUpdate}>
+                  <Button isLoading={isSubmitting} onClick={applyUpdate}>
                     {t('settings.restart')}
                   </Button>
                 </DialogFooter>
@@ -124,16 +137,33 @@ export function Update() {
               <>
                 <DialogHeader className="items-center text-center">
                   <div className="mb-2 flex size-10 items-center justify-center rounded-full bg-primary/15 text-primary">
-                    <Icon icon="lucide:check" width={20} />
+                    <Icon
+                      icon={
+                        isChecking || isSubmitting
+                          ? 'lucide:loader-circle'
+                          : checkStatus === 'current' && !applyError
+                            ? 'lucide:check'
+                            : 'lucide:circle-arrow-up'
+                      }
+                      width={20}
+                      className={isChecking || isSubmitting ? 'animate-spin' : undefined}
+                    />
                   </div>
-                  <DialogTitle>{t('settings.upToDate')}</DialogTitle>
+                  <DialogTitle aria-live="polite">{t(checkTitle)}</DialogTitle>
                   <DialogDescription className="text-muted">
                     {t('settings.currentVersion', { version: __APP_VERSION__ })}
                   </DialogDescription>
                 </DialogHeader>
 
                 <DialogFooter className="mt-5">
-                  <Button onClick={goBack}>{t('onboarding.gotIt')}</Button>
+                  <Button
+                    variant={canRetry ? 'ghost' : 'default'}
+                    className={canRetry ? 'bg-foreground/[0.06]' : undefined}
+                    onClick={goBack}
+                  >
+                    {t('common.close')}
+                  </Button>
+                  {canRetry && <Button onClick={checkUpdate}>{t('settings.checkAgain')}</Button>}
                 </DialogFooter>
               </>
             )}

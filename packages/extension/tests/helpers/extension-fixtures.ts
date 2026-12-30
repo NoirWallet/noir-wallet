@@ -33,9 +33,6 @@ if (!e2eBuildProfile.startsWith(`${e2eNetworkMode}-`)) {
 }
 const extensionPackageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const extensionDir = path.resolve(extensionPackageDir, 'e2e-dist', e2eBuildProfile)
-const extensionPackage = JSON.parse(
-  readFileSync(path.resolve(extensionPackageDir, 'package.json'), 'utf8')
-) as { version?: unknown }
 
 interface E2EBuildProfileMetadata {
   schemaVersion?: unknown
@@ -68,12 +65,6 @@ if (
     `E2E build profile mismatch for ${extensionDir}; rebuild with the same NETWORK_MODE, E2E_BUILD_PROFILE, and ENABLED_CHAIN_FEATURE_FLAGS`
   )
 }
-
-if (typeof extensionPackage.version !== 'string') {
-  throw new Error('Extension package version is missing')
-}
-
-export const mockReleaseNotesVersion = extensionPackage.version
 
 export async function selectImportedZcashHistory(
   page: Page,
