@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { RheaSwapReviewView } from '@/services/swap/rhea'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
 import { getRheaSwapErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
+import { isSwapQuotePriceMoved } from '@/services/swap/swap-quote-error-message'
 import { prepareSwapFormReview } from '@/services/swap/swap-network-fee'
 import {
   discardSwapFee,
@@ -97,6 +98,11 @@ export function useSwapFormNetworkFee(
       } catch (error) {
         if (!isCurrent()) return
         discard()
+        if (current.purpose === 'wallet-swap' && isSwapQuotePriceMoved(error)) {
+          reviewCache.current = null
+          setState(waitingState)
+          return
+        }
         setState({
           ...idleState,
           review:

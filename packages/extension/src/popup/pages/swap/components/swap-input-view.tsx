@@ -846,7 +846,11 @@ export function SwapInputView({
                   aria-label={t('swap.refreshProvider')}
                   title={t('swap.refreshProvider')}
                 >
-                  <Icon icon="lucide:refresh-cw" width={14} />
+                  <Icon
+                    icon="lucide:refresh-cw"
+                    width={14}
+                    className={isQuoting ? 'animate-spin' : undefined}
+                  />
                 </button>
               )
             }

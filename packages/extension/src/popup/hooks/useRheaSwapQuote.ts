@@ -110,13 +110,19 @@ export function useRheaSwapQuote({
   const [routesOpen, setRoutesOpen] = useState(false)
   const selectedProvider = useRef<string | null>(null)
   const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
-  const lastRefreshTick = useRef(refreshTick)
+  const [settledRefreshTick, setSettledRefreshTick] = useState(refreshTick)
+  const refreshRequested = settledRefreshTick !== refreshTick
   const scheduledQuote =
-    autoRefresh && !paused && !routesOpen && viewStep === 'input' && currentKey === request?.key
+    autoRefresh &&
+    !refreshRequested &&
+    !paused &&
+    !routesOpen &&
+    viewStep === 'input' &&
+    currentKey === request?.key
       ? currentQuote
       : null
-  const snapshot = useRef({ request, currentQuote, currentKey, immediate })
-  snapshot.current = { request, currentQuote, currentKey, immediate }
+  const snapshot = useRef({ request, currentQuote, currentKey, immediate, refreshRequested })
+  snapshot.current = { request, currentQuote, currentKey, immediate, refreshRequested }
   // Callers may pass inline setters; quote requests must follow intent, not callback identity.
   const update = useQuoteOutput(swap, patch)
   const retryable = useRef(setQuoteRetryable)
@@ -129,10 +135,9 @@ export function useRheaSwapQuote({
       return
     }
 
-    const { request, currentQuote, currentKey, immediate } = snapshot.current
+    const { request, currentQuote, currentKey, immediate, refreshRequested } = snapshot.current
     const requestChanged = lastRequestedKey.current !== effectKey
-    const reuse = !requestChanged && lastRefreshTick.current === refreshTick && !refreshingReview
-    lastRefreshTick.current = refreshTick
+    const reuse = !requestChanged && !refreshRequested && !refreshingReview
     if (reuse && autoRefresh && (!scheduledQuote || reviewRefreshTarget.current)) return
     const previous = reuse ? scheduledQuote : null
     const requestSequence = ++sequence.current
@@ -160,6 +165,7 @@ export function useRheaSwapQuote({
       outputDecimals === undefined ||
       (reuse && !previous && isCurrentRheaSwapQuote(currentQuote, currentKey, request.key))
     ) {
+      setSettledRefreshTick(refreshTick)
       update({ quoting: false })
       return
     }
@@ -173,7 +179,7 @@ export function useRheaSwapQuote({
     const schedule = (from: number) => {
       const next = previous
         ? Math.min(from + QUOTE_REFRESH_MS, getRheaSwapQuoteDeadline(previous))
-        : from + (immediate ? 0 : QUOTE_DEBOUNCE_MS)
+        : from + (immediate || refreshRequested ? 0 : QUOTE_DEBOUNCE_MS)
       timer = window.setTimeout(requestQuote, Math.max(0, next - Date.now()))
     }
     const fail = (error: unknown) => {
@@ -228,7 +234,10 @@ export function useRheaSwapQuote({
       } catch (error) {
         fail(error)
       } finally {
-        if (!previous && isCurrent()) update({ quoting: false })
+        if (!previous && isCurrent()) {
+          setSettledRefreshTick(refreshTick)
+          update({ quoting: false })
+        }
       }
     }
     schedule(previous?.receivedAt ?? Date.now())
