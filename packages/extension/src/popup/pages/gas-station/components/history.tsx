@@ -110,11 +110,15 @@ export function GasStationHistory({
                       : item.type === 'merge_out'
                         ? t('gasStation.historyMergeOut')
                         : t('portfolio.deposit')
+              const useLegacyFields = !item.origin_chain && !item.origin_symbol
+              const displayChain = useLegacyFields ? item.chain : item.origin_chain
+              const displaySymbol = useLegacyFields ? item.symbol : item.origin_symbol
               return (
                 <GasStationHistoryItem
                   key={item.id}
-                  title={`${label}${item.symbol ? ` ${item.symbol}` : ''}`}
-                  chain={item.chain}
+                  title={`${label}${item.type !== 'gas_request' && displaySymbol ? ` ${displaySymbol}` : ''}`}
+                  chain={displayChain}
+                  token={item.type === 'gas_request' ? null : displaySymbol}
                   amount={
                     failed
                       ? t('activity.failed')

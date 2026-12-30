@@ -690,11 +690,7 @@ export async function prepareNearTokenTransfer(
       input.rpc.getFungibleTokenBalance(contractId, signerId, input.signal),
       input.rpc.isTransferRecipientRegistered(contractId, recipientId, input.signal)
     ])
-  const {
-    active,
-    account: sender,
-    accessKey
-  } = await resolveNearTransactionSender({
+  const { account: sender, accessKey } = await resolveNearTransactionSender({
     signerId,
     publicKey,
     account: senderAccount,
@@ -768,19 +764,22 @@ export async function prepareNearTokenTransfer(
     'NEAR total debit'
   )
   const senderBalance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
-  if (input.stationPaysGas !== true && totalRequired > senderBalance) {
-    throw new NearTransferError(
-      'insufficient-fee-reserve',
-      'NEAR balance cannot cover the token transfer fee and storage reserve'
-    )
-  }
-  // Attached deposits are principal. Gas Station only covers prepaid gas, except when it creates
-  // the sender account and has to fund the deposits with it.
-  if (active && attachedDeposits > senderBalance) {
-    throw new NearTransferError(
-      'insufficient-funds',
-      'NEAR balance cannot cover the token transfer deposits'
-    )
+  // Attached deposits are reported before the fee reserve, because they are principal. Gas Station
+  // funds the deposits of a token transfer together with its gas; the sender only needs them when
+  // it pays the transfer itself.
+  if (input.stationPaysGas !== true) {
+    if (attachedDeposits > senderBalance) {
+      throw new NearTransferError(
+        'insufficient-funds',
+        'NEAR balance cannot cover the token transfer deposits'
+      )
+    }
+    if (totalRequired > senderBalance) {
+      throw new NearTransferError(
+        'insufficient-fee-reserve',
+        'NEAR balance cannot cover the token transfer fee and storage reserve'
+      )
+    }
   }
   const actions = (
     registerRecipient

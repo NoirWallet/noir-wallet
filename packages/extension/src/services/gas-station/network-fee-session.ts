@@ -26,6 +26,7 @@ type Session = {
   fundingStatus: string | null
   fundingTaskId: string | null
   fundingAmount: string | null
+  payerOwner: object | null
   initializedScope: string | null
   incomingPayer: NetworkFeePayer | null
   listeners: Set<() => void>
@@ -34,7 +35,8 @@ type Session = {
 }
 
 const sessions = new Map<string, Session>()
-const rememberedPayers = new Map<string, NetworkFeePayer>()
+/** Explicit choices last for one review of one page; they are never reused on a later visit. */
+const payerChoices = new WeakMap<object, { scope: string; payer: NetworkFeePayer }>()
 
 function snapshotOf(
   session: Omit<Session, 'snapshot' | 'listeners' | 'fundingObserver'>
@@ -59,6 +61,7 @@ function emptySession(): Session {
     fundingStatus: null,
     fundingTaskId: null,
     fundingAmount: null,
+    payerOwner: null,
     initializedScope: null,
     incomingPayer: null,
     listeners: new Set<() => void>(),
@@ -134,25 +137,25 @@ export function releaseNetworkFeeFundingOwner(owner: unknown): void {
   }
 }
 
-export function rememberNetworkFeePayer(scope: string, payer: NetworkFeePayer): void {
-  rememberedPayers.set(scope, payer)
-}
-
-export function readRememberedNetworkFeePayer(scope: string): NetworkFeePayer | null {
-  return rememberedPayers.get(scope) ?? null
+/** Drops the page's payer choice, so its next review starts from the Priority use setting. */
+export function forgetNetworkFeePayer(owner: object): void {
+  payerChoices.delete(owner)
+  for (const session of sessions.values()) {
+    if (session.payerOwner === owner) session.payerOwner = null
+  }
 }
 
 export function setNetworkFeePayer(
   key: string,
   payer: NetworkFeePayer,
-  options?: { readonly user?: boolean; readonly scope?: string }
+  choice?: { readonly owner: object; readonly scope: string }
 ): void {
   const session = sessionOf(key)
-  if (options?.user) {
+  if (choice) {
     session.userPayer = payer
-    if (options.scope) rememberNetworkFeePayer(options.scope, payer)
+    payerChoices.set(choice.owner, { scope: choice.scope, payer })
   }
-  if (session.payer === payer && !options?.user) return
+  if (session.payer === payer && !choice) return
   session.payer = payer
   emit(session)
 }
@@ -160,13 +163,14 @@ export function setNetworkFeePayer(
 export function initializeNetworkFeePayer(
   key: string,
   input: {
+    readonly owner: object
     readonly scope: string
     readonly requestedPayer?: NetworkFeePayer | null
     readonly defaultPayer: NetworkFeePayer
   }
 ): void {
   const session = sessionOf(key)
-  if (session.initializedScope === input.scope) {
+  if (session.payerOwner === input.owner && session.initializedScope === input.scope) {
     const incoming = input.requestedPayer ?? null
     if (incoming && !session.incomingPayer && !session.userPayer) {
       session.incomingPayer = incoming
@@ -175,14 +179,14 @@ export function initializeNetworkFeePayer(
     }
     return
   }
-  if (session.initializedScope !== null) session.userPayer = null
+  session.payerOwner = input.owner
   session.initializedScope = input.scope
-  if (session.userPayer) return
-  const remembered = readRememberedNetworkFeePayer(input.scope)
-  session.incomingPayer = input.requestedPayer ?? remembered
-  // A refreshed quote starts a new session, so carry the user's explicit choice over.
-  if (!input.requestedPayer) session.userPayer = remembered
-  session.payer = session.incomingPayer ?? input.defaultPayer
+  const choice = payerChoices.get(input.owner)
+  // A refreshed quote starts a new session, so carry over the choice made during this review.
+  const chosen = choice?.scope === input.scope ? choice.payer : null
+  session.incomingPayer = input.requestedPayer ?? null
+  session.userPayer = input.requestedPayer ? null : chosen
+  session.payer = input.requestedPayer ?? chosen ?? input.defaultPayer
   emit(session)
 }
 

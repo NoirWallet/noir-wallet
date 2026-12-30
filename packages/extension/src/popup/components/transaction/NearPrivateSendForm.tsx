@@ -61,6 +61,7 @@ import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
 import { formatSendReviewAmounts } from '@/services/send/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -141,6 +142,7 @@ export function NearPrivateSendForm({
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const networkMode = useWalletStore(state => state.currentNetwork)
   const [review, setReview] = useState<NearPrivateSendReview | null>(null)
+  useNetworkFeePayerReset(setFeeState, review !== null)
   const abortRef = useRef<AbortController | null>(null)
   const reviewRef = useRef(review)
   reviewRef.current = review

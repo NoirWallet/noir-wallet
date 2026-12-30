@@ -1755,6 +1755,8 @@ test('Gas Station uses documented paths and repeated address query parameters', 
                     status: 'CREDITED',
                     chain: 'near',
                     symbol: 'USDC',
+                    origin_chain: 'near',
+                    origin_symbol: 'USDC',
                     asset: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
                     amount: '499879',
                     amount_usd: '0.499879',
@@ -1806,6 +1808,8 @@ test('Gas Station uses documented paths and repeated address query parameters', 
   assert.equal(history.list[0].id, 1)
   assert.equal(history.list[0].ref_id, 1)
   assert.equal(history.list[0].amount_usd, '0.499879')
+  assert.equal(history.list[0].origin_chain, 'near')
+  assert.equal(history.list[0].origin_symbol, 'USDC')
   assert.equal(history.list[0].error, '')
   assert.equal(calls[1].url.searchParams.get('page_number'), '1')
   await client.createGasRequest({

@@ -118,6 +118,7 @@ import {
   previewReviewedConfidentialDepositFeeTiers
 } from '@/services/shield/funding/client'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -1788,6 +1789,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
     () => () => stateChange.current?.({ reviewing: false, busy: false, fullHeight: false }),
     []
   )
+  useNetworkFeePayerReset(setFeeState, reviewing)
   useEffect(() => {
     if (!preparedShield || preparedShield.key === shieldReviewKey) return
     if (confirmAttemptedPlanId.current !== preparedShield.review.planId)

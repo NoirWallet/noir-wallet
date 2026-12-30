@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useNetworkFeePayerReset } from '@/popup/pages/gas-station/gas-panel'
 import type {
   NetworkFeeHandle,
   NetworkFeeState,
@@ -29,6 +30,7 @@ export function useSwapGasStationPayment(
   const standard = useSwapWorkflowState(state => state.gasDisplayTierFeeWei?.standard)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, viewStep !== 'input')
   const source = publicSwap?.walletOwnedSource
   const draft = privateSwap?.confidential
   let transaction: NetworkFeeTransaction | undefined

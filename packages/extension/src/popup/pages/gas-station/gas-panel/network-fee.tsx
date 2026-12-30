@@ -30,6 +30,7 @@ import type { NearGasStationFundingAction } from '@/services/gas-station/near-fu
 import {
   bindNetworkFeeFunding,
   dismissNetworkFeeSession,
+  forgetNetworkFeePayer,
   initializeNetworkFeePayer,
   networkFeeReviewKey,
   networkFeeSessionFrozen,
@@ -192,12 +193,13 @@ const ManagedNetworkFee = forwardRef<
   const payer = stationOnly ? 'station' : session.payer
   const walletFeeRaw = fee?.raw ?? null
   const stationFeeRaw = nearChain ? (nearFunding.amountRaw ?? walletFeeRaw) : walletFeeRaw
+  const tokenFeeRaw = nearChain ? (nearFunding.gasAmountRaw ?? walletFeeRaw) : undefined
   const stationFee = useGasStationFormFeeBalance({
     enabled: catalog.supported && Boolean(stationFeeRaw) && !loading,
     walletId,
     networkMode: network,
     chainId: transaction.chainId,
-    tokenFeeAmountRaw: nearChain ? walletFeeRaw : undefined,
+    tokenFeeAmountRaw: tokenFeeRaw,
     ...resolveStationQuoteFees({
       chainId: transaction.chainId,
       walletFeeRaw,
@@ -270,6 +272,12 @@ const ManagedNetworkFee = forwardRef<
   const walletSourceRef = useRef(walletSource)
   walletSourceRef.current = walletSource
   const priorityScope = walletId ? gasStationNetworkScope(network) : null
+  const payerScope = priorityScope
+    ? `${priorityScope}:${walletId}:${accountId ?? ''}:${transaction.chainId}`
+    : null
+  // The page's state setter outlives this row, which unmounts during submission and quote refreshes.
+  const fallbackOwner = useRef({})
+  const payerOwner = onStateChange ?? fallbackOwner.current
   const priorityUse = useSettingsStore(store =>
     Boolean(priorityScope && store.gasStationPriorityUseScopes[priorityScope])
   )
@@ -309,7 +317,7 @@ const ManagedNetworkFee = forwardRef<
   useEffect(() => {
     if (
       !settingsHydrated ||
-      !priorityScope ||
+      !payerScope ||
       catalog.loading ||
       catalogLoading ||
       !transaction.chainId
@@ -317,7 +325,8 @@ const ManagedNetworkFee = forwardRef<
       return
     if (session.review || session.fundingPhase) return
     initializeNetworkFeePayer(sessionKey, {
-      scope: `${priorityScope}:${transaction.chainId}`,
+      owner: payerOwner,
+      scope: payerScope,
       requestedPayer: transaction.requestedPayer,
       defaultPayer: defaultGasPayer({ priority: priorityUse, supported: catalog.supported })
     })
@@ -325,7 +334,8 @@ const ManagedNetworkFee = forwardRef<
     catalog.loading,
     catalog.supported,
     catalogLoading,
-    priorityScope,
+    payerOwner,
+    payerScope,
     priorityUse,
     session.fundingPhase,
     session.review,
@@ -449,7 +459,10 @@ const ManagedNetworkFee = forwardRef<
   }
 
   useImperativeHandle(ref, () => ({
-    dismiss: () => dismissNetworkFeeSession(sessionKey),
+    dismiss: () => {
+      forgetNetworkFeePayer(payerOwner)
+      dismissNetworkFeeSession(sessionKey)
+    },
     confirm: async input => {
       const current = readNetworkFeeSession(sessionKey)
       const resuming = current.fundingTaskId !== null
@@ -540,6 +553,7 @@ const ManagedNetworkFee = forwardRef<
       feePreview: {
         amountRaw: walletFeeRaw,
         fundingAmountRaw: nearChain ? nearFunding.amountRaw : undefined,
+        tokenAmountRaw: tokenFeeRaw,
         loading: loading || nearFunding.loading,
         details: fee.details ?? null
       },
@@ -548,10 +562,11 @@ const ManagedNetworkFee = forwardRef<
       payer,
       stationOnly,
       onPayerChange: next =>
-        setNetworkFeePayer(sessionKey, next, {
-          user: true,
-          scope: priorityScope ? `${priorityScope}:${transaction.chainId}` : undefined
-        }),
+        setNetworkFeePayer(
+          sessionKey,
+          next,
+          payerScope ? { owner: payerOwner, scope: payerScope } : undefined
+        ),
       onSelectSpeed: tier => void onFeeSelectionChange?.({ kind: 'tier', tier }),
       onFeeSelectionChange: next => void onFeeSelectionChange?.(next)
     })

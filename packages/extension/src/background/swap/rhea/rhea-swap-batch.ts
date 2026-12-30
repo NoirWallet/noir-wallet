@@ -720,15 +720,13 @@ export function createBatchExecution(options: BatchOptions) {
       }
       if (binding.origin.assetId !== NEAR_MAINNET_NATIVE_ASSET_ID) return
       try {
-        const depositAddress = resolveNearDirectDepositAddress(
-          await options.service.readPreparedBuild(quoteHandle)
-        )
+        const build = await options.service.readPreparedBuild(quoteHandle)
         const directDeposit = await publicPrivateMoveDeposit(
           quoteHandle,
           sender,
           binding,
           plan,
-          depositAddress
+          build
         )
         const requests = await skipRegisteredNearSwapStorage(
           directDeposit ??
@@ -936,9 +934,7 @@ export function createBatchExecution(options: BatchOptions) {
     prepareOptions?: Readonly<{ stationPaysGas?: boolean; allowInactiveSender?: boolean }>
   ) {
     const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
-    const depositAddress = resolveNearDirectDepositAddress(
-      await options.service.readPreparedBuild(quoteHandle)
-    )
+    const build = await options.service.readPreparedBuild(quoteHandle)
     const identity = await resolveSigningIdentity(binding.sender)
     if ((mode === 'private') !== (identity.kind === 'pea-near-transaction')) {
       throw new Error('RHEA Swap NEAR sender does not match its execution mode')
@@ -947,13 +943,7 @@ export function createBatchExecution(options: BatchOptions) {
     assertBinding(plan, binding, sender, context.chainAccount.scope.chainId)
     const originalRequests = parsePlanTransactions(plan)
     await options.rpc.assertExpectedChain()
-    const directDeposit = await publicPrivateMoveDeposit(
-      quoteHandle,
-      sender,
-      binding,
-      plan,
-      depositAddress
-    )
+    const directDeposit = await publicPrivateMoveDeposit(quoteHandle, sender, binding, plan, build)
     let requests = originalRequests
     const nativeSource = isNearWrapSwapSource(
       context.chainAccount.scope.chainId,
@@ -1226,17 +1216,22 @@ export function createBatchExecution(options: BatchOptions) {
     sender: string,
     binding: RheaSwapTransactionBinding,
     plan: RheaSwapNearTransactionBatchPlan,
-    depositAddress: string | null
+    build: Parameters<typeof resolveNearDirectDepositAddress>[0]
   ): Promise<readonly NearTransactionRequest[] | null> {
+    const depositAddress = resolveNearDirectDepositAddress(build)
     if (depositAddress === null) return null
     const quote = await options.service.readQuoteSecurityContext(quoteHandle)
     const purpose = quote.scope?.purpose
     if (purpose !== 'public-private-move' && purpose !== 'public-private-send') return null
     const recipient = quote.request.recipient
+    // EXACT_OUTPUT requests carry the recipient amount in amountIn; the debit comes from the build.
+    const quotedAmount =
+      quote.request.swapType === 'EXACT_OUTPUT' ? build.estimatedOut : build.amountIn
     if (
       !recipient ||
       quote.request.sender !== sender ||
-      quote.request.amountIn !== plan.amountIn ||
+      quote.request.amountIn !== quotedAmount ||
+      build.amountIn !== plan.amountIn ||
       depositAddress === recipient ||
       depositAddress === sender
     ) {
@@ -1793,6 +1788,7 @@ export function createBatchExecution(options: BatchOptions) {
       if (pending?.nativeDepositsYocto === undefined) return null
       return {
         depositsRaw: pending.nativeDepositsYocto,
+        transactionCount: pending.commands.length,
         ...(pending.inactiveSenderFeeYocto === undefined
           ? {}
           : { inactiveSenderFeeRaw: pending.inactiveSenderFeeYocto })

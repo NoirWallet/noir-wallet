@@ -531,8 +531,8 @@ test.describe('NEAR native transfer preparation', () => {
     )
   })
 
-  test('requires the sender to fund token deposits even when Gas Station pays gas', async () => {
-    const prepare = (balance, registered) =>
+  test('Gas Station funds token deposits; the sender funds them only when paying itself', async () => {
+    const prepare = (balance, registered, stationPaysGas = true) =>
       prepareNearTokenTransfer({
         chainId: 'near:testnet',
         accountIndex: 0,
@@ -542,7 +542,7 @@ test.describe('NEAR native transfer preparation', () => {
         recipientId: receiverId,
         contractId: 'token.testnet',
         amountRaw: '1',
-        stationPaysGas: true,
+        stationPaysGas,
         rpc: harness({
           getAccount: async accountId => account(accountId, balance.toString()),
           getFungibleTokenBalance: async (contractId, accountId) => ({
@@ -555,13 +555,19 @@ test.describe('NEAR native transfer preparation', () => {
           isTransferRecipientRegistered: async () => registered
         }).rpc
       })
-    const registrationTotal = NEAR_STORAGE_DEPOSIT_YOCTO + 1n
-    await expect(prepare(registrationTotal - 1n, false)).rejects.toMatchObject({
+    // A sender without NEAR still reviews, whether or not the recipient needs registration.
+    await expect(prepare(0n, false)).resolves.toMatchObject({ kind: 'token' })
+    await expect(prepare(0n, true)).resolves.toMatchObject({ kind: 'token' })
+    // Paying from the wallet reports the principal shortage before the fee reserve.
+    await expect(prepare(0n, true, false)).rejects.toMatchObject({
       code: 'insufficient-funds'
     })
-    await expect(prepare(registrationTotal, false)).resolves.toMatchObject({ kind: 'token' })
-    await expect(prepare(0n, true)).rejects.toMatchObject({ code: 'insufficient-funds' })
-    await expect(prepare(1n, true)).resolves.toMatchObject({ kind: 'token' })
+    await expect(prepare(1n, false, false)).rejects.toMatchObject({
+      code: 'insufficient-funds'
+    })
+    await expect(prepare(1n, true, false)).rejects.toMatchObject({
+      code: 'insufficient-fee-reserve'
+    })
   })
 
   test('reviews a token transfer from an inactive implicit sender only when allowed', async () => {
@@ -662,7 +668,7 @@ test.describe('NEAR native transfer preparation', () => {
     expect(prepared.transaction.actions).toHaveLength(1)
   })
 
-  test('registers an unregistered recipient and still rejects an unaffordable NEAR debit', async () => {
+  test('registers an unregistered recipient and still rejects a NEAR debit the sender cannot pay', async () => {
     const tokenRpc = {
       getFungibleTokenBalance: async (requestedContract, accountId) => ({
         contractId: requestedContract,
@@ -746,6 +752,7 @@ test.describe('NEAR native transfer preparation', () => {
       })
     ).resolves.toBeUndefined()
 
+    // The sender cannot cover the registration deposit, which is reported before the fee reserve.
     await expect(
       prepareNearTokenTransfer({
         ...input,
@@ -757,7 +764,7 @@ test.describe('NEAR native transfer preparation', () => {
           getAccount: async accountId => account(accountId, '1')
         }).rpc
       })
-    ).rejects.toMatchObject({ code: 'insufficient-fee-reserve' })
+    ).rejects.toMatchObject({ code: 'insufficient-funds' })
   })
 
   test('signs an implicit account with a registered ML-DSA-65 full-access key', async () => {
