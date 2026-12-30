@@ -280,7 +280,8 @@ function createHarness(overrides = {}) {
       calls.push(`broadcast:${index}`)
       return {
         transaction: { hash: sourceHashes[index] },
-        status: { SuccessValue: '' }
+        status: { SuccessValue: '' },
+        receipts_outcome: []
       }
     },
     async broadcastSignedTransaction(transaction) {
@@ -398,7 +399,8 @@ test('recovers a partially broadcast signed batch without signing again after ex
         if (index === 1 && !allowSecondBroadcast) throw new Error('response unavailable')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       }
     }
@@ -447,7 +449,11 @@ test('stops before the next broadcast if the active account changed after the fi
       async broadcastSignedTransactionAndWait(transaction) {
         broadcasts.push(transaction)
         context.chainAccount.scope.accountId = 'account:other'
-        return { transaction: { hash: sourceHashes[0] }, status: { SuccessValue: '' } }
+        return {
+          transaction: { hash: sourceHashes[0] },
+          status: { SuccessValue: '' },
+          receipts_outcome: []
+        }
       }
     }
   })
@@ -485,6 +491,65 @@ test('does not report a NEAR swap when a commit has no execution result', async 
   ])
 })
 
+test('stops the batch when a committed NEAR transaction has a failed receipt', async () => {
+  const harness = createHarness({
+    rpc: {
+      async broadcastSignedTransactionAndWait(transaction) {
+        const index = transaction === 'AQ==' ? 0 : 1
+        harness.calls.push(`broadcast:${index}`)
+        if (index === 0) {
+          return {
+            transaction: { hash: sourceHashes[index] },
+            status: { SuccessValue: '' },
+            receipts_outcome: []
+          }
+        }
+        return {
+          transaction: { hash: sourceHashes[index] },
+          status: { SuccessValue: 'IjAi' },
+          receipts_outcome: [
+            {
+              id: sourceHashes[index],
+              outcome: {
+                status: {
+                  Failure: {
+                    ActionError: {
+                      kind: {
+                        FunctionCallError: { ExecutionError: 'Smart contract panicked: slippage' }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await expect(
+    harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
+  ).rejects.toThrow(/failed on chain/)
+
+  expect(harness.calls.filter(call => call.startsWith('broadcast:'))).toEqual([
+    'broadcast:0',
+    'broadcast:1'
+  ])
+  expect(harness.calls.filter(call => call.startsWith('record:'))).toHaveLength(0)
+  expect(harness.store.values.size).toBe(0)
+  const graph = await harness.repository.get(accountScope(), 'tx:rhea-near:stable-near-1')
+  expect(graph.root.status).toBe('failed')
+  expect(graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
+    {
+      status: 'failed',
+      failure: { code: 'reverted' },
+      evidence: { transactionHash: sourceHashes[1] }
+    }
+  ])
+})
+
 test('stops the batch when a committed NEAR transaction fails', async () => {
   const harness = createHarness({
     rpc: {
@@ -492,7 +557,11 @@ test('stops the batch when a committed NEAR transaction fails', async () => {
         const index = transaction === 'AQ==' ? 0 : 1
         harness.calls.push(`broadcast:${index}`)
         if (index === 0) {
-          return { transaction: { hash: sourceHashes[index] }, status: { SuccessValue: '' } }
+          return {
+            transaction: { hash: sourceHashes[index] },
+            status: { SuccessValue: '' },
+            receipts_outcome: []
+          }
         }
         return {
           transaction: { hash: sourceHashes[index] },
@@ -568,7 +637,8 @@ test('records an executed NEAR swap when the commit request times out', async ()
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -597,7 +667,8 @@ test('records a confirming NEAR swap when the commit request times out', async (
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -627,7 +698,8 @@ test('returns the signed NEAR graph when the chain has not observed the broadcas
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -660,7 +732,8 @@ test('records an executed NEAR swap when a later broadcast is rejected', async (
         if (index === 1) throw new NearRpcError('rpc-error', 'NEAR RPC request failed')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -689,6 +762,7 @@ test('records a finalized NEAR swap origin when commit returns FINAL', async () 
         return {
           transaction: { hash: sourceHashes[index] },
           status: { SuccessValue: '' },
+          receipts_outcome: [],
           final_execution_status: 'FINAL'
         }
       }
@@ -833,7 +907,7 @@ test('binds a NEAR batch to a registered device and broadcasts each verified tra
         const payload = Buffer.from(transaction, 'base64').subarray(0, -65)
         const hash = utils.serialize.base_encode(createHash('sha256').update(payload).digest())
         broadcasts.push(hash)
-        return { transaction: { hash }, status: { SuccessValue: '' } }
+        return { transaction: { hash }, status: { SuccessValue: '' }, receipts_outcome: [] }
       }
     }
   })
@@ -1453,7 +1527,8 @@ test('native NEAR records the final swap hash after broadcasting the wrap', asyn
         harness.calls.push(`broadcast:${index}`)
         return {
           transaction: { hash: hashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async broadcastSignedTransaction(transaction) {

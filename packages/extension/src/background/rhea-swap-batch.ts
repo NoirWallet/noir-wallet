@@ -64,6 +64,7 @@ import {
   type TransactionSegmentId
 } from '@/core/transactions/domain'
 import {
+  classifyNearExecutionOutcome,
   createConfiguredNearRpcClient,
   formatNearBalanceShortage,
   NearRpcError,
@@ -244,14 +245,14 @@ function assertNearCommitSucceeded(
       'invalid'
     )
   }
-  const status = result.status
-  if (!isRecord(status)) {
-    throw new NearSwapCommitError('RHEA Swap NEAR transaction did not execute', 'invalid')
-  }
-  if (typeof status.SuccessValue === 'string' && Object.keys(status).length === 1) return
-  if ('Failure' in status) {
+  const outcome = classifyNearExecutionOutcome(result)
+  if (outcome === 'success') return
+  if (outcome === 'failure') {
+    const status = result.status
     throw new NearSwapCommitError(
-      `RHEA Swap NEAR transaction failed: ${boundedNearFailure(status.Failure)}`,
+      isRecord(status) && 'Failure' in status
+        ? `RHEA Swap NEAR transaction failed: ${boundedNearFailure(status.Failure)}`
+        : 'RHEA Swap NEAR transaction failed on chain',
       'reverted'
     )
   }

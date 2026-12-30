@@ -36,6 +36,7 @@ export {
 export { attestNearRpcEndpoint } from './near-network-attestation'
 export type { AttestNearRpcEndpointInput } from './near-network-attestation'
 export {
+  classifyNearExecutionOutcome,
   createNearRpcClient,
   formatNearBalanceShortage,
   readNearBalanceShortage,

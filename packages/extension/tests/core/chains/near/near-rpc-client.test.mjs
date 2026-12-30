@@ -604,7 +604,8 @@ test.describe('NEAR JSON-RPC client', () => {
       jsonResult(body, {
         final_execution_status: 'EXECUTED_OPTIMISTIC',
         transaction: { hash: blockHash },
-        status: { SuccessValue: '' }
+        status: { SuccessValue: '' },
+        receipts_outcome: []
       })
     )
     await expect(executed.client.getTransactionStatus(blockHash, 'alice.testnet')).resolves.toEqual(
@@ -643,21 +644,45 @@ test.describe('NEAR JSON-RPC client', () => {
       failedBeforeFinal.client.getTransactionStatus(blockHash, 'alice.testnet')
     ).resolves.toEqual({ status: 'failed' })
 
-    for (const [status, execution] of [
-      ['final', { SuccessValue: '' }],
+    for (const [status, execution, receiptsOutcome] of [
+      ['final', { SuccessValue: '' }, []],
       ['failed', { Failure: { ActionError: { index: 0, kind: { AccountDoesNotExist: {} } } } }]
     ]) {
       const state = harness(body =>
         jsonResult(body, {
           final_execution_status: 'FINAL',
           transaction: { hash: blockHash },
-          status: execution
+          status: execution,
+          ...(receiptsOutcome === undefined ? {} : { receipts_outcome: receiptsOutcome })
         })
       )
       await expect(state.client.getTransactionStatus(blockHash, 'alice.testnet')).resolves.toEqual({
         status
       })
     }
+
+    const successfulReceipts = harness(body =>
+      jsonResult(body, {
+        final_execution_status: 'FINAL',
+        transaction: { hash: blockHash },
+        status: { SuccessValue: '' },
+        receipts_outcome: [{ id: blockHash, outcome: { status: { SuccessValue: '' } } }]
+      })
+    )
+    await expect(
+      successfulReceipts.client.getTransactionStatus(blockHash, 'alice.testnet')
+    ).resolves.toEqual({ status: 'final' })
+
+    const missingReceipts = harness(body =>
+      jsonResult(body, {
+        final_execution_status: 'FINAL',
+        transaction: { hash: blockHash },
+        status: { SuccessValue: '' }
+      })
+    )
+    await expect(
+      missingReceipts.client.getTransactionStatus(blockHash, 'alice.testnet')
+    ).resolves.toEqual({ status: 'confirming' })
 
     const unknown = harness(
       body =>
@@ -719,6 +744,33 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(
       malformed.client.getTransactionStatus(blockHash, 'alice.testnet')
     ).rejects.toMatchObject({ code: 'invalid-response' })
+
+    const failedReceipt = harness(body =>
+      jsonResult(body, {
+        final_execution_status: 'FINAL',
+        transaction: { hash: blockHash },
+        status: { SuccessValue: 'IjAi' },
+        receipts_outcome: [
+          {
+            id: blockHash,
+            outcome: {
+              status: {
+                Failure: {
+                  ActionError: {
+                    kind: {
+                      FunctionCallError: { ExecutionError: 'Smart contract panicked: slippage' }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      })
+    )
+    await expect(
+      failedReceipt.client.getTransactionStatus(blockHash, 'alice.testnet')
+    ).resolves.toEqual({ status: 'failed' })
   })
 
   test('rejects malformed endpoints, oversized responses and non-canonical token balances', async () => {
