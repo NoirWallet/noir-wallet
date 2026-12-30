@@ -1,5 +1,6 @@
 import { Icon } from '@iconify/react'
 import { useTranslation } from '@/i18n'
+import { accountNetworksPath } from '@/lib/wallet-entry'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { CopyToast } from '@/popup/components/common/CopyToast'
@@ -8,6 +9,7 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import { Button } from '@/popup/components/ui/button'
 import { SearchInput } from '@/popup/components/ui/input'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
+import { Tooltip } from '@/popup/components/ui/tooltip'
 import { useNavigate } from '@/popup/provider/Router'
 import {
   addIncognitoNetworkPath,
@@ -70,7 +72,7 @@ function ReadyAddressList({ scope }: { readonly scope: ReadyAddressListScope }) 
     navigate(
       family !== 'zcash'
         ? addIncognitoNetworkPath(walletId, accountId, family)
-        : `/account-networks?walletId=${encodeURIComponent(walletId)}&accountId=${encodeURIComponent(accountId)}`
+        : accountNetworksPath(walletId, accountId)
     )
   }
 
@@ -81,7 +83,24 @@ function ReadyAddressList({ scope }: { readonly scope: ReadyAddressListScope }) 
         error={actions.copyFailed}
         message={t('portfolio.addressCopied')}
       />
-      <PageHeader title={t('portfolio.address')} showBack />
+      <PageHeader
+        title={t('portfolio.address')}
+        showBack
+        rightContent={
+          view.canManageNetworks ? (
+            <Tooltip content={t('portfolio.manageNetworks')} side="bottom">
+              <button
+                type="button"
+                aria-label={t('portfolio.manageNetworks')}
+                className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/5 hover:text-foreground active:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+                onClick={() => navigate(accountNetworksPath(walletId, accountId))}
+              >
+                <Icon icon="lucide:settings-2" width={16} height={16} />
+              </button>
+            </Tooltip>
+          ) : undefined
+        }
+      />
 
       <div className="page-content min-h-0 !px-4 !pt-2">
         <SearchInput
