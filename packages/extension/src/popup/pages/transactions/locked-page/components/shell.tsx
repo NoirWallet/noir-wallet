@@ -120,6 +120,7 @@ export function LockedQuoteShell({
       })
     : undefined
   const signingKind = state.signingReview?.kind
+  const feeState = flow.managedFee || state.sending ? flow.feeState : null
 
   if (showsLockedQuoteApproval(state)) {
     return (
@@ -143,6 +144,7 @@ export function LockedQuoteShell({
           title={balanceAction}
           accountName={sourceAccountName}
           networkFee={sourceNetworkFee}
+          feeControl={sourceFeeControl}
           onCancel={onBack}
         />
       )
@@ -189,6 +191,7 @@ export function LockedQuoteShell({
           }
           sourceNetworkFee={sourceNetworkFee}
           sourceFeeControl={sourceFeeControl}
+          feeNotice={feeState?.notice}
           preparationError={
             state.preparationError ?? (!flow.reviewMatchesRequest ? t('swap.inputsChanged') : null)
           }
@@ -201,6 +204,7 @@ export function LockedQuoteShell({
           }
           confirmDisabled={
             confirmDisabled ||
+            (flow.managedFee && (!feeState || feeState.blocked)) ||
             !flow.reviewMatchesRequest ||
             (!quoteAccepted && !quoteAcceptanceLabel)
           }
@@ -208,9 +212,11 @@ export function LockedQuoteShell({
           insufficientSymbol={insufficientSymbol}
           isLoading={state.sending || state.preparing}
           submitting={state.sending}
-          submissionTitle={submissionTitle}
-          submissionDescription={submissionDescription}
-          onRetryFee={() => {}}
+          submissionTitle={feeState?.submission?.submissionTitle ?? submissionTitle}
+          submissionDescription={
+            feeState?.submission?.submissionDescription ?? submissionDescription
+          }
+          onRetryFee={review}
           onRetryPreparation={review}
           onRefreshQuote={review}
           onAcceptNewPrice={flow.acceptQuote}

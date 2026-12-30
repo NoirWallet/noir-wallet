@@ -80,14 +80,9 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/services/tokens/intents-asset-manager-client'
 import { buildZcashSwapRows, selectZcashSwapSource } from '@/services/shield/swap-zec-sources'
-import { swapFeeControls, swapFeeFundingAmount } from '@/services/swap/swap-fee-workflow'
-import {
-  resolveGasPayerBalanceNotice,
-  useGasStationCatalog,
-  useGasStationFormFeeBalance
-} from '@/popup/pages/gas-station/gas-panel'
+import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
+import { useGasStationCatalog } from '@/popup/pages/gas-station/gas-panel'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { formatSymbol } from '@/lib/format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/services/swap/rhea/rhea-swap-client'
 import { previewFeeZats, selectDepositFee } from '@/core/zcash/fee-policy'
@@ -721,14 +716,9 @@ export function usePublicIncognitoSwap(
   })
   const formFee = useSwapFormNetworkFee({
     purpose:
-      active &&
-      viewStep === 'input' &&
-      !recoveringApproval &&
-      !preparing &&
-      (!omniSelected || inputQuote.replacement)
+      active && viewStep === 'input' && !recoveringApproval && !preparing && !omniSelected
         ? purpose
         : null,
-    replacement: inputQuote.replacement,
     quote,
     quoteKey,
     liveQuoteKey: liveQuoteRequest?.key ?? null,
@@ -816,44 +806,9 @@ export function usePublicIncognitoSwap(
     amount: swap.amountIn,
     onAmountChange: amount => swap.updateAmountIn(amount)
   })
-  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
   const preview = formFee.preview
   const gasPreview = preview?.kind === 'gas' ? preview : null
   const gasFeeAmountRaw = preview && 'amountRaw' in preview ? preview.amountRaw : null
-  const swapStationFeeAmountRaw =
-    swapFeeFundingAmount(preview, walletOwnedSource, walletAmountRaw ?? undefined) ??
-    gasFeeAmountRaw
-  const swapStationFee = useGasStationFormFeeBalance({
-    enabled: active && gasStationCatalog.supported && Boolean(swapStationFeeAmountRaw),
-    walletId,
-    networkMode: currentNetwork,
-    chainId: gasStationChainId,
-    feeAmountRaw: swapStationFeeAmountRaw,
-    feeLoading: formFee.loading,
-    nativeDecimals: walletOwnedSource?.networkFeeAsset.metadata.decimals,
-    l1FeeWei: gasPreview?.feeEstimate.l1FeeWei,
-    payer: gasPayer
-  })
-  const swapGasBalanceNotice =
-    gasStation &&
-    walletOwnedSource &&
-    swapStationFeeAmountRaw !== null &&
-    !formFee.loading &&
-    formFee.review?.quoteHandle === quote?.quoteHandle
-      ? resolveGasPayerBalanceNotice(
-          {
-            payer: gasStationCatalog.supported ? gasPayer : 'token',
-            nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
-            nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
-            feeRaw: swapStationFeeAmountRaw,
-            l1FeeWei: gasPreview?.feeEstimate.l1FeeWei,
-            stationAvailable: swapStationFee.available,
-            stationFreezeUsd: swapStationFee.freezeUsd
-          },
-          t
-        )
-      : null
-
   const hasShieldedSource =
     hasManagedZcashDestination && zcashOptions.some(option => option.type === 'shielded')
   const isSupportedSource = useCallback(
@@ -1074,10 +1029,7 @@ export function usePublicIncognitoSwap(
       !swap.isZecSource &&
       !nearDirectExchange &&
       Boolean(quote) &&
-      (formFee.loading ||
-        Boolean(formFee.error) ||
-        (formFee.required && !formFee.ready) ||
-        Boolean(swapGasBalanceNotice))
+      (formFee.loading || Boolean(formFee.error) || (formFee.required && !formFee.ready))
     const zecFeePending =
       swap.isZecSource && Boolean(quote) && (!depositAddress || !selectedFee.ready)
     const quoteReady = nearDirectExchange
@@ -1156,7 +1108,6 @@ export function usePublicIncognitoSwap(
         ? NO_SWAP_ROUTE_NOTICE
         : (storeState.reverseError ??
           currentSwapFeeError?.message ??
-          swapGasBalanceNotice ??
           formFee.error ??
           swap.quoteError)
     const displayedZecSource = sourceMatches
@@ -1253,14 +1204,12 @@ export function usePublicIncognitoSwap(
         network: currentNetwork
       }),
       connectRequired: false,
-      gasStationSupported: gasStationCatalog.supported,
-      gasChainId: gasStationChainId,
       feePicker: picker,
       gasFeeAmountRaw,
       gasFeeLoading: formFee.loading,
       gasNativeDecimals: walletOwnedSource?.networkFeeAsset.metadata.decimals ?? 18,
       gasNativeSymbol: walletOwnedSource?.networkFeeAsset.metadata.symbol ?? '',
-      gasFeeSelection: gasPreview?.feeSelection ?? null
+      ...(storeState.viewStep === 'input' && { gasFeeSelection: gasPreview?.feeSelection ?? null })
     })
   }, [
     accountId,
@@ -1298,7 +1247,6 @@ export function usePublicIncognitoSwap(
     sourceTokens,
     spendable,
     swap,
-    swapGasBalanceNotice,
     walletAmountRaw,
     zcashAvailability.amount,
     zcashSource,
@@ -1309,8 +1257,6 @@ export function usePublicIncognitoSwap(
     picker,
     gasFeeAmountRaw,
     gasPreview,
-    gasStationCatalog.supported,
-    gasStationChainId,
     walletId,
     walletOwnedSource,
     zecDestinationRows,

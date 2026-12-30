@@ -4,6 +4,8 @@ import { expect } from '@playwright/test'
 import {
   NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
+  NEAR_SWAP_FUNCTION_EXECUTION_GAS,
+  NEAR_TRANSFER_CALL_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto
 } from '../../../../src/core/chains/near/index.ts'
 
@@ -176,33 +178,81 @@ test('caps the simple-call allowance by attached gas and skips other methods', (
   })
   expect(tiny).toBe(100n * gasPrice)
 
-  for (const methodName of ['swap', 'ft_transfer_call']) {
-    const fee = nearExpectedNetworkFeeYocto({
-      gasPriceYocto: gasPrice,
-      minimumGasPurchasePriceYocto: minimumPurchase,
-      accountCreationChargeYocto: 0n,
-      selfReceiver: false,
-      implicitReceiver: false,
-      createsImplicitAccount: false,
-      costs: {
-        actionReceiptCreation: zero,
-        transfer: zero,
-        createAccount: zero,
-        addFullAccessKey: zero,
-        functionCall: zero,
-        functionCallPerByte: zero
-      },
-      actions: [
-        {
-          kind: 'function-call',
-          methodName,
-          argsByteLength: 4,
-          attachedGas: 50_000_000_000_000n
-        }
-      ]
-    })
-    expect(fee).toBe(0n)
+  const unknown = nearExpectedNetworkFeeYocto({
+    gasPriceYocto: gasPrice,
+    minimumGasPurchasePriceYocto: minimumPurchase,
+    accountCreationChargeYocto: 0n,
+    selfReceiver: false,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: {
+      actionReceiptCreation: zero,
+      transfer: zero,
+      createAccount: zero,
+      addFullAccessKey: zero,
+      functionCall: zero,
+      functionCallPerByte: zero
+    },
+    actions: [
+      {
+        kind: 'function-call',
+        methodName: 'unknown_call',
+        argsByteLength: 4,
+        attachedGas: 50_000_000_000_000n
+      }
+    ]
+  })
+  expect(unknown).toBe(0n)
+})
+
+test('prices transfer-call and swap execution without treating attached gas as burned', () => {
+  const zeroCosts = {
+    actionReceiptCreation: zero,
+    transfer: zero,
+    createAccount: zero,
+    addFullAccessKey: zero,
+    functionCall: zero,
+    functionCallPerByte: zero
   }
+  const transferCall = nearExpectedNetworkFeeYocto({
+    gasPriceYocto: gasPrice,
+    minimumGasPurchasePriceYocto: minimumPurchase,
+    accountCreationChargeYocto: 0n,
+    selfReceiver: false,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: zeroCosts,
+    actions: [
+      {
+        kind: 'function-call',
+        methodName: 'ft_transfer_call',
+        argsByteLength: 4,
+        attachedGas: 300_000_000_000_000n
+      }
+    ]
+  })
+  expect(transferCall).toBe(NEAR_TRANSFER_CALL_EXECUTION_GAS * gasPrice)
+  expect(transferCall < 300_000_000_000_000n * minimumPurchase).toBe(true)
+
+  const swap = nearExpectedNetworkFeeYocto({
+    gasPriceYocto: gasPrice,
+    minimumGasPurchasePriceYocto: minimumPurchase,
+    accountCreationChargeYocto: 0n,
+    selfReceiver: false,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: zeroCosts,
+    actions: [
+      {
+        kind: 'function-call',
+        methodName: 'swap',
+        argsByteLength: 4,
+        attachedGas: 1_000_000_000_000n
+      }
+    ]
+  })
+  expect(NEAR_SWAP_FUNCTION_EXECUTION_GAS).toBe(30_000_000_000_000n)
+  expect(swap).toBe(1_000_000_000_000n * gasPrice)
 })
 
 test('adds 100 Ggas of burned execution only when extra gas is set', () => {

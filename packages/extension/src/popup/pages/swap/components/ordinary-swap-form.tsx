@@ -11,7 +11,10 @@ import { useNavigate } from '@/popup/provider/Router'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { useTranslation } from '@/i18n'
 import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
-import { isPreparedSwapFeeUnaffordable } from '@/services/swap/swap-page-model'
+import {
+  isPreparedSwapFeeUnaffordable,
+  isPreparedSwapPrincipalUnaffordable
+} from '@/services/swap/swap-page-model'
 import { useSettingsStore } from '@/store/settings-store'
 import type { SwapReviewAccount } from '@/popup/pages/swap/components/swap-review-view'
 import {
@@ -158,8 +161,9 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
   const setFeeTier = useSettingsStore(store => store.setFeeTier)
   if (!state.tokenIn || !state.tokenOut) return null
   const amounts = presentSwapReviewAmounts(state)
-  const preparedFeeUnaffordable =
-    state.gasPayer !== 'station' && isPreparedSwapFeeUnaffordable(state.preparedTransfer)
+  const preparedFeeUnaffordable = actions.gas.transaction
+    ? isPreparedSwapPrincipalUnaffordable(state.preparedTransfer)
+    : isPreparedSwapFeeUnaffordable(state.preparedTransfer)
   const reviewInsufficient = state.insufficient || preparedFeeUnaffordable
   return (
     <SwapReviewView
@@ -209,7 +213,14 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
       quoteAcceptanceLabel={state.quoteAcceptanceLabel}
       quoteRefreshing={state.quoting || state.preparing}
       quoteChanges={<QuoteReviewChanges changes={state.quoteChanges} output={state.tokenOut} />}
-      confirmDisabled={reviewInsufficient || state.sending || Boolean(state.quoteAcceptanceLabel)}
+      feeNotice={actions.gas.feeState?.notice}
+      {...actions.gas.feeState?.submission}
+      confirmDisabled={
+        reviewInsufficient ||
+        actions.gas.feeState?.blocked ||
+        state.sending ||
+        Boolean(state.quoteAcceptanceLabel)
+      }
       insufficient={reviewInsufficient}
       insufficientSymbol={
         preparedFeeUnaffordable && state.preparedTransfer?.family === 'evm'

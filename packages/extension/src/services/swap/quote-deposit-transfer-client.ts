@@ -819,7 +819,7 @@ type DepositCapabilities = {
     readonly reject: ReviewedAdapters[Family]['reject']
     readonly reviewFee: (
       review: DepositReview<Family>
-    ) => { amountRaw: string; requiredNativeRaw?: bigint } | undefined
+    ) => { amountRaw: string; principalRaw?: string; requiredNativeRaw?: bigint } | undefined
   }
 }
 

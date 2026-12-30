@@ -14,6 +14,9 @@ import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-r
 const RAW_AMOUNT = /^(0|[1-9]\d*)$/
 export const INSUFFICIENT_NATIVE_DEPOSIT_FEE =
   'Insufficient balance for the deposit amount and network fee'
+/** Another implicit account: prepaid Max includes create-account gas that a self-transfer omits. */
+const NEAR_IMPLICIT_DEPOSIT_PROBE = '0'.repeat(64)
+const NEAR_IMPLICIT_DEPOSIT_PROBE_ALT = 'f'.repeat(64)
 
 export function gasStationDepositPaysFeeFromNativeAsset(
   asset: Pick<DepositAsset, 'chainId' | 'kind' | 'fundingSource'>
@@ -58,7 +61,7 @@ export async function estimateGasStationNativeDepositMaximum(
   if (source.asset.asset.kind !== 'native') return source.asset.balance.availableRaw
   const maximum = await client.estimateMaximum({
     source,
-    depositAddress: input.depositAddress ?? source.refundAddress,
+    depositAddress: gasStationNativeDepositMaximumProbeAddress(source, input.depositAddress),
     executionMode: 'main',
     ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier })
   })
@@ -119,4 +122,16 @@ export async function estimateGasStationZcashDepositMaximum(input: {
     throw new Error('Insufficient ZEC balance for the deposit amount and network fee')
   }
   return { maxAmountZats: estimate.maxAmountZats, feeZats: estimate.feeZats }
+}
+
+export function gasStationNativeDepositMaximumProbeAddress(
+  source: Pick<WalletOwnedQuoteAsset, 'family' | 'refundAddress'>,
+  depositAddress?: string
+): string {
+  if (depositAddress) return depositAddress
+  if (source.family !== 'near') return source.refundAddress
+  const refund = source.refundAddress.toLowerCase()
+  return refund === NEAR_IMPLICIT_DEPOSIT_PROBE
+    ? NEAR_IMPLICIT_DEPOSIT_PROBE_ALT
+    : NEAR_IMPLICIT_DEPOSIT_PROBE
 }

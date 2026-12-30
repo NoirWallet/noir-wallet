@@ -10,7 +10,13 @@ export function gasStationSubmissionCopy(
       readonly submissionDescription: string
     }
   | undefined {
-  if (phase !== 'funding') return undefined
+  if (phase === null) return undefined
+  if (phase === 'submitting') {
+    return {
+      submissionTitle: t('send.submitting'),
+      submissionDescription: t('portfolio.processing')
+    }
+  }
   return {
     submissionTitle: t('gasStation.requestingGas'),
     submissionDescription:

@@ -1,3 +1,5 @@
+import { signingFailureMessage } from '@/services/hardware/signing-error'
+import { USER_REJECTED_SIGNATURE_MESSAGE } from '@/lib/signing-rejection'
 import { english, type Translator } from '@/i18n/translator'
 import {
   formatInsufficientBalance,
@@ -12,35 +14,20 @@ import type {
 } from '@/services/chains/evm/evm-wallet-client'
 import { getChainAdapter } from '@/services/chains'
 import { isTransferAmountSpendable } from '@/core/transactions/transfer-maximum'
-import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 
 const evmAdapter = getChainAdapter('evm')
-
-export function isEvmStationReviewCurrent(
-  review: { readonly intentKey: string; readonly feeKey: string },
-  intentKey: string,
-  feeSelection: EvmFeeSelection
-) {
-  return (
-    review.intentKey === intentKey &&
-    review.feeKey === `${intentKey}:${JSON.stringify(feeSelection)}`
-  )
-}
 
 export function getEvmSendBalanceState(input: {
   readonly availableRaw: string | null
   readonly amountRaw: string | null
   readonly coversFee: boolean
   readonly coverDebitExceedsBalance: boolean
-  readonly assetKind: 'native' | 'token'
-  readonly previewBalanceError: string | null
 }) {
   const available = input.availableRaw === null ? null : BigInt(input.availableRaw)
   return {
     hasBalance: available !== null && available > 0n,
     insufficientBalance:
       input.coverDebitExceedsBalance ||
-      (input.assetKind === 'native' && Boolean(input.previewBalanceError)) ||
       (!input.coversFee &&
         available !== null &&
         input.amountRaw !== null &&
@@ -51,7 +38,7 @@ export function getEvmSendBalanceState(input: {
 export function getEvmSendReviewError(
   review: EvmTransferReview,
   sourceAddress: string,
-  balance: Omit<Parameters<typeof getEvmTransferBalanceError>[0], 'maximumFeeRaw'>
+  balance?: Omit<Parameters<typeof getEvmTransferBalanceError>[0], 'maximumFeeRaw'>
 ): { kind: 'review' | 'balance'; message: string } | null {
   const summary = review.review.summary
   const fee = evmAdapter.transaction.reviewFee(review)
@@ -62,6 +49,7 @@ export function getEvmSendReviewError(
   ) {
     return { kind: 'review', message: 'Check the sending account and review the transfer again.' }
   }
+  if (!balance) return null
   const message = getEvmTransferBalanceError({ ...balance, maximumFeeRaw: fee.amountRaw })
   return message ? { kind: 'balance', message } : null
 }
@@ -83,17 +71,6 @@ export function getEvmSendAmountState(input: {
       input.balanceKnown &&
       (input.coversFee ? positive : isTransferAmountSpendable(input.amountRaw, input.spendableRaw))
   }
-}
-
-export function getEvmPreviewFeeRaw(preview: {
-  readonly loading: boolean
-  readonly amountRaw: string | null
-  readonly details: { readonly l1FeeWei?: string | null } | null
-}) {
-  if (preview.loading || preview.amountRaw === null) return null
-  return preview.details?.l1FeeWei
-    ? (BigInt(preview.amountRaw) + BigInt(preview.details.l1FeeWei)).toString()
-    : preview.amountRaw
 }
 
 export async function estimateRepricedEvmMaximum(input: {
@@ -188,19 +165,20 @@ export function resolveEvmSendNetworkFeeNotice(
   t: Translator = english
 ): string | null {
   if (!input.nativeFeeError) return null
-  if (
-    input.gasStationSupported &&
-    input.stationAvailable !== null &&
-    (input.stationAvailable === '0' ||
-      (input.stationFreezeUsd !== null &&
-        exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable)))
-  ) {
-    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
-  }
-  return input.nativeFeeError
+  if (!input.gasStationSupported) return input.nativeFeeError
+  const stationInsufficient =
+    input.stationAvailable === '0' ||
+    (input.stationAvailable !== null &&
+      input.stationFreezeUsd !== null &&
+      exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable))
+  if (!stationInsufficient) return null
+  return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
 }
 
 export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): string {
+  if (signingFailureMessage(error) === USER_REJECTED_SIGNATURE_MESSAGE) {
+    return USER_REJECTED_SIGNATURE_MESSAGE
+  }
   if (!(error instanceof EvmWalletClientError)) {
     return 'The transfer could not be prepared. Please try again.'
   }

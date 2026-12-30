@@ -16,8 +16,13 @@ import {
   reviewZcashDepositFee,
   rheaZcashDeposit
 } from '@/services/swap/quote-payment'
-import { submitPreparedQuote } from '@/popup/hooks/quote-submission'
-import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
+import { recoverFundedQuoteApproval } from '@/services/swap/quote-approval'
+import {
+  approvalPending,
+  combinedApprovalPending,
+  submitPreparedQuote
+} from '@/popup/hooks/quote-submission'
+import { confirmWalletReview, getRheaLedgerDrawerSteps } from '@/services/swap/rhea/rhea-review'
 import { getSwapSubmissionErrorMessage } from '@/services/swap/rhea/rhea-swap-client'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
@@ -33,9 +38,9 @@ import {
   matchesSwapApprovalRecipient,
   resolveSwapReviewAction
 } from '@/services/swap/swap-page-model'
-import { buildConfidentialSwapPayment } from '@/services/workflows/confidential-funding-review'
+import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transfer-client'
 import { parseShieldSwapZecSourceParam } from '@/services/shield/swap-zec-sources'
-import { useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
+import type { useSwapGasStationPayment } from './use-swap-gas-station-payment'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
 import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
 import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
@@ -47,7 +52,7 @@ import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote
 type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type PrivateSwap = ReturnType<typeof usePrivateSwap>
 type QuoteReview = ReturnType<typeof useSwapQuoteReview>
-type GasPayment = ReturnType<typeof useGasStationPayment>
+type GasPayment = ReturnType<typeof useSwapGasStationPayment>
 
 function isDepositResult(
   result: Awaited<ReturnType<typeof submitZcashQuoteDeposit>>
@@ -86,7 +91,6 @@ export function useSwapSubmit(
   const { currentNetwork, activeAccount, walletId, accountId, portfolio } = useSwapAccount()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [params] = useSearchParams()
-  const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
 
   useEffect(() => {
     if (viewStep !== 'input' || !unsentApprovalScope.current) return
@@ -173,25 +177,6 @@ export function useSwapSubmit(
           await review.inspectConfidential(state.confidentialReview.planId)
           return
         }
-        if (
-          state.gasStationSupported &&
-          gas.payer === 'station' &&
-          state.confidentialStationPayment
-        ) {
-          const funded = await gas.confirm({
-            ...buildConfidentialSwapPayment(state.confidentialStationPayment),
-            describeError: getSwapSubmissionErrorMessage,
-            continue: async task => {
-              if (task?.result?.kind !== 'confidential') return
-              const plan = await confidentialFundingClient.get(task.result.planId)
-              if (canOpenShieldActivity(plan)) {
-                patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
-              }
-            }
-          })
-          if (funded.error) patch({ preparationError: funded.error })
-          return
-        }
         const confidentialReview = state.confidentialReview
         if (!confidentialReview) return
         const draft = privateSwap?.confidential
@@ -214,25 +199,66 @@ export function useSwapSubmit(
           return
         }
         if (confidentialReview.expiresAt <= Date.now()) return
-        try {
-          const plan = await runWalletConfirm(hostedSigning, () =>
-            confidentialFundingClient.confirm(planId, payloadFingerprint)
-          )
-          if (!isCurrent()) return
-          if (
-            plan.planId === planId &&
-            plan.network === currentNetwork &&
-            plan.keyDomainId === walletId &&
-            plan.accountId === accountId &&
-            canOpenShieldActivity(plan)
-          ) {
-            patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
-          } else {
-            await review.inspectConfidential(planId)
+        const payWithWallet = async () => {
+          try {
+            const plan = await runWalletConfirm(hostedSigning, () =>
+              confidentialFundingClient.confirm(planId, payloadFingerprint)
+            )
+            if (!isCurrent()) return
+            if (
+              plan.planId === planId &&
+              plan.network === currentNetwork &&
+              plan.keyDomainId === walletId &&
+              plan.accountId === accountId &&
+              canOpenShieldActivity(plan)
+            ) {
+              patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
+            } else {
+              await review.inspectConfidential(planId)
+            }
+          } catch (cause) {
+            await review.inspectConfidential(planId, { cause })
           }
-        } catch (cause) {
-          await review.inspectConfidential(planId, { cause })
         }
+        if (!gas.transaction) return await payWithWallet()
+        const request = state.confidentialRequest
+        if (!request || !gas.feeRef.current || !gas.fee || gas.feeState?.blocked) return
+        const senderAddress = confidentialReview.sourceAddress
+        const funded = await gas.feeRef.current.confirm({
+          payWithWallet,
+          station: draft.nativeFeeAsset
+            ? {
+                beforeFund: async () => {
+                  await confidentialFundingClient.cancel(planId)
+                },
+                onFundFailed: () => {
+                  if (isCurrent()) patch({ confidentialReview: null, viewStep: 'input' })
+                },
+                describeError: getSwapSubmissionErrorMessage,
+                expiresAt: confidentialReview.expiresAt,
+                continuation: { kind: 'confidential', request, planId: crypto.randomUUID() },
+                activity: {
+                  kind: 'swap',
+                  senderAddress,
+                  recipientAddress: senderAddress,
+                  recipientChainId: request.destination.chainId,
+                  assetId: request.source.assetId,
+                  amountRaw: request.source.amountRaw,
+                  feeAssetId: draft.nativeFeeAsset.asset.id,
+                  feeLimitRaw: gas.fee.raw
+                },
+                onComplete: async task => {
+                  if (task?.result?.kind !== 'confidential') return
+                  const plan = await confidentialFundingClient.get(task.result.planId)
+                  if (!isCurrent()) return
+                  if (canOpenShieldActivity(plan))
+                    patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
+                  else await review.inspectConfidential(plan.planId)
+                }
+              }
+            : undefined
+        })
+        if (funded.error) patch({ preparationError: funded.error })
         return
       }
 
@@ -314,20 +340,18 @@ export function useSwapSubmit(
         return
       }
 
-      const stationPaysGas = gasStationSupported && gas.payer === 'station'
-      const nearReview =
-        stationPaysGas &&
-        publicSwap?.walletOwnedSource?.family === 'near' &&
-        (state.signingReview?.kind === 'batch' || state.signingReview?.kind === 'exchange') &&
-        state.quote &&
-        state.review &&
-        state.tokenIn &&
-        state.tokenOut
-          ? state.signingReview.review
-          : null
-      if (state.signingReview && !nearReview) {
-        const result = await runWalletConfirm(hostedSigning, () =>
-          confirmWalletReview(state.signingReview!)
+      const signing = state.signingReview
+      const submitSigning = async () => {
+        if (!signing) return
+        const result = await runWalletConfirm(
+          hostedSigning,
+          () => confirmWalletReview(signing),
+          hostedSigning
+            ? (getRheaLedgerDrawerSteps(signing, {
+                networkMode: currentNetwork,
+                chainEndpointSettings: useSettingsStore.getState().chainEndpointSettings
+              }) ?? undefined)
+            : undefined
         )
         patch({ signingReview: null })
         navigateToSwapResult(
@@ -335,8 +359,10 @@ export function useSwapSubmit(
           'originChain' in result ? result.originChain : undefined,
           result.transactionId
         )
-        return
       }
+      const nearReview =
+        signing?.kind === 'batch' || signing?.kind === 'exchange' ? signing.review : null
+      if (signing && (!nearReview || !state.quote || !state.review)) return await submitSigning()
 
       if (!publicSwap || !state.quote || !state.review) return
       if (
@@ -351,11 +377,9 @@ export function useSwapSubmit(
         return
       }
       if (
-        !nearReview &&
-        (publicSwap.refundAddress !== state.refundAddress ||
-          publicSwap.recipientAddress !== state.recipientAddress ||
-          !isRheaSwapQuoteFresh(state.quote) ||
-          (gas.payer !== state.gasPayer && state.gasStationSupported))
+        publicSwap.refundAddress !== state.refundAddress ||
+        publicSwap.recipientAddress !== state.recipientAddress ||
+        !isRheaSwapQuoteFresh(state.quote)
       ) {
         await review.reviewPublic()
         return
@@ -415,7 +439,10 @@ export function useSwapSubmit(
         await review.reviewPublic()
         return
       }
-      if (gas.payer !== 'station' && isPreparedSwapFeeUnaffordable(preparedTransfer)) {
+      if (
+        gas.feeState?.blocked ||
+        (!gas.transaction && isPreparedSwapFeeUnaffordable(preparedTransfer))
+      ) {
         return
       }
       const scope = { network: currentNetwork, walletId, accountId, hostedSigning }
@@ -428,64 +455,93 @@ export function useSwapSubmit(
         recipientAddress: state.recipientAddress,
         quoteRequestKey: publicSwap.liveQuoteRequest?.key
       }
-      if (
-        stationPaysGas &&
-        publicSwap.walletOwnedSource &&
-        state.tokenIn &&
-        state.tokenOut &&
-        (nearReview || preparedTransfer || stationEstimateReady)
-      ) {
-        const payment = buildSwapStationPayment(
-          route,
-          {
-            source: publicSwap.walletOwnedSource,
-            portfolio,
-            purpose: publicSwap.purpose,
-            tokenIn: state.tokenIn,
-            tokenOut: state.tokenOut,
-            quote: state.quote,
-            review: state.review,
-            confidentiality: publicSwap.liveQuoteRequest?.request.confidentiality
-          },
-          {
-            nearReview,
-            feeRaw: nearReview?.networkFeeYocto ?? state.gasFeeAmountRaw ?? '0',
-            maximumNetworkFee: nearReview ? undefined : state.stationEvmEstimate?.maximumNetworkFee,
-            allowCombinedApproval: !nearReview,
-            approvalMode: 'unavailable'
-          }
-        )
-        const funded = await gas.confirm({
-          ...payment,
-          continue: async task => {
-            if (nearReview) patch({ signingReview: null })
-            if (task?.result?.kind !== 'swap') return
-            navigateToSwapResult(task.result.transactionHash, undefined, task.result.transactionId)
-          }
-        })
-        if (funded.error) patch({ preparationError: funded.error })
-        return
-      }
-      if (!preparedTransfer) {
-        await review.reviewPublic()
-        return
-      }
-      const result = await submitPreparedQuote(scope, route, preparedTransfer, state, update => {
-        if (getState().scopeKey !== state.scopeKey) return
-        if ('quoteError' in update && state.pendingApproval) {
-          unsentApprovalScope.current = state.scopeKey
-          patch({
-            ...update,
-            quoteError: t('swap.approvalUnsent'),
-            quoteKey: null,
-            pendingApproval: null,
-            quoteRetryable: false
-          })
+      const payWithWallet = async () => {
+        if (signing) return await submitSigning()
+        if (!preparedTransfer) {
+          await review.reviewPublic()
           return
         }
-        patch(update)
+        const result = await submitPreparedQuote(scope, route, preparedTransfer, state, update => {
+          if (getState().scopeKey !== state.scopeKey) return
+          if ('quoteError' in update && state.pendingApproval) {
+            unsentApprovalScope.current = state.scopeKey
+            patch({
+              ...update,
+              quoteError: t('swap.approvalUnsent'),
+              quoteKey: null,
+              pendingApproval: null,
+              quoteRetryable: false
+            })
+            return
+          }
+          patch(update)
+        })
+        if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
+      }
+      if (!gas.transaction) return await payWithWallet()
+      const source = publicSwap.walletOwnedSource
+      if (!source || !gas.feeRef.current || !gas.fee || !state.tokenIn || !state.tokenOut) return
+      const capabilities = publicSwap.sourceCapabilities
+      const payment = buildSwapStationPayment(
+        route,
+        {
+          source,
+          portfolio,
+          purpose: publicSwap.purpose,
+          tokenIn: state.tokenIn,
+          tokenOut: state.tokenOut,
+          quote: state.quote,
+          review: state.review,
+          confidentiality: publicSwap.liveQuoteRequest?.request.confidentiality
+        },
+        {
+          nearReview,
+          feeRaw: gas.fee.raw,
+          feeSelection: state.gasFeeSelection ?? { kind: 'tier', tier: state.networkFeeTier },
+          allowCombinedApproval: true,
+          approvalMode: !capabilities.approval
+            ? 'unavailable'
+            : capabilities.combinedApproval
+              ? 'combined'
+              : hostedSigning
+                ? 'hosted'
+                : 'separate'
+        }
+      )
+      const funded = await gas.feeRef.current.confirm({
+        payWithWallet,
+        station: {
+          ...payment,
+          beforeFund: async () => {
+            if (preparedTransfer) await quoteDepositTransferClient.reject(preparedTransfer)
+            patch({ preparedTransfer: null, signingReview: null })
+          },
+          onFundFailed: () => patch({ viewStep: 'input' }),
+          onComplete: async task => {
+            if (getState().scopeKey !== state.scopeKey) return
+            if (task?.result?.kind === 'awaiting-signature') return window.close()
+            if (task?.result?.kind !== 'swap') return
+            if (task.result.combined || task.result.approvalPending) {
+              const recovered = await recoverFundedQuoteApproval(
+                task.result,
+                scope,
+                source.refundAddress,
+                route.sourceMode,
+                state.pendingApproval
+              )
+              if (getState().scopeKey === state.scopeKey)
+                patch(
+                  recovered.progress
+                    ? combinedApprovalPending(recovered.progress)
+                    : approvalPending(recovered.approval)
+                )
+              return
+            }
+            navigateToSwapResult(task.result.transactionHash, undefined, task.result.transactionId)
+          }
+        }
       })
-      if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
+      if (funded.error) patch({ preparationError: funded.error })
     } catch (error) {
       if (error instanceof ZcashFeeQuoteExpiredError) {
         if (state.nativeReview) privateSwap?.refreshQuote()
@@ -507,7 +563,6 @@ export function useSwapSubmit(
   }, [
     feeTier,
     gas,
-    gasStationSupported,
     getState,
     hostedSigning,
     navigateToSwapResult,

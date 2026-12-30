@@ -78,7 +78,6 @@ export function useIncognitoTransfer() {
         balanceTransfer && (activityDomain === 'public' || activityDomain === 'private')
           ? activityDomain
           : undefined,
-      allowGasStation: balanceTransfer && carried.gasPayer === 'station',
       initialGasPayer: balanceTransfer ? carried.gasPayer : null,
       initialFeeSelection: balanceTransfer ? carried.feeSelection : null,
       privateFundingRequestId,
@@ -129,6 +128,7 @@ export function useIncognitoTransfer() {
 
   return {
     flow,
+    requestedPayer: balanceTransfer ? carried.gasPayer : null,
     accountName: activeAccount
       ? getAccountDisplayName(
           activeAccount.walletId,

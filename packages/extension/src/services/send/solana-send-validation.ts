@@ -1,3 +1,4 @@
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { SolanaWalletClientError } from '@/services/chains/solana/solana-wallet-client'
 import { formatInsufficientBalance } from '@/lib/format'
 
@@ -26,5 +27,8 @@ export function getSolanaSendApprovalError(error: unknown): string {
   if (error instanceof SolanaWalletClientError && error.code === 'expired') {
     return 'The recent blockhash expired. Prepare the transfer again.'
   }
-  return 'The transaction could not be signed. Prepare the transfer again and retry.'
+  return (
+    signingFailureMessage(error) ??
+    'The transaction could not be signed. Prepare the transfer again and retry.'
+  )
 }

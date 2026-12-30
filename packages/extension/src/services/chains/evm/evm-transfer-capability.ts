@@ -179,6 +179,7 @@ function createEvmTransferCapability(client: ReviewedTransferClient<EvmWalletCli
       const { maximumFeeWei, valueWei } = summary.fields
       return {
         amountRaw: maximumFeeWei,
+        principalRaw: valueWei,
         requiredNativeRaw: BigInt(valueWei) + BigInt(maximumFeeWei)
       }
     },

@@ -741,6 +741,7 @@ export class EvmTransferOrchestrator {
       ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
       ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
       ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
       ...(nonceFloor === undefined ? {} : { nonceFloor }),
       signal: input.signal,
       now: this.now

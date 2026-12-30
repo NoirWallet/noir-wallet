@@ -56,14 +56,17 @@ const handlers = {
     message: Readonly<{ quoteId: string }>
   ) => coordinator.cancelNativeZecIntentsSwap(message.quoteId),
   PREPARE_CONFIDENTIAL_FUNDING: ({ coordinator }: FundingContext, message: PrepareMessage) =>
-    coordinator.prepare(message.request, { recoverSoftwareAuthorization: true }),
+    coordinator.prepare(
+      { ...message.request, stationPaysGas: true },
+      { recoverSoftwareAuthorization: true }
+    ),
   PREVIEW_CONFIDENTIAL_FUNDING: (
     { coordinator }: FundingContext,
     message: PrepareMessage & Readonly<{ clusterFeeOnly?: boolean }>
   ) =>
     message.clusterFeeOnly
-      ? coordinator.preview(message.request, true)
-      : coordinator.preview(message.request),
+      ? coordinator.preview({ ...message.request, stationPaysGas: true }, true)
+      : coordinator.preview({ ...message.request, stationPaysGas: true }),
   CREATE_EXTERNAL_SHIELD_DEPOSIT: (
     { coordinator }: FundingContext,
     message: Readonly<{ request: CreateExternalShieldDepositInput }>

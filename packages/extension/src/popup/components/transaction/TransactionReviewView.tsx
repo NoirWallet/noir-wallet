@@ -234,8 +234,8 @@ export function TransactionReviewView({
                   'Estimated receive'
                 ].includes(row.label)
             )
-            .map((row, index) => (
-              <TransactionResultDetailRow key={`${row.label}-${index}`} label={row.label}>
+            .map(row => (
+              <TransactionResultDetailRow key={row.label} label={row.label}>
                 {row.content}
               </TransactionResultDetailRow>
             ))}
@@ -328,9 +328,9 @@ export function TransactionReviewView({
         )}
 
         <div className={figma ? '' : 'rounded-xl border border-border/60 bg-card/60 px-4'}>
-          {rows.map((row, index) => (
+          {rows.map(row => (
             <div
-              key={`${row.label}-${index}`}
+              key={row.label}
               className={
                 figma
                   ? 'flex min-w-0 items-start justify-between gap-4 border-b border-border/60 py-4'

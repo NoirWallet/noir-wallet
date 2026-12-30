@@ -1,3 +1,4 @@
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import type { BitcoinPsbtSummary } from '@/core/keyring/domain'
 import type { BitcoinTransferIntent } from '@/core/chains/bitcoin/runtime-contract'
 import type { BitcoinTransferReview } from '@/services/chains/bitcoin/bitcoin-wallet-client'
@@ -82,7 +83,10 @@ export function getBitcoinSendApprovalError(error: unknown): string {
   if (error instanceof BitcoinWalletClientError && error.code === 'expired') {
     return 'The review expired. Prepare the transfer again.'
   }
-  return 'The transaction could not be signed. Prepare the transfer again and retry.'
+  return (
+    signingFailureMessage(error) ??
+    'The transaction could not be signed. Prepare the transfer again and retry.'
+  )
 }
 
 export function isBitcoinBalanceKnown(updatedAt: number): boolean {

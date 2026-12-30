@@ -27,7 +27,7 @@ export function NearNetworkSendForm({
   onSelectAsset
 }: RegisteredNetworkSendFormProps) {
   const { activeAccount, config } = useStandardSend('near', { flow, selection })
-  const { initialRecipient, initialAmount, onSubmitted, transaction } = config
+  const { initialRecipient, initialAmount, onSubmitted } = config
   const initialSendPrivately =
     flow.publicPrivateDraft?.sendPrivately ??
     (flow.entryScopeValid &&
@@ -91,9 +91,9 @@ export function NearNetworkSendForm({
       config={{
         ...config,
         gasStation: {
-          prepare: intent => transaction().buildTransaction(intent, { stationPaysGas: true }),
-          estimateFee: intent => transaction().estimateFee(intent, { stationPaysGas: true }),
-          debit: review => review.debit
+          buildTransaction: intent =>
+            config.transaction().buildTransaction(intent, { stationPaysGas: true }),
+          attachedDepositsRaw: review => review.debit.attachedDepositsRaw
         },
         selection: {
           ...selection,

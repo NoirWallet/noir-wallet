@@ -84,5 +84,9 @@ export interface TransactionRepository {
     originChainId: ChainId,
     protectedTransactionIds: readonly TransactionId[]
   ): Promise<number>
+  deleteUnsignedGasStationActivity(
+    scope: TransactionAccountScope,
+    transactionId: TransactionId
+  ): Promise<boolean>
   deleteByAccountScope(scope: TransactionAccountScope): Promise<number>
 }

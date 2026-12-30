@@ -9,7 +9,9 @@ import {
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
   LedgerBlindSigningDisabledError,
+  LedgerEthereumDataRejectedError,
   recoverLedgerTypedDataSignature,
+  remapLedgerEthereumAppSignFailure,
   resolveLedgerTypedDataSignature
 } from '../../../src/lib/ledger/evm-signature.ts'
 import {
@@ -252,6 +254,103 @@ test('an Ethereum app 6985 is replaced by one hash signature', async () => {
     assert.equal(calls, 1)
     assert.equal(await verifyTypedData({ ...cowOrder, address: account.address, signature }), true)
   }
+})
+
+test('a reviewed 6a80 still checks whether blind signing is off', async () => {
+  let calls = 0
+  let guarded = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        reviewedPayload: true,
+        guardBlindSigning: async () => {
+          guarded += 1
+          throw new LedgerBlindSigningDisabledError()
+        },
+        signClear: async () => {
+          throw ethAppStatus('6a80')
+        },
+        signHashes: async () => {
+          calls += 1
+          throw new Error('hash should not be sent')
+        }
+      }),
+    LedgerBlindSigningDisabledError
+  )
+  assert.equal(guarded, 1)
+  assert.equal(calls, 0)
+})
+
+test('a reviewed 6a80 with blind signing on is rejected as invalid data', async () => {
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        reviewedPayload: true,
+        guardBlindSigning: async () => {},
+        signClear: async () => {
+          throw ethAppStatus('6a80')
+        },
+        signHashes: async () => {
+          calls += 1
+          throw new Error('hash should not be sent')
+        }
+      }),
+    LedgerEthereumDataRejectedError
+  )
+  assert.equal(calls, 0)
+})
+
+test('a reviewed 6985 stays a device rejection', async () => {
+  let guarded = 0
+  const failure = ethAppStatus('6985')
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        reviewedPayload: true,
+        guardBlindSigning: async () => {
+          guarded += 1
+        },
+        signClear: async () => {
+          throw failure
+        },
+        signHashes: async () => {
+          throw new Error('hash should not be sent')
+        }
+      }),
+    error => {
+      assert.equal(error, failure)
+      return true
+    }
+  )
+  assert.equal(guarded, 0)
+})
+
+test('a transaction 6a80 after sign-transaction still checks blind signing', async () => {
+  const failure = new Error('Invalid data (EthAppCommandError/6a80)')
+  Object.defineProperty(failure, 'cause', {
+    value: { _tag: 'EthAppCommandError', errorCode: '6a80', message: 'Invalid data' }
+  })
+  let guarded = 0
+  await assert.rejects(
+    () =>
+      remapLedgerEthereumAppSignFailure({
+        error: failure,
+        reviewedPayload: true,
+        guardBlindSigning: async () => {
+          guarded += 1
+          throw new LedgerBlindSigningDisabledError()
+        }
+      }),
+    LedgerBlindSigningDisabledError
+  )
+  assert.equal(guarded, 1)
 })
 
 test('an unreviewed 6985 does not ask for the hash when blind signing is off', async () => {

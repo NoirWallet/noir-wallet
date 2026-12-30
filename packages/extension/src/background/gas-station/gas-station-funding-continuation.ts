@@ -20,6 +20,7 @@ import type {
   GasStationFundingResult,
   GasStationFundingTask
 } from '@/core/gas-station/funding-task'
+import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 
 export class GasStationFundingLockedError extends Error {
   constructor() {
@@ -117,6 +118,7 @@ async function continueNearPublicSend(
       },
       undefined,
       {
+        stationPaysGas: true,
         existingTransactionId: task.transactionId,
         existingSegmentId: task.segmentId
       }
@@ -144,6 +146,64 @@ function publicSendResult(
 ): GasStationFundingResult {
   return {
     kind: 'public-send',
+    transactionId: approved.graph.root.id,
+    transactionHash: originHash(approved.graph),
+    status: approved.status,
+    graph: approved.graph
+  }
+}
+
+async function continueNearPrivateSend(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<GasStationFundingResult> {
+  if (task.continuation.kind !== 'near-private-send') {
+    throw new Error('Invalid private send continuation')
+  }
+  const near = deps.near()
+  if (!near) throw new Error('NEAR transfers are unavailable')
+  const continuation = task.continuation
+  const prepare = () =>
+    near.prepare(
+      {
+        kind: 'near-private-send',
+        source: continuation.source,
+        assetId: continuation.assetId,
+        amountRaw: continuation.amountRaw,
+        recipient: continuation.recipient,
+        slippageTolerance: continuation.slippageTolerance,
+        deadline: continuation.deadline,
+        quote: continuation.quote
+      },
+      undefined,
+      {
+        stationPaysGas: true,
+        existingTransactionId: task.transactionId,
+        existingSegmentId: task.segmentId
+      }
+    )
+  let prepared
+  try {
+    prepared = await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
+    prepared = await prepare()
+  }
+  const signerId =
+    prepared.review.summary.schema === 'near.transaction.v1' &&
+    'signerId' in prepared.review.summary.fields
+      ? prepared.review.summary.fields.signerId
+      : null
+  if (signerId !== continuation.sourceAddress) {
+    await near.reject(prepared.graph.root.id).catch(() => {})
+    throw new Error('Check the sending account and review the transfer again.')
+  }
+  const approved = await near.approve(
+    prepared.graph.root.id,
+    prepared.review.payloadFingerprint.digestHex
+  )
+  return {
+    kind: 'near-private-send',
     transactionId: approved.graph.root.id,
     transactionHash: originHash(approved.graph),
     status: approved.status,
@@ -209,7 +269,8 @@ async function continueConfidential(
   const request = {
     ...task.continuation.request,
     reservedPlanId: task.continuation.planId,
-    gasStationBuffer: true
+    gasStationBuffer: true,
+    ...(task.chainId.startsWith('near:') ? { stationPaysGas: true } : {})
   } as PrepareConfidentialFundingInput
   const review = await coordinator.prepare(request)
   if (review.planId !== task.continuation.planId || review.transactionId !== task.transactionId) {
@@ -243,15 +304,23 @@ async function continueNearSwap(
   await actions.cancel(continuation.quoteHandle).catch(() => {})
   const authorize = () => assertContinuationScope(task, deps)
   await authorize()
-  const prepared = await actions.prepare(
-    continuation.quoteHandle,
-    continuation.binding,
-    continuation.executionMode
-  )
+  const prepare = () =>
+    actions.prepare(continuation.quoteHandle, continuation.binding, continuation.executionMode, {
+      stationPaysGas: true
+    })
+  let prepared
+  try {
+    prepared = await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !readNearBalanceShortage(cause.message)) throw cause
+    await authorize()
+    prepared = await prepare()
+  }
   const confirmed = await actions.confirm(
     continuation.quoteHandle,
     prepared.review.payloadFingerprint,
-    authorize
+    authorize,
+    { stationPaysGas: true }
   )
   const graph = 'graph' in confirmed ? confirmed.graph : undefined
   const transactionId =
@@ -364,8 +433,7 @@ async function continueSwap(
       kind: 'swap',
       transactionId: approved.graph.root.id,
       transactionHash: originHash(approved.graph),
-      status: approved.status,
-      ...(requiredApproval ? { approvalPending: true } : {})
+      status: approved.status
     }
   }
   if (!requiredApproval) return submitSwap()
@@ -539,6 +607,7 @@ export async function continueGasStationFunding(
     }
   }
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
+  if (task.continuation.kind === 'near-private-send') return continueNearPrivateSend(task, deps)
   if (task.continuation.kind === 'confidential') return continueConfidential(task, deps)
   return continueSwap(task, deps, checkpointApproval)
 }

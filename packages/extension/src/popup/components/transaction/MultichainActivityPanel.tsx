@@ -154,7 +154,8 @@ export function MultichainActivityPanel({
   allExecutionModes = false,
   focusTransactionId
 }: MultichainActivityPanelProps) {
-  const requestSequence = useRef(0)
+  const loadSequence = useRef(0)
+  const modelRequests = useRef({ issued: 0, applied: 0 })
   const historyStatusRequestSequence = useRef(0)
   const olderRequestSequence = useRef(0)
   const { t, locale } = useTranslation()
@@ -212,8 +213,9 @@ export function MultichainActivityPanel({
   const {
     userAssets: userEvmAssets,
     detectedAssets: detectedEvmAssets,
+    detectedNearAssets,
     catalogTokens
-  } = useActivityEvmAssets()
+  } = useActivityEvmAssets(network)
   const filteredChainId = filterAssetId
     ? portfolio?.assets.find(asset => asset.asset.id === filterAssetId)?.asset.chainId
     : undefined
@@ -225,10 +227,19 @@ export function MultichainActivityPanel({
         endpointSettings,
         userEvmAssets,
         detectedEvmAssets,
+        detectedNearAssets,
         catalogTokens,
         portfolio
       }),
-    [endpointSettings, network, portfolio, userEvmAssets, detectedEvmAssets, catalogTokens]
+    [
+      endpointSettings,
+      network,
+      portfolio,
+      userEvmAssets,
+      detectedEvmAssets,
+      detectedNearAssets,
+      catalogTokens
+    ]
   )
   const executionAddressModes = useMemo(
     () => buildActivityExecutionAddressModes(accountNetworks),
@@ -281,12 +292,37 @@ export function MultichainActivityPanel({
   const visibleModel =
     loaded?.key === activityKey ? loaded.model : readActivitySnapshot(activityKey)
   const olderStatus = olderLoad?.key === activityKey ? olderLoad.status : 'ready'
-  const setModel = useCallback(
-    (model: ActivityReadModel) => {
+  const requestModel = useCallback(
+    async (
+      action: 'read' | 'refresh',
+      isCurrent: () => boolean,
+      options: Parameters<typeof getWalletActivity>[2] = activityOptions,
+      timeout?: number
+    ) => {
+      const order = modelRequests.current
+      let request = ++order.issued
+      const pending = getWalletActivity(action, 'all', options)
+      let model = await (timeout ? withTimeout(pending, timeout) : pending)
+      if (request < order.applied && action === 'refresh') {
+        if (!isCurrent() || !isActivityModelForScope(model, walletId, accountId)) return false
+        request = ++order.issued
+        model = await withTimeout(
+          getWalletActivity('read', 'all', options),
+          ACTIVITY_LOCAL_READ_TIMEOUT_MS
+        )
+      }
+      if (
+        request < order.applied ||
+        !isCurrent() ||
+        !isActivityModelForScope(model, walletId, accountId)
+      )
+        return false
+      order.applied = request
       rememberActivitySnapshot(activityKey, model)
       setLoaded({ key: activityKey, model })
+      return true
     },
-    [activityKey]
+    [accountId, activityKey, activityOptions, walletId]
   )
   const showsTransparentHistory =
     selectedChainIds.includes(getZcashChainId(network)) &&
@@ -328,41 +364,32 @@ export function MultichainActivityPanel({
 
   const load = useCallback(async () => {
     if (!walletId || !accountId) return
-    const request = ++requestSequence.current
+    const request = ++loadSequence.current
+    const isCurrent = () => request === loadSequence.current
     olderRequestSequence.current += 1
     setOlderLoad(null)
     setFailedKey(null)
     const readLocal = () =>
-      withTimeout(
-        getWalletActivity('read', 'all', activityOptions),
-        ACTIVITY_LOCAL_READ_TIMEOUT_MS
-      ).catch(() => undefined)
+      requestModel('read', isCurrent, activityOptions, ACTIVITY_LOCAL_READ_TIMEOUT_MS).catch(
+        () => undefined
+      )
     const local = await readLocal()
-    if (request !== requestSequence.current) return
-    if (isActivityModelForScope(local, walletId, accountId)) setModel(local)
-    if (!isWalletPageActive()) return
+    if (!isCurrent() || !isWalletPageActive()) return
 
-    const refreshed = await withTimeout(
-      getWalletActivity('refresh', 'all', {
+    const refreshed = await requestModel(
+      'refresh',
+      isCurrent,
+      {
         ...activityOptions,
         ...(!focusTransactionId && filteredChainId ? { chainIds: [filteredChainId] } : {})
-      }),
+      },
       ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS
     ).catch(() => undefined)
-    if (request !== requestSequence.current) return
-    if (isActivityModelForScope(refreshed, walletId, accountId)) {
-      setModel(refreshed)
-      return
-    }
-    if (readActivitySnapshot(activityKey)) return
+    if (!isCurrent() || refreshed || readActivitySnapshot(activityKey)) return
 
     const recovered = await readLocal()
-    if (request !== requestSequence.current) return
-    if (isActivityModelForScope(recovered, walletId, accountId)) {
-      setModel(recovered)
-      return
-    }
     if (
+      isCurrent() &&
       local === undefined &&
       refreshed === undefined &&
       recovered === undefined &&
@@ -376,7 +403,7 @@ export function MultichainActivityPanel({
     activityOptions,
     filteredChainId,
     focusTransactionId,
-    setModel,
+    requestModel,
     walletId
   ])
 
@@ -388,7 +415,7 @@ export function MultichainActivityPanel({
     })
     return () => {
       stop()
-      requestSequence.current += 1
+      loadSequence.current += 1
       olderRequestSequence.current += 1
     }
   }, [walletId, accountId, load])
@@ -415,13 +442,7 @@ export function MultichainActivityPanel({
 
       void readHistoryRefreshStatus()
 
-      void getWalletActivity('read', 'all', activityOptions)
-        .then(next => {
-          if (!cancelled && isActivityModelForScope(next, walletId, accountId)) {
-            setModel(next)
-          }
-        })
-        .catch(() => {})
+      void requestModel('read', () => !cancelled).catch(() => {})
     }
 
     chrome.runtime.onMessage.addListener(listener)
@@ -429,7 +450,7 @@ export function MultichainActivityPanel({
       cancelled = true
       chrome.runtime.onMessage.removeListener(listener)
     }
-  }, [accountId, activityOptions, load, readHistoryRefreshStatus, setModel, walletId])
+  }, [accountId, load, readHistoryRefreshStatus, requestModel, walletId])
 
   useEffect(() => {
     historyPageCount.current = 1
@@ -525,15 +546,14 @@ export function MultichainActivityPanel({
         const currentTime = Date.now()
         const shouldRefreshSupplemental =
           currentTime - lastSupplementalRefreshAt >= PENDING_ACTIVITY_REFRESH_INTERVAL_MS
-        const refreshed = await getWalletActivity(
+        await requestModel(
           shouldRefreshSupplemental ? 'refresh' : 'read',
-          'all',
+          () => active,
           shouldRefreshSupplemental
             ? { ...activityOptions, chainIds: pendingChainKey.split(',') }
             : activityOptions
         )
         if (shouldRefreshSupplemental) lastSupplementalRefreshAt = currentTime
-        if (active && isActivityModelForScope(refreshed, walletId, accountId)) setModel(refreshed)
       } catch {
         return
       } finally {
@@ -547,7 +567,7 @@ export function MultichainActivityPanel({
       active = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [accountId, activityOptions, pendingChainKey, setModel, walletId])
+  }, [accountId, activityOptions, pendingChainKey, requestModel, walletId])
   const displayedItems = useMemo(
     () => visibleItems.slice(0, visibleLimit),
     [visibleItems, visibleLimit]
@@ -602,26 +622,23 @@ export function MultichainActivityPanel({
       return
     }
     const request = ++olderRequestSequence.current
-    const refreshRequest = requestSequence.current
+    const isCurrent = () => request === olderRequestSequence.current
     const nextPageCount = historyPageCount.current + 1
     setOlderLoad({ key: activityKey, status: 'loading' })
     try {
-      const next = await getWalletActivity('refresh', 'all', {
+      const applied = await requestModel('refresh', isCurrent, {
         ...activityOptions,
         historyPageCount: nextPageCount
       })
-      if (request !== olderRequestSequence.current || refreshRequest !== requestSequence.current)
-        return
-      if (!isActivityModelForScope(next, walletId, accountId)) return
+      if (!isCurrent() || !applied) return
       historyPageCount.current = nextPageCount
-      setModel(next)
       setVisibleLimit(limit => limit + pageSize)
     } catch {
-      if (request === olderRequestSequence.current && refreshRequest === requestSequence.current) {
+      if (isCurrent()) {
         setOlderLoad({ key: activityKey, status: 'error' })
       }
     } finally {
-      if (request === olderRequestSequence.current) {
+      if (isCurrent()) {
         setOlderLoad(current =>
           current?.key === activityKey && current.status === 'loading' ? null : current
         )

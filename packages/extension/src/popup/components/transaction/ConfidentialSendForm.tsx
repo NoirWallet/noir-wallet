@@ -14,13 +14,13 @@ import {
   isAmountDraft
 } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
-import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
 import { type EvmFeeSelection, areEvmFeeSelectionsEqual } from '@/core/chains/evm/fee-selection'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
@@ -62,14 +62,10 @@ import { needsShieldHardwareTab } from '@/popup/lib/wallet-tab'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import {
   acceptConfidentialFundingReview,
-  buildConfidentialGasStationDraft,
-  buildConfidentialGasStationSubmission,
   buildConfidentialSendPending,
-  previewConfidentialGasFunding,
   classifyConfidentialFundingPlan,
   confidentialQuoteTerms,
   confirmConfidentialFundingReview,
-  continueGasFundedConfidentialReview,
   matchesConfidentialSendReview
 } from '@/services/workflows/confidential-funding-review'
 import { buildShieldActionPath } from '@/services/shield/action-selection'
@@ -85,11 +81,11 @@ import {
 import { isNearAccessKeyUnavailableMessage } from '@/popup/pages/near/access-keys/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
+  applyConfidentialFundingFeeSelection,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier,
   previewClusterNetworkFeeTiers,
-  type ClusterNetworkFee,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/funding/client'
 import { resolveManagedIntentsCatalog } from '@/services/tokens/intents-asset-manager-client'
@@ -115,15 +111,13 @@ import {
   quoteAcceptanceLabelFor
 } from '@/popup/components/swap/swap-copy'
 import {
-  createGasStationPreview,
-  GasStationNetworkFee,
-  gasStationSubmissionCopy,
-  resolveGasPayerBalanceNotice,
-  useGasStationFormFeeBalance,
-  useGasStationPayment,
-  useGasStationSupport
+  NetworkFee,
+  type NetworkFeeHandle,
+  type NetworkFeeState
 } from '@/popup/pages/gas-station/gas-panel'
+import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { getTransferDomainBalanceRaw } from '@/services/portfolio/asset-domains'
+import { canOpenShieldActivity } from '@/services/shield/transfer'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'
@@ -232,6 +226,10 @@ export function ConfidentialSendForm({
     kind: 'tier',
     tier: 'standard'
   })
+  const [displayFeeSelection, setDisplayFeeSelection] = useState<EvmFeeSelection>({
+    kind: 'tier',
+    tier: 'standard'
+  })
   const slippage = useSwapPreferences(state => state.slippage)
   const [prepared, setPrepared] = useState<Readonly<{
     review: ConfidentialFundingReview
@@ -241,21 +239,8 @@ export function ConfidentialSendForm({
     amount: string
     sourcePriceUsd: string | undefined
   }> | null>(null)
-  const [stationDraft, setStationDraft] = useState<Readonly<{
-    request: PrepareConfidentialFundingRequest
-    source: ShieldFundingAsset
-    destination: ShieldFundingAsset
-    amount: string
-    sourcePriceUsd: string | undefined
-    preview: {
-      amountOutRaw: string
-      minimumOutputRaw: string
-      expiresAt: number
-      appFeeBps?: number
-      timeEstimateSeconds?: number
-    }
-    sourceNetworkFee: ClusterNetworkFee
-  }> | null>(null)
+  const feeRef = useRef<NetworkFeeHandle>(null)
+  const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
   const quoteReview = useQuoteReview()
   const preparedRef = useRef(prepared)
   preparedRef.current = prepared
@@ -265,7 +250,7 @@ export function ConfidentialSendForm({
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const draftKeyForFee = (selection: EvmFeeSelection) =>
+  const confidentialSendDraftKey = (feeSelection: EvmFeeSelection) =>
     JSON.stringify([
       scopeKey,
       sourceId,
@@ -274,10 +259,10 @@ export function ConfidentialSendForm({
       amountDraft,
       slippage,
       feeCoverage,
-      selection,
+      feeSelection,
       entry.provider
     ])
-  const draftKey = draftKeyForFee(evmMoveFee)
+  const draftKey = confidentialSendDraftKey(evmMoveFee)
   const latestDraftKey = useRef(draftKey)
   latestDraftKey.current = draftKey
   const confirmationAttempt = useRef<string | null>(null)
@@ -300,8 +285,8 @@ export function ConfidentialSendForm({
   })
 
   useLayoutEffect(() => {
-    onStateChange({ reviewing: active && Boolean(prepared || stationDraft), busy: active && busy })
-  }, [active, prepared, stationDraft, busy, onStateChange])
+    onStateChange({ reviewing: active && Boolean(prepared), busy: active && busy })
+  }, [active, prepared, busy, onStateChange])
 
   useLayoutEffect(() => () => onStateChange({ reviewing: false, busy: false }), [onStateChange])
 
@@ -767,43 +752,17 @@ export function ConfidentialSendForm({
         setRecoveryPending(false)
     }
   }
-  const gasStationSupported = useGasStationSupport({
-    chainId: source?.chain.chain.id,
-    family: source?.chain.chain.family,
-    sourceDomain: previewRequest?.sourceDomain ?? 'shield'
-  })
-  const nativeFeeAsset =
-    source && gasStationSupported
-      ? (model?.assets.find(
-          asset => asset.asset.chainId === source.chain.chain.id && asset.asset.kind === 'native'
-        ) ?? null)
-      : null
-  const fundingRequest =
-    previewRequest && gasStationSupported
-      ? { ...previewRequest, feeSelection: evmMoveFee, stationPaysGas: true }
-      : previewRequest
-  // Input-page fee is only a standard-tier indication; selected fees are estimated on review.
-  const formFeeRequest =
-    previewRequest && gasStationSupported
-      ? {
-          ...previewRequest,
-          feeSelection:
-            evmMoveFee.kind === 'tier'
-              ? { kind: 'tier' as const, tier: 'standard' as const }
-              : evmMoveFee,
-          stationPaysGas: true
-        }
-      : previewRequest
-  const formNetworkFee = useBalanceTransferEstimate({
-    enabled: Boolean(
-      gasStationSupported && formFeeRequest && preview && !prepared && !stationDraft
-    ),
-    requestKey: JSON.stringify(formFeeRequest),
-    estimate: () => confidentialFundingClient.previewSourceNetworkFee(formFeeRequest!)
-  })
-  const selectedFormFee = previewClusterFeeTier(formNetworkFee.value, evmMoveFee)
-  const currentFormFee =
-    formNetworkFee.loading || !preview || previewLoading ? null : selectedFormFee
+  const nativeFeeAsset = source
+    ? (model?.assets.find(
+        asset => asset.asset.chainId === source.chain.chain.id && asset.asset.kind === 'native'
+      ) ?? null)
+    : null
+  const fundingRequest = previewRequest
+    ? applyConfidentialFundingFeeSelection(previewRequest, evmMoveFee)
+    : previewRequest
+  const reviewNetworkFee = prepared?.review.sourceNetworkFee ?? null
+  const displayedNetworkFee =
+    previewClusterFeeTier(reviewNetworkFee, displayFeeSelection) ?? reviewNetworkFee
   const nativeFeeRaw = nativeFeeAsset
     ? (getTransferDomainBalanceRaw(nativeFeeAsset, 'public') ??
       getTransferDomainBalanceRaw(nativeFeeAsset, 'private') ??
@@ -815,119 +774,14 @@ export function ConfidentialSendForm({
       .find(item => item.chain.id === source.chain.chain.id)
       ?.addresses.find(address => address.preferredForReceive)?.value ??
       '')
-  const gas = useGasStationPayment({
-    active: Boolean(prepared || stationDraft),
-    intentKey: previewRequest ? JSON.stringify(previewRequest) : '',
-    chainId: source?.chain.chain.id ?? ''
-  })
-  const formFunding = previewConfidentialGasFunding({
-    source,
-    nativeBalance: nativeFeeRaw,
-    amountRaw: previewRequest?.source.amountRaw,
-    fee: currentFormFee
-  })
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: gasStationSupported && Boolean(currentFormFee),
-    walletId: account?.walletId ?? null,
-    networkMode: network,
-    chainId: source?.chain.chain.id ?? '',
-    feeAmountRaw: formFunding === undefined ? (currentFormFee?.raw ?? null) : formFunding,
-    standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
-    nativeDecimals: nativeFeeAsset?.metadata.decimals,
-    feeLoading: formNetworkFee.loading,
-    l1FeeWei: formNetworkFee.value?.l1FeeWei,
-    payer: gas.payer
-  })
-  const gasBalanceNotice =
-    source?.asset.asset.kind === 'token' &&
-    nativeFeeAsset &&
-    previewRequest &&
-    !formNetworkFee.loading &&
-    currentFormFee !== null
-      ? resolveGasPayerBalanceNotice(
-          {
-            payer: gasStationSupported ? gas.payer : 'token',
-            nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
-            nativeAvailableRaw: nativeFeeRaw,
-            feeRaw: currentFormFee.raw,
-            l1FeeWei: formNetworkFee.value?.l1FeeWei,
-            stationAvailable: stationFee.available,
-            stationFreezeUsd: stationFee.freezeUsd
-          },
-          t
-        )
-      : null
-  const openStationReview = async (feeSelection: EvmFeeSelection = evmMoveFee) => {
-    if (
-      !account ||
-      !source ||
-      !destination ||
-      !previewRequest ||
-      !preview ||
-      !amountState?.amountRaw ||
-      busy
-    )
-      return
-    setBusy(true)
-    setError(null)
-    try {
-      const request =
-        gasStationSupported && previewRequest
-          ? { ...previewRequest, feeSelection, stationPaysGas: true }
-          : previewRequest
-      const fee = await confidentialFundingClient.previewSourceNetworkFee(request)
-      if (!fee || !nativeFeeAsset || !sourceAddress) {
-        setBusy(false)
-        await prepare()
-        return
-      }
-      if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
-      const intentKey = JSON.stringify(request)
-      const opened = gas.openReview(
-        buildConfidentialGasStationDraft({
-          intentKey,
-          chainId: source.chain.chain.id,
-          sourceAddress,
-          nativeBalance: nativeFeeRaw,
-          nativePrincipal: source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
-          fee
-        })
-      )
-      if (!opened.ok) {
-        setError(opened.error)
-        return
-      }
-      const stationKey = draftKeyForFee(feeSelection)
-      quoteReview.begin(stationKey, confidentialQuoteTerms(preview))
-      quoteReview.stage(stationKey, {
-        id: `station:${intentKey}:${fee.raw}`,
-        terms: confidentialQuoteTerms(preview),
-        expiresAt: preview.expiresAt
-      })
-      setStationDraft({
-        request,
-        source,
-        destination,
-        amount,
-        sourcePriceUsd: findAssetPrice(pickerPrices, source.asset.asset.id)?.priceUsd,
-        preview,
-        sourceNetworkFee: fee
-      })
-    } catch (cause) {
-      setError(getSwapQuoteFailureMessage(cause))
-    } finally {
-      if (scopeStillCurrent()) setBusy(false)
-    }
-  }
   const preparationBlocked =
     connectShieldRequired ||
     coverInputExceedsBalance ||
-    Boolean(gasBalanceNotice) ||
     recoveryPending ||
     Boolean(error) ||
     Boolean(balanceErrorCode) ||
     busy
-  const prepare = async () => {
+  const prepare = async (feeSelection: EvmFeeSelection = displayFeeSelection) => {
     if (
       !account ||
       !canManageNear ||
@@ -946,10 +800,14 @@ export function ConfidentialSendForm({
     setBusy(true)
     setError(null)
     const submittedDraftKey = draftKey
+    const reviewDraftKey = confidentialSendDraftKey(feeSelection)
     quoteReview.reset()
-    quoteReview.begin(submittedDraftKey, confidentialQuoteTerms(preview))
+    quoteReview.begin(reviewDraftKey, confidentialQuoteTerms(preview))
     try {
-      const request = fundingRequest ?? previewRequest
+      const request = applyConfidentialFundingFeeSelection(
+        fundingRequest ?? previewRequest,
+        feeSelection
+      )
       const review = acceptConfidentialFundingReview(
         await confidentialFundingClient.prepare(request),
         scopeStillCurrent() && latestDraftKey.current === submittedDraftKey,
@@ -963,7 +821,7 @@ export function ConfidentialSendForm({
         candidate => {
           confirmationAttempt.current = null
           setUncertain(false)
-          return quoteReview.stage(submittedDraftKey, candidate)
+          return quoteReview.stage(reviewDraftKey, candidate)
         }
       )
       if (!review) return
@@ -972,6 +830,8 @@ export function ConfidentialSendForm({
         return
       }
       cancelledPlanId.current = null
+      setEvmMoveFee(feeSelection)
+      setDisplayFeeSelection(feeSelection)
       const pending = buildConfidentialSendPending(review, {
         request,
         source,
@@ -1021,7 +881,9 @@ export function ConfidentialSendForm({
       return
     }
     const current = prepared
-    const request = nextFee ? { ...current.request, feeSelection: nextFee } : current.request
+    const request = nextFee
+      ? applyConfidentialFundingFeeSelection(current.request, nextFee)
+      : current.request
     const submittedDraftKey = draftKey
     const requestId = ++reviewRequestId.current
     setBusy(true)
@@ -1061,7 +923,7 @@ export function ConfidentialSendForm({
             ? undefined
             : t('send.reviewChanged'),
         candidate => {
-          const reviewKey = nextFee ? draftKeyForFee(nextFee) : submittedDraftKey
+          const reviewKey = nextFee ? confidentialSendDraftKey(nextFee) : submittedDraftKey
           if (nextFee) quoteReview.begin(reviewKey, confidentialQuoteTerms(current.review))
           return quoteReview.stage(reviewKey, candidate)
         }
@@ -1082,7 +944,10 @@ export function ConfidentialSendForm({
       }
       confirmationAttempt.current = null
       cancelledPlanId.current = null
-      if (nextFee) setEvmMoveFee(nextFee)
+      if (nextFee) {
+        setEvmMoveFee(nextFee)
+        setDisplayFeeSelection(nextFee)
+      }
       const pending = buildConfidentialSendPending(review, { ...current, request })
       preparedRef.current = pending
       setPrepared(pending)
@@ -1109,25 +974,18 @@ export function ConfidentialSendForm({
   }
   const reviewId = prepared
     ? JSON.stringify([prepared.review.planId, prepared.review.payloadFingerprint])
-    : stationDraft
-      ? `station:${JSON.stringify(stationDraft.request)}:${stationDraft.sourceNetworkFee.raw}`
-      : null
+    : null
   const reviewAccepted = quoteReview.isAccepted(draftKey, reviewId)
   const reviewDescription = quoteReview.describe(draftKey, reviewId)
   const reviewExpired = useQuoteReviewTimer({
-    expiresAt: prepared?.review.expiresAt ?? stationDraft?.preview.expiresAt ?? null,
-    active: active && Boolean(prepared || stationDraft),
+    expiresAt: prepared?.review.expiresAt ?? null,
+    active: active && Boolean(prepared),
     refresh:
       reviewAccepted && !busy && !uncertain && !error ? () => void refreshReview() : undefined,
     autoRefreshMs: 60_000
   })
   const cancelReview = async () => {
-    if (stationDraft && !prepared) {
-      gas.dismiss()
-      setStationDraft(null)
-      quoteReview.reset()
-      return
-    }
+    feeRef.current?.dismiss()
     if (!prepared || busy || !scopeStillCurrent()) return
     setBusy(true)
     try {
@@ -1151,49 +1009,11 @@ export function ConfidentialSendForm({
     }
   }
   const confirm = async () => {
-    if (stationDraft && !prepared) {
-      if (busy || !account || !sourceAddress || !nativeFeeAsset) return
-      setBusy(true)
-      setError(null)
-      const intentKey = JSON.stringify(stationDraft.request)
-      try {
-        const draft = buildConfidentialGasStationDraft({
-          intentKey,
-          chainId: stationDraft.source.chain.chain.id,
-          sourceAddress,
-          nativeBalance: nativeFeeRaw,
-          nativePrincipal:
-            stationDraft.source.asset.asset.kind === 'native'
-              ? stationDraft.request.source.amountRaw
-              : '0',
-          fee: stationDraft.sourceNetworkFee
-        })
-        const funded = await gas.confirm({
-          ...buildConfidentialGasStationSubmission({
-            draft,
-            request: stationDraft.request,
-            expiresAt: stationDraft.preview.expiresAt,
-            activity: {
-              recipientAddress: stationDraft.request.externalRecipient ?? sourceAddress,
-              recipientChainId: stationDraft.destination.chain.chain.id,
-              assetId: stationDraft.source.asset.asset.id,
-              amountRaw: stationDraft.request.source.amountRaw,
-              feeAssetId: nativeFeeAsset.asset.id
-            }
-          }),
-          describeError: cause => getSwapQuoteFailureMessage(cause),
-          continue: task => {
-            setStationDraft(null)
-            return continueGasFundedConfidentialReview(task, openActivity, inspectPlan)
-          }
-        })
-        if (funded.error) setError(funded.error)
-      } finally {
-        if (scopeStillCurrent()) setBusy(false)
-      }
+    if (!prepared || busy || !canManageNear || !scopeStillCurrent()) return
+    if (!uncertain && !areEvmFeeSelectionsEqual(displayFeeSelection, evmMoveFee)) {
+      await refreshReview(displayFeeSelection)
       return
     }
-    if (!prepared || busy || !canManageNear || !scopeStillCurrent()) return
     if (!uncertain && prepared.review.expiresAt <= Date.now()) return
     if (
       !uncertain &&
@@ -1201,14 +1021,22 @@ export function ConfidentialSendForm({
         draftKey,
         JSON.stringify([prepared.review.planId, prepared.review.payloadFingerprint])
       ) ||
-        !previewRequest ||
-        JSON.stringify(fundingRequest ?? previewRequest) !== JSON.stringify(prepared.request) ||
-        Boolean(error))
+        Boolean(error) ||
+        Boolean(feeState?.blocked))
+    )
+      return
+    if (
+      !uncertain &&
+      (!fundingRequest || JSON.stringify(fundingRequest) !== JSON.stringify(prepared.request))
     )
       return
     setBusy(true)
     setError(null)
-    try {
+    const stationRequest = applyConfidentialFundingFeeSelection(
+      prepared.request,
+      displayFeeSelection
+    )
+    const payWithWallet = async () => {
       if (!uncertain) confirmationAttempt.current = prepared.review.planId
       const result = await confirmConfidentialFundingReview({
         review: prepared.review,
@@ -1228,15 +1056,66 @@ export function ConfidentialSendForm({
         setError(
           result.kind === 'checked'
             ? t('send.reviewAgain')
-            : classifyError(result.cause).userMessage
+            : (signingFailureMessage(result.cause) ?? classifyError(result.cause).userMessage)
         )
       } else if (result.kind === 'recovered' && result.status === 'pending') {
         setUncertain(true)
         setError(t('send.statusPending'))
       }
+    }
+    try {
+      if (uncertain || !displayedNetworkFee) {
+        await payWithWallet()
+        return
+      }
+      const funded = await feeRef.current?.confirm({
+        payWithWallet,
+        station:
+          nativeFeeAsset && sourceAddress
+            ? {
+                beforeFund: async () => {
+                  await confidentialFundingClient.cancel(prepared.review.planId).catch(() => {})
+                },
+                // The plan was cancelled before funding, so a retry needs a new review.
+                onFundFailed: () =>
+                  setPrepared(current =>
+                    current?.review.planId === prepared.review.planId ? null : current
+                  ),
+                describeError: cause => getSwapQuoteFailureMessage(cause),
+                expiresAt: prepared.review.expiresAt,
+                continuation: {
+                  kind: 'confidential',
+                  request: stationRequest,
+                  planId: crypto.randomUUID()
+                },
+                activity: {
+                  kind:
+                    stationRequest.operation === 'deposit'
+                      ? 'shield'
+                      : stationRequest.operation === 'swap'
+                        ? 'swap'
+                        : 'withdraw',
+                  senderAddress: sourceAddress,
+                  recipientAddress: stationRequest.externalRecipient ?? sourceAddress,
+                  recipientChainId: prepared.destination.chain.chain.id,
+                  assetId: prepared.source.asset.asset.id,
+                  amountRaw: stationRequest.source.amountRaw,
+                  feeAssetId: nativeFeeAsset.asset.id,
+                  feeLimitRaw: displayedNetworkFee.raw
+                },
+                onComplete: async task => {
+                  if (task?.result?.kind === 'confidential') {
+                    const plan = await confidentialFundingClient.get(task.result.planId)
+                    if (canOpenShieldActivity(plan)) openActivity(plan)
+                    else await inspectPlan(plan.planId)
+                  }
+                }
+              }
+            : undefined
+      })
+      if (funded?.error) setError(funded.error)
     } finally {
-      if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey)
-        setBusy(false)
+      if (scopeStillCurrent()) setBusy(false)
     }
   }
 
@@ -1268,72 +1147,15 @@ export function ConfidentialSendForm({
   }
 
   const changeConfidentialFee = async (next: EvmFeeSelection) => {
-    if (!gasStationSupported || areEvmFeeSelectionsEqual(next, evmMoveFee) || busy) return
-    if (stationDraft && !prepared) {
-      await openStationReview(next)
-      return
-    }
-    if (!prepared || !previewRequest) {
-      setEvmMoveFee(next)
+    if (areEvmFeeSelectionsEqual(next, displayFeeSelection) || busy) return
+    const previewedFee = next.kind === 'tier' ? previewClusterFeeTier(reviewNetworkFee, next) : null
+    if (previewedFee) {
+      setDisplayFeeSelection(next)
       return
     }
     await refreshReview(next)
   }
-  const reviewPrepared =
-    prepared ??
-    (stationDraft
-      ? {
-          review: {
-            planId: 'station-preview',
-            transactionId: 'station-preview',
-            phase: 'prepared' as const,
-            payloadFingerprint: 'station-preview',
-            expiresAt: stationDraft.preview.expiresAt,
-            requiresDeposit: false,
-            sourceAmountRaw: stationDraft.request.source.amountRaw,
-            expectedOutputRaw: stationDraft.preview.amountOutRaw,
-            minimumOutputRaw: stationDraft.preview.minimumOutputRaw,
-            sourceAddress: sourceAddress || '',
-            destinationAddress: stationDraft.request.externalRecipient ?? '',
-            withdrawCount: 1,
-            sourceNetworkFee: stationDraft.sourceNetworkFee,
-            ...(clusterNetworkFeeDetails(stationDraft.sourceNetworkFee)
-              ? {
-                  sourceEvmFee: {
-                    transactionType: stationDraft.sourceNetworkFee.transactionType ?? 'eip1559',
-                    gasLimit: stationDraft.sourceNetworkFee.gasLimit!,
-                    ...(stationDraft.sourceNetworkFee.maxFeePerGasWei
-                      ? { maxFeePerGasWei: stationDraft.sourceNetworkFee.maxFeePerGasWei }
-                      : {}),
-                    ...(stationDraft.sourceNetworkFee.maxPriorityFeePerGasWei
-                      ? {
-                          maxPriorityFeePerGasWei:
-                            stationDraft.sourceNetworkFee.maxPriorityFeePerGasWei
-                        }
-                      : {}),
-                    ...(stationDraft.sourceNetworkFee.gasPriceWei
-                      ? { gasPriceWei: stationDraft.sourceNetworkFee.gasPriceWei }
-                      : {})
-                  }
-                }
-              : {}),
-            ...(stationDraft.preview.appFeeBps === undefined
-              ? {}
-              : { quoteAppFeeBps: stationDraft.preview.appFeeBps }),
-            ...(stationDraft.preview.timeEstimateSeconds === undefined
-              ? {}
-              : { quoteTimeEstimateSeconds: stationDraft.preview.timeEstimateSeconds })
-          },
-          request: stationDraft.request,
-          source: stationDraft.source,
-          destination: stationDraft.destination,
-          amount: stationDraft.amount,
-          sourcePriceUsd: stationDraft.sourcePriceUsd
-        }
-      : null)
-
-  if (reviewPrepared) {
-    const prepared = reviewPrepared
+  if (prepared) {
     const acceptLabel = quoteAcceptanceLabelFor(t, reviewDescription)
     const reviewMatchesDraft =
       previewRequest !== null &&
@@ -1345,6 +1167,7 @@ export function ConfidentialSendForm({
       confirmDisabled:
         !uncertain &&
         (Boolean(error) ||
+          Boolean(feeState?.blocked) ||
           needsNewQuote ||
           (!reviewAccepted && !acceptLabel) ||
           !reviewMatchesDraft),
@@ -1465,65 +1288,56 @@ export function ConfidentialSendForm({
               ? [
                   {
                     label: t('send.networkFee'),
-                    content: gasStationSupported ? (
-                      <GasStationNetworkFee
-                        preview={createGasStationPreview({
-                          walletId: account?.walletId ?? null,
-                          accountId: account?.accountId ?? null,
-                          networkMode: network,
+                    content: (
+                      <NetworkFee
+                        ref={feeRef}
+                        transaction={{
+                          intentKey: JSON.stringify(prepared.request),
                           chainId: prepared.source.chain.chain.id,
-                          feeSelection: evmMoveFee,
-                          feePreview: {
-                            amountRaw: prepared.review.sourceNetworkFee.raw,
-                            fundingAmountRaw: previewConfidentialGasFunding({
-                              source: prepared.source,
-                              nativeBalance: nativeFeeRaw,
-                              amountRaw: prepared.review.sourceAmountRaw,
-                              fee: prepared.review.sourceNetworkFee
-                            }),
-                            loading: busy,
-                            details: prepared.review.sourceEvmFee
-                              ? {
-                                  gasLimit: prepared.review.sourceEvmFee.gasLimit,
-                                  maxFeePerGasWei:
-                                    prepared.review.sourceEvmFee.maxFeePerGasWei ?? null,
-                                  maxPriorityFeePerGasWei:
-                                    prepared.review.sourceEvmFee.maxPriorityFeePerGasWei ?? null,
-                                  gasPriceWei: prepared.review.sourceEvmFee.gasPriceWei ?? null,
-                                  transactionType: prepared.review.sourceEvmFee.transactionType
-                                }
-                              : clusterNetworkFeeDetails(stationDraft?.sourceNetworkFee)
+                          family: prepared.source.chain.chain.family,
+                          sourceDomain: previewRequest?.sourceDomain ?? 'shield',
+                          assetKind: prepared.source.asset.asset.kind,
+                          amountRaw: prepared.request.source.amountRaw,
+                          action: {
+                            kind: 'confidential-plan',
+                            planId: prepared.review.planId
                           },
-                          nativeDecimals: prepared.review.sourceNetworkFee.decimals,
-                          nativeSymbol: formatSymbol(prepared.review.sourceNetworkFee.symbol),
-                          payer: gas.payer,
-                          onPayerChange: gas.setPayer,
-                          onSelectSpeed: tier => changeConfidentialFee({ kind: 'tier', tier }),
-                          onFeeSelectionChange: changeConfidentialFee
-                        })}
-                        amount={formatBaseUnitAmount(
-                          prepared.review.sourceNetworkFee.raw,
-                          prepared.review.sourceNetworkFee.decimals
-                        )}
-                        symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
-                        usd={stationFee.displayUsd}
-                        feeSelection={evmMoveFee}
-                        details={
-                          prepared.review.sourceEvmFee
-                            ? {
-                                gasLimit: prepared.review.sourceEvmFee.gasLimit,
-                                maxFeePerGasWei:
-                                  prepared.review.sourceEvmFee.maxFeePerGasWei ?? null,
-                                maxPriorityFeePerGasWei:
-                                  prepared.review.sourceEvmFee.maxPriorityFeePerGasWei ?? null,
-                                gasPriceWei: prepared.review.sourceEvmFee.gasPriceWei ?? null,
-                                transactionType: prepared.review.sourceEvmFee.transactionType
-                              }
-                            : clusterNetworkFeeDetails(stationDraft?.sourceNetworkFee)
-                        }
+                          sourceAddress: sourceAddress || prepared.review.sourceAddress,
+                          nativeAvailableRaw: nativeFeeRaw,
+                          nativeSymbol: nativeFeeAsset?.metadata.symbol,
+                          nativeDecimals: nativeFeeAsset?.metadata.decimals
+                        }}
+                        fee={(() => {
+                          const sourceFee = displayedNetworkFee ?? prepared.review.sourceNetworkFee
+                          if (!sourceFee) return null
+                          const l1FeeWei =
+                            'l1FeeWei' in sourceFee && typeof sourceFee.l1FeeWei === 'string'
+                              ? sourceFee.l1FeeWei
+                              : undefined
+                          const standardFeeAmountRaw =
+                            reviewNetworkFee &&
+                            'tierMaximumFeeWei' in reviewNetworkFee &&
+                            reviewNetworkFee.tierMaximumFeeWei &&
+                            typeof reviewNetworkFee.tierMaximumFeeWei === 'object' &&
+                            'standard' in reviewNetworkFee.tierMaximumFeeWei &&
+                            typeof reviewNetworkFee.tierMaximumFeeWei.standard === 'string'
+                              ? reviewNetworkFee.tierMaximumFeeWei.standard
+                              : (reviewNetworkFee?.raw ?? null)
+                          return {
+                            raw: sourceFee.raw,
+                            symbol: sourceFee.symbol,
+                            decimals: sourceFee.decimals,
+                            l1FeeWei,
+                            details: clusterNetworkFeeDetails(
+                              sourceFee as Parameters<typeof clusterNetworkFeeDetails>[0]
+                            ),
+                            standardFeeAmountRaw
+                          }
+                        })()}
+                        feeSelection={displayFeeSelection}
+                        onFeeSelectionChange={changeConfidentialFee}
                         loading={busy}
-                        onTierChange={tier => changeConfidentialFee({ kind: 'tier', tier })}
-                        onSelectionChange={changeConfidentialFee}
+                        onStateChange={setFeeState}
                         loadTierPreviews={() =>
                           fundingRequest
                             ? previewClusterNetworkFeeTiers(
@@ -1532,15 +1346,33 @@ export function ConfidentialSendForm({
                               )
                             : Promise.resolve({})
                         }
-                      />
-                    ) : (
-                      <AmountDisplay
-                        value={formatBaseUnitDecimalAmount(
-                          prepared.review.sourceNetworkFee.raw,
-                          prepared.review.sourceNetworkFee.decimals
-                        )}
-                        symbol={formatShieldSymbol(prepared.review.sourceNetworkFee.symbol)}
-                        profile="fee"
+                        fallback={
+                          prepared.source.chain.chain.family === 'evm' ? (
+                            <NetworkFeeTierPicker
+                              chainFamily="evm"
+                              tier={evmMoveFee.kind === 'tier' ? evmMoveFee.tier : 'standard'}
+                              selection={evmMoveFee}
+                              amount={formatBaseUnitAmount(
+                                prepared.review.sourceNetworkFee.raw,
+                                prepared.review.sourceNetworkFee.decimals
+                              )}
+                              symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
+                              disabled={busy}
+                              onTierChange={tier =>
+                                void changeConfidentialFee({ kind: 'tier', tier })
+                              }
+                              onSelectionChange={changeConfidentialFee}
+                              loadTierPreviews={() =>
+                                fundingRequest
+                                  ? previewClusterNetworkFeeTiers(
+                                      fundingRequest,
+                                      evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
+                                    )
+                                  : Promise.resolve({})
+                              }
+                            />
+                          ) : undefined
+                        }
                       />
                     )
                   }
@@ -1589,20 +1421,18 @@ export function ConfidentialSendForm({
                 message={errorNotice ?? error ?? t('swap.quoteExpired')}
                 tone={error ? 'error' : 'muted'}
               />
+            ) : feeState?.notice ? (
+              <TransactionNotice className="mt-3" message={feeState.notice} tone="warning" />
             ) : undefined
           }
           {...primaryAction}
           confirming={busy}
           submitting={
             (busy && confirmationAttempt.current === prepared.review.planId) ||
-            gas.fundingPhase === 'funding'
+            Boolean(feeState?.submission)
           }
-          submissionTitle={
-            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)?.submissionTitle
-          }
-          submissionDescription={
-            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)?.submissionDescription
-          }
+          submissionTitle={feeState?.submission?.submissionTitle}
+          submissionDescription={feeState?.submission?.submissionDescription}
           cancelDisabled={false}
           preparing={refreshingReview}
           onCancel={() => void cancelReview()}
@@ -1678,8 +1508,6 @@ export function ConfidentialSendForm({
         onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
         retrying: retryingBalance || busy
       }
-    } else if (gasBalanceNotice) {
-      globalNotice = { message: gasBalanceNotice, tone: 'warning' }
     } else if (previewKeyNotice) {
       globalNotice = previewKeyNotice
     } else if (!previewLoading && previewError) {
@@ -1799,54 +1627,12 @@ export function ConfidentialSendForm({
                   previewLoading ||
                   preparationBlocked
             }
-            onContinue={() =>
-              void (connectShieldRequired
-                ? refreshBalances()
-                : gasStationSupported && gas.payer === 'station'
-                  ? openStationReview()
-                  : prepare())
-            }
+            onContinue={() => {
+              void (connectShieldRequired ? refreshBalances() : prepare())
+            }}
           />
         }
       >
-        {gasStationSupported && nativeFeeAsset ? (
-          <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-            <span className="text-muted">Network fee</span>
-            <GasStationNetworkFee
-              preview={createGasStationPreview({
-                walletId: account?.walletId ?? null,
-                accountId: account?.accountId ?? null,
-                networkMode: network,
-                chainId: source!.chain.chain.id,
-                feeSelection: evmMoveFee,
-                feePreview: {
-                  amountRaw: currentFormFee?.raw ?? null,
-                  fundingAmountRaw: formFunding,
-                  loading: previewLoading || formNetworkFee.loading,
-                  details: clusterNetworkFeeDetails(formNetworkFee.value)
-                },
-                nativeDecimals: nativeFeeAsset.metadata.decimals,
-                nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
-                payer: gas.payer,
-                onPayerChange: gas.setPayer,
-                onSelectSpeed: tier => setEvmMoveFee({ kind: 'tier', tier }),
-                onFeeSelectionChange: setEvmMoveFee
-              })}
-              amount={
-                currentFormFee
-                  ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
-                  : '—'
-              }
-              symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
-              usd={stationFee.displayUsd}
-              feeSelection={evmMoveFee}
-              details={clusterNetworkFeeDetails(formNetworkFee.value)}
-              loading={previewLoading || formNetworkFee.loading}
-              onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
-              onSelectionChange={setEvmMoveFee}
-            />
-          </div>
-        ) : null}
         <ConfidentialFeeCoverage
           value={feeCoverage}
           onValueChange={setFeeCoverage}

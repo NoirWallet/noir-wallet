@@ -21,9 +21,35 @@ export type LedgerWalletSession = {
   readonly activeId: string | null
 }
 
+export type LedgerPlannedDrawerStep = {
+  readonly title: string
+  readonly network: string
+  readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
+}
+
 export type LedgerWalletSessionAction =
   | {
       readonly type: 'append'
+      readonly id: string
+      readonly title: string
+      readonly network: string
+      readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
+    }
+  | {
+      readonly type: 'plan'
+      readonly steps: readonly LedgerDrawerStep[]
+    }
+  | {
+      readonly type: 'bind'
+      readonly fromId: string
+      readonly id: string
+      readonly title: string
+      readonly network: string
+      readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
+    }
+  | {
+      readonly type: 'insert'
+      readonly beforeId: string
       readonly id: string
       readonly title: string
       readonly network: string
@@ -50,6 +76,38 @@ function replaceStep(
   return session.steps.map(step => (step.id === next.id ? next : step))
 }
 
+function drawerStep(input: {
+  readonly id: string
+  readonly title: string
+  readonly network: string
+  readonly clusterTransfer?: Pick<LedgerClusterTransfer, 'sequence' | 'total'>
+}): LedgerDrawerStep {
+  return {
+    id: input.id,
+    title: input.title,
+    network: input.network,
+    status: 'waiting',
+    ...(input.clusterTransfer === undefined
+      ? {}
+      : {
+          clusterTransfer: {
+            sequence: input.clusterTransfer.sequence,
+            total: input.clusterTransfer.total
+          }
+        })
+  }
+}
+
+function plannedStepId(step: LedgerPlannedDrawerStep, index: number): string {
+  return step.clusterTransfer === undefined
+    ? `plan:${index}`
+    : `cluster-plan:${step.clusterTransfer.sequence}`
+}
+
+function isPlannedDrawerStepId(id: string): boolean {
+  return id.startsWith('plan:') || id.startsWith('cluster-plan:')
+}
+
 function illegal(action: LedgerWalletSessionAction['type'], detail: string): never {
   throw new Error(`Illegal Ledger session ${action}: ${detail}`)
 }
@@ -65,30 +123,56 @@ export function reduceLedgerWalletSession(
   if (action.type === 'append') {
     if (action.id.length === 0) illegal('append', 'step id is empty')
     if (stepById(session, action.id)) illegal('append', 'step already exists')
-    const step: LedgerDrawerStep = {
-      id: action.id,
-      title: action.title,
-      network: action.network,
-      status: 'waiting',
-      ...(action.clusterTransfer === undefined
-        ? {}
-        : {
-            clusterTransfer: {
-              sequence: action.clusterTransfer.sequence,
-              total: action.clusterTransfer.total
-            }
-          })
-    }
     return {
       open: true,
-      steps: [...session.steps, step],
+      steps: [...session.steps, drawerStep(action)],
       activeId: session.activeId
     }
+  }
+
+  if (action.type === 'plan') {
+    if (session.steps.length > 0) illegal('plan', 'session already has steps')
+    if (action.steps.length === 0) illegal('plan', 'planned steps are empty')
+    const ids = new Set<string>()
+    const steps = action.steps.map(step => {
+      if (step.id.length === 0) illegal('plan', 'step id is empty')
+      if (ids.has(step.id)) illegal('plan', 'step already exists')
+      ids.add(step.id)
+      return drawerStep(step)
+    })
+    return { open: true, steps, activeId: null }
   }
 
   if (!session.open) {
     if (action.type === 'failed') return session
     illegal(action.type, 'session is closed')
+  }
+
+  if (action.type === 'bind') {
+    if (action.id.length === 0) illegal('bind', 'step id is empty')
+    const current = stepById(session, action.fromId)
+    if (!current) illegal('bind', 'step is missing')
+    if (current.status !== 'waiting') illegal('bind', 'step is not waiting')
+    if (action.fromId !== action.id && stepById(session, action.id)) {
+      illegal('bind', 'step already exists')
+    }
+    return {
+      open: true,
+      steps: session.steps.map(step => (step.id === action.fromId ? drawerStep(action) : step)),
+      activeId: session.activeId
+    }
+  }
+
+  if (action.type === 'insert') {
+    if (action.id.length === 0) illegal('insert', 'step id is empty')
+    if (stepById(session, action.id)) illegal('insert', 'step already exists')
+    const index = session.steps.findIndex(step => step.id === action.beforeId)
+    if (index < 0) illegal('insert', 'step is missing')
+    return {
+      open: true,
+      steps: [...session.steps.slice(0, index), drawerStep(action), ...session.steps.slice(index)],
+      activeId: session.activeId
+    }
   }
 
   const current = stepById(session, action.id)
@@ -260,6 +344,25 @@ export function listLedgerWalletWork(): readonly LedgerWalletWork[] {
   return [...workById.values()]
 }
 
+function ledgerDrawerStepUnbound(step: LedgerDrawerStep): boolean {
+  return step.status === 'waiting' && isPlannedDrawerStepId(step.id)
+}
+
+function nextUnboundPlannedStep(): LedgerDrawerStep | undefined {
+  return session.steps.find(ledgerDrawerStepUnbound)
+}
+
+function dropUnboundPlannedSteps(): void {
+  if (armed > 0 || workById.size > 0) return
+  if (!session.steps.some(ledgerDrawerStepUnbound)) return
+  const remaining = session.steps.filter(step => !ledgerDrawerStepUnbound(step))
+  session =
+    remaining.length === 0
+      ? initialLedgerWalletSession()
+      : { open: remaining.length > 0, steps: remaining, activeId: session.activeId }
+  notify()
+}
+
 function settleArmWaiters(): void {
   if (armed > 0 || ledgerDrawerStepInFlight(session)) return
   if (session.open) applyLedgerWalletSession({ type: 'close' })
@@ -349,20 +452,101 @@ export async function withLedgerWalletSession<T>(run: () => Promise<T>): Promise
 export function releaseLedgerSession(): void {
   if (armed > 0) armed -= 1
   notify()
+  if (armed === 0) dropUnboundPlannedSteps()
   settleArmWaiters()
 }
 
-function enqueueWork(work: LedgerWalletWork): Promise<string | undefined> {
-  workById.set(work.id, work)
+function clusterTransferOf(
+  work: LedgerWalletWork
+): Pick<LedgerClusterTransfer, 'sequence' | 'total'> | undefined {
+  return work.kind === 'coordinator' ? work.clusterTransfer : undefined
+}
+
+function fillRemainingClusterPlaceholders(
+  clusterTransfer: Pick<LedgerClusterTransfer, 'sequence' | 'total'> | undefined,
+  network: string
+): void {
+  if (!clusterTransfer) return
+  for (
+    let sequence = clusterTransfer.sequence + 1;
+    sequence <= clusterTransfer.total;
+    sequence += 1
+  ) {
+    const present = session.steps.some(
+      step =>
+        step.clusterTransfer?.sequence === sequence &&
+        step.clusterTransfer.total === clusterTransfer.total
+    )
+    if (present) continue
+    applyLedgerWalletSession({
+      type: 'append',
+      id: `cluster-plan:${sequence}`,
+      title: `Transfer ${sequence}/${clusterTransfer.total}`,
+      network,
+      clusterTransfer: { sequence, total: clusterTransfer.total }
+    })
+  }
+}
+
+export function planLedgerWalletSession(steps: readonly LedgerPlannedDrawerStep[]): void {
+  if (session.steps.length > 0 || steps.length === 0) return
   applyLedgerWalletSession({
-    type: 'append',
+    type: 'plan',
+    steps: steps.map((step, index) =>
+      drawerStep({
+        id: plannedStepId(step, index),
+        title: step.title,
+        network: step.network,
+        ...(step.clusterTransfer === undefined ? {} : { clusterTransfer: step.clusterTransfer })
+      })
+    )
+  })
+}
+
+export function retitleLedgerWalletStep(id: string, title: string): void {
+  const current = stepById(session, id)
+  if (!current || current.title === title) return
+  session = {
+    ...session,
+    steps: replaceStep(session, { ...current, title })
+  }
+  notify()
+}
+
+function waitingZcashDrawerStepId(): string | undefined {
+  for (const item of workById.values()) {
+    if (item.kind !== 'zcash') continue
+    const step = stepById(session, item.id)
+    if (step?.status === 'waiting' && session.activeId !== item.id) return item.id
+  }
+  return undefined
+}
+
+function enqueueWork(work: LedgerWalletWork): Promise<string | undefined> {
+  const planned = nextUnboundPlannedStep()
+  const clusterTransfer = clusterTransferOf(work)
+  workById.set(work.id, work)
+  const step = {
     id: work.id,
     title: work.title,
     network: work.network,
-    ...(work.kind === 'coordinator' && work.clusterTransfer !== undefined
-      ? { clusterTransfer: work.clusterTransfer }
-      : {})
-  })
+    ...(clusterTransfer === undefined ? {} : { clusterTransfer })
+  }
+  if (planned) {
+    applyLedgerWalletSession({
+      type: 'bind',
+      fromId: planned.id,
+      ...step
+    })
+  } else {
+    // Shield is enqueued before Authorize arrives during PCZT build. Keep work
+    // order, but show the coordinator step first while Shield is still waiting.
+    const beforeId = work.kind === 'coordinator' ? waitingZcashDrawerStepId() : undefined
+    applyLedgerWalletSession(
+      beforeId === undefined ? { type: 'append', ...step } : { type: 'insert', beforeId, ...step }
+    )
+  }
+  fillRemainingClusterPlaceholders(clusterTransfer, work.network)
   return new Promise((resolve, reject) => {
     waiters.set(work.id, { resolve, reject })
   })

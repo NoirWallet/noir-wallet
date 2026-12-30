@@ -19,11 +19,12 @@ export function createNearGasStationPreview(input: {
   readonly onSelectSpeed: GasStationPanelPreviewModel['fee']['onSelectSpeed']
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationPanelPreviewModel {
-  const amount = input.feePreview.fundingAmountRaw ?? input.feePreview.amountRaw
+  const expected = input.feePreview.amountRaw
+  const funding = input.feePreview.fundingAmountRaw ?? null
   return {
     operation: createGasStationQuote({
       chainId: input.chainId,
-      amount,
+      amount: funding,
       feeLoading: input.feePreview.loading,
       chains: input.chains
     }),
@@ -39,7 +40,8 @@ export function createNearGasStationPreview(input: {
       onSelectSpeed: input.onSelectSpeed,
       onEditCustom: () => undefined,
       canEditCustom: false,
-      tierAmounts: amount ? { standard: amount } : {},
+      tierAmounts: funding ? { standard: funding } : {},
+      tokenAmountRaw: expected,
       gasLimit: null,
       selectedFeePerGasWei: null,
       nativeDecimals: input.nativeDecimals,

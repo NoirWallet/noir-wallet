@@ -10,7 +10,7 @@ import {
   type DepositEstimate
 } from '@/core/zcash/fee-policy'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { nearGasStationPreviewFundingAmount } from '@/services/gas-station/requirement'
+import { nearSwapWalletFeeRaw } from './swap-page-model'
 import { nearGasStationReviewDraft } from '@/services/gas-station/review'
 import type { Network } from '@/types'
 import { createRheaSwapBinding } from './quote-deposit-transfer-client'
@@ -44,7 +44,8 @@ type SwapContinuation = Extract<GasStationFundingContinuation, { kind: 'swap' }>
 export function buildSwapStationPayment(
   route: QuoteSubmissionRoute,
   input: Parameters<typeof createRheaSwapBinding>[0],
-  fees: Pick<SwapContinuation, 'approvalMode' | 'allowCombinedApproval'> & {
+  fees: Pick<SwapContinuation, 'approvalMode' | 'allowCombinedApproval' | 'feeSelection'> & {
+    readonly nativePrincipalRaw?: string | null
     readonly nearReview: RheaSwapNearTransactionBatchReview | null
     readonly feeRaw: string
     readonly maximumNetworkFee?: string
@@ -63,7 +64,7 @@ export function buildSwapStationPayment(
     intentKey: quote.quoteHandle,
     sourceAddress,
     nativeBalance,
-    nativePrincipal: isNative ? review.amountIn : '0',
+    nativePrincipal: fees.nativePrincipalRaw ?? (isNative ? review.amountIn : '0'),
     maximumNetworkFee,
     chainId,
     feeKey
@@ -72,14 +73,15 @@ export function buildSwapStationPayment(
     nearReview &&
     nearGasStationReviewDraft({
       ...base,
-      storageReserve: nearReview.storageReserveYocto,
-      attachedDeposits: nearReview.attachedDepositsYocto
+      scope: JSON.stringify([chainId, sourceAddress, quote.quoteHandle]),
+      action: { kind: 'rhea-swap', quoteHandle: quote.quoteHandle }
     })
   const continuation: SwapContinuation = {
     kind: 'swap',
     quoteHandle: quote.quoteHandle,
     binding,
     executionMode: route.sourceMode,
+    feeSelection: fees.feeSelection,
     allowCombinedApproval: fees.allowCombinedApproval,
     approvalMode: fees.approvalMode,
     sourceChainId: chainId,
@@ -87,7 +89,7 @@ export function buildSwapStationPayment(
     sourceAddress,
     sourceAssetKind: isNative ? 'native' : 'token',
     nativeBalanceRaw: nativeBalance,
-    amountIn: route.kind === 'swap' ? route.amountIn : review.amountIn,
+    amountIn: route.amountIn,
     destinationAssetId: binding.destination.assetId,
     recipientAddress,
     destinationMode: route.destinationMode,
@@ -105,14 +107,11 @@ export function buildSwapStationPayment(
       kind: 'swap' as const,
       senderAddress: sourceAddress,
       recipientAddress,
-      recipientChainId: route.kind === 'swap' ? chainId : binding.destination.chainId,
+      recipientChainId: binding.destination.chainId,
       assetId: source.asset.asset.id,
       amountRaw: review.amountIn,
       feeAssetId: source.networkFeeAsset.asset.id,
-      feeLimitRaw:
-        nearDraft && route.kind === 'swap'
-          ? (nearGasStationPreviewFundingAmount(nearDraft) ?? feeRaw)
-          : maximumNetworkFee
+      feeLimitRaw: nearReview ? (nearSwapWalletFeeRaw(nearReview) ?? feeRaw) : maximumNetworkFee
     }
   }
 }

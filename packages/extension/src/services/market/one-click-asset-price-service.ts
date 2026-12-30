@@ -140,6 +140,7 @@ export class OneClickAssetPriceService {
   private readonly refreshGates = new Map<string, DedupPromise<AssetPriceReadModel>>()
   private readonly refreshQueue = new SerialTaskQueue()
   private readonly partialRefreshTimes = new Map<string, number>()
+  private lastFullRefreshAt?: number
 
   constructor(options: OneClickAssetPriceServiceOptions) {
     if (
@@ -273,11 +274,15 @@ export class OneClickAssetPriceService {
     if (
       cached &&
       now - cached.fetchedAt >= 0 &&
-      now - cached.fetchedAt < ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS &&
-      (fullRefresh ||
-        mappings.every(mapping => cached.quotes.some(quote => quote.assetId === mapping.assetId)))
+      now - cached.fetchedAt < ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
     ) {
-      return materialize(cached, this.options.mappings, now)
+      const cachedIds = new Set(cached.quotes.map(quote => quote.assetId))
+      if (
+        (fullRefresh && this.lastFullRefreshAt === cached.fetchedAt) ||
+        mappings.every(mapping => cachedIds.has(mapping.assetId))
+      ) {
+        return materialize(cached, this.options.mappings, now)
+      }
     }
 
     try {
@@ -315,7 +320,9 @@ export class OneClickAssetPriceService {
         ])
       })
       await this.options.cache.put(snapshot)
-      if (!fullRefresh) {
+      if (fullRefresh) {
+        this.lastFullRefreshAt = now
+      } else {
         for (const mapping of mappings) this.partialRefreshTimes.set(mapping.assetId, now)
       }
       return materialize(snapshot, this.options.mappings, now)

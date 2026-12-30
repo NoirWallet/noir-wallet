@@ -25,6 +25,9 @@ export interface NearPrivateSendReview {
   readonly recipient: string
   readonly amountRaw: string
   readonly depositAddress: string
+  readonly deadline: string
+  readonly slippageTolerance: number
+  readonly quote: Awaited<ReturnType<typeof postExactNearIntentsQuote>>
 }
 
 export async function prepareNearIncognitoSend(input: {
@@ -85,6 +88,9 @@ export async function prepareNearIncognitoSend(input: {
       prepared,
       recipient: input.recipient,
       amountRaw: input.amountRaw,
+      deadline: funded.quoteRequest.deadline,
+      slippageTolerance: funded.quoteRequest.slippageTolerance,
+      quote,
       depositAddress: funded.intentsDeposit.depositAddress
     }
   }

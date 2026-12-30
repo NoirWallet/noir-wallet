@@ -375,7 +375,7 @@ export function resolveCrossChainSendDestinationSupport(
   )
     return unavailable
 
-  // Bundled canonical identities are authoritative for supported native, USDC, and USDT assets.
+  // Bundled canonical identities are authoritative for grouped send assets.
   const canonicalGroup = getCrossChainSendAssetGroup(source)
   if (canonicalGroup) {
     const destinationAssetId = getCrossChainSendDestinationAssetId(

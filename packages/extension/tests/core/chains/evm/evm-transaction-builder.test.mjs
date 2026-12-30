@@ -1193,6 +1193,27 @@ test.describe('EVM transfer builder', () => {
     )
     expect(principal).toBeInstanceOf(EvmTransactionError)
     expect(principal.code).toBe('insufficient-funds')
+
+    const gasOnlyBalance = '100000000000000'
+    await expect(
+      buildEvmTransfer({
+        chainId,
+        chainAccount: account,
+        assets,
+        intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
+        rpc: transactionRpc({ getNativeBalance: async () => gasOnlyBalance })
+      })
+    ).rejects.toMatchObject({ code: 'insufficient-funds' })
+    await expect(
+      buildEvmTransfer({
+        chainId,
+        chainAccount: account,
+        assets,
+        stationPaysGas: true,
+        intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
+        rpc: transactionRpc({ getNativeBalance: async () => gasOnlyBalance })
+      })
+    ).resolves.toMatchObject({ transaction: { value: '1' } })
   })
 
   test('maps provider insufficient-balance failures without exposing provider details', async () => {

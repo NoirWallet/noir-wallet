@@ -230,7 +230,15 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     ? resolveGasStationDepositGasCredit(accountCatalog, 'zcash', asset?.chainId ?? '')
     : accounts?.creditAccount
   const zecCreditKey =
-    scope && refundTo && !catalogCredit && gasStationPrimaryNeedsZecDepositCredit(accountCatalog)
+    scope &&
+    refundTo &&
+    !catalogCredit &&
+    asset &&
+    gasStationPrimaryNeedsZecDepositCredit(
+      accountCatalog,
+      isZcash ? 'zcash' : (accounts?.viewer?.chainFamily ?? ''),
+      asset.chainId
+    )
       ? JSON.stringify([scope, accountCatalog?.generationId])
       : null
   const currentZecCredit = zecCredit?.key === zecCreditKey ? zecCredit : null

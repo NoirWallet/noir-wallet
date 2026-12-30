@@ -15,6 +15,7 @@ import {
 import {
   getEvmNetworkConfigs,
   getNearNetworkConfig,
+  getRetiredEvmNetworkIdentities,
   getSolanaNetworkConfig
 } from '@/config/networks'
 import type { MarketAssetId } from './market-asset'
@@ -94,6 +95,7 @@ export function getAssetMarketMappings(
   assets: AssetRegistry
 ): readonly AssetMarketMapping[] {
   const evmNetworks = getEvmNetworkConfigs(network)
+  const retiredNetworks = getRetiredEvmNetworkIdentities(network)
   const zcashChainId = getZcashChainId(network)
   const bitcoinChainId = getBitcoinChainId(network)
   const solanaChainId = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
@@ -110,11 +112,12 @@ export function getAssetMarketMappings(
       ) {
         marketAssetId = MARKET_ASSETS.zec
       } else if (
-        evm &&
         asset.namespace === 'slip44' &&
-        asset.reference === evm.nativeCurrency.slip44Reference
+        asset.reference ===
+          (evm?.nativeCurrency.slip44Reference ??
+            retiredNetworks.find(identity => identity.chainId === asset.chainId)?.slip44Reference)
       ) {
-        marketAssetId = EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID[evm.chainId] ?? null
+        marketAssetId = EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID[asset.chainId] ?? null
       } else if (
         evm?.usdcContract &&
         asset.namespace === 'erc20' &&

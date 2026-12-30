@@ -8,10 +8,11 @@ export interface ToastAction {
   onClick: () => void
 }
 
-interface ToastOptions {
+export interface ToastOptions {
   action?: ToastAction
   secondaryAction?: ToastAction
   variant?: ToastVariant
+  persistent?: boolean
 }
 
 interface Toast {
@@ -22,6 +23,7 @@ interface Toast {
   action?: ToastAction
   secondaryAction?: ToastAction
   variant?: ToastVariant
+  persistent?: boolean
 }
 
 interface ToastStore {
@@ -34,9 +36,14 @@ export const useToastStore = create<ToastStore>((set, get) => ({
   toasts: [],
   addToast: toast => {
     const id = `${Date.now()}-${crypto.randomUUID()}`
+    set({ toasts: [...get().toasts, { ...toast, id }] })
+    if (toast.persistent === true) {
+      return () => {
+        get().removeToast(id)
+      }
+    }
     const durationMs =
       toast.variant === 'bottom-action' ? 12_000 : toast.variant === 'notification' ? 8000 : 4000
-    set({ toasts: [...get().toasts, { ...toast, id }] })
     const timer = setTimeout(() => get().removeToast(id), durationMs)
     return () => {
       clearTimeout(timer)
@@ -56,9 +63,8 @@ export const toast = {
   error: (title: string, description?: string) => {
     useToastStore.getState().addToast({ type: 'error', title, description })
   },
-  warning: (title: string, description?: string) => {
-    useToastStore.getState().addToast({ type: 'warning', title, description })
-  },
+  warning: (title: string, description?: string, options?: ToastOptions) =>
+    useToastStore.getState().addToast({ type: 'warning', title, description, ...options }),
   info: (title: string, description?: string, options?: ToastOptions) =>
     useToastStore.getState().addToast({ type: 'info', title, description, ...options }),
   action: (

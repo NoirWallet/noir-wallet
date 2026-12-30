@@ -9,7 +9,7 @@ import {
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import { DedupPromise } from '@/lib/async-utils'
+import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { hasExactKeys, isPlainRecord } from '@/lib/record'
 import type { TransactionRepository } from '@/core/transactions/transaction-repository'
 
@@ -152,7 +152,7 @@ export class OnchainTransactionMonitor<Observation> {
 
   private async run(scopes: readonly TransactionAccountScope[]): Promise<TransactionMonitorResult> {
     const { repository, chainId } = this.options
-    const work: Array<{ graph: TransactionGraph; segment: TransactionSegment }> = []
+    const work: Array<() => Promise<'applied' | 'unchanged'>> = []
     for (const scope of scopes) {
       const graphs = await repository.list({
         scope,
@@ -161,12 +161,13 @@ export class OnchainTransactionMonitor<Observation> {
         limit: 200
       })
       for (const graph of graphs) {
-        for (const segment of monitoredSegments(graph, chainId)) work.push({ graph, segment })
+        const writes = new SerialTaskQueue()
+        for (const segment of monitoredSegments(graph, chainId)) {
+          work.push(() => this.observeAndPersist(graph, segment, writes))
+        }
       }
     }
-    const settled = await Promise.allSettled(
-      work.map(item => this.observeAndPersist(item.graph, item.segment, false))
-    )
+    const settled = await Promise.allSettled(work.map(observe => observe()))
     return Object.freeze({
       checked: settled.length,
       applied: settled.filter(result => result.status === 'fulfilled' && result.value === 'applied')
@@ -181,7 +182,7 @@ export class OnchainTransactionMonitor<Observation> {
   private async observeAndPersist(
     graph: TransactionGraph,
     segment: TransactionSegment,
-    retried: boolean
+    writes: SerialTaskQueue
   ): Promise<'applied' | 'unchanged'> {
     const { options } = this
     const transactionHash = segment.evidence?.transactionHash
@@ -198,35 +199,36 @@ export class OnchainTransactionMonitor<Observation> {
       observedAt
     )
     if (!event) return 'unchanged'
-    const result = await writeLocalActivity('applySegmentEvent', options.repository, {
-      scope: graph.root.scope,
-      transactionId: graph.root.id,
-      segmentId: segment.id,
-      event,
-      expectedRootRevision: graph.root.revision,
-      expectedSegmentRevision: segment.revision
+    return writes.run(async () => {
+      const { scope, id: transactionId } = graph.root
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const latest = await options.repository.get(scope, transactionId)
+        if (!latest) return 'unchanged'
+        const current = monitoredSegments(latest, options.chainId).find(
+          item => item.id === segment.id
+        )
+        if (current?.evidence?.transactionHash !== transactionHash) return 'unchanged'
+        const result = await writeLocalActivity('applySegmentEvent', options.repository, {
+          scope,
+          transactionId,
+          segmentId: segment.id,
+          event,
+          expectedRootRevision: latest.root.revision,
+          expectedSegmentRevision: current.revision
+        })
+        if (result.status === 'applied') return 'applied'
+        if (
+          result.status === 'ignored-stale' ||
+          result.status === 'duplicate-event' ||
+          result.status === 'not-found'
+        ) {
+          return 'unchanged'
+        }
+        if (result.status !== 'revision-conflict') {
+          throw new Error(`${options.label} monitor lifecycle update failed: ${result.status}`)
+        }
+      }
+      throw new Error(`${options.label} monitor lifecycle update failed: revision-conflict`)
     })
-    if (result.status === 'applied') return 'applied'
-    if (
-      result.status === 'ignored-stale' ||
-      result.status === 'duplicate-event' ||
-      result.status === 'not-found'
-    ) {
-      return 'unchanged'
-    }
-    if (result.status !== 'revision-conflict' || retried) {
-      throw new Error(`${options.label} monitor lifecycle update failed: ${result.status}`)
-    }
-    const latest = await options.repository.get(graph.root.scope, graph.root.id)
-    const latestSegment = latest?.segments.find(candidate => candidate.id === segment.id)
-    if (
-      !latest ||
-      !latestSegment ||
-      latestSegment.status === 'final' ||
-      latestSegment.status === 'failed'
-    ) {
-      return 'unchanged'
-    }
-    return this.observeAndPersist(latest, latestSegment, true)
   }
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
+import type { ActivityItem } from '@/core/activity'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { isCrossChainSendRecipientValid } from '@/services/send/cross-chain-send-assets'
@@ -58,13 +59,17 @@ import {
   buildLiveSwapQuoteRequest,
   filterConfidentialFundingSourceTokens,
   isPreparedSwapFeeUnaffordable,
+  isPreparedSwapPrincipalUnaffordable,
+  nearSwapWalletFeeRaw,
+  preparedSwapNativePrincipalRaw,
   resolveLockedWalletSwapSourceToken,
   swapTokenBalanceKey,
   resolveSwapPrivateNetworks,
   type SwapSession
 } from '@/services/swap/swap-page-model'
-import { swapFeeControls } from '@/services/swap/swap-fee-workflow'
-import { confirmWalletReview } from '@/services/swap/rhea/rhea-review'
+import { reviewFeeControls, swapFeeControls } from '@/services/swap/swap-fee-workflow'
+import { rheaEvmPreparedMaximumFeeWei } from '@/services/swap/swap-network-fee'
+import { confirmWalletReview, getRheaLedgerDrawerSteps } from '@/services/swap/rhea/rhea-review'
 import {
   rheaSwapClient,
   getSwapSubmissionErrorMessage,
@@ -83,7 +88,12 @@ import {
   combinedApprovalPending,
   submitPreparedQuote
 } from '@/popup/hooks/quote-submission'
-import { useGasStationCatalog, useGasStationPayment } from '@/popup/pages/gas-station/gas-panel'
+import {
+  useGasStationCatalog,
+  useGasStationPayment,
+  type NetworkFeeHandle,
+  type NetworkFeeState
+} from '@/popup/pages/gas-station/gas-panel'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
@@ -168,6 +178,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     review: reviewedQuote,
     preparing,
     sending,
+    pendingApproval,
+    signingReview,
     preparedTransfer
   } = state
   const currentNetwork = useWalletStore(state => state.currentNetwork)
@@ -237,6 +249,8 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const [quoteRetryable, setQuoteRetryableState] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
+  const feeRef = useRef<NetworkFeeHandle>(null)
+  const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
 
   useEffect(() => {
     reset()
@@ -525,7 +539,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   })
 
   const { estimateDeposit, feeEstimate } = useSwapDepositFee(
-    active && swap.isZecSource,
+    active && swap.isZecSource && (viewStep === 'review' || Boolean(config.crossChainSend)),
     zcashSource,
     fundingSource,
     feeTier,
@@ -578,8 +592,9 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   })
   const stationPaysGas =
     Boolean(config.allowGasStation) && gasStationCatalog.supported && gas.payer === 'station'
-  const stationRequired = config.privateBalanceTransfer && config.initialGasPayer === 'station'
-  const stationUnavailable = Boolean(stationRequired && !stationPaysGas)
+  const stationUnavailable = Boolean(
+    config.allowGasStation && gas.payer === 'station' && !stationPaysGas
+  )
   const availableRaw = swap.isZecSource
     ? (() => {
         try {
@@ -704,7 +719,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         }
       }
       const carriedFeeEdit =
-        !options?.feeEdit && !reviewedFeeEdit.current && config.initialFeeSelection
+        !options?.feeEdit &&
+        !reviewedFeeTier.current &&
+        !reviewedFeeEdit.current &&
+        config.initialFeeSelection
           ? { approval: false, selection: config.initialFeeSelection }
           : undefined
       if (carriedFeeEdit) {
@@ -757,6 +775,12 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           onReleased: patch,
           onReady: (prepared, expiresAt) => {
             const { review, quoteKey } = prepared
+            setActiveReviewFeeTier(nextFeeTier)
+            setReviewedFeeSelection(
+              nextFeeEdit?.approval === Boolean(prepared.pendingApproval)
+                ? nextFeeEdit.selection
+                : undefined
+            )
             quoteReview.stage(quoteKey, {
               id: lockedQuoteReviewId(review)!,
               quoteHandle: review.quoteHandle,
@@ -804,7 +828,33 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     ]
   )
 
-  const preparedFeeUnaffordable = !stationPaysGas && isPreparedSwapFeeUnaffordable(preparedTransfer)
+  const nearReview =
+    state.signingReview?.kind === 'batch' || state.signingReview?.kind === 'exchange'
+      ? state.signingReview.review
+      : null
+  const selectedTier = activeReviewFeeTier ?? feeTier
+  const feeSelection = reviewedFeeSelection ?? { kind: 'tier' as const, tier: selectedTier }
+  const feeControls = reviewFeeControls(preparedTransfer, selectedTier)
+  const feeRaw = nearReview
+    ? nearSwapWalletFeeRaw(nearReview)
+    : feeControls.amountRaw
+      ? rheaEvmPreparedMaximumFeeWei(feeControls.amountRaw, state.pendingApproval)
+      : null
+  const nativePrincipalRaw = preparedSwapNativePrincipalRaw(preparedTransfer)
+  const managedFee = Boolean(
+    !config.crossChainSend && !config.publicPrivacySend && feeRaw && walletOwnedSource
+  )
+  const combinedFeeUnaffordable = Boolean(
+    state.pendingApproval?.combined &&
+    preparedTransfer &&
+    feeRaw &&
+    BigInt(feeRaw) > BigInt(preparedTransfer.source.networkFeeAsset.balance.availableRaw)
+  )
+  const preparedFeeUnaffordable =
+    isPreparedSwapPrincipalUnaffordable(preparedTransfer) ||
+    (!managedFee &&
+      !stationPaysGas &&
+      (combinedFeeUnaffordable || isPreparedSwapFeeUnaffordable(preparedTransfer)))
   const reviewBalanceSymbol =
     preparedFeeUnaffordable && preparedTransfer?.family === 'evm'
       ? preparedTransfer.source.networkFeeAsset.metadata.symbol
@@ -915,7 +965,12 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   ])
 
   const navigateToResult = useCallback(
-    (txHash?: string, activityTransactionId?: string) => {
+    (
+      txHash?: string,
+      activityTransactionId?: string,
+      initialActivity?: ActivityItem,
+      signedOrder?: boolean
+    ) => {
       const state = readState()
       const { resultReturnPath } = resolveSwapResultReturnPaths({
         sourceAssetId: config.sourceAssetId ?? state.tokenIn?.assetId,
@@ -949,6 +1004,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             state.tokenIn?.blockchain || getChainFromAssetId(state.tokenIn?.assetId || ''),
           originTxHash: txHash,
           activityTransactionId,
+          ...(initialActivity ? { initialActivity, initialActivityNetwork: currentNetwork } : {}),
+          sourceExecutionMode: config.sourceMode,
+          signedOrder,
+          rheaQuoteHandle: state.review?.quoteHandle,
+          router: state.review?.router,
           ...(config.resultActionName ? { actionName: config.resultActionName } : {}),
           ...(config.privateFundingRequestId
             ? { approvalRequestIdAfterFunding: config.privateFundingRequestId }
@@ -972,7 +1032,13 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     if (await handoffWalletConfirm(hostedSigning)) return
     if (submitting.current) return
     const state = readState()
-    if (state.review !== reviewedQuote || state.preparedTransfer !== preparedTransfer) return
+    if (
+      state.review !== reviewedQuote ||
+      state.preparedTransfer !== preparedTransfer ||
+      state.signingReview !== signingReview ||
+      state.pendingApproval !== pendingApproval
+    )
+      return
     const requestKey = liveQuoteRequest?.key ?? null
     const reviewId = lockedQuoteReviewId(state.review)
     const deadline = signingDeadline(state)
@@ -1005,8 +1071,15 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       }
       return
     }
-    if (state.insufficient || stationUnavailable) return
-    if (!stationPaysGas && isPreparedSwapFeeUnaffordable(state.preparedTransfer)) return
+    if (
+      state.insufficient ||
+      stationUnavailable ||
+      preparedFeeUnaffordable ||
+      state.preparationError
+    )
+      return
+    const feeHandle = managedFee ? feeRef.current : null
+    if (managedFee && (!feeHandle || !feeState || feeState.blocked)) return
     submitting.current = true
     patch({ sending: true, preparationError: null })
     try {
@@ -1021,23 +1094,18 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         quoteRequestKey: liveQuoteRequest?.key,
         purpose: config.publicPrivacySend ? ('public-private-send' as const) : undefined
       }
-      if (
-        stationPaysGas &&
-        walletOwnedSource &&
-        state.quote &&
-        state.review &&
-        state.tokenIn &&
-        state.tokenOut &&
-        (state.signingReview || state.preparedTransfer)
-      ) {
+      if (feeHandle || (stationPaysGas && (state.preparedTransfer || nearReview))) {
+        if (
+          !walletOwnedSource ||
+          !state.quote ||
+          !state.review ||
+          !state.tokenIn ||
+          !state.tokenOut ||
+          !feeRaw
+        ) {
+          throw new Error(t('swap.unavailableReview'))
+        }
         const source = walletOwnedSource
-        const nearReview = state.signingReview?.kind === 'batch' ? state.signingReview.review : null
-        const evmFeeRaw =
-          state.preparedTransfer?.family === 'evm' &&
-          state.preparedTransfer.review.review.summary.schema === 'evm.transaction.v1'
-            ? state.preparedTransfer.review.review.summary.fields.maximumFeeWei
-            : null
-        const feeRaw = nearReview?.networkFeeYocto ?? evmFeeRaw ?? '0'
         const payment = buildSwapStationPayment(
           route,
           {
@@ -1053,51 +1121,89 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           {
             nearReview,
             feeRaw,
+            feeSelection,
+            nativePrincipalRaw,
             allowCombinedApproval: config.allowCombinedApproval === true,
             approvalMode: !sourceCapabilities.approval
               ? 'unavailable'
-              : sourceCapabilities.combinedApproval
+              : config.allowCombinedApproval && sourceCapabilities.combinedApproval
                 ? 'combined'
                 : hostedSigning
                   ? 'hosted'
                   : 'separate'
           }
         )
-        const funded = await gas.confirm({
-          ...payment,
-          continue: async task => {
-            if (task?.result?.kind === 'awaiting-signature') {
-              window.close()
-              return
-            }
-            if (task?.result?.kind !== 'swap') return
-            if (task.result.combined || task.result.approvalPending) {
-              const recovered = await recoverFundedQuoteApproval(
-                task.result,
-                scope,
-                source.refundAddress,
-                route.sourceMode,
-                state.pendingApproval
-              )
-              patch(
-                recovered.progress
-                  ? combinedApprovalPending(recovered.progress)
-                  : approvalPending(recovered.approval)
-              )
-              return
-            }
-            navigateToResult(task.result.transactionHash, task.result.transactionId)
+        const beforeFund = async () => {
+          const latest = readState()
+          if (
+            latest.review !== state.review ||
+            latest.preparedTransfer !== state.preparedTransfer ||
+            latest.signingReview !== state.signingReview ||
+            !latest.quote ||
+            !isRheaSwapQuoteFresh(latest.quote)
+          ) {
+            throw new Error(t('swap.inputsChanged'))
           }
-        })
+          if (state.preparedTransfer)
+            await quoteDepositTransferClient.reject(state.preparedTransfer)
+          if (readState().review !== state.review) throw new Error(t('swap.inputsChanged'))
+          patch({ preparedTransfer: null, signingReview: null })
+        }
+        const onComplete: Parameters<typeof gas.confirm>[0]['continue'] = async task => {
+          if (task?.result?.kind === 'awaiting-signature') {
+            window.close()
+            return
+          }
+          if (task?.result?.kind !== 'swap') return
+          if (task.result.combined || task.result.approvalPending) {
+            const recovered = await recoverFundedQuoteApproval(
+              task.result,
+              scope,
+              source.refundAddress,
+              route.sourceMode,
+              state.pendingApproval
+            )
+            patch({ approvalError: null })
+            patch(
+              recovered.progress
+                ? combinedApprovalPending(recovered.progress)
+                : approvalPending(recovered.approval)
+            )
+            return
+          }
+          navigateToResult(task.result.transactionHash, task.result.transactionId)
+        }
+        let walletPayment = false
+        const funded = feeHandle
+          ? await feeHandle.confirm({
+              payWithWallet: async () => {
+                walletPayment = true
+              },
+              station: { ...payment, beforeFund, onComplete }
+            })
+          : await gas.confirm({ ...payment, beforeFund, continue: onComplete })
         if (funded.error) patch({ preparationError: funded.error })
-        return
+        if (!walletPayment || funded.error) return
       }
       if (state.signingReview) {
-        const result = await runWalletConfirm(hostedSigning, () =>
-          confirmWalletReview(state.signingReview!)
+        const signing = state.signingReview
+        const result = await runWalletConfirm(
+          hostedSigning,
+          () => confirmWalletReview(signing),
+          hostedSigning
+            ? (getRheaLedgerDrawerSteps(signing, {
+                networkMode: currentNetwork,
+                chainEndpointSettings: useSettingsStore.getState().chainEndpointSettings
+              }) ?? undefined)
+            : undefined
         )
         patch({ signingReview: null })
-        navigateToResult(result.sourceHash, result.transactionId)
+        navigateToResult(
+          result.sourceHash,
+          result.transactionId,
+          result.initialActivity,
+          result.signedOrder
+        )
         return
       }
       if (swap.isZecSource) {
@@ -1148,6 +1254,16 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     customRecipient,
     estimateDeposit,
     feeEstimate,
+    feeRaw,
+    feeSelection,
+    feeState,
+    managedFee,
+    nativePrincipalRaw,
+    nearReview,
+    signingReview,
+    pendingApproval,
+    preparedFeeUnaffordable,
+    t,
     feeTier,
     fundingSource,
     gas,
@@ -1191,6 +1307,14 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     walletOwnedSource,
     destinationTarget,
     stationUnavailable,
+    managedFee,
+    feeState,
+    feeRef,
+    setFeeState,
+    feeRaw,
+    feeSelection,
+    feeControls,
+    nativePrincipalRaw,
     sourceMode: config.sourceMode,
     privateBalanceTransfer: config.privateBalanceTransfer,
     requiresRecipientAddress: recipientEditable && customRecipient,

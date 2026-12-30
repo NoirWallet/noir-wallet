@@ -24,11 +24,6 @@ import {
 const QUOTE_DEBOUNCE_MS = 800
 const QUOTE_REFRESH_MS = 10_000
 
-export interface SwapQuoteReplacement {
-  quote: RheaSwapQuoteView
-  finish: (ready: boolean) => boolean
-}
-
 interface RheaSwapQuoteOptions {
   viewStep: 'input' | 'review' | 'approval-pending'
   recoveringApproval: boolean
@@ -110,7 +105,6 @@ export function useRheaSwapQuote({
   setQuoteRetryable
 }: RheaSwapQuoteOptions) {
   const [routesOpen, setRoutesOpen] = useState(false)
-  const [replacement, setReplacement] = useState<SwapQuoteReplacement | null>(null)
   const selectedProvider = useRef<string | null>(null)
   const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
   const lastRefreshTick = useRef(refreshTick)
@@ -170,7 +164,6 @@ export function useRheaSwapQuote({
     if (!previous) update({ quoting: true })
     let disposed = false
     let timer: number | undefined
-    let pending: RheaSwapQuoteView | null = null
     const isCurrent = () => !disposed && requestSequence === sequence.current
     const discard = (quote: RheaSwapQuoteView) =>
       void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
@@ -218,23 +211,13 @@ export function useRheaSwapQuote({
           previous &&
           !(purpose === 'wallet-swap' && requiresOmniAccount(quote.router, request.request))
         ) {
-          pending = quote
-          setReplacement({
-            quote,
-            finish(ready) {
-              if (!isCurrent() || pending !== quote) return false
-              pending = null
-              setReplacement(null)
-              if (!ready || !isRheaSwapQuoteFresh(quote)) {
-                discard(quote)
-                fail('Quote expired.')
-                return false
-              }
-              update({ quote, amountOut: amount })
-              discard(previous)
-              return true
-            }
-          })
+          if (!isRheaSwapQuoteFresh(quote)) {
+            discard(quote)
+            fail('Quote expired.')
+            return
+          }
+          update({ quote, amountOut: amount })
+          discard(previous)
           return
         }
         update({ quote, quoteKey: request.key, amountOut: amount, depositAddress: '' })
@@ -250,10 +233,6 @@ export function useRheaSwapQuote({
       disposed = true
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', requestQuote)
-      if (pending) {
-        discard(pending)
-        setReplacement(null)
-      }
     }
   }, [
     viewStep,
@@ -272,7 +251,6 @@ export function useRheaSwapQuote({
   ])
 
   return {
-    replacement: scheduledQuote ? replacement : null,
     selectedProvider,
     routesOpen,
     setRoutesOpen

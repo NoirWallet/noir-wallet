@@ -6,7 +6,7 @@ import {
   type BitcoinTransferReview,
   type BitcoinTransferSubmission
 } from '@/services/chains/bitcoin/bitcoin-wallet-client'
-import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/services/portfolio/portfolio-format'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
 import { useSendReview } from './useSendReview'
@@ -25,7 +25,6 @@ import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { resolvePortfolioTransferAvailability } from '@/services/send/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin/address-policy'
@@ -173,25 +172,6 @@ export function useBitcoinSendTransfer({
     balanceKnown
   })
 
-  const estimateFee = useCallback(async () => {
-    if (!intent) throw new Error('Incomplete Bitcoin transfer')
-    return transaction().estimateFee(
-      { ...intent, assetId: asset.asset.id },
-      { feeTier, bitcoinAddressType }
-    )
-  }, [intent, feeTier, bitcoinAddressType, transaction, asset.asset.id])
-  const feePreview = useTransferFeePreview({
-    enabled: intent !== null && !sendMaximum && !preparing && review === null,
-    requestKey: `${parsedRecipient ?? ''}:${amountRaw ?? ''}:${sendMaximum}:${feeTier}:${bitcoinAddressType}`,
-    estimate: estimateFee
-  })
-  const previewFeeRaw = sendMaximum
-    ? maximum.fallbackUsed
-      ? null
-      : maximum.value?.networkFeeRaw
-    : feePreview.amountRaw
-  const previewFee = previewFeeRaw ? formatBaseUnitAmount(previewFeeRaw, 8) : '—'
-
   const handleSelectRecipient = async () => {
     await openModal<string | undefined>({
       title: 'Select Recipient',
@@ -282,6 +262,9 @@ export function useBitcoinSendTransfer({
   const testnet = chain.chain.network.kind === 'testnet'
   const input: Omit<SendTransferViewState, 'review'> = {
     family: 'bitcoin',
+    chainId: chain.chain.id,
+    chainFamily: chain.chain.family,
+    sourceDomain: 'public',
     asset: {
       assetId: asset.asset.id,
       symbol: 'BTC',
@@ -312,10 +295,8 @@ export function useBitcoinSendTransfer({
     maxSelected: sendMaximum,
     maxDisabled:
       !balanceKnown || BigInt(selectedAvailableRaw) <= 0n || !parsedRecipient || maximum.loading,
-    feePreviewLoading: feePreview.loading,
-    previewFee,
-    continueDisabled: !intent || maximum.loading || feePreview.loading,
-    continueLoading: preparing || maximum.loading || feePreview.loading,
+    continueDisabled: !intent || maximum.loading,
+    continueLoading: preparing || maximum.loading,
     approving,
     error: error === null ? null : { message: error },
     setInputAmount: value => {
@@ -340,10 +321,6 @@ export function useBitcoinSendTransfer({
     input,
     feeTier,
     bitcoinAddressType,
-    changeFeeTier: (nextTier: NetworkFeeTier) => {
-      setFeeTier(nextTier)
-      clearMaximum()
-    },
     review: review && { ...review.display, feeTier: review.feeTier },
     updatingFee,
     changeReviewFeeTier: handleReviewFeeTierChange

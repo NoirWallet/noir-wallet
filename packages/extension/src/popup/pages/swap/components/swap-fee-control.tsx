@@ -1,12 +1,7 @@
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import {
-  createGasStationPreview,
-  GasStationNetworkFee,
-  useGasStationFormFeeBalance
-} from '@/popup/pages/gas-station/gas-panel'
+import { NetworkFee } from '@/popup/pages/gas-station/gas-panel'
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { liveFeePolicy } from '@/services/send/network-fee-presentation'
-import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
@@ -21,35 +16,29 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
   const sourceNetworkFee = useSwapWorkflowState(state => state.sourceNetworkFee)
   const feePicker = useSwapWorkflowState(state => state.feePicker)
   const customGas = feePicker !== null && liveFeePolicy[feePicker].customGas
-  const gasStationSupported = useSwapWorkflowState(state => state.gasStationSupported)
-  const gasChainId = useSwapWorkflowState(state => state.gasChainId)
   const gasFeeAmountRaw = useSwapWorkflowState(state => state.gasFeeAmountRaw)
-  const gasDisplayTierFeeWei = useSwapWorkflowState(state => state.gasDisplayTierFeeWei)
   const gasFeeLoading = useSwapWorkflowState(state => state.gasFeeLoading)
   const gasNativeDecimals = useSwapWorkflowState(state => state.gasNativeDecimals)
   const gasNativeSymbol = useSwapWorkflowState(state => state.gasNativeSymbol)
   const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection)
   const gasFeeDetails = useSwapWorkflowState(state => state.gasFeeDetails)
-  const gasPayer = useSwapWorkflowState(state => state.gasPayer)
   const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
-  const walletId = useWalletStore(state => state.currentWalletId)
-  const accountId = useWalletStore(state => state.currentAccountId)
-  const networkMode = useWalletStore(state => state.currentNetwork)
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: gasStationSupported && Boolean(gasFeeAmountRaw),
-    walletId,
-    networkMode,
-    chainId: gasChainId,
-    feeAmountRaw: gasFeeAmountRaw,
-    standardFeeAmountRaw: gasDisplayTierFeeWei?.standard ?? null,
-    feeLoading: gasFeeLoading,
-    nativeDecimals: gasNativeDecimals,
-    l1FeeWei:
-      gasFeeDetails && 'l1FeeWei' in gasFeeDetails ? (gasFeeDetails.l1FeeWei ?? null) : null,
-    payer: gasPayer
-  })
+  const { feeRef, transaction, fee, setFeeState } = actions.gas
+  if (transaction && fee) {
+    return (
+      <NetworkFee
+        ref={feeRef}
+        transaction={transaction}
+        fee={fee}
+        onStateChange={setFeeState}
+        feeSelection={gasFeeSelection ?? { kind: 'tier', tier: networkFeeTier }}
+        onFeeSelectionChange={customGas ? actions.applyGasFeeSelection : undefined}
+        loading={gasFeeLoading}
+      />
+    )
+  }
 
   if (isZecSource && feeFastAvailable && feeByTier) {
     return (
@@ -66,43 +55,6 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
           loadingByTier={feeLoadingByTier ?? undefined}
           loading={feeUnavailable}
           hideLabel
-        />
-      </div>
-    )
-  }
-
-  if (gasStationSupported && gasChainId && (gasFeeAmountRaw || gasFeeLoading)) {
-    return (
-      <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted">Network fee</span>
-        <GasStationNetworkFee
-          preview={createGasStationPreview({
-            walletId,
-            accountId,
-            networkMode,
-            chainId: gasChainId,
-            feeSelection: gasFeeSelection ?? { kind: 'tier', tier: 'standard' },
-            feePreview: {
-              amountRaw: gasFeeAmountRaw,
-              loading: gasFeeLoading,
-              details: gasFeeDetails,
-              tierMaximumFeeWei: gasDisplayTierFeeWei
-            },
-            nativeDecimals: gasNativeDecimals,
-            nativeSymbol: gasNativeSymbol,
-            payer: gasPayer,
-            onPayerChange: payer => actions.setGasPayer(payer),
-            onSelectSpeed: customGas
-              ? tier => actions.applyGasFeeSelection({ kind: 'tier', tier })
-              : () => undefined,
-            onFeeSelectionChange: customGas ? actions.applyGasFeeSelection : () => undefined
-          })}
-          amount={sourceNetworkFee?.amount}
-          symbol={sourceNetworkFee?.symbol ?? gasNativeSymbol}
-          usd={stationFee.displayUsd}
-          feeSelection={gasFeeSelection ?? { kind: 'tier', tier: 'standard' }}
-          details={gasFeeDetails}
-          loading={gasFeeLoading}
         />
       </div>
     )

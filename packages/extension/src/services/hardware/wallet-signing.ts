@@ -6,10 +6,12 @@ import {
 } from '@/services/hardware/ledger-signing-step-title'
 import { loadLedgerSigningView } from '@/services/hardware/ledger-signing-view'
 import {
+  planLedgerWalletSession,
   signZcashLedgerTransfer,
   signDurableLedgerTransfer,
   withLedgerWalletSession,
-  type LedgerDurableTransferRequest
+  type LedgerDurableTransferRequest,
+  type LedgerPlannedDrawerStep
 } from '@/services/hardware/ledger-wallet-session'
 
 export function usesWalletSigning(
@@ -34,9 +36,16 @@ export async function signWalletPczt(input: Parameters<typeof signZcashLedgerTra
   return txHash
 }
 
-export async function runWalletConfirm<T>(hosted: boolean, run: () => Promise<T>): Promise<T> {
+export async function runWalletConfirm<T>(
+  hosted: boolean,
+  run: () => Promise<T>,
+  plannedSteps?: readonly LedgerPlannedDrawerStep[]
+): Promise<T> {
   if (!hosted) return run()
-  return withLedgerWalletSession(run)
+  return withLedgerWalletSession(async () => {
+    if (plannedSteps?.length) planLedgerWalletSession(plannedSteps)
+    return await run()
+  })
 }
 
 export async function readHardwareTransferVendor(

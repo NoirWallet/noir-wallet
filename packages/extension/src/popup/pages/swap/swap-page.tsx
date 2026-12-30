@@ -120,7 +120,10 @@ function SwapWorkflow() {
   reviewPublicRef.current = trade => {
     void review.reviewPublic(trade)
   }
-  const gas = useSwapGasStationPayment()
+  const gas = useSwapGasStationPayment(
+    publicActive ? publicSwap : null,
+    publicActive ? null : privateSwap
+  )
   const submit = useSwapSubmit(
     publicActive ? publicSwap : null,
     !publicActive ? privateSwap : null,
@@ -191,7 +194,10 @@ function SwapWorkflow() {
     confirm: () => {
       void submit.confirm()
     },
-    cancelReview: review.cancelReview,
+    cancelReview: () => {
+      gas.feeRef.current?.dismiss()
+      review.cancelReview()
+    },
     refreshQuote: () => {
       if (getState().viewStep === 'review' && !publicActive) {
         review.getQuote()
@@ -292,11 +298,7 @@ function SwapWorkflow() {
     continueApproval: () => {
       void approvalResume.continueAfterApproval()
     },
-    setGasPayer: payer => {
-      gas.setPayer(payer)
-      patch({ gasPayer: payer })
-      if (getState().viewStep === 'review') review.getQuote()
-    },
+    gas,
     applyGasFeeSelection: selection => {
       const state = getState()
       if (selection.kind === 'tier') {

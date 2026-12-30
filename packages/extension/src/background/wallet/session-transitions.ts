@@ -6,7 +6,9 @@ import {
 } from '../bootstrap/chain-runtime'
 import { backgroundServices } from '../bootstrap/services'
 import { synchronizeCurrentSoftwareWalletNetworkMetadata } from './software-network-metadata'
-import { confidentialFundingStore, mempool } from '../bootstrap/context'
+import { confidentialFundingStore, mempool, walletStorageRepository } from '../bootstrap/context'
+import { IndexedDbCredentialRepository } from '@/infrastructure/persistence/repositories'
+import { repairLedgerNamedNearImplicitAddresses } from '@/infrastructure/keyring/ledger-hardware-provisioning-coordinator'
 import { cancelDeviceInteractions } from '../bootstrap/device-interactions'
 import { notifyEvmAccountsChanged } from '../dapp/dapp-network'
 import { dappHandler } from '../dapp/dapp-handler'
@@ -126,6 +128,14 @@ export async function performWalletUnlock(password: string, mark?: UnlockMark): 
   }
 }
 
+async function repairImportedLedgerNamedNearImplicitAddresses(password: string) {
+  await repairLedgerNamedNearImplicitAddresses({
+    storageRepository: walletStorageRepository,
+    credentialRepository: new IndexedDbCredentialRepository(),
+    password
+  }).catch(() => {})
+}
+
 export async function unlockV2(password: string, mark?: UnlockMark) {
   mark?.('upgrade-check')
   const credentialStatus = await credentialLifecycle.prepareUnlock(password)
@@ -157,6 +167,7 @@ export async function unlockV2(password: string, mark?: UnlockMark) {
       backgroundState.multichainSessionDAppHandler?.notifyAllSessionsChanged()
     ])
     if (unlockPath.restoreZcashRuntime) restoreZcashDAppPermissionsAfterUnlock()
+    await repairImportedLedgerNamedNearImplicitAddresses(password)
     return { success: true, credentialStatus, nativeV2Only: true }
   }
 
@@ -197,6 +208,7 @@ export async function unlockV2(password: string, mark?: UnlockMark) {
   }
   mark?.('zcash-binding-check')
   await synchronizeCurrentSoftwareWalletNetworkMetadata()
+  await repairImportedLedgerNamedNearImplicitAddresses(password)
   mark?.('network-metadata')
 
   restoreZcashDAppPermissionsAfterUnlock()

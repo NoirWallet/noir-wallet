@@ -7,6 +7,13 @@ import {
   TransactionModeDropdown
 } from '@/popup/components/transaction/TransactionModeDropdown'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
+import { TransactionProgressSteps } from '@/popup/components/transaction/TransactionProgressSteps'
+import { getWalletActivity } from '@/services/activity/wallet-activity-client'
+import {
+  getRheaLiveSubmissionSteps,
+  getRheaSubmissionSteps
+} from '@/services/swap/rhea/rhea-review'
+import type { RheaExecutionReview } from '@/services/swap/rhea/rhea-swap-client'
 import { useEffect, useState } from 'react'
 import { ConfidentialActivityView } from '@/popup/components/transaction/ConfidentialActivitySheet'
 import {
@@ -45,6 +52,7 @@ export function SwapFlow({
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const preparing = useSwapWorkflowState(state => state.preparing)
   const sending = useSwapWorkflowState(state => state.sending)
+  const signing = useSwapWorkflowState(state => state.signingReview)
   const awaitingSignature = useSwapWorkflowState(
     state => state.submittedApproval?.awaitingHardwareSignature
   )
@@ -124,7 +132,12 @@ export function SwapFlow({
       {viewStep === 'approval-pending' ? (
         <SwapApprovalPending actions={actions} />
       ) : viewStep === 'review' ? (
-        <OrdinarySwapReview actions={actions} />
+        <>
+          {sending && signing?.kind === 'batch' && (
+            <NearSubmissionProgress key={signing.review.quoteHandle} signing={signing} />
+          )}
+          <OrdinarySwapReview actions={actions} />
+        </>
       ) : (
         <OrdinarySwapInput
           actions={actions}
@@ -143,6 +156,43 @@ export function SwapFlow({
       <SwapTokenPicker actions={actions} />
     </div>
   )
+}
+
+function NearSubmissionProgress({
+  signing
+}: {
+  readonly signing: Extract<RheaExecutionReview, { kind: 'batch' }>
+}) {
+  const [steps, setSteps] = useState(() => getRheaSubmissionSteps(signing))
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refresh = async () => {
+      const model = await getWalletActivity('read').catch(() => null)
+      if (!active) return
+      const item = model?.items.find(candidate => {
+        const protocol = candidate.snapshot?.protocol
+        return (
+          protocol?.provider === 'rhea-cross-chain-dex' &&
+          protocol.quoteHandle === signing.review.quoteHandle
+        )
+      })
+      if (item) setSteps(getRheaLiveSubmissionSteps(signing, item))
+      timer = setTimeout(refresh, 400)
+    }
+    void refresh()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [signing])
+
+  return steps?.length ? (
+    <TransactionProgressSteps
+      steps={steps}
+      className="max-h-[35%] shrink-0 overflow-y-auto px-5 pt-3"
+    />
+  ) : null
 }
 
 function ConfidentialSwapActivity({

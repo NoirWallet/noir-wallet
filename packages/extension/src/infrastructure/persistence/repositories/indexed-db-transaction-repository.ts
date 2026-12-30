@@ -34,6 +34,7 @@ import {
   applyParsedTransactionMutation,
   backfillConfidentialEvmOrigin,
   collectKnownTransactionEvents,
+  isGasStationFundingActivityGraph,
   parseEvmActivityPrune,
   matchesTransactionProtocol,
   parseTransactionListQuery,
@@ -538,6 +539,40 @@ export class IndexedDbTransactionRepository implements TransactionRepository {
     return this.deleteAccountTransactions(
       scopeValue,
       parseEvmActivityPrune(originChainId, protectedTransactionIds)
+    )
+  }
+
+  async deleteUnsignedGasStationActivity(
+    scopeValue: TransactionAccountScope,
+    transactionIdValue: TransactionId
+  ): Promise<boolean> {
+    const { scope, transactionId } = parseTransactionRepositoryIdentity(
+      scopeValue,
+      transactionIdValue
+    )
+    return runWithTransactionV2Database(this.databaseName, database =>
+      runTransaction(
+        database,
+        [TRANSACTION_V2_DATABASE_STORES.graphs, TRANSACTION_V2_DATABASE_STORES.events],
+        'readwrite',
+        async transaction => {
+          const graphStore = transaction.objectStore(TRANSACTION_V2_DATABASE_STORES.graphs)
+          const eventStore = transaction.objectStore(TRANSACTION_V2_DATABASE_STORES.events)
+          const rawExisting = await requestResult<unknown>(graphStore.get(transactionId))
+          if (rawExisting === undefined) return false
+          const existing = parseStoredTransactionGraphRecord(rawExisting).graph
+          if (
+            !transactionGraphMatchesScope(existing, scope) ||
+            existing.root.status !== 'created' ||
+            !isGasStationFundingActivityGraph(existing)
+          ) {
+            return false
+          }
+          graphStore.delete(transactionId)
+          await deleteEventsForTransaction(eventStore, transactionId)
+          return true
+        }
+      )
     )
   }
 

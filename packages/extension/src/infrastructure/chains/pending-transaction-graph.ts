@@ -6,6 +6,7 @@ import {
   type NearIntentsGraphSegmentIds,
   type NearIntentsTransactionBinding,
   type TransactionAccountScope,
+  type TransactionAssetAmount,
   type TransactionGraph,
   type TransactionId,
   type TransactionSegmentId
@@ -35,7 +36,7 @@ export function createPreparedTransferGraph(
     readonly chainId: ChainId
     readonly sender: string
     readonly recipient: string
-    readonly primaryAmount: { readonly assetId: AssetId; readonly amountRaw: string }
+    readonly primaryAmount: TransactionAssetAmount
     readonly feeLimit: { readonly assetId: AssetId; readonly amountRaw: string }
     readonly networkFee?: { readonly assetId: AssetId; readonly amountRaw: string }
   }

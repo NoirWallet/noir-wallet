@@ -102,6 +102,20 @@ export async function createGasStationFundingActivity(
   return created.graph
 }
 
+export async function retireGasStationFundingActivity(
+  repository: TransactionRepository,
+  task: GasStationFundingTask
+): Promise<void> {
+  const scope = {
+    keyDomainId: parseKeyDomainId(task.keyDomainId),
+    accountId: parseAccountId(task.accountId)
+  }
+  const transactionId = parseTransactionId(task.transactionId)
+  const graph = await repository.get(scope, transactionId)
+  if (!graph || !isFundingPlaceholder(task, graph)) return
+  await repository.deleteUnsignedGasStationActivity(scope, transactionId)
+}
+
 export async function failGasStationFundingActivity(
   repository: TransactionRepository,
   task: GasStationFundingTask,

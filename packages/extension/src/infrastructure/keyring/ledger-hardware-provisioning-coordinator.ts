@@ -6,13 +6,17 @@ import {
   parseAccountId,
   parseAccountIndex,
   parseAddressId,
-  parseChainAccountId
+  parseChainAccountId,
+  type Address,
+  type ChainAccount
 } from '@/core/accounts/domain'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 import {
   buildChainAccountVerificationAnchorRef,
   commitCredentialBoundStorageV2Pointer
 } from '@/core/keyring/application'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { assertDiscoverableEvmPath } from '@/core/wallet/hardware-incognito-path'
 import {
   CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
@@ -25,6 +29,7 @@ import {
   type HardwareCredentialMetadata
 } from '@/core/keyring/domain'
 import {
+  findLedgerPublicAccount,
   ledgerNearChainIdentity,
   ledgerNewAccountDisplayName,
   ledgerPublicAccountEquals,
@@ -191,6 +196,60 @@ function bitcoinIdentity(account: Extract<LedgerPublicAccount, { family: 'bitcoi
   if (address !== account.address)
     throw new Error('Ledger Bitcoin receive address does not match xpub')
   return address
+}
+
+function namedNearImplicitAddress(account: LedgerPublicAccount): string | null {
+  if (account.family !== 'near') return null
+  if (account.nearAccountId === undefined || account.nearAccountId === account.address) return null
+  return account.address
+}
+
+function hasStoredNearImplicitAddress(
+  addresses: readonly Address[],
+  chainAccountId: string
+): boolean {
+  return addresses.some(
+    address =>
+      address.chainAccountId === chainAccountId &&
+      address.scheme === 'near' &&
+      isNearImplicitAccountId(address.value)
+  )
+}
+
+function ledgerNearImplicitAddressId(chainAccountId: string) {
+  const suffix = chainAccountId.startsWith('chain-account:')
+    ? chainAccountId.slice('chain-account:'.length)
+    : chainAccountId
+  return parseAddressId(`address:${suffix}:implicit`)
+}
+
+function namedNearImplicitReceiveAddress(
+  chainAccount: Pick<ChainAccount, 'id' | 'derivation'>,
+  implicitAddress: string
+): Address {
+  return {
+    id: ledgerNearImplicitAddressId(chainAccount.id),
+    chainAccountId: chainAccount.id,
+    value: implicitAddress,
+    scheme: 'near',
+    purpose: 'receive',
+    derivation: { scheme: 'slip10', path: chainAccount.derivation.path },
+    rotatable: false,
+    preferredForReceive: false,
+    privacy: 'transparent',
+    walletCompatibility: 'broad'
+  }
+}
+
+function appendNamedNearImplicitAddress(
+  addresses: Address[],
+  chainAccount: Pick<ChainAccount, 'id' | 'derivation'>,
+  account: LedgerPublicAccount
+): void {
+  const implicitAddress = namedNearImplicitAddress(account)
+  if (implicitAddress === null) return
+  if (hasStoredNearImplicitAddress(addresses, chainAccount.id)) return
+  addresses.push(namedNearImplicitReceiveAddress(chainAccount, implicitAddress))
 }
 
 function verifyPriorAccounts(
@@ -396,6 +455,7 @@ function buildSnapshot(
         ) {
           throw new Error('Existing Ledger chain account projection changed')
         }
+        appendNamedNearImplicitAddress(addresses, prior, account)
         continue
       }
       const tag = `${account.accountIndex}:${account.family}:${chainId}`
@@ -425,6 +485,11 @@ function buildSnapshot(
         privacy: 'transparent',
         walletCompatibility: 'broad'
       })
+      appendNamedNearImplicitAddress(
+        addresses,
+        { id: chainAccountId, derivation: { scheme, path: projectedPath } },
+        account
+      )
     }
   }
   const hardwareMetadata = metadata(credential)
@@ -486,6 +551,160 @@ function buildSnapshot(
     chainAccounts,
     addresses
   })
+}
+
+const LEDGER_NEAR_IMPLICIT_REPAIR_ATTEMPTS = 3
+
+export interface RepairLedgerNamedNearImplicitAddressesInput {
+  readonly storageRepository: StorageV2Repository
+  readonly credentialRepository: CredentialRepository
+  readonly password: string
+  readonly now?: () => number
+}
+
+export interface RepairLedgerNamedNearImplicitAddressesResult {
+  readonly generationId: string | null
+  readonly repaired: boolean
+}
+
+export function storageNeedsLedgerNamedNearImplicitRepair(snapshot: StorageV2Snapshot): boolean {
+  return ledgerNamedNearAccountsMissingImplicit(snapshot).length > 0
+}
+
+function ledgerNamedNearAccountsMissingImplicit(
+  snapshot: StorageV2Snapshot
+): readonly ChainAccount[] {
+  const ledgerDomainIds = new Set(
+    snapshot.keyDomains
+      .filter(domain => domain.source.kind === 'hardware' && domain.source.vendor === 'ledger')
+      .map(domain => domain.id)
+  )
+  return snapshot.chainAccounts.filter(
+    chainAccount =>
+      ledgerDomainIds.has(chainAccount.scope.keyDomainId) &&
+      chainAccount.scope.chainId.startsWith('near:') &&
+      chainAccount.identity.kind === 'account-identifier' &&
+      !isNearImplicitAccountId(chainAccount.identity.value) &&
+      !hasStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+  )
+}
+
+export async function repairLedgerNamedNearImplicitAddresses(
+  input: RepairLedgerNamedNearImplicitAddressesInput
+): Promise<RepairLedgerNamedNearImplicitAddressesResult> {
+  const now = input.now ?? Date.now
+  for (let attempt = 0; attempt < LEDGER_NEAR_IMPLICIT_REPAIR_ATTEMPTS; attempt += 1) {
+    const pointer = await input.storageRepository.getActivePointer()
+    if (!pointer) return Object.freeze({ generationId: null, repaired: false })
+    const source = await readActiveStorageV2Snapshot(input.storageRepository)
+    if (!source) return Object.freeze({ generationId: null, repaired: false })
+    const missing = ledgerNamedNearAccountsMissingImplicit(source)
+    if (missing.length === 0) {
+      return Object.freeze({ generationId: source.manifest.generationId, repaired: false })
+    }
+
+    const credentials = new Map<string, LedgerMultichainHardwareCredential>()
+    const nextAddresses = [...source.addresses]
+    const appendedIds: string[] = []
+    for (const chainAccount of missing) {
+      const owner = source.accounts.find(account => account.id === chainAccount.scope.accountId)
+      if (!owner) throw new Error('Ledger NEAR account projection is missing')
+      let credential = credentials.get(chainAccount.scope.keyDomainId)
+      if (!credential) {
+        const stored = await readActiveLedgerHardwareCredential(
+          input.credentialRepository,
+          source,
+          chainAccount.scope.keyDomainId,
+          input.password
+        )
+        credential = parseLedgerMultichainHardwareCredential(stored)
+        credentials.set(chainAccount.scope.keyDomainId, credential)
+      }
+      const exported = findLedgerPublicAccount(credential, {
+        family: 'near',
+        accountIndex: owner.accountIndex,
+        derivationPath: chainAccount.derivation.path
+      })
+      if (!exported) throw new Error('Ledger NEAR credential account is missing')
+      if (ledgerNearChainIdentity(exported) !== chainAccount.identity.value) {
+        throw new Error('Existing Ledger chain account projection changed')
+      }
+      const implicitAddress = namedNearImplicitAddress(exported)
+      if (implicitAddress === null || !isNearImplicitAccountId(implicitAddress)) {
+        throw new Error('Ledger named NEAR account is missing its implicit address')
+      }
+      const address = namedNearImplicitReceiveAddress(chainAccount, implicitAddress)
+      nextAddresses.push(address)
+      appendedIds.push(address.id)
+    }
+
+    const sourceFingerprint = parseStorageV2SourceFingerprint(
+      await hash(
+        JSON.stringify({
+          schema: 'ledger-near-implicit-repair-v1',
+          sourceGenerationId: pointer.generationId,
+          addresses: appendedIds
+        })
+      )
+    )
+    const generationId = parseStorageV2GenerationId(
+      `storage-v2:ledger-near-implicit:${sourceFingerprint}`
+    )
+    const timestamp = Math.max(source.manifest.verifiedAt ?? 0, pointer.committedAt, now())
+    const target = parseStorageV2Snapshot({
+      manifest: {
+        ...source.manifest,
+        generationId,
+        sourceFingerprint,
+        counts: {
+          keyDomains: source.keyDomains.length,
+          accounts: source.accounts.length,
+          chainAccounts: source.chainAccounts.length,
+          addresses: nextAddresses.length
+        },
+        createdAt: timestamp,
+        verifiedAt: timestamp
+      },
+      keyDomains: source.keyDomains,
+      accounts: source.accounts,
+      chainAccounts: source.chainAccounts,
+      addresses: nextAddresses
+    })
+    await input.storageRepository.stage(target)
+    let status
+    try {
+      status = await commitCredentialBoundStorageV2Pointer(
+        input.storageRepository,
+        input.credentialRepository,
+        {
+          schemaVersion: STORAGE_V2_SCHEMA_VERSION,
+          generationId,
+          sourceFingerprint,
+          committedAt: timestamp
+        },
+        pointer.generationId
+      )
+    } catch (error) {
+      if ((await input.storageRepository.getActivePointer())?.generationId === generationId) {
+        return Object.freeze({ generationId, repaired: true })
+      }
+      await input.storageRepository.discardUncommittedGeneration(generationId)
+      throw error
+    }
+    if (status === 'committed') {
+      return Object.freeze({ generationId, repaired: true })
+    }
+    if (status !== 'active-generation-changed') {
+      await input.storageRepository.discardUncommittedGeneration(generationId)
+      throw new Error(`Ledger named NEAR implicit address repair failed: ${status}`)
+    }
+    const active = await input.storageRepository.getActivePointer()
+    if (active?.generationId === generationId) {
+      return Object.freeze({ generationId, repaired: true })
+    }
+    await input.storageRepository.discardUncommittedGeneration(generationId)
+  }
+  throw new Error('Ledger named NEAR implicit address repair changed concurrently too many times')
 }
 
 export class LedgerHardwareProvisioningCoordinator {
@@ -569,7 +788,12 @@ export class LedgerHardwareProvisioningCoordinator {
       }
       const set = await this.options.credentialRepository.getCredentialSet(existing.credentialRef)
       if (!set) throw new Error('Active Ledger CredentialSet is missing')
-      return this.result('already-committed', source, keyDomainId, set.transactionId)
+      return this.result(
+        'already-committed',
+        await this.snapshotAfterNamedNearRepair(source, input.password),
+        keyDomainId,
+        set.transactionId
+      )
     }
     if (existing && source) {
       const old = await readActiveLedgerHardwareCredential(
@@ -588,7 +812,12 @@ export class LedgerHardwareProvisioningCoordinator {
       if (old.schemaVersion === 3 && publicInventory(old) === publicInventory(credential)) {
         const set = await this.options.credentialRepository.getCredentialSet(existing.credentialRef)
         if (!set) throw new Error('Active Ledger CredentialSet is missing')
-        return this.result('already-committed', source, keyDomainId, set.transactionId)
+        return this.result(
+          'already-committed',
+          await this.snapshotAfterNamedNearRepair(source, input.password),
+          keyDomainId,
+          set.transactionId
+        )
       }
     }
     for (const account of credential.accountExport.accounts) {
@@ -879,6 +1108,28 @@ export class LedgerHardwareProvisioningCoordinator {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
       throw new Error('Staged Ledger credential payload changed')
     }
+  }
+
+  private async snapshotAfterNamedNearRepair(
+    snapshot: StorageV2Snapshot,
+    password: string
+  ): Promise<StorageV2Snapshot> {
+    const repaired = await repairLedgerNamedNearImplicitAddresses({
+      storageRepository: this.options.storageRepository,
+      credentialRepository: this.options.credentialRepository,
+      password,
+      now: this.now
+    })
+    if (!repaired.repaired || repaired.generationId === snapshot.manifest.generationId) {
+      return snapshot
+    }
+    const next = repaired.generationId
+      ? await this.options.storageRepository.getSnapshot(
+          parseStorageV2GenerationId(repaired.generationId)
+        )
+      : null
+    if (!next) throw new Error('Repaired Ledger Storage V2 generation is missing')
+    return next
   }
 
   private result(

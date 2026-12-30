@@ -1,3 +1,4 @@
+import { readNearGasStationFunding, type NearGasStationFundingAction } from './near-funding-client'
 import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import type { GasStationChain } from '@/core/gas-station/catalog-types'
@@ -6,9 +7,8 @@ import type { TransferIntent } from '@/core/chains/contracts/transaction'
 import { findGasEnabledStationChain } from './operation'
 import {
   calculateGasFunding,
-  calculateNearGasFunding,
-  type GasFundingRequirement,
-  type NearGasFundingRequirement
+  validateGasFundingRange,
+  type GasFundingRequirement
 } from './requirement'
 
 export interface GasStationReview {
@@ -97,30 +97,55 @@ export function openEvmGasStationReview(
   return openGasStationReview(input, () => calculateGasFunding({ ...input, maximumNetworkFee }))
 }
 
-export function openNearGasStationReview(input: ReviewInput & NearGasFundingRequirement) {
-  return openGasStationReview(input, () => calculateNearGasFunding(input))
-}
-
-export function nearGasStationReviewDraft(input: {
+export async function openNearGasStationReview(input: {
   readonly intentKey: string
   readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve?: string | null
-  readonly attachedDeposits?: string | null
+  readonly action: NearGasStationFundingAction
+  readonly scope: string
   readonly chainId: string
   readonly feeKey: string
-}): Parameters<typeof openNearGasStationReview>[0] {
-  return {
-    intentKey: input.intentKey,
-    sourceAddress: input.sourceAddress,
-    nativeBalance: input.nativeBalance,
-    nativePrincipal: input.nativePrincipal,
-    maximumNetworkFee: input.maximumNetworkFee,
-    storageReserve: input.storageReserve ?? '0',
-    attachedDeposits: input.attachedDeposits ?? '0',
-    chainId: input.chainId,
-    feeKey: input.feeKey
+  readonly chains?: readonly GasStationChain[] | null
+}): Promise<{ ok: true; review: GasStationReview } | { ok: false; error: string }> {
+  let funded: string
+  let sourceAddress: string
+  try {
+    if (!input.action) return { ok: false, error: english('gasStation.unavailableOnChain') }
+    const funding = await readNearGasStationFunding(input.action)
+    funded = funding.amountRaw
+    sourceAddress = funding.sourceAddress
+  } catch (cause) {
+    return {
+      ok: false,
+      error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
+    }
   }
+  const listed = findGasEnabledStationChain(input.chains, input.chainId)
+  if (!listed || listed.chain_family !== 'near' || funded === '0') {
+    return { ok: false, error: english('gasStation.unavailableOnChain') }
+  }
+  if (!validateGasFundingRange(funded, listed.gas_min_amount, listed.gas_max_amount)) {
+    return { ok: false, error: english('gasStation.unavailableOnChain') }
+  }
+  return {
+    ok: true,
+    review: {
+      intentKey: input.intentKey,
+      chainId: input.chainId,
+      chain: listed.chain,
+      sourceAddress,
+      feeRaw: funded,
+      feeKey: input.feeKey
+    }
+  }
+}
+
+export function nearGasStationReviewDraft<
+  Draft extends
+    | Parameters<typeof openNearGasStationReview>[0]
+    | (ReviewInput & {
+        readonly storageReserve?: string | null
+        readonly attachedDeposits?: string | null
+      })
+>(input: Draft): Draft {
+  return input
 }

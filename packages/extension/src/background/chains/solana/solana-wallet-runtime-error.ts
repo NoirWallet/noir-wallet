@@ -1,5 +1,6 @@
 import { createSolanaWalletRuntimeError, type SolanaWalletRuntimeError } from '@/core/chains/solana'
 import { SolanaRpcError, SolanaTransferError } from '@/infrastructure/chains/solana'
+import { isUserRejectedSigning } from '@/lib/signing-rejection'
 
 export function mapSolanaWalletRuntimeError(error: unknown): SolanaWalletRuntimeError {
   if (error instanceof SolanaTransferError) {
@@ -26,6 +27,9 @@ export function mapSolanaWalletRuntimeError(error: unknown): SolanaWalletRuntime
       /fingerprint does not match/i.test(error.message))
   ) {
     return createSolanaWalletRuntimeError('invalid-request')
+  }
+  if (isUserRejectedSigning(error)) {
+    return createSolanaWalletRuntimeError('user-rejected')
   }
   return createSolanaWalletRuntimeError('request-failed')
 }

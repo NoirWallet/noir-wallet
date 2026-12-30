@@ -466,6 +466,11 @@ function ledgerApprovalDeviceLocked(text: string, codes: ReadonlySet<string>): b
   )
 }
 
+export function isLedgerDeviceLocked(error: unknown): boolean {
+  const { text, codes } = collectLedgerApprovalErrorFields(error)
+  return ledgerApprovalDeviceLocked(text, codes)
+}
+
 function ledgerApprovalOpenAppRefused(text: string, codes: ReadonlySet<string>): boolean {
   return (
     codes.has('5501') ||
@@ -521,15 +526,19 @@ export function ledgerApprovalSignOutcome(
     })
   }
   const { text, codes } = collectLedgerApprovalErrorFields(error)
+  const incorrectData = codes.has('6a80') || /\b6a80\b/i.test(text)
   const statusWord =
     codes.has('6985') || nearMessageStatus(text, '6985')
       ? 0x6985
       : codes.has('5501')
         ? 5501
-        : undefined
+        : incorrectData
+          ? 0x6a80
+          : undefined
   return classifyLedgerSignFailure({
     statusWord,
     reviewedPayload: input.reviewedPayload,
+    blindSigningBit: incorrectData ? 'failed' : undefined,
     transportLost: isLedgerTransportUnavailable(error),
     locked: ledgerApprovalDeviceLocked(text, codes),
     busy:

@@ -31,3 +31,26 @@ test('a missing NEAR account stays account-unavailable', () => {
   expect(mapNearWalletRuntimeError(new Error('no NEAR ChainAccount'))).toEqual(ACCOUNT)
   expect(mapNearWalletRuntimeError(new Error('no usable NEAR ChainAccount'))).toEqual(ACCOUNT)
 })
+
+test('a Ledger signature rejection stays user-rejected', () => {
+  expect(mapNearWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
+    code: 'user-rejected',
+    message: 'The NEAR signing request was rejected'
+  })
+  expect(
+    mapNearWalletRuntimeError(new Error('Ledger NEAR app rejected the request (0x6985)'))
+  ).toEqual({
+    code: 'user-rejected',
+    message: 'The NEAR signing request was rejected'
+  })
+  expect(mapNearWalletRuntimeError(new Error('sensitive implementation detail'))).toEqual({
+    code: 'request-failed',
+    message: 'The NEAR wallet request failed'
+  })
+  expect(
+    mapNearWalletRuntimeError(new Error('Wallet was locked. Review this action again.'))
+  ).toEqual({
+    code: 'request-failed',
+    message: 'The NEAR wallet request failed'
+  })
+})

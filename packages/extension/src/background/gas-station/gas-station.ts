@@ -21,6 +21,7 @@ import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
+import { isGasStationNearProof } from '@/lib/gas-station-near-proof'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
   gasStationSignerFields,
@@ -98,9 +99,6 @@ const RECOVERY_MS = 24 * 60 * 60_000
 const ZEC_SIGNATURE = /^[a-zA-Z0-9+/]{86}==$/
 const ZEC_SIGNER_ADDRESS = /^[0-9a-fA-F]{66}$/
 const EVM_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
-const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
-const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
-const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
 const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 const SOLANA_SIGNER_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 interface Recovery {
@@ -141,11 +139,7 @@ function isSignedWithdrawal(
     signed.signer_family === 'near' &&
     typeof signed.signer_address === 'string' &&
     /^[a-z0-9_.-]{2,64}$/.test(signed.signer_address) &&
-    NEAR_SIGNATURE.test(signed.signature) &&
-    typeof signed.public_key === 'string' &&
-    NEAR_PUBLIC_KEY.test(signed.public_key) &&
-    typeof signed.nonce === 'string' &&
-    NEAR_NONCE.test(signed.nonce)
+    isGasStationNearProof(signed.public_key, signed.nonce, signed.signature)
   ) {
     return true
   }

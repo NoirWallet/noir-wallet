@@ -6,6 +6,12 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
+import {
+  createRheaSwapSignedBatchGraph,
+  parseTransactionEventId,
+  parseTransactionId,
+  parseTransactionSegmentId
+} from '../../../../src/core/transactions/domain/index.ts'
 import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index.ts'
 import { NearTransactionMonitor } from '../../../../src/services/chains/near/near-transaction-monitor.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
@@ -122,4 +128,106 @@ test('maps NEAR execution failure and leaves unknown transactions unchanged', as
   await expect(unknown.repository.get(scope, unknown.transactionId)).resolves.toMatchObject({
     root: { status: 'broadcast' }
   })
+})
+
+test('finalizes every origin on a multi-step NEAR swap in one poll', async () => {
+  const hashes = [
+    '11111111111111111111111111111111',
+    '11111111111111111111111111111112',
+    '11111111111111111111111111111113',
+    '11111111111111111111111111111114'
+  ]
+  const batchScope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
+  const repository = new InMemoryTransactionRepository()
+  const graph = createRheaSwapSignedBatchGraph({
+    transactionId: parseTransactionId('tx:rhea-near:monitor-batch'),
+    scope: batchScope,
+    binding: {
+      schemaVersion: 1,
+      provider: 'rhea-cross-chain-dex',
+      kind: 'swap',
+      quoteHandle: 'rhea-quote:monitor-batch',
+      executionId: 'execution-monitor-batch',
+      router: 'near-smartx',
+      sourceTarget: 'aggregatedex.near',
+      sender: 'alice.near',
+      originAmountRaw: '1000',
+      expiresAt: 5_000,
+      isCrossChain: false,
+      origin: {
+        chainId: 'near:mainnet',
+        assetId: 'near:mainnet/slip44:397',
+        protocolChainId: 'near',
+        protocolAssetId: 'native'
+      },
+      destination: {
+        chainId: 'near:mainnet',
+        assetId: 'near:mainnet/nep141:token.rhealab.near',
+        protocolChainId: 'near',
+        protocolAssetId: 'nep141:token.rhealab.near',
+        recipient: 'alice.near',
+        expectedAmountRaw: '900',
+        minimumAmountRaw: '850'
+      }
+    },
+    sourceHashes: hashes,
+    sourceLabels: [
+      'Wrap NEAR',
+      'Register token storage',
+      'NEAR contract transaction',
+      'Swap token deposit'
+    ],
+    segmentIds: {
+      origins: hashes.map((_, index) =>
+        parseTransactionSegmentId(`segment:rhea-near:origin:${index}:monitor-batch`)
+      ),
+      relay: parseTransactionSegmentId('segment:rhea-near:relay:monitor-batch'),
+      destination: parseTransactionSegmentId('segment:rhea-near:destination:monitor-batch'),
+      refund: parseTransactionSegmentId('segment:rhea-near:refund:monitor-batch')
+    },
+    now: 1_000
+  })
+  await repository.create(graph)
+  let current = graph
+  for (const [index, hash] of hashes.entries()) {
+    const origin = current.segments.filter(segment => segment.role === 'origin')[index]
+    const result = await repository.applySegmentEvent({
+      scope: batchScope,
+      transactionId: current.root.id,
+      segmentId: origin.id,
+      event: {
+        id: parseTransactionEventId(`event:rhea-near:broadcast:${index}`),
+        status: 'broadcast',
+        cause: 'progress',
+        observedAt: 1_001 + index,
+        evidence: { transactionHash: hash, requiredConfirmations: 1 }
+      },
+      expectedRootRevision: current.root.revision,
+      expectedSegmentRevision: origin.revision
+    })
+    current = result.graph
+  }
+  let eventId = 0
+  const monitor = new NearTransactionMonitor({
+    repository,
+    chainId: 'near:mainnet',
+    rpc: {
+      getTransactionStatus: async () => {
+        await Promise.resolve()
+        return { status: 'final' }
+      }
+    },
+    now: () => 2_000,
+    createEventId: () => `batch-${++eventId}`
+  })
+  await expect(monitor.poll([batchScope])).resolves.toEqual({
+    checked: 4,
+    applied: 4,
+    unchanged: 0,
+    errors: 0
+  })
+  const finalized = await repository.get(batchScope, graph.root.id)
+  expect(
+    finalized.segments.filter(segment => segment.role === 'origin').map(segment => segment.status)
+  ).toEqual(['final', 'final', 'final', 'final'])
 })

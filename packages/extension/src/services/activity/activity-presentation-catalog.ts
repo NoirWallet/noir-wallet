@@ -10,12 +10,16 @@ import {
 } from '@/core/chains/registry'
 import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
 import { resolveIntentsEvmAssets } from '@/services/tokens/intents-evm-assets'
-import { resolveIntentsWalletAsset } from '@/services/tokens/intents-wallet-assets'
+import {
+  createIntentsWalletAssetCatalog,
+  resolveIntentsWalletAsset
+} from '@/services/tokens/intents-wallet-assets'
 import {
   userEvmAssetToDefinition,
   type DetectedEvmAssetRecord,
   type UserEvmAssetRecord
 } from '@/core/chains/user-assets'
+import type { DetectedNearAssetRecord } from '@/infrastructure/chains/near/near-detected-asset-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import type { Network } from '@/types'
@@ -32,6 +36,7 @@ interface ActivityPresentationCatalogInput {
   readonly endpointSettings: ChainEndpointSettings
   readonly userEvmAssets: readonly UserEvmAssetRecord[]
   readonly detectedEvmAssets?: readonly DetectedEvmAssetRecord[]
+  readonly detectedNearAssets?: readonly DetectedNearAssetRecord[]
   readonly catalogTokens?: readonly SwapToken[]
   readonly portfolio?: PortfolioReadModel | null
 }
@@ -81,15 +86,23 @@ export function buildActivityPresentationCatalog({
   endpointSettings,
   userEvmAssets,
   detectedEvmAssets = [],
+  detectedNearAssets = [],
   catalogTokens = [],
   portfolio
 }: ActivityPresentationCatalogInput) {
   const evmCatalog = resolveEvmNetworkCatalog(network, endpointSettings)
   const customEvmNetworks = evmCatalog.filter(config => config.source === 'custom')
   const chains = createInitialProductChainRegistry(network, customEvmNetworks)
+  let protocolDefinitions = createIntentsWalletAssetCatalog([], network).definitions
+  try {
+    protocolDefinitions = createIntentsWalletAssetCatalog(catalogTokens, network).definitions
+  } catch {
+    // Keep trusted protocol tokens when the Swap catalog has conflicting metadata.
+  }
   const assets = createAssetRegistry(chains, [
     ...getBundledInitialProductAssetDefinitions(network, customEvmNetworks),
-    ...userEvmAssets.map(userEvmAssetToDefinition)
+    ...userEvmAssets.map(userEvmAssetToDefinition),
+    ...protocolDefinitions
   ])
   const catalogMetadata = new Map<string, ActivityAssetMetadata>()
   for (const chain of evmCatalog) {
@@ -140,6 +153,17 @@ export function buildActivityPresentationCatalog({
       })
     } catch {
       // Catalog labels and icon URLs outside wallet limits cannot supplement Activity.
+    }
+  }
+  for (const detected of detectedNearAssets) {
+    try {
+      const asset = parseAssetId(detected.assetId)
+      catalogMetadata.set(asset.id, {
+        asset: { ...asset, kind: 'token' },
+        metadata: parseAssetDisplayMetadata(detected.metadata)
+      })
+    } catch {
+      // Detected NEAR labels outside wallet limits cannot supplement Activity.
     }
   }
   const chainMetadata = new Map<string, ActivityChainMetadata>(

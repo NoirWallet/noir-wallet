@@ -577,7 +577,7 @@ export class ZcashTxMonitor {
           lookup.confirmations > 0 &&
           !isIntentsSettledTransaction(tx.type)
         ) {
-          await this.updateConfirmingStatus(tx, lookup.confirmations, lookup.tip)
+          await this.updateConfirmingStatus(tx, lookup.confirmations, lookup.blockHeight)
           await this.catchUpWallet(tx, lookup.confirmations)
         }
         return
@@ -625,7 +625,11 @@ export class ZcashTxMonitor {
     }
   }
 
-  private async updateConfirmingStatus(tx: PendingZcashTx, confirmations: number, tip?: number) {
+  private async updateConfirmingStatus(
+    tx: PendingZcashTx,
+    confirmations: number,
+    minedHeight?: number
+  ) {
     const txs = await loadTransactions(tx.accountKey)
     const record: TransactionDetail | undefined = txs.find(t => t.id === tx.transactionId)
     if (!record || record.status === 'success' || record.status === 'failed') return
@@ -635,7 +639,7 @@ export class ZcashTxMonitor {
       record.status === 'pending'
     ) {
       const blockHeight =
-        record.type === 'send' && tip && tip >= confirmations ? tip - confirmations + 1 : undefined
+        record.type === 'send' && isMinedZcashHeight(minedHeight) ? minedHeight : undefined
       if (
         record.status === 'confirming' &&
         (!blockHeight || blockHeight === record.blockHeight) &&

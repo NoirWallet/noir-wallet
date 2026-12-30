@@ -1,3 +1,4 @@
+import { isGasStationNearProof } from '@/lib/gas-station-near-proof'
 import type {
   ChainToken,
   GasStationBalance,
@@ -349,8 +350,6 @@ function positive(value: string): void {
 function time(value: number): void {
   if (!num(value) || value < 0) throw new TypeError('Invalid timestamp')
 }
-const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
-const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
 
 function optionalSigner(body: { signer_family?: unknown; signer_address?: unknown }): void {
   const hasFamily = body.signer_family !== undefined
@@ -366,13 +365,8 @@ function optionalSigner(body: { signer_family?: unknown; signer_address?: unknow
   }
 }
 
-function requireNearProof(publicKey: unknown, nonce: unknown): void {
-  if (
-    !str(publicKey) ||
-    !NEAR_PUBLIC_KEY.test(publicKey) ||
-    !str(nonce) ||
-    !NEAR_NONCE.test(nonce)
-  ) {
+function requireNearProof(publicKey: unknown, nonce: unknown, signature: unknown): void {
+  if (!isGasStationNearProof(publicKey, nonce, signature)) {
     throw new TypeError('Invalid NEAR Gas Station proof')
   }
 }
@@ -437,9 +431,11 @@ export class GasStationApi extends GasStationClient {
     ) {
       throw new TypeError('Invalid binding request')
     }
-    if (body.signer_family === 'near') requireNearProof(body.base_public_key, body.base_nonce)
+    if (body.signer_family === 'near')
+      requireNearProof(body.base_public_key, body.base_nonce, body.base_signature)
     for (const item of body.items) {
-      if (obj(item) && item.chain_family === 'near') requireNearProof(item.public_key, item.nonce)
+      if (obj(item) && item.chain_family === 'near')
+        requireNearProof(item.public_key, item.nonce, item.signature)
     }
     return this.post('/v1/account/bindings', body, bindResult, signal)
   }
@@ -466,7 +462,7 @@ export class GasStationApi extends GasStationClient {
     required(body.signature)
     time(body.time)
     optionalSigner(body)
-    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce, body.signature)
     return this.post('/v1/gas-station/gas-requests', body, submission, signal).then(data => ({
       ...data,
       id: String(data.id)
@@ -487,7 +483,7 @@ export class GasStationApi extends GasStationClient {
     required(body.signature)
     time(body.time)
     optionalSigner(body)
-    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce, body.signature)
     if (
       !str(body.amount) ||
       !/^\d+(?:\.\d{1,6})?$/.test(body.amount) ||
@@ -534,9 +530,11 @@ export class GasStationApi extends GasStationClient {
     ) {
       throw new TypeError('Invalid merge request')
     }
-    if (body.target.family === 'near') requireNearProof(body.target.public_key, body.target.nonce)
+    if (body.target.family === 'near')
+      requireNearProof(body.target.public_key, body.target.nonce, body.target.signature)
     for (const source of body.sources) {
-      if (source.family === 'near') requireNearProof(source.public_key, source.nonce)
+      if (source.family === 'near')
+        requireNearProof(source.public_key, source.nonce, source.signature)
     }
     return this.post('/v1/gas-station/merges', body, submission, signal).then(data => ({
       ...data,

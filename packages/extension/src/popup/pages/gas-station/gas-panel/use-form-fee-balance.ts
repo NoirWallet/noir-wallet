@@ -19,6 +19,8 @@ export function useGasStationFormFeeBalance(input: {
   readonly standardFeeAmountRaw?: string | null
   readonly nativeDecimals?: number
   readonly payer?: 'token' | 'station'
+  /** NEAR token-tab expected consumption; station freeze still uses `feeAmountRaw`. */
+  readonly tokenFeeAmountRaw?: string | null
 }): {
   readonly available: string | null
   readonly freezeUsd: string | null
@@ -55,9 +57,12 @@ export function useGasStationFormFeeBalance(input: {
       : standardAmount === null
         ? (quote?.estimated_freeze_usd ?? null)
         : null
+  const tokenAmount = input.tokenFeeAmountRaw
+    ? addEvmL1FeeWei(input.tokenFeeAmountRaw, input.l1FeeWei)
+    : selectedAmount
   const tokenUsd =
-    quote && selectedAmount && input.nativeDecimals != null
-      ? gasTokenUsd(selectedAmount, input.nativeDecimals, quote.price)
+    quote && tokenAmount && input.nativeDecimals != null
+      ? gasTokenUsd(tokenAmount, input.nativeDecimals, quote.price)
       : null
   return {
     available: input.enabled ? (balance?.available ?? null) : null,

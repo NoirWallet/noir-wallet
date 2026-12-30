@@ -27,6 +27,7 @@ const COORDINATOR_NAME = 'rpc-registry'
 interface Env {
   PRIVATE_RPC_ORIGIN?: string
   SLACK_WEBHOOK_URL: string
+  SLACK_REMINDER_USER_IDS?: string
   MONITOR_COORDINATOR: DurableObjectNamespace<MonitorCoordinator>
 }
 
@@ -143,7 +144,9 @@ export class MonitorCoordinator extends DurableObject<Env> {
 
     for (const notification of transition.notifications) {
       try {
-        await sendSlackNotification(this.env.SLACK_WEBHOOK_URL, notification, checkedAt)
+        await sendSlackNotification(this.env.SLACK_WEBHOOK_URL, notification, checkedAt, {
+          reminderUserIds: this.env.SLACK_REMINDER_USER_IDS
+        })
         snapshot = markNotificationSent(snapshot, notification, startedAt)
         await this.ctx.storage.put(STORAGE_KEY, snapshot)
       } catch (error) {

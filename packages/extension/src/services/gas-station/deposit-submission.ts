@@ -78,7 +78,11 @@ export async function prepareGasStationDeposit(
   const credit =
     catalogCredit ??
     (input.creditAccount.chainFamily === 'zec' &&
-    gasStationPrimaryNeedsZecDepositCredit(input.accountCatalog)
+    gasStationPrimaryNeedsZecDepositCredit(
+      input.accountCatalog,
+      source.family,
+      source.chain.chain.id
+    )
       ? { chainFamily: 'zec' as const, address: await resolveGasStationPrimaryZecCreditAddress() }
       : null)
   if (

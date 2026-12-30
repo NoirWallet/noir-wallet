@@ -20,7 +20,8 @@ import type {
 } from '@/services/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,
-  failGasStationFundingActivity
+  failGasStationFundingActivity,
+  retireGasStationFundingActivity
 } from './gas-station-funding-activity'
 import { GasStationFundingLockedError } from './gas-station-funding-continuation'
 import {
@@ -192,6 +193,14 @@ export class GasStationFundingCoordinator {
     return this.running.run(() => this.resumeExclusive())
   }
 
+  private async retireCompletedPlaceholders(): Promise<void> {
+    const tasks = await this.readTasks()
+    for (const task of tasks) {
+      if (task.status !== 'completed') continue
+      await retireGasStationFundingActivity(this.options.repository, task)
+    }
+  }
+
   private async resumeExclusive(): Promise<void> {
     const tasks = await this.readTasks()
     for (const task of tasks) {
@@ -204,6 +213,7 @@ export class GasStationFundingCoordinator {
         await this.failTask(task, cause)
       }
     }
+    await this.retireCompletedPlaceholders()
     this.schedulePoll()
   }
 
@@ -260,7 +270,8 @@ export class GasStationFundingCoordinator {
         })
       }))
     const result =
-      continued.kind === 'public-send' && !continued.graph
+      (continued.kind === 'public-send' || continued.kind === 'near-private-send') &&
+      !continued.graph
         ? { ...continued, graph: (await readActivity()) ?? undefined }
         : continued
     await this.persistFundingProgress(current.id, {
@@ -435,6 +446,7 @@ function parseStartInput(value: GasStationFundingStartInput): GasStationFundingS
   }
   if (
     value.continuation.kind !== 'public-send' &&
+    value.continuation.kind !== 'near-private-send' &&
     value.continuation.kind !== 'swap' &&
     value.continuation.kind !== 'confidential'
   ) {

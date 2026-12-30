@@ -33,13 +33,16 @@ import type {
 } from '@/services/swap/rhea'
 import type { RheaSwapSessionCoordinator } from './rhea-swap-session-coordinator'
 import {
+  capRheaSwapAttachedGas,
   isNearWrapSwapSource,
   nearDirectNativeHoldYocto,
   nearSwapNativeRequiredYocto,
+  nearSwapPrepaidGasYocto,
   prepareRheaSwapNativeNearBatch,
   spendRheaSwapWrappedNear,
   type NearWrapTransaction
 } from '@/services/swap/rhea/rhea-swap-near-wrap'
+import { skipRegisteredNearSwapStorage } from '@/services/swap/rhea/near-swap-skip-registered-storage'
 import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea/rhea-swap-near-private-route'
 import { getNearSwapTransactionLabel } from '@/services/swap/rhea/near-swap-transaction-label'
 import {
@@ -146,7 +149,22 @@ function isRetryableNearBroadcastError(error: unknown): boolean {
 const NEAR_BROADCAST_STATUS_ATTEMPTS = 4
 const NEAR_BROADCAST_STATUS_DELAY_MS = 250
 
-type NearBroadcastObservation = 'accepted' | 'failed' | 'pending'
+type NearCommittedStatus = 'confirming' | 'final'
+type NearBroadcastObservation = NearCommittedStatus | 'failed' | 'pending'
+
+function committedNearStatusFromResult(
+  result: Readonly<Record<string, unknown>>
+): NearCommittedStatus {
+  return result.final_execution_status === 'FINAL' ? 'final' : 'confirming'
+}
+
+function committedNearStatusFromObservation(
+  status: NearTransactionStatus['status']
+): NearCommittedStatus | null {
+  if (status === 'final') return 'final'
+  if (status === 'executed' || status === 'confirming') return 'confirming'
+  return null
+}
 
 async function observeNearBroadcast(
   readStatus: () => Promise<NearTransactionStatus | null>,
@@ -156,7 +174,8 @@ async function observeNearBroadcast(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await delay(NEAR_BROADCAST_STATUS_DELAY_MS)
     const status = (await readStatus().catch(() => null))?.status
-    if (status === 'final' || status === 'executed' || status === 'confirming') return 'accepted'
+    const committed = status && committedNearStatusFromObservation(status)
+    if (committed) return committed
     if (status === 'failed') return 'failed'
   }
   return 'pending'
@@ -220,6 +239,7 @@ type PendingNearExecution = StoredSwapReview &
   Readonly<{
     sourceLabels?: readonly string[]
     planFingerprint?: string
+    nativeDepositsYocto?: string
   }>
 
 type DirectInput = Readonly<{
@@ -356,7 +376,7 @@ function parsePending(value: unknown): PendingNearExecution {
   const { record, review } = parseRheaReview(
     value,
     ['commands', 'signedTransactions'],
-    ['planFingerprint', 'sourceLabels']
+    ['planFingerprint', 'sourceLabels', 'nativeDepositsYocto']
   )
   const batch = parseBatch(record)
   if (
@@ -370,6 +390,13 @@ function parsePending(value: unknown): PendingNearExecution {
     record.planFingerprint === undefined
       ? undefined
       : parseFingerprint(record.planFingerprint, 'Stored RHEA Swap NEAR plan fingerprint')
+  const nativeDepositsYocto =
+    record.nativeDepositsYocto === undefined
+      ? undefined
+      : readString(record.nativeDepositsYocto, 'Stored RHEA Swap NEAR deposits', 40)
+  if (nativeDepositsYocto !== undefined && !/^(?:0|[1-9][0-9]*)$/.test(nativeDepositsYocto)) {
+    throw new Error('Stored RHEA Swap NEAR deposits is invalid')
+  }
   return Object.freeze({
     ...review,
     ...batch,
@@ -382,7 +409,8 @@ function parsePending(value: unknown): PendingNearExecution {
           )
         }
       : {}),
-    ...(planFingerprint === undefined ? {} : { planFingerprint })
+    ...(planFingerprint === undefined ? {} : { planFingerprint }),
+    ...(nativeDepositsYocto === undefined ? {} : { nativeDepositsYocto })
   })
 }
 async function fingerprintBatch(fingerprints: readonly string[]): Promise<string> {
@@ -413,6 +441,7 @@ export interface BatchOptions {
     | 'getFungibleTokenBalance'
     | 'isFungibleTokenAccountRegistered'
     | 'isTransferRecipientRegistered'
+    | 'viewFunction'
   > &
     Pick<NearCommitBroadcastRpc, 'broadcastSignedTransactionAndWait'>
   readonly pending: RheaSwapPendingStore<PendingNearExecution>
@@ -639,7 +668,7 @@ export function createBatchExecution(options: BatchOptions) {
     pending: options.pending,
     service: options.service,
     build: buildQuoted,
-    async beforeSign(pending) {
+    async beforeSign(pending, stationPaysGas) {
       await verifyCommands(pending)
       const { quoteHandle, sender, binding, planFingerprint } = pending
       const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
@@ -669,10 +698,13 @@ export function createBatchExecution(options: BatchOptions) {
           plan,
           depositAddress
         )
-        const requests =
+        const requests = await skipRegisteredNearSwapStorage(
           directDeposit ??
-          (await nativeNearWrapBatch(plan, sender, parsePlanTransactions(plan), true))
-        await assertNativeNearBalance(sender, requests)
+            (await nativeNearWrapBatch(plan, sender, parsePlanTransactions(plan), true)),
+          sender,
+          options.rpc
+        )
+        await assertNativeNearBalance(sender, requests, stationPaysGas)
       } catch (error) {
         if (!lifecycle.hasProgress(pending)) {
           await lifecycle.cancelCommands(pending)
@@ -761,13 +793,13 @@ export function createBatchExecution(options: BatchOptions) {
       const { status } = await lookup()
       if (status === 'failed')
         throw new NearSwapCommitError('RHEA Swap NEAR transaction failed on chain', 'reverted')
-      if (status !== 'unknown') return status === 'executed' || status === 'final'
+      if (status !== 'unknown') return committedNearStatusFromObservation(status) ?? false
     }
     await validate()
     try {
       const result = await nearTransactionNetworkAdapter.broadcastAndWait(rpc, transaction)
       assertNearCommitSucceeded(result, sourceHash)
-      return true
+      return committedNearStatusFromResult(result)
     } catch (error) {
       if (error instanceof NearSwapCommitError) throw error
       const retryable = isRetryableNearBroadcastError(error)
@@ -776,7 +808,7 @@ export function createBatchExecution(options: BatchOptions) {
         options.delay ?? (ms => waitForDelayOrAbort(ms)),
         retryable ? NEAR_BROADCAST_STATUS_ATTEMPTS : 1
       )
-      if (observation === 'accepted') return true
+      if (observation === 'final' || observation === 'confirming') return observation
       if (observation === 'failed')
         throw new NearSwapCommitError('RHEA Swap NEAR transaction failed on chain', 'reverted')
       if (retryable) return false
@@ -834,8 +866,10 @@ export function createBatchExecution(options: BatchOptions) {
           createId,
           now
         }
+        let committed: NearCommittedStatus | false
         try {
-          if (!(await commitTransaction(signed, sender, recovering, validate))) {
+          committed = await commitTransaction(signed, sender, recovering, validate)
+          if (!committed) {
             await options.scheduleMonitoring().catch(() => {})
             if (isQuote) return { graph, waiting: signed.sourceHash }
             throw new Error('NEAR wrap exchange is signed and waiting to broadcast')
@@ -848,7 +882,7 @@ export function createBatchExecution(options: BatchOptions) {
           throw error
         }
         accepted = true
-        graph = await applyRheaSwapNativeBroadcast(evidence)
+        graph = await applyRheaSwapNativeBroadcast({ ...evidence, status: committed })
       }
       return { graph, waiting: undefined }
     } finally {
@@ -889,24 +923,16 @@ export function createBatchExecution(options: BatchOptions) {
       depositAddress
     )
     let requests = originalRequests
+    const nativeSource = isNearWrapSwapSource(
+      context.chainAccount.scope.chainId,
+      binding.origin.assetId,
+      binding.origin.protocolAssetId,
+      plan.tokenIn
+    )
     if (directDeposit) {
       requests = directDeposit
-      if (
-        binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
-        prepareOptions?.stationPaysGas !== true
-      ) {
-        await assertNativeNearBalance(sender, requests)
-      }
-    } else if (
-      isNearWrapSwapSource(
-        context.chainAccount.scope.chainId,
-        binding.origin.assetId,
-        binding.origin.protocolAssetId,
-        plan.tokenIn
-      )
-    ) {
+    } else if (nativeSource) {
       requests = await nativeNearWrapBatch(plan, sender, originalRequests, true)
-      if (prepareOptions?.stationPaysGas !== true) await assertNativeNearBalance(sender, requests)
     } else if (binding.origin.assetId === NEAR_MAINNET_WRAPPED_ASSET_ID) {
       const balance = await options.rpc.getFungibleTokenBalance('wrap.near', sender)
       if (
@@ -921,6 +947,14 @@ export function createBatchExecution(options: BatchOptions) {
         throw new Error('wNEAR balance is insufficient')
       }
       requests = spent.transactions
+    }
+    requests = await skipRegisteredNearSwapStorage(requests, sender, options.rpc)
+    requests = capRheaSwapAttachedGas(requests)
+    if (
+      (directDeposit !== null || nativeSource) &&
+      binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID
+    ) {
+      await assertNativeNearBalance(sender, requests, prepareOptions?.stationPaysGas === true)
     }
     const signed = await prepareNearSigningBatch(identity, requests)
     const [account, costs] = await Promise.all([
@@ -965,7 +999,8 @@ export function createBatchExecution(options: BatchOptions) {
       graphSuffix: createId(),
       graphCreatedAt: now(),
       binding,
-      planFingerprint: await fingerprintBatch([JSON.stringify(plan.transactions)])
+      planFingerprint: await fingerprintBatch([JSON.stringify(plan.transactions)]),
+      nativeDepositsYocto: attachedDepositsYocto.toString()
     })
     return {
       pending,
@@ -978,6 +1013,7 @@ export function createBatchExecution(options: BatchOptions) {
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
         networkFeeYocto: signed.networkFeeYocto,
+        maximumFeeYocto: signed.maximumFeeYocto,
         storageReserveYocto: nearAccountStorageReserveYocto(
           BigInt(account.storageUsage),
           BigInt(costs.storageAmountPerByteRaw)
@@ -1005,6 +1041,7 @@ export function createBatchExecution(options: BatchOptions) {
     readonly payloadFingerprint: string
     readonly expiresAt: number
     readonly networkFeeYocto: string
+    readonly maximumFeeYocto: string
   }> {
     const { context, sender } = identity
     if (
@@ -1029,6 +1066,21 @@ export function createBatchExecution(options: BatchOptions) {
       costs,
       nearMlDsaExtraExecutionGas(identity.publicKey)
     )
+    if (
+      !/^(?:0|[1-9][0-9]*)$/.test(gasPriceRaw) ||
+      !/^(?:0|[1-9][0-9]*)$/.test(costs.minGasPurchasePriceRaw)
+    ) {
+      throw new Error('RHEA Swap NEAR gas price is unavailable')
+    }
+    const spot = BigInt(gasPriceRaw)
+    const minimum = BigInt(costs.minGasPurchasePriceRaw)
+    const maximumFeeYocto = nearSwapPrepaidGasYocto(
+      requests,
+      spot > minimum ? spot : minimum,
+      sender,
+      costs,
+      nearMlDsaExtraExecutionGas(identity.publicKey)
+    ).toString()
     if (!accessKey || accessKey.permission.kind !== 'full-access') {
       throw new Error(
         identity.kind === 'pea-near-transaction'
@@ -1089,7 +1141,8 @@ export function createBatchExecution(options: BatchOptions) {
       summaries: Object.freeze(prepared.map(command => command.summary)),
       payloadFingerprint: await fingerprintBatch(fingerprints),
       expiresAt: Math.min(...prepared.map(command => command.expiresAt)),
-      networkFeeYocto
+      networkFeeYocto,
+      maximumFeeYocto
     })
   }
 
@@ -1404,8 +1457,12 @@ export function createBatchExecution(options: BatchOptions) {
     if (plan.chain !== 'near' || !isNearNativeHoldToken(plan.tokenIn)) {
       throw new Error('RHEA Swap NEAR quote source does not match its asset')
     }
-    const transactions = parsePlanTransactions(plan)
     await options.rpc.assertExpectedChain()
+    const transactions = await skipRegisteredNearSwapStorage(
+      parsePlanTransactions(plan),
+      sender,
+      options.rpc
+    )
     const [account, registered, gasPriceRaw, costs] = await Promise.all([
       options.rpc.getAccount(sender),
       options.rpc.isFungibleTokenAccountRegistered('wrap.near', sender),
@@ -1458,9 +1515,12 @@ export function createBatchExecution(options: BatchOptions) {
     }
     const parsed = parsePlanTransactions(plan)
     await options.rpc.assertExpectedChain()
-    const transactions = isNearNativeHoldToken(plan.tokenIn)
+    const requests = isNearNativeHoldToken(plan.tokenIn)
       ? await nativeNearWrapBatch(plan, sender, parsed, quote.request.tokenIn?.isNative === true)
       : parsed
+    const transactions = capRheaSwapAttachedGas(
+      await skipRegisteredNearSwapStorage(requests, sender, options.rpc)
+    )
     const [gasPriceRaw, costs] = await Promise.all([
       options.rpc.getGasPrice(),
       options.rpc.getNativeTransferCostConfig()
@@ -1560,6 +1620,7 @@ export function createBatchExecution(options: BatchOptions) {
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
         networkFeeYocto: signed.networkFeeYocto,
+        maximumFeeYocto: signed.maximumFeeYocto,
         storageReserveYocto: '0',
         attachedDepositsYocto: requests
           .reduce(
@@ -1626,7 +1687,8 @@ export function createBatchExecution(options: BatchOptions) {
 
   async function assertNativeNearBalance(
     sender: string,
-    requests: readonly NearWrapTransaction[]
+    requests: readonly NearWrapTransaction[],
+    stationPaysGas = false
   ): Promise<void> {
     const [account, gasPrice, costs] = await Promise.all([
       options.rpc.getAccount(sender),
@@ -1644,14 +1706,16 @@ export function createBatchExecution(options: BatchOptions) {
     }
     const spot = BigInt(gasPrice)
     const minimum = BigInt(costs.minGasPurchasePriceRaw)
-    const required = nearSwapNativeRequiredYocto(
-      requests,
-      spot > minimum ? spot : minimum,
-      sender,
-      costs,
-      await nearSigningExtraGas(sender)
-    )
-    if (BigInt(account.amountRaw) < required) {
+    const purchasePrice = spot > minimum ? spot : minimum
+    const extraGas = await nearSigningExtraGas(sender)
+    const required = nearSwapNativeRequiredYocto(requests, purchasePrice, sender, costs, extraGas)
+    const deposits =
+      required - nearSwapPrepaidGasYocto(requests, purchasePrice, sender, costs, extraGas)
+    // Attached deposits are principal. Gas Station only covers prepaid gas.
+    if (BigInt(account.amountRaw) < deposits) {
+      throw new Error(formatNearBalanceShortage(account.amountRaw, deposits.toString()))
+    }
+    if (!stationPaysGas && BigInt(account.amountRaw) < required) {
       throw new Error(formatNearBalanceShortage(account.amountRaw, required.toString()))
     }
   }
@@ -1659,6 +1723,10 @@ export function createBatchExecution(options: BatchOptions) {
   return {
     ...quoted,
     direct,
+    /** Native NEAR attached to the prepared batch, including any wrapped swap amount. */
+    async readPendingNativeDeposits(quoteHandle: string): Promise<string | null> {
+      return (await options.pending.get(quoteHandle))?.nativeDepositsYocto ?? null
+    },
     readNearDirectNativeHold,
     readNearDirectNetworkFee,
     readDirectExchangeSpendable

@@ -12,26 +12,19 @@ export function createAssetPriceRuntime(
   readCatalog?: OneClickAssetPriceServiceOptions['readCatalog']
 ): AssetPriceStoreOptions['createRuntime'] {
   return (configuration, scope, poolCache, isCurrent, readBatch) => {
-    const { userEvmAssets, protocolAssets, protocolPriceMappings, customEvmNetworks } =
-      configuration
     return {
       prices: createBackgroundAssetPriceService(
         network,
         scope,
         poolCache,
-        userEvmAssets,
-        protocolAssets,
-        protocolPriceMappings,
+        configuration,
         readCatalog,
         readBatch
       ),
       history: createBackgroundAssetMarketHistoryService(
         network,
         new ChromeMarketHistoryCacheRepository(isCurrent),
-        userEvmAssets,
-        protocolAssets,
-        protocolPriceMappings,
-        customEvmNetworks
+        configuration
       )
     }
   }

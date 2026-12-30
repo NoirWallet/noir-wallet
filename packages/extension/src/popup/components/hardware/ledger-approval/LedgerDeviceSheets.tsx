@@ -86,7 +86,7 @@ export function LedgerDeviceSheets({
       <DialogContent
         position="bottom"
         showCloseButton={false}
-        overlayClassName="z-[60]"
+        overlayClassName="z-[60] bg-transparent backdrop-blur-none"
         className="z-[61]"
         onEscapeKeyDown={event => event.preventDefault()}
         onPointerDownOutside={event => event.preventDefault()}

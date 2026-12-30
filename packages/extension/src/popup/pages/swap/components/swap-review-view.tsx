@@ -80,7 +80,6 @@ interface SwapReviewViewProps {
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
   onRetryPreparation?: () => void
-  /** Selected fee tier (read-only display on review). */
   feeTier?: FeeTier
   onFeeTierChange?: (tier: FeeTier) => void
   feeByTier?: Record<FeeTier, number | null>
@@ -111,10 +110,12 @@ interface SwapReviewViewProps {
   hasSigningReview?: boolean
   signingActionLabel?: string
   confirmLabel?: string
-  /** Selected amount exceeds spendable balance once the fee delta is applied. */
+  /** Selected amount exceeds the spendable balance. Fee payer shortages use `feeNotice`. */
   insufficient?: boolean
   insufficientSymbol?: string
   insufficientMessage?: string
+  /** Balance notice for the selected fee payer (native token or Gas Station). */
+  feeNotice?: string | null
   actionStatus?: ReactNode
 }
 
@@ -175,6 +176,7 @@ export function SwapReviewView({
   insufficient,
   insufficientSymbol = tokenIn.symbol,
   insufficientMessage,
+  feeNotice,
   actionStatus
 }: SwapReviewViewProps) {
   const { t } = useTranslation()
@@ -553,6 +555,8 @@ export function SwapReviewView({
             tone="warning"
             message={insufficientMessage ?? insufficientBalanceLabel(t, insufficientSymbol)}
           />
+        ) : !quoteExpired && feeNotice ? (
+          <TransactionNotice className="mt-3" tone="warning" message={feeNotice} />
         ) : null}
       </div>
 
@@ -576,8 +580,8 @@ export function SwapReviewView({
             type="button"
             size="wallet"
             onClick={primaryAction.onConfirm}
-            disabled={isLoading || quoteRefreshing || primaryAction.confirmDisabled}
-            isLoading={isLoading || quoteRefreshing}
+            disabled={isLoading || submitting || quoteRefreshing || primaryAction.confirmDisabled}
+            isLoading={isLoading || submitting || quoteRefreshing}
             aria-label={
               primaryAction.onConfirm === onConfirm && approvalDetails && !combinedNetworkFee
                 ? t('swap.confirmApproval')

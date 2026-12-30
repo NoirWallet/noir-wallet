@@ -6,7 +6,7 @@ import { CopyToast } from '@/popup/components/common/CopyToast'
 import { PrivateAddressWarningDialog } from '@/popup/components/account/PrivateAddressWarningDialog'
 import { Tabs, TabsContent } from '@/popup/components/ui/tabs'
 import { DETAIL_MODES } from './utils/domain'
-import { TokenInfo } from './components/token-info'
+import { TokenDetails, TokenInfo } from './components/token-info'
 import { DomainTabs } from './components/domain-tabs'
 import { AssetSummary } from './components/asset-summary'
 import { ActionRow } from './components/action-row'
@@ -130,6 +130,16 @@ export function AssetDetail() {
         {balances.detailMode === 'all' && balances.hasPendingBalance && !balances.isZcashAsset && (
           <PendingBalance asset={asset} pending={balances.display.pending} />
         )}
+
+        <section className="space-y-2 border-t border-border py-4">
+          <h2 className="text-sm font-semibold">{t('portfolio.tokenDetails')}</h2>
+          <TokenDetails
+            asset={asset}
+            chain={chain}
+            contractAddress={balances.tokenInfo.contractAddress}
+            actions={actions}
+          />
+        </section>
 
         {balances.detailMode !== 'all' && (
           <ActivitySection

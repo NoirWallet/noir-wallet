@@ -23,9 +23,7 @@ import {
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
-import type { AssetDefinitionInput } from '@/core/chains/registry'
-import type { IntentsProtocolAssetPriceMapping } from '@/core/prices/asset-market-mappings'
-import type { EvmNetworkConfig } from '@/config/networks'
+import type { AssetPriceStoreConfiguration } from '@/services/market/sources'
 import {
   agePrimaryQuote,
   resolveAssetPriceSnapshot,
@@ -47,13 +45,6 @@ import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from '@/services/market/ba
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>
   refresh(assetId?: string): Promise<AssetPriceReadModel>
-}
-
-export interface AssetPriceStoreConfiguration {
-  readonly userEvmAssets?: readonly AssetDefinitionInput[]
-  readonly protocolAssets?: readonly AssetDefinitionInput[]
-  readonly protocolPriceMappings?: readonly IntentsProtocolAssetPriceMapping[]
-  readonly customEvmNetworks?: readonly EvmNetworkConfig[]
 }
 
 interface AssetMarketHistoryReader {
