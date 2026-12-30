@@ -274,12 +274,7 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
       console.error('Failed to add account:', e)
       await alert({
         title: accountCreated ? t('account.switchFailed') : t('account.setupIncomplete'),
-        message:
-          e instanceof Error
-            ? e.message
-            : accountCreated
-              ? t('account.selectionFailed')
-              : t('account.setupFailed')
+        message: accountCreated ? t('account.selectionFailed') : t('account.setupFailed')
       })
     } finally {
       setAddingWalletId(null)
