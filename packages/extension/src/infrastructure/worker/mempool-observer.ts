@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256'
 import type { Network } from '@/types'
-import type { MempoolReceive, WebWallet } from '@/lib/wasm-pkg/zcash_wallet_wasm'
+import type { MempoolReceive, WebWallet } from '../../wasm/zcash/zcash_wallet_wasm'
 import type { WalletOperationQueue } from '@/core/worker/wallet-operation-queue'
 import { waitForDelayOrAbort, waitForSharedPromise } from '@/lib/async-utils'
 import { bytesToHex } from '@/lib/bytes'

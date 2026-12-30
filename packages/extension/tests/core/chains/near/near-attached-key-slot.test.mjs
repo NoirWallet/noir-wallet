@@ -1,6 +1,4 @@
-import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 
 import { expect } from '@playwright/test'
 import * as utils from 'near-api-js/lib/utils/index.js'
@@ -26,9 +24,7 @@ import {
 } from '../../../../src/core/keyring/protocol/raw-wallet-engine.ts'
 import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
 import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
-import init, {
-  WalletEngine
-} from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
+import { loadPinnedMultichainEngine } from '../../../helpers/pinned-multichain-engine.ts'
 
 const CHAIN_ID = 'near:testnet'
 const KEY_DOMAIN_ID = 'wallet:attached'
@@ -242,16 +238,7 @@ test(
   'saves, signs, rewraps, and deletes an encrypted NEAR attached key',
   { timeout: 300_000 },
   async () => {
-    const wasmBytes = await readFile(
-      fileURLToPath(
-        new URL(
-          '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm_bg.wasm',
-          import.meta.url
-        )
-      )
-    )
-    await init({ module_or_path: wasmBytes })
-    const engine = new WalletEngine()
+    const { engine } = await loadPinnedMultichainEngine()
     const runtime = new MultichainWorkerRuntime(engine, {
       abiVersion: 'test',
       sourceCommit: 'test',
@@ -400,16 +387,8 @@ test(
 )
 
 test('signs a generated ML-DSA attached key at index 0', { timeout: 240_000 }, async () => {
-  const wasmBytes = await readFile(
-    fileURLToPath(
-      new URL(
-        '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm_bg.wasm',
-        import.meta.url
-      )
-    )
-  )
-  await init({ module_or_path: wasmBytes })
-  const runtime = new MultichainWorkerRuntime(new WalletEngine(), {
+  const { engine } = await loadPinnedMultichainEngine()
+  const runtime = new MultichainWorkerRuntime(engine, {
     abiVersion: 'test',
     sourceCommit: 'test',
     capabilities: []

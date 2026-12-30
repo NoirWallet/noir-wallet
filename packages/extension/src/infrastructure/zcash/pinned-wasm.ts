@@ -1,4 +1,5 @@
-import manifest from '../../lib/wasm-pkg/wasm-integrity.json' with { type: 'json' }
+import manifest from '../../wasm/zcash/wasm-integrity.json' with { type: 'json' }
+import type { Network } from '@/types'
 import { request } from '@/lib/fetch'
 
 export const PINNED_ZCASH_ABI_VERSION = 'zcash-wallet-d9c4ca0-v1'
@@ -31,6 +32,12 @@ export const PINNED_ZCASH_CAPABILITIES = Object.freeze(
     'zcash.voting.shielded'
   ].sort()
 )
+
+export function supportsBonsaiDiscovery(network: Network): boolean {
+  return manifest.capabilities.includes(`zcash.bonsai.${network}`)
+}
+
+export const supportsBonsaiSigning = manifest.capabilities.includes('zcash.message.bonsai.sign')
 
 function parseStaticManifest() {
   if (
@@ -65,8 +72,9 @@ async function sha256(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function loadPinnedZcashWasmBinary(wasmUrl: string): Promise<ArrayBuffer> {
+export async function loadPinnedZcashWasmBinary(): Promise<ArrayBuffer> {
   const binary = parseStaticManifest()
+  const { default: wasmUrl } = await import('../../wasm/zcash/zcash_wallet_wasm_bg.wasm?url')
   const bytes = await request(wasmUrl, { responseType: 'arrayBuffer', maxBytes: binary.bytes })
   if (bytes.byteLength !== binary.bytes || (await sha256(bytes)) !== binary.sha256) {
     throw new Error('Zcash WASM binary integrity check failed')

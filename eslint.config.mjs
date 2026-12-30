@@ -3,10 +3,7 @@ import tseslint from 'typescript-eslint'
 import { extensionBoundaries } from './scripts/lib/extension-boundaries.mjs'
 
 const extension = 'packages/extension/src'
-const networkExceptions = [
-  `${extension}/lib/fetch/index.ts`,
-  `${extension}/infrastructure/generated/**`
-]
+const networkExceptions = [`${extension}/lib/fetch/index.ts`, `${extension}/wasm/**`]
 const restrictedNetworkGlobals = [
   { name: 'fetch', message: 'Use request from @/lib/fetch.' },
   { name: 'XMLHttpRequest', message: 'Use request from @/lib/fetch.' }
@@ -116,8 +113,8 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/*.d.ts',
       `!${extension}/**/*.d.ts`,
-      `${extension}/infrastructure/generated/**/*.d.ts`,
-      `${extension}/lib/wasm-pkg/**`,
+      `${extension}/wasm/**/*.d.ts`,
+      `${extension}/wasm/zcash/**`,
       'eslint.config.mjs'
     ]
   },

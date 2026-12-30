@@ -1,29 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync, readdirSync } from 'node:fs'
-import { extname, join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import {
+  collectSourceFiles,
+  extensionRoot,
+  sourceRoot
+} from '../../helpers/extension-source-files.mjs'
 
-const extensionRoot = fileURLToPath(new URL('../../..', import.meta.url))
-const sourceRoot = join(extensionRoot, 'src')
 const manifestSource = readFileSync(join(extensionRoot, 'manifest.config.ts'), 'utf8')
 const dappMatchesSource = readFileSync(join(sourceRoot, 'config/extension.ts'), 'utf8')
 
-const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.html'])
-const GENERATED_SOURCE_SEGMENTS = ['/lib/wasm-pkg/', '/public/wasm/']
-
-function collectSourceFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const absolutePath = join(directory, entry.name)
-    if (entry.isDirectory()) return collectSourceFiles(absolutePath)
-    if (!SOURCE_EXTENSIONS.has(extname(entry.name))) return []
-    const normalizedPath = absolutePath.replaceAll('\\', '/')
-    if (GENERATED_SOURCE_SEGMENTS.some(segment => normalizedPath.includes(segment))) return []
-    return [absolutePath]
-  })
-}
-
-const sourceFiles = collectSourceFiles(sourceRoot)
+const sourceFiles = collectSourceFiles(['.ts', '.tsx', '.js', '.jsx', '.html'])
 
 function findViolations(pattern) {
   return sourceFiles.flatMap(file => {

@@ -1037,7 +1037,7 @@ test.describe('Signing summary review model', () => {
       .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
       .join('\n')
 
-    expect(source).not.toMatch(/\bany\b|chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)
+    expect(source).not.toMatch(/\bany\b|chrome\.|postMessage|WORKER_RPC/i)
     expect(source).not.toMatch(/@\/store|zcash-wallet-runtime/)
     expect(source).toMatch(/disabled=\{isBlocked \|\| confirmDisabled\}/)
   })

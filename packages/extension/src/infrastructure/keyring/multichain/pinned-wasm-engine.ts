@@ -1,5 +1,5 @@
-import init, { WalletEngine } from '../../generated/wasm/multichain/wallet_wasm.js'
-import manifest from '../../generated/wasm/multichain/wasm-integrity.json' with { type: 'json' }
+import init, { WalletEngine } from '../../../wasm/multichain/wallet_wasm.js'
+import manifest from '../../../wasm/multichain/wasm-integrity.json' with { type: 'json' }
 import { request } from '@/lib/fetch'
 
 export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-e7c601c-v1'
@@ -87,7 +87,7 @@ async function sha256(bytes: ArrayBuffer): Promise<string> {
 
 export async function createPinnedMultichainEngine(): Promise<WalletEngine> {
   const binary = parseStaticManifest()
-  const wasmUrl = new URL('../../generated/wasm/multichain/wallet_wasm_bg.wasm', import.meta.url)
+  const wasmUrl = new URL('../../../wasm/multichain/wallet_wasm_bg.wasm', import.meta.url)
   const bytes = await request(wasmUrl, { responseType: 'arrayBuffer', maxBytes: binary.bytes })
   if (bytes.byteLength !== binary.bytes || (await sha256(bytes)) !== binary.sha256) {
     throw new Error('Multichain WASM binary integrity check failed')

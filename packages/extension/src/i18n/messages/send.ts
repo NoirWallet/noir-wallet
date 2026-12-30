@@ -88,18 +88,12 @@ export const sendMessages = {
     '이 Zcash 수신자에게는 비공개 전송을 사용할 수 없습니다. t1 또는 t3 주소를 사용하세요.',
     '此 Zcash 收款地址不支援私密發送。請使用以 t1 或 t3 開頭的地址。'
   ],
-  amountOrFeeChanged: [
-    'The amount or network fee changed. Review the updated transfer.',
-    '수량 또는 네트워크 수수료가 변경되었습니다. 변경된 이체 내용을 확인하세요.',
-    '數量或網路手續費已變更。請核對更新後的轉帳詳情。'
-  ],
   balanceUnavailable: [
     'This account cannot transfer ZEC from the selected balance.',
     '이 계정은 선택한 잔액에서 ZEC를 이체할 수 없습니다.',
     '此帳戶無法從所選餘額轉出 ZEC。'
   ],
   waitingForWallet: ['Waiting for wallet...', '지갑 응답 대기 중…', '正在等待錢包回應…'],
-  acceptChanges: ['Accept changes', '변경 사항 수락', '接受變更'],
   approveAndSend: ['Approve & Send', '승인 및 전송', '授權並發送'],
   reviewSend: ['Review Send', '전송 내역 검토', '檢查發送詳情'],
   reviewDescription: [

@@ -32,10 +32,7 @@ import {
 } from './scripts/lib/extension-build-config'
 
 const require = createRequire(import.meta.url)
-const generatedWasmRoots = [
-  path.resolve(__dirname, './src/infrastructure/generated/wasm/multichain'),
-  path.resolve(__dirname, './src/lib/wasm-pkg')
-]
+const generatedWasmRoot = path.resolve(__dirname, './src/wasm')
 const networkMode = resolveBuildNetwork(process.env.NETWORK_MODE)
 const buildChannel = resolveBuildChannel(process.env.BUILD_CHANNEL)
 const prOrigins = resolvePrOrigins(process.env)
@@ -319,9 +316,7 @@ export default defineConfig({
     {
       name: 'reload-generated-wasm-packages',
       handleHotUpdate({ file, server }) {
-        if (
-          !generatedWasmRoots.some(root => file === root || file.startsWith(`${root}${path.sep}`))
-        ) {
+        if (file !== generatedWasmRoot && !file.startsWith(`${generatedWasmRoot}${path.sep}`)) {
           return
         }
         const modules = server.moduleGraph.getModulesByFile(file)
@@ -350,9 +345,6 @@ export default defineConfig({
       }
     ]
   },
-  optimizeDeps: {
-    exclude: ['zcash-wallet-wasm']
-  },
   build: {
     outDir: buildOutDir,
     rollupOptions: {
@@ -370,15 +362,11 @@ export default defineConfig({
                 'tests/extension/bitcoin-discovery-repository-integration.html'
             }
           : {})
-      },
-      // Exclude WASM worker files from bundling - they have circular imports
-      external: [/public\/wasm\/snippets\/.*/]
+      }
     },
-    // Copy WASM files as static assets
     assetsInlineLimit: 0,
     copyPublicDir: true
   },
-  // Ensure worker files are not processed
   worker: {
     format: 'es',
     plugins: () => [

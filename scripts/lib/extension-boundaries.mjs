@@ -6,7 +6,7 @@ import { CHAIN_FAMILIES } from '../../packages/extension/src/config/multichain-f
 export const sourceRoot = fileURLToPath(new URL('../../packages/extension/src/', import.meta.url))
 const runtimes = ['popup', 'background']
 const restrictedLayers = new Map([
-  ['core', ['services', 'infrastructure', 'store', ...runtimes]],
+  ['core', ['services', 'infrastructure', 'wasm', 'store', ...runtimes]],
   ['infrastructure', ['services', 'store', ...runtimes]],
   ['popup', ['background']],
   ['background', ['popup']],
@@ -422,7 +422,9 @@ function boundaryVisitors(context, collect) {
     const runtimeReference = !isTypeOnlyReference(declaration)
     if (targetEntry === operationsModule) checkRegistration(declaration)
     const [targetLayer, domain] = target.split('/')
-    if (forbidden(layer, target)) {
+    if (targetLayer === 'wasm' && layer !== 'infrastructure' && layer !== 'wasm') {
+      context.report({ node, message: 'Access WASM packages through Infrastructure adapters.' })
+    } else if (forbidden(layer, target)) {
       context.report({ node, message: `The ${layer} layer must not reference ${target}.` })
     } else if (publicChains && isTransactionExecution(targetModule)) {
       context.report({ node, message: `Keep signing and broadcast execution out of ${entry}.` })
@@ -778,10 +780,7 @@ export function extensionBoundaries(collect) {
   const rule = { meta: { schema: [] }, create: context => boundaryVisitors(context, collect) }
   return {
     files: ['packages/extension/src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
-    ignores: [
-      'packages/extension/src/lib/wasm-pkg/**',
-      'packages/extension/src/infrastructure/generated/**/*.d.ts'
-    ],
+    ignores: ['packages/extension/src/wasm/zcash/**', 'packages/extension/src/wasm/**/*.d.ts'],
     languageOptions: {
       parser: tseslint.parser,
       globals: {
