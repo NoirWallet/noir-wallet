@@ -751,6 +751,7 @@ test('Network fee funding keeps reporting to the page until another session repl
   assert.deepEqual(seen, [
     ['funding-a', 'funding'],
     ['funding-a', null],
+    ['funding-a', 'funding'],
     ['funding-b', 'submitting']
   ])
 })
