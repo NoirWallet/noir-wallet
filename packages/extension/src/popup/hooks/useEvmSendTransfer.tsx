@@ -846,17 +846,23 @@ export function useEvmSendTransfer({
           maxFeePerGasWei: reviewedSummary.fields.maxFeePerGasWei,
           maxPriorityFeePerGasWei: reviewedSummary.fields.maxPriorityFeePerGasWei
         }
-      : null
+      : reviewedFeeDetails
+        ? {
+            chainId: reviewedFeeDetails.chainId,
+            maxFeePerGasWei: reviewedFeeDetails.maxFeePerGasWei,
+            maxPriorityFeePerGasWei: reviewedFeeDetails.maxPriorityFeePerGasWei
+          }
+        : null
   const confirmationTime = useEvmConfirmationEstimate({
     enabled:
       active &&
       route === 'onchain' &&
-      review !== null &&
-      review.intentKey === intentKey &&
-      !updatingFee,
+      !updatingFee &&
+      ((review !== null && review.intentKey === intentKey) ||
+        (gas.review !== null && gas.review.intentKey === intentKey)),
     fallbackEnabled: active && (route === 'onchain' || sendPrivately),
     chainId: chain.chain.id,
-    requestKey: `${accountContextKey}:${intentKey}:${JSON.stringify(feeSelection)}:${review?.value.graph.root.id ?? 'review'}`,
+    requestKey: `${accountContextKey}:${intentKey}:${JSON.stringify(feeSelection)}:${review?.value.graph.root.id ?? gas.review?.intentKey ?? 'review'}`,
     feeEstimate: reviewedFeeEstimate
   })
   const maximumError =
@@ -866,9 +872,9 @@ export function useEvmSendTransfer({
     selection: EvmFeeSelection,
     cachedFee?: Readonly<{ amountRaw: string; details: EvmFeeEstimate | null }>
   ) => {
-    if (!sourceAddress || !amountRaw) return
+    if (!sourceAddress || !amountRaw) return false
     const freshFee = cachedFee ?? (await estimateSelectedFee(selection))
-    if (currentIntent.current !== intentKey) return
+    if (currentIntent.current !== intentKey) return false
     if (freshFee.details) setReviewedFeeDetails(freshFee.details)
     const opened = gas.openReview({
       intentKey,
@@ -881,7 +887,11 @@ export function useEvmSendTransfer({
       chainId: chain.chain.id,
       feeKey: `${intentKey}:${JSON.stringify(selection)}`
     })
-    if (!opened.ok) setError(opened.error)
+    if (!opened.ok) {
+      setError(opened.error)
+      return false
+    }
+    return true
   }
 
   const handleContinue = async () => {
@@ -1044,7 +1054,6 @@ export function useEvmSendTransfer({
       const attempt = reviewAttempt.current.begin()
       try {
         setFeeSelection(nextFeeSelection)
-        gas.dismiss()
         await openStationSendReview(nextFeeSelection)
       } catch (cause) {
         if (reviewAttempt.current.isCurrent(attempt) && currentIntent.current === intentKey)
@@ -1227,16 +1236,20 @@ export function useEvmSendTransfer({
     try {
       if (next === 'station') {
         const current = review
-        if (current) {
+        // Keep the wallet review mounted until the station review is ready so Confirm Send stays open.
+        const opened = await openStationSendReview(feeSelection)
+        if (opened && current) {
           await rejectPrepared(current.value)
           setReview(null)
+        } else if (!opened) {
+          gas.setPayer('token')
         }
-        await openStationSendReview(feeSelection)
         return
       }
       await openWalletSendReview()
     } catch (cause) {
       setError(getEvmSendPrepareError(cause, nativeCurrencySymbol))
+      if (next === 'station' && review) gas.setPayer('token')
     } finally {
       setUpdatingFee(false)
     }

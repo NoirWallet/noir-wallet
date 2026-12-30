@@ -69,6 +69,7 @@ import {
 } from '@/popup/components/transaction/ConfidentialActivitySheet'
 import { Button } from '@/popup/components/ui/button'
 import {
+  applyConfidentialFundingFeeSelection,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier,
@@ -419,17 +420,19 @@ export function ShieldSwapForm({
   const amountError = shieldSwapFormAmountError(amount, from, trustedBalances ?? displayBalances, t)
   const visibleAmountError = balanceLoading ? null : amountError
   const validAmount = Boolean(amount && from && trustedBalances && !amountError)
-  const draftKey = JSON.stringify([
-    scopeKey,
-    from?.asset.asset.id,
-    to?.asset.asset.id,
-    nativeZecDestination,
-    nativeZecRecipient,
-    amount,
-    slippageBps,
-    evmMoveFee,
-    sameAssetNativeDestination ? canManageNear && validAmount : null
-  ])
+  const shieldSwapDraftKey = (feeSelection: EvmFeeSelection) =>
+    JSON.stringify([
+      scopeKey,
+      from?.asset.asset.id,
+      to?.asset.asset.id,
+      nativeZecDestination,
+      nativeZecRecipient,
+      amount,
+      slippageBps,
+      feeSelection,
+      sameAssetNativeDestination ? canManageNear && validAmount : null
+    ])
+  const draftKey = shieldSwapDraftKey(evmMoveFee)
   const latestDraft = useRef({ key: draftKey, revision: 0 })
   if (latestDraft.current.key !== draftKey)
     latestDraft.current = { key: draftKey, revision: latestDraft.current.revision + 1 }
@@ -702,11 +705,9 @@ export function ShieldSwapForm({
         asset => asset.asset.chainId === from.chain.chain.id && asset.asset.kind === 'native'
       ) ?? null)
     : null
-  const sourceFeeSelectable = from?.chain.chain.family === 'evm'
   const fundingRequest = previewRequest
     ? {
-        ...previewRequest,
-        ...(sourceFeeSelectable || gasStationSupported ? { feeSelection: evmMoveFee } : {}),
+        ...applyConfidentialFundingFeeSelection(previewRequest, evmMoveFee),
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       }
     : previewRequest
@@ -824,7 +825,12 @@ export function ShieldSwapForm({
         nativeZecFundingSource: nativeZecDestination ?? undefined,
         slippageBps
       })
-      const request = gasStationSupported ? { ...built, feeSelection, stationPaysGas: true } : built
+      const request = gasStationSupported
+        ? {
+            ...applyConfidentialFundingFeeSelection(built, feeSelection),
+            stationPaysGas: true
+          }
+        : applyConfidentialFundingFeeSelection(built, feeSelection)
       const fee = cachedFee ?? (await confidentialFundingClient.previewSourceNetworkFee(request))
       if (!fee) {
         setBusy(false)
@@ -833,17 +839,7 @@ export function ShieldSwapForm({
       }
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
       setDisplayFeeSelection(feeSelection)
-      const reviewDraftKey = JSON.stringify([
-        scopeKey,
-        from?.asset.asset.id,
-        to?.asset.asset.id,
-        nativeZecDestination,
-        nativeZecRecipient,
-        amount,
-        slippageBps,
-        feeSelection,
-        sameAssetNativeDestination ? canManageNear && validAmount : null
-      ])
+      const reviewDraftKey = shieldSwapDraftKey(feeSelection)
       const intentKey = JSON.stringify(request)
       const opened = gas.openReview(
         from.chain.chain.id.startsWith('near:')
@@ -940,15 +936,12 @@ export function ShieldSwapForm({
         nativeZecFundingSource: nativeZecDestination ?? undefined,
         slippageBps
       })
-      const request =
-        gasStationSupported || from.chain.chain.family === 'evm'
-          ? {
-              ...built,
-              feeSelection,
-              ...(gasStationSupported ? { stationPaysGas: true } : {})
-            }
-          : built
-      quoteReview.begin(draftKey, shieldSwapPreviewTerms(preview, request.operation))
+      const request = applyConfidentialFundingFeeSelection(
+        gasStationSupported ? { ...built, stationPaysGas: true } : built,
+        feeSelection
+      )
+      const reviewDraftKey = shieldSwapDraftKey(feeSelection)
+      quoteReview.begin(reviewDraftKey, shieldSwapPreviewTerms(preview, request.operation))
       const review = await confidentialFundingClient.prepare(request)
       if (!draftStillCurrent()) {
         if (review.phase === 'prepared')
@@ -966,7 +959,7 @@ export function ShieldSwapForm({
       confirmationAttempt.current = null
       setUncertain(false)
       if (
-        !quoteReview.stage(draftKey, {
+        !quoteReview.stage(reviewDraftKey, {
           id: JSON.stringify([review.planId, review.payloadFingerprint]),
           terms: confidentialQuoteTerms(review),
           expiresAt: review.expiresAt
@@ -1129,8 +1122,7 @@ export function ShieldSwapForm({
         cancelledPlanId.current = prepared.review.planId
       }
       const request = {
-        ...prepared.request,
-        feeSelection: next,
+        ...applyConfidentialFundingFeeSelection(prepared.request, next),
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       }
       const review = await confidentialFundingClient.prepare(request)
@@ -1147,17 +1139,7 @@ export function ShieldSwapForm({
         void confidentialFundingClient.cancel(review.planId).catch(() => {})
         throw new Error('Swap review changed. Try again.')
       }
-      const nextDraftKey = JSON.stringify([
-        scopeKey,
-        from?.asset.asset.id,
-        to?.asset.asset.id,
-        nativeZecDestination,
-        nativeZecRecipient,
-        amount,
-        slippageBps,
-        next,
-        sameAssetNativeDestination ? canManageNear && validAmount : null
-      ])
+      const nextDraftKey = shieldSwapDraftKey(next)
       quoteReview.begin(nextDraftKey, confidentialQuoteTerms(prepared.review))
       if (
         !quoteReview.stage(nextDraftKey, {
@@ -1244,8 +1226,7 @@ export function ShieldSwapForm({
         setPrepared(null)
       }
       const stationRequest = {
-        ...stationConfirmSource.request,
-        feeSelection: displayFeeSelection,
+        ...applyConfidentialFundingFeeSelection(stationConfirmSource.request, displayFeeSelection),
         stationPaysGas: true
       }
       const intentKey = JSON.stringify(stationRequest)

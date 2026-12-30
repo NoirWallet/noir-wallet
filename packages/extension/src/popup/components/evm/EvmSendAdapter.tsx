@@ -505,6 +505,10 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
               profile="fee"
             />
           )
+        },
+        {
+          label: t('send.estimatedTime'),
+          content: <span title={t('send.estimateFirstConfirmation')}>{confirmationTime}</span>
         }
       ],
       confirmLabel: t('send.confirm'),

@@ -60,6 +60,26 @@ export interface PrepareConfidentialFundingRequest {
   readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
 }
 
+/** Background accepts feeSelection only for EVM sources outside the shield domain. */
+export function confidentialFundingAllowsFeeSelection(
+  request: Pick<PrepareConfidentialFundingRequest, 'sourceDomain' | 'source'>
+): boolean {
+  return request.sourceDomain !== 'shield' && request.source.chainId.startsWith('eip155:')
+}
+
+export function applyConfidentialFundingFeeSelection<T extends PrepareConfidentialFundingRequest>(
+  request: T,
+  feeSelection: EvmFeeSelection
+): T {
+  if (!confidentialFundingAllowsFeeSelection(request)) {
+    if (request.feeSelection === undefined) return request
+    const { feeSelection: previousFeeSelection, ...rest } = request
+    void previousFeeSelection
+    return rest as T
+  }
+  return { ...request, feeSelection }
+}
+
 export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Readonly<{
   completed: number
   total: number

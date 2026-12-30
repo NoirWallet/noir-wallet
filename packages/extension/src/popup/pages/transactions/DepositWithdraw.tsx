@@ -147,6 +147,7 @@ import {
 } from '@/popup/services/balance-transfer-asset-picker'
 import {
   clusterNetworkFeeDetails,
+  applyConfidentialFundingFeeSelection,
   confidentialFundingClient,
   previewClusterFeeTier,
   previewClusterNetworkFeeTiers,
@@ -3287,8 +3288,7 @@ function DepositWithdrawForm({
       }
       const stationKey = stationConfirmDraft?.key ?? shieldReviewKeyForFee(displayFeeSelection)
       const stationRequest = {
-        ...baseStationRequest,
-        feeSelection: displayFeeSelection,
+        ...applyConfidentialFundingFeeSelection(baseStationRequest, displayFeeSelection),
         stationPaysGas: true
       }
       const stationAmountRaw =

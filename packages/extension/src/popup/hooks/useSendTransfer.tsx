@@ -369,9 +369,14 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
             feeKey: intentKey
           })
         )
+        if (!opened.ok) {
+          setError({ message: opened.error })
+          gas.setPayer('token')
+          return
+        }
+        // Keep the wallet review mounted until the station review is ready so Confirm Send stays open.
         setReview(null)
         await rejectPrepared(current.value)
-        if (!opened.ok) setError({ message: opened.error })
         return
       }
       value = await config.prepare(

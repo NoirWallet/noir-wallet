@@ -106,6 +106,7 @@ import {
   assertSwapReviewMatchesRequest,
   rheaEvmPreparedReviewEstimate,
   rheaEvmReviewMaximumFeeWei,
+  swapFormEvmTierMaximumFeeWei,
   swapFormEvmTierPreviews
 } from '@/popup/services/swap-form-network-fee'
 import {
@@ -3860,19 +3861,31 @@ function SwapWorkflow({
               ).toString()
             : null))
       : null
+  const reviewEvmFeePreview = reviewEvmEstimate
+    ? {
+        amount: '',
+        symbol: walletOwnedSource?.networkFeeAsset.metadata.symbol ?? '',
+        amountRaw: reviewEvmEstimate.maximumNetworkFee,
+        feeSelection: reviewEvmEstimate.feeSelection,
+        feeEstimate: reviewEvmEstimate.feeEstimate,
+        afterApproval: reviewEvmEstimate.afterApproval
+      }
+    : null
+  const reviewEvmTierMaximumFeeWei = reviewEvmFeePreview
+    ? swapFormEvmTierMaximumFeeWei(reviewEvmFeePreview)
+    : reviewEvmFeeEstimate?.tierMaximumFeeWei
+  const reviewEvmFeeDetails = reviewEvmFeeEstimate
+    ? {
+        ...reviewEvmFeeEstimate,
+        ...(reviewEvmTierMaximumFeeWei ? { tierMaximumFeeWei: reviewEvmTierMaximumFeeWei } : {})
+      }
+    : null
   const loadSourceFeeTierPreviews = useCallback(() => {
     if (!reviewEvmFeeEstimate || walletOwnedSource?.family !== 'evm') return Promise.resolve({})
-    if (reviewEvmEstimate) {
+    if (reviewEvmFeePreview) {
       return Promise.resolve(
         swapFormEvmTierPreviews(
-          {
-            amount: '',
-            symbol: walletOwnedSource.networkFeeAsset.metadata.symbol,
-            amountRaw: reviewEvmEstimate.maximumNetworkFee,
-            feeSelection: reviewEvmEstimate.feeSelection,
-            feeEstimate: reviewEvmEstimate.feeEstimate,
-            afterApproval: reviewEvmEstimate.afterApproval
-          },
+          reviewEvmFeePreview,
           walletOwnedSource.networkFeeAsset.metadata.decimals,
           walletOwnedSource.networkFeeAsset.metadata.symbol,
           reviewedFeeTier
@@ -3886,7 +3899,7 @@ function SwapWorkflow({
         reviewedFeeTier
       )
     )
-  }, [reviewEvmEstimate, reviewEvmFeeEstimate, reviewedFeeTier, walletOwnedSource])
+  }, [reviewEvmFeeEstimate, reviewEvmFeePreview, reviewedFeeTier, walletOwnedSource])
   const reviewNearSigning = nearBatchSigningReview(rheaSigningReview)
   const reviewNearWalletFeeRaw = reviewNearSigning
     ? nearSwapWalletFeeRaw({
@@ -3927,7 +3940,10 @@ function SwapWorkflow({
     networkMode: currentNetwork,
     chainId: gasStationChainId,
     feeAmountRaw: swapStationFeeAmountRaw,
-    standardFeeAmountRaw: reviewStationFeeRaw,
+    standardFeeAmountRaw:
+      walletOwnedSource?.family === 'evm'
+        ? (reviewEvmTierMaximumFeeWei?.standard ?? reviewStationFeeRaw)
+        : reviewStationFeeRaw,
     nativeDecimals:
       walletOwnedSource?.family === 'evm' || walletOwnedSource?.family === 'near'
         ? walletOwnedSource.networkFeeAsset.metadata.decimals
@@ -7542,7 +7558,7 @@ function SwapWorkflow({
                           })
                         : undefined,
                     loading: isPreparingReview,
-                    details: reviewEvmFeeEstimate
+                    details: reviewEvmFeeDetails
                   },
                   nativeDecimals: walletOwnedSource.networkFeeAsset.metadata.decimals,
                   nativeSymbol: walletOwnedSource.networkFeeAsset.metadata.symbol,
@@ -7609,7 +7625,8 @@ function SwapWorkflow({
         combinedLimit && combinedFeeAsset
           ? {
               amount: formatBaseUnitAmount(
-                (combinedLimit.approvalFeeWei + combinedLimit.swapFeeWei).toString(),
+                reviewEvmMaximumFeeWei ??
+                  (combinedLimit.approvalFeeWei + combinedLimit.swapFeeWei).toString(),
                 combinedFeeAsset.metadata.decimals
               ),
               symbol: combinedFeeAsset.metadata.symbol
@@ -7658,7 +7675,7 @@ function SwapWorkflow({
       const swapFeeSelection = reviewedEvmFeeSelection ??
         stationEvmEstimate?.feeSelection ?? { kind: 'tier' as const, tier: networkFeeTier }
       const swapFeeDetails =
-        reviewEvmFeeEstimate ??
+        reviewEvmFeeDetails ??
         (evmFeeFields
           ? {
               gasLimit: evmFeeFields.gasLimit,

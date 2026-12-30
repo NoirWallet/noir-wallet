@@ -73,6 +73,7 @@ import {
 import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
+  applyConfidentialFundingFeeSelection,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier,
@@ -275,17 +276,19 @@ export function ConfidentialSendForm({
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const draftKey = JSON.stringify([
-    scopeKey,
-    sourceId,
-    destinationNetworkId,
-    recipient,
-    amountDraft,
-    slippage,
-    feeCoverage,
-    evmMoveFee,
-    entry.provider
-  ])
+  const confidentialSendDraftKey = (feeSelection: EvmFeeSelection) =>
+    JSON.stringify([
+      scopeKey,
+      sourceId,
+      destinationNetworkId,
+      recipient,
+      amountDraft,
+      slippage,
+      feeCoverage,
+      feeSelection,
+      entry.provider
+    ])
+  const draftKey = confidentialSendDraftKey(evmMoveFee)
   const latestDraftKey = useRef(draftKey)
   latestDraftKey.current = draftKey
   const confirmationAttempt = useRef<string | null>(null)
@@ -785,11 +788,9 @@ export function ConfidentialSendForm({
         asset => asset.asset.chainId === source.chain.chain.id && asset.asset.kind === 'native'
       ) ?? null)
     : null
-  const sourceFeeSelectable = source?.chain.chain.family === 'evm'
   const fundingRequest = previewRequest
     ? {
-        ...previewRequest,
-        ...(sourceFeeSelectable || gasStationSupported ? { feeSelection: evmMoveFee } : {}),
+        ...applyConfidentialFundingFeeSelection(previewRequest, evmMoveFee),
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       }
     : previewRequest
@@ -898,7 +899,10 @@ export function ConfidentialSendForm({
     try {
       const request =
         gasStationSupported && previewRequest
-          ? { ...previewRequest, feeSelection, stationPaysGas: true }
+          ? {
+              ...applyConfidentialFundingFeeSelection(previewRequest, feeSelection),
+              stationPaysGas: true
+            }
           : previewRequest
       const fee = cachedFee ?? (await confidentialFundingClient.previewSourceNetworkFee(request))
       if (!fee || !nativeFeeAsset || !sourceAddress) {
@@ -908,17 +912,7 @@ export function ConfidentialSendForm({
       }
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
       setDisplayFeeSelection(feeSelection)
-      const reviewDraftKey = JSON.stringify([
-        scopeKey,
-        sourceId,
-        destinationNetworkId,
-        recipient,
-        amountDraft,
-        slippage,
-        feeCoverage,
-        feeSelection,
-        entry.provider
-      ])
+      const reviewDraftKey = confidentialSendDraftKey(feeSelection)
       const intentKey = JSON.stringify(request)
       const opened = gas.openReview(
         source.chain.chain.id.startsWith('near:')
@@ -1011,12 +1005,12 @@ export function ConfidentialSendForm({
     setBusy(true)
     setError(null)
     const submittedDraftKey = draftKey
+    const reviewDraftKey = confidentialSendDraftKey(feeSelection)
     quoteReview.reset()
-    quoteReview.begin(submittedDraftKey, confidentialQuoteTerms(preview))
+    quoteReview.begin(reviewDraftKey, confidentialQuoteTerms(preview))
     try {
       const request = {
-        ...(fundingRequest ?? previewRequest),
-        ...(sourceFeeSelectable || gasStationSupported ? { feeSelection } : {}),
+        ...applyConfidentialFundingFeeSelection(fundingRequest ?? previewRequest, feeSelection),
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       }
       const review = await confidentialFundingClient.prepare(request)
@@ -1042,7 +1036,7 @@ export function ConfidentialSendForm({
       confirmationAttempt.current = null
       setUncertain(false)
       if (
-        !quoteReview.stage(submittedDraftKey, {
+        !quoteReview.stage(reviewDraftKey, {
           id: JSON.stringify([review.planId, review.payloadFingerprint]),
           terms: confidentialQuoteTerms(review),
           expiresAt: review.expiresAt
@@ -1273,8 +1267,7 @@ export function ConfidentialSendForm({
         setPrepared(null)
       }
       const stationRequest = {
-        ...stationConfirmSource.request,
-        feeSelection: displayFeeSelection,
+        ...applyConfidentialFundingFeeSelection(stationConfirmSource.request, displayFeeSelection),
         stationPaysGas: true
       }
       const intentKey = JSON.stringify(stationRequest)
@@ -1486,8 +1479,7 @@ export function ConfidentialSendForm({
         cancelledPlanId.current = prepared.review.planId
       }
       const request = {
-        ...previewRequest,
-        feeSelection: next,
+        ...applyConfidentialFundingFeeSelection(previewRequest, next),
         ...(gasStationSupported ? { stationPaysGas: true } : {})
       }
       const review = await confidentialFundingClient.prepare(request)
@@ -1510,17 +1502,7 @@ export function ConfidentialSendForm({
         void confidentialFundingClient.cancel(review.planId).catch(() => {})
         throw new Error(t('send.reviewChanged'))
       }
-      const nextDraftKey = JSON.stringify([
-        scopeKey,
-        sourceId,
-        destinationNetworkId,
-        recipient,
-        amountDraft,
-        slippage,
-        feeCoverage,
-        next,
-        entry.provider
-      ])
+      const nextDraftKey = confidentialSendDraftKey(next)
       quoteReview.begin(nextDraftKey, confidentialQuoteTerms(prepared.review))
       if (
         !quoteReview.stage(nextDraftKey, {
