@@ -1,4 +1,5 @@
 import { useTranslation } from '@/i18n'
+import { shieldReceiveFailureMessage } from '@/services/confidential/shield-receive'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -7,7 +8,6 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
 import {
-  externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
@@ -51,6 +51,7 @@ import {
   type ExternalShieldDeposit
 } from '@/popup/services/confidential-funding-client'
 import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
+import { SHIELD_RECEIVE_SLIPPAGE_BPS } from '@/popup/services/shield-receive'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 export interface ShieldReceiveAddressProps {
@@ -60,7 +61,6 @@ export interface ShieldReceiveAddressProps {
   readonly accountCatalog: AccountNetworksCatalogView | null
   readonly asset: { assetId: string; token: SwapToken; chain: ChainDefinition } | null
   readonly zcashAddress?: string
-  readonly slippageBps: number
   readonly enabled: boolean
   readonly inline?: boolean
 }
@@ -101,7 +101,6 @@ export function ShieldReceiveAddress({
   accountCatalog,
   asset,
   zcashAddress,
-  slippageBps,
   enabled,
   inline = false
 }: ShieldReceiveAddressProps) {
@@ -116,7 +115,7 @@ export function ShieldReceiveAddress({
   scopeRef.current = scope
   const mounted = useRef(false)
   const busyRef = useRef(false)
-  const pendingRequest = useRef<{ id: string; slippageBps: number } | null>(null)
+  const pendingRequestId = useRef<string | null>(null)
   const refreshInFlight = useRef(new Map<string, Promise<ExternalShieldDeposit>>())
   const pollDelay = useRef(20_000)
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
@@ -143,7 +142,7 @@ export function ShieldReceiveAddress({
     setError(null)
     setCheckError(null)
     setChecked(false)
-    pendingRequest.current = null
+    pendingRequestId.current = null
   }, [scope])
 
   const currentRecord =
@@ -275,15 +274,12 @@ export function ShieldReceiveAddress({
       setRecord(null)
       setCheckError(null)
       setChecked(false)
-      pendingRequest.current = null
+      pendingRequestId.current = null
     }
     const requestScope = scope
     const requestWallet = useWalletStore.getState()
-    const requestId =
-      pendingRequest.current?.slippageBps === slippageBps
-        ? pendingRequest.current.id
-        : crypto.randomUUID()
-    pendingRequest.current = { id: requestId, slippageBps }
+    const requestId = pendingRequestId.current ?? crypto.randomUUID()
+    pendingRequestId.current = requestId
     busyRef.current = true
     setBusy(true)
     try {
@@ -298,7 +294,7 @@ export function ShieldReceiveAddress({
           protocolAssetId: asset.token.assetId
         },
         refundAddress: refundAddress.trim(),
-        slippageBps,
+        slippageBps: SHIELD_RECEIVE_SLIPPAGE_BPS,
         requestId
       })
       const currentWallet = useWalletStore.getState()
@@ -314,16 +310,16 @@ export function ShieldReceiveAddress({
         !sameScope(created, network, walletId, accountId) ||
         created.source.assetId !== sourceAssetId ||
         created.source.protocolAssetId !== asset.token.assetId ||
-        created.slippageBps !== slippageBps
+        created.slippageBps !== SHIELD_RECEIVE_SLIPPAGE_BPS
       )
         throw new Error('Receiving address scope mismatch')
       setRecord(created)
       setNow(Date.now())
       setOpen(true)
-      pendingRequest.current = null
+      pendingRequestId.current = null
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope)
-        setError(externalShieldDepositFailureMessage(cause))
+        setError(shieldReceiveFailureMessage(cause, t))
     } finally {
       busyRef.current = false
       if (mounted.current && scopeRef.current === requestScope) setBusy(false)
@@ -645,7 +641,7 @@ export function ShieldReceiveAddress({
                     setRecord(null)
                     setOpen(false)
                     setError(null)
-                    pendingRequest.current = null
+                    pendingRequestId.current = null
                   }
                 }}
                 className="wallet-interactive text-sm text-primary hover:underline"

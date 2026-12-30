@@ -18,7 +18,7 @@ interface TokenInfo {
   readonly launchpad?: LaunchpadToken
 }
 
-const TOKEN_BATCH_SIZE = 30
+const TOKEN_BATCH_SIZE = 10
 const MAX_TOKEN_CACHE_ENTRIES = 512
 const tokenCache = new Map<string, { info: TokenInfo; expiresAt: number }>()
 const pendingTokens = new InFlightRequests<Map<string, TokenInfo>>()
@@ -76,7 +76,14 @@ function bscToken(assetId: string): LaunchpadToken | undefined {
   if (address) return { assetId, address: address.toLowerCase() as `0x${string}` }
 }
 
-async function fetchTokens(assetIds: readonly string[], signal?: AbortSignal) {
+function* tokenBatches(assetIds: readonly string[]) {
+  const ids = [...new Set(assetIds)]
+  for (let offset = 0; offset < ids.length; offset += TOKEN_BATCH_SIZE) {
+    yield ids.slice(offset, offset + TOKEN_BATCH_SIZE)
+  }
+}
+
+async function fetchTokenBatch(assetIds: readonly string[], signal?: AbortSignal) {
   const tokens = new Map<string, TokenInfo>()
   if (DEFAULT_NETWORK !== 'mainnet' || signal?.aborted) return tokens
   const requested = new Map<string, string>()
@@ -135,8 +142,10 @@ async function fetchTokens(assetIds: readonly string[], signal?: AbortSignal) {
 
 export async function readPancakeSwapTokens(assetIds: readonly string[], signal?: AbortSignal) {
   const tokens = new Map<string, AssetDisplayMetadata>()
-  for (const [id, info] of await fetchTokens(assetIds, signal)) {
-    if (info.metadata) tokens.set(id, info.metadata)
+  for (const batch of tokenBatches(assetIds)) {
+    for (const [id, info] of await fetchTokenBatch(batch, signal)) {
+      if (info.metadata) tokens.set(id, info.metadata)
+    }
   }
   return tokens
 }
@@ -155,9 +164,8 @@ async function lookupTokens(assetIds: readonly string[]) {
       else missing.push(id)
     }
   }
-  for (let offset = 0; offset < missing.length; offset += TOKEN_BATCH_SIZE) {
-    const batch = missing.slice(offset, offset + TOKEN_BATCH_SIZE)
-    requests.add(pendingTokens.start(batch, () => fetchTokens(batch)))
+  for (const batch of tokenBatches(missing)) {
+    requests.add(pendingTokens.start(batch, () => fetchTokenBatch(batch)))
   }
   for (const result of await Promise.allSettled(requests)) {
     if (result.status === 'fulfilled') {

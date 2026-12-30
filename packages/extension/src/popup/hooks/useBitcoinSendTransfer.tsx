@@ -409,6 +409,7 @@ export function useBitcoinSendTransfer({
     feeSymbol: 'BTC',
     totalLabel: 'Total',
     amount,
+    decimals: asset.metadata.decimals,
     recipient,
     selectedRecipient,
     recipientInvalid: Boolean(recipient && !parsedRecipient),
@@ -429,10 +430,8 @@ export function useBitcoinSendTransfer({
     approving,
     error,
     setInputAmount: value => {
-      if (/^\d*\.?\d*$/.test(value)) {
-        setAmount(value)
-        clearMaximum()
-      }
+      setAmount(value)
+      clearMaximum()
     },
     setInputRecipient: value => {
       setRecipient(value.trim())

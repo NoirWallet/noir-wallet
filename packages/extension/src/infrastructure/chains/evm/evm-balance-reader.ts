@@ -1,3 +1,4 @@
+import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import type { ChainAccount } from '@/core/accounts/domain'
 import type { ChainId } from '@/core/chains/domain'
 import type { AssetRegistry, AssetRegistryEntry } from '@/core/chains/registry'
@@ -7,7 +8,7 @@ import type {
   PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import { parseEvmAccountBinding } from './evm-account'
-import { readPreferredEvmPortfolioBalances } from './evm-portfolio-batch'
+import { readBatchedEvmPortfolioBalances } from './evm-portfolio-batch'
 import {
   EvmRpcError,
   type EvmBalanceRpc,
@@ -23,8 +24,7 @@ export interface ReadEvmPortfolioInput {
   readonly chainId: ChainId
   readonly chainAccount: ChainAccount
   readonly assets: AssetRegistry
-  readonly rpc: EvmBalanceRpc
-  readonly preferredBalanceRpc?: EvmContractRpc
+  readonly rpc: EvmBalanceRpc & EvmContractRpc
   readonly onBlockHeight?: (height: number) => void
   readonly privateAddress?: string
   readonly publicOnly?: boolean
@@ -170,28 +170,30 @@ export async function readEvmPortfolioSource(
   if (assets.length === 0 || assets.length > MAXIMUM_ASSETS_PER_READ) {
     throw new Error('Invalid EVM asset inventory')
   }
-  const addresses = privateAddress ? [address, privateAddress] : [address]
-  const preferred = input.preferredBalanceRpc
-    ? await readPreferredEvmPortfolioBalances(
-        input.preferredBalanceRpc,
+  try {
+    await input.rpc.assertExpectedChain(input.signal)
+  } catch (error) {
+    if (error instanceof EvmRpcError && error.code === 'cancelled') throw error
+    return Object.freeze({
+      chainAccount: input.chainAccount,
+      status: 'error',
+      balances: Object.freeze([]),
+      errorCode: error instanceof EvmRpcError ? mapErrorCode(error.code) : 'unknown'
+    })
+  }
+  const canBatch =
+    assets.length > 1 &&
+    (findBuiltinEvmNetworkConfig('mainnet', input.chainId) ||
+      findBuiltinEvmNetworkConfig('testnet', input.chainId))
+  const batched = canBatch
+    ? await readBatchedEvmPortfolioBalances(
+        input.rpc,
         assets,
-        addresses,
+        privateAddress ? [address, privateAddress] : [address],
         input.signal,
         input.onBlockHeight
       )
     : undefined
-  let fallbackError: EvmRpcError | undefined
-  if (addresses.some(owner => assets.some(({ asset }) => !preferred?.get(owner)?.has(asset.id)))) {
-    try {
-      await input.rpc.assertExpectedChain(input.signal)
-    } catch (error) {
-      if (error instanceof EvmRpcError && error.code === 'cancelled') throw error
-      fallbackError =
-        error instanceof EvmRpcError
-          ? error
-          : new EvmRpcError('rpc-error', 'EVM balance endpoint could not be verified')
-    }
-  }
 
   const updatedAt = (input.now ?? Date.now)()
   if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) {
@@ -202,9 +204,8 @@ export async function readEvmPortfolioSource(
   let nextIndex = 0
 
   const readBalance = (asset: AssetRegistryEntry, owner: string) => {
-    const raw = preferred?.get(owner)?.get(asset.asset.id)
+    const raw = batched?.get(owner)?.get(asset.asset.id)
     if (raw !== undefined) return balanceSnapshot(asset, raw, updatedAt)
-    if (fallbackError) throw fallbackError
     return readAsset(asset, owner, input.rpc, input.signal, updatedAt)
   }
 

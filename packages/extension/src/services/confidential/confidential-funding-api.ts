@@ -10,6 +10,7 @@ import {
   type RheaFeePurpose
 } from '@/config/intents'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { FetchError, FetchTimeoutError } from '@/lib/fetch/errors'
 import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
 import {
   createOneClickOrder,
@@ -46,6 +47,12 @@ export { ConfidentialFundingApiError } from './confidential-http'
 const INTENTS_CONTRACT = 'intents.near'
 const VERSIONED_NONCE_PREFIX = new Uint8Array([86, 40, 246, 198])
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+function canRetryDepositProbe(error: unknown): boolean {
+  if (!(error instanceof ConfidentialFundingApiError) || !FetchError.canRetry(error)) return false
+  if (error.status !== null) return error.status === 408 || error.status >= 500
+  return error.cause instanceof TypeError || error.cause instanceof FetchTimeoutError
+}
 
 export interface ConfidentialSession {
   readonly accessToken: string
@@ -905,12 +912,13 @@ export class ConfidentialFundingApi {
       slippageBps: input.slippageBps
     }
     let minimumInputRaw: string
+    const probe = () => this.requestQuote(request, 'send', { viewer: null })
     try {
-      const quote = parseQuote(
-        await this.requestQuote(request, 'send', {
-          viewer: null
-        })
-      )
+      const response = await probe().catch(error => {
+        if (!canRetryDepositProbe(error)) throw error
+        return probe()
+      })
+      const quote = parseQuote(response)
       assertFlexibleExternalDepositQuoteBinding(quote, binding, Date.now(), true)
       minimumInputRaw = quote.quote.minAmountIn!
     } catch (error) {

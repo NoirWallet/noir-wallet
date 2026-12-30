@@ -361,7 +361,7 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
       'rheaAddress',
       'isNative'
     ],
-    ['sources'],
+    ['sources', 'name'],
     'RHEA Swap token'
   )
   const chain = readChainRef(value.rheaChainId, 'RHEA Swap token chain')
@@ -402,6 +402,9 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
     price: value.price,
     priceUpdatedAt: readString(value.priceUpdatedAt, 'RHEA Swap token price timestamp', 64),
     symbol: readString(value.symbol, 'RHEA Swap token symbol', 64),
+    ...(value.name === undefined
+      ? {}
+      : { name: readString(value.name, 'RHEA Swap token name', 256) }),
     rheaChainId: chain,
     tokenListChainId: descriptor.tokenListChainId,
     rheaAddress: readString(value.rheaAddress, 'RHEA Swap token address'),

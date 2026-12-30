@@ -9,7 +9,7 @@ import type { Network } from '@/types'
 import { getTransferDomainBalanceRaw, type TransferDomain } from './private-balance-transfer'
 import { resolveShieldManagedAsset } from './shield-transfer'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
-import { toWalletEvmQuoteToken } from './token-address-discovery'
+import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 
 type BalanceTransferAsset = Readonly<{ asset: PortfolioAssetView; chain: PortfolioChainView }>
 type ShieldBalance = Readonly<{ tokenId: string; available: string }>

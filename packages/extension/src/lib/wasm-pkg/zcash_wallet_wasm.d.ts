@@ -297,7 +297,7 @@ export class BlockRange {
   1: number
 }
 
-export class IntoUnderlyingByteSource {
+declare class IntoUnderlyingByteSource {
   private constructor()
   free(): void
   [Symbol.dispose](): void
@@ -307,8 +307,9 @@ export class IntoUnderlyingByteSource {
   readonly autoAllocateChunkSize: number
   readonly type: ReadableStreamType
 }
+export type { IntoUnderlyingByteSource }
 
-export class IntoUnderlyingSink {
+declare class IntoUnderlyingSink {
   private constructor()
   free(): void
   [Symbol.dispose](): void
@@ -316,14 +317,16 @@ export class IntoUnderlyingSink {
   close(): Promise<any>
   write(chunk: any): Promise<any>
 }
+export type { IntoUnderlyingSink }
 
-export class IntoUnderlyingSource {
+declare class IntoUnderlyingSource {
   private constructor()
   free(): void
   [Symbol.dispose](): void
   cancel(): void
   pull(controller: ReadableStreamDefaultController): Promise<any>
 }
+export type { IntoUnderlyingSource }
 
 export class PaymentRequest {
   free(): void
@@ -1963,10 +1966,10 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22305: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22322: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14322: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22307: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22302: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22319: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14324: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22304: (a: number, b: number, c: number) => void
   readonly __wasm_bindgen_func_elem_14244: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number

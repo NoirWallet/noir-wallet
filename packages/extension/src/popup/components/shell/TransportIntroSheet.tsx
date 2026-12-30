@@ -56,7 +56,8 @@ export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
         position="bottom"
         closeLabel={t('common.close')}
         onOpenAutoFocus={event => event.preventDefault()}
-        className="gap-4 bg-card p-5"
+        // Taller than other bottom sheets: the explanation and the image have to fit the popup.
+        className="max-h-[calc(100dvh-12px)]! gap-4 bg-card p-5"
       >
         <DialogHeader className="gap-3 text-left">
           <DialogTitle className="pr-10 text-lg font-medium leading-7">
@@ -66,6 +67,16 @@ export function TransportIntroSheet({ eligible }: { eligible: boolean }) {
             {t('transport.introDescription', { provider })}
           </DialogDescription>
         </DialogHeader>
+
+        {/* Kept compact: the sheet does not scroll, and what does not fit the popup is cut off. */}
+        <div className="text-xs leading-[18px]">
+          <h3 className="text-[13px] font-medium leading-5">
+            {t('transport.aboutTitle', { provider })}
+          </h3>
+          <p className="mt-1 text-foreground/80">{t('transport.about', { provider })}</p>
+          <p className="mt-1 text-foreground/80">{t('transport.aboutRouting', { provider })}</p>
+          <p className="mt-1 text-muted">{t('transport.introNote', { provider })}</p>
+        </div>
 
         {defaultProvider.introImage && (
           <img

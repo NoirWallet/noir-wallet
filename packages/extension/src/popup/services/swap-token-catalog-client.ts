@@ -8,7 +8,7 @@ import { getUserEvmAssetCatalogStorageKey } from '@/infrastructure/chains/evm/ch
 import { getDetectedEvmAssetCatalogStorageKey } from '@/infrastructure/chains/evm/chrome-detected-evm-asset-catalog'
 import { DedupPromise } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { userEvmAssetsClient } from './user-evm-assets-client'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 
 const cache = new ChromeSwapTokenCatalogCacheRepository()
 const requests = new DedupPromise<readonly SwapToken[]>()

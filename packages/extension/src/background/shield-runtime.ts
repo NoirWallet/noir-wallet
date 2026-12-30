@@ -13,6 +13,7 @@ import { getBonsaiReceiveAddress, type ZcashReceiverLookup } from '@/core/zcash/
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { logger } from '@/lib/logger'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-http'
+import { shieldDepositErrorMessage } from '@/services/confidential/shield-receive'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -304,9 +305,14 @@ export function routeConfidentialFundingMessage(
     .catch(error => {
       if (!(error instanceof ConfidentialFundingApiError))
         logger.error(`[Confidential Funding] ${message.type} failed`, undefined, undefined, error)
+      if (error instanceof ExternalShieldDepositError) {
+        return sendResponse({
+          error: shieldDepositErrorMessage(error, message.request),
+          depositStage: error.stage
+        })
+      }
       sendResponse({
-        error: error instanceof Error ? error.message : 'Confidential funding request failed',
-        ...(error instanceof ExternalShieldDepositError ? { depositStage: error.stage } : {})
+        error: error instanceof Error ? error.message : 'Confidential funding request failed'
       })
     })
   return true

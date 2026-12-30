@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/popup/components/ui/dialog'
+import { AmountInput } from '@/popup/components/ui/amount-input'
 import { Input } from '@/popup/components/ui/input'
 import {
   formatSpendingCap,
@@ -292,15 +293,16 @@ function SpendingCapEditor({
           </DialogHeader>
           <label className="block space-y-2">
             <span className="text-xs text-muted">{confirmation.token.symbol}</span>
-            <Input
+            <AmountInput
+              as={Input}
               value={draft}
-              inputMode="decimal"
+              decimals={confirmation.token.decimals}
               autoComplete="off"
               disabled={saving}
               placeholder={confirmation.unlimited ? t('dapp.unlimited') : '0'}
               aria-label={t('dapp.spendingCap')}
-              onChange={event => {
-                setDraft(event.target.value)
+              onValueChange={value => {
+                setDraft(value)
                 setError('')
               }}
             />

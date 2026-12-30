@@ -11,7 +11,7 @@ import {
   parseChainId,
   type AssetDefinitionInput
 } from '@/core/chains/registry'
-import { EvmPortfolioCoordinator } from '@/infrastructure/chains/evm'
+import { createConfiguredEvmRpcClient, EvmPortfolioCoordinator } from '@/infrastructure/chains/evm'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import {
@@ -34,11 +34,7 @@ import {
   IndexedDbStorageV2Repository
 } from '@/infrastructure/persistence/repositories'
 import { formatLogError, logger } from '@/lib/logger'
-import {
-  createEvmBalanceRpc,
-  createNearBalanceSource,
-  createSolanaBalanceSource
-} from '@/services/balance/rpc-sources'
+import { createNearBalanceSource, createSolanaBalanceSource } from '@/services/balance/rpc-sources'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
@@ -106,7 +102,7 @@ export function createBackgroundPortfolioCoordinator(
           chainId,
           chains,
           assets,
-          ...createEvmBalanceRpc(DEFAULT_NETWORK, evmNetwork, chainId),
+          rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, evmNetwork),
           resolvePrivateExecutionAddress: async context => {
             if (!credentialSession.hasUnlockSession()) return null
             const binding = parseEvmAccountBinding(context.chainAccount, chainId)

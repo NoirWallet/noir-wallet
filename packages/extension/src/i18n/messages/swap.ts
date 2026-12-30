@@ -130,6 +130,12 @@ export const swapMessages = {
   fasterQuote: ['Faster quote response', '더 빠르게 견적을 받습니다', '更快取得報價'],
   slippage: ['Slippage', '슬리피지', '滑價'],
   slippageTolerance: ['Slippage tolerance', '허용 슬리피지', '滑價容許度'],
+  slippageExceeded: [
+    'Slippage limit exceeded.',
+    '허용 슬리피지를 초과했습니다.',
+    '已超過滑價容許度。'
+  ],
+  adjustSlippage: ['Adjust slippage', '슬리피지 조정', '調整滑價'],
   invalidSlippage: [
     'Enter 0 to {max} with up to 2 decimals.',
     '0~{max} 사이의 값을 소수점 이하 두 자리까지 입력하세요.',

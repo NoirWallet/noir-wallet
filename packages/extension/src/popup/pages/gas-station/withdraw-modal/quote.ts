@@ -5,6 +5,7 @@ import {
   resolveIntentsEvmChainId
 } from '@/core/services/intents-evm-assets'
 import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intents-api'
+import { parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import type { Network } from '@/types'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
@@ -12,13 +13,11 @@ import type { ChainToken, GasStationChain } from '../api/endpoints'
 import { gasStationWalletChainId } from '../supported-chains'
 import { GAS_STATION_QUOTE_ENDPOINT } from '../deposit-modal/quote'
 
-const USD_AMOUNT = /^\d+(?:\.\d{1,6})?$/
+export const WITHDRAW_USD_DECIMALS = 6
 
 /** Convert a Gas Station USD amount into NEAR USDC base units. */
 export function gasStationWithdrawAmountRaw(amount: string): string | null {
-  if (!USD_AMOUNT.test(amount) || !/[1-9]/.test(amount)) return null
-  const [whole, fraction = ''] = amount.split('.')
-  return (BigInt(whole) * 1_000_000n + BigInt((fraction + '000000').slice(0, 6))).toString()
+  return amount.endsWith('.') ? null : parsePositiveDisplayUnitAmount(amount, WITHDRAW_USD_DECIMALS)
 }
 
 function contractsMatch(family: string, left: string, right: string): boolean {

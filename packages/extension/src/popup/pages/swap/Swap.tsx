@@ -127,7 +127,7 @@ import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/rep
 
 import { SwapTokenSelector } from '../../components/swap/SwapTokenSelector'
 import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
-import { SwapSettingsButton } from '../../components/swap/SwapSettings'
+import { SwapSettingsButton, useOpenSwapSettings } from '../../components/swap/SwapSettings'
 import { SwapReviewView } from '../../components/swap/SwapReviewView'
 import { SwapInputView } from '../../components/swap/SwapInputView'
 import { CrossChainSendFormView } from '../../components/transaction/CrossChainSendFormView'
@@ -276,7 +276,7 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/popup/services/intents-asset-manager-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { toWalletEvmSwapToken } from '@/popup/services/token-address-discovery'
+import { toWalletEvmSwapToken } from '@/core/tokens/evm-swap-token'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
@@ -2856,7 +2856,8 @@ function SwapWorkflow({
       swap.tokenOut?.rheaAddress === tokenOut?.rheaAddress
     )
       return
-    swap.setTokenPair(tokenIn, tokenOut)
+    const sameSource = (swap.tokenIn?.assetId ?? selection?.tokenInId) === tokenIn.assetId
+    swap.setTokenPair(tokenIn, tokenOut, sameSource)
   }, [
     enabledSwapChains,
     selectionSwapChains,
@@ -5857,6 +5858,12 @@ function SwapWorkflow({
             onBack={() => resolve(undefined)}
           >
             <SwapTokenSelector
+              enableTokenSearch={
+                ordinarySwapRequested &&
+                !privateSwapRequested &&
+                !shieldSwapSelected &&
+                !publicPrivacySendRequested
+              }
               scopeNetwork={currentNetwork}
               spotPriceNetwork={ordinarySwapRequested ? currentNetwork : undefined}
               onScopeInvalidated={() => resolve(undefined)}
@@ -6157,6 +6164,8 @@ function SwapWorkflow({
     swap.setAmountOut('')
     swap.setDepositAddress('')
   }
+
+  const openSwapSettings = useOpenSwapSettings({ onChange: invalidateQuoteForSettings })
 
   const handleSelectProviderRoute = async (routeIndex: number) => {
     if (
@@ -7536,7 +7545,7 @@ function SwapWorkflow({
             })
             swap.clearTokenOutForFlow()
           }}
-          amount={formAmount}
+          amount={crossChainDraftPending ? formAmount : swap.amountDraft}
           estimatedOut={formEstimatedOut}
           payAtMost={
             crossChainSendMode === 'public' &&
@@ -7825,7 +7834,7 @@ function SwapWorkflow({
         canSwitchTokens={canSwitchTokens}
         reverseUnavailableReason={reverseUnavailableReason}
         switchingTokens={swap.isSwitchingTokens}
-        amountIn={swap.amountIn}
+        amountIn={swap.amountDraft}
         estimatedOut={unsupportedPrivateDestination ? '' : swap.amountOut}
         fromFiat={swap.fromFiat}
         toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}
@@ -8021,6 +8030,7 @@ function SwapWorkflow({
           if (accountNetworksError) void refreshAccountNetworks()
           swap.retryTokenCatalog()
         }}
+        onAdjustSlippage={settingsDisabled ? undefined : openSwapSettings}
         onRetryQuote={
           reverseError
             ? handleSwitchTokens
@@ -8135,6 +8145,7 @@ function SwapWorkflow({
         zcashOptions.some(source => source.type === 'shielded' && !source.disabledReason)))
   const ordinarySwapInput = ordinarySwapRequested && viewStep === 'input' && !recoveringApproval
   const swapControlsDisabled = balanceDomainPending || shieldBusy || isPreparingReview || isSending
+  const settingsDisabled = swapControlsDisabled || crossChainDraftPending
   const restoringShieldPair =
     ordinarySwapInput &&
     shieldSwapSelected &&
@@ -8233,7 +8244,7 @@ function SwapWorkflow({
           rightContent={
             viewStep === 'input' ? (
               <SwapSettingsButton
-                disabled={swapControlsDisabled || crossChainDraftPending}
+                disabled={settingsDisabled}
                 onChange={invalidateQuoteForSettings}
               />
             ) : undefined
