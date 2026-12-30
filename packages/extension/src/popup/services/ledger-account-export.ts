@@ -21,6 +21,12 @@ import {
   ledgerNearAccountFanOut,
   ledgerNearFanOutSelection
 } from '@/core/wallet/ledger-near-account-fanout'
+import { assertLedgerNearDelegatedFullAccess } from './ledger-near-bound-accounts'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { chainEndpointSettingsClient } from './chain-endpoint-settings-client'
+import { setActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import type { Network } from '@/types'
 import { getZcashAccountIndexFromPath, getZip32AccountPath } from '@/lib/zcash-derivation'
 import {
@@ -137,6 +143,7 @@ export async function exportLedgerWalletAccounts(input: {
   readonly expectedAccounts?: readonly LedgerPublicAccount[]
   readonly zcashPreview?: LedgerZcashPreviewIdentity
   readonly nearAccountIds?: readonly string[]
+  readonly nearRpc?: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
   readonly alignedIndex?: LedgerDerivationIndex
   readonly existing?: LedgerHardwareCredential
   readonly signal: AbortSignal
@@ -312,6 +319,14 @@ export async function exportLedgerWalletAccounts(input: {
     if (recorded.family === 'near') {
       const selected = ledgerNearFanOutSelection(input.nearAccountIds ?? [])
       if (!selected) throw new Error('Select a NEAR account')
+      const rpc = input.nearRpc ?? (await openLedgerNearExportRpc(input.network, input.signal))
+      await assertLedgerNearDelegatedFullAccess({
+        publicKey: recorded.publicKey,
+        implicitAccountId: recorded.address,
+        accountIds: selected,
+        rpc,
+        signal: input.signal
+      })
       additions.push(
         ...ledgerNearAccountFanOut({
           confirmed: recorded,
@@ -334,6 +349,17 @@ export async function exportLedgerWalletAccounts(input: {
     accounts: [...existing, ...additions]
   })
   return { credential, anchorProof }
+}
+
+async function openLedgerNearExportRpc(
+  network: Network,
+  signal: AbortSignal
+): Promise<Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>> {
+  const settings = setActiveChainEndpointSettings(await chainEndpointSettingsClient.read())
+  signal.throwIfAborted()
+  const rpc = createConfiguredNearRpcClient(resolveNearRuntimeNetworkConfig(network, settings))
+  await rpc.assertExpectedChain(signal)
+  return rpc
 }
 
 function withAlignedIndex<Account extends LedgerPublicAccount>(

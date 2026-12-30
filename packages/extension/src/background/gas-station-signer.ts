@@ -158,7 +158,11 @@ async function locateGasStationNearSigner(input: {
   const wallet = nearTransferSigningWallet({
     walletKind: source.kind,
     nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
-    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+    implicitAddress: readStoredNearImplicitAddress(
+      snapshot.addresses,
+      chainAccount.id,
+      chainAccount.identity.value
+    )
   })
   const scope = await readNearAccessKeyScope(
     keyDomain.id,

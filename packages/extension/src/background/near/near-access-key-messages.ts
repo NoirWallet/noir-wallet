@@ -398,7 +398,7 @@ function createDirectory(
       const nearAccountId =
         chainAccount.identity.kind === 'account-identifier'
           ? chainAccount.identity.value
-          : readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+          : readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id, '')
       if (!nearAccountId) return { status: 'near-disabled' }
       const credentialSet = await credentials.getCredentialSet(keyDomain.credentialRef)
       const context: NearAccessKeyAccountContext = {
@@ -419,7 +419,8 @@ function createDirectory(
           chainId,
           keyDomain.source,
           snapshot.addresses,
-          chainAccount.id
+          chainAccount.id,
+          chainAccount.identity.kind === 'account-identifier' ? chainAccount.identity.value : ''
         )
       }
       return { status: 'ready', account: context }
@@ -891,7 +892,8 @@ async function readSigner(
     readonly scheme: string
     readonly value: string
   }[],
-  chainAccountId: string
+  chainAccountId: string,
+  identity: string
 ) {
   try {
     const walletKind =
@@ -905,7 +907,7 @@ async function readSigner(
       ...(source.kind === 'private-key' && source.nearKeyType
         ? { nearKeyType: source.nearKeyType }
         : {}),
-      implicitAddress: readStoredNearImplicitAddress(addresses, chainAccountId)
+      implicitAddress: readStoredNearImplicitAddress(addresses, chainAccountId, identity)
     })
     if (!wallet) return null
     return await resolveNearSigner(walletId, accountId, chainId, wallet)

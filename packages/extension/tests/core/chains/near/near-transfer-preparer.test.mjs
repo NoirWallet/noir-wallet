@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -10,7 +11,12 @@ import {
   prepareNearTokenTransfer,
   parsePreparedNearTokenTransfer
 } from '../../../../src/infrastructure/chains/near/index.ts'
-import { encodeNearBase58 } from '../../../../src/core/chains/near/identifiers.ts'
+import {
+  encodeNearBase58,
+  nearPublicKeyFromImplicitAccountId
+} from '../../../../src/core/chains/near/identifiers.ts'
+import { readStoredNearImplicitAddress } from '../../../../src/core/chains/near/transfer-signer.ts'
+import { assertNearNamedAccountSigningKey } from '../../../../src/infrastructure/chains/near/near-named-account-signing-key.ts'
 import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/keys/public-key.ts'
 import { NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS } from '../../../../src/core/chains/near/near-network-fee.ts'
 import {
@@ -400,6 +406,9 @@ test.describe('NEAR native transfer preparation', () => {
         rpc: state.rpc
       })
     ).resolves.toMatchObject({ signerId: 'alice.testnet', publicKey })
+    const mismatched = harness({
+      getAccessKey: async () => null
+    })
     await expect(
       prepareNearNativeTransfer({
         chainId: 'near:testnet',
@@ -408,9 +417,9 @@ test.describe('NEAR native transfer preparation', () => {
         publicKey: 'ed25519:11111111111111111111111111111112',
         receiverId,
         depositYocto: '1',
-        rpc: state.rpc
+        rpc: mismatched.rpc
       })
-    ).rejects.toThrow(/does not match its public key/)
+    ).rejects.toMatchObject({ code: 'access-key-not-found' })
 
     const overflow = harness({
       getAccessKey: async (accountId, publicKey) => ({
@@ -433,6 +442,92 @@ test.describe('NEAR native transfer preparation', () => {
         rpc: overflow.rpc
       })
     ).rejects.toThrow(/nonce is exhausted/)
+  })
+
+  test('prepares a bound implicit signer with the Ledger public key when Full Access is present', async () => {
+    const boundSigner = 'cd'.repeat(32)
+    const state = harness()
+    await expect(
+      prepareNearNativeTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        signerId: boundSigner,
+        publicKey,
+        receiverId,
+        depositYocto: '1',
+        rpc: state.rpc
+      })
+    ).resolves.toMatchObject({ signerId: boundSigner, publicKey })
+    expect(state.calls).toContain(`key:${boundSigner}:${publicKey}`)
+
+    const denied = harness({
+      getAccessKey: async (accountId, key) => ({
+        accountId,
+        publicKey: key,
+        nonce: '41',
+        permission: {
+          kind: 'function-call',
+          allowanceRaw: null,
+          receiverId: 'app.near',
+          methodNames: []
+        },
+        blockHash,
+        blockHeight: 10
+      })
+    })
+    await expect(
+      prepareNearNativeTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        signerId: boundSigner,
+        publicKey,
+        receiverId,
+        depositYocto: '1',
+        rpc: denied.rpc
+      })
+    ).rejects.toMatchObject({ code: 'access-key-not-full-access' })
+
+    await expect(
+      assertNearNamedAccountSigningKey({
+        rpc: denied.rpc,
+        accountId: boundSigner,
+        publicKey
+      })
+    ).rejects.toMatchObject({ code: 'access-key-not-full-access' })
+    await expect(
+      assertNearNamedAccountSigningKey({
+        rpc: state.rpc,
+        accountId: signerId,
+        publicKey
+      })
+    ).resolves.toBeUndefined()
+  })
+
+  test('resolves the signing implicit address from the current public key', () => {
+    const derived = signerId
+    const bound = 'cd'.repeat(32)
+    const addresses = [
+      { chainAccountId: 'chain-1', scheme: 'near', value: bound },
+      { chainAccountId: 'chain-1', scheme: 'near', value: derived }
+    ]
+    assert.equal(readStoredNearImplicitAddress(addresses, 'chain-1', bound, publicKey), derived)
+    assert.equal(readStoredNearImplicitAddress(addresses, 'chain-1', bound), derived)
+    assert.equal(
+      nearPublicKeyFromImplicitAccountId(
+        readStoredNearImplicitAddress(addresses, 'chain-1', bound, publicKey)
+      ),
+      publicKey
+    )
+    assert.throws(
+      () =>
+        readStoredNearImplicitAddress(
+          [{ chainAccountId: 'chain-1', scheme: 'near', value: bound }],
+          'chain-1',
+          bound,
+          publicKey
+        ),
+      /missing its derived implicit address/
+    )
   })
 
   test('requires the sender to fund token deposits even when Gas Station pays gas', async () => {

@@ -224,9 +224,9 @@ export const hardwareMessages = {
   ],
   loadingNear: ['Loading NEAR accounts', 'NEAR 계정 불러오는 중', '正在載入 NEAR 帳戶'],
   nearUnavailable: [
-    'Named NEAR accounts are unavailable.',
-    '이름이 있는 NEAR 계정을 불러올 수 없습니다.',
-    '無法取得具名 NEAR 帳戶。'
+    'Named and bound NEAR accounts are unavailable.',
+    '이름이 있거나 연결된 NEAR 계정을 불러올 수 없습니다.',
+    '無法取得具名或綁定的 NEAR 帳戶。'
   ],
   unavailable: ['Unavailable', '사용 불가', '無法取得'],
   activityFound: ['Activity found', '활동 내역 있음', '有交易記錄'],

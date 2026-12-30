@@ -68,6 +68,22 @@ it('gives each selected NEAR account the next index without filling holes', () =
   )
 })
 
+it('stores a bound 64-hex account as nearAccountId and keeps the derived address', () => {
+  const bound = 'cd'.repeat(32)
+  const selected = ledgerNearFanOutSelection([IMPLICIT, bound])
+  assert.ok(selected)
+  const accounts = ledgerNearAccountFanOut({
+    confirmed,
+    logicalAccountIndex: 1,
+    occupiedIndexes: [0],
+    selectedAccountIds: selected
+  })
+  assert.equal('nearAccountId' in accounts[0], false)
+  assert.equal(accounts[0].address, IMPLICIT)
+  assert.equal(accounts[1].address, IMPLICIT)
+  assert.equal(accounts[1].nearAccountId, bound)
+})
+
 it('copies the stored aligned index onto every NEAR account from one device path', () => {
   for (const alignedIndex of [0, 10]) {
     const accounts = ledgerNearAccountFanOut({

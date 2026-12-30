@@ -1,11 +1,12 @@
 import { parseNearPublicKey } from '@/core/chains/near'
+import { isNearImplicitAccountId } from '@/core/chains/near/identifiers'
 import { lookupFastNearAccounts } from '@/infrastructure/chains/near/discovery'
 import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import type { Network } from '@/types'
 
 export const LEDGER_NEAR_BOUND_DEBOUNCE_MS = 200
 export const LEDGER_NEAR_BOUND_RPC_CONCURRENCY = 2
-export const LEDGER_NEAR_BOUND_FAILURE_MESSAGE = 'Named NEAR accounts are unavailable.'
+export const LEDGER_NEAR_BOUND_FAILURE_MESSAGE = 'Named and bound NEAR accounts are unavailable.'
 
 export interface LedgerNearBoundSelection {
   readonly derivationPath: string
@@ -14,9 +15,11 @@ export interface LedgerNearBoundSelection {
   readonly implicitAccountId: string
 }
 
+export type LedgerNearBoundRowKind = 'implicit' | 'bound-implicit' | 'named'
+
 export interface LedgerNearBoundRow {
   readonly accountId: string
-  readonly kind: 'implicit' | 'named'
+  readonly kind: LedgerNearBoundRowKind
   readonly balanceYocto: string
   readonly imported: boolean
 }
@@ -54,8 +57,9 @@ export type LedgerNearBoundResult =
       readonly message: typeof LEDGER_NEAR_BOUND_FAILURE_MESSAGE
     }
 
-interface NamedNearBalance {
+interface DelegatedNearBalance {
   readonly accountId: string
+  readonly kind: Exclude<LedgerNearBoundRowKind, 'implicit'>
   readonly balanceYocto: string
 }
 
@@ -63,7 +67,13 @@ function isNamedNearAccountId(accountId: string): boolean {
   return accountId.endsWith('.near') || accountId.endsWith('.testnet')
 }
 
-function compareNamedBalance(left: NamedNearBalance, right: NamedNearBalance): number {
+function delegatedKind(accountId: string): Exclude<LedgerNearBoundRowKind, 'implicit'> | null {
+  if (isNamedNearAccountId(accountId)) return 'named'
+  if (isNearImplicitAccountId(accountId)) return 'bound-implicit'
+  return null
+}
+
+function compareDelegatedBalance(left: DelegatedNearBalance, right: DelegatedNearBalance): number {
   const leftBalance = BigInt(left.balanceYocto)
   const rightBalance = BigInt(right.balanceYocto)
   if (leftBalance === rightBalance) return left.accountId.localeCompare(right.accountId)
@@ -73,12 +83,12 @@ function compareNamedBalance(left: NamedNearBalance, right: NamedNearBalance): n
 export function ledgerNearBoundRows(input: {
   readonly implicitAccountId: string
   readonly implicitBalanceYocto: string | null
-  readonly named: readonly NamedNearBalance[]
+  readonly delegated: readonly DelegatedNearBalance[]
   readonly importedAccountIds: ReadonlySet<string>
 }): readonly LedgerNearBoundRow[] {
-  const named = [...input.named].sort(compareNamedBalance).map(account => ({
+  const delegated = [...input.delegated].sort(compareDelegatedBalance).map(account => ({
     accountId: account.accountId,
-    kind: 'named' as const,
+    kind: account.kind,
     balanceYocto: account.balanceYocto,
     imported: input.importedAccountIds.has(account.accountId)
   }))
@@ -89,7 +99,7 @@ export function ledgerNearBoundRows(input: {
       balanceYocto: input.implicitBalanceYocto ?? '0',
       imported: input.importedAccountIds.has(input.implicitAccountId)
     },
-    ...named
+    ...delegated
   ]
 }
 
@@ -175,7 +185,7 @@ function failureResult(
   const implicit = ledgerNearBoundRows({
     implicitAccountId,
     implicitBalanceYocto: balanceYocto,
-    named: [],
+    delegated: [],
     importedAccountIds
   })[0]
   if (!implicit) throw new Error('Ledger NEAR implicit account row is missing')
@@ -244,6 +254,26 @@ function isFullAccessMatch(
   )
 }
 
+export async function assertLedgerNearDelegatedFullAccess(input: {
+  readonly publicKey: string
+  readonly implicitAccountId: string
+  readonly accountIds: readonly string[]
+  readonly rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
+  readonly signal: AbortSignal
+}): Promise<void> {
+  const delegated = input.accountIds.filter(accountId => accountId !== input.implicitAccountId)
+  for (const accountId of delegated) {
+    input.signal.throwIfAborted()
+    const [account, accessKey] = await Promise.all([
+      input.rpc.getAccount(accountId, input.signal),
+      input.rpc.getAccessKey(accountId, input.publicKey, input.signal)
+    ])
+    if (!isFullAccessMatch(accountId, input.publicKey, account, accessKey)) {
+      throw new Error('Ledger account changed. Select the account again.')
+    }
+  }
+}
+
 export async function loadLedgerNearBoundAccounts(input: {
   readonly selection: LedgerNearBoundSelection
   readonly generation: number
@@ -262,12 +292,13 @@ export async function loadLedgerNearBoundAccounts(input: {
     })
     if (input.signal.aborted) return { status: 'aborted', generation: input.generation }
     const gate = createRpcGate(LEDGER_NEAR_BOUND_RPC_CONCURRENCY)
-    const namedIds = lookup.accountIds.filter(
-      accountId =>
-        accountId !== input.selection.implicitAccountId && isNamedNearAccountId(accountId)
-    )
+    const delegatedIds = lookup.accountIds.flatMap(accountId => {
+      if (accountId === input.selection.implicitAccountId) return []
+      const kind = delegatedKind(accountId)
+      return kind === null ? [] : [{ accountId, kind }]
+    })
     const verified = await Promise.all(
-      namedIds.map(async accountId => {
+      delegatedIds.map(async ({ accountId, kind }) => {
         const [account, accessKey] = await Promise.all([
           gate(() => {
             if (input.signal.aborted) return Promise.reject(input.signal.reason)
@@ -280,7 +311,7 @@ export async function loadLedgerNearBoundAccounts(input: {
         ])
         if (!isFullAccessMatch(accountId, input.selection.publicKey, account, accessKey))
           return null
-        return { accountId, balanceYocto: account.amountRaw }
+        return { accountId, kind, balanceYocto: account.amountRaw }
       })
     )
     if (input.signal.aborted) return { status: 'aborted', generation: input.generation }
@@ -300,7 +331,7 @@ export async function loadLedgerNearBoundAccounts(input: {
       rows: ledgerNearBoundRows({
         implicitAccountId: input.selection.implicitAccountId,
         implicitBalanceYocto: implicit.status === 'ready' ? implicit.balance : null,
-        named: verified.flatMap(match => (match === null ? [] : [match])),
+        delegated: verified.flatMap(match => (match === null ? [] : [match])),
         importedAccountIds: input.importedAccountIds
       })
     }

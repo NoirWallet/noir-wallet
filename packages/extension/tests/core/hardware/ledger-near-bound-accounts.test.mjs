@@ -6,6 +6,7 @@ import {
   LEDGER_NEAR_BOUND_RPC_CONCURRENCY,
   applyLedgerNearBoundResult,
   ledgerNearBoundRows,
+  assertLedgerNearDelegatedFullAccess,
   loadLedgerNearBoundAccounts,
   openLedgerNearBound,
   selectedLedgerNearBoundAccountIds,
@@ -58,10 +59,10 @@ it('keeps the implicit account first and orders named balances', () => {
   const rows = ledgerNearBoundRows({
     implicitAccountId: 'implicit',
     implicitBalanceYocto: null,
-    named: [
-      { accountId: 'b.near', balanceYocto: '2' },
-      { accountId: 'a.near', balanceYocto: '2' },
-      { accountId: 'c.near', balanceYocto: '9' }
+    delegated: [
+      { accountId: 'b.near', kind: 'named', balanceYocto: '2' },
+      { accountId: 'a.near', kind: 'named', balanceYocto: '2' },
+      { accountId: 'c.near', kind: 'named', balanceYocto: '9' }
     ],
     importedAccountIds: new Set(['a.near'])
   })
@@ -163,9 +164,9 @@ it('lists full-access accounts from a truncated lookup and ignores stale or abor
   const rows = ledgerNearBoundRows({
     implicitAccountId: 'implicit',
     implicitBalanceYocto: '3',
-    named: [
-      { accountId: 'rich.near', balanceYocto: '5' },
-      { accountId: 'old.near', balanceYocto: '1' }
+    delegated: [
+      { accountId: 'rich.near', kind: 'named', balanceYocto: '5' },
+      { accountId: 'old.near', kind: 'named', balanceYocto: '1' }
     ],
     importedAccountIds: new Set(['old.near'])
   })
@@ -276,7 +277,7 @@ it('returns a selectable implicit account when FastNear fails', async () => {
   assert.equal(fetches, 2)
   assert.equal(failed.status, 'failed')
   if (failed.status !== 'failed') return
-  assert.equal(failed.message, 'Named NEAR accounts are unavailable.')
+  assert.equal(failed.message, 'Named and bound NEAR accounts are unavailable.')
   assert.deepEqual(failed.implicit, {
     accountId: identity.implicitAccountId,
     kind: 'implicit',
@@ -303,4 +304,106 @@ it('returns a selectable implicit account when FastNear fails', async () => {
   })
   assert.deepEqual(aborted, { status: 'aborted', generation: 8 })
   assert.equal(abortedFetches, 0)
+})
+
+it('lists a Full Access bound implicit account and drops function-call or foreign 64-hex rows', async () => {
+  const identity = account(0xe4)
+  const bound = account(0xb1)
+  const foreign = account(0xf1)
+  const limited = account(0xc1)
+  const queried = []
+  const rpc = {
+    async getAccount(accountId) {
+      queried.push(accountId)
+      if (accountId === identity.implicitAccountId) return snapshot(accountId, '3')
+      if (accountId === bound.implicitAccountId) return snapshot(accountId, '8')
+      if (accountId === 'rich.near') return snapshot(accountId, '5')
+      if (accountId === limited.implicitAccountId) return snapshot(accountId, '9')
+      if (accountId === foreign.implicitAccountId) return snapshot(accountId, '11')
+      if (accountId === '0x' + 'ab'.repeat(20)) return snapshot(accountId, '1')
+      return null
+    },
+    async getAccessKey(accountId, publicKey) {
+      queried.push(`${accountId}:${publicKey}`)
+      if (accountId === limited.implicitAccountId) {
+        return {
+          ...snapshot(accountId, '0'),
+          publicKey,
+          nonce: '1',
+          permission: {
+            kind: 'function-call',
+            allowanceRaw: null,
+            receiverId: 'app.near',
+            methodNames: []
+          }
+        }
+      }
+      if (accountId === foreign.implicitAccountId) {
+        return {
+          ...snapshot(accountId, '0'),
+          publicKey: foreign.publicKey,
+          nonce: '1',
+          permission: { kind: 'full-access' }
+        }
+      }
+      return {
+        ...snapshot(accountId, '0'),
+        publicKey,
+        nonce: '1',
+        permission: { kind: 'full-access' }
+      }
+    }
+  }
+  const result = await loadLedgerNearBoundAccounts({
+    selection: selection(identity),
+    generation: 5,
+    signal: new AbortController().signal,
+    rpc,
+    fetch: fastNear(identity.publicKey, [
+      identity.implicitAccountId,
+      bound.implicitAccountId,
+      limited.implicitAccountId,
+      foreign.implicitAccountId,
+      'rich.near',
+      '0x' + 'ab'.repeat(20)
+    ]),
+    importedAccountIds: new Set()
+  })
+  assert.equal(result.status, 'ready')
+  if (result.status !== 'ready') return
+  assert.deepEqual(
+    result.rows.map(row => [row.kind, row.accountId, row.balanceYocto, row.imported]),
+    [
+      ['implicit', identity.implicitAccountId, '3', false],
+      ['bound-implicit', bound.implicitAccountId, '8', false],
+      ['named', 'rich.near', '5', false]
+    ]
+  )
+  const opened = openLedgerNearBound({ status: 'idle' }, selection(identity))
+  const ready = applyLedgerNearBoundResult(opened, { ...result, generation: 1 })
+  assert.deepEqual(selectedLedgerNearBoundAccountIds(ready), [identity.implicitAccountId])
+  const checked = toggleLedgerNearBoundAccount(ready, bound.implicitAccountId)
+  assert.deepEqual(selectedLedgerNearBoundAccountIds(checked), [
+    identity.implicitAccountId,
+    bound.implicitAccountId
+  ])
+
+  await assertLedgerNearDelegatedFullAccess({
+    publicKey: identity.publicKey,
+    implicitAccountId: identity.implicitAccountId,
+    accountIds: [identity.implicitAccountId, bound.implicitAccountId, 'rich.near'],
+    rpc,
+    signal: new AbortController().signal
+  })
+  await assert.rejects(
+    () =>
+      assertLedgerNearDelegatedFullAccess({
+        publicKey: identity.publicKey,
+        implicitAccountId: identity.implicitAccountId,
+        accountIds: [limited.implicitAccountId],
+        rpc,
+        signal: new AbortController().signal
+      }),
+    /Ledger account changed/
+  )
 })

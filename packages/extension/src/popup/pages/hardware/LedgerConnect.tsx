@@ -997,6 +997,9 @@ export function LedgerConnect() {
         expectedAccounts: selectedAccounts.current,
         zcashPreview: selectedZcashPreview.current,
         nearAccountIds: nearAccountIds.current,
+        ...(pickerFamily === 'near' || current.families.includes('near')
+          ? { nearRpc: await openNearBoundRpc(network, controller.signal) }
+          : {}),
         alignedIndex: importAlignedIndex(),
         existing: existingCredential,
         signal: controller.signal,

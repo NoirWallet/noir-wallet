@@ -13,7 +13,8 @@ import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/so
 import {
   LedgerHardwareProvisioningCoordinator,
   newLedgerZcashIdentity,
-  repairLedgerNamedNearImplicitAddresses
+  repairLedgerNamedNearImplicitAddresses,
+  storageNeedsLedgerNamedNearImplicitRepair
 } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
 import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
@@ -715,6 +716,27 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
     })),
     [{ value: nearAccount.address, preferredForReceive: true }]
   )
+  assert.equal(storageNeedsLedgerNamedNearImplicitRepair(implicitSnapshot), false)
+
+  const boundId = 'cd'.repeat(32)
+  const boundStorage = new MemoryStorage()
+  const bound = await new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: new InMemoryCredentialRepository(),
+    storageRepository: boundStorage,
+    now: () => 1_700_000_000_000
+  }).provision(input(credential([{ ...nearAccount, nearAccountId: boundId }])))
+  const boundSnapshot = await boundStorage.getSnapshot(bound.generationId)
+  assert.equal(nearChain(boundSnapshot, boundId).identity.value, boundId)
+  assert.deepEqual(
+    nearAddresses(boundSnapshot, boundId).map(item => ({
+      value: item.value,
+      preferredForReceive: item.preferredForReceive
+    })),
+    [
+      { value: boundId, preferredForReceive: true },
+      { value: nearAccount.address, preferredForReceive: false }
+    ]
+  )
 })
 
 it('backfills a named Ledger NEAR implicit address and stays idempotent', async () => {
@@ -734,6 +756,7 @@ it('backfills a named Ledger NEAR implicit address and stays idempotent', async 
   )
   stripped.manifest.counts.addresses = stripped.addresses.length
   storageRepository.snapshots.set(created.generationId, stripped)
+  assert.equal(storageNeedsLedgerNamedNearImplicitRepair(stripped), true)
 
   const repaired = await repairLedgerNamedNearImplicitAddresses({
     storageRepository,
@@ -764,6 +787,44 @@ it('backfills a named Ledger NEAR implicit address and stays idempotent', async 
   assert.equal(repeated.repaired, false)
   assert.equal(repeated.generationId, repaired.generationId)
   assert.equal(storageRepository.pointer.generationId, repaired.generationId)
+
+  const boundId = 'cd'.repeat(32)
+  const boundStorage = new MemoryStorage()
+  const boundCredentials = new InMemoryCredentialRepository()
+  const boundCoordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: boundCredentials,
+    storageRepository: boundStorage,
+    now: () => 1_700_000_000_000
+  })
+  const boundCreated = await boundCoordinator.provision(
+    input(credential([{ ...nearAccount, nearAccountId: boundId }]))
+  )
+  const boundStripped = structuredClone(await boundStorage.getSnapshot(boundCreated.generationId))
+  const boundChain = nearChain(boundStripped, boundId)
+  boundStripped.addresses = boundStripped.addresses.filter(
+    item => !(item.chainAccountId === boundChain.id && item.value === nearAccount.address)
+  )
+  boundStripped.manifest.counts.addresses = boundStripped.addresses.length
+  boundStorage.snapshots.set(boundCreated.generationId, boundStripped)
+  assert.equal(storageNeedsLedgerNamedNearImplicitRepair(boundStripped), false)
+  const boundRepaired = await repairLedgerNamedNearImplicitAddresses({
+    storageRepository: boundStorage,
+    credentialRepository: boundCredentials,
+    password: 'test-ledger-password',
+    now: () => 1_700_000_000_001
+  })
+  assert.equal(boundRepaired.repaired, true)
+  const boundRepairedSnapshot = await boundStorage.getSnapshot(boundRepaired.generationId)
+  assert.deepEqual(
+    nearAddresses(boundRepairedSnapshot, boundId).map(item => ({
+      value: item.value,
+      preferredForReceive: item.preferredForReceive
+    })),
+    [
+      { value: boundId, preferredForReceive: true },
+      { value: nearAccount.address, preferredForReceive: false }
+    ]
+  )
 })
 
 function ledgerCoordinator(storageRepository = new MemoryStorage()) {

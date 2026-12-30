@@ -1,7 +1,10 @@
 import type { NearAccessKeyChainId, NearResolvedSigner, NearWalletKey } from './access-keys/model'
-import { nearPublicKeyFromImplicitAccountId } from './identifiers'
-
-const IMPLICIT_NEAR_ACCOUNT_ID = /^[0-9a-f]{64}$/
+import {
+  isNearImplicitAccountId,
+  nearImplicitAccountIdFromPublicKey,
+  nearPublicKeyFromImplicitAccountId,
+  parseNearPublicKey
+} from './identifiers'
 
 export function readStoredNearImplicitAddress(
   addresses: readonly {
@@ -9,14 +12,48 @@ export function readStoredNearImplicitAddress(
     readonly scheme: string
     readonly value: string
   }[],
-  chainAccountId: string
+  chainAccountId: string,
+  identity: string,
+  signingPublicKey?: string
 ): string | undefined {
-  return addresses.find(
-    address =>
-      address.chainAccountId === chainAccountId &&
-      address.scheme === 'near' &&
-      IMPLICIT_NEAR_ACCOUNT_ID.test(address.value)
-  )?.value
+  const stored = addresses
+    .filter(
+      address =>
+        address.chainAccountId === chainAccountId &&
+        address.scheme === 'near' &&
+        isNearImplicitAccountId(address.value)
+    )
+    .map(address => address.value)
+  const derivedFromKey = derivedImplicitFromSigningKey(signingPublicKey)
+  if (derivedFromKey !== undefined) {
+    const match = stored.find(value => value === derivedFromKey)
+    if (match !== undefined) return match
+    if (isNearImplicitAccountId(identity) && identity !== derivedFromKey) {
+      throw new Error('NEAR bound implicit account is missing its derived implicit address')
+    }
+    return undefined
+  }
+  if (isNearImplicitAccountId(identity)) {
+    const others = stored.filter(value => value !== identity)
+    if (others.length === 1) return others[0]
+    if (others.length > 1) {
+      throw new Error('NEAR account has ambiguous derived implicit addresses')
+    }
+    if (stored.includes(identity)) return identity
+    return undefined
+  }
+  if (stored.length === 1) return stored[0]
+  if (stored.length === 0) return undefined
+  throw new Error('NEAR account has ambiguous derived implicit addresses')
+}
+
+function derivedImplicitFromSigningKey(signingPublicKey: string | undefined): string | undefined {
+  if (signingPublicKey === undefined) return undefined
+  try {
+    return nearImplicitAccountIdFromPublicKey(parseNearPublicKey(signingPublicKey))
+  } catch {
+    return undefined
+  }
 }
 
 /**
