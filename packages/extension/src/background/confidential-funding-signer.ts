@@ -12,7 +12,8 @@ import { parseNearAccountId } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
 import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
-import { encodeNearFunctionArgs } from '@/infrastructure/chains/near/near-rpc-codecs'
+import { encodeNearFunctionArgs, isRecord } from '@/infrastructure/chains/near/near-rpc-codecs'
+import { waitForDelayOrAbort } from '@/lib/async-utils'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import type {
   NearCommitBroadcastRpc,
@@ -41,6 +42,8 @@ import type { EvmTransactionSigning } from '@/infrastructure/keyring/evm-transac
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const INTENTS_CONTRACT = 'intents.near'
 const ADD_PUBLIC_KEY_GAS = '30000000000000'
+const INTENTS_PUBLIC_KEY_WAIT_MS = 10_000
+const INTENTS_PUBLIC_KEY_POLL_MS = 500
 
 export interface ConfidentialNearSigningContext extends ActiveEvmPortfolioContext {
   readonly accountIndex: number
@@ -611,7 +614,11 @@ export class ConfidentialFundingSigner {
       if (signed.kind !== 'signed-payload' || signed.payload.encoding !== 'base64') {
         throw new Error('NEAR add_public_key signature is invalid')
       }
-      await near.rpc.broadcastSignedTransactionAndWait(signed.payload.value)
+      const committed = await near.rpc.broadcastSignedTransactionAndWait(signed.payload.value)
+      const status = committed.status
+      if (!isRecord(status) || 'Failure' in status || typeof status.SuccessValue !== 'string') {
+        throw new Error('NEAR add_public_key transaction failed')
+      }
     } finally {
       if (!consumed) {
         await near.client
@@ -619,8 +626,13 @@ export class ConfidentialFundingSigner {
           .catch(() => {})
       }
     }
-    if (!(await this.nearHasPublicKey(identity.address, publicKey))) {
-      throw new Error('NEAR Intents public key was not registered')
+    const deadline = Date.now() + INTENTS_PUBLIC_KEY_WAIT_MS
+    while (!(await this.nearHasPublicKey(identity.address, publicKey))) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw new Error('NEAR Intents public key was not registered')
+      }
+      await waitForDelayOrAbort(Math.min(INTENTS_PUBLIC_KEY_POLL_MS, remaining))
     }
   }
 

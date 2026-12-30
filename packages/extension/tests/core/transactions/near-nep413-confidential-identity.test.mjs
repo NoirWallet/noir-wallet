@@ -63,6 +63,8 @@ function createNearSigner({
   accountIndex = 0,
   pea = PEA,
   hasKey = false,
+  delayFinalViews = 0,
+  commitFailure = false,
   loadContext,
   execution
 }) {
@@ -71,6 +73,7 @@ function createNearSigner({
   let broadcasts = 0
   let derives = 0
   let registered = hasKey
+  let remainingDelayedViews = delayFinalViews
   const signature = Buffer.from(new Uint8Array(64).fill(7)).toString('base64')
   const client = {
     async deriveNearPea() {
@@ -106,15 +109,23 @@ function createNearSigner({
       if (contract !== 'intents.near' || method !== 'has_public_key') {
         throw new Error('unexpected NEAR view')
       }
-      return registered
+      if (!registered) return false
+      if (remainingDelayedViews > 0) {
+        remainingDelayedViews -= 1
+        return false
+      }
+      return true
     },
     async getAccessKey() {
       return { nonce: '4', blockHash: 'block-hash', permission: { kind: 'full-access' } }
     },
     async broadcastSignedTransactionAndWait() {
       broadcasts += 1
+      if (commitFailure) {
+        return { status: { Failure: { error_message: 'add_public_key failed' } } }
+      }
       registered = true
-      return {}
+      return { status: { SuccessValue: '' } }
     }
   }
   const signer = new ConfidentialFundingSigner(
@@ -323,6 +334,40 @@ test('implicit NEAR accounts skip add_public_key and named accounts register a m
   })
   expect(named.counts()).toMatchObject({ views: 3, broadcasts: 1 })
   expect(named.prepares.filter(payload => payload.kind === 'near-transaction')).toHaveLength(1)
+})
+
+test('named NEAR accounts wait until a delayed Intents public key becomes visible', async () => {
+  const named = createNearSigner({
+    address: NAMED,
+    source: { kind: 'software' },
+    delayFinalViews: 1
+  })
+  const identity = await named.signer.resolveIdentity('near:mainnet')
+  const signed = await named.signer.signMessage({
+    identity,
+    chainId: 'near:mainnet',
+    payload: authEnvelope(NAMED)
+  })
+  expect(signed.standard).toBe('nep413')
+  expect(named.counts().broadcasts).toBe(1)
+  expect(named.prepares.filter(payload => payload.kind === 'near-transaction')).toHaveLength(1)
+})
+
+test('named NEAR accounts report a failed add_public_key commit', async () => {
+  const named = createNearSigner({
+    address: NAMED,
+    source: { kind: 'software' },
+    commitFailure: true
+  })
+  const identity = await named.signer.resolveIdentity('near:mainnet')
+  await expect(
+    named.signer.signMessage({
+      identity,
+      chainId: 'near:mainnet',
+      payload: authEnvelope(NAMED)
+    })
+  ).rejects.toThrow('NEAR add_public_key transaction failed')
+  expect(named.counts().broadcasts).toBe(1)
 })
 
 test('rejects hardware and non-zero imported NEAR keys before deriving a confidential identity', async () => {

@@ -4,6 +4,7 @@ import {
 } from '@/core/services/confidential-funding/confidential-external-deposit'
 import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
 import type { Translator } from '@/i18n/translator'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { classifyError } from '@/lib/errors'
 import { ConfidentialFundingApiError, isRecord } from './confidential-http'
 
@@ -35,5 +36,7 @@ export function shieldReceiveFailureMessage(error: unknown, t: Translator): stri
     if (error.message === INVALID_QUOTE) return t('portfolio.receiveVerificationFailed')
     return t('portfolio.receiveAddressFailed')
   }
-  return externalShieldDepositFailureMessage(error)
+  const message = externalShieldDepositFailureMessage(error)
+  const shortage = readNearBalanceShortage(message)
+  return shortage ? t('swap.notEnoughNear', shortage) : message
 }

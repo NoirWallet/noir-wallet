@@ -37,8 +37,11 @@ import {
   hasExternalShieldDepositFunding,
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
-  projectExternalShieldDepositActivityGraph
+  projectExternalShieldDepositActivityGraph,
+  externalShieldDepositFailureMessage
 } from '../../../src/core/services/confidential-funding/confidential-external-deposit.ts'
+import { shieldReceiveFailureMessage } from '../../../src/services/confidential/shield-receive.ts'
+import { createTranslator, english } from '../../../src/i18n/translator.ts'
 
 import {
   aggregateConfidentialSettlement,
@@ -4581,4 +4584,24 @@ test('Shield spends quote the Shield principal when the asset chain cannot be re
     })
   ).rejects.toThrow('Wallet cannot resolve eip155:8453')
   expect(resolvedChains).toContain('eip155:8453')
+})
+
+test('Shield Receive keeps a NEAR balance shortage instead of a provider connection error', () => {
+  const shortage = Object.assign(
+    new Error('Not enough NEAR. Available 0 NEAR. Required 0.03092 NEAR.'),
+    { depositStage: 'authorization' }
+  )
+  expect(externalShieldDepositFailureMessage(shortage)).toBe(shortage.message)
+  expect(shieldReceiveFailureMessage(shortage, english)).toBe(shortage.message)
+  expect(shieldReceiveFailureMessage(shortage, createTranslator('zh-TW'))).toBe(
+    'NEAR 不足。可用 0 NEAR，需要 0.03092 NEAR。'
+  )
+  expect(
+    shieldReceiveFailureMessage(
+      Object.assign(new Error('NEAR Intents public key was not registered'), {
+        depositStage: 'authorization'
+      }),
+      english
+    )
+  ).toBe('Could not connect this account to the provider. Try again.')
 })

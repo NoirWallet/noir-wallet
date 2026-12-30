@@ -17,6 +17,7 @@ import {
   type TransactionGraph
 } from '@/core/transactions/domain'
 import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
+import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 
 export interface ExternalShieldDeposit {
   readonly schemaVersion: 1
@@ -247,6 +248,7 @@ export function externalShieldDepositFailureMessage(error: unknown): string {
     message === 'External Shield deposit requires a transparent Zcash refund address'
   )
     return 'A receiving address is unavailable for this account on the selected network.'
+  if (readNearBalanceShortage(message)) return message
   const stage = (error as { depositStage?: unknown } | null)?.depositStage
   if (stage === 'account')
     return 'Could not access this account. Unlock your wallet again and retry.'
