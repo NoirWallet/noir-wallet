@@ -95,21 +95,21 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   )
   if (contentScript !== undefined) return contentScript
 
-  if (!isTrustedExtensionSender(sender, chrome.runtime.id)) {
+  if (isTrustedExtensionSender(sender, chrome.runtime.id)) {
+    const extensionHandled = dispatchRuntimeHandler(
+      extensionHandlers,
+      runtimeMessage,
+      sender,
+      sendResponse
+    )
+    if (extensionHandled !== undefined) return extensionHandled
+  } else if (runtimeMessage.type !== 'GET_NETWORK_MODE') {
     if (runtimeMessage.type === 'WORKER_RPC') {
       sendResponse({ error: 'Unauthorized Worker RPC sender' })
       return true
     }
     return false
   }
-
-  const extensionHandled = dispatchRuntimeHandler(
-    extensionHandlers,
-    runtimeMessage,
-    sender,
-    sendResponse
-  )
-  if (extensionHandled !== undefined) return extensionHandled
 
   if (PASS_THROUGH_TYPES.has(runtimeMessage.type)) {
     return false
