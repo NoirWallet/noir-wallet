@@ -633,7 +633,6 @@ export function QuoteAssetRow({
                 prefix={direction === 'pay' ? '-' : '+'}
                 className="max-w-full justify-start gap-1 font-sans tabular-nums"
               />
-              1
             </div>
             <p className="mt-0.5 text-sm text-muted">
               {fiatValue === undefined
