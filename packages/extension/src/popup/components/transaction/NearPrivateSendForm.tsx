@@ -55,11 +55,9 @@ import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
 import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
-  nearGasStationPreviewFundingAmount,
-  resolveFormGasPayerBalanceNotice,
-  useGasStationFormFeeBalance,
-  useGasStationPayment,
-  useGasStationSupport
+  NetworkFee,
+  type NetworkFeeHandle,
+  type NetworkFeeState
 } from '@/popup/pages/gas-station/gas-panel'
 import { useWalletStore } from '@/store/wallet-store'
 
@@ -118,18 +116,8 @@ export function NearPrivateSendForm({
   const chain = selection.chain
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
-  const networkMode = useWalletStore(state => state.currentNetwork)
-  const gasStationSupported = useGasStationSupport({
-    chainId: chain.chain.id,
-    family: chain.chain.family,
-    sourceDomain: source === 'incognito' ? 'private' : 'public'
-  })
-  const gas = useGasStationPayment({
-    active: source === 'main',
-    intentKey: `${asset.asset.id}:${initialRecipient}:${initialAmount}`,
-    chainId: chain.chain.id
-  })
-  const lastNearDebit = useRef<NearTransferReview['debit'] | null>(null)
+  const feeRef = useRef<NetworkFeeHandle>(null)
+  const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
   const networkName = formatPortfolioNetworkName(chain)
   const [recipient, setRecipient] = useState(initialRecipient)
   const [amount, setAmount] = useState(initialAmount)
@@ -143,6 +131,8 @@ export function NearPrivateSendForm({
     readonly recipient: string
     readonly amountRaw: string
     readonly depositAddress: string
+    readonly deadline: string
+    readonly quote: unknown
   } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const reviewRef = useRef(review)
@@ -212,7 +202,7 @@ export function NearPrivateSendForm({
     spendable
   })
   const portfolio = usePortfolioSnapshot(walletId, accountId, {
-    enabled: source === 'main' && gasStationSupported,
+    enabled: source === 'incognito',
     focusedChainId: chain.chain.id
   })
   const nativeFeeAsset =
@@ -224,37 +214,6 @@ export function NearPrivateSendForm({
     ? (review.prepared.graph.root.intent?.networkFee?.amountRaw ??
       review.prepared.debit.maximumFeeRaw)
     : null
-  const nearFundingAmount =
-    lastNearDebit.current && reviewFeeRaw
-      ? nearGasStationPreviewFundingAmount({
-          nativeBalance: nativeAvailableRaw,
-          nativePrincipal: asset.asset.kind === 'native' ? (amountRaw ?? '0') : '0',
-          maximumNetworkFee: lastNearDebit.current.maximumFeeRaw,
-          storageReserve: lastNearDebit.current.storageReserveRaw,
-          attachedDeposits: lastNearDebit.current.attachedDepositsRaw
-        })
-      : null
-  const stationFee = useGasStationFormFeeBalance({
-    enabled: source === 'incognito' && gasStationSupported && Boolean(reviewFeeRaw) && !preparing,
-    walletId,
-    networkMode,
-    chainId: chain.chain.id,
-    feeAmountRaw: nearFundingAmount ?? reviewFeeRaw,
-    nativeDecimals: 24,
-    feeLoading: preparing,
-    payer: gas.payer
-  })
-  const gasStationNotice =
-    source === 'incognito' && gasStationSupported && reviewFeeRaw && !preparing
-      ? resolveFormGasPayerBalanceNotice({
-          gasStationSupported: true,
-          nativeSymbol: 'NEAR',
-          nativeAvailableRaw,
-          feeRaw: nearFundingAmount ?? reviewFeeRaw,
-          stationAvailable: stationFee.available,
-          stationFreezeUsd: stationFee.freezeUsd
-        })
-      : null
   const accountMessage =
     accountState.status === 'loading'
       ? 'Loading account...'
@@ -318,8 +277,7 @@ export function NearPrivateSendForm({
           { ...rheaQuoteTerms(quoted.quote), sourceAmount: amountRaw }
         ),
         {
-          replace: true,
-          state: { gasPayer: gas.payer }
+          replace: true
         }
       )
     } catch (caught) {
@@ -400,12 +358,13 @@ export function NearPrivateSendForm({
         setError(textFailure(PRIVATE_PREPARE_ERROR))
         return
       }
-      lastNearDebit.current = prepared.debit
       setReview({
         prepared,
         recipient: parsedRecipient,
         amountRaw,
-        depositAddress: funded.route.intentsDeposit.depositAddress
+        depositAddress: funded.route.intentsDeposit.depositAddress,
+        deadline: funded.route.quoteRequest.deadline,
+        quote
       })
       prepared = null
     } catch (caught) {
@@ -419,6 +378,7 @@ export function NearPrivateSendForm({
   }
 
   const closeReview = async () => {
+    feeRef.current?.dismiss()
     const current = review
     setReview(null)
     if (current) {
@@ -445,6 +405,58 @@ export function NearPrivateSendForm({
     } finally {
       setApproving(false)
     }
+  }
+
+  const confirmSend = async () => {
+    if (!review) return
+    const funded = await feeRef.current?.confirm({
+      payWithWallet: approveSend,
+      station: {
+        continuation: {
+          kind: 'near-private-send',
+          source,
+          assetId: asset.asset.id,
+          amountRaw: review.amountRaw,
+          recipient: review.recipient,
+          slippageTolerance: NEAR_PRIVATE_SEND_SLIPPAGE_BPS,
+          deadline: review.deadline,
+          quote: review.quote,
+          sourceAddress: review.prepared.graph.root.intent?.sender?.address ?? ''
+        },
+        activity: {
+          kind: 'transfer',
+          senderAddress: review.prepared.graph.root.intent?.sender?.address ?? '',
+          recipientAddress: review.recipient,
+          recipientChainId: chain.chain.id,
+          assetId: asset.asset.id,
+          amountRaw: review.amountRaw,
+          feeAssetId: nativeFeeAsset?.asset.id ?? asset.asset.id,
+          feeLimitRaw: reviewFeeRaw ?? '0'
+        },
+        expiresAt: Date.now() + 10 * 60_000,
+        beforeFund: async () => {
+          await nearWalletClient
+            .rejectTransfer(review.prepared.graph.root.id)
+            .catch(() => undefined)
+        },
+        // The transfer was rejected before funding, so a retry needs a new review.
+        onFundFailed: () => setReview(current => (current === review ? null : current)),
+        onComplete: async task => {
+          if (task?.result?.kind === 'near-private-send' && task.result.graph) {
+            setReview(null)
+            onSubmitted({
+              status:
+                task.result.status === 'signed-pending-broadcast'
+                  ? 'signed-pending-broadcast'
+                  : 'broadcast',
+              graph: task.result.graph
+            } as NearTransferSubmission)
+          }
+        },
+        describeError: caught => getNearSendApprovalError(caught)
+      }
+    })
+    if (funded?.error) setError(textFailure(funded.error))
   }
 
   const quoteNotice =
@@ -596,9 +608,9 @@ export function NearPrivateSendForm({
       review={{
         titleId: 'near-private-send-review-title',
         description: 'Review the NEAR recipient and network fee before signing.',
-        approving,
+        approving: approving || Boolean(feeState?.submission),
         onCancel: () => void closeReview(),
-        onConfirm: () => void approveSend(),
+        onConfirm: () => void confirmSend(),
         review:
           review && reviewAmounts
             ? {
@@ -640,7 +652,37 @@ export function NearPrivateSendForm({
                   { label: 'Network', content: networkName },
                   {
                     label: 'Network fee',
-                    content: <AmountDisplay value={reviewAmounts.fee} symbol="NEAR" profile="fee" />
+                    content: (
+                      <NetworkFee
+                        ref={feeRef}
+                        transaction={{
+                          intentKey: `${chain.chain.id}:${asset.asset.id}:${review.recipient}:${review.amountRaw}`,
+                          chainId: chain.chain.id,
+                          family: chain.chain.family,
+                          sourceDomain: 'private',
+                          assetKind: asset.asset.kind,
+                          amountRaw: review.amountRaw,
+                          action: {
+                            kind: 'near-transfer',
+                            transactionId: review.prepared.graph.root.id
+                          },
+                          sourceAddress:
+                            review.prepared.graph.root.intent?.sender?.address ?? sendingAddress,
+                          nativeAvailableRaw,
+                          nativePrincipalRaw:
+                            asset.asset.kind === 'native'
+                              ? review.amountRaw
+                              : review.prepared.debit.attachedDepositsRaw,
+                          nativeSymbol: 'NEAR',
+                          nativeDecimals: 24
+                        }}
+                        fee={
+                          reviewFeeRaw ? { raw: reviewFeeRaw, symbol: 'NEAR', decimals: 24 } : null
+                        }
+                        loading={preparing}
+                        onStateChange={setFeeState}
+                      />
+                    )
                   },
                   ...(reviewAmounts.total === null
                     ? []
@@ -652,10 +694,12 @@ export function NearPrivateSendForm({
                       ])
                 ],
                 confirmLabel: 'Confirm',
-                confirmDisabled: Boolean(gasStationNotice),
-                error: gasStationNotice ? (
-                  <TransactionNotice message={gasStationNotice} tone="warning" className="mt-3" />
-                ) : undefined
+                confirmDisabled: Boolean(feeState?.blocked),
+                error: feeState?.notice ? (
+                  <TransactionNotice message={feeState.notice} tone="warning" className="mt-3" />
+                ) : undefined,
+                submissionTitle: feeState?.submission?.submissionTitle,
+                submissionDescription: feeState?.submission?.submissionDescription
               }
             : null
       }}

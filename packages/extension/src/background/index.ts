@@ -253,6 +253,7 @@ import {
   scopedGasStationApiFor
 } from './gas-station'
 import { handleGasStationMerge, handleGasStationSourceBalance } from './gas-station-merge'
+import { handleNearGasStationFundingMessage } from './near-gas-station-funding'
 import { signGasStationGasRequest } from './gas-station-signer'
 import {
   GAS_STATION_FUNDING_ALARM,
@@ -3699,6 +3700,29 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (runtimeMessage.type === 'READ_NEAR_GAS_STATION_FUNDING') {
+    handleNearGasStationFundingMessage(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending,
+      readQuote: async quoteHandle => {
+        if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
+        return rheaSwapService.readQuoteSecurityContext(quoteHandle)
+      },
+      readPendingSwapDeposits: async quoteHandle =>
+        swapActions ? swapActions.readNearPendingDeposits(quoteHandle) : null,
+      readPendingNearTransfer: async transactionId => {
+        if (!nearTransferController) return null
+        return nearTransferController.getPendingApproval(transactionId)
+      },
+      readConfidentialPlan: async planId => {
+        if (!confidentialFundingCoordinator) throw new Error('Shield funding is unavailable')
+        return confidentialFundingCoordinator.getPlan(planId)
+      },
+      readEndpointSettings: () => chainEndpointSettingsCoordinator.read()
+    })
+    return true
+  }
+
   if (runtimeMessage.type === 'GAS_STATION_SOURCE_BALANCE') {
     handleGasStationSourceBalance(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
@@ -5746,12 +5770,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                             parseRheaSwapTransactionBinding(message.binding)
                           )
                           if (!binding) throw new Error('Swap binding is unavailable')
-                          return actions.prepare(
-                            handle,
-                            binding,
-                            mode,
-                            message.stationPaysGas === true ? { stationPaysGas: true } : undefined
-                          )
+                          return actions.prepare(handle, binding, mode, { stationPaysGas: true })
                         })
                       }
                       return runWithSigningHost(sender, () =>
@@ -5921,14 +5940,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             message.intent,
             message.feeSelection,
             message.executionMode,
-            message.stationPaysGas
+            true
           )
         : message.type === 'ESTIMATE_EVM_CONTRACT_CALL_FEE'
           ? evmTransferRouter.estimateContractCallFee(
               message.intent,
               message.feeSelection,
               message.executionMode,
-              message.stationPaysGas
+              true
             )
           : message.type === 'PREPARE_EVM_TRANSFER'
             ? (async () => {
@@ -5954,7 +5973,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                   message.feeSelection ?? message.feeTier,
                   message.executionMode,
                   message.rheaSwapBinding,
-                  debugRequestId
+                  debugRequestId,
+                  undefined,
+                  undefined,
+                  undefined,
+                  true
                 )
               })()
             : message.type === 'PREPARE_EVM_CONTRACT_CALL'
@@ -5963,7 +5986,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                   message.feeSelection ?? message.feeTier,
                   message.rheaSwapBinding,
                   message.executionMode,
-                  debugRequestId
+                  debugRequestId,
+                  undefined,
+                  undefined,
+                  undefined,
+                  undefined,
+                  true
                 )
               : message.type === 'ESTIMATE_EVM_REPLACEMENT_FEE'
                 ? evmTransferRouter.estimateReplacementFee(
@@ -6145,7 +6173,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const operation =
       message.type === 'PREPARE_NEAR_TRANSFER'
         ? nearController.prepare(message.intent, message.nearIntentsBinding, {
-            stationPaysGas: message.stationPaysGas === true
+            stationPaysGas: true
           })
         : message.type === 'GET_PENDING_NEAR_TRANSFER'
           ? nearController.getPendingApproval(message.transactionId)

@@ -260,6 +260,7 @@ function NearSendBranch({
             : { amountRaw, details: { registrationDepositRaw } }
         },
         registrationDepositRaw: nearTokenRegistrationDepositRaw,
+        attachedDepositsRaw: value => value.debit.attachedDepositsRaw,
         matchesReview: matchesNearReview,
         reviewSender: value => value.review.summary.fields.signerId,
         prepareError: (prepareFailure, networkName) => {

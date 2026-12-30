@@ -229,7 +229,7 @@ export class GasStationFundingCoordinator {
         ? await this.options.continueTask(current)
         : await continueGasStationFunding(current, this.options.continuation)
       const result =
-        continued.kind === 'public-send'
+        continued.kind === 'public-send' || continued.kind === 'near-private-send'
           ? {
               ...continued,
               graph:
@@ -416,6 +416,7 @@ function parseStartInput(value: GasStationFundingStartInput): GasStationFundingS
   }
   if (
     value.continuation.kind !== 'public-send' &&
+    value.continuation.kind !== 'near-private-send' &&
     value.continuation.kind !== 'swap' &&
     value.continuation.kind !== 'confidential'
   ) {

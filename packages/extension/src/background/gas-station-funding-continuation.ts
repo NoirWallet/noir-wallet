@@ -87,6 +87,7 @@ async function continueNearPublicSend(
       },
       undefined,
       {
+        stationPaysGas: true,
         existingTransactionId: task.transactionId,
         existingSegmentId: task.segmentId
       }
@@ -113,6 +114,64 @@ async function continueNearPublicSend(
   )
   return {
     kind: 'public-send',
+    transactionId: approved.graph.root.id,
+    transactionHash: originHash(approved.graph),
+    status: approved.status,
+    graph: approved.graph
+  }
+}
+
+async function continueNearPrivateSend(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<GasStationFundingResult> {
+  if (task.continuation.kind !== 'near-private-send') {
+    throw new Error('Invalid private send continuation')
+  }
+  const near = deps.near()
+  if (!near) throw new Error('NEAR transfers are unavailable')
+  const continuation = task.continuation
+  const prepare = () =>
+    near.prepare(
+      {
+        kind: 'near-private-send',
+        source: continuation.source,
+        assetId: continuation.assetId,
+        amountRaw: continuation.amountRaw,
+        recipient: continuation.recipient,
+        slippageTolerance: continuation.slippageTolerance,
+        deadline: continuation.deadline,
+        quote: continuation.quote
+      },
+      undefined,
+      {
+        stationPaysGas: true,
+        existingTransactionId: task.transactionId,
+        existingSegmentId: task.segmentId
+      }
+    )
+  let prepared
+  try {
+    prepared = await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
+    prepared = await prepare()
+  }
+  const signerId =
+    prepared.review.summary.schema === 'near.transaction.v1' &&
+    'signerId' in prepared.review.summary.fields
+      ? prepared.review.summary.fields.signerId
+      : null
+  if (signerId !== continuation.sourceAddress) {
+    await near.reject(prepared.graph.root.id).catch(() => {})
+    throw new Error('Check the sending account and review the transfer again.')
+  }
+  const approved = await near.approve(
+    prepared.graph.root.id,
+    prepared.review.payloadFingerprint.digestHex
+  )
+  return {
+    kind: 'near-private-send',
     transactionId: approved.graph.root.id,
     transactionHash: originHash(approved.graph),
     status: approved.status,
@@ -189,7 +248,8 @@ async function continueConfidential(
   const request = {
     ...task.continuation.request,
     reservedPlanId: task.continuation.planId,
-    gasStationBuffer: true
+    gasStationBuffer: true,
+    ...(task.chainId.startsWith('near:') ? { stationPaysGas: true } : {})
   } as PrepareConfidentialFundingInput
   let review = await coordinator.prepare(request)
   if (review.phase !== 'prepared') review = await coordinator.prepare(request)
@@ -220,7 +280,9 @@ async function continueNearSwap(
   await rhea.readQuoteView(continuation.quoteHandle)
   await actions.cancel(continuation.quoteHandle).catch(() => {})
   const prepare = () =>
-    actions.prepare(continuation.quoteHandle, continuation.binding, continuation.executionMode)
+    actions.prepare(continuation.quoteHandle, continuation.binding, continuation.executionMode, {
+      stationPaysGas: true
+    })
   let prepared
   try {
     prepared = await prepare()
@@ -231,7 +293,8 @@ async function continueNearSwap(
   const confirmed = await actions.confirm(
     continuation.quoteHandle,
     prepared.review.payloadFingerprint,
-    async () => {}
+    async () => {},
+    { stationPaysGas: true }
   )
   const graph = 'graph' in confirmed ? confirmed.graph : undefined
   const transactionId =
@@ -453,6 +516,7 @@ async function continueSwap(
   }
 
   const started = deps.now()
+  let approvalConfirmed = false
   while (deps.now() - started < 60_000) {
     const allowance = await router.getTokenAllowance(
       continuation.sourceChainId,
@@ -461,8 +525,22 @@ async function continueSwap(
       continuation.sourceAddress,
       continuation.executionMode
     )
-    if (BigInt(allowance) >= BigInt(requiredApproval.amountRaw)) break
+    if (BigInt(allowance) >= BigInt(requiredApproval.amountRaw)) {
+      approvalConfirmed = true
+      break
+    }
     await new Promise(resolve => setTimeout(resolve, 2_500))
+  }
+  // A swap without its allowance reverts and wastes gas. Return the approval so the popup can keep
+  // tracking it and ask for a new swap review once it confirms.
+  if (!approvalConfirmed) {
+    return {
+      kind: 'swap',
+      transactionId: approved.graph.root.id,
+      transactionHash: originHash(approved.graph),
+      status: approved.status,
+      approvalPending: true
+    }
   }
   const prepared = await prepareSwap()
   const swapApproved = await approvePrepared(
@@ -478,8 +556,7 @@ async function continueSwap(
     kind: 'swap',
     transactionId: swapApproved.graph.root.id,
     transactionHash: originHash(swapApproved.graph),
-    status: swapApproved.status,
-    approvalPending: true
+    status: swapApproved.status
   }
 }
 
@@ -492,6 +569,7 @@ export async function continueGasStationFunding(
     throw new Error('The reviewed transaction expired. Review it again.')
   }
   if (task.continuation.kind === 'public-send') return continuePublicSend(task, deps)
+  if (task.continuation.kind === 'near-private-send') return continueNearPrivateSend(task, deps)
   if (task.continuation.kind === 'confidential') return continueConfidential(task, deps)
   return continueSwap(task, deps)
 }

@@ -343,6 +343,13 @@ export async function prepareNearIntentsDeposit(
     maximumFee + storageReserve + plan.nativeAttachedYocto,
     'NEAR total debit'
   )
+  // Attached wrap and storage deposits are principal. Gas Station never covers them.
+  if (plan.nativeAttachedYocto > balance) {
+    throw new NearTransferError(
+      'insufficient-funds',
+      formatNearBalanceShortage(balance.toString(), totalRequired.toString())
+    )
+  }
   if (input.stationPaysGas !== true && (amount > maximum || totalRequired > balance)) {
     throw new NearTransferError(
       'insufficient-funds',
@@ -901,10 +908,15 @@ export async function prepareNearConfidentialFungibleDeposit(
     maximumFee + storageReserve + plan.nativeAttachedYocto,
     'NEAR total debit'
   )
-  if (
-    input.stationPaysGas !== true &&
-    totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
-  ) {
+  const senderBalance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
+  // Storage deposits attached to the token transfer are principal, not Gas.
+  if (plan.nativeAttachedYocto > senderBalance) {
+    throw new NearTransferError(
+      'insufficient-funds',
+      'NEAR balance cannot cover the fungible deposit fee and storage reserve'
+    )
+  }
+  if (input.stationPaysGas !== true && totalRequired > senderBalance) {
     throw new NearTransferError(
       'insufficient-funds',
       'NEAR balance cannot cover the fungible deposit fee and storage reserve'

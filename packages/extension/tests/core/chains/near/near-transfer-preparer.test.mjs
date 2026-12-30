@@ -435,6 +435,39 @@ test.describe('NEAR native transfer preparation', () => {
     ).rejects.toThrow(/nonce is exhausted/)
   })
 
+  test('requires the sender to fund token deposits even when Gas Station pays gas', async () => {
+    const prepare = (balance, registered) =>
+      prepareNearTokenTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        assetId: 'near:testnet/nep141:token.testnet',
+        signerId,
+        publicKey,
+        recipientId: receiverId,
+        contractId: 'token.testnet',
+        amountRaw: '1',
+        stationPaysGas: true,
+        rpc: harness({
+          getAccount: async accountId => account(accountId, balance.toString()),
+          getFungibleTokenBalance: async (contractId, accountId) => ({
+            contractId,
+            accountId,
+            amountRaw: '1',
+            blockHash,
+            blockHeight: 10
+          }),
+          isTransferRecipientRegistered: async () => registered
+        }).rpc
+      })
+    const registrationTotal = NEAR_STORAGE_DEPOSIT_YOCTO + 1n
+    await expect(prepare(registrationTotal - 1n, false)).rejects.toMatchObject({
+      code: 'insufficient-funds'
+    })
+    await expect(prepare(registrationTotal, false)).resolves.toMatchObject({ kind: 'token' })
+    await expect(prepare(0n, true)).rejects.toMatchObject({ code: 'insufficient-funds' })
+    await expect(prepare(1n, true)).resolves.toMatchObject({ kind: 'token' })
+  })
+
   test('prepares an exact NEP-141 ft_transfer only for a registered recipient', async () => {
     const contractId = 'token.testnet'
     const registrationReads = []

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { confidentialPlanNativePrincipalRaw } from '../../../../src/background/near-gas-station-funding.ts'
 import { expect } from '@playwright/test'
 
 import { BackgroundNearTransferController } from '../../../../src/background/near-transfer-controller.ts'
@@ -1191,4 +1192,112 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     false
   )
   expect(BigInt(registeredFee) < NEAR_FT_TRANSFER_GAS * minimumGasPrice).toBe(true)
+})
+
+test('defers only the Gas check when stationPaysGas is set and still rejects a principal shortfall', async () => {
+  // Gas Station funding must count exactly the deposits the preparer requires from the wallet.
+  const planPrincipal = preparedTransfer =>
+    confidentialPlanNativePrincipalRaw({ source: {}, preparedDeposit: { preparedTransfer } })
+  const registered = new Map([
+    [signerId, true],
+    [depositAddress, true]
+  ])
+  const gasOnly = {
+    calls: [],
+    balance: (oneNear + NEAR_FT_TRANSFER_DEPOSIT_YOCTO).toString(),
+    wrapped: '0',
+    registered
+  }
+  await expect(
+    prepareNearIntentsDeposit({
+      chainId,
+      accountIndex: 4,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: oneNear.toString(),
+      rpc: rpc({ ...gasOnly, calls: [] })
+    })
+  ).rejects.toMatchObject({ code: 'insufficient-funds' })
+  await expect(
+    prepareNearIntentsDeposit({
+      chainId,
+      accountIndex: 4,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: oneNear.toString(),
+      stationPaysGas: true,
+      rpc: rpc({ ...gasOnly, calls: [] })
+    }).then(planPrincipal)
+  ).resolves.toBe(gasOnly.balance)
+
+  const principalShort = {
+    calls: [],
+    balance: ((15n * oneNear) / 10n).toString(),
+    wrapped: '0',
+    registered
+  }
+  await expect(
+    prepareNearIntentsDeposit({
+      chainId,
+      accountIndex: 4,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: (2n * oneNear).toString(),
+      wrappedBalanceRaw: '0',
+      stationPaysGas: true,
+      rpc: rpc(principalShort)
+    })
+  ).rejects.toMatchObject({ code: 'insufficient-funds' })
+
+  const tokenGasOnly = {
+    calls: [],
+    balance: (NEAR_STORAGE_DEPOSIT_YOCTO + NEAR_FT_TRANSFER_DEPOSIT_YOCTO).toString(),
+    wrapped: '100000',
+    registered: new Map()
+  }
+  await expect(
+    prepareNearConfidentialFungibleDeposit({
+      chainId,
+      accountIndex: 4,
+      assetId: usdtAssetId,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: '100000',
+      rpc: rpc({ ...tokenGasOnly, calls: [] })
+    })
+  ).rejects.toMatchObject({ code: 'insufficient-funds' })
+  await expect(
+    prepareNearConfidentialFungibleDeposit({
+      chainId,
+      accountIndex: 4,
+      assetId: usdtAssetId,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: '100000',
+      stationPaysGas: true,
+      rpc: rpc({ ...tokenGasOnly, calls: [] })
+    }).then(planPrincipal)
+  ).resolves.toBe(tokenGasOnly.balance)
+  await expect(
+    prepareNearConfidentialFungibleDeposit({
+      chainId,
+      accountIndex: 4,
+      assetId: usdtAssetId,
+      signerId,
+      publicKey,
+      depositAddress,
+      amountRaw: '100000',
+      stationPaysGas: true,
+      rpc: rpc({
+        ...tokenGasOnly,
+        calls: [],
+        balance: (NEAR_STORAGE_DEPOSIT_YOCTO - 1n).toString()
+      })
+    })
+  ).rejects.toMatchObject({ code: 'insufficient-funds' })
 })

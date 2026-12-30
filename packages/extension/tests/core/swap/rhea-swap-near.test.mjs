@@ -1569,6 +1569,46 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
   ).rejects.toThrow(/^Not enough NEAR\. Available .+ NEAR\. Required .+ NEAR\.$/)
   expect(confirmHarness.calls.filter(call => call.startsWith('broadcast:'))).toEqual([])
   expect(confirmHarness.store.values.size).toBe(0)
+
+  // Gas Station defers only the prepaid gas check. A deposit shortfall still stops signing.
+  const deposits = 1_250_000_000_000_000_001_002n
+  for (const [confirmBalance, accepted] of [
+    [deposits, true],
+    [deposits - 1n, false]
+  ]) {
+    amountRaw = deposits.toString()
+    const station = createHarness({
+      rpc: {
+        ...unaffordableRpc,
+        async getAccount(accountId) {
+          return nearAccount(accountId, amountRaw)
+        }
+      },
+      signer: {
+        async confirm() {
+          station.calls.push('station-confirm')
+          throw new Error('signer reached')
+        }
+      }
+    })
+    const stationReview = await station.coordinator.prepare(
+      binding(true).quoteHandle,
+      binding(true),
+      'main',
+      { stationPaysGas: true }
+    )
+    await expect(
+      station.coordinator.readPendingNativeDeposits(binding(true).quoteHandle)
+    ).resolves.toBe(deposits.toString())
+    amountRaw = confirmBalance.toString()
+    await expect(
+      station.coordinator.confirm(binding(true).quoteHandle, stationReview.payloadFingerprint, {
+        validate: async () => {},
+        stationPaysGas: true
+      })
+    ).rejects.toThrow(accepted ? 'signer reached' : /^Not enough NEAR\./)
+    expect(station.calls.includes('station-confirm')).toBe(accepted)
+  }
 })
 
 test('native NEAR fails before signing when the account cannot pay the wrap', async () => {

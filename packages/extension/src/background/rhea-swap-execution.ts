@@ -209,7 +209,11 @@ export async function completeRheaSwapExecution(
   return Object.freeze(result)
 }
 
-type SwapApproval = { validate: () => Promise<void>; signal?: AbortSignal }
+type SwapApproval = {
+  validate: () => Promise<void>
+  signal?: AbortSignal
+  stationPaysGas?: boolean
+}
 type StoredReview = Pick<
   StoredSwapReview,
   'quoteHandle' | 'scope' | 'payloadFingerprint' | 'expiresAt'
@@ -219,7 +223,7 @@ type ExecutionOptions<Pending extends StoredReview, Review, Result, Input> = {
   now?: () => number
   joinConfirmation?: boolean
   hasProgress?: (pending: Pending) => boolean
-  beforeSign?: (pending: Pending) => Promise<void>
+  beforeSign?: (pending: Pending, stationPaysGas: boolean) => Promise<void>
   service?: Pick<RheaSwapService, 'discard'>
   build: (handle: string, input: Input) => Promise<{ pending: Pending; review: Review }>
   remaining: (pending: Pending) => number
@@ -357,7 +361,7 @@ export function createSwapExecution<Pending extends StoredReview, Review, Result
       }
       await validate()
       if (!signed(pending) && options.beforeSign) {
-        await options.beforeSign(pending)
+        await options.beforeSign(pending, approval?.stationPaysGas === true)
         await validate()
       }
       while (!signed(pending)) {
