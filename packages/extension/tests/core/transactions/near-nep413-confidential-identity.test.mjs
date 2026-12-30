@@ -2,6 +2,10 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { createBackgroundConfidentialFundingApi } from '../../../src/background/confidential-funding.ts'
+import { NEAR_NETWORKS } from '../../../src/config/networks.ts'
+import { createConfiguredNearRpcClient } from '../../../src/infrastructure/chains/near/near-configured-rpc-client.ts'
+import { setActiveRpcRegistryDocument } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
 import { confidentialSigningChainId } from '../../../src/background/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
 import { ChromeConfidentialFundingStore } from '../../../src/background/confidential-funding-store.ts'
@@ -213,11 +217,8 @@ test('selects a NEAR signing chain only after both sides miss eip155', () => {
 
 test('creates a nep413 auth payload whose signer_id is the NEAR account', async () => {
   const originalFetch = globalThis.fetch
-  const salt = [...JSON.stringify('aabbccdd')].map(character => character.charCodeAt(0))
-  globalThis.fetch = async () =>
-    new Response(JSON.stringify({ jsonrpc: '2.0', result: { result: salt } }), { status: 200 })
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, async () => 'aabbccdd', {
       send: 'swap-jwt',
       swap: 'swap-jwt'
     })
@@ -270,6 +271,91 @@ test('creates a nep413 auth payload whose signer_id is the NEAR account', async 
     await api.submitWithdraws(request, 'near')
     await api.submitWithdraws(request)
     expect(bodies.map(body => body.signer_chain_family)).toEqual(['near', 'evm'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Shield login salt fails over when Fastnear returns 429', async () => {
+  setActiveRpcRegistryDocument(null)
+  const originalFetch = globalThis.fetch
+  const salt = [...JSON.stringify('aabbccdd')].map(character => character.charCodeAt(0))
+  const calls = []
+  const blockHash = '11111111111111111111111111111111'
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const body = JSON.parse(init.body)
+    calls.push({
+      host: new URL(url).host,
+      method: body.method,
+      methodName: body.params?.method_name
+    })
+    if (url.includes('free.rpc.fastnear.com')) {
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    if (body.method === 'status') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          sync_info: { latest_block_hash: blockHash }
+        }
+      })
+    }
+    if (body.method === 'genesis_config') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          genesis_height: NEAR_NETWORKS.mainnet.genesisHeight,
+          genesis_time: NEAR_NETWORKS.mainnet.genesisTime
+        }
+      })
+    }
+    if (body.method === 'block') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          header: {
+            height: NEAR_NETWORKS.mainnet.genesisHeight,
+            hash: NEAR_NETWORKS.mainnet.genesisHash
+          }
+        }
+      })
+    }
+    if (body.params?.method_name === 'current_salt') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          block_hash: blockHash,
+          block_height: 1,
+          logs: [],
+          result: salt
+        }
+      })
+    }
+    return Response.json({ jsonrpc: '2.0', id: body.id, result: {} })
+  }
+  try {
+    const nearRpc = createConfiguredNearRpcClient({
+      chainId: NEAR_NETWORKS.mainnet.chainId,
+      rpcUrl: NEAR_NETWORKS.mainnet.rpcUrl
+    })
+    const api = createBackgroundConfidentialFundingApi(
+      apiConfig,
+      nearRpc.viewFunction.bind(nearRpc),
+      { send: 'swap-jwt', swap: 'swap-jwt' }
+    )
+    const near = await api.createAuthPayload(NAMED, 'near')
+    expect(near.standard).toBe('nep413')
+    expect(JSON.parse(JSON.parse(near.payload).message).signer_id).toBe(NAMED)
+    expect(
+      calls.some(call => call.host === 'nearinner.deltarpc.com' && call.methodName === 'current_salt')
+    ).toBe(true)
   } finally {
     globalThis.fetch = originalFetch
   }

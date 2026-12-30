@@ -81,6 +81,10 @@ import {
   listDepositTokenChoices
 } from '../../../src/popup/services/shield-deposit-options.ts'
 
+const unusedNearContractView = async () => {
+  throw new Error('NEAR contract view is unavailable')
+}
+
 test('passive Confidential balance reads resolve the Shield account before the session', async () => {
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
   const address = '0x1111111111111111111111111111111111111111'
@@ -2466,7 +2470,7 @@ test.describe('confidential funding safety rules', () => {
   })
 
   test('retries a transient minimum probe once without replaying address creation', async context => {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
     const walletAddress = '0x1111111111111111111111111111111111111111'
     const input = {
       originAsset: 'nep141:bnb.omdep.near',
@@ -2544,7 +2548,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const input = { originAsset: asset, signerId, refundTo, slippageBps: 125, viewer }
       const quote = await api.quoteFlexibleDeposit(input)
       expect(requests.map(request => [request.dry, request.amount, request.swapType])).toEqual([
@@ -2630,7 +2634,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const input = {
         originAsset: 'nep141:wrap.near',
         signerId,
@@ -2705,7 +2709,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const input = {
         originAsset: 'nep141:wrap.near',
         signerId,
@@ -2751,7 +2755,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       await expect(
         api.quoteFlexibleDeposit({
           originAsset: 'nep141:eth.omft.near',
@@ -2777,7 +2781,7 @@ test.describe('confidential funding safety rules', () => {
 
   test('does not turn a malformed balance response into a confirmed zero', async () => {
     const originalFetch = globalThis.fetch
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, {
       send: '',
       swap: ''
     })
@@ -2808,7 +2812,7 @@ test.describe('confidential funding safety rules', () => {
         status: 200
       })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       await expect(api.getStatus('deposit-address', '1')).resolves.toMatchObject({
         status: 'PROCESSING',
         transactionHash: hash
@@ -2869,7 +2873,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const input = { asset, amountOutRaw: '1000', sender, recipient, slippageBps: 100, viewer }
       await expect(api.quoteExactOutput(input)).resolves.toMatchObject({
         minimumInputRaw: '1010',
@@ -2950,7 +2954,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',
@@ -3031,7 +3035,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:wrap.near',
@@ -3109,7 +3113,7 @@ test.describe('confidential funding safety rules', () => {
     try {
       const api = createBackgroundConfidentialFundingApi(
         apiConfig,
-        'https://near.example.test',
+        unusedNearContractView,
         quoteTokens
       )
       const cluster = {
@@ -3197,7 +3201,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const input = {
         referral: 'noir_swap',
         originAsset: 'nep141:zec.omft.near',
@@ -3626,7 +3630,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       const row = sequence => ({
         amount: '10',
         deposit_address: `deposit-${sequence}`,
@@ -3679,7 +3683,7 @@ test.describe('confidential funding safety rules', () => {
   test('distinguishes unsent withdrawals from an unconfirmed submission', async () => {
     const originalFetch = globalThis.fetch
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       for (const [delivery, ambiguous] of [
         ['unsent', false],
         ['unknown', true]
@@ -3703,7 +3707,7 @@ test.describe('confidential funding safety rules', () => {
     globalThis.fetch = async () =>
       new Response(JSON.stringify({ code: 2002, msg: 'app fee does not match' }), { status: 200 })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       await expect(api.submitWithdraws({ withdraws: [{}, {}] })).rejects.toMatchObject({
         status: 200,
         businessCode: 2002,
@@ -3761,7 +3765,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, quoteTokens)
       await expect(
         api.getPrivateOrders({ walletToken: 'wallet-jwt', signerId })
       ).resolves.toMatchObject({
@@ -3851,7 +3855,7 @@ test.describe('confidential funding safety rules', () => {
     try {
       const api = new ConfidentialFundingApi(
         apiConfig,
-        'https://near.example.test',
+        unusedNearContractView,
         quoteTokens,
         requestOrigin
       )
@@ -4604,4 +4608,12 @@ test('Shield Receive keeps a NEAR balance shortage instead of a provider connect
       english
     )
   ).toBe('Could not connect this account to the provider. Try again.')
+  expect(
+    shieldReceiveFailureMessage(
+      Object.assign(new Error('Ledger request was cancelled'), {
+        depositStage: 'authorization'
+      }),
+      english
+    )
+  ).toBe('You rejected the signature. Review this action again.')
 })

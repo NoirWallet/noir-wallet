@@ -36,6 +36,7 @@ import {
   runWalletConfirm
 } from '@/popup/services/wallet-signing'
 import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { signingFailureMessage } from '@/popup/services/signing-error'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/services/shield-hardware-tab'
 
@@ -53,6 +54,8 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 }
 
 function failureMessage(cause: unknown, t: Translator): string {
+  const signing = signingFailureMessage(cause)
+  if (signing) return signing
   const message = externalShieldDepositFailureMessage(cause)
   return (
     getSwapQuoteNotice(message, t) ||

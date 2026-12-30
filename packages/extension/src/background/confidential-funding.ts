@@ -33,6 +33,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
   createConfiguredNearRpcClient,
+  type NearReadRpc,
   type PreparedNearConfidentialDeposit
 } from '@/infrastructure/chains/near'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
@@ -71,10 +72,10 @@ import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-cli
 
 export function createBackgroundConfidentialFundingApi(
   config: ConfidentialFundingNetworkConfig,
-  nearRpcUrl: string,
+  viewNearContract: NearReadRpc['viewFunction'],
   accessTokens: RheaAccessTokens
 ): ConfidentialFundingApi {
-  return new ConfidentialFundingApi(config, nearRpcUrl, accessTokens)
+  return new ConfidentialFundingApi(config, viewNearContract, accessTokens)
 }
 
 type NearShieldDepositSigner = Pick<
@@ -394,7 +395,11 @@ export function createBackgroundConfidentialFundingCoordinator(
   const nearRpc = createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl })
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    api: createBackgroundConfidentialFundingApi(
+      config,
+      nearRpc.viewFunction.bind(nearRpc),
+      getRheaAccessTokens()
+    ),
     authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,

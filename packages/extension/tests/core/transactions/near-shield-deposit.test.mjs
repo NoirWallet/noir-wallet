@@ -32,6 +32,9 @@ const apiConfig = {
   oneClickDirectApiUrl: 'https://direct.example.test/v0',
   rheaSwapApiUrl: 'https://example.test'
 }
+const unusedNearContractView = async () => {
+  throw new Error('NEAR contract view is unavailable')
+}
 const checksummedRecipient = '0x52908400098527886E0F7030069857D2E4169EE7'
 const lowercaseRecipient = checksummedRecipient.toLowerCase()
 const nearAccount = 'a'.repeat(64)
@@ -128,7 +131,7 @@ test('NEAR Shield quotes lowercase a confidential EVM recipient and omit order c
     return new Response(JSON.stringify(quoteBody(request)), { status: 200 })
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, {
       send: 'test-token',
       swap: 'swap-token'
     })
@@ -233,7 +236,7 @@ test('a NEAR Shield quote with a memo is rejected before use', async () => {
     )
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+    const api = new ConfidentialFundingApi(apiConfig, unusedNearContractView, {
       send: 'test-token',
       swap: 'swap-token'
     })

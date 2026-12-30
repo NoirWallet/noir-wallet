@@ -6,6 +6,7 @@ import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
 import type { Translator } from '@/i18n/translator'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { classifyError } from '@/lib/errors'
+import { signingFailureMessage } from '@/popup/services/signing-error'
 import { ConfidentialFundingApiError, isRecord } from './confidential-http'
 
 const NO_ROUTE = 'RECEIVE_NO_ROUTE'
@@ -31,6 +32,8 @@ export function shieldDepositErrorMessage(error: ExternalShieldDepositError, req
 }
 
 export function shieldReceiveFailureMessage(error: unknown, t: Translator): string {
+  const signing = signingFailureMessage(error)
+  if (signing) return signing
   if (error instanceof Error && 'depositStage' in error && error.depositStage === 'quote') {
     if (error.message === NO_ROUTE) return t('portfolio.receiveRouteUnavailable')
     if (error.message === INVALID_QUOTE) return t('portfolio.receiveVerificationFailed')

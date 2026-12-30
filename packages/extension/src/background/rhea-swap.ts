@@ -1220,7 +1220,13 @@ export function createBackgroundRheaSwapService(
     ...(confidentialConfig
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
-            new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
+            new ConfidentialFundingApi(
+              confidentialConfig,
+              async () => {
+                throw new Error('NEAR contract view is unavailable')
+              },
+              accessTokens
+            ),
             queryOneClickOrderStatus,
             undefined,
             resolveZcashOneClickViewer,
