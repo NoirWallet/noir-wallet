@@ -1388,7 +1388,7 @@ export function Approval() {
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
                   <span className="text-xs text-muted">{t('send.amount')}</span>
                   <span className="text-right font-sans text-xs tabular-nums text-foreground/90">
-                    <AmountDisplay value={data.amount} symbol="ZEC" />
+                    <AmountDisplay value={data.amount} symbol="ZEC" profile="exact" />
                   </span>
                 </div>
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">

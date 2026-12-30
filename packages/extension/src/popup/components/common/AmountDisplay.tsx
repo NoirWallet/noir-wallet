@@ -6,7 +6,8 @@ interface AmountDisplayProps {
   readonly value: string | number | null | undefined
   readonly symbol?: string
   readonly prefix?: string
-  readonly profile?: 'review' | 'fee'
+  /** 'exact' never shortens: use it where the user approves this very amount. */
+  readonly profile?: 'review' | 'fee' | 'exact'
   readonly className?: string
   readonly symbolClassName?: string
 }
@@ -21,7 +22,8 @@ export function AmountDisplay({
 }: AmountDisplayProps) {
   const symbol = formatSymbol(rawSymbol)
   const review = formatReviewAmount(value)
-  const display = profile === 'fee' ? formatFeeAmount(value) : review.display
+  const display =
+    profile === 'fee' ? formatFeeAmount(value) : profile === 'exact' ? review.full : review.display
 
   return (
     <span className={cn('break-all font-sans tabular-nums', className)}>
