@@ -43,9 +43,12 @@ import {
   createEvmGasStationPreview
 } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import {
+  bindNetworkFeeFunding,
   initializeNetworkFeePayer,
   networkFeeReviewKey,
   readNetworkFeeSession,
+  releaseNetworkFeeFundingOwner,
+  setNetworkFeeFunding,
   setNetworkFeePayer
 } from '../../../src/popup/pages/gas-station/gas-panel/network-fee-session.ts'
 import { runGasStationFunding } from '../../../src/popup/pages/gas-station/gas-panel/funding-session.ts'
@@ -721,7 +724,35 @@ test('Gas Station confirm continues token payers and funds station payers only w
     submissionTitle: 'Requesting gas',
     submissionDescription: 'Processing'
   })
-  assert.equal(gasStationSubmissionCopy('submitting', 'SETTLED'), undefined)
+  assert.deepEqual(gasStationSubmissionCopy('submitting', 'SETTLED'), {
+    submissionTitle: 'Transaction Submitting',
+    submissionDescription: 'Processing'
+  })
+  assert.equal(gasStationSubmissionCopy(null, null), undefined)
+})
+
+test('Network fee funding keeps reporting to the page until another session replaces it', () => {
+  const owner = {}
+  const seen = []
+  const observe = key =>
+    bindNetworkFeeFunding(key, {
+      owner,
+      notify: snapshot => seen.push([key, snapshot.fundingPhase])
+    })
+  observe('funding-a')
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'PENDING' })
+  setNetworkFeeFunding('funding-a', { phase: null, status: null })
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'SENT' })
+  observe('funding-b')
+  setNetworkFeeFunding('funding-a', { phase: 'funding', status: 'SENT' })
+  setNetworkFeeFunding('funding-b', { phase: 'submitting', status: 'SETTLED' })
+  releaseNetworkFeeFundingOwner(owner)
+  setNetworkFeeFunding('funding-b', { phase: null, status: null })
+  assert.deepEqual(seen, [
+    ['funding-a', 'funding'],
+    ['funding-a', null],
+    ['funding-b', 'submitting']
+  ])
 })
 
 test('Gas Station confirm re-queries funding before beforeFund and skips both when the query fails', async () => {

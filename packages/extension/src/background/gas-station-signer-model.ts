@@ -1,5 +1,11 @@
 import type { ChainId } from '@/core/chains/domain'
 import {
+  nearAccessKeySignerCanSign,
+  sameNearChainPublicKey,
+  type NearAccessKeySigner,
+  type NearChainAccessKey
+} from '@/core/chains/near/access-keys'
+import {
   getEvmNetworkConfigs,
   getNearNetworkConfig,
   getSolanaNetworkConfig
@@ -149,37 +155,83 @@ export function resolveGasStationPrimaryAccountFromSnapshot(
   throw new Error('Gas Station primary account unavailable')
 }
 
-export type GasStationNearEd25519Record = Readonly<{
+export type GasStationNearWalletKey = Readonly<{
   scheme: 'ed25519' | 'ml-dsa-65'
   publicKey: string
-  signer: Readonly<{ kind: string }>
+  signer: NearAccessKeySigner
 }>
 
 /**
- * Gas Station NEAR proofs must be NEP-413 signatures from an ed25519 FullAccess key.
- * Named 24-word accounts keep that key even when ML-DSA is the account primary.
+ * Gas Station NEAR proofs must use a FullAccess key the wallet can sign with.
+ * Callers pass the complete on-chain key list and the complete wallet key list.
  */
-export function selectGasStationNearEd25519Signer(input: {
-  readonly records: readonly GasStationNearEd25519Record[]
-  readonly walletEd25519PublicKey?: string
-}): GasStationNearEd25519Record | null {
-  const ed25519 = input.records.filter(
-    record => record.scheme === 'ed25519' && record.signer.kind !== 'attached-key'
-  )
-  const preferred =
-    ed25519.find(
-      record => record.signer.kind === 'account' || record.signer.kind === 'wallet-seed'
-    ) ?? ed25519[0]
-  if (preferred) return preferred
-  if (input.records.length === 0 && input.walletEd25519PublicKey) {
-    return {
-      scheme: 'ed25519',
-      publicKey: input.walletEd25519PublicKey,
-      signer: { kind: 'account' }
-    }
+export function selectGasStationNearSigner(input: {
+  readonly chainKeys: readonly NearChainAccessKey[]
+  readonly walletKeys: readonly GasStationNearWalletKey[]
+  readonly primaryPublicKey?: string | null
+}): GasStationNearWalletKey {
+  const usable = input.walletKeys.filter(walletKey => {
+    if (!nearAccessKeySignerCanSign(walletKey.signer)) return false
+    return input.chainKeys.some(
+      chainKey =>
+        chainKey.permission === 'full-access' &&
+        sameNearChainPublicKey(chainKey.publicKey, walletKey.publicKey)
+    )
+  })
+  if (usable.length === 0) throw new Error('NEAR Gas Station requires a FullAccess key')
+  if (input.primaryPublicKey) {
+    const primary = usable.find(key =>
+      sameNearChainPublicKey(input.primaryPublicKey as string, key.publicKey)
+    )
+    if (primary) return primary
   }
-  if (input.records.length === 0) return null
-  throw new Error('NEAR Gas Station requires an ed25519 FullAccess key')
+  return (
+    usable.find(key => key.signer.kind === 'account' || key.signer.kind === 'wallet-seed') ??
+    usable[0]
+  )
+}
+
+export function gasStationNearWalletKeys(input: {
+  readonly records: readonly {
+    readonly scheme: 'ed25519' | 'ml-dsa-65'
+    readonly publicKey: string
+    readonly signer: NearAccessKeySigner
+  }[]
+  readonly walletEd25519PublicKey?: string
+  readonly walletMlDsaPublicKey?: string
+}): readonly GasStationNearWalletKey[] {
+  const keys: GasStationNearWalletKey[] = input.records.map(record =>
+    Object.freeze({
+      scheme: record.scheme,
+      publicKey: record.publicKey,
+      signer: record.signer
+    })
+  )
+  if (
+    input.walletEd25519PublicKey &&
+    !keys.some(key => sameNearChainPublicKey(key.publicKey, input.walletEd25519PublicKey as string))
+  ) {
+    keys.push(
+      Object.freeze({
+        scheme: 'ed25519',
+        publicKey: input.walletEd25519PublicKey,
+        signer: Object.freeze({ kind: 'account' as const })
+      })
+    )
+  }
+  if (
+    input.walletMlDsaPublicKey &&
+    !keys.some(key => sameNearChainPublicKey(key.publicKey, input.walletMlDsaPublicKey as string))
+  ) {
+    keys.push(
+      Object.freeze({
+        scheme: 'ml-dsa-65',
+        publicKey: input.walletMlDsaPublicKey,
+        signer: Object.freeze({ kind: 'account' as const })
+      })
+    )
+  }
+  return Object.freeze(keys)
 }
 
 export function gasStationSignerFields(proof: GasStationIdentityProof): {

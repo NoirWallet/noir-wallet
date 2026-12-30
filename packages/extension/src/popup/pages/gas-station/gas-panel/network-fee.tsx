@@ -25,14 +25,14 @@ import { runGasStationFunding } from './funding-session'
 import { openNearGasStationReview } from './near'
 import type { NearGasStationFundingAction } from './near-funding-client'
 import {
-  bindNetworkFeeStateChange,
+  bindNetworkFeeFunding,
   dismissNetworkFeeSession,
   initializeNetworkFeePayer,
   networkFeeReviewKey,
   networkFeeSessionFrozen,
   networkFeeSessionKey,
-  notifyNetworkFeeState,
   readNetworkFeeSession,
+  setNetworkFeeFunding,
   setNetworkFeePayer,
   setNetworkFeeReview,
   subscribeNetworkFeeSession
@@ -246,6 +246,8 @@ const ManagedNetworkFee = forwardRef<
   }
   const stateRef = useRef(state)
   stateRef.current = state
+  const translateRef = useRef(t)
+  translateRef.current = t
   const onStateChangeRef = useRef(onStateChange)
   onStateChangeRef.current = onStateChange
   const feeRef = useRef(fee)
@@ -266,19 +268,24 @@ const ManagedNetworkFee = forwardRef<
   const settingsHydrated = useSettingsStore.persist.hasHydrated()
 
   useEffect(() => {
-    bindNetworkFeeStateChange(sessionKey, next => {
-      onStateChangeRef.current?.(next as NetworkFeeState)
+    bindNetworkFeeFunding(sessionKey, {
+      owner: onStateChangeRef.current,
+      notify: ({ fundingPhase, fundingStatus }) => {
+        onStateChangeRef.current?.({
+          ...stateRef.current,
+          submission: gasStationSubmissionCopy(fundingPhase, fundingStatus, translateRef.current)
+        })
+      }
     })
     return () => {
       if (!networkFeeSessionFrozen(sessionKey)) {
-        bindNetworkFeeStateChange(sessionKey, null)
+        bindNetworkFeeFunding(sessionKey, null)
         dismissNetworkFeeSession(sessionKey)
       }
     }
   }, [sessionKey])
 
   useEffect(() => {
-    notifyNetworkFeeState(sessionKey, state)
     onStateChangeRef.current?.(state)
   }, [
     sessionKey,
@@ -474,27 +481,35 @@ const ManagedNetworkFee = forwardRef<
         input.station.describeError ??
         ((cause: unknown) =>
           cause instanceof Error ? cause.message : t('gasStation.gasRequestIncomplete'))
-      return confirmWithGasStation({
-        payer: 'station',
-        chainId: currentTx.chainId,
-        walletSource: walletSourceRef.current,
-        review: current.review,
-        resume: resuming
-          ? () => runGasStationFunding({ sessionKey, continue: continueTask, describeError, t })
-          : undefined,
-        openReview: async () => openReview(),
-        draft,
-        beforeFund: input.station.beforeFund,
-        onFundFailed: input.station.onFundFailed,
-        fund,
-        feeKey,
-        continuation: input.station.continuation,
-        activity: input.station.activity,
-        expiresAt: input.station.expiresAt,
-        continue: continueTask,
-        describeError,
-        t
-      })
+      // Show the submission view before preparing funding, which can wait on the network.
+      setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING' })
+      try {
+        return await confirmWithGasStation({
+          payer: 'station',
+          chainId: currentTx.chainId,
+          walletSource: walletSourceRef.current,
+          review: current.review,
+          resume: resuming
+            ? () => runGasStationFunding({ sessionKey, continue: continueTask, describeError, t })
+            : undefined,
+          openReview: async () => openReview(),
+          draft,
+          beforeFund: input.station.beforeFund,
+          onFundFailed: input.station.onFundFailed,
+          fund,
+          feeKey,
+          continuation: input.station.continuation,
+          activity: input.station.activity,
+          expiresAt: input.station.expiresAt,
+          continue: continueTask,
+          describeError,
+          t
+        })
+      } finally {
+        if (networkFeeSessionFrozen(sessionKey)) {
+          setNetworkFeeFunding(sessionKey, { phase: null, status: null })
+        }
+      }
     }
   }))
 

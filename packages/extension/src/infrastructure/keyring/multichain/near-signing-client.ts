@@ -163,6 +163,7 @@ export interface NearMultichainSigningClientOptions {
     readonly keyDomainId: string
     readonly chainId: string
     readonly accountIndex: number
+    readonly accountId?: string
   }) => Promise<NearStoredSigner | null>
   readonly loadAttachedKey?: (
     input: NearAttachedKeySlotRequest
@@ -589,7 +590,8 @@ export class NearMultichainSigningClient {
     return this.options.resolveSigner({
       keyDomainId,
       chainId: payload.chainId,
-      accountIndex: payload.accountIndex
+      accountIndex: payload.accountIndex,
+      accountId: nearPayloadAccountId(payload)
     })
   }
 
@@ -608,7 +610,7 @@ export class NearMultichainSigningClient {
       return payload
     }
     const attached = located?.resolved.signer.kind === 'attached-key'
-    if (!located || (located.resolved.scheme === 'ed25519' && !attached)) return payload
+    if (!located) return payload
     if (located.resolved.scheme === 'ml-dsa-65') {
       if (!this.options.readAccessKey) {
         throw new Error('NEAR ML-DSA access key check is unavailable')
