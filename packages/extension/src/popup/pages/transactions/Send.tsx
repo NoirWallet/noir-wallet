@@ -2042,6 +2042,7 @@ function SendAssetFlow({ requestedSourceMode }: { requestedSourceMode: string | 
                   requestedAssetId === formSelection.asset.asset.id &&
                   searchParams.get('mode') === 'private')
               }
+              initialSwapType={publicPrivateDraft?.swapType}
               destinationNetworks={destinationNetworks.map(
                 ({ chainId, switchesAsset, ...option }) => {
                   if (switchesAsset) return { ...option, id: chainId }

@@ -6,6 +6,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
+import { quotedDebitRaw, type NearIntentsSwapType } from '@/popup/services/near-confidential-send'
 import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import {
   buildPublicPrivateSendPreviewRequest,
@@ -38,7 +39,9 @@ export function useNearPublicPrivateSendPreview({
   recipient,
   amount,
   amountRaw,
-  spendable
+  availableRaw,
+  availableKnown,
+  swapType = 'EXACT_INPUT'
 }: {
   readonly active: boolean
   readonly accountScope: ActiveAccountIdentity | null
@@ -48,7 +51,9 @@ export function useNearPublicPrivateSendPreview({
   readonly recipient: string
   readonly amount: string
   readonly amountRaw: string | null
-  readonly spendable: boolean
+  readonly availableRaw: string
+  readonly availableKnown: boolean
+  readonly swapType?: NearIntentsSwapType
 }) {
   const walletId = accountScope?.walletId ?? null
   const accountId = accountScope?.accountId ?? null
@@ -91,17 +96,22 @@ export function useNearPublicPrivateSendPreview({
     amount,
     slippage,
     quoteMode,
+    swapType,
     feeSelectionKey: '',
     portfolio,
     chain,
     asset
   }
+  const quoteable =
+    amountRaw !== null &&
+    availableKnown &&
+    (swapType === 'EXACT_OUTPUT' || BigInt(amountRaw) <= BigInt(availableRaw))
   const previewKey =
     active &&
     network === 'mainnet' &&
     chain.chain.id === 'near:mainnet' &&
     portfolioReady &&
-    Boolean(sender && recipient && spendable && amountRaw && walletId && accountId)
+    Boolean(sender && recipient && quoteable && amountRaw && walletId && accountId)
       ? createPublicPrivateSendPreviewKey(inputs)
       : null
   const latestInputs = useRef(inputs)
@@ -112,7 +122,6 @@ export function useNearPublicPrivateSendPreview({
     previewKey &&
     preview?.key === previewKey &&
     preview.quote.recipient === recipient &&
-    preview.sourceAmountRaw === amountRaw &&
     isRheaSwapQuoteFresh(preview.quote)
   )
 
@@ -178,6 +187,7 @@ export function useNearPublicPrivateSendPreview({
             amountRaw: current.amountRaw,
             slippage: current.slippage,
             quoteMode: current.quoteMode,
+            swapType: current.swapType,
             feeSelectionKey: current.feeSelectionKey,
             sourceToken: pair.sourceToken,
             destinationToken: pair.destinationToken
@@ -190,17 +200,22 @@ export function useNearPublicPrivateSendPreview({
             void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
             return
           }
-          if (!isRheaSwapQuoteFresh(quote) || quote.recipient !== current.recipient) {
+          if (
+            !isRheaSwapQuoteFresh(quote) ||
+            quote.recipient !== current.recipient ||
+            (current.swapType === 'EXACT_OUTPUT' && !quote.amountIn)
+          ) {
             void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
             throw new Error('Quote expired. Try again.')
           }
           heldQuoteHandle = quote.quoteHandle
+          const debitRaw = quotedDebitRaw(current.swapType, request.amountRaw, quote.amountIn)
           setPreview({
             key: request.key,
-            sourceAmountRaw: request.amountRaw,
+            sourceAmountRaw: debitRaw,
             quote,
             routeCost: getPublicPrivateSendRouteCost({
-              amountInRaw: request.amountRaw,
+              amountInRaw: debitRaw,
               estimatedOutRaw: quote.estimatedOut,
               decimals: current.asset.metadata.decimals
             }),

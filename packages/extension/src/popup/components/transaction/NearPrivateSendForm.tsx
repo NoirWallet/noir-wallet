@@ -10,6 +10,7 @@ import { postExactNearIntentsQuote } from '@/core/services/intents-api'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
+import { NearConfidentialFeeChoice } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import {
   SendFormActions,
@@ -27,6 +28,12 @@ import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
+import {
+  confidentialFeeCoverageAmounts,
+  feeCoverageSwapType,
+  swapTypeFeeCoverage,
+  type NearIntentsSwapType
+} from '@/popup/services/near-confidential-send'
 import { readNearSendSpendableRaw } from '@/popup/services/near-quote-asset-execution'
 import {
   nearWalletClient,
@@ -86,6 +93,7 @@ export function NearPrivateSendForm({
   accountState,
   initialRecipient = '',
   initialAmount = '',
+  initialSwapType,
   destinationNetworks = [],
   onSelectDestinationNetwork,
   onSelectAsset,
@@ -102,6 +110,7 @@ export function NearPrivateSendForm({
   }
   readonly initialRecipient?: string
   readonly initialAmount?: string
+  readonly initialSwapType?: NearIntentsSwapType
   readonly destinationNetworks?: readonly ChainSelectorOption[]
   readonly onSelectDestinationNetwork?: (
     chainId: string,
@@ -121,6 +130,9 @@ export function NearPrivateSendForm({
   const networkName = formatPortfolioNetworkName(chain)
   const [recipient, setRecipient] = useState(initialRecipient)
   const [amount, setAmount] = useState(initialAmount)
+  const [feeCoverage, setFeeCoverage] = useState<'cover' | 'deduct'>(() =>
+    source === 'main' ? swapTypeFeeCoverage(initialSwapType) : 'deduct'
+  )
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -169,7 +181,6 @@ export function NearPrivateSendForm({
   const availableKnown = RAW_AMOUNT.test(availableRaw)
   const insufficient =
     amountRaw !== null && availableKnown && BigInt(amountRaw) > BigInt(availableRaw)
-  const spendable = amountRaw !== null && availableKnown && !insufficient
   const { navigate } = useNavigate()
   const { t } = useTranslation()
   const privatePrepareFailure = (caught: unknown, name: string): PrivateSendFailure => {
@@ -199,7 +210,24 @@ export function NearPrivateSendForm({
     recipient: parsedRecipient ?? '',
     amount,
     amountRaw,
-    spendable
+    availableRaw,
+    availableKnown,
+    swapType: feeCoverageSwapType(feeCoverage)
+  })
+  const coverDebitExceedsBalance = Boolean(
+    source === 'main' &&
+    feeCoverage === 'cover' &&
+    publicPreview.ready &&
+    publicPreview.preview?.quote.amountIn &&
+    availableKnown &&
+    BigInt(publicPreview.preview.quote.amountIn) > BigInt(availableRaw)
+  )
+  const amountBlocked = feeCoverage === 'cover' ? coverDebitExceedsBalance : insufficient
+  const coverageAmounts = confidentialFeeCoverageAmounts({
+    entered: amount,
+    quotedReceive:
+      publicPreview.ready && publicPreview.preview ? publicPreview.preview.estimatedReceive : null,
+    exactInput: feeCoverage === 'deduct'
   })
   const portfolio = usePortfolioSnapshot(walletId, accountId, {
     enabled: source === 'incognito',
@@ -252,12 +280,11 @@ export function NearPrivateSendForm({
 
   const continuePublicSend = () => {
     const quoted = publicPreview.preview
-    if (!accountState.scope || !parsedRecipient || !amountRaw) return
+    if (!accountState.scope || !parsedRecipient || !amountRaw || amountBlocked) return
     if (
       !quoted ||
       quoted.key !== publicPreview.key ||
       quoted.quote.recipient !== parsedRecipient ||
-      quoted.sourceAmountRaw !== amountRaw ||
       !isRheaSwapQuoteFresh(quoted.quote)
     ) {
       publicPreview.reportUnavailable()
@@ -271,10 +298,11 @@ export function NearPrivateSendForm({
             recipient: parsedRecipient,
             amount,
             maximum: false,
+            swapType: feeCoverageSwapType(feeCoverage),
             ...accountState.scope,
             network: 'mainnet'
           }),
-          { ...rheaQuoteTerms(quoted.quote), sourceAmount: amountRaw }
+          { ...rheaQuoteTerms(quoted.quote), sourceAmount: quoted.sourceAmountRaw }
         ),
         {
           replace: true
@@ -500,6 +528,7 @@ export function NearPrivateSendForm({
       disabled: !availableKnown || BigInt(availableRaw) <= 0n,
       onClick: () => {
         if (!availableKnown || BigInt(availableRaw) <= 0n) return
+        if (source === 'main') setFeeCoverage('deduct')
         setAmount(formatBaseUnitDecimalAmount(availableRaw, asset.metadata.decimals))
       }
     },
@@ -549,7 +578,7 @@ export function NearPrivateSendForm({
               Boolean(accountMessage) ||
               !parsedRecipient ||
               !amountRaw ||
-              insufficient ||
+              amountBlocked ||
               (source === 'main' ? !publicPreview.ready : preparing || approving)
             }
             loading={
@@ -577,15 +606,26 @@ export function NearPrivateSendForm({
         children: (
           <>
             {source === 'main' && (
-              <NearConfidentialSendRoute
-                symbol={asset.metadata.symbol}
-                decimals={asset.metadata.decimals}
-                loading={publicPreview.loading}
-                ready={publicPreview.ready}
-                preview={publicPreview.preview}
-              />
+              <>
+                <NearConfidentialFeeChoice
+                  showProvider={false}
+                  value={feeCoverage}
+                  onValueChange={setFeeCoverage}
+                  coveredAmount={coverageAmounts.coveredAmount}
+                  deductedAmount={coverageAmounts.deductedAmount}
+                  symbol={asset.metadata.symbol}
+                />
+                <NearConfidentialSendRoute
+                  symbol={asset.metadata.symbol}
+                  decimals={asset.metadata.decimals}
+                  loading={publicPreview.loading}
+                  ready={publicPreview.ready}
+                  preview={publicPreview.preview}
+                  feeCoverage={feeCoverage}
+                />
+              </>
             )}
-            {insufficient && (
+            {amountBlocked && (
               <p role="alert" className="text-xs text-danger">
                 Insufficient {asset.metadata.symbol} balance.
               </p>
@@ -712,13 +752,15 @@ function NearConfidentialSendRoute({
   decimals,
   loading,
   ready,
-  preview
+  preview,
+  feeCoverage
 }: {
   readonly symbol: string
   readonly decimals: number
   readonly loading: boolean
   readonly ready: boolean
   readonly preview: NearPublicPrivateSendPreview | null
+  readonly feeCoverage: 'cover' | 'deduct'
 }) {
   const quoted = ready && preview ? preview : null
   return (
@@ -756,7 +798,19 @@ function NearConfidentialSendRoute({
           '—'
         )
       }
-      estimatedReceive={quoted ? { value: quoted.estimatedReceive, symbol } : undefined}
+      estimatedReceive={
+        quoted
+          ? feeCoverage === 'cover'
+            ? quoted.quote.amountIn
+              ? {
+                  value: formatBaseUnitDecimalAmount(quoted.quote.amountIn, decimals),
+                  symbol,
+                  payAtMost: true
+                }
+              : undefined
+            : { value: quoted.estimatedReceive, symbol }
+          : undefined
+      }
     />
   )
 }

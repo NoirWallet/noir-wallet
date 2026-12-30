@@ -1807,8 +1807,23 @@ test.describe('quote deposit transfer client', () => {
       sender: 'alice.near',
       recipient: 'bob.near',
       confidentiality: 'basic',
-      amountIn: amountRaw
+      amountIn: amountRaw,
+      swapType: 'EXACT_INPUT'
     })
+    const coverPreview = buildPublicPrivateSendPreviewRequest({
+      ...previewInput,
+      swapType: 'EXACT_OUTPUT'
+    })
+    expect(coverPreview?.request).toMatchObject({
+      fromChain: 'near',
+      toChain: 'near',
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      confidentiality: 'basic',
+      amountIn: amountRaw,
+      swapType: 'EXACT_OUTPUT'
+    })
+    expect(coverPreview?.key).not.toBe(preview.key)
     expect(JSON.parse(preview.key).slice(8, 10)).toEqual(['alice.near', 'bob.near'])
     const switched = { ...previewInput, accountId: 'account:other' }
     expect(createPublicPrivateSendPreviewKey(switched)).toBeNull()

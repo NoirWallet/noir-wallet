@@ -11,6 +11,7 @@ import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { EvmSendAdapter, type EvmSendAdapterProps } from '../evm/EvmSendAdapter'
 import { NearPrivateSendForm } from '@/popup/components/transaction/NearPrivateSendForm'
+import type { NearIntentsSwapType } from '@/popup/services/near-confidential-send'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { SendTransferView } from '@/popup/components/transaction/SendTransferView'
 import { useBitcoinSendTransfer } from '@/popup/hooks/useBitcoinSendTransfer'
@@ -72,6 +73,7 @@ interface NetworkSendFormProps {
   readonly initialRecipient?: string
   readonly initialAmount?: string
   readonly initialSendPrivately?: boolean
+  readonly initialSwapType?: NearIntentsSwapType
   readonly destinationNetworks?: readonly ChainSelectorOption[]
   readonly onSelectDestinationNetwork?: (
     chainId: string,
@@ -139,6 +141,7 @@ export function NetworkSendForm(
           initialRecipient={initialRecipient}
           initialAmount={initialAmount}
           initialSendPrivately={props.initialSendPrivately}
+          initialSwapType={props.initialSwapType}
           destinationNetworks={props.destinationNetworks}
           onSelectDestinationNetwork={props.onSelectDestinationNetwork}
           onSelectAsset={props.onSelectAsset}
@@ -154,6 +157,7 @@ function NearSendBranch({
   initialRecipient,
   initialAmount,
   initialSendPrivately = false,
+  initialSwapType,
   destinationNetworks = [],
   onSelectDestinationNetwork,
   onSelectAsset,
@@ -165,6 +169,7 @@ function NearSendBranch({
   | 'initialRecipient'
   | 'initialAmount'
   | 'initialSendPrivately'
+  | 'initialSwapType'
   | 'destinationNetworks'
   | 'onSelectDestinationNetwork'
   | 'onSelectAsset'
@@ -178,6 +183,7 @@ function NearSendBranch({
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const source = params.get('source') === 'incognito' ? 'incognito' : 'main'
   const [sendPrivately, setSendPrivately] = useState(source === 'incognito' || initialSendPrivately)
+  const [privacySwapType, setPrivacySwapType] = useState(initialSwapType)
   const [draft, setDraft] = useState({
     recipient: initialRecipient ?? '',
     amount: initialAmount ?? ''
@@ -209,11 +215,19 @@ function NearSendBranch({
         accountState={{ scope, account, status: accountStatus }}
         initialRecipient={draft.recipient}
         initialAmount={draft.amount}
+        initialSwapType={privacySwapType}
         destinationNetworks={publicNetworks}
         onSelectDestinationNetwork={selectPublicNetwork}
         onSelectAsset={onSelectAsset}
         onDraftChange={setDraft}
-        onTogglePrivacy={source === 'incognito' ? undefined : () => setSendPrivately(false)}
+        onTogglePrivacy={
+          source === 'incognito'
+            ? undefined
+            : () => {
+                setPrivacySwapType('EXACT_INPUT')
+                setSendPrivately(false)
+              }
+        }
         onSubmitted={onSubmitted}
       />
     )
@@ -298,7 +312,13 @@ function NearSendBranch({
             )
           }),
         privacy: mainnetPrivateAsset
-          ? { checked: false, onChange: () => setSendPrivately(true) }
+          ? {
+              checked: false,
+              onChange: () => {
+                setPrivacySwapType('EXACT_INPUT')
+                setSendPrivately(true)
+              }
+            }
           : undefined
       }}
     />
