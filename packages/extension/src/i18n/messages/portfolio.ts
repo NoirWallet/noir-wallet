@@ -408,6 +408,7 @@ export const portfolioMessages = {
   pending: ['Pending', '대기 중', '待確認'],
   pendingAssetAmount: ['{amount} pending', '확인 대기 중: {amount}', '待確認：{amount}'],
   address: ['Address', '주소', '地址'],
+  manageNetworks: ['Manage Networks', '네트워크 관리', '管理網路'],
   loadingAddresses: ['Loading addresses', '주소 불러오는 중', '正在載入地址'],
   noAccount: ['No account available', '사용 가능한 계정 없음', '沒有可用的帳戶'],
   account: ['Account', '계정', '帳戶'],

@@ -4,7 +4,7 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { accountNetworkLabel } from '@/services/account/account-network-presentation'
 import type { AccountNetworkView } from '@/services/account/account-networks-client'
-import type { AccountData, Network, WalletItem } from '@/types'
+import type { AccountData, Network } from '@/types'
 
 export type AddressMode = 'public' | 'private'
 
@@ -15,15 +15,13 @@ export function missingFamilyRowLabel(family: AccountNetworkFamily): string {
 }
 
 export function missingManageableFamilies(input: {
-  readonly wallet: WalletItem | undefined
   readonly account: AccountData | undefined
   readonly network: Network
   readonly availableFamilies: readonly AccountNetworkFamily[]
   readonly query: string
 }): readonly AccountNetworkFamily[] {
-  const { wallet, account } = input
-  if (!wallet || !account || (wallet.keySource !== undefined && wallet.keySource !== 'software'))
-    return []
+  const { account } = input
+  if (!account) return []
   const query = input.query.trim().toLowerCase()
   return input.availableFamilies.filter(
     family =>

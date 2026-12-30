@@ -34,9 +34,13 @@ export function useIncognito(
   const resumeIncognitoSetup = useIncognitoSetupResume(!loading)
   const defaultMode = !receive && executionMode.state?.mode === 'private' ? 'private' : 'public'
   const addressMode = showAddresses ? (selectedMode ?? defaultMode) : 'public'
+  const canManageNetworks = catalog.catalogAccount
+    ? catalog.catalogAccount.walletSource.kind === 'software'
+    : Boolean(
+        wallet && account && (wallet.keySource === undefined || wallet.keySource === 'software')
+      )
   const missingFamilies = missingManageableFamilies({
-    wallet,
-    account,
+    account: canManageNetworks ? account : undefined,
     network,
     availableFamilies,
     query: networkQuery
@@ -75,6 +79,7 @@ export function useIncognito(
     incognitoSetup,
     resumeIncognitoSetup,
     incognito,
+    canManageNetworks,
     missingFamilies,
     groups,
     extendIncognito,
