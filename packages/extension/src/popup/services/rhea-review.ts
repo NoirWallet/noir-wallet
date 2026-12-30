@@ -185,7 +185,13 @@ export async function prepareRheaEvmReview(
   const summary = approvalReview.review.summary
   const fee =
     summary.schema === 'evm.transaction.v1'
-      ? assessCombinedSwapFee(swapPlan, summary.fields, source.networkFeeAsset.balance.availableRaw)
+      ? assessCombinedSwapFee(
+          swapPlan,
+          summary.fields,
+          source.networkFeeAsset.balance.availableRaw,
+          // The payer is chosen on the review, which blocks a wallet payer that cannot cover fees.
+          true
+        )
       : null
   if (!fee || fee.kind === 'blocked') {
     await reject(transfer).catch(() => {})
@@ -252,11 +258,7 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   }
   if (!isCurrent()) return { kind: 'cancelled' }
   const signing = await measure('rhea-prepare-execution', () =>
-    rheaSwapClient.prepareExecution(
-      binding,
-      executionMode,
-      input.stationPaysGas === true ? { stationPaysGas: true } : undefined
-    )
+    rheaSwapClient.prepareExecution(binding, executionMode, { stationPaysGas: true })
   )
   return { kind: 'signing', signing }
 }
@@ -425,7 +427,7 @@ export async function estimateRheaEvmReview(
     const options = {
       feeSelection: feeSelection(forApproval),
       executionMode,
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      stationPaysGas: true
     }
     return source.asset.asset.kind === 'native' && transaction.data === '0x' && !forApproval
       ? wallet.estimateTransferFee(
@@ -494,7 +496,7 @@ export async function estimateRheaEvmReview(
       gasPriceWei: approvalEstimate.gasPriceWei ?? null
     },
     source.networkFeeAsset.balance.availableRaw,
-    input.stationPaysGas === true
+    true
   )
   if (!fee || fee.kind === 'blocked') {
     return {

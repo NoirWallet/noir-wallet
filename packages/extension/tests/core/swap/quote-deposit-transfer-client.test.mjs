@@ -36,6 +36,8 @@ import {
 } from '../../../src/popup/services/public-private-send-preview.ts'
 import {
   isPreparedSwapFeeUnaffordable,
+  isPreparedSwapPrincipalUnaffordable,
+  preparedSwapNativePrincipalRaw,
   isPrivateSwapDestinationSupported,
   filterConfidentialFundingSourceTokens,
   resolveConfidentialFundingDestinationToken,
@@ -484,6 +486,14 @@ test.describe('quote deposit transfer client', () => {
     prepared.review.review.summary.fields.valueWei = '0'
     prepared.review.review.summary.fields.maximumFeeWei = '101'
     expect(isPreparedSwapFeeUnaffordable(prepared)).toBe(true)
+    // Missing gas alone must not block a Gas Station payment.
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(false)
+    prepared.review.review.summary.fields.valueWei = '100'
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(false)
+    prepared.review.review.summary.fields.valueWei = '101'
+    expect(isPreparedSwapPrincipalUnaffordable(prepared)).toBe(true)
+    expect(preparedSwapNativePrincipalRaw(prepared)).toBe('101')
+    expect(preparedSwapNativePrincipalRaw(null)).toBe(null)
   })
 
   test('preserves protocol identifiers with underscores in canonical destination asset IDs', () => {

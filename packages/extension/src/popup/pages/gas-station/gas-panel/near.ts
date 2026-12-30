@@ -2,55 +2,40 @@ import { english } from '@/i18n/translator'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { gasStationNetworkScope } from '@/store/gas-station-store'
 import type { GasStationChain } from '../api/endpoints'
-import { calculateNearGasFunding } from './requirement'
-import { createGasStationOperation, createGasStationQuote } from './operation'
+import { findGasEnabledStationChain, createGasStationQuote } from './operation'
+import { validateGasFundingRange } from './requirement'
+import { readNearGasStationFunding, type NearGasStationFundingAction } from './near-funding-client'
 import type { GasStationReview } from './evm'
 import type { GasStationPanelPreviewModel } from './preview'
 
-export function openNearGasStationReview(input: {
+export type { NearGasStationFundingAction }
+
+export async function openNearGasStationReview(input: {
   readonly intentKey: string
   readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve: string
-  readonly attachedDeposits: string
+  readonly action: NearGasStationFundingAction
   readonly scope: string
   readonly chainId: string
   readonly feeKey: string
   readonly chains?: readonly GasStationChain[] | null
-}): { ok: true; review: GasStationReview } | { ok: false; error: string } {
-  let funded = '0'
+}): Promise<{ ok: true; review: GasStationReview } | { ok: false; error: string }> {
+  let funded: string
+  let sourceAddress = input.sourceAddress
   try {
-    funded = calculateNearGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee: input.maximumNetworkFee,
-      storageReserve: input.storageReserve,
-      attachedDeposits: input.attachedDeposits
-    })
+    const funding = await readNearGasStationFunding(input.action)
+    funded = funding.amountRaw
+    sourceAddress = funding.sourceAddress
   } catch (cause) {
     return {
       ok: false,
       error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
     }
   }
-  const operation = createGasStationOperation(
-    {
-      scope: input.scope,
-      chainId: input.chainId,
-      sourceAddress: input.sourceAddress,
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee: input.maximumNetworkFee,
-      storageReserve: input.storageReserve,
-      attachedDeposits: input.attachedDeposits,
-      feeLoading: false,
-      feeKey: input.feeKey
-    },
-    input.chains
-  )
-  if (!operation.supported || funded === '0') {
+  const listed = findGasEnabledStationChain(input.chains, input.chainId)
+  if (!listed || listed.chain_family !== 'near' || funded === '0') {
+    return { ok: false, error: english('gasStation.unavailableOnChain') }
+  }
+  if (!validateGasFundingRange(funded, listed.gas_min_amount, listed.gas_max_amount)) {
     return { ok: false, error: english('gasStation.unavailableOnChain') }
   }
   return {
@@ -58,8 +43,8 @@ export function openNearGasStationReview(input: {
     review: {
       intentKey: input.intentKey,
       chainId: input.chainId,
-      chain: operation.chain,
-      sourceAddress: input.sourceAddress,
+      chain: listed.chain,
+      sourceAddress,
       feeRaw: funded,
       feeKey: input.feeKey
     }
@@ -82,11 +67,12 @@ export function createNearGasStationPreview(input: {
   readonly onSelectSpeed: GasStationPanelPreviewModel['fee']['onSelectSpeed']
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationPanelPreviewModel {
-  const amount = input.feePreview.fundingAmountRaw ?? input.feePreview.amountRaw
+  const expected = input.feePreview.amountRaw
+  const funding = input.feePreview.fundingAmountRaw ?? null
   return {
     operation: createGasStationQuote({
       chainId: input.chainId,
-      amount,
+      amount: funding,
       feeLoading: input.feePreview.loading,
       chains: input.chains
     }),
@@ -102,43 +88,13 @@ export function createNearGasStationPreview(input: {
       onSelectSpeed: input.onSelectSpeed,
       onEditCustom: () => undefined,
       canEditCustom: false,
-      tierAmounts: amount ? { standard: amount } : {},
+      tierAmounts: funding ? { standard: funding } : {},
+      tokenAmountRaw: expected,
       gasLimit: null,
       selectedFeePerGasWei: null,
       nativeDecimals: input.nativeDecimals,
       customFee: false
     }
-  }
-}
-
-export function nearGasStationFundingAmount(input: {
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve: string
-  readonly attachedDeposits: string
-}): string {
-  return calculateNearGasFunding(input)
-}
-
-export function nearGasStationPreviewFundingAmount(input: {
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string | null
-  readonly storageReserve?: string | null
-  readonly attachedDeposits?: string | null
-}): string | null {
-  if (!input.maximumNetworkFee) return null
-  try {
-    return calculateNearGasFunding({
-      nativeBalance: input.nativeBalance,
-      nativePrincipal: input.nativePrincipal,
-      maximumNetworkFee: input.maximumNetworkFee,
-      storageReserve: input.storageReserve ?? '0',
-      attachedDeposits: input.attachedDeposits ?? '0'
-    })
-  } catch {
-    return null
   }
 }
 
@@ -149,11 +105,7 @@ export function formatNearGasStationFee(amountRaw: string, decimals: number): st
 export function nearGasStationReviewDraft(input: {
   readonly intentKey: string
   readonly sourceAddress: string
-  readonly nativeBalance: string
-  readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve?: string | null
-  readonly attachedDeposits?: string | null
+  readonly action: NearGasStationFundingAction
   readonly scope: string
   readonly chainId: string
   readonly feeKey: string
@@ -161,11 +113,7 @@ export function nearGasStationReviewDraft(input: {
   return {
     intentKey: input.intentKey,
     sourceAddress: input.sourceAddress,
-    nativeBalance: input.nativeBalance,
-    nativePrincipal: input.nativePrincipal,
-    maximumNetworkFee: input.maximumNetworkFee,
-    storageReserve: input.storageReserve ?? '0',
-    attachedDeposits: input.attachedDeposits ?? '0',
+    action: input.action,
     scope: input.scope,
     chainId: input.chainId,
     feeKey: input.feeKey

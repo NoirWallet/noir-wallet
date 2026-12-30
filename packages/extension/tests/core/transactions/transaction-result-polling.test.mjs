@@ -4,7 +4,6 @@ import { expect } from '@playwright/test'
 import {
   buildLiveSwapQuoteRequest,
   isSwapSourceAmountInsufficient,
-  nearNativeSwapFeeBalanceRaw,
   nearNativeSwapShortageMessage,
   nearSwapWalletFeeRaw,
   resolveSwapExecutionSourceMode,
@@ -99,30 +98,6 @@ test('NEAR swap wallet fee includes prepaid gas, storage, and attached deposits'
       maximumFeeYocto: '50'
     })
   ).toBe('50')
-})
-
-test('reserves native NEAR swap principal before comparing the prepaid gas balance', () => {
-  expect(
-    nearNativeSwapFeeBalanceRaw({
-      nativeSource: true,
-      availableRaw: '199600000000000000000000',
-      amountRaw: '120000000000000000000000'
-    })
-  ).toBe('79600000000000000000000')
-  expect(
-    nearNativeSwapFeeBalanceRaw({
-      nativeSource: true,
-      availableRaw: '120000000000000000000000',
-      amountRaw: '120000000000000000000000'
-    })
-  ).toBe('0')
-  expect(
-    nearNativeSwapFeeBalanceRaw({
-      nativeSource: false,
-      availableRaw: '199600000000000000000000',
-      amountRaw: '120000000000000000000000'
-    })
-  ).toBe('199600000000000000000000')
 })
 
 const quoteToken = Object.freeze({

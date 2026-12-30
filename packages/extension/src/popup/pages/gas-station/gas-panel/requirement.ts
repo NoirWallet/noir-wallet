@@ -13,6 +13,29 @@ export function inflateGasStationGasAmount(amount: string): string {
   return inflateGasStationFunding(BigInt(amount)).toString()
 }
 
+/** Native principal the wallet always pays. An explicit value covers deposits and call value. */
+export function resolveNativePrincipalRaw(input: {
+  readonly assetKind?: string | null
+  readonly amountRaw?: string | null
+  readonly nativePrincipalRaw?: string | null
+}): string {
+  if (input.nativePrincipalRaw != null) return input.nativePrincipalRaw
+  return input.assetKind === 'native' ? (input.amountRaw ?? '0') : '0'
+}
+
+/** Native balance left for network fees after principal is deducted exactly once. */
+export function remainingNativeRaw(
+  nativeAvailableRaw: string | null | undefined,
+  nativePrincipalRaw: string
+): string | null {
+  if (nativeAvailableRaw == null) return null
+  if (!NATIVE_AMOUNT.test(nativeAvailableRaw) || !NATIVE_AMOUNT.test(nativePrincipalRaw)) {
+    return nativeAvailableRaw
+  }
+  const remaining = BigInt(nativeAvailableRaw) - BigInt(nativePrincipalRaw)
+  return remaining > 0n ? remaining.toString() : '0'
+}
+
 /** All amounts are native base units. Gas Station pays the full fee, never transaction principal. */
 export function calculateGasFunding(input: GasFundingRequirement): string {
   const parse = (value: string): bigint => {
@@ -30,24 +53,70 @@ export function calculateGasFunding(input: GasFundingRequirement): string {
 export interface NearGasFundingRequirement {
   readonly nativeBalance: string
   readonly nativePrincipal: string
-  readonly maximumNetworkFee: string
-  readonly storageReserve: string
-  readonly attachedDeposits: string
+  readonly gasPriceYocto: string
+  readonly minimumGasPurchasePriceYocto: string
 }
 
-/** NEAR funding covers inflated network fee, storage reserve, and attached deposits. */
+const NEAR_TGAS = 1_000_000_000_000n
+const NEAR_GAS_STATION_TARGET_TGAS = 1_000n
+const NEAR_GAS_STATION_BUFFER_TGAS = 100n
+
+function parseNativeAmount(value: string): bigint {
+  if (!NATIVE_AMOUNT.test(value)) throw new Error('Invalid native asset amount')
+  return BigInt(value)
+}
+
+/** Prepaid purchase price used to convert the 1000/100 Tgas Gas Station targets. */
+export function nearGasStationPurchasePriceYocto(
+  gasPriceYocto: string,
+  minimumGasPurchasePriceYocto: string
+): bigint {
+  const spot = parseNativeAmount(gasPriceYocto)
+  const minimum = parseNativeAmount(minimumGasPurchasePriceYocto)
+  if (spot === 0n || minimum === 0n) throw new Error('Invalid native asset amount')
+  return spot > minimum ? spot : minimum
+}
+
+export function nearGasStationTgasCostYocto(tgas: bigint, purchasePriceYocto: bigint): bigint {
+  if (tgas <= 0n || purchasePriceYocto <= 0n) throw new Error('Invalid native asset amount')
+  return tgas * NEAR_TGAS * purchasePriceYocto
+}
+
+/**
+ * NEAR Gas Station tops the account up to 1000 Tgas of prepaid gas, or adds
+ * 100 Tgas when that prepaid budget is already covered.
+ */
 export function calculateNearGasFunding(input: NearGasFundingRequirement): string {
-  const parse = (value: string): bigint => {
-    if (!NATIVE_AMOUNT.test(value)) throw new Error('Invalid native asset amount')
-    return BigInt(value)
-  }
-  const balance = parse(input.nativeBalance)
-  const principal = parse(input.nativePrincipal)
-  const fee = parse(input.maximumNetworkFee)
-  const reserve = parse(input.storageReserve)
-  const deposits = parse(input.attachedDeposits)
+  const balance = parseNativeAmount(input.nativeBalance)
+  const principal = parseNativeAmount(input.nativePrincipal)
   if (balance < principal) throw new Error('Insufficient native balance for transaction principal')
-  return (inflateGasStationFunding(fee) + reserve + deposits).toString()
+  const purchasePrice = nearGasStationPurchasePriceYocto(
+    input.gasPriceYocto,
+    input.minimumGasPurchasePriceYocto
+  )
+  const available = balance - principal
+  const target = nearGasStationTgasCostYocto(NEAR_GAS_STATION_TARGET_TGAS, purchasePrice)
+  const buffer = nearGasStationTgasCostYocto(NEAR_GAS_STATION_BUFFER_TGAS, purchasePrice)
+  return (available >= target ? buffer : target - available).toString()
+}
+
+/**
+ * Fees used to quote a Station freeze. EVM scales one standard-tier quote to the selected tier.
+ * NEAR funds an exact top-up, so only that amount can be quoted, and nothing until it is known.
+ */
+export function resolveStationQuoteFees(input: {
+  readonly chainId: string
+  readonly walletFeeRaw: string | null
+  readonly standardFeeAmountRaw?: string | null
+  readonly nearFundingRaw: string | null
+}): { readonly feeAmountRaw: string | null; readonly standardFeeAmountRaw: string | null } {
+  if (input.chainId.startsWith('near:')) {
+    return { feeAmountRaw: input.nearFundingRaw, standardFeeAmountRaw: null }
+  }
+  return {
+    feeAmountRaw: input.walletFeeRaw,
+    standardFeeAmountRaw: input.standardFeeAmountRaw ?? input.walletFeeRaw
+  }
 }
 
 export function validateGasFundingRange(amount: string, minimum: string, maximum: string): boolean {

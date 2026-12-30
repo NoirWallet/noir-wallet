@@ -510,6 +510,27 @@ export function getPreparedSwapNetworkFee(
   return null
 }
 
+/** Native value attached to a prepared EVM transfer. Gas Station never pays this amount. */
+export function preparedSwapNativePrincipalRaw(
+  prepared: PreparedQuoteDepositTransfer | null
+): string | null {
+  if (prepared?.family !== 'evm') return null
+  const summary = prepared.review.review.summary
+  return summary.schema === 'evm.transaction.v1' ? summary.fields.valueWei : null
+}
+
+export function isPreparedSwapPrincipalUnaffordable(
+  prepared: PreparedQuoteDepositTransfer | null
+): boolean {
+  const principalRaw = preparedSwapNativePrincipalRaw(prepared)
+  return (
+    prepared !== null &&
+    principalRaw !== null &&
+    BigInt(principalRaw) > BigInt(prepared.source.networkFeeAsset.balance.availableRaw)
+  )
+}
+
+/** Wallet-paid check. Gas Station payments only need the principal check above. */
 export function isPreparedSwapFeeUnaffordable(
   prepared: PreparedQuoteDepositTransfer | null
 ): boolean {
@@ -701,25 +722,6 @@ export function nearSwapWalletFeeRaw(input: {
     BigInt(storageReserveYocto) +
     BigInt(attachedDepositsYocto)
   ).toString()
-}
-
-/** Native NEAR pays swap principal and prepaid gas from the same account balance. */
-export function nearNativeSwapFeeBalanceRaw(input: {
-  readonly nativeSource: boolean
-  readonly availableRaw: string | null
-  readonly amountRaw: string | null
-}): string | null {
-  if (!input.nativeSource) return input.availableRaw
-  if (
-    input.availableRaw === null ||
-    !NEAR_SWAP_RAW_AMOUNT.test(input.availableRaw) ||
-    input.amountRaw === null ||
-    !NEAR_SWAP_RAW_AMOUNT.test(input.amountRaw)
-  ) {
-    return input.availableRaw
-  }
-  const remaining = BigInt(input.availableRaw) - BigInt(input.amountRaw)
-  return remaining > 0n ? remaining.toString() : '0'
 }
 
 export function resolveSwapExecutionSourceMode(input: {

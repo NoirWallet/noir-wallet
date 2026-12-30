@@ -133,11 +133,22 @@ export function createRheaSwapActions(
         review: await action.execution.prepare(handle, binding, mode, options)
       }
     },
-    async confirm(handle: string, fingerprint: string, validate: () => Promise<void>) {
+    async readNearPendingDeposits(handle: string) {
+      return batch ? batch.readPendingNativeDeposits(handle) : null
+    },
+    async confirm(
+      handle: string,
+      fingerprint: string,
+      validate: () => Promise<void>,
+      options?: Readonly<{ stationPaysGas?: boolean }>
+    ) {
       if (handle.startsWith('near-wrap:'))
         return requireBatch().direct.confirm(handle, fingerprint, { validate })
       const { execution } = await service.readPreparedBuild(handle, true)
-      return resolve(execution.kind).execution.confirm(handle, fingerprint, { validate })
+      return resolve(execution.kind).execution.confirm(handle, fingerprint, {
+        validate,
+        ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+      })
     },
     async cancel(handle: string) {
       if (handle.startsWith('near-wrap:')) return requireBatch().direct.cancel(handle)

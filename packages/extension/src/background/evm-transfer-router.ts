@@ -50,7 +50,8 @@ export interface BackgroundEvmTransferRouteController {
     ignoredPendingTransactionId?: string,
     existingTransactionId?: string,
     existingSegmentId?: string,
-    gasStationBuffer?: boolean
+    gasStationBuffer?: boolean,
+    stationPaysGas?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly prepareContractCall: (
     intentValue: unknown,
@@ -63,7 +64,8 @@ export interface BackgroundEvmTransferRouteController {
     ignoredPendingTransactionId?: string,
     existingTransactionId?: string,
     existingSegmentId?: string,
-    gasStationBuffer?: boolean
+    gasStationBuffer?: boolean,
+    stationPaysGas?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly getTokenAllowance: (
     token: string,
@@ -244,7 +246,8 @@ export class BackgroundEvmTransferRouter {
     debugRequestId?: string,
     existingTransactionId?: string,
     existingSegmentId?: string,
-    gasStationBuffer?: boolean
+    gasStationBuffer?: boolean,
+    stationPaysGas?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const chainId = parseAssetId(intent.assetId).chainId
@@ -260,7 +263,8 @@ export class BackgroundEvmTransferRouter {
       undefined,
       existingTransactionId,
       existingSegmentId,
-      gasStationBuffer
+      gasStationBuffer,
+      stationPaysGas
     )
     if (result.review.chainId !== chainId) {
       throw new Error('Prepared EVM transfer was returned by the wrong network controller')
@@ -277,7 +281,8 @@ export class BackgroundEvmTransferRouter {
     reviewedFeeBudget?: EvmReviewedFeeBudget,
     existingTransactionId?: string,
     existingSegmentId?: string,
-    gasStationBuffer?: boolean
+    gasStationBuffer?: boolean,
+    stationPaysGas?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const controller = this.requireController(intent.chainId)
@@ -292,7 +297,8 @@ export class BackgroundEvmTransferRouter {
       undefined,
       existingTransactionId,
       existingSegmentId,
-      gasStationBuffer
+      gasStationBuffer,
+      stationPaysGas
     )
     if (result.review.chainId !== intent.chainId) {
       throw new Error('Prepared EVM contract call was returned by the wrong network controller')

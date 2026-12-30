@@ -1,0 +1,559 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react'
+import { useTranslation } from '@/i18n'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { formatBaseUnitAmount } from '@/lib/number-format'
+import { formatSymbol } from '@/lib/format'
+import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import type { EvmFeeDefaults, NetworkFeePreviews } from '@/popup/services/network-fee-presentation'
+import { useSettingsStore } from '@/store/settings-store'
+import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
+import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
+import { localizeGasStationMessage } from '../localize'
+import { resolveContinueGasPayer, resolveGasPayerBalanceNotice } from './balance-notice'
+import { confirmWithGasStation } from './confirm'
+import { defaultGasPayer, supportsGasStationAccount } from './dispatch'
+import { openEvmGasStationReview, type GasStationReview } from './evm'
+import { GasStationNetworkFee } from './fee-control'
+import { runGasStationFunding } from './funding-session'
+import { openNearGasStationReview } from './near'
+import type { NearGasStationFundingAction } from './near-funding-client'
+import {
+  bindNetworkFeeStateChange,
+  dismissNetworkFeeSession,
+  initializeNetworkFeePayer,
+  networkFeeReviewKey,
+  networkFeeSessionFrozen,
+  networkFeeSessionKey,
+  notifyNetworkFeeState,
+  readNetworkFeeSession,
+  setNetworkFeePayer,
+  setNetworkFeeReview,
+  subscribeNetworkFeeSession
+} from './network-fee-session'
+import { createGasStationPreview } from './preview-dispatch'
+import {
+  remainingNativeRaw,
+  resolveNativePrincipalRaw,
+  resolveStationQuoteFees
+} from './requirement'
+import { gasStationSubmissionCopy } from './submission'
+import { useGasStationFormFeeBalance } from './use-form-fee-balance'
+import { useGasStationCatalog } from './use-gas-station-payment'
+import { useNearGasStationFunding } from './use-near-gas-station-funding'
+import type {
+  GasStationFundingActivityIntent,
+  GasStationFundingContinuation,
+  GasStationFundingTask
+} from '@/background/gas-station-funding-task'
+
+const DEFAULT_FEE_SELECTION: EvmFeeSelection = { kind: 'tier', tier: 'standard' }
+
+type NetworkFeeDetails = EvmFeeDefaults & {
+  readonly transactionType?: 'legacy' | 'eip1559'
+}
+
+export interface NetworkFeeQuote {
+  readonly raw: string
+  readonly symbol: string
+  readonly decimals: number
+  readonly l1FeeWei?: string | null
+  readonly details?: NetworkFeeDetails | null
+  readonly standardFeeAmountRaw?: string | null
+}
+
+export interface NetworkFeeTransaction {
+  readonly intentKey: string
+  readonly chainId: string
+  readonly family?: string | null
+  readonly sourceDomain?: string | null
+  readonly assetKind?: string | null
+  readonly amountRaw?: string | null
+  readonly action?: NearGasStationFundingAction | null
+  readonly sourceAddress?: string | null
+  /** Full native balance. Principal is deducted by this component. */
+  readonly nativeAvailableRaw?: string | null
+  /** Overrides the native principal when it differs from a native `amountRaw`. */
+  readonly nativePrincipalRaw?: string | null
+  readonly nativeSymbol?: string | null
+  readonly nativeDecimals?: number | null
+  readonly requestedPayer?: 'token' | 'station' | null
+}
+
+export interface NetworkFeeState {
+  readonly blocked: boolean
+  readonly notice: string | null
+  readonly submission?: {
+    readonly submissionTitle: string
+    readonly submissionDescription: string
+  }
+  readonly reserveGas: boolean
+}
+
+export interface NetworkFeeConfirmInput {
+  readonly payWithWallet: () => Promise<void>
+  readonly station?: {
+    readonly continuation: GasStationFundingContinuation
+    readonly activity: GasStationFundingActivityIntent
+    readonly expiresAt: number
+    readonly beforeFund?: () => Promise<void>
+    readonly onFundFailed?: () => void
+    readonly onComplete?: (task?: GasStationFundingTask) => Promise<void>
+    readonly describeError?: (cause: unknown) => string
+  }
+}
+
+export interface NetworkFeeHandle {
+  confirm: (input: NetworkFeeConfirmInput) => Promise<{ error: string | null }>
+  dismiss: () => void
+}
+
+export type NetworkFeeProps = {
+  readonly transaction?: NetworkFeeTransaction
+  readonly fee?: NetworkFeeQuote | null
+  readonly feeSelection?: EvmFeeSelection
+  readonly onFeeSelectionChange?: (selection: EvmFeeSelection) => void | Promise<void>
+  readonly loading?: boolean
+  readonly onStateChange?: (state: NetworkFeeState) => void
+  readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
+  readonly fallback?: ReactNode
+}
+
+function preferredSourceAddress(
+  account: ReturnType<typeof useGasStationAccountScope>['activeAccount'],
+  chainId: string
+): string {
+  return (
+    account?.networks
+      .find(item => item.chain.id === chainId)
+      ?.addresses.find(address => address.preferredForReceive)?.value ?? ''
+  )
+}
+
+const ManagedNetworkFee = forwardRef<
+  NetworkFeeHandle,
+  NetworkFeeProps & { transaction: NetworkFeeTransaction }
+>(function ManagedNetworkFee(
+  {
+    transaction,
+    fee = null,
+    feeSelection = DEFAULT_FEE_SELECTION,
+    onFeeSelectionChange,
+    loading = false,
+    onStateChange,
+    loadTierPreviews,
+    fallback
+  },
+  ref
+) {
+  const { t } = useTranslation()
+  const { network, walletId, accountId, activeAccount, catalogLoading } =
+    useGasStationAccountScope()
+  const catalog = useGasStationCatalog({
+    chainId: transaction.chainId,
+    family: transaction.family,
+    sourceDomain: transaction.sourceDomain
+  })
+  const sessionKey = networkFeeSessionKey({
+    network,
+    walletId,
+    accountId,
+    chainId: transaction.chainId,
+    intentKey: transaction.intentKey
+  })
+  const session = useSyncExternalStore(
+    listener => subscribeNetworkFeeSession(sessionKey, listener),
+    () => readNetworkFeeSession(sessionKey),
+    () => readNetworkFeeSession(sessionKey)
+  )
+  const sourceAddress =
+    transaction.sourceAddress || preferredSourceAddress(activeAccount, transaction.chainId)
+  const nativeAvailableRaw = remainingNativeRaw(
+    transaction.nativeAvailableRaw,
+    resolveNativePrincipalRaw(transaction)
+  )
+  const nativeSymbol = formatSymbol(transaction.nativeSymbol ?? fee?.symbol ?? '')
+  const nativeDecimals = transaction.nativeDecimals ?? fee?.decimals ?? 18
+  const nearChain = transaction.chainId.startsWith('near:')
+  const nearFunding = useNearGasStationFunding(
+    nearChain ? (transaction.action ?? null) : null,
+    catalog.supported && nearChain && Boolean(transaction.action)
+  )
+  const walletFeeRaw = fee?.raw ?? null
+  const stationFeeRaw = nearChain ? (nearFunding.amountRaw ?? walletFeeRaw) : walletFeeRaw
+  const stationFee = useGasStationFormFeeBalance({
+    enabled: catalog.supported && Boolean(stationFeeRaw) && !loading,
+    walletId,
+    networkMode: network,
+    chainId: transaction.chainId,
+    tokenFeeAmountRaw: nearChain ? walletFeeRaw : undefined,
+    ...resolveStationQuoteFees({
+      chainId: transaction.chainId,
+      walletFeeRaw,
+      standardFeeAmountRaw: fee?.standardFeeAmountRaw,
+      nearFundingRaw: nearFunding.amountRaw
+    }),
+    nativeDecimals,
+    feeLoading: loading || nearFunding.loading,
+    l1FeeWei: fee?.l1FeeWei,
+    payer: session.payer
+  })
+  const noticeFeeRaw = session.payer === 'station' ? stationFeeRaw : walletFeeRaw
+  const balanceNotice = catalog.supported
+    ? resolveGasPayerBalanceNotice(
+        {
+          payer: session.payer,
+          nativeSymbol,
+          nativeAvailableRaw,
+          feeRaw: noticeFeeRaw,
+          l1FeeWei: fee?.l1FeeWei,
+          stationAvailable: stationFee.available,
+          stationFreezeUsd: stationFee.freezeUsd
+        },
+        t
+      )
+    : resolveGasPayerBalanceNotice(
+        {
+          payer: 'token',
+          nativeSymbol,
+          nativeAvailableRaw,
+          feeRaw: walletFeeRaw,
+          l1FeeWei: fee?.l1FeeWei,
+          stationAvailable: null,
+          stationFreezeUsd: null
+        },
+        t
+      )
+  // Resuming a kept task never pays again, so balances and quotes must not block it.
+  const resumable = session.fundingTaskId !== null && session.fundingPhase === null
+  const notice = resumable ? null : balanceNotice
+  const blocked =
+    !resumable &&
+    (Boolean(notice) || catalog.loading || (catalog.supported && nearChain && nearFunding.loading))
+  const reserveGas = catalog.loading ? true : !catalog.supported
+  const submission = gasStationSubmissionCopy(session.fundingPhase, session.fundingStatus, t)
+  const state: NetworkFeeState = {
+    blocked,
+    notice,
+    ...(submission ? { submission } : {}),
+    reserveGas
+  }
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const onStateChangeRef = useRef(onStateChange)
+  onStateChangeRef.current = onStateChange
+  const feeRef = useRef(fee)
+  feeRef.current = fee
+  const transactionRef = useRef(transaction)
+  transactionRef.current = transaction
+  const sourceAddressRef = useRef(sourceAddress)
+  sourceAddressRef.current = sourceAddress
+  const nativeAvailableRawRef = useRef(nativeAvailableRaw)
+  nativeAvailableRawRef.current = nativeAvailableRaw
+  const walletSource = activeAccount?.walletSource
+  const walletSourceRef = useRef(walletSource)
+  walletSourceRef.current = walletSource
+  const priorityScope = walletId ? gasStationNetworkScope(network) : null
+  const priorityUse = useSettingsStore(store =>
+    Boolean(priorityScope && store.gasStationPriorityUseScopes[priorityScope])
+  )
+  const settingsHydrated = useSettingsStore.persist.hasHydrated()
+
+  useEffect(() => {
+    bindNetworkFeeStateChange(sessionKey, next => {
+      onStateChangeRef.current?.(next as NetworkFeeState)
+    })
+    return () => {
+      if (!networkFeeSessionFrozen(sessionKey)) {
+        bindNetworkFeeStateChange(sessionKey, null)
+        dismissNetworkFeeSession(sessionKey)
+      }
+    }
+  }, [sessionKey])
+
+  useEffect(() => {
+    notifyNetworkFeeState(sessionKey, state)
+    onStateChangeRef.current?.(state)
+  }, [
+    sessionKey,
+    state.blocked,
+    state.notice,
+    state.reserveGas,
+    state.submission?.submissionTitle,
+    state.submission?.submissionDescription
+  ])
+
+  useEffect(() => {
+    if (
+      !settingsHydrated ||
+      !priorityScope ||
+      catalog.loading ||
+      catalogLoading ||
+      !transaction.chainId
+    )
+      return
+    if (session.review || session.fundingPhase) return
+    initializeNetworkFeePayer(sessionKey, {
+      scope: `${priorityScope}:${transaction.chainId}`,
+      requestedPayer: transaction.requestedPayer,
+      defaultPayer: defaultGasPayer({ priority: priorityUse, supported: catalog.supported })
+    })
+  }, [
+    catalog.loading,
+    catalog.supported,
+    catalogLoading,
+    priorityScope,
+    priorityUse,
+    session.fundingPhase,
+    session.review,
+    sessionKey,
+    settingsHydrated,
+    transaction.chainId,
+    transaction.requestedPayer
+  ])
+
+  useEffect(() => {
+    if (!catalog.supported || catalog.loading || loading || session.fundingPhase) return
+    if (stationFee.freezeUsd === null && stationFee.available !== '0') return
+    const next = resolveContinueGasPayer({
+      supported: catalog.supported,
+      userSelected: session.userPayer !== null,
+      payer: session.payer,
+      nativeAvailableRaw,
+      feeRaw: session.payer === 'station' ? stationFeeRaw : walletFeeRaw,
+      l1FeeWei: fee?.l1FeeWei,
+      stationAvailable: stationFee.available,
+      stationFreezeUsd: stationFee.freezeUsd
+    })
+    if (next !== session.payer) setNetworkFeePayer(sessionKey, next)
+  }, [
+    catalog.loading,
+    catalog.supported,
+    fee?.l1FeeWei,
+    loading,
+    nativeAvailableRaw,
+    session.fundingPhase,
+    session.payer,
+    session.userPayer,
+    sessionKey,
+    stationFee.available,
+    stationFee.freezeUsd,
+    stationFeeRaw,
+    walletFeeRaw
+  ])
+
+  const openReview = async (): Promise<
+    { ok: true; review: GasStationReview } | { ok: false; error: string }
+  > => {
+    const current = transactionRef.current
+    const currentFee = feeRef.current
+    const address = sourceAddressRef.current
+    const chains = currentGasStationChains()
+    if (
+      catalogLoading ||
+      !supportsGasStationAccount(
+        { chainId: current.chainId, family: current.family, sourceDomain: current.sourceDomain },
+        chains,
+        walletSourceRef.current
+      )
+    ) {
+      return { ok: false, error: t('gasStation.unavailableOnChain') }
+    }
+    if (!currentFee || !address) return { ok: false, error: t('gasStation.unavailableOnChain') }
+    const feeKey = networkFeeReviewKey(current.intentKey, currentFee)
+    const scope = JSON.stringify([network, walletId, accountId, current.chainId, address])
+    const opened = current.chainId.startsWith('near:')
+      ? current.action
+        ? await openNearGasStationReview({
+            intentKey: current.intentKey,
+            sourceAddress: address,
+            action: current.action,
+            scope,
+            chainId: current.chainId,
+            feeKey,
+            chains
+          })
+        : { ok: false as const, error: t('gasStation.unavailableOnChain') }
+      : openEvmGasStationReview({
+          intentKey: current.intentKey,
+          sourceAddress: address,
+          nativeBalance: transactionRef.current.nativeAvailableRaw ?? '0',
+          nativePrincipal: resolveNativePrincipalRaw(current),
+          maximumNetworkFee: currentFee.raw,
+          l1FeeWei: currentFee.l1FeeWei,
+          scope,
+          chainId: current.chainId,
+          feeKey,
+          chains
+        })
+    if (opened.ok) {
+      setNetworkFeeReview(sessionKey, opened.review)
+      return opened
+    }
+    return { ok: false, error: localizeGasStationMessage(opened.error, t) }
+  }
+
+  const fund = async (request: {
+    readonly review: GasStationReview
+    readonly feeKey: string
+    readonly continuation: GasStationFundingContinuation
+    readonly activity: GasStationFundingActivityIntent
+    readonly expiresAt: number
+    readonly continue: (task: GasStationFundingTask) => Promise<void>
+    readonly describeError: (cause: unknown) => string
+  }) => {
+    if (request.review.feeKey !== request.feeKey) {
+      return { error: t('gasStation.quoteRefresh') }
+    }
+    return runGasStationFunding({
+      sessionKey,
+      start: {
+        chainId: request.review.chainId,
+        chain: request.review.chain,
+        recipient: request.review.sourceAddress,
+        amount: request.review.feeRaw,
+        intentKey: request.review.intentKey,
+        expiresAt: request.expiresAt,
+        continuation: request.continuation,
+        activity: request.activity
+      },
+      continue: request.continue,
+      describeError: request.describeError,
+      t
+    })
+  }
+
+  useImperativeHandle(ref, () => ({
+    dismiss: () => dismissNetworkFeeSession(sessionKey),
+    confirm: async input => {
+      const current = readNetworkFeeSession(sessionKey)
+      const resuming = current.fundingTaskId !== null
+      if (current.payer !== 'station' && !resuming) {
+        await input.payWithWallet()
+        return { error: null }
+      }
+      if (!input.station) return { error: t('gasStation.unavailableOnChain') }
+      const currentFee = feeRef.current
+      const currentTx = transactionRef.current
+      if (!currentFee) return { error: t('gasStation.unavailableOnChain') }
+      const feeKey = networkFeeReviewKey(currentTx.intentKey, currentFee)
+      const address = sourceAddressRef.current
+      const scope = JSON.stringify([network, walletId, accountId, currentTx.chainId, address])
+      const draft = currentTx.chainId.startsWith('near:')
+        ? currentTx.action
+          ? {
+              intentKey: currentTx.intentKey,
+              sourceAddress: address,
+              action: currentTx.action,
+              scope,
+              chainId: currentTx.chainId,
+              feeKey
+            }
+          : undefined
+        : {
+            intentKey: currentTx.intentKey,
+            sourceAddress: address,
+            nativeBalance: currentTx.nativeAvailableRaw ?? '0',
+            nativePrincipal: resolveNativePrincipalRaw(currentTx),
+            maximumNetworkFee: currentFee.raw,
+            l1FeeWei: currentFee.l1FeeWei,
+            scope,
+            chainId: currentTx.chainId,
+            feeKey
+          }
+      const continueTask = async (task?: GasStationFundingTask) => {
+        await input.station?.onComplete?.(task)
+      }
+      const describeError =
+        input.station.describeError ??
+        ((cause: unknown) =>
+          cause instanceof Error ? cause.message : t('gasStation.gasRequestIncomplete'))
+      return confirmWithGasStation({
+        payer: 'station',
+        chainId: currentTx.chainId,
+        walletSource: walletSourceRef.current,
+        review: current.review,
+        resume: resuming
+          ? () => runGasStationFunding({ sessionKey, continue: continueTask, describeError, t })
+          : undefined,
+        openReview: async () => openReview(),
+        draft,
+        beforeFund: input.station.beforeFund,
+        onFundFailed: input.station.onFundFailed,
+        fund,
+        feeKey,
+        continuation: input.station.continuation,
+        activity: input.station.activity,
+        expiresAt: input.station.expiresAt,
+        continue: continueTask,
+        describeError,
+        t
+      })
+    }
+  }))
+
+  if (catalog.supported && fee) {
+    const preview = createGasStationPreview({
+      walletId,
+      accountId,
+      networkMode: network,
+      chainId: transaction.chainId,
+      feeSelection,
+      feePreview: {
+        amountRaw: walletFeeRaw,
+        fundingAmountRaw: nearChain ? nearFunding.amountRaw : undefined,
+        loading: loading || nearFunding.loading,
+        details: fee.details ?? null
+      },
+      nativeDecimals,
+      nativeSymbol,
+      payer: session.payer,
+      onPayerChange: next =>
+        setNetworkFeePayer(sessionKey, next, {
+          user: true,
+          scope: priorityScope ? `${priorityScope}:${transaction.chainId}` : undefined
+        }),
+      onSelectSpeed: tier => void onFeeSelectionChange?.({ kind: 'tier', tier }),
+      onFeeSelectionChange: next => void onFeeSelectionChange?.(next)
+    })
+    return (
+      <GasStationNetworkFee
+        preview={preview}
+        usd={stationFee.displayUsd}
+        loading={loading || nearFunding.loading}
+        amount={formatBaseUnitAmount(fee.raw, fee.decimals)}
+        symbol={formatSymbol(fee.symbol)}
+        feeSelection={feeSelection}
+        details={fee.details}
+        onTierChange={tier => void onFeeSelectionChange?.({ kind: 'tier', tier })}
+        onSelectionChange={onFeeSelectionChange}
+        loadTierPreviews={loadTierPreviews}
+      />
+    )
+  }
+  return (
+    fallback ?? (
+      <AmountDisplay
+        value={fee ? formatBaseUnitAmount(fee.raw, fee.decimals) : null}
+        symbol={fee ? formatSymbol(fee.symbol) : ''}
+        profile="fee"
+      />
+    )
+  )
+})
+
+/** Review-page network fee. Support, payer, funding, and confirm stay inside Gas Station. */
+export const NetworkFee = forwardRef<NetworkFeeHandle, NetworkFeeProps>(
+  function NetworkFee(props, ref) {
+    if (props.transaction) {
+      return <ManagedNetworkFee {...props} transaction={props.transaction} ref={ref} />
+    }
+    return props.fallback ?? null
+  }
+)

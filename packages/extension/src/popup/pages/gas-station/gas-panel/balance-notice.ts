@@ -93,9 +93,10 @@ export function resolveFormGasPayerBalanceNotice(
   })
 }
 
-/** Keep the current payer when it can pay; otherwise switch to the payer that still has funds. */
+/** Keep an explicit choice so its balance notice stays visible; otherwise use a payer with funds. */
 export function resolveContinueGasPayer(input: {
   readonly supported: boolean
+  readonly userSelected?: boolean
   readonly payer: 'token' | 'station'
   readonly nativeAvailableRaw: string | null
   readonly feeRaw: string | null
@@ -104,6 +105,7 @@ export function resolveContinueGasPayer(input: {
   readonly stationFreezeUsd: string | null
 }): 'token' | 'station' {
   if (!input.supported) return 'token'
+  if (input.userSelected) return input.payer
   const nativeOk = !nativeFeeInsufficient(input.nativeAvailableRaw, input.feeRaw, input.l1FeeWei)
   const stationOk = stationFeeSufficient(input.stationAvailable, input.stationFreezeUsd)
   if (input.payer === 'station' && (stationOk || !nativeOk)) return 'station'

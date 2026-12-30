@@ -187,10 +187,12 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
               <FixedNetworkFee {...review.fixedFee} />
             ) : (
               <NetworkFee
-                family="zcash"
-                sourceDomain="public"
-                amount={review.fee}
-                symbol="ZEC"
+                transaction={{
+                  intentKey: `zcash-send:${review.from.address}:${review.amount}:${review.fee ?? ''}`,
+                  chainId: transfer.recipient.chainId,
+                  family: 'zcash',
+                  sourceDomain: review.confidential ? 'shield' : 'public'
+                }}
                 loading={review.preparing}
                 fallback={
                   <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />

@@ -768,17 +768,23 @@ export async function prepareNearTokenTransfer(
     storageAmountPerByte
   )
   const registrationDeposit = registerRecipient ? NEAR_STORAGE_DEPOSIT_YOCTO : 0n
+  const attachedDeposits = 1n + registrationDeposit
   const totalRequired = checkedU128(
-    maximumFee + storageReserve + 1n + registrationDeposit,
+    maximumFee + storageReserve + attachedDeposits,
     'NEAR total debit'
   )
-  if (
-    input.stationPaysGas !== true &&
-    totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
-  ) {
+  const senderBalance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
+  if (input.stationPaysGas !== true && totalRequired > senderBalance) {
     throw new NearTransferError(
       'insufficient-fee-reserve',
       'NEAR balance cannot cover the token transfer fee and storage reserve'
+    )
+  }
+  // Attached deposits are principal. Gas Station only covers prepaid gas.
+  if (attachedDeposits > senderBalance) {
+    throw new NearTransferError(
+      'insufficient-funds',
+      'NEAR balance cannot cover the token transfer deposits'
     )
   }
   const actions = (

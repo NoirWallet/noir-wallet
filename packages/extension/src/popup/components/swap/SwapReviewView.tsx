@@ -110,10 +110,12 @@ interface SwapReviewViewProps {
   hasSigningReview?: boolean
   signingActionLabel?: string
   confirmLabel?: string
-  /** Selected amount exceeds spendable balance once the fee delta is applied. */
+  /** Selected amount exceeds the spendable balance. Fee payer shortages use `feeNotice`. */
   insufficient?: boolean
   insufficientSymbol?: string
   insufficientMessage?: string
+  /** Balance notice for the selected fee payer (native token or Gas Station). */
+  feeNotice?: string | null
   actionStatus?: ReactNode
 }
 
@@ -174,6 +176,7 @@ export function SwapReviewView({
   insufficient,
   insufficientSymbol = tokenIn.symbol,
   insufficientMessage,
+  feeNotice,
   actionStatus
 }: SwapReviewViewProps) {
   const { t } = useTranslation()
@@ -538,6 +541,8 @@ export function SwapReviewView({
             tone="warning"
             message={insufficientMessage ?? insufficientBalanceLabel(t, insufficientSymbol)}
           />
+        ) : !quoteExpired && feeNotice ? (
+          <TransactionNotice className="mt-3" tone="warning" message={feeNotice} />
         ) : null}
       </div>
 

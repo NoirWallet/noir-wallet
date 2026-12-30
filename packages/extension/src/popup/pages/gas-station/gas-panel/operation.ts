@@ -1,11 +1,7 @@
 import type { GasStationChain } from '../api/endpoints'
 import { getNearNetworkConfig } from '@/config/networks'
 import { isBuiltinGasStationEvmChainId } from '../supported-chains'
-import {
-  calculateGasFunding,
-  calculateNearGasFunding,
-  validateGasFundingRange
-} from './requirement'
+import { calculateGasFunding, validateGasFundingRange } from './requirement'
 
 /** An operation adapter supplies chain-specific fees, never signing material. */
 export interface GasStationOperation {
@@ -105,20 +101,12 @@ export function resolveGasStationFunding(
     return null
   const chain = findGasEnabledStationChain(chains, operation.chainId)
   if (!chain || chain.chain !== operation.chain) return null
-  const amount =
-    chain.chain_family === 'near'
-      ? calculateNearGasFunding({
-          nativeBalance: operation.nativeBalance,
-          nativePrincipal: operation.nativePrincipal,
-          maximumNetworkFee: operation.maximumNetworkFee,
-          storageReserve: operation.storageReserve ?? '0',
-          attachedDeposits: operation.attachedDeposits ?? '0'
-        })
-      : calculateGasFunding({
-          nativeBalance: operation.nativeBalance,
-          nativePrincipal: operation.nativePrincipal,
-          maximumNetworkFee: operation.maximumNetworkFee
-        })
+  if (chain.chain_family === 'near') return null
+  const amount = calculateGasFunding({
+    nativeBalance: operation.nativeBalance,
+    nativePrincipal: operation.nativePrincipal,
+    maximumNetworkFee: operation.maximumNetworkFee
+  })
   if (amount === '0') return null
   if (!validateGasFundingRange(amount, chain.gas_min_amount, chain.gas_max_amount)) return null
   return { chain, amount }

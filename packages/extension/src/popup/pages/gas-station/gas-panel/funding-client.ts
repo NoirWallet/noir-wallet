@@ -31,13 +31,20 @@ export async function readGasStationFundingTask(
   })) as GasStationFundingTask | null
 }
 
+export class GasStationFundingTaskMissingError extends Error {
+  constructor() {
+    super('Gas Station funding task is unavailable')
+    this.name = 'GasStationFundingTaskMissingError'
+  }
+}
+
 export async function waitForGasStationFundingTask(
   taskId: string,
   onStatus: (task: GasStationFundingTask) => void
 ): Promise<GasStationFundingTask> {
   for (;;) {
     const task = await readGasStationFundingTask(taskId)
-    if (!task) throw new Error('Gas Station funding task is unavailable')
+    if (!task) throw new GasStationFundingTaskMissingError()
     onStatus(task)
     if (
       task.status === 'completed' ||

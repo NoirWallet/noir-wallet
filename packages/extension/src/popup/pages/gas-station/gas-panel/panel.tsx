@@ -18,6 +18,8 @@ export interface GasStationFeeView {
   readonly onEditCustom: () => void
   readonly canEditCustom: boolean
   readonly tierAmounts: Partial<Record<'low' | 'standard' | 'fast', string>>
+  /** NEAR token-tab expected consumption. Station quotes still use `tierAmounts`. */
+  readonly tokenAmountRaw?: string | null
   readonly gasLimit: string | null
   readonly selectedFeePerGasWei: string | null
   readonly nativeDecimals: number
@@ -48,6 +50,7 @@ export function GasStationPanel({
     onEditCustom,
     canEditCustom,
     tierAmounts,
+    tokenAmountRaw,
     gasLimit,
     selectedFeePerGasWei,
     nativeDecimals,
@@ -114,7 +117,7 @@ export function GasStationPanel({
   )
   const tokenCosts = Object.fromEntries(
     tiers.flatMap(tier => {
-      const amount = stableTiers[tier]
+      const amount = tokenAmountRaw ?? stableTiers[tier]
       const cost =
         amount && quote ? gasTokenUsd(feeWithL1(amount), nativeDecimals, quote.price) : null
       return cost ? [[tier, cost]] : []

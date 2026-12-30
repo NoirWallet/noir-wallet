@@ -138,7 +138,7 @@ export function useGasStationPayment(input: {
     frozen
   ])
 
-  const openReview = (
+  const openReview = async (
     draft:
       | Parameters<typeof openEvmGasStationReview>[0]
       | Parameters<typeof openNearGasStationReview>[0]
@@ -151,7 +151,7 @@ export function useGasStationPayment(input: {
       return { ok: false as const, error: t('gasStation.unavailableOnChain') }
     }
     const opened = draft.chainId.startsWith('near:')
-      ? openNearGasStationReview({
+      ? await openNearGasStationReview({
           ...(draft as Parameters<typeof openNearGasStationReview>[0]),
           chains: catalog
         })
@@ -253,6 +253,7 @@ export function useGasStationPayment(input: {
     readonly draft?:
       | Parameters<typeof openEvmGasStationReview>[0]
       | Parameters<typeof openNearGasStationReview>[0]
+    readonly beforeFund?: () => Promise<void>
     readonly continuation: GasStationFundingContinuation
     readonly activity: GasStationFundingActivityIntent
     readonly expiresAt: number
@@ -266,6 +267,7 @@ export function useGasStationPayment(input: {
       review: reviewRef.current,
       openReview,
       draft: request.draft,
+      beforeFund: request.beforeFund,
       fund,
       feeKey: request.feeKey,
       continuation: request.continuation,
