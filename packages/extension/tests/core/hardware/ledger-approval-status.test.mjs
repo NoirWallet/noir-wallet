@@ -259,6 +259,46 @@ it('uses the review label when ready and keeps it while signing', () => {
   assert.equal(signing.primary, 'confirm')
 })
 
+it('maps a named blind-signing error and a raw Ethereum 6a80 to the matching sheets', () => {
+  let state = reduceLedgerApproval(initialLedgerApprovalState(), {
+    type: 'read',
+    cause: 'mount',
+    read: { status: 'ready' }
+  })
+  state = reduceLedgerApproval(state, { type: 'press' })
+  state = reduceLedgerApproval(state, {
+    type: 'read',
+    cause: 'confirm',
+    read: { status: 'ready' }
+  })
+
+  const named = new Error(
+    'Blind signing is turned off in the Ethereum app. Turn it on in the app settings, then try again.'
+  )
+  named.name = 'LedgerBlindSigningDisabledError'
+  const namedOutcome = ledgerApprovalSignOutcome(named, {
+    reviewedPayload: true,
+    expectedApp: 'Ethereum'
+  })
+  assert.equal(namedOutcome.kind, 'blind-signing-off')
+  const namedState = reduceLedgerApproval(state, { type: 'sign', outcome: namedOutcome })
+  assert.equal(view(namedState).sheet, 'blind-signing')
+
+  const wrapped = new Error('Invalid data (EthAppCommandError/6a80)')
+  Object.defineProperty(wrapped, 'cause', {
+    value: { _tag: 'EthAppCommandError', errorCode: '6a80', message: 'Invalid data' }
+  })
+  const rawOutcome = ledgerApprovalSignOutcome(wrapped, {
+    reviewedPayload: true,
+    expectedApp: 'Ethereum'
+  })
+  assert.equal(rawOutcome.kind, 'invalid-data')
+  const rawState = reduceLedgerApproval(state, { type: 'sign', outcome: rawOutcome })
+  assert.equal(view(rawState).sheet, 'blocked')
+  assert.equal(view(rawState).block?.kind, 'invalid-data')
+  assert.notEqual(view(rawState).block?.kind, 'failed')
+})
+
 it('classifies blind signing, invalid data, and a reviewed device rejection', () => {
   let state = reduceLedgerApproval(initialLedgerApprovalState(), {
     type: 'read',
