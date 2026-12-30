@@ -10,7 +10,7 @@ import type {
   VotingProposal,
   VotingRoundPhase,
   VotingRoundStatus
-} from '@/core/worker/types'
+} from './voting-types'
 
 export const votingProgressLabels = {
   'tree-sync': 'voting.syncingTree',

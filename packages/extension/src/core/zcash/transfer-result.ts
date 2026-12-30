@@ -1,23 +1,28 @@
-import type {
-  TransferEstimate as WasmTransferEstimate,
-  TransferResult,
-  TransferSubmissionStatus
-} from '@/lib/wasm-pkg/zcash_wallet_wasm'
 import { MAX_QUOTED_MARGINAL_FEE_ZATS } from '../../config/fee'
 
-export type { TransferResult }
-
 export type WasmTransferQuoteId = string & { readonly __brand: 'WasmTransferQuoteId' }
-export type TransferEstimate = Omit<WasmTransferEstimate, 'quoteId'> & {
+export interface TransferEstimate {
+  amountZats: string
+  feeZats: string
+  marginalFeeZats: string
+  transactionCount: number
+  stepFeesZats: string[]
   quoteId?: WasmTransferQuoteId
 }
 
-const SUBMISSION_STATUSES = new Set<TransferSubmissionStatus>([
-  'submitted',
-  'rejected',
-  'unknown',
-  'not_attempted'
-])
+const SUBMISSION_STATUSES = ['submitted', 'rejected', 'unknown', 'not_attempted'] as const
+
+export interface TransferResult {
+  status: 'success' | 'partial' | 'unknown' | 'failed'
+  txIds: string[]
+  finalTxId: string
+  transactions: {
+    txId: string
+    status: (typeof SUBMISSION_STATUSES)[number]
+    errorCode?: number
+    errorMessage?: string
+  }[]
+}
 
 export const ZCASH_SYNC_REQUIRED = 'ZCASH_SYNC_REQUIRED'
 export const ZCASH_FEE_QUOTE_EXPIRED = 'ZCASH_FEE_QUOTE_EXPIRED'
@@ -155,7 +160,7 @@ export function parseTransferResult(value: unknown): TransferResult {
     return (
       transaction.txId === txIds[index] &&
       typeof transaction.status === 'string' &&
-      SUBMISSION_STATUSES.has(transaction.status as TransferSubmissionStatus) &&
+      SUBMISSION_STATUSES.some(status => status === transaction.status) &&
       (transaction.errorCode === undefined || Number.isInteger(transaction.errorCode)) &&
       (transaction.errorMessage === undefined || typeof transaction.errorMessage === 'string')
     )

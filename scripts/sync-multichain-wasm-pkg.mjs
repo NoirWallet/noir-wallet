@@ -77,10 +77,7 @@ const CAPABILITIES = Object.freeze(
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repositoryRoot = path.resolve(scriptDir, '..')
-const targetDir = path.join(
-  repositoryRoot,
-  'packages/extension/src/infrastructure/generated/wasm/multichain'
-)
+const targetDir = path.join(repositoryRoot, 'packages/extension/src/wasm/multichain')
 
 function readArgument(name) {
   const index = process.argv.indexOf(name)

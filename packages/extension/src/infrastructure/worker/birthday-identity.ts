@@ -8,7 +8,7 @@ import {
   mnemonic_to_seed,
   mnemonic_to_spending_key,
   sign_message_with_transparent
-} from '../../lib/wasm-pkg/zcash_wallet_wasm'
+} from '../../wasm/zcash/zcash_wallet_wasm'
 import type { Network } from '../../types/wallet'
 import { isSoftwareAccountIndex } from '@/core/wallet/account-index'
 import { encodeZcashP2pkh } from '@/core/zcash/address'

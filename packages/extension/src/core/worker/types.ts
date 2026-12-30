@@ -11,16 +11,17 @@ import type {
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import type { BirthdayProof, BirthdayRecord } from '@/core/zcash/birthday-record'
+import type {
+  BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
+  BonsaiReceiverBalance,
+  BonsaiStatus,
+  BonsaiTransferQuote
+} from '@/core/zcash/bonsai'
 import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
-  BonsaiBalance,
-  BonsaiDiscovery,
-  BonsaiStatus,
-  BonsaiTransferQuote,
   PreparedVotingRound,
-  TransparentHistorySliceResult,
-  UnifiedAddressComponents,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -28,11 +29,12 @@ import type {
   VotingProposal,
   VotingRoundPhase,
   VotingRoundStatus
-} from '@/lib/wasm-pkg/zcash_wallet_wasm'
+} from '@/core/zcash/voting-types'
 
 export type {
   BallotDecision,
   BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
   BonsaiTransferQuote,
   VotingDiscovery,
   VotingEligibility,
@@ -42,7 +44,13 @@ export type {
   VotingRoundStatus
 }
 
-export type BonsaiDiscoveryCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
+interface TransparentHistorySliceResult {
+  state: 'drained' | 'more' | 'retry' | 'cancelled' | 'busy'
+  pending: boolean
+  walletChanged: boolean
+  nextEligibleHeight?: number
+  retryAfterMs?: number
+}
 
 /**
  * All wallet.* RPCs require walletId to route to the correct WebWallet instance.
@@ -134,11 +142,13 @@ export interface ZcashCredentialCapsule {
   readonly ciphertext: Uint8Array
 }
 
-export type WasmUnifiedAddresses = Omit<
-  UnifiedAddressComponents,
-  'transparent' | 'address_index'
-> & {
+export type WasmUnifiedAddresses = {
+  full_unified: string
   unified: string
+  orchard?: string
+  sapling?: string
+  sapling_zs?: string
+  bonsai?: string
   transparent?: string | null
   address_index?: number | null
 }
@@ -299,7 +309,7 @@ export interface RPCSchema {
   }
   'wallet.getBonsaiBalance': {
     request: { walletId: string; address: string }
-    response: BonsaiBalance
+    response: BonsaiReceiverBalance
   }
   'wallet.getBonsaiStatus': {
     request: WalletRouted

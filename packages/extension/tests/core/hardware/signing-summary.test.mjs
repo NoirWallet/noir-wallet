@@ -528,7 +528,7 @@ test.describe('Chain-specific signing summaries', () => {
       )
       .join('\n')
 
-    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)
+    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC/i)
     expect(source).not.toMatch(/from ['"](?:react|zustand|@\/store)/)
     expect(source).not.toMatch(/console\.(?:log|warn|error)/)
   })

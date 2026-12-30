@@ -17,6 +17,6 @@
       "project": ["src/**/*.ts", "src/**/*.tsx"]
     }
   },
-  "ignore": ["packages/extension/src/lib/wasm-pkg/**"],
+  "ignore": ["packages/extension/src/wasm/zcash/**"],
   "ignoreDependencies": ["@types/chrome", "buffer", "tailwindcss", "tw-animate-css", "util"]
 }

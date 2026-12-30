@@ -80,14 +80,14 @@ async function verifyPackagedWasm({ directory, moduleName, engine, schemaVersion
 await Promise.all([
   verifyBundledLedgerLicenses(),
   verifyPackagedWasm({
-    directory: path.join(extensionDirectory, 'src/lib/wasm-pkg'),
+    directory: path.join(extensionDirectory, 'src/wasm/zcash'),
     moduleName: 'zcash_wallet_wasm',
     engine: 'zcash',
     schemaVersion: 3,
     sourceCommit: 'd9c4ca0f17f689d15c1c44f0fa07f3e66a65d2cb'
   }),
   verifyPackagedWasm({
-    directory: path.join(extensionDirectory, 'src/infrastructure/generated/wasm/multichain'),
+    directory: path.join(extensionDirectory, 'src/wasm/multichain'),
     moduleName: 'wallet_wasm',
     engine: 'multichain',
     schemaVersion: 2,

@@ -15,6 +15,8 @@ async function rules(file, source, checker = eslint) {
 test('runtime and contract boundaries cover aliases, type references and static loaders', async () => {
   for (const [file, source] of [
     ['core/test.ts', "import type { Quote } from '@/services/swap'"],
+    ['core/test.ts', "import type { WebWallet } from '@/wasm/zcash/zcash_wallet_wasm'"],
+    ['popup/test.ts', "import('../wasm/multichain/wallet_wasm.js')"],
     ['types/test.d.ts', "export type Result = import('../background/index').Result"],
     ['core/keyring/ports/test.ts', "export * from '@/popup/pages'"],
     ['ports/test.ts', 'export interface Repository {}'],
@@ -61,6 +63,7 @@ test('public projections, pure helpers and trusted runtime wiring remain availab
     ['popup/test.tsx', "import 'react'; import '@/services/market'; import '../store/balance'"],
     ['popup/test.ts', "import '@/services/chains'"],
     ['background/test.ts', "import '@/background/chains'"],
+    ['infrastructure/test.ts', "import '@/wasm/multichain/wallet_wasm.js'"],
     [
       'popup/test.ts',
       "import { type NearTransferReview, NearWalletClientError } from '@/services/chains/near/near-wallet-client'"
