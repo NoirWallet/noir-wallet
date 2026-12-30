@@ -33,6 +33,12 @@ function unknownDaError(message) {
   return error
 }
 
+function nearAppError(status) {
+  return Object.assign(new Error(`Ledger NEAR app rejected the request (0x${status})`), {
+    statusCode: status
+  })
+}
+
 it('explains a missing Ledger app without repeating the vendor error code', () => {
   const cases = [
     ['zcash_get_app_config', 'Zcash'],
@@ -95,6 +101,31 @@ it('explains an Ethereum or Zcash rejection without repeating the vendor error c
   }
   const otherApp = deviceError('BtcAppCommandError', 'User rejected', '6985', 'bitcoin_address')
   assert.equal(ledgerUserErrorMessage(otherApp), null)
+})
+
+it('explains a NEAR rejection or busy status without repeating the status code', () => {
+  const refused = nearAppError('6985')
+  assert.equal(
+    ledgerUserErrorMessage(refused),
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+  assert.equal(
+    ledgerUserErrorMessage(new Error('Ledger NEAR app rejected the request (0x6985)')),
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+  const diagnostic = formatHardwareSigningError(refused)
+  assert.match(diagnostic, /Ledger NEAR app rejected the request \(0x6985\)/)
+  assert.match(diagnostic, /statusCode=6985/)
+  assert.doesNotMatch(diagnostic, /cancelled on your Ledger/)
+
+  const busy = nearAppError('6901')
+  assert.equal(
+    ledgerUserErrorMessage(busy),
+    'Your Ledger is busy with another screen. Close it on the device, then try again.'
+  )
+
+  const otherStatus = Object.assign(new Error('User rejected'), { statusCode: '6985' })
+  assert.equal(ledgerUserErrorMessage(otherStatus), null)
 })
 
 it('explains the reported Zcash rejection diagnostic string', () => {
@@ -353,6 +384,14 @@ it('asks to open the named Ledger app when a cancel error happens with the wrong
   assert.equal(notice.recovery, 'open-app')
   assert.equal(notice.message, 'Open the Ethereum app on your Ledger, then try again.')
   assert.doesNotMatch(notice.message, /cancelled on your Ledger/)
+
+  const nearNotice = importNotice(nearAppError('6985'), {
+    status: 'wrong-app',
+    expectedApp: 'NEAR'
+  })
+  assert.equal(nearNotice.recovery, 'open-app')
+  assert.equal(nearNotice.message, 'Open the NEAR app on your Ledger, then try again.')
+  assert.doesNotMatch(nearNotice.message, /cancelled on your Ledger/)
 })
 
 it('asks to unlock when the probe or the error reports a locked Ledger', () => {
@@ -366,6 +405,11 @@ it('asks to unlock when the probe or the error reports a locked Ledger', () => {
   assert.equal(fromProbe.recovery, 'unlock')
   assert.equal(fromProbe.message, 'Unlock your Ledger, then try again.')
   assert.doesNotMatch(fromProbe.message, /cancelled on your Ledger/)
+
+  const nearFromProbe = importNotice(nearAppError('6985'), { status: 'locked' })
+  assert.equal(nearFromProbe.recovery, 'unlock')
+  assert.equal(nearFromProbe.message, 'Unlock your Ledger, then try again.')
+  assert.doesNotMatch(nearFromProbe.message, /cancelled on your Ledger/)
 
   const fromError = importNotice({ _tag: 'DeviceLockedError', errorCode: '5515' })
   assert.equal(fromError.recovery, 'unlock')
@@ -383,6 +427,13 @@ it('keeps the Ledger cancel copy when a 6985 happens with the expected app open'
   assert.equal(notice.recovery, 'retry-step')
   assert.equal(
     notice.message,
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+
+  const nearNotice = importNotice(nearAppError('6985'), { status: 'ready' })
+  assert.equal(nearNotice.recovery, 'retry-step')
+  assert.equal(
+    nearNotice.message,
     'The action was cancelled on your Ledger. Try again and approve it on the device.'
   )
 })

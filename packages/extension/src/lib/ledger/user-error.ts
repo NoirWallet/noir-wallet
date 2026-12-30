@@ -49,11 +49,18 @@ function isActionRefusedText(message: string): boolean {
 }
 
 function isAppRejectedText(message: string): boolean {
-  return /(?:Eth|Zcash)AppCommandError\/6985/.test(message)
+  return (
+    /(?:Eth|Zcash)AppCommandError\/6985/.test(message) ||
+    /Ledger NEAR app rejected the request \(0x6985\)/i.test(message)
+  )
 }
 
 function isDeviceBusyText(message: string): boolean {
-  return /\berrorCode=6901\b/.test(message) || /\bDeviceBusyError\b/.test(message)
+  return (
+    /\berrorCode=6901\b/.test(message) ||
+    /\bDeviceBusyError\b/.test(message) ||
+    /Ledger NEAR app rejected the request \(0x6901\)/i.test(message)
+  )
 }
 
 function isLostStatusText(message: string): boolean {
@@ -62,8 +69,22 @@ function isLostStatusText(message: string): boolean {
 
 function isAppRejected(fields: Record<string, unknown>): boolean {
   return (
-    (fields._tag === 'EthAppCommandError' || fields._tag === 'ZcashAppCommandError') &&
-    isStatusCode(fields.errorCode, '6985')
+    ((fields._tag === 'EthAppCommandError' || fields._tag === 'ZcashAppCommandError') &&
+      isStatusCode(fields.errorCode, '6985')) ||
+    isNearAppStatus(fields, '6985')
+  )
+}
+
+function isNearAppBusy(fields: Record<string, unknown>): boolean {
+  return isNearAppStatus(fields, '6901')
+}
+
+/** NEAR APDU failures carry statusCode plus the app rejection sentence. */
+function isNearAppStatus(fields: Record<string, unknown>, code: '6985' | '6901'): boolean {
+  return (
+    typeof fields.message === 'string' &&
+    new RegExp(`Ledger NEAR app rejected the request \\(0x${code}\\)`, 'i').test(fields.message) &&
+    isStatusCode(fields.statusCode, code)
   )
 }
 
@@ -85,10 +106,10 @@ function lostStatusMessage(appName: string | undefined): string {
 
 /**
  * Short copy for a dismissed browser device chooser, a missing Ledger app
- * (6807), a refusal on the device (5501, or Ethereum/Zcash 6985), a device
- * still showing another screen (6901, or DeviceBusyError), or a signing
- * result that says "No error in final state" or "No error or signature
- * available". Returns null for any other failure.
+ * (6807), a refusal on the device (5501, Ethereum/Zcash 6985, or NEAR 6985),
+ * a device still showing another screen (6901, DeviceBusyError, or NEAR 6901),
+ * or a signing result that says "No error in final state" or "No error or
+ * signature available". Returns null for any other failure.
  */
 export function ledgerUserErrorMessage(error: unknown): string | null {
   if (isHardwareDeviceSelectionCancelled(error)) return LEDGER_SELECTION_CANCELLED_MESSAGE
@@ -119,7 +140,11 @@ export function ledgerUserErrorMessage(error: unknown): string | null {
       isAppRejected(fields)
     )
       actionRefused = true
-    if (fields._tag === 'DeviceBusyError' || isStatusCode(fields.errorCode, '6901'))
+    if (
+      fields._tag === 'DeviceBusyError' ||
+      isStatusCode(fields.errorCode, '6901') ||
+      isNearAppBusy(fields)
+    )
       deviceBusy = true
     if (typeof fields.message === 'string') {
       if (isMissingAppText(fields.message)) missingApp = true
