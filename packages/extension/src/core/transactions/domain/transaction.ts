@@ -149,6 +149,11 @@ export interface TransactionIntentSnapshot {
     readonly action: 'add-key' | 'delete-key'
     readonly publicKey?: string
   }>
+  readonly evmApproval?: Readonly<{
+    readonly schemaVersion: 1
+    readonly spender: string
+    readonly amountRaw: string
+  }>
 }
 
 export type TransactionSegmentTarget =

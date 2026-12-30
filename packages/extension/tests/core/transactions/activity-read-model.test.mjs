@@ -524,6 +524,54 @@ test.describe('Activity read model', () => {
     })
   })
 
+  test('maps wallet-v2 approve activity with spender and amount decoded from local calldata', () => {
+    const token = `0x${'3'.repeat(40)}`
+    const spender = `0x${'4'.repeat(40)}`
+    const sender = `0x${'1'.repeat(40)}`
+    const input = `0x095ea7b3${spender.slice(2).padStart(64, '0')}${'1'.padStart(64, '0')}`
+    const value = graph({ id: 'transaction:approve' })
+    value.root.kind = 'approve'
+    value.root.intent = {
+      schemaVersion: 1,
+      direction: 'contract',
+      sender: { chainId: evmChainId, address: sender },
+      recipient: { chainId: evmChainId, address: token },
+      evm: {
+        schemaVersion: 1,
+        nonce: '7',
+        maxFeePerGasWei: '100',
+        maxPriorityFeePerGasWei: '1',
+        gasLimit: '21000',
+        methodSelector: '0x095ea7b3',
+        unsignedTransaction: {
+          type: 'eip1559',
+          chainId: '1',
+          nonce: '7',
+          maxFeePerGas: '100',
+          maxPriorityFeePerGas: '1',
+          gasLimit: '21000',
+          to: token,
+          value: '0',
+          input,
+          accessList: []
+        }
+      }
+    }
+
+    const item = mapTransactionGraphToActivityItem(value)
+    expect(item.kind).toBe('approve')
+    expect(item.snapshot.evmApproval).toEqual({
+      schemaVersion: 1,
+      spender,
+      amountRaw: '1'
+    })
+    expect(value.root.intent.evmApproval).toBeUndefined()
+
+    delete value.root.intent.evm.methodSelector
+    value.root.intent.evm.unsignedTransaction.input = '0x'
+    expect(mapTransactionGraphToActivityItem(value).snapshot.evmApproval).toBeUndefined()
+  })
+
   test('shows the confirmed EVM speed-up fee limit on the original activity', () => {
     const original = graph({ id: 'transaction:speed-up-original' })
     const replacementHash = `0x${'b'.repeat(64)}`

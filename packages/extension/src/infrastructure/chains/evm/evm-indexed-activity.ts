@@ -302,7 +302,16 @@ function mapNormalActivityItem(
       sender: Object.freeze({ chainId, address: tokenTransfer?.from ?? transaction.from }),
       ...(snapshotRecipient === undefined
         ? {}
-        : { recipient: Object.freeze({ chainId, address: snapshotRecipient }) })
+        : { recipient: Object.freeze({ chainId, address: snapshotRecipient }) }),
+      ...(isApproval && calldata?.kind === 'approve'
+        ? {
+            evmApproval: Object.freeze({
+              schemaVersion: 1 as const,
+              spender: calldata.spender,
+              amountRaw: calldata.amountRaw
+            })
+          }
+        : {})
     }),
     segments: Object.freeze([
       Object.freeze({

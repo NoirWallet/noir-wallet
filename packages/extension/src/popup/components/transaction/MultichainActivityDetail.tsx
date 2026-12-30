@@ -14,7 +14,7 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AccountNetworkView } from '@/popup/services/account-networks-client'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { bitcoinWalletClient } from '@/popup/services/bitcoin-wallet-client'
-import { formatExplorerUrl } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey } from '@/store/account-data-store'
@@ -49,6 +49,7 @@ import {
   getActivityApprovalDetails,
   getActivityInteractionPresentation
 } from '@/popup/services/activity-interaction-adapters'
+import { getActivityApprovalPresentation } from '@/popup/services/activity-approval-presentation'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import {
@@ -449,6 +450,13 @@ export function MultichainActivityDetail({
     : undefined
   const interaction = getActivityInteractionPresentation(visibleItem, primaryChainId)
   const approval = getActivityApprovalDetails(visibleItem, assetMetadata)
+  const approvalPresentation = getActivityApprovalPresentation(visibleItem, assetMetadata)
+  const approvalAmountLabel =
+    approvalPresentation?.amountRaw === undefined
+      ? undefined
+      : approvalPresentation.unlimited
+        ? `${t('dapp.unlimited')}${approvalPresentation.tokenSymbol ? ` ${approvalPresentation.tokenSymbol}` : ''}`
+        : `${approvalPresentation.formattedAmount}${approvalPresentation.tokenSymbol ? ` ${approvalPresentation.tokenSymbol}` : ''}`
   const title = swap
     ? activityActionLabel(getActivityRouteTitle(visibleItem, swap, perspective, true), t)
     : getActivityDetailTitle(
@@ -716,6 +724,22 @@ export function MultichainActivityDetail({
               </span>
             </DetailRow>
           )}
+        {approvalPresentation?.spender && (
+          <DetailRow label={t('dapp.spender')}>
+            <span className="text-right text-sm" title={approvalPresentation.spender}>
+              {formatSortAddress(approvalPresentation.spender)}
+            </span>
+          </DetailRow>
+        )}
+        {approvalAmountLabel && (
+          <DetailRow label={t('send.amount')}>
+            <span
+              className={cn('text-right text-sm', approvalPresentation?.unlimited && 'text-danger')}
+            >
+              {approvalAmountLabel}
+            </span>
+          </DetailRow>
+        )}
         {visibleItem.failureCode && (
           <DetailRow label={t('send.failureReason')}>
             <span

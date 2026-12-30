@@ -86,6 +86,19 @@ function isLegacyInferredEvmActivity(item: ActivityItem): boolean {
   )
 }
 
+function isStaleEvmApproveActivity(item: ActivityItem): boolean {
+  return (
+    item.source === 'rpc' &&
+    item.id.startsWith('rpc:evm:') &&
+    item.kind === 'approve' &&
+    item.snapshot?.evmApproval === undefined
+  )
+}
+
+function isStaleEvmHistoryItem(item: ActivityItem): boolean {
+  return isLegacyInferredEvmActivity(item) || isStaleEvmApproveActivity(item)
+}
+
 function normalizeLegacyInferredEvmActivity(item: ActivityItem): ActivityItem {
   if (!isLegacyInferredEvmActivity(item)) return item
   const snapshot = item.snapshot
@@ -140,7 +153,7 @@ function incrementalStartBlock(
 ): number | undefined {
   if (!record || record.successfulSyncAt === null) return undefined
   if (trackedAssetsChanged(record, trackedAssetKey)) return undefined
-  if (record.items.some(isLegacyInferredEvmActivity)) return undefined
+  if (record.items.some(isStaleEvmHistoryItem)) return undefined
   if (record.items.some(item => item.completeness === 'partial')) return undefined
   const heights = record.items.flatMap(item => {
     if (isIndexedBaseAcrossReceipt(item)) return []
@@ -416,7 +429,7 @@ export function createCachedEvmActivityHistorySource(
         if (
           receiptHash !== undefined ||
           currentTime >= retryAfter ||
-          cached.items.some(isLegacyInferredEvmActivity) ||
+          cached.items.some(isStaleEvmHistoryItem) ||
           (input.historyPageCount ?? 1) > 1
         ) {
           try {
@@ -545,7 +558,7 @@ export function createCachedEvmHistoryBatchSource(options: {
           const record = cached[index]
           if (
             record &&
-            !record.items.some(isLegacyInferredEvmActivity) &&
+            !record.items.some(isStaleEvmHistoryItem) &&
             attemptedAt <
               cacheRetryAfter(record, DEFAULT_PENDING_TTL_MS, options.trackedAssetKey, locked)
           ) {
