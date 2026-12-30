@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { detectZcashAddressType, sanitizeMemoForRecipient } from '../../../src/lib/zcash-memo'
+import {
+  detectZcashAddressType,
+  getZcashMemoByteLength,
+  MAX_ZCASH_MEMO_BYTES,
+  sanitizeMemoForRecipient
+} from '../../../src/lib/zcash-memo'
 
 test.describe('ZIP-321 memo rules', () => {
   test('removes memos from mainnet and testnet transparent recipients', () => {
@@ -17,6 +22,14 @@ test.describe('ZIP-321 memo rules', () => {
     expect(sanitizeMemoForRecipient('utest1shielded', 'Private memo')).toBe('Private memo')
     expect(sanitizeMemoForRecipient('zs1shielded', 'Private memo')).toBe('Private memo')
     expect(sanitizeMemoForRecipient('ztestsaplingshielded', 'Private memo')).toBe('Private memo')
+  })
+
+  test('measures memos in UTF-8 bytes against the 512-byte limit', () => {
+    expect(getZcashMemoByteLength('')).toBe(0)
+    expect(getZcashMemoByteLength('a'.repeat(512))).toBe(MAX_ZCASH_MEMO_BYTES)
+    expect(getZcashMemoByteLength('a'.repeat(513))).toBeGreaterThan(MAX_ZCASH_MEMO_BYTES)
+    // 129 emoji are 129 visible characters but 516 bytes.
+    expect(getZcashMemoByteLength('🛡'.repeat(129))).toBe(516)
   })
 
   test('classifies mainnet and testnet shielded address prefixes', () => {

@@ -188,6 +188,11 @@ export const sendMessages = {
     '이 받는 사람에게는 메모를 보낼 수 없습니다.',
     '此收款人無法接收備註。'
   ],
+  memoTooLong: [
+    'This memo is too long. Shorten it to {limit} bytes or less.',
+    '메모가 너무 깁니다. {limit}바이트 이하로 줄여 주세요.',
+    '備註過長，請縮短至 {limit} 位元組以內。'
+  ],
   shieldZecUnavailable: [
     'Shielded ZEC is unavailable for this account.',
     '이 계정에서는 보호된 ZEC를 사용할 수 없습니다.',

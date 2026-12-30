@@ -563,7 +563,14 @@ function ZcashSendForm({
               ? {
                   id: 'zcash-send-memo',
                   ...memoField,
-                  notice: memoError ? { message: t('send.noMemo'), tone: 'warning' } : null
+                  notice: memoError
+                    ? {
+                        message: memoField.supported
+                          ? t('send.memoTooLong', { limit: memoField.maxBytes })
+                          : t('send.noMemo'),
+                        tone: 'warning'
+                      }
+                    : null
                 }
               : undefined,
             asset: {
