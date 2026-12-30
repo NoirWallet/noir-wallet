@@ -191,6 +191,8 @@ export interface HistoryItem {
   status: string
   chain: string | null
   symbol: string | null
+  origin_chain?: string | null
+  origin_symbol?: string | null
   asset: string | null
   amount: string
   amount_usd: string
@@ -354,6 +356,8 @@ const item = (v: unknown): v is HistoryItem =>
     status: str,
     chain: value => nullable(value, str),
     symbol: value => nullable(value, str),
+    origin_chain: value => value === undefined || nullable(value, str),
+    origin_symbol: value => value === undefined || nullable(value, str),
     asset: value => nullable(value, str),
     amount: decimal,
     amount_usd: decimal,

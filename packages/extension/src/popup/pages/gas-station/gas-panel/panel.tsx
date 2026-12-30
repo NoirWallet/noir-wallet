@@ -18,7 +18,7 @@ export interface GasStationFeeView {
   readonly onEditCustom: () => void
   readonly canEditCustom: boolean
   readonly tierAmounts: Partial<Record<'low' | 'standard' | 'fast', string>>
-  /** NEAR token-tab expected consumption. Station quotes still use `tierAmounts`. */
+  /** NEAR token-tab gas budget. Station quotes still use `tierAmounts`. */
   readonly tokenAmountRaw?: string | null
   readonly gasLimit: string | null
   readonly selectedFeePerGasWei: string | null

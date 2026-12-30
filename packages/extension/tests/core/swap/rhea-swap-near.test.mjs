@@ -1724,7 +1724,10 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
     )
     await expect(
       station.coordinator.readPendingFunding(binding(true).quoteHandle)
-    ).resolves.toEqual({ depositsRaw: deposits.toString() })
+    ).resolves.toEqual({
+      depositsRaw: deposits.toString(),
+      transactionCount: station.preparedTransactions.length
+    })
     amountRaw = confirmBalance.toString()
     await expect(
       station.coordinator.confirm(binding(true).quoteHandle, stationReview.payloadFingerprint, {
@@ -2200,6 +2203,8 @@ test('public-private-send signs one memo-free NEAR direct deposit', async () => 
         request: { confidentiality: 'basic' },
         fromChain: 'near',
         toChain: 'near',
+        amountIn: '1000',
+        estimatedOut: extras.estimatedOut ?? '990',
         raw: extras.raw ?? {},
         execution: { depositAddress: extras.depositAddress ?? depositAddress },
         deposit: { depositAddress: extras.depositAddress ?? depositAddress }
@@ -2211,7 +2216,8 @@ test('public-private-send signs one memo-free NEAR direct deposit', async () => 
         request: {
           sender,
           recipient: extras.recipient ?? 'bob.near',
-          amountIn: '1000'
+          amountIn: extras.requestAmount ?? '1000',
+          ...(extras.swapType ? { swapType: extras.swapType } : {})
         }
       }
     },
@@ -2233,6 +2239,31 @@ test('public-private-send signs one memo-free NEAR direct deposit', async () => 
     expect(harness.preparedTransactions[0].actions.map(action => action.methodName)).toEqual([
       'ft_transfer'
     ])
+  }
+
+  // Fee coverage: the request holds the recipient amount and the deposit pays the larger debit.
+  const cover = { swapType: 'EXACT_OUTPUT', requestAmount: '990' }
+  const covered = createHarness({
+    service: directService('public-private-send', cover),
+    rpc: registered
+  })
+  await covered.coordinator.prepare(binding(true).quoteHandle, binding(true))
+  expect(covered.preparedTransactions).toHaveLength(1)
+  const [coveredTransfer] = covered.preparedTransactions[0].actions
+  expect(JSON.parse(Buffer.from(coveredTransfer.args, 'base64').toString())).toMatchObject({
+    receiver_id: depositAddress,
+    amount: '1000'
+  })
+
+  for (const mismatch of [{ ...cover, estimatedOut: '989' }, { requestAmount: '990' }]) {
+    const rejected = createHarness({
+      service: directService('public-private-send', mismatch),
+      rpc: registered
+    })
+    await expect(
+      rejected.coordinator.prepare(binding(true).quoteHandle, binding(true))
+    ).rejects.toThrow('Confidential NEAR deposit does not match its quote')
+    expect(rejected.calls).not.toContain('prepare:0')
   }
 
   const usdtBinding = {
@@ -2390,6 +2421,8 @@ test('public-private-send prices the rewritten deposit instead of the quote plan
           request: { confidentiality: 'basic' },
           fromChain: 'near',
           toChain: 'near',
+          amountIn: '1000',
+          estimatedOut: '990',
           raw: {},
           execution: { depositAddress },
           deposit: { depositAddress }

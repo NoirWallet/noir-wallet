@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import {
   calculateGasFunding,
   calculateNearGasFunding,
+  nearTransactionGasYocto,
   validateGasFundingRange,
   remainingNativeRaw,
   resolveNativePrincipalRaw,
@@ -49,6 +50,7 @@ import {
 } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import {
   bindNetworkFeeFunding,
+  forgetNetworkFeePayer,
   initializeNetworkFeePayer,
   networkFeeReviewKey,
   readNetworkFeeSession,
@@ -306,59 +308,37 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       calculateGasFunding({ nativeBalance: '99', nativePrincipal: '100', maximumNetworkFee: '20' }),
     /principal/
   )
-  const nearPrice = {
-    gasPriceYocto: '100000000'
-  }
-  const nearTarget = '100000000000000000000000'
-  const nearBuffer = '10000000000000000000000'
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: '2000000000000000000000000',
-      nativePrincipal: '0',
-      ...nearPrice
-    }),
-    nearBuffer
-  )
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: nearTarget,
-      nativePrincipal: '0',
-      ...nearPrice
-    }),
-    nearBuffer
-  )
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: '40000000000000000000000',
-      nativePrincipal: '0',
-      ...nearPrice
-    }),
-    '60000000000000000000000'
-  )
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: '1050000000000000000000000',
-      nativePrincipal: '1000000000000000000000000',
-      ...nearPrice
-    }),
-    '50000000000000000000000'
-  )
-  assert.equal(
-    calculateNearGasFunding({
-      nativeBalance: '4000000000000000000000000',
-      nativePrincipal: '0',
-      gasPriceYocto: '2000000000'
-    }),
-    '200000000000000000000000'
-  )
-  assert.throws(
-    () =>
+  const milliNear = value => (BigInt(value) * 10n ** 21n).toString()
+  // 1000 Tgas is 0.1 NEAR, and each transaction after the largest adds 100 Tgas.
+  assert.equal(nearTransactionGasYocto('swap'), milliNear(60))
+  assert.equal(nearTransactionGasYocto('swap', 3), milliNear(80))
+  assert.equal(nearTransactionGasYocto('transfer'), milliNear(6))
+  assert.equal(nearTransactionGasYocto('transfer', 2), milliNear(16))
+  assert.throws(() => nearTransactionGasYocto('swap', 0), /count/)
+  for (const [balance, principal, expected] of [
+    [0, 0, 180],
+    [50, 0, 130],
+    [120, 0, 60],
+    [2000, 0, 60],
+    [1050, 1000, 130]
+  ]) {
+    assert.equal(
       calculateNearGasFunding({
-        nativeBalance: '99',
-        nativePrincipal: '100',
-        ...nearPrice
+        nativeBalance: milliNear(balance),
+        nativePrincipal: milliNear(principal),
+        transactionGas: nearTransactionGasYocto('swap')
       }),
-    /principal/
+      milliNear(expected)
+    )
+  }
+  // Attached deposits the sender cannot cover are funded with the gas.
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '0',
+      nativePrincipal: milliNear(5),
+      transactionGas: nearTransactionGasYocto('swap')
+    }),
+    milliNear(185)
   )
   assert.equal(validateGasFundingRange('15', '10', '20'), true)
   assert.equal(validateGasFundingRange('0', '0', '0'), false)
@@ -1124,7 +1104,8 @@ test('Gas Station submits a separately approved swap only after the allowance co
 
 test('an explicit Gas Station choice survives insufficient funds and quote refreshes', () => {
   const scope = 'explicit-payer:eip155:1'
-  const input = { scope, defaultPayer: 'token' }
+  const owner = () => {}
+  const input = { owner, scope, defaultPayer: 'token' }
   const resolve = key => {
     const session = readNetworkFeeSession(key)
     return resolveContinueGasPayer({
@@ -1138,16 +1119,30 @@ test('an explicit Gas Station choice survives insufficient funds and quote refre
     })
   }
   initializeNetworkFeePayer('default-station', {
+    owner,
     scope: 'default-payer:eip155:1',
     defaultPayer: 'station'
   })
   assert.equal(resolve('default-station'), 'token')
 
   initializeNetworkFeePayer('quote-1', input)
-  setNetworkFeePayer('quote-1', 'station', { user: true, scope })
+  setNetworkFeePayer('quote-1', 'station', { owner, scope })
   assert.equal(resolve('quote-1'), 'station')
   initializeNetworkFeePayer('quote-2', input)
   assert.equal(resolve('quote-2'), 'station')
+
+  // Another page visit ignores the choice, even for the same intent.
+  initializeNetworkFeePayer('quote-2', { ...input, owner: () => {} })
+  assert.equal(readNetworkFeeSession('quote-2').payer, 'token')
+  assert.equal(readNetworkFeeSession('quote-2').userPayer, null)
+  // So does reopening the review on the same page, which follows Priority use again.
+  forgetNetworkFeePayer(owner)
+  initializeNetworkFeePayer('quote-1', { ...input, defaultPayer: 'token' })
+  assert.equal(readNetworkFeeSession('quote-1').payer, 'token')
+  forgetNetworkFeePayer(owner)
+  initializeNetworkFeePayer('quote-1', { ...input, defaultPayer: 'station' })
+  assert.equal(readNetworkFeeSession('quote-1').payer, 'station')
+
   assert.equal(
     resolveGasPayerBalanceNotice({
       payer: 'station',
@@ -1202,7 +1197,6 @@ test('funding an inactive NEAR sender covers deposits and prepaid gas but never 
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     const { id, method, params } = JSON.parse(init.body)
     const reply = body => Response.json({ jsonrpc: '2.0', id, ...body })
-    if (method === 'gas_price') return reply({ result: { gas_price: '100000000' } })
     if (method === 'status') {
       return reply({
         result: {
@@ -1249,47 +1243,74 @@ test('funding an inactive NEAR sender covers deposits and prepaid gas but never 
       }
     })
   })
-  const read = (address, pending) =>
+  const read = (address, pending, purpose) =>
     readNearGasStationFunding(
       { kind: 'rhea-swap', quoteHandle: 'rhea-quote:near' },
       {
         network: 'mainnet',
         isUnavailable: () => false,
         readQuote: async () => ({
-          request: { fromChain: 'near', tokenIn: { address }, sender: pea, amountIn: '1000' }
+          request: { fromChain: 'near', tokenIn: { address }, sender: pea, amountIn: '1000' },
+          scope: purpose ? { purpose } : null
         }),
         readPendingSwapFunding: async () => pending,
         readPendingNearTransfer: async () => null,
         readConfidentialPlan: async () => assert.fail('not a confidential plan')
       }
     )
-  const spotTarget = 100000000000000000000000n
+  const milliNear = 10n ** 21n
   const deposits = 1250000000000000000001n
+  const token = 'usdt.tether-token.near'
+  const pending = { depositsRaw: deposits.toString(), transactionCount: 1 }
 
   // Main exists, but the Incognito sender is what has to be created and funded.
-  assert.deepEqual(await read('usdt.tether-token.near', { depositsRaw: deposits.toString() }), {
+  assert.deepEqual(await read(token, pending), {
     sourceAddress: pea,
     accountActive: false,
-    amountRaw: (spotTarget + deposits).toString()
+    gasAmountRaw: (60n * milliNear).toString(),
+    amountRaw: (180n * milliNear + deposits).toString()
   })
-  // The protocol makes the sender prepay more than the spot target.
   assert.equal(
-    (
-      await read('usdt.tether-token.near', {
-        depositsRaw: deposits.toString(),
-        inactiveSenderFeeRaw: (spotTarget * 3n).toString()
-      })
-    ).amountRaw,
-    (spotTarget * 3n + deposits).toString()
+    (await read(token, pending, 'private-transfer')).amountRaw,
+    (126n * milliNear + deposits).toString()
+  )
+  // The protocol makes the sender prepay more than the reserve and gas budget.
+  assert.equal(
+    (await read(token, { ...pending, inactiveSenderFeeRaw: (300n * milliNear).toString() }))
+      .amountRaw,
+    (300n * milliNear + deposits).toString()
   )
   await assert.rejects(read('native', null), /principal/)
 
   existing = pea
-  assert.deepEqual(await read('usdt.tether-token.near', { depositsRaw: '0' }), {
-    sourceAddress: pea,
-    accountActive: true,
-    amountRaw: spotTarget.toString()
-  })
+  // Only wallet swaps use the swap budget. Every other purpose is a transfer.
+  for (const [purpose, transactionCount, gas] of [
+    [undefined, 1, 60n],
+    ['wallet-swap', 1, 60n],
+    ['private-swap', 2, 70n],
+    ['public-private-move', 1, 6n],
+    ['public-private-move', 2, 16n],
+    ['private-transfer', 1, 6n],
+    ['private-cross-chain-withdraw', 2, 16n],
+    ['public-private-send', 1, 6n],
+    ['public-cross-chain-send', 1, 6n]
+  ]) {
+    assert.deepEqual(await read(token, { depositsRaw: '0', transactionCount }, purpose), {
+      sourceAddress: pea,
+      accountActive: true,
+      gasAmountRaw: (gas * milliNear).toString(),
+      amountRaw: ((120n + gas) * milliNear).toString()
+    })
+  }
+  // An active sender with no NEAR has its attached deposits funded with the gas...
+  assert.equal(
+    (await read(token, { depositsRaw: deposits.toString(), transactionCount: 1 })).amountRaw,
+    (180n * milliNear + deposits).toString()
+  )
+  // ...but never a native amount it spends itself.
+  await assert.rejects(read('native', null), /principal/)
+  // Before a batch is prepared the estimate assumes one transaction.
+  assert.equal((await read(token, null, 'wallet-swap')).gasAmountRaw, (60n * milliNear).toString())
 })
 
 test('NEAR continuation waits for a created account and its key, and gives up at the deadline', async () => {

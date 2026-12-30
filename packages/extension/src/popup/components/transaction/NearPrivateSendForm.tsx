@@ -63,6 +63,7 @@ import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
 import { formatSendReviewAmounts } from '@/popup/services/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -147,6 +148,7 @@ export function NearPrivateSendForm({
     readonly deadline: string
     readonly quote: unknown
   } | null>(null)
+  useNetworkFeePayerReset(setFeeState, review !== null)
   const abortRef = useRef<AbortController | null>(null)
   const reviewRef = useRef(review)
   reviewRef.current = review

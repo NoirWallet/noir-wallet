@@ -1338,10 +1338,14 @@ export function createBatchExecution(options: BatchOptions) {
     })
     if (!accepted.ok) throw new Error(accepted.error)
     const recipient = quote.request.recipient
+    // EXACT_OUTPUT requests carry the recipient amount in amountIn; the debit comes from the build.
+    const quotedAmount =
+      quote.request.swapType === 'EXACT_OUTPUT' ? build.estimatedOut : build.amountIn
     if (
       !recipient ||
       quote.request.sender !== sender ||
-      quote.request.amountIn !== plan.amountIn ||
+      quote.request.amountIn !== quotedAmount ||
+      build.amountIn !== plan.amountIn ||
       accepted.depositAddress === recipient ||
       accepted.depositAddress === sender
     ) {
@@ -1917,6 +1921,7 @@ export function createBatchExecution(options: BatchOptions) {
       if (pending?.nativeDepositsYocto === undefined) return null
       return {
         depositsRaw: pending.nativeDepositsYocto,
+        transactionCount: pending.commands.length,
         ...(pending.inactiveSenderFeeYocto === undefined
           ? {}
           : { inactiveSenderFeeRaw: pending.inactiveSenderFeeYocto })

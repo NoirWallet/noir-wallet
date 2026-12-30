@@ -59,6 +59,8 @@ export function createNearGasStationPreview(input: {
   readonly feePreview: {
     readonly amountRaw: string | null
     readonly fundingAmountRaw?: string | null
+    /** Gas budget priced on the token tab. Falls back to the expected fee. */
+    readonly tokenAmountRaw?: string | null
     readonly loading: boolean
   }
   readonly nativeDecimals: number
@@ -68,7 +70,7 @@ export function createNearGasStationPreview(input: {
   readonly onSelectSpeed: GasStationPanelPreviewModel['fee']['onSelectSpeed']
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationPanelPreviewModel {
-  const expected = input.feePreview.amountRaw
+  const tokenAmount = input.feePreview.tokenAmountRaw ?? input.feePreview.amountRaw
   const funding = input.feePreview.fundingAmountRaw ?? null
   return {
     operation: createGasStationQuote({
@@ -91,7 +93,7 @@ export function createNearGasStationPreview(input: {
       onEditCustom: () => undefined,
       canEditCustom: false,
       tierAmounts: funding ? { standard: funding } : {},
-      tokenAmountRaw: expected,
+      tokenAmountRaw: tokenAmount,
       gasLimit: null,
       selectedFeePerGasWei: null,
       nativeDecimals: input.nativeDecimals,

@@ -53,37 +53,44 @@ export function calculateGasFunding(input: GasFundingRequirement): string {
 export interface NearGasFundingRequirement {
   readonly nativeBalance: string
   readonly nativePrincipal: string
-  readonly gasPriceYocto: string
+  /** Gas budget of the transactions being funded, from `nearTransactionGasYocto`. */
+  readonly transactionGas: string
 }
 
-const NEAR_TGAS = 1_000_000_000_000n
-const NEAR_GAS_STATION_TARGET_TGAS = 1_000n
-const NEAR_GAS_STATION_BUFFER_TGAS = 100n
+/** Fixed Gas Station rate: 1000 Tgas costs 0.1 NEAR. */
+const NEAR_TGAS_YOCTO = 100_000_000_000_000_000_000n
+/** 0.12 NEAR kept available besides the gas of the current transactions. */
+const NEAR_RESERVE_YOCTO = 120_000_000_000_000_000_000_000n
+const NEAR_ACTION_TGAS = { swap: 600n, transfer: 60n } as const
+const NEAR_EXTRA_TRANSACTION_TGAS = 100n
+
+export type NearGasActionKind = keyof typeof NEAR_ACTION_TGAS
 
 function parseNativeAmount(value: string): bigint {
   if (!NATIVE_AMOUNT.test(value)) throw new Error('Invalid native asset amount')
   return BigInt(value)
 }
 
-export function nearGasStationTgasCostYocto(tgas: bigint, gasPriceYocto: bigint): bigint {
-  if (tgas <= 0n || gasPriceYocto <= 0n) throw new Error('Invalid native asset amount')
-  return tgas * NEAR_TGAS * gasPriceYocto
+/** The largest transaction uses its action budget; every other one adds 100 Tgas. */
+export function nearTransactionGasYocto(kind: NearGasActionKind, transactionCount = 1): string {
+  if (!Number.isSafeInteger(transactionCount) || transactionCount < 1) {
+    throw new Error('Invalid NEAR transaction count')
+  }
+  const tgas = NEAR_ACTION_TGAS[kind] + NEAR_EXTRA_TRANSACTION_TGAS * BigInt(transactionCount - 1)
+  return (tgas * NEAR_TGAS_YOCTO).toString()
 }
 
 /**
- * NEAR Gas Station tops the account up to 1000 Tgas at the spot gas price, or
- * adds 100 Tgas when that budget is already covered. The protocol's higher
- * minimum purchase price is not applied, so this is not a prepaid-gas guarantee.
+ * Restores the 0.12 NEAR reserve and adds the transaction gas. The protocol prepays gas at a
+ * higher minimum purchase price, so this does not guarantee that the sender can prepay it.
+ * Attached deposits beyond the sender's balance are funded too, so the caller must refuse a
+ * principal that Gas Station does not cover, such as a swap amount, before reaching this.
  */
 export function calculateNearGasFunding(input: NearGasFundingRequirement): string {
-  const balance = parseNativeAmount(input.nativeBalance)
-  const principal = parseNativeAmount(input.nativePrincipal)
-  if (balance < principal) throw new Error('Insufficient native balance for transaction principal')
-  const gasPrice = parseNativeAmount(input.gasPriceYocto)
-  const available = balance - principal
-  const target = nearGasStationTgasCostYocto(NEAR_GAS_STATION_TARGET_TGAS, gasPrice)
-  const buffer = nearGasStationTgasCostYocto(NEAR_GAS_STATION_BUFFER_TGAS, gasPrice)
-  return (available >= target ? buffer : target - available).toString()
+  const available =
+    parseNativeAmount(input.nativeBalance) - parseNativeAmount(input.nativePrincipal)
+  const shortfall = available < NEAR_RESERVE_YOCTO ? NEAR_RESERVE_YOCTO - available : 0n
+  return (shortfall + parseNativeAmount(input.transactionGas)).toString()
 }
 
 /**
@@ -94,12 +101,9 @@ export function calculateNearGasFunding(input: NearGasFundingRequirement): strin
 export function calculateNearActivationFunding(input: {
   readonly attachedDeposits: string
   readonly maximumNetworkFee: string
-  readonly gasPriceYocto: string
+  readonly transactionGas: string
 }): string {
-  const target = nearGasStationTgasCostYocto(
-    NEAR_GAS_STATION_TARGET_TGAS,
-    parseNativeAmount(input.gasPriceYocto)
-  )
+  const target = NEAR_RESERVE_YOCTO + parseNativeAmount(input.transactionGas)
   const maximumFee = parseNativeAmount(input.maximumNetworkFee)
   const gas = maximumFee > target ? maximumFee : target
   return (gas + parseNativeAmount(input.attachedDeposits)).toString()

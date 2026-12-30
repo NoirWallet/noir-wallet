@@ -343,6 +343,7 @@ import {
   type PendingRheaEvmAfterApproval
 } from '@/popup/services/rhea-review'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeConfirmInput,
   type NetworkFeeHandle,
@@ -1014,6 +1015,7 @@ function SwapWorkflow({
   } | null>(null)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, viewStep !== 'input')
   const reserveGas = feeState?.reserveGas ?? true
   const [networkFeeTier, setNetworkFeeTier] = useState<NetworkFeeTier>(() =>
     lockedWithdrawFeeSelection?.kind === 'tier'

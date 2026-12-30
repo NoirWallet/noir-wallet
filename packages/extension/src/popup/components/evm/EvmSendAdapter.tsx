@@ -13,6 +13,7 @@ import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-
 import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -54,6 +55,7 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
   const { t } = useTranslation()
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, state.review !== null)
   const fields = getEvmSendFields(state, t)
   const keyNotice = useNearAccessKeyUnavailableNotice(
     state.sendPrivately && !state.privatePreviewLoading ? state.privatePreviewError : null

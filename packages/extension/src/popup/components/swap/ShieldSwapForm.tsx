@@ -86,6 +86,7 @@ import {
 import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import {
+  useNetworkFeePayerReset,
   NetworkFee,
   type NetworkFeeHandle,
   type NetworkFeeState
@@ -216,6 +217,7 @@ export function ShieldSwapForm({
   }> | null>(null)
   const feeRef = useRef<NetworkFeeHandle>(null)
   const [feeState, setFeeState] = useState<NetworkFeeState | null>(null)
+  useNetworkFeePayerReset(setFeeState, prepared !== null)
   const [activeActivity, setActiveActivity] = useState<Readonly<{
     plan: ConfidentialActivityTarget
     display?: ConfidentialActivityDisplay

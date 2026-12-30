@@ -13,6 +13,7 @@ export function useNearGasStationFunding(
   enabled: boolean
 ): {
   readonly amountRaw: string | null
+  readonly gasAmountRaw: string | null
   readonly sourceAddress: string | null
   /** Null until this action's sender has been read. */
   readonly accountActive: boolean | null
@@ -46,6 +47,7 @@ export function useNearGasStationFunding(
   const current = settled?.actionKey === actionKey ? settled : null
   return {
     amountRaw: settled?.quote?.amountRaw ?? null,
+    gasAmountRaw: settled?.quote?.gasAmountRaw ?? null,
     sourceAddress: settled?.quote?.sourceAddress ?? null,
     accountActive: current?.quote?.accountActive ?? null,
     loading: enabled && actionKey !== '' && current === null

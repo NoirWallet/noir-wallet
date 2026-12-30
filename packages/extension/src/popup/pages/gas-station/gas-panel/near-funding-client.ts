@@ -5,6 +5,7 @@ export type { NearGasStationFundingAction }
 
 export interface NearGasStationFundingQuote {
   readonly amountRaw: string
+  readonly gasAmountRaw: string
   readonly sourceAddress: string
   readonly accountActive: boolean
 }
@@ -36,6 +37,7 @@ export async function readNearGasStationFunding(
     const result = response.result as Partial<NearGasStationFundingQuote>
     if (
       typeof result.amountRaw !== 'string' ||
+      typeof result.gasAmountRaw !== 'string' ||
       typeof result.sourceAddress !== 'string' ||
       typeof result.accountActive !== 'boolean'
     ) {
@@ -43,6 +45,7 @@ export async function readNearGasStationFunding(
     }
     return {
       amountRaw: result.amountRaw,
+      gasAmountRaw: result.gasAmountRaw,
       sourceAddress: result.sourceAddress,
       accountActive: result.accountActive
     }
