@@ -3,7 +3,7 @@ import { chmod, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import init, { WalletEngine } from '../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
+import init, { WalletEngine } from '../src/wasm/multichain/wallet_wasm.js'
 
 const outputPath = process.argv[2]
 if (!outputPath || !path.isAbsolute(outputPath)) {
@@ -11,10 +11,7 @@ if (!outputPath || !path.isAbsolute(outputPath)) {
 }
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url))
-const wasmPath = path.resolve(
-  scriptDirectory,
-  '../src/infrastructure/generated/wasm/multichain/wallet_wasm_bg.wasm'
-)
+const wasmPath = path.resolve(scriptDirectory, '../src/wasm/multichain/wallet_wasm_bg.wasm')
 const password = randomBytes(24).toString('base64url')
 const wasmBytes = await readFile(wasmPath)
 await init({ module_or_path: wasmBytes })

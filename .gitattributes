@@ -1,1 +1,1 @@
-packages/extension/src/lib/wasm-pkg/** merge=ours
+packages/extension/src/wasm/zcash/** merge=ours

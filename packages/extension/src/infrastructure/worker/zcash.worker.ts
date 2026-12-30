@@ -27,9 +27,10 @@ import init, {
   mnemonic_to_seed_fingerprint,
   UnifiedFullViewingKey,
   parse_unified_address,
-  sign_message_with_transparent
-} from '../../lib/wasm-pkg/zcash_wallet_wasm'
-import { loadPinnedZcashWasmBinary } from '@/infrastructure/zcash/pinned-wasm'
+  sign_message_with_transparent,
+  type TransparentHistorySliceResult
+} from '../../wasm/zcash/zcash_wallet_wasm'
+import { loadPinnedZcashWasmBinary, supportsBonsaiDiscovery } from '../zcash/pinned-wasm'
 
 import type {
   RPCMethod,
@@ -40,7 +41,6 @@ import type {
   LedgerPcztSignatures,
   ZcashCredentialCapsule
 } from '@/core/worker/types'
-import type { TransparentHistorySliceResult } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import {
@@ -58,8 +58,10 @@ import { lightwalletd } from '../chains/zcash/lightwalletd-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import { FeeQuoteRegistry } from '@/core/zcash/fee-quotes'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
-import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
-import { estimateNativeTransferMaximum, quoteNativeTransferMaximum } from '@/core/zcash/nu8-payment'
+import {
+  estimateNativeTransferMaximum,
+  quoteNativeTransferMaximum
+} from '../zcash/native-transfer-maximum'
 import {
   assertZcashTransferFunding,
   requireTransferFundingSource,
@@ -91,7 +93,7 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '@/core/
 import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
 import { getVotingErrorCode } from '../../core/zcash/voting'
 import { assertRheaSwapSubmissionDeadline } from '@/core/transactions/rhea-swap-quote-validity'
-import { getBonsaiSigningAddress, signBonsaiMessage } from '@/core/worker/bonsai-message'
+import { getBonsaiSigningAddress, signBonsaiMessage } from './bonsai-message'
 import { CONCURRENT_WALLET_READS, WalletOperationQueue } from '@/core/worker/wallet-operation-queue'
 import { MempoolObserver, type MempoolSubscription } from './mempool-observer'
 import {
@@ -824,8 +826,7 @@ async function initializeWasm() {
 
   initPromise = (async () => {
     try {
-      const wasmUrl = (await import('../../lib/wasm-pkg/zcash_wallet_wasm_bg.wasm?url')).default
-      const wasmBytes = await loadPinnedZcashWasmBinary(wasmUrl)
+      const wasmBytes = await loadPinnedZcashWasmBinary()
       await init({ module_or_path: wasmBytes })
 
       console.log(

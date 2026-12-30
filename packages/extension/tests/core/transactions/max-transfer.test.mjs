@@ -4,11 +4,13 @@ import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { MaxTransferEstimateCache } from '../../../src/services/send/max-transfer-estimate-cache.ts'
 import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
 import {
-  estimateNativeTransferMaximum,
   getNu8PaymentDestinationIssue,
-  Nu8NativeQuoteRegistry,
-  quoteNativeTransferMaximum
+  Nu8NativeQuoteRegistry
 } from '../../../src/core/zcash/nu8-payment.ts'
+import {
+  estimateNativeTransferMaximum,
+  quoteNativeTransferMaximum
+} from '../../../src/infrastructure/zcash/native-transfer-maximum.ts'
 
 const describe = it.describe
 

@@ -5,7 +5,7 @@ import {
   resolvePersistedNetworkMode
 } from '@/infrastructure/persistence/wallet-settings-storage'
 import type { Network } from '@/types'
-import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
+import { supportsBonsaiDiscovery } from '../zcash/pinned-wasm'
 import { BUILD_DEFAULT_NETWORK } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network-mode'
 import {

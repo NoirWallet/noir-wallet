@@ -1,6 +1,4 @@
-import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 
 import { expect } from '@playwright/test'
 import * as utils from 'near-api-js/lib/utils/index.js'
@@ -10,9 +8,7 @@ import {
   buildNearDelegateActionPayload
 } from '../../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 
-import init, {
-  WalletEngine
-} from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
+import { loadPinnedMultichainEngine } from '../../../helpers/pinned-multichain-engine.ts'
 import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
 
 const CHAIN_ID = 'near:testnet'
@@ -56,16 +52,8 @@ test(
   'signs an ML-DSA transaction and message and still signs ed25519',
   { timeout: 180_000 },
   async () => {
-    const wasmBytes = await readFile(
-      fileURLToPath(
-        new URL(
-          '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm_bg.wasm',
-          import.meta.url
-        )
-      )
-    )
-    await init({ module_or_path: wasmBytes })
-    const runtime = new MultichainWorkerRuntime(new WalletEngine(), {
+    const { engine } = await loadPinnedMultichainEngine()
+    const runtime = new MultichainWorkerRuntime(engine, {
       abiVersion: 'test',
       sourceCommit: 'test',
       capabilities: []

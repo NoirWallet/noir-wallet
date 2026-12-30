@@ -55,7 +55,7 @@ const CAPABILITIES = Object.freeze(
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repositoryRoot = path.resolve(scriptDir, '..')
-const targetDir = path.join(repositoryRoot, 'packages/extension/src/lib/wasm-pkg')
+const targetDir = path.join(repositoryRoot, 'packages/extension/src/wasm/zcash')
 const prettierConfig = path.join(repositoryRoot, '.prettierrc')
 const formattedArtifacts = [
   'package.json',

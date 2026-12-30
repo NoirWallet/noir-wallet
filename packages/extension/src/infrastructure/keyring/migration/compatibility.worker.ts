@@ -4,8 +4,8 @@ import { BITCOIN_ADDRESS_POLICY } from '@/core/chains/bitcoin'
 import initZcash, {
   mnemonic_to_addresses,
   parse_unified_address
-} from '../../../lib/wasm-pkg/zcash_wallet_wasm.js'
-import { loadPinnedZcashWasmBinary } from '../../../infrastructure/zcash/pinned-wasm'
+} from '../../../wasm/zcash/zcash_wallet_wasm.js'
+import { loadPinnedZcashWasmBinary } from '../../zcash/pinned-wasm'
 import { bindMultichainVaultPassword } from '../multichain/password-binding'
 import { createPinnedMultichainEngine } from '../multichain/pinned-wasm-engine'
 import {
@@ -238,9 +238,7 @@ async function migrate(request: CompatibilityWorkerRequest): Promise<Compatibili
   let engine
   try {
     engine = await createPinnedMultichainEngine()
-    const zcashWasmUrl = (await import('../../../lib/wasm-pkg/zcash_wallet_wasm_bg.wasm?url'))
-      .default
-    const zcashWasmBytes = await loadPinnedZcashWasmBinary(zcashWasmUrl)
+    const zcashWasmBytes = await loadPinnedZcashWasmBinary()
     await initZcash({ module_or_path: zcashWasmBytes })
   } catch {
     throw new CompatibilityMigrationError('WASM_INTEGRITY_FAILURE')

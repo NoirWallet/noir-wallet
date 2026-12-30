@@ -4,6 +4,5 @@ build
 .git
 pnpm-lock.yaml
 *.log
-packages/extension/src/infrastructure/generated/wasm/
-packages/extension/src/lib/wasm-pkg/
+packages/extension/src/wasm/
 packages/zcash-verify/wasm/

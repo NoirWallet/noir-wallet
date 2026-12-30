@@ -275,7 +275,7 @@ test.describe('Keyring command protocol', () => {
   test('keeps the V2 protocol independent from V1 worker and browser transports', () => {
     const source = `${commandSource}\n${errorSource}`
 
-    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC|wasm-pkg/i)
+    expect(source).not.toMatch(/chrome\.|postMessage|WORKER_RPC/i)
     expect(source).not.toMatch(/readonly (?:requestId|sessionId)\s*:/)
     expect(source).not.toMatch(/console\.(?:log|warn|error)/)
   })

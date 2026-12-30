@@ -1,11 +1,11 @@
 import { SIGNING_ACCOUNT_INDEX } from '../../config/wallet.ts'
-import manifest from '../../lib/wasm-pkg/wasm-integrity.json' with { type: 'json' }
+import { supportsBonsaiSigning } from '../zcash/pinned-wasm.ts'
 import {
   mnemonic_to_bonsai_address,
   sign_message_with_bonsai
-} from '../../lib/wasm-pkg/zcash_wallet_wasm.js'
-import { isZcashAccountIndex } from '../wallet/account-index.ts'
-import type { RPCSchema } from './types'
+} from '../../wasm/zcash/zcash_wallet_wasm.js'
+import { isZcashAccountIndex } from '../../core/wallet/account-index.ts'
+import type { RPCSchema } from '../../core/worker/types'
 
 type AddressRequest = RPCSchema['credential.getBonsaiSigningAddress']['request']
 type SigningSession = Pick<AddressRequest, 'globalUnlockEpoch' | 'credentialGenerationId'>
@@ -16,7 +16,7 @@ type PublicSession = SigningSession & {
 type SigningCredential = SigningSession & { keyDomainId: string; mnemonic: string }
 
 export function getBonsaiSigningAddress(input: AddressRequest, session: PublicSession | undefined) {
-  if (!manifest.capabilities.includes('zcash.message.bonsai.sign')) {
+  if (!supportsBonsaiSigning) {
     throw new Error('Bonsai message signing is unavailable')
   }
   const { network, accountIndex, globalUnlockEpoch, credentialGenerationId } = input

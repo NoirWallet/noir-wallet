@@ -6,7 +6,7 @@ import {
   warmVoteProvingCache,
   WebVotingSession,
   type WebWallet
-} from '../../lib/wasm-pkg/zcash_wallet_wasm'
+} from '../../wasm/zcash/zcash_wallet_wasm'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { RPCMethod, RPCRequest, VotingMethod } from '@/core/worker/types'
 

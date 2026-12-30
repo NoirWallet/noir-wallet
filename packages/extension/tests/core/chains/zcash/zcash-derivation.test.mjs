@@ -42,10 +42,10 @@ test('Ledger shielded address requests keep change and address at zero', () => {
 async function loadZcashWasm(context) {
   globalThis.self = new EventTarget()
   context.after(() => delete globalThis.self)
-  const wasm = await import('../../../../src/lib/wasm-pkg/zcash_wallet_wasm.js')
+  const wasm = await import('../../../../src/wasm/zcash/zcash_wallet_wasm.js')
   wasm.initSync({
     module: readFileSync(
-      new URL('../../../../src/lib/wasm-pkg/zcash_wallet_wasm_bg.wasm', import.meta.url)
+      new URL('../../../../src/wasm/zcash/zcash_wallet_wasm_bg.wasm', import.meta.url)
     )
   })
   return wasm
@@ -180,7 +180,7 @@ test('a viewing key matches the WASM transparent identity only for its own netwo
 test('Bonsai signing binds the offline receiver to the approved account and unlock session', async context => {
   const wasm = await loadZcashWasm(context)
   const { getBonsaiSigningAddress, signBonsaiMessage } =
-    await import('../../../../src/core/worker/bonsai-message.ts')
+    await import('../../../../src/infrastructure/worker/bonsai-message.ts')
   const mnemonic = 'abandon '.repeat(11) + 'about'
   const binding = { globalUnlockEpoch: 'global-unlock:1', credentialGenerationId: 'generation:1' }
   const credential = { ...binding, keyDomainId: 'wallet-a', mnemonic }
