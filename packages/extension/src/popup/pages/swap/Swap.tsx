@@ -7600,6 +7600,7 @@ function SwapWorkflow({
             submitting={reviewSubmitting}
             submissionTitle={stationSubmission?.submissionTitle}
             submissionDescription={stationSubmission?.submissionDescription}
+            submissionAmount={stationSubmission?.submissionAmount}
             cancelDisabled={false}
             onCancel={
               publicPrivacySendRequested ? returnFromPublicPrivacySend : handleReturnToInput
@@ -7657,6 +7658,7 @@ function SwapWorkflow({
             submitting={reviewSubmitting}
             submissionTitle={stationSubmission?.submissionTitle}
             submissionDescription={stationSubmission?.submissionDescription}
+            submissionAmount={stationSubmission?.submissionAmount}
             cancelDisabled={false}
             reviewedQuoteReady={reviewedQuoteReady}
             quoteExpired={reviewExpired}
@@ -7742,6 +7744,7 @@ function SwapWorkflow({
           submitting={reviewSubmitting}
           submissionTitle={stationSubmission?.submissionTitle}
           submissionDescription={stationSubmission?.submissionDescription}
+          submissionAmount={stationSubmission?.submissionAmount}
           preparationError={transferPreparationError}
           onRetryPreparation={retryPreparation}
           confirmLabel={

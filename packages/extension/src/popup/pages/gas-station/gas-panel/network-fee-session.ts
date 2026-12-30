@@ -9,6 +9,8 @@ export interface NetworkFeeSessionSnapshot {
   readonly fundingPhase: 'funding' | 'submitting' | null
   readonly fundingStatus: string | null
   readonly fundingTaskId: string | null
+  /** Amount sent to the gas request, in native base units. */
+  readonly fundingAmount: string | null
 }
 
 interface FundingObserver {
@@ -23,6 +25,7 @@ type Session = {
   fundingPhase: 'funding' | 'submitting' | null
   fundingStatus: string | null
   fundingTaskId: string | null
+  fundingAmount: string | null
   initializedScope: string | null
   incomingPayer: NetworkFeePayer | null
   listeners: Set<() => void>
@@ -42,7 +45,8 @@ function snapshotOf(
     review: session.review,
     fundingPhase: session.fundingPhase,
     fundingStatus: session.fundingStatus,
-    fundingTaskId: session.fundingTaskId
+    fundingTaskId: session.fundingTaskId,
+    fundingAmount: session.fundingAmount
   }
 }
 
@@ -54,6 +58,7 @@ function emptySession(): Session {
     fundingPhase: null,
     fundingStatus: null,
     fundingTaskId: null,
+    fundingAmount: null,
     initializedScope: null,
     incomingPayer: null,
     listeners: new Set<() => void>(),
@@ -64,7 +69,8 @@ function emptySession(): Session {
       review: null,
       fundingPhase: null,
       fundingStatus: null,
-      fundingTaskId: null
+      fundingTaskId: null,
+      fundingAmount: null
     }
   }
   return session
@@ -192,12 +198,14 @@ export function setNetworkFeeFunding(
     readonly phase: 'funding' | 'submitting' | null
     readonly status: string | null
     readonly taskId?: string | null
+    readonly amount?: string | null
   }
 ): void {
   const session = sessionOf(key)
   session.fundingPhase = input.phase
   session.fundingStatus = input.status
   if (input.taskId !== undefined) session.fundingTaskId = input.taskId
+  if (input.amount !== undefined) session.fundingAmount = input.amount
   emit(session)
   session.fundingObserver?.notify(session.snapshot)
 }
@@ -209,6 +217,7 @@ export function dismissNetworkFeeSession(key: string): void {
   session.review = null
   session.fundingPhase = null
   session.fundingStatus = null
+  session.fundingAmount = null
   emit(session)
 }
 

@@ -5,6 +5,7 @@ import { expect } from '@playwright/test'
 import {
   assertNearTransferSigningMatchesPrepared,
   computeNearTransactionFingerprint,
+  isNearPlaceholderNonce,
   parsePreparedNearTransfer,
   parsePreparedNearLendingSupply,
   prepareNearNativeTransfer,
@@ -561,6 +562,54 @@ test.describe('NEAR native transfer preparation', () => {
     await expect(prepare(registrationTotal, false)).resolves.toMatchObject({ kind: 'token' })
     await expect(prepare(0n, true)).rejects.toMatchObject({ code: 'insufficient-funds' })
     await expect(prepare(1n, true)).resolves.toMatchObject({ kind: 'token' })
+  })
+
+  test('reviews a token transfer from an inactive implicit sender only when allowed', async () => {
+    const inactive = {
+      getAccount: async () => null,
+      getAccessKey: async () => null,
+      getFinalBlock: async () => ({ hash: blockHash, height: 10 }),
+      getFungibleTokenBalance: async (contractId, accountId) => ({
+        contractId,
+        accountId,
+        amountRaw: '1',
+        blockHash,
+        blockHeight: 10
+      }),
+      isTransferRecipientRegistered: async () => false
+    }
+    const prepare = (overrides = {}, rpc = {}) =>
+      prepareNearTokenTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        assetId: 'near:testnet/nep141:token.testnet',
+        signerId,
+        publicKey,
+        recipientId: receiverId,
+        contractId: 'token.testnet',
+        amountRaw: '1',
+        stationPaysGas: true,
+        allowInactiveSender: true,
+        rpc: harness({ ...inactive, ...rpc }).rpc,
+        ...overrides
+      })
+    const prepared = await prepare()
+    expect(isNearPlaceholderNonce(prepared.transaction.nonce)).toBe(true)
+    expect(prepared.storageReserveYocto).toBe('0')
+    expect(parsePreparedNearTokenTransfer(structuredClone(prepared))).toEqual(prepared)
+
+    for (const overrides of [
+      { allowInactiveSender: undefined },
+      { stationPaysGas: undefined },
+      { signerId: 'sender.testnet' },
+      { signerId: 'sender.testnet', publicKey: mlDsaPublicKey }
+    ]) {
+      await expect(prepare(overrides)).rejects.toMatchObject({ code: 'sender-not-found' })
+    }
+    // An existing account without the key is a key problem, not an inactive account.
+    await expect(prepare({}, { getAccount: async id => account(id) })).rejects.toMatchObject({
+      code: 'access-key-not-found'
+    })
   })
 
   test('prepares an exact NEP-141 ft_transfer only for a registered recipient', async () => {

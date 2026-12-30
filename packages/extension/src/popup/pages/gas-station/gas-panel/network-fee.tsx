@@ -43,7 +43,7 @@ import {
   resolveNativePrincipalRaw,
   resolveStationQuoteFees
 } from './requirement'
-import { gasStationSubmissionCopy } from './submission'
+import { gasStationSubmission, type GasStationSubmission } from './submission'
 import { useGasStationFormFeeBalance } from './use-form-fee-balance'
 import { useGasStationCatalog } from './use-gas-station-payment'
 import { useNearGasStationFunding } from './use-near-gas-station-funding'
@@ -89,10 +89,7 @@ export interface NetworkFeeTransaction {
 export interface NetworkFeeState {
   readonly blocked: boolean
   readonly notice: string | null
-  readonly submission?: {
-    readonly submissionTitle: string
-    readonly submissionDescription: string
-  }
+  readonly submission?: GasStationSubmission
   readonly reserveGas: boolean
 }
 
@@ -183,8 +180,13 @@ const ManagedNetworkFee = forwardRef<
   const nearChain = transaction.chainId.startsWith('near:')
   const nearFunding = useNearGasStationFunding(
     nearChain ? (transaction.action ?? null) : null,
-    catalog.supported && nearChain && Boolean(transaction.action)
+    nearChain &&
+      Boolean(transaction.action) &&
+      (catalog.supported || activeAccount?.walletSource?.kind === 'software')
   )
+  // An inactive account holds no NEAR, so the user's payer choice cannot apply to it.
+  const stationOnly = nearFunding.accountActive === false
+  const payer = stationOnly ? 'station' : session.payer
   const walletFeeRaw = fee?.raw ?? null
   const stationFeeRaw = nearChain ? (nearFunding.amountRaw ?? walletFeeRaw) : walletFeeRaw
   const stationFee = useGasStationFormFeeBalance({
@@ -202,13 +204,13 @@ const ManagedNetworkFee = forwardRef<
     nativeDecimals,
     feeLoading: loading || nearFunding.loading,
     l1FeeWei: fee?.l1FeeWei,
-    payer: session.payer
+    payer
   })
-  const noticeFeeRaw = session.payer === 'station' ? stationFeeRaw : walletFeeRaw
+  const noticeFeeRaw = payer === 'station' ? stationFeeRaw : walletFeeRaw
   const balanceNotice = catalog.supported
     ? resolveGasPayerBalanceNotice(
         {
-          payer: session.payer,
+          payer,
           nativeSymbol,
           nativeAvailableRaw,
           feeRaw: noticeFeeRaw,
@@ -218,26 +220,29 @@ const ManagedNetworkFee = forwardRef<
         },
         t
       )
-    : resolveGasPayerBalanceNotice(
-        {
-          payer: 'token',
-          nativeSymbol,
-          nativeAvailableRaw,
-          feeRaw: walletFeeRaw,
-          l1FeeWei: fee?.l1FeeWei,
-          stationAvailable: null,
-          stationFreezeUsd: null
-        },
-        t
-      )
+    : stationOnly && !catalog.loading
+      ? t('gasStation.inactiveAccountUnavailable')
+      : resolveGasPayerBalanceNotice(
+          {
+            payer: 'token',
+            nativeSymbol,
+            nativeAvailableRaw,
+            feeRaw: walletFeeRaw,
+            l1FeeWei: fee?.l1FeeWei,
+            stationAvailable: null,
+            stationFreezeUsd: null
+          },
+          t
+        )
   // Resuming a kept task never pays again, so balances and quotes must not block it.
   const resumable = session.fundingTaskId !== null && session.fundingPhase === null
   const notice = resumable ? null : balanceNotice
-  const blocked =
-    !resumable &&
-    (Boolean(notice) || catalog.loading || (catalog.supported && nearChain && nearFunding.loading))
+  const blocked = !resumable && (Boolean(notice) || catalog.loading || nearFunding.loading)
   const reserveGas = catalog.loading ? true : !catalog.supported
-  const submission = gasStationSubmissionCopy(session.fundingPhase, session.fundingStatus, t)
+  const native = { symbol: nativeSymbol, decimals: nativeDecimals }
+  const nativeRef = useRef(native)
+  nativeRef.current = native
+  const submission = gasStationSubmission(session, native, t)
   const state: NetworkFeeState = {
     blocked,
     notice,
@@ -270,10 +275,10 @@ const ManagedNetworkFee = forwardRef<
   useEffect(() => {
     bindNetworkFeeFunding(sessionKey, {
       owner: onStateChangeRef.current,
-      notify: ({ fundingPhase, fundingStatus }) => {
+      notify: snapshot => {
         onStateChangeRef.current?.({
           ...stateRef.current,
-          submission: gasStationSubmissionCopy(fundingPhase, fundingStatus, translateRef.current)
+          submission: gasStationSubmission(snapshot, nativeRef.current, translateRef.current)
         })
       }
     })
@@ -293,7 +298,9 @@ const ManagedNetworkFee = forwardRef<
     state.notice,
     state.reserveGas,
     state.submission?.submissionTitle,
-    state.submission?.submissionDescription
+    state.submission?.submissionDescription,
+    state.submission?.submissionAmount?.value,
+    state.submission?.submissionAmount?.symbol
   ])
 
   useEffect(() => {
@@ -327,6 +334,7 @@ const ManagedNetworkFee = forwardRef<
 
   useEffect(() => {
     if (!catalog.supported || catalog.loading || loading || session.fundingPhase) return
+    if (stationOnly || nearFunding.loading) return
     if (stationFee.freezeUsd === null && stationFee.available !== '0') return
     const next = resolveContinueGasPayer({
       supported: catalog.supported,
@@ -345,10 +353,12 @@ const ManagedNetworkFee = forwardRef<
     fee?.l1FeeWei,
     loading,
     nativeAvailableRaw,
+    nearFunding.loading,
     session.fundingPhase,
     session.payer,
     session.userPayer,
     sessionKey,
+    stationOnly,
     stationFee.available,
     stationFee.freezeUsd,
     stationFeeRaw,
@@ -441,7 +451,7 @@ const ManagedNetworkFee = forwardRef<
     confirm: async input => {
       const current = readNetworkFeeSession(sessionKey)
       const resuming = current.fundingTaskId !== null
-      if (current.payer !== 'station' && !resuming) {
+      if (current.payer !== 'station' && !stationOnly && !resuming) {
         await input.payWithWallet()
         return { error: null }
       }
@@ -482,7 +492,12 @@ const ManagedNetworkFee = forwardRef<
         ((cause: unknown) =>
           cause instanceof Error ? cause.message : t('gasStation.gasRequestIncomplete'))
       // Show the submission view before preparing funding, which can wait on the network.
-      setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING' })
+      // A kept task already has its amount; otherwise drop one left by an earlier attempt.
+      setNetworkFeeFunding(sessionKey, {
+        phase: 'funding',
+        status: 'PENDING',
+        ...(resuming ? {} : { amount: null })
+      })
       try {
         return await confirmWithGasStation({
           payer: 'station',
@@ -528,7 +543,8 @@ const ManagedNetworkFee = forwardRef<
       },
       nativeDecimals,
       nativeSymbol,
-      payer: session.payer,
+      payer,
+      stationOnly,
       onPayerChange: next =>
         setNetworkFeePayer(sessionKey, next, {
           user: true,

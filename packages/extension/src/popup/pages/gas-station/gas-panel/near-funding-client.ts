@@ -6,6 +6,7 @@ export type { NearGasStationFundingAction }
 export interface NearGasStationFundingQuote {
   readonly amountRaw: string
   readonly sourceAddress: string
+  readonly accountActive: boolean
 }
 
 export async function readNearGasStationFunding(
@@ -33,9 +34,17 @@ export async function readNearGasStationFunding(
       throw new Error(error)
     }
     const result = response.result as Partial<NearGasStationFundingQuote>
-    if (typeof result.amountRaw !== 'string' || typeof result.sourceAddress !== 'string') {
+    if (
+      typeof result.amountRaw !== 'string' ||
+      typeof result.sourceAddress !== 'string' ||
+      typeof result.accountActive !== 'boolean'
+    ) {
       throw new Error('NEAR Gas Station funding is unavailable')
     }
-    return { amountRaw: result.amountRaw, sourceAddress: result.sourceAddress }
+    return {
+      amountRaw: result.amountRaw,
+      sourceAddress: result.sourceAddress,
+      accountActive: result.accountActive
+    }
   })
 }

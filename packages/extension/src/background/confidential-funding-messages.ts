@@ -57,7 +57,7 @@ const handlers = {
   ) => coordinator.cancelNativeZecIntentsSwap(message.quoteId),
   PREPARE_CONFIDENTIAL_FUNDING: ({ coordinator }: FundingContext, message: PrepareMessage) =>
     coordinator.prepare(
-      { ...message.request, stationPaysGas: true },
+      { ...message.request, stationPaysGas: true, allowInactiveSender: true },
       { recoverSoftwareAuthorization: true }
     ),
   PREVIEW_CONFIDENTIAL_FUNDING: (

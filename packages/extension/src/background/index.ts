@@ -253,7 +253,10 @@ import {
   scopedGasStationApiFor
 } from './gas-station'
 import { handleGasStationMerge, handleGasStationSourceBalance } from './gas-station-merge'
-import { handleNearGasStationFundingMessage } from './near-gas-station-funding'
+import {
+  handleNearGasStationFundingMessage,
+  waitForConfiguredNearAccount
+} from './near-gas-station-funding'
 import { signGasStationGasRequest } from './gas-station-signer'
 import {
   GAS_STATION_FUNDING_ALARM,
@@ -972,6 +975,10 @@ function initializeNetworkBoundServices(network: Network): void {
       rheaActions: () => swapActions,
       combined,
       confidential: () => confidentialFundingCoordinator,
+      waitForNearAccount: accountId =>
+        waitForConfiguredNearAccount(accountId, network, () =>
+          chainEndpointSettingsCoordinator.read()
+        ),
       openHardwareSignTab: async transactionId => {
         const request = await evmTransferRouter?.getExternalSigningRequest(transactionId)
         await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
@@ -3708,8 +3715,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
         return rheaSwapService.readQuoteSecurityContext(quoteHandle)
       },
-      readPendingSwapDeposits: async quoteHandle =>
-        swapActions ? swapActions.readNearPendingDeposits(quoteHandle) : null,
+      readPendingSwapFunding: async quoteHandle =>
+        swapActions ? swapActions.readNearPendingFunding(quoteHandle) : null,
       readPendingNearTransfer: async transactionId => {
         if (!nearTransferController) return null
         return nearTransferController.getPendingApproval(transactionId)
@@ -5770,7 +5777,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                             parseRheaSwapTransactionBinding(message.binding)
                           )
                           if (!binding) throw new Error('Swap binding is unavailable')
-                          return actions.prepare(handle, binding, mode, { stationPaysGas: true })
+                          return actions.prepare(handle, binding, mode, {
+                            stationPaysGas: true,
+                            allowInactiveSender: true
+                          })
                         })
                       }
                       return runWithSigningHost(sender, () =>
@@ -6173,7 +6183,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const operation =
       message.type === 'PREPARE_NEAR_TRANSFER'
         ? nearController.prepare(message.intent, message.nearIntentsBinding, {
-            stationPaysGas: true
+            stationPaysGas: true,
+            allowInactiveSender: true
           })
         : message.type === 'GET_PENDING_NEAR_TRANSFER'
           ? nearController.getPendingApproval(message.transactionId)

@@ -103,6 +103,17 @@ export function projectNativeTransferReview(value: {
   })
 }
 
+/**
+ * Gas Station can create an inactive NEAR account only on Mainnet, and only for a wallet whose
+ * Gas Station request is not signed by that same account.
+ */
+export function allowsInactiveNearReview(
+  chainId: string,
+  source: ActiveNativeTransferContext['keyDomainSource']
+): boolean {
+  return chainId === 'near:mainnet' && source.kind === 'software'
+}
+
 export class BackgroundNativeTransferController<
   Context extends ActiveNativeTransferContext,
   PrepareInput,
@@ -123,6 +134,7 @@ export class BackgroundNativeTransferController<
     nearIntentsBindingValue?: unknown,
     options?: Readonly<{
       stationPaysGas?: boolean
+      allowInactiveSender?: boolean
       existingTransactionId?: string
       existingSegmentId?: string
     }>
@@ -140,6 +152,10 @@ export class BackgroundNativeTransferController<
       const prepared = await this.options.orchestrator.prepare({
         ...this.adapter.toPrepareInput(context, intent, binding),
         ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(options?.allowInactiveSender === true &&
+        allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+          ? { allowInactiveSender: true }
+          : {}),
         ...(this.adapter.family === 'near' &&
         options?.existingTransactionId &&
         options.existingSegmentId

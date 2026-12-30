@@ -126,6 +126,10 @@ function activeContext() {
   }
 }
 
+function implicitKey(accountId) {
+  return `ed25519:${utils.serialize.base_encode(Buffer.from(accountId, 'hex'))}`
+}
+
 function createStore() {
   const values = new Map()
   return {
@@ -189,10 +193,11 @@ function createHarness(overrides = {}) {
       const index = preparedIndex++
       calls.push(`prepare:${index}`)
       preparedTransactions.push(payload.transaction)
+      const { signerId } = payload.transaction
       const { summary, payloadBase64 } = await buildNearTransactionPayload(
         payload,
-        activeContext().publicKey,
-        sender
+        /^[0-9a-f]{64}$/.test(signerId) ? implicitKey(signerId) : activeContext().publicKey,
+        signerId
       )
       return {
         commandId: `command-near-${index}`,
@@ -306,6 +311,7 @@ function createHarness(overrides = {}) {
           ? { keyDomainSource: { kind: 'hardware', vendor: 'ledger', capabilities: ['near'] } }
           : {})
       })),
+    ...(overrides.deriveNearPea ? { deriveNearPea: overrides.deriveNearPea } : {}),
     scheduleMonitoring: async () => calls.push('schedule'),
     delay: async () => {},
     now: () => now,
@@ -1598,8 +1604,8 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
       { stationPaysGas: true }
     )
     await expect(
-      station.coordinator.readPendingNativeDeposits(binding(true).quoteHandle)
-    ).resolves.toBe(deposits.toString())
+      station.coordinator.readPendingFunding(binding(true).quoteHandle)
+    ).resolves.toEqual({ depositsRaw: deposits.toString() })
     amountRaw = confirmBalance.toString()
     await expect(
       station.coordinator.confirm(binding(true).quoteHandle, stationReview.payloadFingerprint, {
@@ -1608,6 +1614,120 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
       })
     ).rejects.toThrow(accepted ? 'signer reached' : /^Not enough NEAR\./)
     expect(station.calls.includes('station-confirm')).toBe(accepted)
+  }
+})
+
+test('an inactive NEAR sender can be reviewed with Gas Station but never signed', async () => {
+  const main = 'aa'.repeat(32)
+  const pea = 'bb'.repeat(32)
+  const review = { stationPaysGas: true, allowInactiveSender: true }
+  const setup = ({
+    signerId,
+    source = { kind: 'software' },
+    mainId = main,
+    mainKey,
+    active = []
+  }) => {
+    const senderBinding = { ...usdtBinding(), sender: signerId }
+    const harness = createHarness({
+      service: {
+        async readNearTransactionBatchPlan() {
+          const quoted = plan()
+          return {
+            ...quoted,
+            tokenIn: 'usdt.tether-token.near',
+            transactions: quoted.transactions.map(item => ({ ...item, signerId }))
+          }
+        },
+        async readQuoteSecurityContext() {
+          return { request: { sender: signerId } }
+        }
+      },
+      deriveNearPea: async () => ({ address: pea }),
+      loadContext: async () => {
+        const context = activeContext()
+        return {
+          ...context,
+          publicKey: mainKey ?? implicitKey(mainId),
+          keyDomainSource: source,
+          chainAccount: {
+            ...context.chainAccount,
+            identity: { kind: 'account-identifier', value: mainId }
+          }
+        }
+      },
+      rpc: {
+        async getFungibleTokenBalance(contractId, accountId) {
+          return { contractId, accountId, amountRaw: '5000' }
+        },
+        async getAccount(accountId) {
+          return active.includes(accountId) ? nearAccount(accountId, '9'.repeat(30)) : null
+        },
+        async getAccessKey(accountId, requestedKey) {
+          return active.includes(accountId)
+            ? {
+                accountId,
+                publicKey: requestedKey,
+                nonce: '40',
+                permission: { kind: 'full-access' },
+                blockHash: '1'.repeat(32),
+                blockHeight: 10
+              }
+            : null
+        },
+        async getFinalBlock() {
+          return { hash: '1'.repeat(32), height: 10, timestampNanosec: '1', gasPriceRaw: '1' }
+        }
+      }
+    })
+    return {
+      harness,
+      prepare: (mode, options) =>
+        harness.coordinator.prepare(senderBinding.quoteHandle, senderBinding, mode, options)
+    }
+  }
+
+  // Activation follows the actual sender, whatever the state of the other account.
+  for (const [mode, signerId, active] of [
+    ['main', main, [pea]],
+    ['private', pea, [main]]
+  ]) {
+    const { harness, prepare } = setup({ signerId, active })
+    await expect(prepare(mode, { stationPaysGas: true })).rejects.toThrow()
+    const prepared = await prepare(mode, review)
+    expect(harness.preparedTransactions.every(item => item.signerId === signerId)).toBe(true)
+    await expect(
+      harness.coordinator.readPendingFunding(binding().quoteHandle)
+    ).resolves.toMatchObject({ inactiveSenderFeeRaw: prepared.maximumFeeYocto })
+    await expect(
+      harness.coordinator.confirm(binding().quoteHandle, prepared.payloadFingerprint, {
+        validate: async () => {},
+        stationPaysGas: true
+      })
+    ).rejects.toThrow(/not active/)
+    expect(harness.calls.filter(call => /^(confirm|broadcast):/.test(call))).toEqual([])
+  }
+
+  for (const [mode, signerId, active] of [
+    ['main', main, [main]],
+    ['private', pea, [pea]]
+  ]) {
+    const { harness, prepare } = setup({ signerId, active })
+    await prepare(mode, review)
+    expect(harness.preparedTransactions[0]).toMatchObject({ signerId, nonce: '41' })
+    expect(await harness.coordinator.readPendingFunding(binding().quoteHandle)).not.toHaveProperty(
+      'inactiveSenderFeeRaw'
+    )
+  }
+
+  for (const rejected of [
+    { signerId: main, source: { kind: 'hardware', vendor: 'ledger', capabilities: ['near'] } },
+    { signerId: main, source: { kind: 'private-key', chainFamily: 'near' } },
+    { signerId: sender, mainId: sender, mainKey: activeContext().publicKey }
+  ]) {
+    const { harness, prepare } = setup(rejected)
+    await expect(prepare('main', review)).rejects.toThrow()
+    expect(harness.preparedTransactions).toEqual([])
   }
 })
 

@@ -239,7 +239,8 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
                 reviewWithUsdFee.error
               ),
               submissionTitle: feeState?.submission?.submissionTitle,
-              submissionDescription: feeState?.submission?.submissionDescription
+              submissionDescription: feeState?.submission?.submissionDescription,
+              submissionAmount: feeState?.submission?.submissionAmount
             }
           : reviewWithUsdFee,
         titleId: 'evm-send-review-title',

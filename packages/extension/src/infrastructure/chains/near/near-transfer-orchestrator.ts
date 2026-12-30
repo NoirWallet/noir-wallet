@@ -40,6 +40,7 @@ import {
 import type { NearBroadcastRpc, NearReadRpc } from './near-rpc-types'
 import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import { prepareNearIntentsDeposit } from './near-intents-deposit-preparer'
+import { assertNearTransactionSignable } from './near-inactive-sender'
 import { assertNearNamedAccountSigningKey } from './near-named-account-signing-key'
 import {
   assertNearTransferSigningMatchesPrepared,
@@ -122,6 +123,8 @@ interface PrepareNearTransferBaseInput {
   readonly signal?: AbortSignal
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
   readonly stationPaysGas?: boolean
+  /** Review only. An inactive implicit sender gets a transaction that `approve` refuses. */
+  readonly allowInactiveSender?: boolean
   /** Reuse the Activity record created when Gas Station funding started. */
   readonly existingTransactionId?: TransactionId
   readonly existingSegmentId?: TransactionSegmentId
@@ -290,7 +293,8 @@ export class NearTransferOrchestrator {
         ...(input.memo === undefined ? {} : { memo: input.memo }),
         rpc: this.rpc,
         signal: input.signal,
-        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
       })
     }
     const assetId =
@@ -324,7 +328,8 @@ export class NearTransferOrchestrator {
       amountRaw,
       rpc: this.rpc,
       signal: input.signal,
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
     })
   }
 
@@ -506,6 +511,7 @@ export class NearTransferOrchestrator {
     ) {
       throw new Error('NEAR approval payload fingerprint does not match')
     }
+    assertNearTransactionSignable(pending.prepared.transaction)
     if (this.timestamp() >= pending.expiresAt) {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('NEAR signing request expired')

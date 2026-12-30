@@ -170,6 +170,7 @@ import {
 } from '@/core/chains/near/identifiers'
 import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import {
+  isNearPlaceholderNonce,
   parsePreparedNearConfidentialDeposit,
   type NearTransactionStatus
 } from '@/infrastructure/chains/near'
@@ -299,6 +300,16 @@ function isUnsignedDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
   )
 }
 
+function isInactiveSenderPlan(plan: ConfidentialFundingPlan): boolean {
+  if (!plan.preparedDeposit || parseChainId(plan.source.chainId).namespace !== 'near') return false
+  // The deposit adapter validates the whole transfer before signing. Only the nonce matters here.
+  const transfer = plan.preparedDeposit.preparedTransfer as {
+    readonly transaction?: { readonly nonce?: unknown }
+  } | null
+  const nonce = transfer?.transaction?.nonce
+  return typeof nonce === 'string' && /^[0-9]+$/.test(nonce) && isNearPlaceholderNonce(nonce)
+}
+
 interface ConfidentialFundingRouteInput {
   readonly source: Readonly<{
     chainId: string
@@ -317,6 +328,8 @@ interface ConfidentialFundingRouteInput {
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
   readonly stationPaysGas?: boolean
+  /** Review only. The plan for an inactive NEAR sender cannot be confirmed. */
+  readonly allowInactiveSender?: boolean
   readonly gasStationBuffer?: boolean
   readonly dedupKey?: string
   readonly externalRecipient?: string
@@ -2933,7 +2946,10 @@ export class ConfidentialFundingCoordinator {
           plan.source.protocolAssetId === input.source.protocolAssetId
       )
       .sort((left, right) => left.createdAt - right.createdAt)
-    const duplicate = sourcePlans.find(plan => plan.dedupKey === dedupKey)
+    // An unsignable review is cancelled below and prepared again.
+    const duplicate = sourcePlans.find(
+      plan => plan.dedupKey === dedupKey && !isInactiveSenderPlan(plan)
+    )
     if (duplicate) {
       if (duplicate.phase === 'prepared' || duplicate.phase === 'needs-auth') {
         return reviewFromPlan(duplicate, this.options.assets)
@@ -3052,6 +3068,7 @@ export class ConfidentialFundingCoordinator {
       originAssetId: input.source.protocolAssetId,
       ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {}),
       ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
     })
 
@@ -3175,11 +3192,14 @@ export class ConfidentialFundingCoordinator {
         plan.accountId === input.accountId &&
         !(plan.phase === 'prepared' && plan.approvalExpiresAt <= this.now())
     )
-    const duplicate = plans.find(
-      plan =>
-        plan.operation === input.operation &&
-        plan.dedupKey === dedupKey &&
-        !isTerminalPhase(plan.phase)
+    const duplicate = await this.reusablePlan(
+      plans.find(
+        plan =>
+          plan.operation === input.operation &&
+          plan.dedupKey === dedupKey &&
+          !isTerminalPhase(plan.phase)
+      ),
+      sourceIdentity
     )
     if (duplicate) {
       if (duplicate.dappSiteFingerprint !== dappSiteFingerprint) {
@@ -3354,7 +3374,8 @@ export class ConfidentialFundingCoordinator {
             ? { feeSelection: input.feeSelection }
             : { feeTier: input.feeTier }),
           ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
         })
       : undefined
     const createdAt = this.now()
@@ -3427,6 +3448,19 @@ export class ConfidentialFundingCoordinator {
     return reviewFromPlan(plan, this.options.assets)
   }
 
+  /** The account may be active by now, so an unsignable review is discarded instead of reused. */
+  private async reusablePlan(
+    plan: ConfidentialFundingPlan | undefined,
+    identity: ConfidentialSigningIdentity
+  ): Promise<ConfidentialFundingPlan | undefined> {
+    if (!plan?.preparedDeposit || !isInactiveSenderPlan(plan)) return plan
+    await this.depositAdapter(identity, plan.source.chainId)
+      .cancelDeposit({ identity, commandId: plan.preparedDeposit.commandId })
+      .catch(() => {})
+    await this.options.store.deletePlan(plan.planId)
+    return undefined
+  }
+
   private async prepareCluster(
     input: ClusterFundingInput,
     sourceIdentity: ConfidentialSigningIdentity,
@@ -3439,11 +3473,14 @@ export class ConfidentialFundingCoordinator {
         plan.accountId === input.accountId
     )
     const dedupKey = `cluster:${await fingerprintConfidentialValue(input)}`
-    const duplicate = accountPlans.find(
-      plan =>
-        plan.operation === 'cluster' &&
-        plan.dedupKey === dedupKey &&
-        (!isTerminalPhase(plan.phase) || plan.phase === 'prepared')
+    const duplicate = await this.reusablePlan(
+      accountPlans.find(
+        plan =>
+          plan.operation === 'cluster' &&
+          plan.dedupKey === dedupKey &&
+          (!isTerminalPhase(plan.phase) || plan.phase === 'prepared')
+      ),
+      sourceIdentity
     )
     if (duplicate && (duplicate.phase !== 'prepared' || duplicate.approvalExpiresAt > this.now()))
       return reviewFromPlan(duplicate, this.options.assets)
@@ -3517,7 +3554,8 @@ export class ConfidentialFundingCoordinator {
             ? { feeSelection: input.feeSelection }
             : { feeTier: input.feeTier }),
           ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
-          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
         })
       : undefined
     const createdAt = this.now()
@@ -3720,6 +3758,9 @@ export class ConfidentialFundingCoordinator {
         approvalFingerprint
     ) {
       throw new Error('Confidential funding approval content changed')
+    }
+    if (isInactiveSenderPlan(plan)) {
+      throw new Error('NEAR account is not active. Fund it with Gas Station and review again.')
     }
     if (
       (plan.phase !== 'prepared' && plan.phase !== 'needs-auth') ||
@@ -5480,6 +5521,7 @@ export class ConfidentialFundingCoordinator {
       (value.feeSelection !== undefined &&
         (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||
       (value.stationPaysGas !== undefined && typeof value.stationPaysGas !== 'boolean') ||
+      (value.allowInactiveSender !== undefined && typeof value.allowInactiveSender !== 'boolean') ||
       (value.gasStationBuffer !== undefined && typeof value.gasStationBuffer !== 'boolean') ||
       (value.dedupKey !== undefined && !isBoundedLabel(value.dedupKey, 160)) ||
       (value.swapType !== undefined &&
@@ -5545,6 +5587,9 @@ export class ConfidentialFundingCoordinator {
       ...(value.feeTier ? { feeTier: value.feeTier } : {}),
       ...(value.feeSelection ? { feeSelection: parseEvmFeeSelection(value.feeSelection) } : {}),
       ...(value.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(value.allowInactiveSender === true && parseChainId(sourceChain.id).namespace === 'near'
+        ? { allowInactiveSender: true }
+        : {}),
       ...(value.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
       ...(value.swapType ? { swapType: value.swapType } : {}),

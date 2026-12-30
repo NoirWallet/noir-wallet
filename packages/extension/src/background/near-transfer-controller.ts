@@ -14,6 +14,7 @@ import type {
   PreparedNearTransferApproval
 } from '@/infrastructure/chains/near'
 import {
+  allowsInactiveNearReview,
   BackgroundNativeTransferController,
   projectNativeTransferReview,
   type ActiveNativeTransferContext,
@@ -169,6 +170,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
     nearIntentsBindingValue?: unknown,
     options?: Readonly<{
       stationPaysGas?: boolean
+      allowInactiveSender?: boolean
       existingTransactionId?: string
       existingSegmentId?: string
     }>
@@ -189,7 +191,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
   private async prepareIntentsDeposit(
     intent: NearIntentsDepositIntent,
     nearIntentsBindingValue: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: Readonly<{ stationPaysGas?: boolean; allowInactiveSender?: boolean }>
   ): Promise<BackgroundNearTransferReview> {
     const nearIntentsBinding =
       nearIntentsBindingValue === undefined
@@ -210,7 +212,11 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           kind: 'intents-deposit',
           amountRaw: intent.amountRaw,
           memo: intent.memo,
-          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(options?.allowInactiveSender === true &&
+          allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+            ? { allowInactiveSender: true }
+            : {})
         })
       )
     })
@@ -220,6 +226,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
     intent: NearPrivateSendIntent,
     options?: Readonly<{
       stationPaysGas?: boolean
+      allowInactiveSender?: boolean
       existingTransactionId?: string
       existingSegmentId?: string
     }>
@@ -279,6 +286,10 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           signerId: described.signing.signerId,
           signingKind: described.signing.kind,
           ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(options?.allowInactiveSender === true &&
+          allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+            ? { allowInactiveSender: true }
+            : {}),
           ...(options?.existingTransactionId && options.existingSegmentId
             ? {
                 existingTransactionId: parseTransactionId(options.existingTransactionId),

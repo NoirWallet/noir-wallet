@@ -33,6 +33,7 @@ import {
   presentNearBalanceShortage,
   readNearBalanceShortage
 } from '@/popup/services/swap-quote-error-message'
+import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
 
@@ -77,6 +78,8 @@ interface SwapReviewViewProps {
   submitting?: boolean
   submissionTitle?: string
   submissionDescription?: string
+  /** Shown instead of the transaction amount during submission. */
+  submissionAmount?: GasStationSubmissionAmount
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
   onRetryPreparation?: () => void
@@ -152,6 +155,7 @@ export function SwapReviewView({
   submitting,
   submissionTitle,
   submissionDescription,
+  submissionAmount,
   appFee,
   preparationError,
   onRetryPreparation,
@@ -239,7 +243,15 @@ export function SwapReviewView({
               </div>
             ) : null}
             <DetailItem label={t('send.amount')}>
-              <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
+              {submissionAmount ? (
+                <AmountDisplay
+                  value={submissionAmount.value}
+                  symbol={submissionAmount.symbol}
+                  profile="fee"
+                />
+              ) : (
+                <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
+              )}
             </DetailItem>
             <DetailItem label={t('activity.expected')}>
               <AmountDisplay

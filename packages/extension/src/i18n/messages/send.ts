@@ -446,9 +446,9 @@ export const sendMessages = {
     '請先在此裝置上新增完整存取金鑰，才能從此帳戶轉出。'
   ],
   nearAccountUnavailable: [
-    "This NEAR account isn't available for sending.",
-    '이 NEAR 계정으로는 보낼 수 없습니다.',
-    '此 NEAR 帳戶目前無法轉出。'
+    "This NEAR account isn't active yet. Receive NEAR to activate it.",
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. NEAR를 받아 활성화하세요.',
+    '此 NEAR 帳戶尚未啟用。請先收取 NEAR 以啟用帳戶。'
   ],
   manageKeys: ['Manage keys', '키 관리', '管理金鑰']
 } as const satisfies MessageCatalog
