@@ -84,7 +84,10 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import {
+  resolveNearRuntimeNetworkConfig,
+  resolveSolanaRuntimeNetworkConfig
+} from '@/core/chains/solana-near-runtime-config'
 import { Caip25ProviderError } from '@/core/dapp/caip25'
 import {
   activeDAppSessionAccountMatches,
@@ -2914,6 +2917,22 @@ export class DAppHandler {
       }
       if (getConnectionChainAuthorization(connection, getBitcoinChainId(DEFAULT_NETWORK))) {
         events.push(this.broadcastEvent(origin, 'accountsChanged', [], 'bitcoin'))
+      }
+      if (
+        getConnectionChainAuthorization(
+          connection,
+          resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
+        )
+      ) {
+        events.push(this.broadcastEvent(origin, 'accountsChanged', [], 'near'))
+      }
+      if (
+        getConnectionChainAuthorization(
+          connection,
+          resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
+        )
+      ) {
+        events.push(this.broadcastEvent(origin, 'accountsChanged', [], 'solana'))
       }
       await Promise.allSettled(events)
     }
