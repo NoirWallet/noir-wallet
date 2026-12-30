@@ -39,6 +39,7 @@ export function LedgerSignDrawer({
         position="bottom"
         showCloseButton
         closeDisabled={rejectDisabled}
+        overlayClassName="bg-transparent backdrop-blur-none"
         onPointerDownOutside={event => event.preventDefault()}
         onInteractOutside={event => event.preventDefault()}
       >
