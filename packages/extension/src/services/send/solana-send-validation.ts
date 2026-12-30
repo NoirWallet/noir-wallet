@@ -24,11 +24,10 @@ export function getSolanaSendPrepareError(
 }
 
 export function getSolanaSendApprovalError(error: unknown): string {
+  const signing = signingFailureMessage(error)
+  if (signing) return signing
   if (error instanceof SolanaWalletClientError && error.code === 'expired') {
     return 'The recent blockhash expired. Prepare the transfer again.'
   }
-  return (
-    signingFailureMessage(error) ??
-    'The transaction could not be signed. Prepare the transfer again and retry.'
-  )
+  return 'The transaction could not be signed. Prepare the transfer again and retry.'
 }

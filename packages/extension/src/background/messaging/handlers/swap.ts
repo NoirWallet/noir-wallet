@@ -432,7 +432,10 @@ const handlePrepareRheaSwapExecution = swapHandler(async ({ actions }, message) 
       parseRheaSwapTransactionBinding(message.binding)
     )
     if (!binding) throw new Error('Swap binding is unavailable')
-    return actions.prepare(handle, binding, mode, { stationPaysGas: true })
+    return actions.prepare(handle, binding, mode, {
+      stationPaysGas: true,
+      allowInactiveSender: true
+    })
   })
 })
 

@@ -22,6 +22,7 @@ import {
   type RegisteredNetworkSendFormProps
 } from './network-send-form-shared'
 import { SendTransferView } from './SendTransferView'
+import { presentSigningTimeout } from '@/services/hardware/signing-error'
 
 type StandardFamily = {
   [Family in SendFamily]: 'standardSend' extends keyof ChainAdapter<Family>['transaction']
@@ -69,6 +70,8 @@ export function useStandardSend<Family extends StandardFamily>(
   const config: typeof common & Operations['standardSend'] & Pick<Operations, 'reviewFee'> = {
     ...common,
     ...operations.standardSend,
+    approvalError: (error: unknown) =>
+      presentSigningTimeout(operations.standardSend.approvalError(error), t),
     reviewFee: operations.reviewFee
   }
   return { activeAccount, config }

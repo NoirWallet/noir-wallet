@@ -5,9 +5,11 @@ import { launchMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import { DEFAULT_NETWORK } from '@/infrastructure/chains/runtime-network'
 import { readActiveWalletScope } from '../account/active-scope'
 import { backgroundState } from '../bootstrap/runtime-state'
+import { chainEndpointSettingsCoordinator } from '../bootstrap/context'
 import { backgroundServices } from '../bootstrap/services'
 import { credentialSession } from '../wallet/credential-session'
 import { scopedGasStationApi } from './gas-station'
+import { waitForConfiguredNearAccount } from './near-gas-station-funding'
 import {
   GAS_STATION_FUNDING_ALARM,
   GasStationFundingCoordinator
@@ -34,6 +36,10 @@ export function createGasStationFundingCoordinator(): GasStationFundingCoordinat
     rheaActions: () => backgroundState.swapActions,
     combined: backgroundServices.combinedEvmSwap,
     confidential: () => backgroundState.confidentialFundingCoordinator,
+    waitForNearAccount: accountId =>
+      waitForConfiguredNearAccount(accountId, DEFAULT_NETWORK, () =>
+        chainEndpointSettingsCoordinator.read()
+      ),
     openHardwareSignTab: async transactionId => {
       const request = await evmState.router?.getExternalSigningRequest(transactionId)
       await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)

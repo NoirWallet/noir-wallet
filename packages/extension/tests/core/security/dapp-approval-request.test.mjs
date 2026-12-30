@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { parsePendingApprovalResponse } from '../../../src/services/dapp/dapp-approval-request.ts'
+import { presentDAppSite } from '../../../src/services/dapp/dapp-site.ts'
 import {
   parseEvmGasFundingDetails,
   resolveEvmGasFundingPreview
@@ -157,5 +158,25 @@ test.describe('dApp approval request boundary', () => {
     for (const value of [undefined, null, [], {}, { request: null }]) {
       expect(parsePendingApprovalResponse(value, requestId).status).toBe('error')
     }
+  })
+
+  test('keeps a valid approval favicon and drops an invalid one', () => {
+    expect(
+      presentDAppSite('https://dapp.example', { favicon: 'https://dapp.example/icon.png' })
+    ).toMatchObject({
+      origin: 'https://dapp.example',
+      favicon: 'https://dapp.example/icon.png'
+    })
+    expect(
+      presentDAppSite('https://dapp.example', {
+        favicon: 'data:image/png;base64,abc'
+      })
+    ).toMatchObject({ favicon: 'data:image/png;base64,abc' })
+    expect(
+      presentDAppSite('https://dapp.example', { favicon: 'javascript:alert(1)' })?.favicon
+    ).toBeUndefined()
+    expect(
+      presentDAppSite('https://dapp.example', { favicon: 'data:text/html,hi' })?.favicon
+    ).toBeUndefined()
   })
 })

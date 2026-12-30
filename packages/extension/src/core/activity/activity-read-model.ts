@@ -21,6 +21,7 @@ import {
   type TransactionLifecycleStatus,
   type TransactionSegmentRole
 } from '@/core/transactions/domain'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 import type {
   ActivityCompleteness,
   ActivityItem,
@@ -179,7 +180,7 @@ export function mapTransactionGraphToActivityItem(
     ...(graph.root.intent === undefined
       ? {}
       : {
-          snapshot: graph.root.intent
+          snapshot: activitySnapshotFromIntent(graph.root.kind, graph.root.intent)
         }),
     segments: Object.freeze(
       graph.segments
@@ -212,6 +213,23 @@ export function mapTransactionGraphToActivityItem(
     updatedAt: graph.root.updatedAt,
     ...(graph.root.failure === undefined ? {} : { failureCode: graph.root.failure.code }),
     ...(graph.root.reconfirming === true ? { reconfirming: true as const } : {})
+  })
+}
+
+function activitySnapshotFromIntent(
+  kind: TransactionKind,
+  intent: NonNullable<TransactionGraph['root']['intent']>
+): NonNullable<ActivityItem['snapshot']> {
+  if (kind !== 'approve' || intent.evmApproval) return intent
+  const decoded = decodeErc20CalldataRequest(intent.evm?.unsignedTransaction?.input)
+  if (!decoded || decoded.kind !== 'approve') return intent
+  return Object.freeze({
+    ...intent,
+    evmApproval: Object.freeze({
+      schemaVersion: 1 as const,
+      spender: decoded.spender,
+      amountRaw: decoded.amountRaw
+    })
   })
 }
 

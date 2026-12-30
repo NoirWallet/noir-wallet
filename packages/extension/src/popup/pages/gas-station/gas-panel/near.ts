@@ -15,6 +15,7 @@ export function createNearGasStationPreview(input: {
   }
   readonly nativeDecimals: number
   readonly payer: GasStationPanelPreviewModel['payer']
+  readonly stationOnly?: boolean
   readonly onPayerChange: GasStationPanelPreviewModel['onPayerChange']
   readonly onSelectSpeed: GasStationPanelPreviewModel['fee']['onSelectSpeed']
   readonly chains?: readonly GasStationChain[] | null
@@ -33,6 +34,7 @@ export function createNearGasStationPreview(input: {
         ? gasStationNetworkScope(input.networkMode)
         : null,
     payer: input.payer,
+    stationOnly: input.stationOnly === true,
     onPayerChange: input.onPayerChange,
     fee: {
       // NEAR has one protocol gas price, so the panel exposes only Standard.

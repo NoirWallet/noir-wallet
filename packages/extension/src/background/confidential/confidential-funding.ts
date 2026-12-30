@@ -389,7 +389,11 @@ export function createBackgroundConfidentialFundingCoordinator(
   const nearRpc = createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl })
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    api: new ConfidentialFundingApi(
+      config,
+      nearRpc.viewFunction.bind(nearRpc),
+      getRheaAccessTokens()
+    ),
     authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,

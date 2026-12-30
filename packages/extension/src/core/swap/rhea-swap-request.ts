@@ -1,4 +1,5 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
+import { nearOperationProtocolAssetId } from '@/core/chains/near/near-portfolio-assets'
 import type { AdapterFamily } from '@/config/multichain-feature-flags'
 import { findBuiltinEvmNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { isPlainRecord as isRecord } from '@/lib/record'
@@ -10,6 +11,24 @@ export const RHEA_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 export const RHEA_RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
+
+const EVM_CONTRACT_ID = /^0x[0-9a-fA-F]{40}$/
+
+export function normalizeRheaSwapNearTokenAssetId(
+  assetId: string,
+  chain: ChainRef,
+  contractId: string | null
+): string {
+  if (
+    chain !== 'near' ||
+    !contractId ||
+    EVM_CONTRACT_ID.test(contractId) ||
+    EVM_CONTRACT_ID.test(assetId)
+  ) {
+    return assetId
+  }
+  return nearOperationProtocolAssetId({ contractId, catalogProtocolAssetId: assetId }) ?? assetId
+}
 
 export interface RheaSwapToken extends SwapToken {
   readonly rheaChainId: ChainRef

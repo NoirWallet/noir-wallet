@@ -198,7 +198,7 @@ function bitcoinIdentity(account: Extract<LedgerPublicAccount, { family: 'bitcoi
   return address
 }
 
-function namedNearImplicitAddress(account: LedgerPublicAccount): string | null {
+function delegatedNearImplicitAddress(account: LedgerPublicAccount): string | null {
   if (account.family !== 'near') return null
   if (account.nearAccountId === undefined || account.nearAccountId === account.address) return null
   return account.address
@@ -206,14 +206,29 @@ function namedNearImplicitAddress(account: LedgerPublicAccount): string | null {
 
 function hasStoredNearImplicitAddress(
   addresses: readonly Address[],
-  chainAccountId: string
+  chainAccountId: string,
+  implicitAddress: string
 ): boolean {
   return addresses.some(
     address =>
       address.chainAccountId === chainAccountId &&
       address.scheme === 'near' &&
-      isNearImplicitAccountId(address.value)
+      address.value === implicitAddress
   )
+}
+
+function storedNearImplicitAddresses(
+  addresses: readonly Address[],
+  chainAccountId: string
+): readonly string[] {
+  return addresses
+    .filter(
+      address =>
+        address.chainAccountId === chainAccountId &&
+        address.scheme === 'near' &&
+        isNearImplicitAccountId(address.value)
+    )
+    .map(address => address.value)
 }
 
 function ledgerNearImplicitAddressId(chainAccountId: string) {
@@ -246,9 +261,9 @@ function appendNamedNearImplicitAddress(
   chainAccount: Pick<ChainAccount, 'id' | 'derivation'>,
   account: LedgerPublicAccount
 ): void {
-  const implicitAddress = namedNearImplicitAddress(account)
+  const implicitAddress = delegatedNearImplicitAddress(account)
   if (implicitAddress === null) return
-  if (hasStoredNearImplicitAddress(addresses, chainAccount.id)) return
+  if (hasStoredNearImplicitAddress(addresses, chainAccount.id, implicitAddress)) return
   addresses.push(namedNearImplicitReceiveAddress(chainAccount, implicitAddress))
 }
 
@@ -396,7 +411,11 @@ function buildSnapshot(
         accountIndex: parseAccountIndex(index),
         displayName: ledgerNewAccountDisplayName(
           index,
-          selected.filter(account => account.accountIndex === index)
+          selected.filter(account => account.accountIndex === index),
+          {
+            requestedName: displayName,
+            importAccounts: selected
+          }
         ),
         createdAt: timestamp
       })
@@ -567,26 +586,47 @@ export interface RepairLedgerNamedNearImplicitAddressesResult {
   readonly repaired: boolean
 }
 
+function ledgerNearDomainIds(snapshot: StorageV2Snapshot): ReadonlySet<string> {
+  return new Set(
+    snapshot.keyDomains
+      .filter(domain => domain.source.kind === 'hardware' && domain.source.vendor === 'ledger')
+      .map(domain => domain.id)
+  )
+}
+
+function isLedgerNearAccount(
+  chainAccount: ChainAccount,
+  ledgerDomainIds: ReadonlySet<string>
+): boolean {
+  return (
+    ledgerDomainIds.has(chainAccount.scope.keyDomainId) &&
+    chainAccount.scope.chainId.startsWith('near:') &&
+    chainAccount.identity.kind === 'account-identifier'
+  )
+}
+
 export function storageNeedsLedgerNamedNearImplicitRepair(snapshot: StorageV2Snapshot): boolean {
-  return ledgerNamedNearAccountsMissingImplicit(snapshot).length > 0
+  const ledgerDomainIds = ledgerNearDomainIds(snapshot)
+  return snapshot.chainAccounts.some(chainAccount => {
+    if (!isLedgerNearAccount(chainAccount, ledgerDomainIds)) return false
+    if (isNearImplicitAccountId(chainAccount.identity.value)) return false
+    return storedNearImplicitAddresses(snapshot.addresses, chainAccount.id).length === 0
+  })
 }
 
 function ledgerNamedNearAccountsMissingImplicit(
   snapshot: StorageV2Snapshot
 ): readonly ChainAccount[] {
-  const ledgerDomainIds = new Set(
-    snapshot.keyDomains
-      .filter(domain => domain.source.kind === 'hardware' && domain.source.vendor === 'ledger')
-      .map(domain => domain.id)
-  )
-  return snapshot.chainAccounts.filter(
-    chainAccount =>
-      ledgerDomainIds.has(chainAccount.scope.keyDomainId) &&
-      chainAccount.scope.chainId.startsWith('near:') &&
-      chainAccount.identity.kind === 'account-identifier' &&
-      !isNearImplicitAccountId(chainAccount.identity.value) &&
-      !hasStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
-  )
+  const ledgerDomainIds = ledgerNearDomainIds(snapshot)
+  return snapshot.chainAccounts.filter(chainAccount => {
+    if (!isLedgerNearAccount(chainAccount, ledgerDomainIds)) return false
+    const stored = storedNearImplicitAddresses(snapshot.addresses, chainAccount.id)
+    if (!isNearImplicitAccountId(chainAccount.identity.value)) return stored.length === 0
+    // Ordinary implicit stores only its identity. A bound implicit that lost the
+    // derived address stores only the bound identity. Repair reads the credential
+    // and skips the ordinary account.
+    return stored.every(address => address === chainAccount.identity.value)
+  })
 }
 
 export async function repairLedgerNamedNearImplicitAddresses(
@@ -629,13 +669,18 @@ export async function repairLedgerNamedNearImplicitAddresses(
       if (ledgerNearChainIdentity(exported) !== chainAccount.identity.value) {
         throw new Error('Existing Ledger chain account projection changed')
       }
-      const implicitAddress = namedNearImplicitAddress(exported)
-      if (implicitAddress === null || !isNearImplicitAccountId(implicitAddress)) {
+      const implicitAddress = delegatedNearImplicitAddress(exported)
+      if (implicitAddress === null) continue
+      if (!isNearImplicitAccountId(implicitAddress)) {
         throw new Error('Ledger named NEAR account is missing its implicit address')
       }
+      if (hasStoredNearImplicitAddress(nextAddresses, chainAccount.id, implicitAddress)) continue
       const address = namedNearImplicitReceiveAddress(chainAccount, implicitAddress)
       nextAddresses.push(address)
       appendedIds.push(address.id)
+    }
+    if (appendedIds.length === 0) {
+      return Object.freeze({ generationId: source.manifest.generationId, repaired: false })
     }
 
     const sourceFingerprint = parseStorageV2SourceFingerprint(

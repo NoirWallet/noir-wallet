@@ -34,6 +34,7 @@ export interface SiteApprovalProps extends ApprovalDecision {
   readonly data: unknown
   readonly domain: string
   readonly pageUrl: string
+  readonly favicon?: string
 }
 
 interface DecisionWindowProps extends ApprovalDecision {

@@ -10,6 +10,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useNavigate } from '@/popup/provider/Router'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { useTranslation } from '@/i18n'
+import { getSwapQuoteRetryLabel } from '@/services/swap/swap-quote-error-message'
 import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
 import {
   isPreparedSwapFeeUnaffordable,
@@ -30,6 +31,7 @@ export function OrdinarySwapInput({
   readonly onAdjustSlippage?: () => void
 }) {
   const state = useSwapWorkflowState()
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const provider = presentSwapProvider(state)
   const hasFundingSource = state.isZecSource || Boolean(state.refundAddress)
@@ -130,7 +132,7 @@ export function OrdinarySwapInput({
               ? actions.refreshQuote
               : undefined
       }
-      retryQuoteLabel={state.retryQuoteLabel ?? undefined}
+      retryQuoteLabel={state.retryQuoteLabel ?? getSwapQuoteRetryLabel(state.quoteError, t)}
       onRefreshQuote={actions.refreshQuote}
       routesOpen={actions.routesOpen}
       setRoutesOpen={actions.setRoutesOpen}

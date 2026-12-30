@@ -27,7 +27,7 @@ import {
   isDisplayedErc20Symbol,
   type DisplayedErc20Metadata
 } from '@/core/chains/evm/displayed-erc20-metadata'
-import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
+import { decodeErc20CalldataRequest } from '@/core/chains/evm/contract-call-classification'
 import { formatSortAddress } from '@/lib/format'
 import {
   formatAmount,
@@ -45,6 +45,61 @@ export interface EvmReviewPresentationOptions {
     readonly decimals: number
   }[]
   readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
+  readonly localAccounts?: readonly {
+    readonly address: string
+    readonly walletName: string
+    readonly accountName: string
+  }[]
+}
+
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const NATIVE_TOKEN_SENTINELS = new Set([
+  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+  '0x0000000000000000000000000000000000000000'
+])
+const ORDER_PRIMARY_TYPES = new Set(['Order', 'OrderComponents'])
+const ORDER_TIME_FIELDS = new Set(['validTo', 'startTime', 'endTime'])
+const TOKEN_MESSAGE_FIELDS = new Set(['sellToken', 'buyToken', 'token'])
+
+export function evmReviewLocalAccountsFromCatalog(
+  catalog: {
+    readonly accounts: readonly {
+      readonly walletDisplayName: string
+      readonly accountDisplayName: string
+      readonly networks: readonly {
+        readonly chain: { readonly family: string }
+        readonly addresses: readonly { readonly value: string }[]
+        readonly privateExecutionAddress?: string
+      }[]
+    }[]
+  } | null
+): NonNullable<EvmReviewPresentationOptions['localAccounts']> {
+  if (!catalog) return []
+  const accounts: {
+    address: string
+    walletName: string
+    accountName: string
+  }[] = []
+  for (const account of catalog.accounts) {
+    for (const network of account.networks) {
+      if (network.chain.family !== 'evm') continue
+      for (const address of network.addresses) {
+        accounts.push({
+          address: address.value,
+          walletName: account.walletDisplayName,
+          accountName: account.accountDisplayName
+        })
+      }
+      if (network.privateExecutionAddress) {
+        accounts.push({
+          address: network.privateExecutionAddress,
+          walletName: account.walletDisplayName,
+          accountName: account.accountDisplayName
+        })
+      }
+    }
+  }
+  return accounts
 }
 
 const MAX_UINT256 = ((1n << 256n) - 1n).toString()
@@ -450,6 +505,106 @@ function erc20PresentationMetadata(
   )
   if (!displayed) return undefined
   return { symbol: displayed.symbol, decimals: displayed.decimals, source: 'display' }
+}
+
+function localAccountLabel(
+  address: string,
+  accounts: EvmReviewPresentationOptions['localAccounts']
+): string | undefined {
+  const key = address.toLowerCase()
+  const match = accounts?.find(account => account.address.toLowerCase() === key)
+  return match ? `${match.walletName} · ${match.accountName}` : undefined
+}
+
+function typedDataTokenSymbol(
+  address: string,
+  options: EvmReviewPresentationOptions
+): string | undefined {
+  if (NATIVE_TOKEN_SENTINELS.has(address.toLowerCase())) {
+    return options.nativeCurrency?.symbol
+  }
+  return erc20PresentationMetadata(options, address)?.symbol
+}
+
+function formatTypedDataMessageScalar(
+  fieldName: string | undefined,
+  value: Extract<EvmTypedDataValue, { kind: 'scalar' }>,
+  primaryType: string,
+  options: EvmReviewPresentationOptions,
+  t: Translator
+): string {
+  const raw = value.value
+  if (fieldName && TOKEN_MESSAGE_FIELDS.has(fieldName) && EVM_ADDRESS.test(raw)) {
+    return typedDataTokenSymbol(raw, options) ?? raw
+  }
+  if (value.solidityType === 'address' && EVM_ADDRESS.test(raw)) {
+    const account = localAccountLabel(raw, options.localAccounts)
+    if (account) return account
+  }
+  if (
+    fieldName &&
+    ORDER_PRIMARY_TYPES.has(primaryType) &&
+    ORDER_TIME_FIELDS.has(fieldName) &&
+    /^(?:0|[1-9][0-9]*)$/.test(raw)
+  ) {
+    return permitTime(raw, t)
+  }
+  return raw
+}
+
+function typedDataMessageRows(
+  label: string,
+  value: EvmTypedDataValue,
+  fieldName: string | undefined,
+  primaryType: string,
+  options: EvmReviewPresentationOptions,
+  t: Translator
+): readonly { readonly label: string; readonly value: string }[] {
+  switch (value.kind) {
+    case 'scalar':
+      return [
+        {
+          label,
+          value: formatTypedDataMessageScalar(fieldName, value, primaryType, options, t)
+        }
+      ]
+    case 'struct':
+      return value.fields.length === 0
+        ? [{ label, value: `${value.typeName} ${t('signing.empty')}` }]
+        : value.fields.flatMap(field =>
+            typedDataMessageRows(
+              `${label}.${field.name}`,
+              field.value,
+              field.name,
+              primaryType,
+              options,
+              t
+            )
+          )
+    case 'array':
+      return value.items.length === 0
+        ? [{ label, value: `${value.itemType}[] ${t('signing.empty')}` }]
+        : value.items.flatMap((item, index) =>
+            typedDataMessageRows(`${label}[${index}]`, item, fieldName, primaryType, options, t)
+          )
+    default:
+      return assertNever(value)
+  }
+}
+
+export function formatEvmTypedDataMessageRows(
+  summary: EvmTypedDataSummary,
+  options: EvmReviewPresentationOptions,
+  t: Translator
+): readonly { readonly label: string; readonly value: string }[] {
+  return typedDataMessageRows(
+    'Message',
+    summary.fields.message,
+    undefined,
+    summary.fields.primaryType,
+    options,
+    t
+  )
 }
 
 function evmTokenAuthorization(

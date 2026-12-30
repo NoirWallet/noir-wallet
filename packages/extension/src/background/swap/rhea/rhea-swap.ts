@@ -1224,7 +1224,13 @@ export function getRheaSwapSessionCoordinator(
     ...(confidentialConfig
       ? {
           oneClick: new OneClickSwapProvider(
-            new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
+            new ConfidentialFundingApi(
+              confidentialConfig,
+              async () => {
+                throw new Error('NEAR contract view is unavailable')
+              },
+              accessTokens
+            ),
             queryOneClickOrderStatus,
             () => backgroundSwapTokenCatalog.refresh().catch(() => []),
             resolveZcashOneClickViewer,

@@ -18,9 +18,14 @@ import {
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { parseEvmAccountBinding } from '@/core/chains/evm/account-binding'
+import { NearRpcError } from '@/infrastructure/chains/near'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
+import {
+  GasStationBindingFailure,
+  type GasStationBindingFailureCode
+} from '@/core/gas-station/binding-failure'
 import { isGasStationNearProof } from '@/lib/gas-station-near-proof'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-sender'
 import {
@@ -813,10 +818,112 @@ async function signBindItem(
   throw new Error('Address binding unavailable')
 }
 
+async function bindGasStationAddress(input: {
+  readonly network: Network
+  readonly family: 'evm' | 'solana' | 'near' | 'zec'
+  readonly address: string
+  readonly primary: boolean
+  readonly readActiveScope: () => Promise<Scope | null>
+  readonly isUnavailable: () => boolean
+}): Promise<void> {
+  if (input.isUnavailable()) throw new Error('Address binding unavailable')
+  const scope = await input.readActiveScope()
+  if (!scope || scope.network !== input.network) {
+    throw new GasStationBindingFailure('account-changed', 'Active account changed')
+  }
+  const epoch = (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch
+  // Deposit credit belongs to the primary account even when another account pays.
+  const primary = input.primary ? await resolvePrimaryGasStationSigner(scope.network) : null
+  const owner: Scope = primary
+    ? { network: scope.network, keyDomainId: primary.keyDomainId, accountId: primary.accountId }
+    : scope
+  const assertActive = async () => {
+    const latest = await input.readActiveScope()
+    if (
+      input.isUnavailable() ||
+      latest?.network !== scope.network ||
+      latest.keyDomainId !== scope.keyDomainId ||
+      latest.accountId !== scope.accountId ||
+      (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch !== epoch
+    )
+      throw new GasStationBindingFailure('account-changed', 'Active account changed during binding')
+    if (!primary) return
+    const latestPrimary = await resolvePrimaryGasStationSigner(scope.network)
+    if (
+      latestPrimary.keyDomainId !== owner.keyDomainId ||
+      latestPrimary.accountId !== owner.accountId ||
+      (await credentialSession.getCredentialBinding(owner.keyDomainId)).globalUnlockEpoch !== epoch
+    )
+      throw new GasStationBindingFailure(
+        'account-changed',
+        'Primary account changed during binding'
+      )
+  }
+  const api = scopedGasStationApi(owner)
+  const { address } = input
+  const isBound = async () =>
+    (await api.bindings([`${input.family}:${address}`])).items.some(
+      item => item.chain_family === input.family && item.address === address && item.bound
+    )
+  if (await isBound()) {
+    await assertActive()
+    return
+  }
+  await assertActive()
+  const time = Date.now()
+  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${address}`)))
+  const batch = await signBindingBatch(owner, epoch, time, itemsHash)
+  await assertActive()
+  const signed = await signBindItem(owner, epoch, input.family, address, time, batch.base, !primary)
+  await assertActive()
+  await api.bind({
+    time,
+    base_signature: batch.base_signature,
+    ...bindRequestFields(batch),
+    items: [
+      {
+        chain_family: input.family,
+        address,
+        time,
+        signature: signed.signature,
+        ...(signed.public_key && signed.nonce
+          ? { public_key: signed.public_key, nonce: signed.nonce }
+          : {})
+      }
+    ]
+  })
+  await assertActive()
+  if (!(await isBound())) {
+    throw new GasStationBindingFailure('unverified', 'Address binding could not be verified')
+  }
+  await assertActive()
+}
+
+export function classifyGasStationBindingFailure(error: unknown): GasStationBindingFailureCode {
+  if (error instanceof GasStationBindingFailure) return error.code
+  if (error instanceof NearRpcError) {
+    if (error.code === 'account-not-found') return 'near-account-inactive'
+    if (error.code === 'access-key-not-found') return 'near-key-unavailable'
+    return 'near-rpc-unavailable'
+  }
+  if (error instanceof NoirApiError) {
+    // A successful status with a non-zero envelope code is still a business rejection.
+    const rejected =
+      error.status !== null &&
+      error.status < 500 &&
+      error.status !== 429 &&
+      (error.status >= 400 || (error.code !== null && error.code !== 0))
+    return rejected ? 'service-rejected' : 'service-unavailable'
+  }
+  return 'unavailable'
+}
+
 export function handleGasStationBinding(
   message: Record<string, unknown>,
   sender: chrome.runtime.MessageSender,
-  sendResponse: (response: { result: { bound: true } } | { error: string }) => void,
+  sendResponse: (
+    response: { result: { bound: true } } | { error: string; code: GasStationBindingFailureCode }
+  ) => void,
   dependencies: {
     network: Network
     readActiveScope: () => Promise<Scope | null>
@@ -843,79 +950,22 @@ export function handleGasStationBinding(
           ? !isZecBindAddress(address)
           : !/^[a-z0-9_.-]{2,64}$/.test(address))
   ) {
-    sendResponse({ error: 'Address binding unavailable' })
+    sendResponse({ error: 'Address binding unavailable', code: 'unavailable' })
     return
   }
-  void (async () => {
-    const scope = await dependencies.readActiveScope()
-    if (!scope || scope.network !== dependencies.network) throw new Error('Active account changed')
-    const epoch = (await credentialSession.getCredentialBinding(scope.keyDomainId))
-      .globalUnlockEpoch
-    const primary =
-      message.primary === true ? await resolvePrimaryGasStationSigner(scope.network) : null
-    const owner: Scope = primary
-      ? { network: scope.network, keyDomainId: primary.keyDomainId, accountId: primary.accountId }
-      : scope
-    const assertActive = async () => {
-      const latest = await dependencies.readActiveScope()
-      if (
-        dependencies.isUnavailable() ||
-        latest?.network !== scope.network ||
-        latest.keyDomainId !== scope.keyDomainId ||
-        latest.accountId !== scope.accountId ||
-        (await credentialSession.getCredentialBinding(scope.keyDomainId)).globalUnlockEpoch !==
-          epoch
-      )
-        throw new Error('Active account changed during binding')
-      if (!primary) return
-      const current = await resolvePrimaryGasStationSigner(scope.network)
-      if (
-        current.keyDomainId !== owner.keyDomainId ||
-        current.accountId !== owner.accountId ||
-        (await credentialSession.getCredentialBinding(owner.keyDomainId)).globalUnlockEpoch !==
-          epoch
-      )
-        throw new Error('Primary account changed during binding')
-    }
-    const api = scopedGasStationApi(owner)
-    const isBound = async () =>
-      (await api.bindings([`${family}:${address}`])).items.some(
-        item => item.chain_family === family && item.address === address && item.bound
-      )
-    if (await isBound()) {
-      await assertActive()
-      return { bound: true as const }
-    }
-    await assertActive()
-    const time = Date.now()
-    const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${family}:${address}`)))
-    const batch = await signBindingBatch(owner, epoch, time, itemsHash)
-    await assertActive()
-    const signed = await signBindItem(owner, epoch, family, address, time, batch.base, !primary)
-    await assertActive()
-    await api.bind({
-      time,
-      base_signature: batch.base_signature,
-      ...bindRequestFields(batch),
-      items: [
-        {
-          chain_family: family,
-          address,
-          time,
-          signature: signed.signature,
-          ...(signed.public_key && signed.nonce
-            ? { public_key: signed.public_key, nonce: signed.nonce }
-            : {})
-        }
-      ]
-    })
-    await assertActive()
-    if (!(await isBound())) throw new Error('Address binding could not be verified')
-    await assertActive()
-    return { bound: true as const }
-  })()
-    .then(result => sendResponse({ result }))
-    .catch(() => sendResponse({ error: 'Address binding unavailable' }))
+  void bindGasStationAddress({
+    ...dependencies,
+    family,
+    address,
+    primary: message.primary === true
+  })
+    .then(() => sendResponse({ result: { bound: true } }))
+    .catch(error =>
+      sendResponse({
+        error: 'Address binding unavailable',
+        code: classifyGasStationBindingFailure(error)
+      })
+    )
 }
 
 export function handleGasStationZecAddress(

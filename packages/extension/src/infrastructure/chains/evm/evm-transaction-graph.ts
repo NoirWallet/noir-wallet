@@ -8,7 +8,7 @@ import {
   type TransactionSegmentId
 } from '@/core/transactions/domain'
 import type { PreparedEvmTransfer } from './evm-transaction-builder'
-import { isErc20ApproveCalldata } from './evm-contract-call-classification'
+import { isErc20ApproveCalldata } from '@/core/chains/evm/contract-call-classification'
 import {
   bindNearIntentsTransactionGraph,
   bindRheaSwapTransactionGraph,

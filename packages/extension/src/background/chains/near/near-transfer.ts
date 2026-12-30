@@ -74,7 +74,11 @@ export async function loadActiveNearTransferContext(
     identityKind: chainAccount.identity.kind,
     walletKind: keyDomain.source.kind,
     nearKeyType: keyDomain.source.kind === 'private-key' ? keyDomain.source.nearKeyType : undefined,
-    implicitAddress: readStoredNearImplicitAddress(addresses, chainAccount.id),
+    implicitAddress: readStoredNearImplicitAddress(
+      addresses,
+      chainAccount.id,
+      chainAccount.identity.kind === 'account-identifier' ? chainAccount.identity.value : ''
+    ),
     resolveSigner: (walletAccountId, signerChainId, wallet) =>
       nearAccessKeys.resolveSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
   })

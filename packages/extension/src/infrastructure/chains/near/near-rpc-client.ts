@@ -631,7 +631,7 @@ export function createNearRpcClient(
       ) {
         throw new NearRpcError('invalid-response', 'Invalid NEAR transaction execution status')
       }
-      const outcome = soleNearExecutionOutcome(result.status)
+      const outcome = classifyNearExecutionOutcome(result)
       if (outcome === 'failure') {
         return Object.freeze({ status: 'failed' as const })
       }
@@ -643,6 +643,10 @@ export function createNearRpcClient(
         return Object.freeze({ status: 'executed' as const })
       }
       if (executionStatus === 'FINAL') {
+        // Missing receipts_outcome is incomplete, not final. Confirming lets the monitor retry.
+        if (isNearSuccessValueStatus(result.status)) {
+          return Object.freeze({ status: 'confirming' as const })
+        }
         throw new NearRpcError('invalid-response', 'Invalid finalized NEAR transaction status')
       }
       return Object.freeze({ status: 'confirming' as const })
@@ -692,13 +696,41 @@ export function createNearRpcClient(
   })
 }
 
-function soleNearExecutionOutcome(status: unknown): 'success' | 'failure' | null {
-  if (!isRecord(status)) return null
+function isNearFailureStatus(status: unknown): boolean {
+  if (!isRecord(status)) return false
   const keys = Object.keys(status)
-  if (keys.length !== 1) return null
-  if (keys[0] === 'Failure' && isRecord(status.Failure)) return 'failure'
-  if (keys[0] === 'SuccessValue' && typeof status.SuccessValue === 'string') return 'success'
-  return null
+  return keys.length === 1 && keys[0] === 'Failure' && isRecord(status.Failure)
+}
+
+function isNearSuccessValueStatus(status: unknown): boolean {
+  if (!isRecord(status)) return false
+  const keys = Object.keys(status)
+  return keys.length === 1 && keys[0] === 'SuccessValue' && typeof status.SuccessValue === 'string'
+}
+
+function hasFailedNearReceipt(receiptsOutcome: unknown): boolean {
+  if (!Array.isArray(receiptsOutcome)) return false
+  return receiptsOutcome.some(
+    receipt =>
+      isRecord(receipt) && isRecord(receipt.outcome) && isNearFailureStatus(receipt.outcome.status)
+  )
+}
+
+export function classifyNearExecutionOutcome(
+  result: unknown
+): 'failure' | 'success' | 'incomplete' {
+  if (!isRecord(result)) return 'incomplete'
+  if (isNearFailureStatus(result.status) || hasFailedNearReceipt(result.receipts_outcome)) {
+    return 'failure'
+  }
+  if (
+    isNearSuccessValueStatus(result.status) &&
+    Array.isArray(result.receipts_outcome) &&
+    !hasFailedNearReceipt(result.receipts_outcome)
+  ) {
+    return 'success'
+  }
+  return 'incomplete'
 }
 
 function listedMlDsaKeyMatches(listed: string, publicKey: string, publicKeyHash: string): boolean {

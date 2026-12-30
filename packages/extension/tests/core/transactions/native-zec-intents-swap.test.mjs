@@ -98,9 +98,16 @@ test('native ZEC Intents spend binds the approved quote and survives coordinator
   expect(matchesNativeZecSwapReview(structuredClone(record), record, scope)).toBe(true)
   expect(matchesNativeZecSwapReview(record, record, { ...scope, accountId: 'other' })).toBe(false)
   expect(matchesNativeZecSwapReview({ ...record, amountZats: '1' }, record, scope)).toBe(false)
-  expect(matchesNativeZecSwapReview({
-    ...record, destination: { ...destination, recipient: 'other' }
-  }, record, scope)).toBe(false)
+  expect(
+    matchesNativeZecSwapReview(
+      {
+        ...record,
+        destination: { ...destination, recipient: 'other' }
+      },
+      record,
+      scope
+    )
+  ).toBe(false)
   expect(readNativeZecIntentsStatusViewer(quoteBinding, 'mainnet')).toEqual({
     chainFamily: 'zcash',
     walletAddress: refundAddress,
@@ -490,7 +497,13 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       }
     }
   })
-  const api = new ConfidentialFundingApi({}, '', { send: 'send-token', swap: 'swap-token' })
+  const api = new ConfidentialFundingApi(
+    {},
+    async () => {
+      throw new Error('NEAR contract view is unavailable')
+    },
+    { send: 'send-token', swap: 'swap-token' }
+  )
   Date.now = () => originalNow() + clockOffsetMs
   globalThis.fetch = async (url, init) => {
     if (url === 'https://api.rhea.finance/proxy/1click/quote') {

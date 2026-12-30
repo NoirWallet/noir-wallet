@@ -3,7 +3,7 @@ import { sha3_256 } from '@noble/hashes/sha3'
 import {
   decodeNearBase58,
   encodeNearBase58,
-  nearPublicKeyFromImplicitAccountId,
+  nearImplicitAccountIdFromPublicKey,
   parseNearPublicKey
 } from '../identifiers'
 
@@ -49,7 +49,8 @@ export function parseNearAnyPublicKey(input: string): NearPublicKey {
   throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
 }
 
-// A 64-hex account id is its ed25519 key. ML-DSA-65 cannot be that id; the access-key lookup authorizes it.
+// Keep the local key match only when signerId is the derived implicit of this
+// public key. Another 64-hex signer is a delegated account; Full Access authorizes it.
 export function assertNearImplicitAccountSigner(
   signerId: string,
   publicKey: string,
@@ -58,9 +59,8 @@ export function assertNearImplicitAccountSigner(
   if (!IMPLICIT_ACCOUNT_ID.test(signerId)) return
   const parsed = parseNearAnyPublicKey(publicKey)
   if (parsed.scheme === 'ml-dsa-65') return
-  if (nearPublicKeyFromImplicitAccountId(signerId) !== parsed.publicKey) {
-    throw new Error(message)
-  }
+  if (signerId === nearImplicitAccountIdFromPublicKey(parsed.publicKey)) return
+  void message
 }
 
 export function mlDsa65PublicKeyHash(publicKeyBytes: Uint8Array): string {

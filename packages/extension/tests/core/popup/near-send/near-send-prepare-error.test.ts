@@ -63,6 +63,19 @@ test('storage reserve and a missing recipient keep their send sentences', () => 
   )
 })
 
+test('a Ledger signing timeout tells the user to finish the device request', () => {
+  assert.equal(
+    getNearSendApprovalError(new Error('Ledger request expired. Review this action again.')),
+    'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+  )
+  assert.equal(
+    getNearSendApprovalError(
+      new NearWalletClientError('expired', 'Ledger request expired. Review this action again.')
+    ),
+    'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+  )
+})
+
 test('a rejected NEAR signature tells the user they rejected it', () => {
   assert.equal(
     getNearSendApprovalError(
@@ -126,7 +139,7 @@ test('send copy names the key, the account, and the key list', () => {
   )
   assert.equal(
     english('send.nearAccountUnavailable'),
-    "This NEAR account isn't available for sending."
+    "This NEAR account isn't active yet. Receive NEAR to activate it."
   )
   assert.equal(english('send.manageKeys'), 'Manage keys')
 })

@@ -13,6 +13,7 @@ import {
   computeNearTransactionFingerprint
 } from '../../../../src/infrastructure/chains/near/index.ts'
 import { NearTransferOrchestrator } from '../../../../src/services/chains/near/near-transfer-orchestrator.ts'
+import { buildNearTransactionPayload } from '../../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 
 const chainId = parseChainId('near:testnet').id
@@ -55,20 +56,7 @@ function signer(calls) {
         commandId: 'signing-command:near:transfer',
         chainId,
         operation: 'transaction',
-        summary: {
-          schema: 'near.transaction.v1',
-          chainId,
-          operation: 'transaction',
-          review: { level: 'standard', issues: [] },
-          fields: {
-            signerId,
-            publicKey,
-            nonce: '42',
-            receiverId,
-            blockHash,
-            actions: [{ kind: 'transfer', depositYocto: '2000000000000000000000000' }]
-          }
-        },
+        summary: (await buildNearTransactionPayload(payload, publicKey, signerId)).summary,
         payloadFingerprint: {
           algorithm: 'sha256',
           digestHex: await computeNearTransactionFingerprint(payload.transaction)
@@ -173,7 +161,7 @@ function harness(options = {}) {
     pendingStore,
     signer: signer(calls),
     rpc: options.rpc ?? rpc(),
-    assets,
+    assets: options.assets ?? assets,
     now: () => 1_000,
     createId: () => `test-${++id}`,
     onPendingBroadcast: options.onPendingBroadcast,
@@ -415,6 +403,49 @@ test('resumes only the exact NEAR transaction bytes bound to the pending review'
   }
 })
 
+test('an inactive sender review cannot be approved', async () => {
+  const wrapped = getBundledInitialProductAssetDefinitions('mainnet').find(
+    entry => entry.chainId === 'near:mainnet' && entry.reference === 'wrap.near'
+  )
+  const token = { ...wrapped, chainId, reference: 'wrap.testnet' }
+  const { orchestrator, calls } = harness({
+    assets: createAssetRegistry(chains, [
+      ...getBundledInitialProductAssetDefinitions('testnet'),
+      token
+    ]),
+    rpc: rpc({
+      getAccount: async () => null,
+      getAccessKey: async () => null,
+      isTransferRecipientRegistered: async () => true,
+      getFungibleTokenBalance: async (contractId, accountId) => ({
+        contractId,
+        accountId,
+        amountRaw: '1',
+        blockHash,
+        blockHeight: 10
+      })
+    })
+  })
+  const approval = await orchestrator.prepare({
+    chainAccount: account,
+    accountIndex: 0,
+    publicKey,
+    receiverId,
+    assetId: `${chainId}/nep141:wrap.testnet`,
+    amountRaw: '1',
+    stationPaysGas: true,
+    allowInactiveSender: true
+  })
+  await expect(
+    orchestrator.approve({
+      scope,
+      transactionId: approval.graph.root.id,
+      payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+    })
+  ).rejects.toMatchObject({ code: 'sender-not-found' })
+  expect(calls.map(call => call[0])).not.toContain('confirm')
+})
+
 test('rejects a tampered persisted approval before consuming the signing command', async () => {
   const { orchestrator, pendingStore, repository, calls } = harness()
   const approval = await prepare(orchestrator)
@@ -583,6 +614,9 @@ for (const interruptedAt of ['session', 'signed', 'broadcast']) {
       now: () => 1000,
       readActiveScope: async () => ({ ...scope, network: 'testnet' }),
       isUnlocked: async () => true,
+      waitForNearAccount: async accountId => {
+        expect(accountId).toBe(signerId)
+      },
       near: () => controller
     }
     if (interruptedAt === 'session') {

@@ -29,6 +29,10 @@ export interface ActiveNearTransferContext extends ActiveNativeTransferContext {
   readonly publicKey: string
 }
 
+export function allowsInactiveNearReview(chainId: string, source: KeyDomainSource): boolean {
+  return chainId === 'near:mainnet' && source.kind === 'software'
+}
+
 type PrepareInput = Parameters<NearTransferOrchestrator['prepare']>[0]
 
 export type BackgroundNearTransferControllerOptions = NativeTransferControllerOptions<
@@ -152,6 +156,10 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           accountIndex,
           publicKey,
           receiverId: intent.recipient,
+          ...(options?.allowInactiveSender === true &&
+          allowsInactiveNearReview(chainAccount.scope.chainId, context.keyDomainSource)
+            ? { allowInactiveSender: true }
+            : {}),
           ...(options?.existingTransactionId !== undefined
             ? { existingTransactionId: parseTransactionId(options.existingTransactionId) }
             : {}),
@@ -195,7 +203,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
   private async prepareIntentsDeposit(
     intent: NearIntentsDepositIntent,
     nearIntentsBindingValue: unknown,
-    options?: Readonly<{ stationPaysGas?: boolean }>
+    options?: Readonly<{ stationPaysGas?: boolean; allowInactiveSender?: boolean }>
   ): Promise<BackgroundNearTransferReview> {
     const nearIntentsBinding =
       nearIntentsBindingValue === undefined
@@ -216,7 +224,11 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           kind: 'intents-deposit',
           amountRaw: intent.amountRaw,
           memo: intent.memo,
-          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(options?.allowInactiveSender === true &&
+          allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+            ? { allowInactiveSender: true }
+            : {})
         })
       )
     })
@@ -281,6 +293,10 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           signerId: described.signing.signerId,
           signingKind: described.signing.kind,
           ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+          ...(options?.allowInactiveSender === true &&
+          allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+            ? { allowInactiveSender: true }
+            : {}),
           ...(options?.existingTransactionId && options.existingSegmentId
             ? {
                 existingTransactionId: parseTransactionId(options.existingTransactionId),

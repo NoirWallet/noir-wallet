@@ -24,6 +24,7 @@ export interface GasStationPanelPreviewModel {
   readonly balanceScope: string | null
   readonly fee: GasStationFeeView
   readonly payer: 'token' | 'station'
+  readonly stationOnly?: boolean
   readonly onPayerChange: (payer: 'token' | 'station') => void
   readonly customGas?: GasStationCustomGasDialog
 }
@@ -38,6 +39,7 @@ export function GasStationPanelPreview({
   balanceScope,
   fee,
   payer,
+  stationOnly,
   onPayerChange,
   customGas
 }: GasStationPanelPreviewProps) {
@@ -83,6 +85,7 @@ export function GasStationPanelPreview({
                 }
               }}
               payer={payer}
+              stationOnly={stationOnly}
               onPayerChange={onPayerChange}
               onDeposit={() => {
                 setOpen(false)

@@ -12,7 +12,6 @@ import { useResumeRheaSwapReview } from '@/popup/hooks/useRheaSwapQuote'
 import { rheaSwapClient, getRheaSwapQuoteFailure } from '@/services/swap/rhea/rhea-swap-client'
 import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transfer-client'
 import { prepareQuoteReview } from '@/services/swap/prepare-quote-review'
-import { EvmWalletClientError } from '@/core/chains/evm/runtime-response'
 import { getNativeZecIntentsSwap } from '@/services/swap/intents/native-zec-intents-swap-client'
 import { matchesNativeZecSwapReview } from '@/core/transactions/native-zec-intents-swap'
 import { shieldSwapPreviewTerms } from '@/services/workflows/shield-swap'
@@ -53,6 +52,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
   const requestKey = publicSwap?.liveQuoteRequest?.key
   useLayoutEffect(() => {
     currentRequestKey.current = requestKey
+    if (publicSwap) publicSwap.prepareRequoteKey.current = null
     return () => {
       currentRequestKey.current = undefined
     }
@@ -146,6 +146,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
 
       const liveQuoteRequest = publicSwap.liveQuoteRequest
       let resultToReview = finalized?.quote ?? state.quote
+      let failedStage = ''
       if (!liveQuoteRequest || !publicSwap.swap.tokenIn || !publicSwap.swap.tokenOut) return
       preparing.current = true
       patch({ preparing: true, preparationError: null, ...(recovery && { approvalError: null }) })
@@ -169,6 +170,9 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
             finalized,
             formFee: publicSwap.formFee,
             selectedProvider: () => publicSwap.selectedProvider.current,
+            onStageFailure: stage => {
+              failedStage = stage
+            },
             recovery: recovery && {
               reuseApprovedQuote: recovery.reuseApprovedQuote,
               onRefresh: () => {
@@ -203,6 +207,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           isCurrent,
           onReleased: released => patch({ ...released, stationEvmEstimate: null }),
           onReady: (prepared, expiresAt, stationEvmEstimate) => {
+            publicSwap.prepareRequoteKey.current = null
             const { review, quoteKey, amountOut } = prepared
             const terms = { ...rheaQuoteTerms(review), sourceAmount: review.amountIn }
             quoteReview.begin(quoteKey, terms, review.quoteHandle)
@@ -229,18 +234,41 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         if (!ready && recovery && isCurrent()) patch({ approvalError: t('swap.checkDetails') })
       } catch (error) {
         if (!isCurrent()) return
-        const failure = getRheaSwapQuoteFailure(error)
         if (recovery) {
+          const failure = getRheaSwapQuoteFailure(error)
           if (resultToReview && resultToReview === state.quote)
             void rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
           patch({ approvalError: failure.message, quote: null, quoteKey: null, review: null })
           return
         }
+        const newlyQuoted = resultToReview !== state.quote
+        const failure = getRheaSwapQuoteFailure(error, {
+          stage: failedStage,
+          ordinarySwap: true,
+          quote: resultToReview,
+          quoteKey: newlyQuoted ? liveQuoteRequest.key : state.quoteKey,
+          requestKey: liveQuoteRequest.key
+        })
+        if (failure.requote && !publicSwap.omniSelected && !finalized) {
+          const retry = publicSwap.prepareRequoteKey.current !== liveQuoteRequest.key
+          publicSwap.prepareRequoteKey.current = liveQuoteRequest.key
+          publicSwap.reviewRefreshTarget.current = null
+          publicSwap.swap.setDepositAddress('')
+          patch({ quoteKey: null, depositAddress: '' })
+          if (state.viewStep !== 'review') {
+            publicSwap.swap.setAmountOut('')
+            patch({ quote: null, review: null, amountOut: '' })
+          }
+          if (retry) {
+            publicSwap.refreshQuote()
+            return
+          }
+        }
         if (
+          failure.feeShortfall &&
+          publicSwap.sourceMode === 'main' &&
           state.viewStep === 'input' &&
-          error instanceof EvmWalletClientError &&
-          error.code === 'insufficient-funds' &&
-          error.shortfallRaw &&
+          !newlyQuoted &&
           resultToReview
         ) {
           patch({
@@ -248,12 +276,20 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           })
           return
         }
-        patch({
-          quoteError: failure.message,
-          quoteRetryable: failure.retryable,
-          preparationError: failure.message,
-          viewStep: state.viewStep === 'review' ? 'review' : 'input'
-        })
+        if (state.viewStep === 'review') {
+          patch({ preparationError: failure.message })
+        } else {
+          publicSwap.swap.setQuoteError(failure.message)
+          publicSwap.swap.setAmountOut('')
+          patch({
+            quote: null,
+            quoteKey: null,
+            amountOut: '',
+            quoteError: failure.message,
+            quoteRetryable: failure.retryable,
+            viewStep: 'input'
+          })
+        }
       } finally {
         if (sequence === publicSwap.sequence.current) {
           preparing.current = false
@@ -439,6 +475,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     const state = getState()
     if (publicSwap) {
       publicSwap.sequence.current += 1
+      publicSwap.prepareRequoteKey.current = null
       publicSwap.reviewRefreshTarget.current = null
     }
     if (privateSwap) privateSwap.sequence.current += 1

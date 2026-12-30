@@ -38,6 +38,7 @@ export function GasStationPanel({
   balanceScope,
   fee,
   payer,
+  stationOnly = false,
   onPayerChange,
   onDeposit
 }: {
@@ -45,6 +46,7 @@ export function GasStationPanel({
   balanceScope: string | null
   fee: GasStationFeeView
   payer: 'token' | 'station'
+  stationOnly?: boolean
   onPayerChange: (payer: 'token' | 'station') => void
   onDeposit: () => void
 }) {
@@ -176,7 +178,7 @@ export function GasStationPanel({
       }`}
       aria-label={t('gasStation.gasOptions')}
     >
-      <GasStationPanelTabs selected={payer} onSelect={onPayerChange} />
+      <GasStationPanelTabs selected={payer} stationOnly={stationOnly} onSelect={onPayerChange} />
       {payer === 'station' ? (
         <div className="flex flex-1 flex-col">
           {noneAffordable ? (

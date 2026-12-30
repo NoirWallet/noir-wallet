@@ -40,6 +40,7 @@ type ReviewPolicy =
       finalized?: { quote: RheaSwapQuoteView; review: RheaSwapReviewView }
       formFee: { review: RheaSwapReviewView | null; preview: SwapFeePreview | null }
       selectedProvider: () => string | null
+      onStageFailure?: (stage: string) => void
       recovery?: { reuseApprovedQuote: boolean; onRefresh: () => void }
       onQuote: (quote: RheaSwapQuoteView) => void
     }
@@ -84,12 +85,11 @@ interface ReviewInput
   onReady: (state: ReviewState, expiresAt: number, estimate: RheaEvmFeeEstimate | null) => void
 }
 
-const measure: WalletInput['measure'] = async (_stage, operation) => operation()
-
 async function prepareBoundWallet(
   input: ReviewInput,
   quote: RheaSwapQuoteView,
-  review: RheaSwapReviewView
+  review: RheaSwapReviewView,
+  measure: WalletInput['measure']
 ) {
   const {
     source,
@@ -190,6 +190,14 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
   const wallet: WalletState = { preparedTransfer: null, signingReview: null, pendingApproval: null }
   input.onReleased({ ...wallet })
   const swap = policy.kind === 'swap' ? policy : null
+  const measure: WalletInput['measure'] = async (stage, operation) => {
+    try {
+      return await operation()
+    } catch (error) {
+      swap?.onStageFailure?.(stage)
+      throw error
+    }
+  }
   const recovery = swap?.recovery
   let quote = swap?.finalized?.quote ?? previous.quote
   const reuse =
@@ -208,7 +216,9 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
           input.purpose,
           input.isZecSource ? input.fundingSource : undefined
         )
-      quote = swap ? await retrySwapRead(read, isCurrent) : await read()
+      quote = await measure('refresh-review-quote', () =>
+        swap ? retrySwapRead(read, isCurrent) : read()
+      )
       const provider = !recovery && isCurrent() && swap?.selectedProvider()
       if (provider) {
         quote = await resolveSwapProviderQuote(quote, provider)
@@ -227,7 +237,8 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
       (!recovery && swap?.formFee.review?.quoteHandle === quote.quoteHandle
         ? swap.formFee.review
         : null)
-    const review = cached ?? (await rheaSwapClient.prepare(quote.quoteHandle))
+    const handle = quote.quoteHandle
+    const review = cached ?? (await measure('rhea-prepare', () => rheaSwapClient.prepare(handle)))
     if (!isCurrent()) return false
     if (policy.kind === 'locked') Object.freeze(review)
     assertSwapReviewMatchesRequest(review, {
@@ -243,7 +254,7 @@ export async function prepareQuoteReview(input: ReviewInput): Promise<boolean> {
     let preparationError = null
     let estimate = null
     if (!input.isZecSource) {
-      const action = await prepareBoundWallet(input, quote, review)
+      const action = await prepareBoundWallet(input, quote, review, measure)
       if (action.kind === 'cancelled') return false
       if (action.kind === 'prepared') {
         wallet.preparedTransfer = action.transfer

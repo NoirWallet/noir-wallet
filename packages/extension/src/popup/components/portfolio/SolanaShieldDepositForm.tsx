@@ -37,12 +37,15 @@ import { useWalletStore } from '@/store/wallet-store'
 import { usesWalletSigning, runWalletConfirm } from '@/services/hardware/wallet-signing'
 import { handoffWalletConfirm } from '@/popup/lib/wallet-signing'
 import { getSwapQuoteNotice } from '@/services/swap/swap-quote-error-message'
+import { signingFailureMessage } from '@/services/hardware/signing-error'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { currentWalletRoute, needsHardwareWalletTab } from '@/popup/lib/wallet-tab'
 
 const SOL_DECIMALS = 9
 
 function failureMessage(cause: unknown, t: Translator): string {
+  const signing = signingFailureMessage(cause)
+  if (signing) return signing
   const message = externalShieldDepositFailureMessage(cause)
   return (
     getSwapQuoteNotice(message, t) ||

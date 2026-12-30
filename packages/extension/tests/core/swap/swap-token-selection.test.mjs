@@ -4,6 +4,7 @@ import { resolveSavedWalletSwapToken } from '../../../src/services/swap/swap-tok
 import { filterTokenPickerRows, mergeTokenSearchRows } from '../../../src/core/tokens/search.ts'
 import { resolveSwapSearchResults, tokenNameQuery } from '../../../src/core/tokens/swap-search.ts'
 import { parseSwapSearchResults } from '../../../src/services/tokens/swap-search.ts'
+import { normalizeSavedSwapTokenSelection } from '../../../src/store/saved-swap-selection.ts'
 import {
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,
@@ -484,4 +485,49 @@ test('keeps destination native NEAR beside source wNEAR that shares the wrap ass
   expect(
     getSwapDestinationTokens(ethUsdc, [ethUsdc], [nativeNear, wrappedNear]).map(row => row.symbol)
   ).toEqual(['USDC', 'NEAR', 'wNEAR'])
+})
+
+test('restores the saved official rNEAR contract instead of the other rNEAR token', () => {
+  const official = {
+    assetId: 'nep141:lst.rhealab.near',
+    blockchain: 'near',
+    contractAddress: 'lst.rhealab.near',
+    decimals: 24,
+    isNative: false,
+    symbol: 'rNEAR'
+  }
+  const other = {
+    ...official,
+    assetId: 'nep141:lst100.ref-dev-team.near',
+    contractAddress: 'lst100.ref-dev-team.near'
+  }
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    blockchain: 'near',
+    contractAddress: 'usdt.tether-token.near',
+    decimals: 6,
+    isNative: false,
+    symbol: 'USDT'
+  }
+  const saved = normalizeSavedSwapTokenSelection({
+    tokenInId: 'lst.rhealab.near',
+    tokenInSymbol: 'rNEAR',
+    tokenOutId: usdt.assetId,
+    tokenOutSymbol: 'USDT'
+  })
+
+  expect(saved.tokenInId).toBe('nep141:lst.rhealab.near')
+  expect(
+    resolveSwapTokenSelection({
+      tokens: [other, official, usdt],
+      sourceTokens: [other, official, usdt],
+      sameChainDestinationTokens: [other, official, usdt],
+      crossChainDestinationTokens: [],
+      walletSourceTokens: [official],
+      savedSelection: saved,
+      preserveSavedSelection: true,
+      allowUnownedDefaultSource: true,
+      enabledChains: [{ id: 'near:mainnet', family: 'near', network: { kind: 'mainnet' } }]
+    })
+  ).toMatchObject({ tokenIn: official, tokenOut: usdt })
 })

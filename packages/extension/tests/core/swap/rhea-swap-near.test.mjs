@@ -127,6 +127,10 @@ function activeContext() {
   }
 }
 
+function implicitKey(accountId) {
+  return `ed25519:${utils.serialize.base_encode(Buffer.from(accountId, 'hex'))}`
+}
+
 function createStore() {
   const values = new Map()
   return {
@@ -190,10 +194,11 @@ function createHarness(overrides = {}) {
       const index = preparedIndex++
       calls.push(`prepare:${index}`)
       preparedTransactions.push(payload.transaction)
+      const { signerId } = payload.transaction
       const { summary, payloadBase64 } = await buildNearTransactionPayload(
         payload,
-        activeContext().publicKey,
-        sender
+        /^[0-9a-f]{64}$/.test(signerId) ? implicitKey(signerId) : activeContext().publicKey,
+        signerId
       )
       return {
         commandId: `command-near-${index}`,
@@ -276,7 +281,8 @@ function createHarness(overrides = {}) {
       calls.push(`broadcast:${index}`)
       return {
         transaction: { hash: sourceHashes[index] },
-        status: { SuccessValue: '' }
+        status: { SuccessValue: '' },
+        receipts_outcome: []
       }
     },
     async broadcastSignedTransaction(transaction) {
@@ -307,6 +313,7 @@ function createHarness(overrides = {}) {
           ? { keyDomainSource: { kind: 'hardware', vendor: 'ledger', capabilities: ['near'] } }
           : {})
       })),
+    ...(overrides.deriveNearPea ? { deriveNearPea: overrides.deriveNearPea } : {}),
     scheduleMonitoring: async () => calls.push('schedule'),
     delay: async () => {},
     now: () => now,
@@ -460,7 +467,8 @@ test('recovers a partially broadcast signed batch without signing again after ex
         if (index === 1 && !allowSecondBroadcast) throw new Error('response unavailable')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       }
     }
@@ -509,7 +517,11 @@ test('stops before the next broadcast if the active account changed after the fi
       async broadcastSignedTransactionAndWait(transaction) {
         broadcasts.push(transaction)
         context.chainAccount.scope.accountId = 'account:other'
-        return { transaction: { hash: sourceHashes[0] }, status: { SuccessValue: '' } }
+        return {
+          transaction: { hash: sourceHashes[0] },
+          status: { SuccessValue: '' },
+          receipts_outcome: []
+        }
       }
     }
   })
@@ -547,6 +559,65 @@ test('does not report a NEAR swap when a commit has no execution result', async 
   ])
 })
 
+test('stops the batch when a committed NEAR transaction has a failed receipt', async () => {
+  const harness = createHarness({
+    rpc: {
+      async broadcastSignedTransactionAndWait(transaction) {
+        const index = transaction === 'AQ==' ? 0 : 1
+        harness.calls.push(`broadcast:${index}`)
+        if (index === 0) {
+          return {
+            transaction: { hash: sourceHashes[index] },
+            status: { SuccessValue: '' },
+            receipts_outcome: []
+          }
+        }
+        return {
+          transaction: { hash: sourceHashes[index] },
+          status: { SuccessValue: 'IjAi' },
+          receipts_outcome: [
+            {
+              id: sourceHashes[index],
+              outcome: {
+                status: {
+                  Failure: {
+                    ActionError: {
+                      kind: {
+                        FunctionCallError: { ExecutionError: 'Smart contract panicked: slippage' }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await expect(
+    harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
+  ).rejects.toThrow(/failed on chain/)
+
+  expect(harness.calls.filter(call => call.startsWith('broadcast:'))).toEqual([
+    'broadcast:0',
+    'broadcast:1'
+  ])
+  expect(harness.calls.filter(call => call.startsWith('record:'))).toHaveLength(0)
+  expect(harness.store.values.size).toBe(0)
+  const graph = await harness.repository.get(accountScope(), 'tx:rhea-near:stable-near-1')
+  expect(graph.root.status).toBe('failed')
+  expect(graph.segments.filter(segment => segment.role === 'origin')).toMatchObject([
+    { status: 'confirming', evidence: { transactionHash: sourceHashes[0] } },
+    {
+      status: 'failed',
+      failure: { code: 'reverted' },
+      evidence: { transactionHash: sourceHashes[1] }
+    }
+  ])
+})
+
 test('stops the batch when a committed NEAR transaction fails', async () => {
   const harness = createHarness({
     rpc: {
@@ -554,7 +625,11 @@ test('stops the batch when a committed NEAR transaction fails', async () => {
         const index = transaction === 'AQ==' ? 0 : 1
         harness.calls.push(`broadcast:${index}`)
         if (index === 0) {
-          return { transaction: { hash: sourceHashes[index] }, status: { SuccessValue: '' } }
+          return {
+            transaction: { hash: sourceHashes[index] },
+            status: { SuccessValue: '' },
+            receipts_outcome: []
+          }
         }
         return {
           transaction: { hash: sourceHashes[index] },
@@ -630,7 +705,8 @@ test('records an executed NEAR swap when the commit request times out', async ()
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -659,7 +735,8 @@ test('records a confirming NEAR swap when the commit request times out', async (
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -689,7 +766,8 @@ test('returns the signed NEAR graph when the chain has not observed the broadcas
         if (index === 1) throw new NearRpcError('timeout', 'NEAR RPC request timed out')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -722,7 +800,8 @@ test('records an executed NEAR swap when a later broadcast is rejected', async (
         if (index === 1) throw new NearRpcError('rpc-error', 'NEAR RPC request failed')
         return {
           transaction: { hash: sourceHashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async getTransactionStatus() {
@@ -751,6 +830,7 @@ test('records a finalized NEAR swap origin when commit returns FINAL', async () 
         return {
           transaction: { hash: sourceHashes[index] },
           status: { SuccessValue: '' },
+          receipts_outcome: [],
           final_execution_status: 'FINAL'
         }
       }
@@ -895,7 +975,7 @@ test('binds a NEAR batch to a registered device and broadcasts each verified tra
         const payload = Buffer.from(transaction, 'base64').subarray(0, -65)
         const hash = utils.serialize.base_encode(createHash('sha256').update(payload).digest())
         broadcasts.push(hash)
-        return { transaction: { hash }, status: { SuccessValue: '' } }
+        return { transaction: { hash }, status: { SuccessValue: '' }, receipts_outcome: [] }
       }
     }
   })
@@ -988,6 +1068,50 @@ test('External NEAR review binds the batch and shares concurrent confirmation', 
   await expect(first).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
   await expect(joined).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
   expect(harness.calls.filter(call => call.startsWith('confirm:'))).toHaveLength(2)
+})
+
+test('NEAR batch review expiry follows the quote and refreshes each Ledger step', async () => {
+  const refreshes = []
+  let preparedIndex = 0
+  const harness = createHarness({
+    external: true,
+    signer: {
+      async prepare(_keyDomainId, payload) {
+        const index = preparedIndex++
+        const { signerId } = payload.transaction
+        const { summary, payloadBase64 } = await buildNearTransactionPayload(
+          payload,
+          /^[0-9a-f]{64}$/.test(signerId) ? implicitKey(signerId) : activeContext().publicKey,
+          signerId
+        )
+        return {
+          commandId: `command-near-${index}`,
+          chainId: 'near:mainnet',
+          operation: 'transaction',
+          summary,
+          payloadFingerprint: {
+            algorithm: 'sha256',
+            digestHex: fingerprints[index % fingerprints.length]
+          },
+          execution: { kind: 'external', request: { encoding: 'base64', value: payloadBase64 } },
+          expiresAt: 2_000
+        }
+      },
+      refreshExpiry(_keyDomainId, commandId, deadlineAt) {
+        refreshes.push({ commandId, deadlineAt })
+        return Math.min(4_000, deadlineAt ?? 4_000)
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(review.expiresAt).toBe(binding().expiresAt)
+  await expect(
+    harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
+  ).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
+  expect(refreshes).toEqual([
+    { commandId: 'command-near-0', deadlineAt: binding().expiresAt },
+    { commandId: 'command-near-1', deadlineAt: binding().expiresAt }
+  ])
 })
 
 test('NEAR device signing confirms a persisted transaction-only fingerprint and the prior expanded fingerprint', async () => {
@@ -1515,7 +1639,8 @@ test('native NEAR records the final swap hash after broadcasting the wrap', asyn
         harness.calls.push(`broadcast:${index}`)
         return {
           transaction: { hash: hashes[index] },
-          status: { SuccessValue: '' }
+          status: { SuccessValue: '' },
+          receipts_outcome: []
         }
       },
       async broadcastSignedTransaction(transaction) {
@@ -1666,8 +1791,8 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
       { stationPaysGas: true }
     )
     await expect(
-      station.coordinator.readPendingNativeDeposits(binding(true).quoteHandle)
-    ).resolves.toBe(deposits.toString())
+      station.coordinator.readPendingFunding(binding(true).quoteHandle)
+    ).resolves.toEqual({ depositsRaw: deposits.toString() })
     amountRaw = confirmBalance.toString()
     await expect(
       station.coordinator.confirm(binding(true).quoteHandle, stationReview.payloadFingerprint, {
@@ -1676,6 +1801,120 @@ test('native NEAR does not wrap when the minimum gas price makes the batch unaff
       })
     ).rejects.toThrow(accepted ? 'signer reached' : /^Not enough NEAR\./)
     expect(station.calls.includes('station-confirm')).toBe(accepted)
+  }
+})
+
+test('an inactive NEAR sender can be reviewed with Gas Station but never signed', async () => {
+  const main = 'aa'.repeat(32)
+  const pea = 'bb'.repeat(32)
+  const review = { stationPaysGas: true, allowInactiveSender: true }
+  const setup = ({
+    signerId,
+    source = { kind: 'software' },
+    mainId = main,
+    mainKey,
+    active = []
+  }) => {
+    const senderBinding = { ...usdtBinding(), sender: signerId }
+    const harness = createHarness({
+      service: {
+        async readNearTransactionBatchPlan() {
+          const quoted = plan()
+          return {
+            ...quoted,
+            tokenIn: 'usdt.tether-token.near',
+            transactions: quoted.transactions.map(item => ({ ...item, signerId }))
+          }
+        },
+        async readQuoteSecurityContext() {
+          return { request: { sender: signerId } }
+        }
+      },
+      deriveNearPea: async () => ({ address: pea }),
+      loadContext: async () => {
+        const context = activeContext()
+        return {
+          ...context,
+          publicKey: mainKey ?? implicitKey(mainId),
+          keyDomainSource: source,
+          chainAccount: {
+            ...context.chainAccount,
+            identity: { kind: 'account-identifier', value: mainId }
+          }
+        }
+      },
+      rpc: {
+        async getFungibleTokenBalance(contractId, accountId) {
+          return { contractId, accountId, amountRaw: '5000' }
+        },
+        async getAccount(accountId) {
+          return active.includes(accountId) ? nearAccount(accountId, '9'.repeat(30)) : null
+        },
+        async getAccessKey(accountId, requestedKey) {
+          return active.includes(accountId)
+            ? {
+                accountId,
+                publicKey: requestedKey,
+                nonce: '40',
+                permission: { kind: 'full-access' },
+                blockHash: '1'.repeat(32),
+                blockHeight: 10
+              }
+            : null
+        },
+        async getFinalBlock() {
+          return { hash: '1'.repeat(32), height: 10, timestampNanosec: '1', gasPriceRaw: '1' }
+        }
+      }
+    })
+    return {
+      harness,
+      prepare: (mode, options) =>
+        harness.coordinator.prepare(senderBinding.quoteHandle, senderBinding, mode, options)
+    }
+  }
+
+  // Activation follows the actual sender, whatever the state of the other account.
+  for (const [mode, signerId, active] of [
+    ['main', main, [pea]],
+    ['private', pea, [main]]
+  ]) {
+    const { harness, prepare } = setup({ signerId, active })
+    await expect(prepare(mode, { stationPaysGas: true })).rejects.toThrow()
+    const prepared = await prepare(mode, review)
+    expect(harness.preparedTransactions.every(item => item.signerId === signerId)).toBe(true)
+    await expect(
+      harness.coordinator.readPendingFunding(binding().quoteHandle)
+    ).resolves.toMatchObject({ inactiveSenderFeeRaw: prepared.maximumFeeYocto })
+    await expect(
+      harness.coordinator.confirm(binding().quoteHandle, prepared.payloadFingerprint, {
+        validate: async () => {},
+        stationPaysGas: true
+      })
+    ).rejects.toThrow(/not active/)
+    expect(harness.calls.filter(call => /^(confirm|broadcast):/.test(call))).toEqual([])
+  }
+
+  for (const [mode, signerId, active] of [
+    ['main', main, [main]],
+    ['private', pea, [pea]]
+  ]) {
+    const { harness, prepare } = setup({ signerId, active })
+    await prepare(mode, review)
+    expect(harness.preparedTransactions[0]).toMatchObject({ signerId, nonce: '41' })
+    expect(await harness.coordinator.readPendingFunding(binding().quoteHandle)).not.toHaveProperty(
+      'inactiveSenderFeeRaw'
+    )
+  }
+
+  for (const rejected of [
+    { signerId: main, source: { kind: 'hardware', vendor: 'ledger', capabilities: ['near'] } },
+    { signerId: main, source: { kind: 'private-key', chainFamily: 'near' } },
+    { signerId: sender, mainId: sender, mainKey: activeContext().publicKey }
+  ]) {
+    const { harness, prepare } = setup(rejected)
+    await expect(prepare('main', review)).rejects.toThrow()
+    expect(harness.preparedTransactions).toEqual([])
   }
 })
 

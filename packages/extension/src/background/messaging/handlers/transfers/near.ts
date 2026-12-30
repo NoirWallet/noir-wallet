@@ -15,7 +15,8 @@ export const { handlers: nearTransferHandlers } = registerTransferHandlers({
     message: { intent: unknown; nearIntentsBinding?: unknown; stationPaysGas?: boolean }
   ) =>
     controller.prepare(message.intent, message.nearIntentsBinding, {
-      stationPaysGas: true
+      stationPaysGas: true,
+      allowInactiveSender: true
     }),
   createError: createNearWalletRuntimeError,
   mapError: error => {

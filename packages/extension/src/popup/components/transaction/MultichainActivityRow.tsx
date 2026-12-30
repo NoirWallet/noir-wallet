@@ -30,6 +30,7 @@ import {
   getActivityInteractionPresentation,
   type ActivityInteractionPresentation
 } from '@/services/activity/activity-interaction-adapters'
+import { getActivityApprovalPresentation } from '@/services/hardware/activity-approval-presentation'
 import { ActivityInteractionIcon } from './ActivityInteractionIcon'
 import type {
   ActivityAssetMetadata,
@@ -409,10 +410,20 @@ export function MultichainActivityRow({
   const hideEmptyNearAmount =
     item.snapshot?.nearAction !== undefined ||
     (interaction?.family === 'near' && item.snapshot?.primaryAmount === undefined)
+  const approval = getActivityApprovalPresentation(item, assetMetadata)
+  const approvalSpender = approval?.spender
+  const subtitleAddress = approvalSpender ?? interaction?.targetAddress
   const subtitle =
-    interaction?.family === 'evm' && interaction.targetAddress
-      ? `${resolvedNetworkName} · ${getActivityAddressAlias(chainId, interaction.targetAddress) ?? formatSortAddress(interaction.targetAddress)}`
+    interaction?.family === 'evm' && subtitleAddress
+      ? `${resolvedNetworkName} · ${getActivityAddressAlias(chainId, subtitleAddress) ?? formatSortAddress(subtitleAddress)}`
       : text.subtitle
+  const subtitleTitle = approvalSpender ? `${resolvedNetworkName} · ${approvalSpender}` : subtitle
+  const approvalAmountLabel =
+    approval?.amountRaw === undefined
+      ? undefined
+      : approval.unlimited
+        ? `${t('dapp.unlimited')}${approval.tokenSymbol ? ` ${approval.tokenSymbol}` : ''}`
+        : `${approval.formattedAmount}${approval.tokenSymbol ? ` ${approval.tokenSymbol}` : ''}`
 
   return (
     <div className="relative">
@@ -444,7 +455,7 @@ export function MultichainActivityRow({
             <p className="min-w-0 truncate text-sm font-medium">{accessibleTitle}</p>
             {item.accountMode === 'private' && <ExecutionAccountBadge mode="private" iconOnly />}
           </div>
-          <p className="truncate text-xs text-muted" title={subtitle}>
+          <p className="truncate text-xs text-muted" title={subtitleTitle}>
             {subtitle}
           </p>
         </div>
@@ -452,10 +463,20 @@ export function MultichainActivityRow({
         <div
           className={cn(
             'w-full min-w-0 justify-self-end text-right',
-            showChanges && 'max-w-[145px]'
+            showChanges && !approvalAmountLabel && 'max-w-[145px]'
           )}
         >
-          {showChanges && summaryChange ? (
+          {approvalAmountLabel ? (
+            <p
+              className={cn(
+                'flex items-center justify-end gap-1 break-all font-sans text-sm font-medium tabular-nums',
+                approval?.unlimited && 'text-danger'
+              )}
+              title={approvalAmountLabel}
+            >
+              {approvalAmountLabel}
+            </p>
+          ) : showChanges && summaryChange ? (
             <div data-activity-asset-changes>
               <p
                 className={cn(

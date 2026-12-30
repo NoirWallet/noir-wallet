@@ -6,6 +6,8 @@ import type { GasStationPanelPreviewModel } from './preview'
 
 export function createGasStationPreview(
   input: Parameters<typeof createEvmGasStationPreview>[0] & {
+    /** The sender cannot pay from the wallet. Only NEAR has such accounts. */
+    readonly stationOnly?: boolean
     readonly feePreview: Parameters<typeof createEvmGasStationPreview>[0]['feePreview'] & {
       readonly fundingAmountRaw?: string | null
     }

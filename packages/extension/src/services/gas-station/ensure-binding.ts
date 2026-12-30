@@ -6,6 +6,34 @@ import {
 } from '@/core/gas-station/supported-chains'
 import type { GasStationApi } from './api/endpoints'
 import { GasStationBindingError } from './binding-error'
+import {
+  parseGasStationBindingFailureCode,
+  type GasStationBindingFailureCode
+} from '@/core/gas-station/binding-failure'
+
+/** English text doubles as the lookup key for `localizeGasStationMessage`. */
+const BINDING_FAILURE_MESSAGES: Readonly<
+  Record<Exclude<GasStationBindingFailureCode, 'unavailable'>, string>
+> = {
+  'account-changed': 'Active account changed during binding',
+  'near-account-inactive':
+    'This NEAR account is not active yet. Receive NEAR to activate it, then try again.',
+  'near-key-unavailable':
+    'This wallet has no full-access key for the NEAR account. Add one and try again.',
+  'near-rpc-unavailable':
+    'Unable to reach the NEAR network. Check your connection or RPC settings and try again.',
+  'service-unavailable': 'Gas Station is temporarily unavailable. Try again later.',
+  'service-rejected': 'Gas Station rejected this address binding. Try again or contact support.',
+  unverified: 'Address binding could not be verified'
+}
+
+/** Unclassified failures keep the caller's message. */
+export function gasStationBindingFailureMessage(response: unknown, fallback: string): string {
+  const code = parseGasStationBindingFailureCode(
+    response && typeof response === 'object' && 'code' in response ? response.code : null
+  )
+  return code === 'unavailable' ? fallback : BINDING_FAILURE_MESSAGES[code]
+}
 
 function isGasStationZecBindingAddress(address: string): boolean {
   return /^(?:02|03)[0-9a-f]{64}$/.test(address)
@@ -121,7 +149,7 @@ async function bindGasStationAddress(
     !('bound' in response.result) ||
     response.result.bound !== true
   ) {
-    throw new GasStationBindingError(failureMessage)
+    throw new GasStationBindingError(gasStationBindingFailureMessage(response, failureMessage))
   }
 }
 

@@ -36,6 +36,7 @@ export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
         <DAppConnectionHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           description={t('dapp.taskConnection')}
         />
         {names ? (

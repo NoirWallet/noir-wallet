@@ -23,6 +23,7 @@ import {
   nearFunctionCallArgBytes,
   nearMlDsaExtraExecutionGas
 } from './near-network-fee'
+import { resolveNearTransactionSender } from './near-inactive-sender'
 import {
   parsePreparedNearIntentsDeposit,
   type PreparedNearIntentsDeposit
@@ -131,6 +132,7 @@ export interface PrepareNearTokenTransferInput {
     | 'assertExpectedChain'
     | 'getAccount'
     | 'getAccessKey'
+    | 'getFinalBlock'
     | 'getGasPrice'
     | 'getNativeTransferCostConfig'
     | 'getFungibleTokenBalance'
@@ -138,6 +140,8 @@ export interface PrepareNearTokenTransferInput {
   >
   readonly signal?: AbortSignal
   readonly stationPaysGas?: boolean
+  /** Review only. Describes an inactive implicit sender with a transaction that cannot be signed. */
+  readonly allowInactiveSender?: boolean
 }
 
 export interface PreparedNearTokenTransfer {
@@ -677,7 +681,7 @@ export async function prepareNearTokenTransfer(
   if (amount === 0n) throw new Error('NEAR token transfer amount must be greater than zero')
 
   await input.rpc.assertExpectedChain(input.signal)
-  const [sender, accessKey, gasPriceRaw, costs, tokenBalance, recipientRegistered] =
+  const [senderAccount, senderAccessKey, gasPriceRaw, costs, tokenBalance, recipientRegistered] =
     await Promise.all([
       input.rpc.getAccount(signerId, input.signal),
       input.rpc.getAccessKey(signerId, publicKey, input.signal),
@@ -686,20 +690,20 @@ export async function prepareNearTokenTransfer(
       input.rpc.getFungibleTokenBalance(contractId, signerId, input.signal),
       input.rpc.isTransferRecipientRegistered(contractId, recipientId, input.signal)
     ])
-  if (sender === null)
-    throw new NearTransferError('sender-not-found', 'NEAR sender account was not found')
-  if (accessKey === null) {
-    throw new NearTransferError(
-      'access-key-not-found',
-      'The derived NEAR access key is not registered'
-    )
-  }
-  if (accessKey.permission.kind !== 'full-access') {
-    throw new NearTransferError(
-      'access-key-not-full-access',
-      'NEAR token transfers require a full-access key'
-    )
-  }
+  const {
+    active,
+    account: sender,
+    accessKey
+  } = await resolveNearTransactionSender({
+    signerId,
+    publicKey,
+    account: senderAccount,
+    accessKey: senderAccessKey,
+    allowInactiveSender: input.stationPaysGas === true && input.allowInactiveSender === true,
+    fullAccessMessage: 'NEAR token transfers require a full-access key',
+    rpc: input.rpc,
+    signal: input.signal
+  })
   if (BigInt(tokenBalance.amountRaw) < amount) {
     throw new NearTransferError('insufficient-funds', 'NEAR token balance is insufficient')
   }
@@ -770,8 +774,9 @@ export async function prepareNearTokenTransfer(
       'NEAR balance cannot cover the token transfer fee and storage reserve'
     )
   }
-  // Attached deposits are principal. Gas Station only covers prepaid gas.
-  if (attachedDeposits > senderBalance) {
+  // Attached deposits are principal. Gas Station only covers prepaid gas, except when it creates
+  // the sender account and has to fund the deposits with it.
+  if (active && attachedDeposits > senderBalance) {
     throw new NearTransferError(
       'insufficient-funds',
       'NEAR balance cannot cover the token transfer deposits'

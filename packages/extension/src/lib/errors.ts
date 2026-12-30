@@ -9,6 +9,7 @@ import { sanitizeDiagnosticMessage } from './logger'
 import { classifyRequestFailure } from './fetch/errors'
 import { readNearBalanceShortage } from '@/core/chains/near/balance-shortage'
 import { formatInsufficientBalance } from './format'
+import { LEDGER_CONFIRMATION_TIMED_OUT, SIGNING_REVIEW_EXPIRED } from './signing-timeout'
 
 export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'
 
@@ -77,6 +78,18 @@ export function isRpcEndpointError(error: unknown): boolean {
 }
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
+  {
+    pattern:
+      /^(?:Ledger request expired\. Review this action again\.|Ledger confirmation timed out\. Finish or reject the request on your Ledger, then review this action again\.)$/,
+    message: LEDGER_CONFIRMATION_TIMED_OUT,
+    retryable: false
+  },
+  {
+    pattern:
+      /^(?:Signing request expired|NEAR signing request expired|The NEAR signing request expired|The Solana signing request expired|RHEA Swap review is unavailable or expired|RHEA Swap review is expired|The review expired\. Review this action again\.)$/,
+    message: SIGNING_REVIEW_EXPIRED,
+    retryable: false
+  },
   {
     pattern: /Unable to confirm NU8 activation/i,
     message: 'Zcash RPC providers could not verify NU8 activation. Try again later.',

@@ -20,6 +20,7 @@ export function useScope(approvalBinding: ApprovalBinding | null) {
   const currentWalletId = approvalBinding?.walletId ?? activeWalletId
   const {
     activeAccount: storageV2Account,
+    catalog,
     loading: accountNetworksLoading,
     refresh: refreshAccountNetworks
   } = useActiveAccountNetworks()
@@ -43,6 +44,7 @@ export function useScope(approvalBinding: ApprovalBinding | null) {
     currentAccount,
     accountDisplayName,
     storageV2Account,
+    catalog,
     accountNetworksLoading,
     refreshAccountNetworks
   }

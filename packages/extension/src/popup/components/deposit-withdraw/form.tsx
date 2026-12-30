@@ -2775,6 +2775,7 @@ function DepositWithdrawForm({ fixedShield }: { readonly fixedShield?: ShieldFun
           submitting={submittingShield || Boolean(feeState?.submission)}
           submissionTitle={feeState?.submission?.submissionTitle}
           submissionDescription={feeState?.submission?.submissionDescription}
+          submissionAmount={feeState?.submission?.submissionAmount}
           cancelDisabled={cancellingShield}
           confirmDisabled={
             !scopeStillCurrent() ||

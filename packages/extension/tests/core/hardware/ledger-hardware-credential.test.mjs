@@ -266,13 +266,16 @@ it('keeps implicit NEAR accounts and separates named accounts on one path', () =
   })
   assert.equal('nearAccountId' in dropped.accountExport.accounts[0], false)
 
+  const boundId = 'cd'.repeat(32)
   const named = createLedgerMultichainHardwareCredential({
     ...device,
     accounts: [
-      { ...implicit, nearAccountId: 'alice.near' },
+      implicit,
+      { ...implicit, accountIndex: 1, nearAccountId: boundId },
+      { ...implicit, accountIndex: 2, nearAccountId: 'alice.near' },
       {
         ...implicit,
-        accountIndex: 1,
+        accountIndex: 3,
         nearAccountId: 'bob.near'
       }
     ]
@@ -281,8 +284,9 @@ it('keeps implicit NEAR accounts and separates named accounts on one path', () =
     named.accountExport.accounts.map(account =>
       account.family === 'near' ? account.nearAccountId : undefined
     ),
-    ['alice.near', 'bob.near']
+    [undefined, boundId, 'alice.near', 'bob.near']
   )
+  assert.equal(named.accountExport.accounts[1].address, nearAddress)
 
   assert.throws(
     () =>
@@ -358,7 +362,10 @@ it('moves a new combined Ledger export onto the retained Zcash path index', () =
     findLedgerPublicAccount(aligned.credential, { family: 'zcash', accountIndex: 0 }),
     null
   )
-  assert.equal(findLedgerPublicAccount(aligned.credential, { family: 'evm', accountIndex: 0 }), null)
+  assert.equal(
+    findLedgerPublicAccount(aligned.credential, { family: 'evm', accountIndex: 0 }),
+    null
+  )
 })
 
 it('keeps a Ledger export whose account number already matches the Zcash path', () => {
@@ -446,7 +453,10 @@ it('accepts an optional aligned index and still parses a credential that omits i
   for (const alignedIndex of [0, 10]) {
     const stamped = createLedgerMultichainHardwareCredential({
       ...device,
-      accounts: [{ ...evm, alignedIndex }, { ...bitcoin, accountIndex: 1, alignedIndex }]
+      accounts: [
+        { ...evm, alignedIndex },
+        { ...bitcoin, accountIndex: 1, alignedIndex }
+      ]
     })
     assert.equal(stamped.schemaVersion, 3)
     assert.equal(stamped.accountExport.accounts[0].alignedIndex, alignedIndex)

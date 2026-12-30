@@ -48,6 +48,7 @@ interface ConfidentialFundingRouteInput {
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
   readonly stationPaysGas?: boolean
+  readonly allowInactiveSender?: boolean
   readonly gasStationBuffer?: boolean
   readonly dedupKey?: string
   readonly externalRecipient?: string
@@ -355,6 +356,7 @@ export function parseConfidentialFundingRoute(
     (value.feeSelection !== undefined &&
       (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||
     (value.stationPaysGas !== undefined && typeof value.stationPaysGas !== 'boolean') ||
+    (value.allowInactiveSender !== undefined && typeof value.allowInactiveSender !== 'boolean') ||
     (value.gasStationBuffer !== undefined && typeof value.gasStationBuffer !== 'boolean') ||
     (value.dedupKey !== undefined && !isBoundedLabel(value.dedupKey, 160)) ||
     (value.swapType !== undefined &&
@@ -417,6 +419,9 @@ export function parseConfidentialFundingRoute(
     ...(value.feeTier ? { feeTier: value.feeTier } : {}),
     ...(value.feeSelection ? { feeSelection: parseEvmFeeSelection(value.feeSelection) } : {}),
     ...(value.stationPaysGas === true ? { stationPaysGas: true } : {}),
+    ...(value.allowInactiveSender === true && sourceChain.namespace === 'near'
+      ? { allowInactiveSender: true }
+      : {}),
     ...(value.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
     ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
     ...(value.swapType ? { swapType: value.swapType } : {}),

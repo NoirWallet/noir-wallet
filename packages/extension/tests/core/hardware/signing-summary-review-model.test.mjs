@@ -975,6 +975,57 @@ test.describe('Signing summary review model', () => {
     expect(JSON.stringify(typedData)).not.toContain('"kind":"scalar"')
   })
 
+  test('keeps Advanced typed-data rows as solidityType and value for an Order', () => {
+    const usdt = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+    const model = buildSigningSummaryReviewModel(
+      summary('evm.typed-data.v1', 'eip155:1', 'message', {
+        signer: '0x1111111111111111111111111111111111111111',
+        primaryType: 'Order',
+        domain: typedStruct('EIP712Domain', [
+          ['name', typedScalar('string', 'Gnosis Protocol')],
+          ['chainId', typedScalar('uint256', '1')]
+        ]),
+        message: typedStruct('Order', [
+          ['sellToken', typedScalar('address', usdt)],
+          ['sellAmount', typedScalar('uint256', '1000000')],
+          ['validTo', typedScalar('uint32', '1735689600')],
+          ['kind', typedScalar('string', 'sell')],
+          ['partiallyFillable', typedScalar('bool', 'false')]
+        ]),
+        digestHex: `0x${digest}`
+      }),
+      {
+        nativeCurrency: { symbol: 'ETH', decimals: 18 },
+        tokenMetadata: [{ contractAddress: usdt, symbol: 'USDT', decimals: 6 }]
+      }
+    )
+    const typedData = model.sections.find(section => section.title === 'Typed data')
+    expect(typedData?.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Message.sellToken',
+          value: `address · ${usdt}`
+        }),
+        expect.objectContaining({
+          label: 'Message.sellAmount',
+          value: 'uint256 · 1000000'
+        }),
+        expect.objectContaining({
+          label: 'Message.validTo',
+          value: 'uint32 · 1735689600'
+        }),
+        expect.objectContaining({
+          label: 'Message.kind',
+          value: 'string · sell'
+        }),
+        expect.objectContaining({
+          label: 'Message.partiallyFillable',
+          value: 'bool · false'
+        })
+      ])
+    )
+  })
+
   test('keeps the renderer independent from runtime, Worker, store, and WASM inputs', () => {
     const source = [
       '../../../src/services/hardware/signing-review/index.ts',

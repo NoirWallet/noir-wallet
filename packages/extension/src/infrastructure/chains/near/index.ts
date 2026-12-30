@@ -34,7 +34,7 @@ export {
 } from './discovery'
 export { attestNearRpcEndpoint } from './near-network-attestation'
 export type { AttestNearRpcEndpointInput } from './near-network-attestation'
-export { createNearRpcClient, NearRpcError } from './near-rpc-client'
+export { classifyNearExecutionOutcome, createNearRpcClient, NearRpcError } from './near-rpc-client'
 export type {
   NearAccessKeyFeeConfig,
   NearAccessKeyListSnapshot,
@@ -69,6 +69,11 @@ export {
   type PrepareNearNativeTransferInput,
   type PrepareNearTokenTransferInput
 } from './near-transfer-preparer'
+export {
+  assertNearTransactionSignable,
+  canActivateNearAccount,
+  isNearPlaceholderNonce
+} from './near-inactive-sender'
 export {
   parsePreparedNearLendingSupply,
   type PreparedNearLendingSupply

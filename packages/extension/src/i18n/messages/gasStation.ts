@@ -179,6 +179,16 @@ export const gasStationMessages = {
     '이 체인에서는 Gas Station을 사용할 수 없습니다',
     '此鏈無法使用 Gas Station'
   ],
+  inactiveAccountPayer: [
+    'This NEAR account is not active yet. Only Gas Station can pay the network fee.',
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. Gas Station으로만 네트워크 수수료를 낼 수 있습니다.',
+    '此 NEAR 帳戶尚未啟用，只能由 Gas Station 支付網路費用。'
+  ],
+  inactiveAccountUnavailable: [
+    'This NEAR account is not active yet and Gas Station is unavailable. Receive NEAR to activate it.',
+    '이 NEAR 계정은 아직 활성화되지 않았고 Gas Station을 사용할 수 없습니다. NEAR를 받아 활성화하세요.',
+    '此 NEAR 帳戶尚未啟用，且 Gas Station 無法使用。請先收取 NEAR 以啟用帳戶。'
+  ],
   requestingGas: ['Requesting gas', '가스 요청 중', '正在請求 Gas'],
   sentWaiting: ['Sent, waiting for confirmation', '전송됨, 확인 대기 중', '已送出，等待確認'],
   depositActivity: ['Gas Station Deposit', 'Gas Station 입금', 'Gas Station 存入'],
@@ -238,6 +248,31 @@ export const gasStationMessages = {
     'Unable to bind this address. Verify the active account and try again.',
     '이 주소를 연결할 수 없습니다. 활성 계정을 확인한 뒤 다시 시도하세요.',
     '無法綁定此地址。請確認目前帳戶後再試一次。'
+  ],
+  bindNearAccountInactive: [
+    'This NEAR account is not active yet. Receive NEAR to activate it, then try again.',
+    '이 NEAR 계정은 아직 활성화되지 않았습니다. NEAR를 받아 활성화한 뒤 다시 시도하세요.',
+    '此 NEAR 帳戶尚未啟用。請先收取 NEAR 以啟用帳戶，然後再試一次。'
+  ],
+  bindNearKeyUnavailable: [
+    'This wallet has no full-access key for the NEAR account. Add one and try again.',
+    '이 지갑에는 해당 NEAR 계정의 전체 액세스 키가 없습니다. 키를 추가한 뒤 다시 시도하세요.',
+    '此錢包沒有該 NEAR 帳戶的完整存取金鑰。請新增後再試一次。'
+  ],
+  bindNearRpcUnavailable: [
+    'Unable to reach the NEAR network. Check your connection or RPC settings and try again.',
+    'NEAR 네트워크에 연결할 수 없습니다. 연결 또는 RPC 설정을 확인한 뒤 다시 시도하세요.',
+    '無法連線至 NEAR 網路。請檢查網路連線或 RPC 設定後再試一次。'
+  ],
+  bindServiceUnavailable: [
+    'Gas Station is temporarily unavailable. Try again later.',
+    'Gas Station을 일시적으로 사용할 수 없습니다. 나중에 다시 시도하세요.',
+    'Gas Station 暫時無法使用。請稍後再試。'
+  ],
+  bindServiceRejected: [
+    'Gas Station rejected this address binding. Try again or contact support.',
+    'Gas Station이 이 주소 연결을 거부했습니다. 다시 시도하거나 지원팀에 문의하세요.',
+    'Gas Station 拒絕了此地址綁定。請再試一次或聯絡客服。'
   ],
   prepareDepositFailed: ['Unable to prepare deposit', '입금을 준비할 수 없습니다', '無法準備存入'],
   insufficientZecDepositFee: [

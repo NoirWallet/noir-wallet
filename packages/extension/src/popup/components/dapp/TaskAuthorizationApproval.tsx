@@ -109,6 +109,7 @@ export function TaskAuthorizationApproval(props: SiteApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
+          favicon={props.favicon}
           action={t('tasks.authorizeTask')}
           description={
             view

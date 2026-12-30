@@ -44,6 +44,7 @@ import { nearTransactionNetworkAdapter } from '@/infrastructure/chains/near/near
 import { prepareNearIntentsDeposit } from '@/infrastructure/chains/near/near-intents-deposit-preparer'
 import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
+import { assertNearTransactionSignable } from '@/infrastructure/chains/near/near-inactive-sender'
 import {
   assertNearTransferSigningMatchesPrepared,
   prepareNearNativeTransfer,
@@ -96,6 +97,11 @@ export interface NearTransferSigningPort {
     commandId: SigningCommandId,
     signal?: AbortSignal
   ) => Promise<void>
+  readonly refreshExpiry?: (
+    keyDomainId: ChainAccount['scope']['keyDomainId'],
+    commandId: SigningCommandId,
+    deadlineAt?: number
+  ) => number | null
 }
 
 export interface NearTransferOrchestratorOptions {
@@ -128,6 +134,8 @@ interface PrepareNearTransferBaseInput {
   readonly signal?: AbortSignal
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
   readonly stationPaysGas?: boolean
+  /** Review only. An inactive implicit sender gets a transaction that `approve` refuses. */
+  readonly allowInactiveSender?: boolean
   /** Reuse the Activity record created when Gas Station funding started. */
   readonly existingTransactionId?: TransactionId
   readonly existingSegmentId?: TransactionSegmentId
@@ -284,7 +292,8 @@ export class NearTransferOrchestrator {
         ...(input.memo === undefined ? {} : { memo: input.memo }),
         rpc: this.rpc,
         signal: input.signal,
-        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
       })
     }
     const assetId =
@@ -318,7 +327,8 @@ export class NearTransferOrchestrator {
       amountRaw,
       rpc: this.rpc,
       signal: input.signal,
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(input.allowInactiveSender === true ? { allowInactiveSender: true } : {})
     })
   }
 
@@ -514,10 +524,12 @@ export class NearTransferOrchestrator {
     ) {
       throw new Error('NEAR approval payload fingerprint does not match')
     }
+    assertNearTransactionSignable(pending.prepared.transaction)
     if (this.timestamp() >= pending.expiresAt) {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('NEAR signing request expired')
     }
+    this.signer.refreshExpiry?.(pending.scope.keyDomainId, pending.signingCommandId)
     const currentGraph = await this.requireReviewGraph(pending)
     if (!(await this.pendingIntegrityMatchesGraph(pending, currentGraph))) {
       await this.failAwaitingApproval(pending, input.signal)
