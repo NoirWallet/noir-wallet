@@ -69,6 +69,10 @@ import {
   NearRpcError,
   type NearReadRpc
 } from '@/infrastructure/chains/near'
+import {
+  canActivateNearAccount,
+  resolveNearTransactionSender
+} from '@/infrastructure/chains/near/near-inactive-sender'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import type { NearCommitBroadcastRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
@@ -79,6 +83,7 @@ import {
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { TransactionRepository } from '@/ports/repositories'
 import { createNearSigner } from './native-signing'
+import { allowsInactiveNearReview } from './native-transfer-controller'
 import {
   encodeNearDAppFunctionArgs,
   parseNearDAppTransactionBatch,
@@ -275,6 +280,8 @@ type PendingNearExecution = StoredSwapReview &
     sourceLabels?: readonly string[]
     planFingerprint?: string
     nativeDepositsYocto?: string
+    /** Set only when the sender did not exist at review. The batch cannot be signed. */
+    inactiveSenderFeeYocto?: string
   }>
 
 type DirectInput = Readonly<{
@@ -411,7 +418,7 @@ function parsePending(value: unknown): PendingNearExecution {
   const { record, review } = parseRheaReview(
     value,
     ['commands', 'signedTransactions'],
-    ['planFingerprint', 'sourceLabels', 'nativeDepositsYocto']
+    ['planFingerprint', 'sourceLabels', 'nativeDepositsYocto', 'inactiveSenderFeeYocto']
   )
   const batch = parseBatch(record)
   if (
@@ -425,13 +432,20 @@ function parsePending(value: unknown): PendingNearExecution {
     record.planFingerprint === undefined
       ? undefined
       : parseFingerprint(record.planFingerprint, 'Stored RHEA Swap NEAR plan fingerprint')
-  const nativeDepositsYocto =
-    record.nativeDepositsYocto === undefined
-      ? undefined
-      : readString(record.nativeDepositsYocto, 'Stored RHEA Swap NEAR deposits', 40)
-  if (nativeDepositsYocto !== undefined && !/^(?:0|[1-9][0-9]*)$/.test(nativeDepositsYocto)) {
-    throw new Error('Stored RHEA Swap NEAR deposits is invalid')
+  const readYocto = (value: unknown, label: string) => {
+    if (value === undefined) return undefined
+    const amount = readString(value, label, 40)
+    if (!/^(?:0|[1-9][0-9]*)$/.test(amount)) throw new Error(`${label} is invalid`)
+    return amount
   }
+  const nativeDepositsYocto = readYocto(
+    record.nativeDepositsYocto,
+    'Stored RHEA Swap NEAR deposits'
+  )
+  const inactiveSenderFeeYocto = readYocto(
+    record.inactiveSenderFeeYocto,
+    'Stored RHEA Swap NEAR fee'
+  )
   return Object.freeze({
     ...review,
     ...batch,
@@ -445,7 +459,8 @@ function parsePending(value: unknown): PendingNearExecution {
         }
       : {}),
     ...(planFingerprint === undefined ? {} : { planFingerprint }),
-    ...(nativeDepositsYocto === undefined ? {} : { nativeDepositsYocto })
+    ...(nativeDepositsYocto === undefined ? {} : { nativeDepositsYocto }),
+    ...(inactiveSenderFeeYocto === undefined ? {} : { inactiveSenderFeeYocto })
   })
 }
 async function fingerprintBatch(fingerprints: readonly string[]): Promise<string> {
@@ -470,6 +485,7 @@ export interface BatchOptions {
     | 'assertExpectedChain'
     | 'getAccessKey'
     | 'getAccount'
+    | 'getFinalBlock'
     | 'getGasPrice'
     | 'getNativeTransferCostConfig'
     | 'getTransactionStatus'
@@ -727,6 +743,9 @@ export function createBatchExecution(options: BatchOptions) {
     service: options.service,
     build: buildQuoted,
     async beforeSign(pending, stationPaysGas) {
+      if (pending.inactiveSenderFeeYocto !== undefined) {
+        throw new Error('NEAR account is not active. Fund it with Gas Station and review again.')
+      }
       await verifyCommands(pending)
       const { quoteHandle, sender, binding, planFingerprint } = pending
       const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
@@ -964,7 +983,7 @@ export function createBatchExecution(options: BatchOptions) {
     quoteHandle: string,
     binding: RheaSwapTransactionBinding,
     mode: 'main' | 'private',
-    prepareOptions?: Readonly<{ stationPaysGas?: boolean }>
+    prepareOptions?: Readonly<{ stationPaysGas?: boolean; allowInactiveSender?: boolean }>
   ) {
     const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
     const build = await options.service.readPreparedBuild(quoteHandle)
@@ -1030,11 +1049,18 @@ export function createBatchExecution(options: BatchOptions) {
     ) {
       await assertNativeNearBalance(sender, requests, prepareOptions?.stationPaysGas === true)
     }
-    const signed = await prepareNearSigningBatch(identity, requests)
-    const [account, costs] = await Promise.all([
+    const signed = await prepareNearSigningBatch(
+      identity,
+      requests,
+      prepareOptions?.stationPaysGas === true &&
+        prepareOptions.allowInactiveSender === true &&
+        allowsInactiveNearReview(context.chainAccount.scope.chainId, context.keyDomainSource)
+    )
+    const [existingAccount, costs] = await Promise.all([
       options.rpc.getAccount(sender),
       options.rpc.getNativeTransferCostConfig()
     ])
+    const account = existingAccount ?? (signed.inactiveSender ? { storageUsage: 0 } : null)
     if (
       !account ||
       !Number.isSafeInteger(account.storageUsage) ||
@@ -1074,7 +1100,8 @@ export function createBatchExecution(options: BatchOptions) {
       graphCreatedAt: now(),
       binding,
       planFingerprint: await fingerprintBatch([JSON.stringify(plan.transactions)]),
-      nativeDepositsYocto: attachedDepositsYocto.toString()
+      nativeDepositsYocto: attachedDepositsYocto.toString(),
+      ...(signed.inactiveSender ? { inactiveSenderFeeYocto: signed.maximumFeeYocto } : {})
     })
     return {
       pending,
@@ -1107,8 +1134,10 @@ export function createBatchExecution(options: BatchOptions) {
       readonly publicKey: string
       readonly kind: 'near-transaction' | 'pea-near-transaction'
     },
-    requests: readonly NearWrapTransaction[]
+    requests: readonly NearWrapTransaction[],
+    allowInactiveSender = false
   ): Promise<{
+    readonly inactiveSender: boolean
     readonly prepared: readonly Awaited<ReturnType<NearMultichainSigningClient['prepare']>>[]
     readonly commands: readonly PendingNearCommand[]
     readonly summaries: RheaSwapNearTransactionBatchReview['summaries']
@@ -1155,14 +1184,35 @@ export function createBatchExecution(options: BatchOptions) {
       costs,
       nearMlDsaExtraExecutionGas(identity.publicKey)
     ).toString()
-    if (!accessKey || accessKey.permission.kind !== 'full-access') {
+    // Without an account the batch is priced for review and never signed.
+    const inactiveSender =
+      !accessKey &&
+      allowInactiveSender &&
+      canActivateNearAccount(sender, identity.publicKey) &&
+      (await options.rpc.getAccount(sender)) === null
+    const signingKey = inactiveSender
+      ? (
+          await resolveNearTransactionSender({
+            signerId: sender,
+            publicKey: identity.publicKey,
+            account: null,
+            accessKey: null,
+            allowInactiveSender,
+            fullAccessMessage: '',
+            rpc: options.rpc
+          })
+        ).accessKey
+      : accessKey?.permission.kind === 'full-access'
+        ? accessKey
+        : null
+    if (!signingKey) {
       throw new Error(
         identity.kind === 'pea-near-transaction'
           ? NEAR_INCOGNITO_UNFUNDED_ERROR
           : 'RHEA Swap NEAR execution requires an active full-access key'
       )
     }
-    const baseNonce = BigInt(accessKey.nonce)
+    const baseNonce = BigInt(signingKey.nonce)
     if (baseNonce + BigInt(requests.length) > MAXIMUM_U64) {
       throw new Error('RHEA Swap NEAR access-key nonce is exhausted')
     }
@@ -1179,7 +1229,7 @@ export function createBatchExecution(options: BatchOptions) {
             signerId: sender,
             receiverId: request.receiverId,
             nonce: (baseNonce + BigInt(index) + 1n).toString(),
-            blockHash: accessKey.blockHash,
+            blockHash: signingKey.blockHash,
             actions: Object.freeze(
               request.actions.map(action =>
                 action.type === 'transfer'
@@ -1215,6 +1265,7 @@ export function createBatchExecution(options: BatchOptions) {
     }
     const fingerprints = prepared.map(command => command.payloadFingerprint.digestHex)
     return Object.freeze({
+      inactiveSender,
       prepared,
       commands: Object.freeze(
         prepared.map(command =>
@@ -1847,9 +1898,16 @@ export function createBatchExecution(options: BatchOptions) {
   return {
     ...quoted,
     direct,
-    /** Native NEAR attached to the prepared batch, including any wrapped swap amount. */
-    async readPendingNativeDeposits(quoteHandle: string): Promise<string | null> {
-      return (await options.pending.get(quoteHandle))?.nativeDepositsYocto ?? null
+    /** Native NEAR the prepared batch attaches, wrapped swap amount included, and its gas. */
+    async readPendingFunding(quoteHandle: string) {
+      const pending = await options.pending.get(quoteHandle)
+      if (pending?.nativeDepositsYocto === undefined) return null
+      return {
+        depositsRaw: pending.nativeDepositsYocto,
+        ...(pending.inactiveSenderFeeYocto === undefined
+          ? {}
+          : { inactiveSenderFeeRaw: pending.inactiveSenderFeeYocto })
+      }
     },
     readNearDirectNativeHold,
     readNearDirectNetworkFee,

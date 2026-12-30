@@ -31,6 +31,7 @@ import {
 } from '@/infrastructure/chains/near'
 import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { assertNearConfidentialDepositAddress } from './confidential-near-quote'
+import { allowsInactiveNearReview } from './native-transfer-controller'
 import {
   requireConfidentialPea,
   type ConfidentialSigningIdentity
@@ -50,6 +51,8 @@ export interface ConfidentialDepositPrepareInput {
   /** Quote origin. Bridge deposits require the catalog `1cs_v1:near:` id. */
   readonly originAssetId?: string
   readonly stationPaysGas?: boolean
+  /** Review only. The plan for an inactive NEAR sender cannot be confirmed. */
+  readonly allowInactiveSender?: boolean
 }
 
 export interface ConfidentialDepositConfirmation {
@@ -375,6 +378,9 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
       asset: ReturnType<typeof nearShieldDepositAsset>
     }>
   ): Promise<PreparedNearConfidentialDeposit> {
+    const allowInactiveSender =
+      input.allowInactiveSender === true &&
+      allowsInactiveNearReview(input.chainId, input.identity.context.keyDomainSource)
     if (binding.asset.kind === 'wrap') {
       const prepared = await this.prepareIntentsDeposit({
         chainId: 'near:mainnet',
@@ -386,7 +392,8 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
         wrapShortfall: binding.asset.wrapShortfall,
         ...(binding.asset.wrapShortfall ? { wrappedBalanceRaw: '0' } : {}),
         rpc: this.rpc,
-        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(allowInactiveSender ? { allowInactiveSender: true } : {})
       })
       if (
         prepared.kind !== 'intents-deposit' ||
@@ -409,7 +416,8 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
       amountRaw: input.amountRaw,
       ...(input.originAssetId === undefined ? {} : { originAssetId: input.originAssetId }),
       rpc: this.rpc,
-      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(allowInactiveSender ? { allowInactiveSender: true } : {})
     })
     if (
       !fungibleDepositMatchesQuote(

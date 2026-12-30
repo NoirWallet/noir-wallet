@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
-import { readNearGasStationFunding, type NearGasStationFundingAction } from './near-funding-client'
+import { waitForDelayOrAbort } from '@/lib/async-utils'
+import {
+  readNearGasStationFunding,
+  type NearGasStationFundingAction,
+  type NearGasStationFundingQuote
+} from './near-funding-client'
+
+const RETRY_DELAYS_MS = [1_000, 2_000]
 
 export function useNearGasStationFunding(
   action: NearGasStationFundingAction | null,
@@ -7,40 +14,40 @@ export function useNearGasStationFunding(
 ): {
   readonly amountRaw: string | null
   readonly sourceAddress: string | null
+  /** Null until this action's sender has been read. */
+  readonly accountActive: boolean | null
   readonly loading: boolean
 } {
-  const [amountRaw, setAmountRaw] = useState<string | null>(null)
-  const [sourceAddress, setSourceAddress] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [settled, setSettled] = useState<{
+    readonly actionKey: string
+    readonly quote: NearGasStationFundingQuote | null
+  } | null>(null)
   const actionKey = action ? JSON.stringify(action) : ''
 
   useEffect(() => {
     if (!enabled || !action) {
-      setAmountRaw(null)
-      setSourceAddress(null)
-      setLoading(false)
+      setSettled(null)
       return
     }
-    let cancelled = false
-    setLoading(true)
-    void readNearGasStationFunding(action)
-      .then(result => {
-        if (cancelled) return
-        setAmountRaw(result.amountRaw)
-        setSourceAddress(result.sourceAddress)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setAmountRaw(null)
-        setSourceAddress(null)
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
+    const controller = new AbortController()
+    const { signal } = controller
+    void (async () => {
+      let quote: NearGasStationFundingQuote | null = null
+      for (let attempt = 0; !signal.aborted; attempt += 1) {
+        quote = await readNearGasStationFunding(action).catch(() => null)
+        if (quote || attempt >= RETRY_DELAYS_MS.length) break
+        await waitForDelayOrAbort(RETRY_DELAYS_MS[attempt], signal)
+      }
+      if (!signal.aborted) setSettled({ actionKey, quote })
+    })()
+    return () => controller.abort()
   }, [actionKey, enabled])
 
-  return { amountRaw, sourceAddress, loading }
+  const current = settled?.actionKey === actionKey ? settled : null
+  return {
+    amountRaw: settled?.quote?.amountRaw ?? null,
+    sourceAddress: settled?.quote?.sourceAddress ?? null,
+    accountActive: current?.quote?.accountActive ?? null,
+    loading: enabled && actionKey !== '' && current === null
+  }
 }

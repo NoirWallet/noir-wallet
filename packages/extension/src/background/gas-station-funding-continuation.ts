@@ -36,6 +36,8 @@ export interface GasStationFundingContinuationDeps {
   readonly combined: CombinedEvmSwap | null
   readonly confidential: () => ConfidentialFundingCoordinator | null
   readonly openHardwareSignTab: (transactionId: string) => Promise<void>
+  /** Resolves once the funded account can sign, which takes a moment when funding created it. */
+  readonly waitForNearAccount: (accountId: string) => Promise<void>
 }
 
 function originHash(graph: {
@@ -565,6 +567,11 @@ export async function continueGasStationFunding(
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   await assertContinuationScope(task, deps)
+  if (task.chainId.startsWith('near:')) {
+    await deps.waitForNearAccount(task.recipient)
+    // The wallet can lock or switch accounts during the wait.
+    await assertContinuationScope(task, deps)
+  }
   if (task.expiresAt <= deps.now()) {
     throw new Error('The reviewed transaction expired. Review it again.')
   }

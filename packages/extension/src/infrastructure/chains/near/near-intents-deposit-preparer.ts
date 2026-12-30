@@ -32,6 +32,7 @@ import {
   nearSpendableNativeYocto
 } from '@/core/chains/near/near-native-reserve'
 
+import { resolveNearTransactionSender } from './near-inactive-sender'
 import { encodeNearFunctionArgs } from './near-rpc-codecs'
 import {
   nearExpectedNetworkFeeFromConfig,
@@ -64,6 +65,8 @@ export interface PrepareNearConfidentialFungibleDepositInput {
   readonly rpc: PrepareNearIntentsDepositInput['rpc']
   readonly signal?: AbortSignal
   readonly stationPaysGas?: boolean
+  /** Review only. Describes an inactive implicit sender with a transaction that cannot be signed. */
+  readonly allowInactiveSender?: boolean
 }
 
 export interface PreparedNearConfidentialFungibleDeposit {
@@ -109,6 +112,7 @@ export interface PrepareNearIntentsDepositInput {
     | 'assertExpectedChain'
     | 'getAccount'
     | 'getAccessKey'
+    | 'getFinalBlock'
     | 'getGasPrice'
     | 'getNativeTransferCostConfig'
     | 'getFungibleTokenBalance'
@@ -117,6 +121,8 @@ export interface PrepareNearIntentsDepositInput {
   >
   readonly signal?: AbortSignal
   readonly stationPaysGas?: boolean
+  /** Review only. Describes an inactive implicit sender with a transaction that cannot be signed. */
+  readonly allowInactiveSender?: boolean
 }
 
 export interface PreparedNearIntentsDeposit {
@@ -237,8 +243,8 @@ export async function prepareNearIntentsDeposit(
 
   await input.rpc.assertExpectedChain(input.signal)
   const [
-    sender,
-    accessKey,
+    senderAccount,
+    senderAccessKey,
     gasPriceRaw,
     costs,
     wrappedBalance,
@@ -253,21 +259,20 @@ export async function prepareNearIntentsDeposit(
     input.rpc.isFungibleTokenAccountRegistered(WRAP_NEAR_CONTRACT_ID, signerId, input.signal),
     input.rpc.isTransferRecipientRegistered(WRAP_NEAR_CONTRACT_ID, depositAddress, input.signal)
   ])
-  if (sender === null) {
-    throw new NearTransferError('sender-not-found', 'NEAR sender account was not found')
-  }
-  if (accessKey === null) {
-    throw new NearTransferError(
-      'access-key-not-found',
-      'The derived NEAR access key is not registered'
-    )
-  }
-  if (accessKey.permission.kind !== 'full-access') {
-    throw new NearTransferError(
-      'access-key-not-full-access',
-      'NEAR Intents deposits require a full-access key'
-    )
-  }
+  const {
+    active,
+    account: sender,
+    accessKey
+  } = await resolveNearTransactionSender({
+    signerId,
+    publicKey,
+    account: senderAccount,
+    accessKey: senderAccessKey,
+    allowInactiveSender: input.stationPaysGas === true && input.allowInactiveSender === true,
+    fullAccessMessage: 'NEAR Intents deposits require a full-access key',
+    rpc: input.rpc,
+    signal: input.signal
+  })
   if (
     wrappedBalance.contractId !== WRAP_NEAR_CONTRACT_ID ||
     wrappedBalance.accountId !== signerId
@@ -343,8 +348,9 @@ export async function prepareNearIntentsDeposit(
     maximumFee + storageReserve + plan.nativeAttachedYocto,
     'NEAR total debit'
   )
-  // Attached wrap and storage deposits are principal. Gas Station never covers them.
-  if (plan.nativeAttachedYocto > balance) {
+  // Attached wrap and storage deposits are principal. Gas Station only funds the storage deposits
+  // of an account it creates, never the wrapped amount.
+  if (active ? plan.nativeAttachedYocto > balance : plan.wrapAmountYocto > 0n) {
     throw new NearTransferError(
       'insufficient-funds',
       formatNearBalanceShortage(balance.toString(), totalRequired.toString())
@@ -793,11 +799,8 @@ export async function estimateNearConfidentialDepositDebit(
     input.rpc.getAccount(signerId, input.signal),
     input.rpc.getNativeTransferCostConfig(input.signal)
   ])
-  if (sender === null) {
-    throw new NearTransferError('sender-not-found', 'NEAR sender account was not found')
-  }
   const storageReserve = nearAccountStorageReserveYocto(
-    BigInt(sender.storageUsage),
+    BigInt(sender?.storageUsage ?? 0),
     parseUnsigned(costs.storageAmountPerByteRaw, MAXIMUM_U128, 'NEAR storage amount per byte')
   )
   return Object.freeze({
@@ -827,7 +830,7 @@ export async function prepareNearConfidentialFungibleDeposit(
   if (amount === 0n) throw new Error('NEAR fungible deposit amount must be greater than zero')
 
   await input.rpc.assertExpectedChain(input.signal)
-  const [sender, accessKey, gasPriceRaw, costs, tokenBalance, recipientRegistered] =
+  const [senderAccount, senderAccessKey, gasPriceRaw, costs, tokenBalance, recipientRegistered] =
     await Promise.all([
       input.rpc.getAccount(signerId, input.signal),
       input.rpc.getAccessKey(signerId, publicKey, input.signal),
@@ -836,21 +839,20 @@ export async function prepareNearConfidentialFungibleDeposit(
       input.rpc.getFungibleTokenBalance(contractId, signerId, input.signal),
       input.rpc.isTransferRecipientRegistered(contractId, depositAddress, input.signal)
     ])
-  if (sender === null) {
-    throw new NearTransferError('sender-not-found', 'NEAR sender account was not found')
-  }
-  if (accessKey === null) {
-    throw new NearTransferError(
-      'access-key-not-found',
-      'The derived NEAR access key is not registered'
-    )
-  }
-  if (accessKey.permission.kind !== 'full-access') {
-    throw new NearTransferError(
-      'access-key-not-full-access',
-      'NEAR fungible deposits require a full-access key'
-    )
-  }
+  const {
+    active,
+    account: sender,
+    accessKey
+  } = await resolveNearTransactionSender({
+    signerId,
+    publicKey,
+    account: senderAccount,
+    accessKey: senderAccessKey,
+    allowInactiveSender: input.stationPaysGas === true && input.allowInactiveSender === true,
+    fullAccessMessage: 'NEAR fungible deposits require a full-access key',
+    rpc: input.rpc,
+    signal: input.signal
+  })
   if (tokenBalance.contractId !== contractId || tokenBalance.accountId !== signerId) {
     throw new Error('NEAR token balance does not match the signer')
   }
@@ -909,8 +911,9 @@ export async function prepareNearConfidentialFungibleDeposit(
     'NEAR total debit'
   )
   const senderBalance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
-  // Storage deposits attached to the token transfer are principal, not Gas.
-  if (plan.nativeAttachedYocto > senderBalance) {
+  // Storage deposits attached to the token transfer are principal, not Gas. Gas Station only funds
+  // them for an account it creates.
+  if (active && plan.nativeAttachedYocto > senderBalance) {
     throw new NearTransferError(
       'insufficient-funds',
       'NEAR balance cannot cover the fungible deposit fee and storage reserve'

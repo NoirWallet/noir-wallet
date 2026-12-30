@@ -236,6 +236,7 @@ type QuoteInput = {
   binding: RheaSwapTransactionBinding
   mode: 'main' | 'private'
   stationPaysGas?: boolean
+  allowInactiveSender?: boolean
 }
 export function createRheaSwapExecution<Pending extends StoredSwapReview, Review>(
   options: Omit<
@@ -246,19 +247,14 @@ export function createRheaSwapExecution<Pending extends StoredSwapReview, Review
       handle: string,
       binding: RheaSwapTransactionBinding,
       mode: QuoteInput['mode'],
-      options?: Readonly<{ stationPaysGas?: boolean }>
+      options?: Pick<QuoteInput, 'stationPaysGas' | 'allowInactiveSender'>
     ) => Promise<{ pending: Pending; review: Review }>
   }
 ) {
   const action = createSwapExecution<Pending, Review, RheaSwapSignedOrderResult, QuoteInput>({
     ...options,
-    build: (handle, { binding, mode, stationPaysGas }) =>
-      options.build(
-        handle,
-        binding,
-        mode,
-        stationPaysGas === true ? { stationPaysGas: true } : undefined
-      )
+    build: (handle, { binding, mode, ...prepareOptions }) =>
+      options.build(handle, binding, mode, prepareOptions)
   })
   return {
     ...action,
@@ -266,7 +262,7 @@ export function createRheaSwapExecution<Pending extends StoredSwapReview, Review
       quoteHandle: string,
       bindingValue: unknown,
       mode: unknown = 'main',
-      prepareOptions?: Readonly<{ stationPaysGas?: boolean }>
+      prepareOptions?: Pick<QuoteInput, 'stationPaysGas' | 'allowInactiveSender'>
     ) {
       if (mode !== 'main' && mode !== 'private')
         throw new Error('RHEA Swap execution mode is invalid')
@@ -275,7 +271,8 @@ export function createRheaSwapExecution<Pending extends StoredSwapReview, Review
       return action.prepare(quoteHandle, {
         binding,
         mode,
-        ...(prepareOptions?.stationPaysGas === true ? { stationPaysGas: true } : {})
+        ...(prepareOptions?.stationPaysGas === true ? { stationPaysGas: true } : {}),
+        ...(prepareOptions?.allowInactiveSender === true ? { allowInactiveSender: true } : {})
       })
     }
   }

@@ -126,7 +126,7 @@ test('send copy names the key, the account, and the key list', () => {
   )
   assert.equal(
     english('send.nearAccountUnavailable'),
-    "This NEAR account isn't available for sending."
+    "This NEAR account isn't active yet. Receive NEAR to activate it."
   )
   assert.equal(english('send.manageKeys'), 'Manage keys')
 })

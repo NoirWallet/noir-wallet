@@ -1525,6 +1525,7 @@ export function ConfidentialSendForm({
           }
           submissionTitle={feeState?.submission?.submissionTitle}
           submissionDescription={feeState?.submission?.submissionDescription}
+          submissionAmount={feeState?.submission?.submissionAmount}
           cancelDisabled={false}
           preparing={refreshingReview}
           onCancel={() => void cancelReview()}

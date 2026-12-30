@@ -76,6 +76,11 @@ export {
   type PrepareNearTokenTransferInput
 } from './near-transfer-preparer'
 export {
+  assertNearTransactionSignable,
+  canActivateNearAccount,
+  isNearPlaceholderNonce
+} from './near-inactive-sender'
+export {
   parsePreparedNearLendingSupply,
   type PreparedNearLendingSupply
 } from './near-lending-supply-preparer'

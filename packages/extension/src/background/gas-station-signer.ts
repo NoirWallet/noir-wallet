@@ -25,6 +25,7 @@ import {
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToBase64 } from '@/lib/bytes'
+import { GasStationBindingFailure } from '@/lib/gas-station-binding-failure'
 import {
   isGasStationNearProof,
   isGasStationNearSignature,
@@ -115,7 +116,12 @@ async function assertGasStationNearFullAccessKey(
   const matched = chainKeys.find(
     key => key.permission === 'full-access' && sameNearChainPublicKey(key.publicKey, publicKey)
   )
-  if (!matched) throw new Error('NEAR Gas Station requires a FullAccess key')
+  if (!matched) {
+    throw new GasStationBindingFailure(
+      'near-key-unavailable',
+      'NEAR Gas Station requires a FullAccess key'
+    )
+  }
 }
 
 async function locateGasStationNearSigner(input: {
@@ -199,7 +205,10 @@ export async function resolvePrimaryGasStationSigner(
 }> {
   const snapshot = await readActiveStorageV2Snapshot(storage)
   if (!snapshot?.manifest.activeAccount) {
-    throw new Error('Active account changed during Gas Station signing')
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'Active account changed during Gas Station signing'
+    )
   }
   const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot, network)
   return {
@@ -221,7 +230,10 @@ export async function resolveActiveGasStationSigner(
   const snapshot = await readActiveStorageV2Snapshot(storage)
   const active = snapshot?.manifest.activeAccount
   if (!snapshot || !active || active.keyDomainId !== keyDomainId) {
-    throw new Error('Active account changed during Gas Station signing')
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'Active account changed during Gas Station signing'
+    )
   }
   return resolveGasStationSignerFromSnapshot(snapshot, keyDomainId, active.accountId, network)
 }
@@ -238,7 +250,10 @@ export async function resolveGasStationWalletSigner(
 }> {
   const snapshot = await readActiveStorageV2Snapshot(storage)
   if (!snapshot?.manifest.activeAccount) {
-    throw new Error('Active account changed during Gas Station signing')
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'Active account changed during Gas Station signing'
+    )
   }
   return {
     keyDomainId,
@@ -483,7 +498,10 @@ async function assertWalletSignerUnchanged(
     (await credentialSession.getCredentialBinding(wallet.keyDomainId)).globalUnlockEpoch !==
       unlockEpoch
   ) {
-    throw new Error('Wallet session changed during Gas Station signing')
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'Wallet session changed during Gas Station signing'
+    )
   }
 }
 
@@ -501,7 +519,10 @@ async function signResolvedGasStationIdentity(
 ): Promise<GasStationIdentityProof> {
   const binding = await credentialSession.getCredentialBinding(wallet.keyDomainId)
   if (binding.globalUnlockEpoch !== input.globalUnlockEpoch) {
-    throw new Error('Wallet session changed during Gas Station signing')
+    throw new GasStationBindingFailure(
+      'account-changed',
+      'Wallet session changed during Gas Station signing'
+    )
   }
   if (wallet.signer.kind === 'zec') {
     try {

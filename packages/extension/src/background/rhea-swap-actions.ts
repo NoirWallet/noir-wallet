@@ -124,7 +124,7 @@ export function createRheaSwapActions(
       handle: string,
       binding: RheaSwapTransactionBinding,
       mode: unknown,
-      options?: Readonly<{ stationPaysGas?: boolean }>
+      options?: Readonly<{ stationPaysGas?: boolean; allowInactiveSender?: boolean }>
     ) {
       const { build } = await readBoundSwapBuild(service, binding)
       const action = resolve(build.execution.kind)
@@ -133,8 +133,8 @@ export function createRheaSwapActions(
         review: await action.execution.prepare(handle, binding, mode, options)
       }
     },
-    async readNearPendingDeposits(handle: string) {
-      return batch ? batch.readPendingNativeDeposits(handle) : null
+    async readNearPendingFunding(handle: string) {
+      return batch ? batch.readPendingFunding(handle) : null
     },
     async confirm(
       handle: string,

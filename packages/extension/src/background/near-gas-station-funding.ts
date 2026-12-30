@@ -1,13 +1,17 @@
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { nearPublicKeyFromImplicitAccountId, parseNearAccountId } from '@/core/chains/near'
 import { nearConfidentialDepositFeeAttachedYocto } from '@/core/chains/near/near-intents-deposit-actions'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
-import { shareInFlight } from '@/lib/async-utils'
+import { shareInFlight, waitForDelayOrAbort } from '@/lib/async-utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import {
   createConfiguredNearRpcClient,
-  parsePreparedNearConfidentialDeposit
+  parsePreparedNearConfidentialDeposit,
+  type NearReadRpc
 } from '@/infrastructure/chains/near'
-import { calculateNearGasFunding } from '@/popup/pages/gas-station/gas-panel/requirement'
+import {
+  calculateNearActivationFunding,
+  calculateNearGasFunding
+} from '@/popup/pages/gas-station/gas-panel/requirement'
 import type { Network } from '@/types'
 import type { QuoteRequest } from '@/core/services/rhea-swap/rhea-swap-protocol'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
@@ -24,6 +28,8 @@ export type NearGasStationFundingAction =
 export interface NearGasStationFundingResult {
   readonly amountRaw: string
   readonly sourceAddress: string
+  /** False until the account exists on chain. Only Gas Station can pay then. */
+  readonly accountActive: boolean
 }
 
 interface NearTransferPrincipalDebit {
@@ -31,11 +37,22 @@ interface NearTransferPrincipalDebit {
   readonly wrapAmountRaw?: string
 }
 
+interface ActionPrincipal {
+  readonly sender: string
+  /** Native amount or wrap, plus attached deposits. */
+  readonly nativePrincipal: string
+  readonly spendsNative: boolean
+  /** Missing until the transaction is prepared. */
+  readonly maximumFee?: string
+}
+
 interface NearGasStationFundingDependencies {
   readonly network: Network
   readonly isUnavailable: () => boolean
   readonly readQuote: (quoteHandle: string) => Promise<Readonly<{ request: QuoteRequest }>>
-  readonly readPendingSwapDeposits: (quoteHandle: string) => Promise<string | null>
+  readonly readPendingSwapFunding: (
+    quoteHandle: string
+  ) => Promise<{ readonly depositsRaw: string; readonly inactiveSenderFeeRaw?: string } | null>
   readonly readPendingNearTransfer: (transactionId: string) => Promise<{
     readonly graph: {
       readonly root: {
@@ -45,7 +62,7 @@ interface NearGasStationFundingDependencies {
         }
       }
     }
-    readonly debit: NearTransferPrincipalDebit
+    readonly debit: NearTransferPrincipalDebit & { readonly maximumFeeRaw: string }
   } | null>
   readonly readConfidentialPlan: (planId: string) => Promise<ConfidentialFundingPlan>
   readonly readEndpointSettings?: () => Promise<unknown>
@@ -131,15 +148,18 @@ export function confidentialPlanNativePrincipalRaw(
 async function resolveActionPrincipal(
   action: NearGasStationFundingAction,
   dependencies: NearGasStationFundingDependencies
-): Promise<{ sender: string; nativePrincipal: string }> {
+): Promise<ActionPrincipal> {
   if (action.kind === 'rhea-swap') {
     const { request } = await dependencies.readQuote(action.quoteHandle)
     if (request.fromChain !== 'near') throw new Error('NEAR Gas Station quote is unavailable')
     // Before a batch is prepared only the quoted amount is known. Funding re-reads the prepared batch.
-    const deposits = await dependencies.readPendingSwapDeposits(action.quoteHandle)
+    const pending = await dependencies.readPendingSwapFunding(action.quoteHandle)
+    const spendsNative = isNativeNearQuote(request)
     return {
       sender: parseNearAccountId(request.sender),
-      nativePrincipal: deposits ?? (isNativeNearQuote(request) ? request.amountIn : '0')
+      nativePrincipal: pending?.depositsRaw ?? (spendsNative ? request.amountIn : '0'),
+      spendsNative,
+      maximumFee: pending?.inactiveSenderFeeRaw
     }
   }
   if (action.kind === 'near-transfer') {
@@ -153,16 +173,27 @@ async function resolveActionPrincipal(
     }
     return {
       sender: parseNearAccountId(sender),
-      nativePrincipal: nearTransferNativePrincipalRaw(assetId, amountRaw, pending.debit)
+      nativePrincipal: nearTransferNativePrincipalRaw(assetId, amountRaw, pending.debit),
+      spendsNative:
+        assetId.endsWith('/slip44:397') || BigInt(pending.debit.wrapAmountRaw ?? '0') > 0n,
+      maximumFee: pending.debit.maximumFeeRaw
     }
   }
   const plan = await dependencies.readConfidentialPlan(action.planId)
   if (!plan.source.chainId.startsWith('near:')) {
     throw new Error('NEAR Gas Station plan is unavailable')
   }
+  const prepared = plan.preparedDeposit
+    ? parsePreparedNearConfidentialDeposit(plan.preparedDeposit.preparedTransfer)
+    : null
+  const { chainId, assetId, protocolAssetId } = plan.source
   return {
     sender: parseNearAccountId(plan.source.address),
-    nativePrincipal: confidentialPlanNativePrincipalRaw(plan)
+    nativePrincipal: confidentialPlanNativePrincipalRaw(plan),
+    spendsNative: prepared
+      ? prepared.kind === 'intents-deposit' && BigInt(prepared.wrapAmountYocto) > 0n
+      : isNativeNearAsset(chainId, assetId, protocolAssetId),
+    maximumFee: prepared?.maximumFeeYocto
   }
 }
 
@@ -170,27 +201,87 @@ export async function readNearGasStationFunding(
   action: NearGasStationFundingAction,
   dependencies: NearGasStationFundingDependencies
 ): Promise<NearGasStationFundingResult> {
-  const { sender, nativePrincipal } = await resolveActionPrincipal(action, dependencies)
+  const { sender, nativePrincipal, spendsNative, maximumFee } = await resolveActionPrincipal(
+    action,
+    dependencies
+  )
   const settings = dependencies.readEndpointSettings
     ? await dependencies.readEndpointSettings()
     : undefined
   const network = resolveNearRuntimeNetworkConfig(dependencies.network, settings)
   const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
-  const [account, gasPriceYocto, costs] = await Promise.all([
-    rpc.getAccount(sender),
-    rpc.getGasPrice(),
-    rpc.getNativeTransferCostConfig()
-  ])
-  if (!account) throw new Error('NEAR account is unavailable')
+  const [account, gasPriceYocto] = await Promise.all([rpc.getAccount(sender), rpc.getGasPrice()])
+  if (!account) {
+    if (spendsNative) throw new Error('Insufficient native balance for transaction principal')
+    return Object.freeze({
+      sourceAddress: sender,
+      accountActive: false,
+      amountRaw: calculateNearActivationFunding({
+        attachedDeposits: nativePrincipal,
+        maximumNetworkFee: maximumFee ?? '0',
+        gasPriceYocto
+      })
+    })
+  }
   return Object.freeze({
     sourceAddress: sender,
+    accountActive: true,
     amountRaw: calculateNearGasFunding({
       nativeBalance: account.amountRaw,
       nativePrincipal,
-      gasPriceYocto,
-      minimumGasPurchasePriceYocto: costs.minGasPurchasePriceRaw
+      gasPriceYocto
     })
   })
+}
+
+const ACTIVATION_TIMEOUT_MS = 60_000
+const ACTIVATION_POLL_MS = 1_500
+
+/**
+ * Settlement can be reported before the RPC serves the account it created, and the account can be
+ * visible before its key. A new account holds only its implicit key, so any other listed key means
+ * an established account that replaced it.
+ */
+export async function waitForNearAccount(
+  accountIdValue: string,
+  rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey' | 'listAccessKeys'>,
+  options: Readonly<{
+    now?: () => number
+    delay?: (ms: number) => Promise<void>
+  }> = {}
+): Promise<void> {
+  const accountId = parseNearAccountId(accountIdValue)
+  if (!/^[0-9a-f]{64}$/.test(accountId)) return
+  const { now = Date.now, delay = waitForDelayOrAbort } = options
+  const publicKey = nearPublicKeyFromImplicitAccountId(accountId)
+  const deadline = now() + ACTIVATION_TIMEOUT_MS
+  for (;;) {
+    try {
+      if (await rpc.getAccount(accountId)) {
+        if (await rpc.getAccessKey(accountId, publicKey)) return
+        const { keys } = await rpc.listAccessKeys(accountId)
+        if (keys.length > 0 && keys.every(key => key.publicKey !== publicKey)) return
+      }
+    } catch {
+      // A failed read says nothing about activation, so keep polling until the deadline.
+    }
+    if (now() >= deadline) {
+      throw new Error('The NEAR account is not active yet. Review the transaction again.')
+    }
+    await delay(ACTIVATION_POLL_MS)
+  }
+}
+
+export async function waitForConfiguredNearAccount(
+  accountId: string,
+  network: Network,
+  readEndpointSettings: () => Promise<unknown>
+): Promise<void> {
+  const config = resolveNearRuntimeNetworkConfig(network, await readEndpointSettings())
+  return waitForNearAccount(
+    accountId,
+    createConfiguredNearRpcClient({ chainId: config.chainId, rpcUrl: config.rpcUrl })
+  )
 }
 
 export function handleNearGasStationFundingMessage(

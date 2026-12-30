@@ -33,13 +33,17 @@ export async function runGasStationFunding(
 ): Promise<GasStationFundingOutcome> {
   const { sessionKey, t } = input
   const release = () =>
-    setNetworkFeeFunding(sessionKey, { phase: null, status: null, taskId: null })
+    setNetworkFeeFunding(sessionKey, { phase: null, status: null, taskId: null, amount: null })
   let taskId = readNetworkFeeSession(sessionKey).fundingTaskId
   let finished: GasStationFundingTask | null = null
   try {
     if (!taskId) {
       if (!input.start) return { error: t('gasStation.gasRequestIncomplete') }
-      setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING' })
+      setNetworkFeeFunding(sessionKey, {
+        phase: 'funding',
+        status: 'PENDING',
+        amount: input.start.amount
+      })
       taskId = (await client.start(input.start)).id
       setNetworkFeeFunding(sessionKey, { phase: 'funding', status: 'PENDING', taskId })
     }
@@ -47,7 +51,8 @@ export async function runGasStationFunding(
       setNetworkFeeFunding(sessionKey, {
         phase:
           task.status === 'submitting' || task.gasStatus === 'SETTLED' ? 'submitting' : 'funding',
-        status: task.gasStatus
+        status: task.gasStatus,
+        amount: task.amount
       })
     })
     if (finished.status === 'failed') {

@@ -238,7 +238,7 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { calculatePrivateFundingSourceAmount } from '@/core/transactions/private-funding'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { getUnavailableSwapNetworks } from '@/popup/services/swap-catalog-loading'
-import { classifyError, InsufficientBalanceError } from '@/lib/errors'
+import { InsufficientBalanceError } from '@/lib/errors'
 import { evmWalletClient, EvmWalletClientError } from '@/popup/services/evm-wallet-client'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { estimateNearNativeSwapMaximum } from '@/popup/services/transfer-maximum'
@@ -300,7 +300,6 @@ import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   getSwapSubmissionErrorMessage,
-  getSwapPrepareRequoteMessage,
   isSwapAwaitingBroadcastMessage,
   retrySwapRead,
   rheaSwapClient,
@@ -313,10 +312,13 @@ function nearBatchSigningReview(
   return review && (review.kind === 'batch' || review.kind === 'exchange') ? review : null
 }
 import {
+  getSwapQuoteRetryLabel,
   NO_SWAP_ROUTE_NOTICE,
   presentNearBalanceShortage,
   readNearBalanceShortage,
-  SWAP_PROVIDER_UNAVAILABLE
+  SWAP_APPROVAL_FAILED,
+  SWAP_PROVIDER_UNAVAILABLE,
+  SWAP_QUOTE_EXPIRED
 } from '@/popup/services/swap-quote-error-message'
 import {
   intentsAssetManagerClient,
@@ -4082,7 +4084,7 @@ function SwapWorkflow({
       if (hasInsufficientFunds || preparingReview.current) return
       let resultToReview = finalized?.quote ?? quoteResult
       if (finalized && !isRheaSwapQuoteFresh(finalized.quote)) {
-        swap.setQuoteError(t('swap.quoteExpired'))
+        swap.setQuoteError(SWAP_QUOTE_EXPIRED)
         setQuoteRetryable(true)
         return
       }
@@ -4165,10 +4167,14 @@ function SwapWorkflow({
       if (feeTierOverride) setNetworkFeeTier(feeTierOverride)
       const requestSequence = ++quoteRequestSequence.current
       const requestId = createDebugRequestId('swap-prepare')
-      let failedStage = 'discard-previous-preparation'
-      const measure = <T,>(stage: string, operation: () => Promise<T>): Promise<T> => {
-        failedStage = stage
-        return traceDebugStage(requestId, stage, operation)
+      let failedStage = ''
+      const measure = async <T,>(stage: string, operation: () => Promise<T>): Promise<T> => {
+        try {
+          return await traceDebugStage(requestId, stage, operation)
+        } catch (error) {
+          failedStage = stage
+          throw error
+        }
       }
       const measureRead = <T,>(stage: string, read: () => Promise<T>): Promise<T> =>
         measure(
@@ -4440,18 +4446,19 @@ function SwapWorkflow({
             await rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
           await discardPreparedQuoteTransfer()
           if (requestSequence !== quoteRequestSequence.current) return
-          const quoteFailure =
-            ordinarySwapRequested &&
-            (failedStage === 'refresh-review-quote' || failedStage === 'rhea-prepare')
-              ? getRheaSwapQuoteFailure(error)
-              : null
           if (recoveringApproval) {
-            const message = quoteFailure?.message ?? getRheaSwapErrorMessage(error)
+            const message = getRheaSwapErrorMessage(error)
             setApprovalRecovery(current => current && { ...current, error: message })
             return
           }
-          const requoteMessage = getSwapPrepareRequoteMessage(failedStage, error)
-          if (requoteMessage && requestKey && !omniSelected && !finalized) {
+          const { message, retryable, requote, feeShortfall } = getRheaSwapQuoteFailure(error, {
+            stage: failedStage,
+            ordinarySwap: ordinarySwapRequested,
+            quote: resultToReview,
+            quoteKey: newlyQuoted ? requestKey : liveQuoteKey,
+            requestKey
+          })
+          if (requote && !omniSelected && !finalized) {
             const retry = prepareRequoteKey.current !== requestKey
             prepareRequoteKey.current = requestKey
             reviewAfterQuoteRefresh.current = retry
@@ -4467,24 +4474,19 @@ function SwapWorkflow({
             swap.setDepositAddress('')
             if (retry) setQuoteRefreshTick(current => current + 1)
             else {
-              if (viewStep === 'review') setTransferPreparationError(requoteMessage)
-              else swap.setQuoteError(requoteMessage)
-              setQuoteRetryable(true)
+              if (viewStep === 'review') setTransferPreparationError(message)
+              else swap.setQuoteError(message)
+              setQuoteRetryable(retryable)
             }
             return
           }
           if (isPrivateFunding) {
             setIsPrivateFundingSubmitting(false)
           }
-          const message = quoteFailure?.message ?? getRheaSwapErrorMessage(error)
           if (
-            ordinarySwapRequested &&
+            feeShortfall &&
             executionSourceMode === 'main' &&
             viewStep === 'input' &&
-            failedStage === 'evm-prepare-contract-call' &&
-            error instanceof EvmWalletClientError &&
-            error.code === 'insufficient-funds' &&
-            error.shortfallRaw &&
             !newlyQuoted &&
             resultToReview
           ) {
@@ -4498,7 +4500,7 @@ function SwapWorkflow({
             setLiveQuoteKey(null)
             swap.setAmountOut('')
             swap.setQuoteError(message)
-            setQuoteRetryable(quoteFailure?.retryable ?? classifyError(error).retryable)
+            setQuoteRetryable(retryable)
           }
         }
         if (feeTierOverride || evmFeeEdit) throw new Error(getRheaSwapErrorMessage(error))
@@ -6660,6 +6662,7 @@ function SwapWorkflow({
 
   const retryInputQuote = () => {
     if (swap.quoteError === SWAP_PROVIDER_UNAVAILABLE) inputQuote.selectedProvider.current = null
+    if (swap.quoteError === SWAP_APPROVAL_FAILED) prepareRequoteKey.current = null
     reviewAfterQuoteRefresh.current =
       prepareRequoteKey.current === liveQuoteRequest?.key
         ? createSwapQuoteRefreshTarget(liveQuoteRequest)
@@ -7597,6 +7600,7 @@ function SwapWorkflow({
             submitting={reviewSubmitting}
             submissionTitle={stationSubmission?.submissionTitle}
             submissionDescription={stationSubmission?.submissionDescription}
+            submissionAmount={stationSubmission?.submissionAmount}
             cancelDisabled={false}
             onCancel={
               publicPrivacySendRequested ? returnFromPublicPrivacySend : handleReturnToInput
@@ -7654,6 +7658,7 @@ function SwapWorkflow({
             submitting={reviewSubmitting}
             submissionTitle={stationSubmission?.submissionTitle}
             submissionDescription={stationSubmission?.submissionDescription}
+            submissionAmount={stationSubmission?.submissionAmount}
             cancelDisabled={false}
             reviewedQuoteReady={reviewedQuoteReady}
             quoteExpired={reviewExpired}
@@ -7739,6 +7744,7 @@ function SwapWorkflow({
           submitting={reviewSubmitting}
           submissionTitle={stationSubmission?.submissionTitle}
           submissionDescription={stationSubmission?.submissionDescription}
+          submissionAmount={stationSubmission?.submissionAmount}
           preparationError={transferPreparationError}
           onRetryPreparation={retryPreparation}
           confirmLabel={
@@ -8376,9 +8382,7 @@ function SwapWorkflow({
         retryQuoteLabel={
           canRetryWithLowFee && !reverseError
             ? t('swap.lowFee')
-            : swap.quoteError === SWAP_PROVIDER_UNAVAILABLE
-              ? t('swap.findProviders')
-              : undefined
+            : getSwapQuoteRetryLabel(swap.quoteError, t)
         }
         onGetQuote={() => {
           if (omniSelected && quoteResult) omni.start(quoteResult.quoteHandle)

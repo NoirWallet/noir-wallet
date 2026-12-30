@@ -11,6 +11,7 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { GasStationBindingFailure } from '@/lib/gas-station-binding-failure'
 import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/lib/gas-station-signing'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 import type { Network } from '@/types'
@@ -178,7 +179,12 @@ export function selectGasStationNearSigner(input: {
         sameNearChainPublicKey(chainKey.publicKey, walletKey.publicKey)
     )
   })
-  if (usable.length === 0) throw new Error('NEAR Gas Station requires a FullAccess key')
+  if (usable.length === 0) {
+    throw new GasStationBindingFailure(
+      'near-key-unavailable',
+      'NEAR Gas Station requires a FullAccess key'
+    )
+  }
   if (input.primaryPublicKey) {
     const primary = usable.find(key =>
       sameNearChainPublicKey(input.primaryPublicKey as string, key.publicKey)

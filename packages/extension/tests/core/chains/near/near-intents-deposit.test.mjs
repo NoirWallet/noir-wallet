@@ -36,6 +36,7 @@ import {
   estimateNearConfidentialDepositDebit,
   estimateNearConfidentialDepositNetworkFee,
   formatNearBalanceShortage,
+  isNearPlaceholderNonce,
   parsePreparedNearConfidentialFungibleDeposit,
   parsePreparedNearTransfer,
   prepareNearConfidentialFungibleDeposit,
@@ -1192,6 +1193,43 @@ test('previews the NEAR cluster network fee without an access key', async () => 
     false
   )
   expect(BigInt(registeredFee) < NEAR_FT_TRANSFER_GAS * minimumGasPrice).toBe(true)
+})
+
+test('reviews an inactive sender for token deposits but not for a native wrap', async () => {
+  const inactive = wrapped => ({
+    ...rpc({ calls: [], balance: '0', wrapped, registered: new Map() }),
+    getAccount: async () => null,
+    getAccessKey: async () => null,
+    getFinalBlock: async () => ({ hash: blockHash, height: 10 })
+  })
+  const base = {
+    chainId,
+    accountIndex: 4,
+    signerId,
+    publicKey,
+    depositAddress,
+    amountRaw: '100000',
+    stationPaysGas: true,
+    allowInactiveSender: true
+  }
+  const wNear = { ...base, wrapShortfall: false, rpc: inactive('100000') }
+  const token = { ...base, assetId: usdtAssetId, rpc: inactive('100000') }
+  for (const prepared of [
+    await prepareNearIntentsDeposit(wNear),
+    await prepareNearConfidentialFungibleDeposit(token)
+  ]) {
+    expect(isNearPlaceholderNonce(prepared.transaction.nonce)).toBe(true)
+    expect(prepared.storageReserveYocto).toBe('0')
+  }
+  await expect(
+    prepareNearIntentsDeposit({ ...base, wrappedBalanceRaw: '0', rpc: inactive('0') })
+  ).rejects.toMatchObject({ code: 'insufficient-funds' })
+  for (const blocked of [
+    prepareNearIntentsDeposit({ ...wNear, allowInactiveSender: undefined }),
+    prepareNearConfidentialFungibleDeposit({ ...token, stationPaysGas: undefined })
+  ]) {
+    await expect(blocked).rejects.toMatchObject({ code: 'sender-not-found' })
+  }
 })
 
 test('defers only the Gas check when stationPaysGas is set and still rejects a principal shortfall', async () => {
