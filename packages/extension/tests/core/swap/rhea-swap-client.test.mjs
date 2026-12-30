@@ -665,6 +665,24 @@ test('tells the user they rejected a swap signature', () => {
   )
 })
 
+test('tells the user a Ledger confirmation timed out instead of a generic failure', () => {
+  const timeout =
+    'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+  expect(
+    getSwapSubmissionErrorMessage(new Error('Ledger request expired. Review this action again.'))
+  ).toBe(timeout)
+  expect(getSwapSubmissionErrorMessage(new Error(timeout))).toBe(timeout)
+  expect(
+    getSwapSubmissionErrorMessage(new Error('RHEA Swap review is unavailable or expired'))
+  ).toBe('The review expired. Review this action again.')
+  expect(getSwapSubmissionErrorMessage(new Error('Signing request expired'))).toBe(
+    'The review expired. Review this action again.'
+  )
+  expect(getSwapSubmissionErrorMessage(new Error('RHEA Swap quote expired'))).toBe(
+    'Quote expired. Get a new quote.'
+  )
+})
+
 test('tells the user a signed swap is still being submitted', () => {
   expect(
     getSwapSubmissionErrorMessage(

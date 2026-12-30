@@ -1,6 +1,16 @@
 import type { MessageCatalog } from '../translator'
 
 export const signingMessages = {
+  ledgerConfirmationTimedOut: [
+    'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.',
+    'Ledger 확인 시간이 초과되었습니다. Ledger에서 요청을 완료하거나 거부한 뒤 이 작업을 다시 검토하세요.',
+    'Ledger 確認已逾時。請在 Ledger 上完成或拒絕該請求，然後重新檢閱此操作。'
+  ],
+  reviewExpired: [
+    'The review expired. Review this action again.',
+    '검토가 만료되었습니다. 이 작업을 다시 검토하세요.',
+    '檢閱已過期。請重新檢閱此操作。'
+  ],
   contractCreation: ['Contract creation', '컨트랙트 생성', '建立合約'],
   contractCreationDetail: [
     'This transaction creates a contract instead of calling an existing address.',

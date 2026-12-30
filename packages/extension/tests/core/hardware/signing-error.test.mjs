@@ -2,10 +2,17 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { signingFailureMessage } from '../../../src/popup/services/signing-error.ts'
 
+const LEDGER_CONFIRMATION_TIMED_OUT =
+  'Ledger confirmation timed out. Finish or reject the request on your Ledger, then review this action again.'
+
 it('recognizes signing failures without classifying unrelated protocol errors as device failures', () => {
   assert.equal(
     signingFailureMessage(new Error('Ledger request expired. Review this action again.')),
-    'Ledger request expired. Review this action again.'
+    LEDGER_CONFIRMATION_TIMED_OUT
+  )
+  assert.equal(
+    signingFailureMessage(new Error(LEDGER_CONFIRMATION_TIMED_OUT)),
+    LEDGER_CONFIRMATION_TIMED_OUT
   )
   assert.equal(
     signingFailureMessage(new Error('Ledger signing was cancelled')),

@@ -33,6 +33,7 @@ import {
   presentNearBalanceShortage,
   readNearBalanceShortage
 } from '@/popup/services/swap-quote-error-message'
+import { presentSigningTimeout } from '@/popup/services/signing-error'
 import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-panel/submission'
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
@@ -543,7 +544,10 @@ export function SwapReviewView({
           <NearAccessKeyUnavailableNotice message={preparationError} className="mt-3" />
         ) : preparationError ? (
           <TransactionNotice
-            message={presentNearBalanceShortage(preparationError, t)}
+            message={presentSigningTimeout(
+              presentNearBalanceShortage(preparationError, t) ?? preparationError,
+              t
+            )}
             tone={nearBalanceShortage ? 'warning' : 'error'}
             className="mt-3"
           />

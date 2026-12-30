@@ -771,6 +771,14 @@ export class NearMultichainSigningClient {
     )
   }
 
+  refreshExpiry(
+    keyDomainId: KeyDomainId,
+    commandId: SigningCommandId,
+    deadlineAt?: number
+  ): number | null {
+    return this.commands.refreshExpiry(keyDomainId, commandId, deadlineAt)
+  }
+
   async cancel(
     keyDomainId: KeyDomainId,
     commandId: SigningCommandId,

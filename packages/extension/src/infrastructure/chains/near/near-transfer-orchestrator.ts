@@ -92,6 +92,11 @@ export interface NearTransferSigningPort {
     commandId: SigningCommandId,
     signal?: AbortSignal
   ) => Promise<void>
+  readonly refreshExpiry?: (
+    keyDomainId: ChainAccount['scope']['keyDomainId'],
+    commandId: SigningCommandId,
+    deadlineAt?: number
+  ) => number | null
 }
 
 export interface NearTransferOrchestratorOptions {
@@ -516,6 +521,7 @@ export class NearTransferOrchestrator {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('NEAR signing request expired')
     }
+    this.signer.refreshExpiry?.(pending.scope.keyDomainId, pending.signingCommandId)
     const currentGraph = await this.requireReviewGraph(pending)
     if (!(await this.pendingIntegrityMatchesGraph(pending, currentGraph))) {
       await this.failAwaitingApproval(pending, input.signal)

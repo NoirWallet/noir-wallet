@@ -320,6 +320,7 @@ import {
   SWAP_PROVIDER_UNAVAILABLE,
   SWAP_QUOTE_EXPIRED
 } from '@/popup/services/swap-quote-error-message'
+import { presentSigningTimeout } from '@/popup/services/signing-error'
 import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
@@ -7547,7 +7548,11 @@ function SwapWorkflow({
                 />
               ) : transferPreparationError ? (
                 <TransactionNotice
-                  message={presentNearBalanceShortage(transferPreparationError, t)}
+                  message={presentSigningTimeout(
+                    presentNearBalanceShortage(transferPreparationError, t) ??
+                      transferPreparationError,
+                    t
+                  )}
                   tone={readNearBalanceShortage(transferPreparationError) ? 'warning' : 'error'}
                   className="mt-3"
                 />

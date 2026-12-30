@@ -5,6 +5,7 @@ import {
   type NearWalletRuntimeErrorCode
 } from '@/core/chains/near'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
+import { isLedgerSigningExpiryMessage } from '@/lib/signing-timeout'
 import { parseSigningSummary, type NearTransactionSummary } from '@/core/keyring/domain'
 import {
   getTransactionProtocolIntentKind,
@@ -137,10 +138,13 @@ function parseRuntimeError(value: unknown): NearWalletClientError {
     throw new NearWalletClientError('invalid-response', 'Invalid NEAR runtime error')
   }
   const canonical = createNearWalletRuntimeError(record.code as NearWalletRuntimeErrorCode)
-  if (record.message !== canonical.message) {
+  if (
+    record.message !== canonical.message &&
+    !(canonical.code === 'expired' && isLedgerSigningExpiryMessage(record.message))
+  ) {
     throw new NearWalletClientError('invalid-response', 'Invalid NEAR runtime error')
   }
-  return new NearWalletClientError(canonical.code, canonical.message)
+  return new NearWalletClientError(canonical.code, record.message)
 }
 
 function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {

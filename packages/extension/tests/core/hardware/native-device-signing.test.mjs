@@ -368,6 +368,68 @@ it('binds NEAR transaction and NEP-413 signatures to the registered public key',
   await client.destroy()
 })
 
+it('gives a NEAR hardware command a five-minute window and refreshes it at confirm', async () => {
+  const chainId = parseChainId('near:mainnet').id
+  const nearKey = `ed25519:${utils.serialize.base_encode(publicKey)}`
+  const address = Buffer.from(publicKey).toString('hex')
+  const account = {
+    accountId,
+    path: "m/44'/397'/0'/0'/0'",
+    publicKey: nearKey,
+    address
+  }
+  const payload = {
+    kind: 'near-transaction',
+    chainId,
+    accountIndex: 0,
+    transaction: {
+      chainId,
+      accountIndex: 0,
+      signerId: address,
+      receiverId: 'recipient.near',
+      nonce: '1',
+      blockHash: utils.serialize.base_encode(new Uint8Array(32).fill(8)),
+      actions: [{ type: 'transfer', depositYocto: '1000' }]
+    }
+  }
+  let current = 1_000
+  let seenExpiry
+  const client = new NearMultichainSigningClient({
+    credentials,
+    now: () => current,
+    device: {
+      resolveAccount: async () => account,
+      requestSignature: async (request, binding) => {
+        seenExpiry = binding.expiresAt
+        await binding.validate()
+        const digest = new Uint8Array(
+          await crypto.subtle.digest('SHA-256', Buffer.from(request.payloadBase64, 'base64'))
+        )
+        return {
+          kind: request.kind,
+          publicKey: nearKey,
+          signatureBase64: Buffer.from(ed25519.sign(digest, privateKey)).toString('base64')
+        }
+      }
+    }
+  })
+  const prepared = await client.prepare(keyDomainId, payload)
+  assert.equal(prepared.expiresAt, current + 5 * 60_000)
+  current = prepared.expiresAt - 1
+  const refreshed = client.refreshExpiry(keyDomainId, prepared.commandId, current + 60_000)
+  assert.equal(refreshed, current + 60_000)
+  const signed = await client.confirm(keyDomainId, prepared.commandId)
+  assert.equal(signed.kind, 'signed-payload')
+  assert.equal(seenExpiry, current + 60_000)
+  const expired = await client.prepare(keyDomainId, {
+    ...payload,
+    transaction: { ...payload.transaction, nonce: '2' }
+  })
+  current = expired.expiresAt
+  assert.throws(() => client.refreshExpiry(keyDomainId, expired.commandId), /expired/)
+  await client.destroy()
+})
+
 it('resumes the original Solana device request once with its original expiry and account', async () => {
   const chainId = parseChainId('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1').id
   const address = encodeSolanaBase58(publicKey)

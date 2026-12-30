@@ -480,7 +480,8 @@ export interface BatchOptions {
     | 'reportSubmission'
     | 'discard'
   >
-  readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
+  readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'> &
+    Partial<Pick<NearMultichainSigningClient, 'refreshExpiry'>>
   readonly rpc: Pick<
     NearReadRpc,
     | 'assertExpectedChain'
@@ -717,6 +718,17 @@ export function createBatchExecution(options: BatchOptions) {
   async function signNext(pending: Pending, signal: AbortSignal) {
     const index = pending.signedTransactions.length
     const command = pending.commands[index]
+    const deadlineAt = 'binding' in pending ? pending.binding.expiresAt : undefined
+    const refreshed = options.signer.refreshExpiry?.(
+      pending.scope.keyDomainId,
+      command.commandId,
+      deadlineAt
+    )
+    if (typeof refreshed === 'number' && refreshed > pending.expiresAt) {
+      pending = { ...pending, expiresAt: deadlineAt === undefined ? refreshed : pending.expiresAt }
+      if ('binding' in pending) await options.pending.put(pending)
+      else await options.directPending.put(pending)
+    }
     const signed = await options.signer.confirm(
       pending.scope.keyDomainId,
       command.commandId,
@@ -1096,7 +1108,7 @@ export function createBatchExecution(options: BatchOptions) {
       }),
       signedTransactions: [],
       payloadFingerprint: signed.payloadFingerprint,
-      expiresAt: Math.min(binding.expiresAt, signed.expiresAt),
+      expiresAt: binding.expiresAt,
       graphSuffix: createId(),
       graphCreatedAt: now(),
       binding,

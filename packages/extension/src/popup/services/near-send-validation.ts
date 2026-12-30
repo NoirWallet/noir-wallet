@@ -42,11 +42,10 @@ function literal(message: string): NearSendPrepareNotice {
 }
 
 export function getNearSendApprovalError(error: unknown): string {
+  const signing = signingFailureMessage(error)
+  if (signing) return signing
   if (error instanceof NearWalletClientError && error.code === 'expired') {
     return 'The NEAR review expired. Prepare the transfer again.'
   }
-  return (
-    signingFailureMessage(error) ??
-    'The transaction could not be signed. Prepare the transfer again and retry.'
-  )
+  return 'The transaction could not be signed. Prepare the transfer again and retry.'
 }

@@ -32,6 +32,15 @@ test('a missing NEAR account stays account-unavailable', () => {
   expect(mapNearWalletRuntimeError(new Error('no usable NEAR ChainAccount'))).toEqual(ACCOUNT)
 })
 
+test('a Ledger signing timeout keeps the Ledger expiry sentence', () => {
+  expect(
+    mapNearWalletRuntimeError(new Error('Ledger request expired. Review this action again.'))
+  ).toEqual({
+    code: 'expired',
+    message: 'Ledger request expired. Review this action again.'
+  })
+})
+
 test('a Ledger signature rejection stays user-rejected', () => {
   expect(mapNearWalletRuntimeError(new Error('Ledger request was cancelled'))).toEqual({
     code: 'user-rejected',

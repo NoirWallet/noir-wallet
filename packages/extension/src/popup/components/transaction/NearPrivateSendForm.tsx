@@ -51,6 +51,7 @@ import {
   describeNearSendPrepareError,
   getNearSendApprovalError
 } from '@/popup/services/near-send-validation'
+import { presentSigningTimeout } from '@/popup/services/signing-error'
 import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
 import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { buildPublicPrivateSendPath } from '@/popup/services/public-private-send-preview'
@@ -428,7 +429,7 @@ export function NearPrivateSendForm({
     } catch (caught) {
       const current = review
       setReview(null)
-      setError(textFailure(getNearSendApprovalError(caught)))
+      setError(textFailure(presentSigningTimeout(getNearSendApprovalError(caught), t)))
       void nearWalletClient.rejectTransfer(current.prepared.graph.root.id).catch(() => undefined)
     } finally {
       setApproving(false)
@@ -481,7 +482,7 @@ export function NearPrivateSendForm({
             } as NearTransferSubmission)
           }
         },
-        describeError: caught => getNearSendApprovalError(caught)
+        describeError: caught => presentSigningTimeout(getNearSendApprovalError(caught), t)
       }
     })
     if (funded?.error) setError(textFailure(funded.error))

@@ -1002,6 +1002,50 @@ test('External NEAR review binds the batch and shares concurrent confirmation', 
   expect(harness.calls.filter(call => call.startsWith('confirm:'))).toHaveLength(2)
 })
 
+test('NEAR batch review expiry follows the quote and refreshes each Ledger step', async () => {
+  const refreshes = []
+  let preparedIndex = 0
+  const harness = createHarness({
+    external: true,
+    signer: {
+      async prepare(_keyDomainId, payload) {
+        const index = preparedIndex++
+        const { signerId } = payload.transaction
+        const { summary, payloadBase64 } = await buildNearTransactionPayload(
+          payload,
+          /^[0-9a-f]{64}$/.test(signerId) ? implicitKey(signerId) : activeContext().publicKey,
+          signerId
+        )
+        return {
+          commandId: `command-near-${index}`,
+          chainId: 'near:mainnet',
+          operation: 'transaction',
+          summary,
+          payloadFingerprint: {
+            algorithm: 'sha256',
+            digestHex: fingerprints[index % fingerprints.length]
+          },
+          execution: { kind: 'external', request: { encoding: 'base64', value: payloadBase64 } },
+          expiresAt: 2_000
+        }
+      },
+      refreshExpiry(_keyDomainId, commandId, deadlineAt) {
+        refreshes.push({ commandId, deadlineAt })
+        return Math.min(4_000, deadlineAt ?? 4_000)
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  expect(review.expiresAt).toBe(binding().expiresAt)
+  await expect(
+    harness.coordinator.confirm(binding().quoteHandle, review.payloadFingerprint)
+  ).resolves.toMatchObject({ graph: { root: { status: 'confirming' } } })
+  expect(refreshes).toEqual([
+    { commandId: 'command-near-0', deadlineAt: binding().expiresAt },
+    { commandId: 'command-near-1', deadlineAt: binding().expiresAt }
+  ])
+})
+
 test('NEAR device signing confirms a persisted transaction-only fingerprint and the prior expanded fingerprint', async () => {
   for (const expanded of [false, true]) {
     const harness = createHarness({ external: true })

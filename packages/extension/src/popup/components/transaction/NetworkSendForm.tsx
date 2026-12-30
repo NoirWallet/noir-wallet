@@ -44,6 +44,7 @@ import {
   describeNearSendPrepareError,
   getNearSendApprovalError
 } from '@/popup/services/near-send-validation'
+import { presentSigningTimeout } from '@/popup/services/signing-error'
 import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
 import { useNavigate } from '@/popup/provider/Router'
 import {
@@ -129,7 +130,7 @@ export function NetworkSendForm(
             matchesReview: matchesSolanaReview,
             reviewSender: value => value.review.summary.fields.feePayer,
             prepareError: getSolanaSendPrepareError,
-            approvalError: getSolanaSendApprovalError
+            approvalError: error => presentSigningTimeout(getSolanaSendApprovalError(error), t)
           }}
         />
       )
@@ -292,7 +293,7 @@ function NearSendBranch({
             ) ?? { message }
           )
         },
-        approvalError: getNearSendApprovalError,
+        approvalError: error => presentSigningTimeout(getNearSendApprovalError(error), t),
         recipientSelection: {
           sendingAddress: account?.mainAccountId,
           disablePrivateExecutionAddresses: true,

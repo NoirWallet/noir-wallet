@@ -39,6 +39,8 @@ interface NativePayload {
   readonly accountIndex: number
 }
 
+export const HARDWARE_SIGNING_WINDOW_MS = 5 * 60_000
+
 interface Review<Request> {
   readonly request: Request
   readonly bytes: string
@@ -103,7 +105,7 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
         kind: 'external' as const,
         request: Object.freeze({ encoding: 'base64' as const, value: bytes })
       }),
-      expiresAt: now + 120_000
+      expiresAt: now + HARDWARE_SIGNING_WINDOW_MS
     })
     this.pending.set(commandId, {
       keyDomainId,
@@ -149,6 +151,29 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
       prepared,
       request: review.request
     }
+  }
+
+  refreshExpiry(domain: KeyDomainId, id: SigningCommandId, deadlineAt?: number): number | null {
+    const pending = this.pending.get(id)
+    if (!pending) return null
+    if (pending.keyDomainId !== domain) throw new Error('Signing scope changed')
+    const now = this.now()
+    if (
+      pending.prepared.expiresAt <= now ||
+      (deadlineAt !== undefined && (!Number.isSafeInteger(deadlineAt) || deadlineAt <= now))
+    ) {
+      throw new Error('Signing request expired')
+    }
+    const expiresAt = Math.min(
+      now + HARDWARE_SIGNING_WINDOW_MS,
+      deadlineAt ?? Number.POSITIVE_INFINITY
+    )
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+      throw new Error('Signing request expired')
+    }
+    const prepared = Object.freeze({ ...pending.prepared, expiresAt })
+    this.pending.set(id, { ...pending, prepared })
+    return expiresAt
   }
 
   async confirm(
