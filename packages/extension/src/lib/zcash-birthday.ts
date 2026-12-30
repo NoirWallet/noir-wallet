@@ -12,6 +12,12 @@ export function getUtcDayStartTimestamp(date: dayjs.Dayjs): number {
   return Math.floor(Date.UTC(date.year(), date.month(), date.date()) / 1_000)
 }
 
+export function getRecoveryDayStartTimestamp(date: dayjs.Dayjs): number {
+  // A remembered first-use date can be local, while a recorded birthday can be UTC.
+  const localStart = new Date(date.year(), date.month(), date.date()).getTime() / 1_000
+  return Math.min(localStart, getUtcDayStartTimestamp(date))
+}
+
 export function formatBirthdayDisplay(height: number, timestamp: number): string {
   const dateLabel = getBirthdayDateFromBlockTimestamp(timestamp)?.format('MMM D, YYYY')
   if (!dateLabel) return `#${height.toLocaleString()}`

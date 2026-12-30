@@ -1,5 +1,5 @@
 import type { Dayjs } from 'dayjs'
-import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
+import { getRecoveryDayStartTimestamp } from '@/lib/zcash-birthday'
 
 export type ImportZcashHistorySelection =
   | Readonly<{ mode: 'new' }>
@@ -45,7 +45,7 @@ export async function resolveZcashHistoryRecoveryDate(
   recoveryFloor: number,
   getBlockByTime: (timestamp: number) => Promise<number>
 ): Promise<number> {
-  const height = await getBlockByTime(getUtcDayStartTimestamp(date))
+  const height = await getBlockByTime(getRecoveryDayStartTimestamp(date))
   if (!Number.isSafeInteger(height) || height <= 0) {
     throw new Error('The Zcash network returned an invalid block height. Please try again.')
   }

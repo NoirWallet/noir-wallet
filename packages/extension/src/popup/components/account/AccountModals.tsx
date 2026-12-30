@@ -9,7 +9,7 @@ import dayjs from '@/lib/dayjs'
 import {
   formatBirthdayResyncHint,
   getBirthdayDateFromBlockTimestamp,
-  getUtcDayStartTimestamp,
+  getRecoveryDayStartTimestamp,
   type BirthdayHeightSource
 } from '@/lib/zcash-birthday'
 import { classifyError } from '@/lib/errors'
@@ -113,7 +113,7 @@ export function ResyncZcashContent({
         if (!syncDate) {
           height = resolvedHeight
         } else {
-          const timestamp = getUtcDayStartTimestamp(syncDate)
+          const timestamp = getRecoveryDayStartTimestamp(syncDate)
           height = await zcashWalletRuntimeClient.getBlockByTime(timestamp)
         }
       } else {
