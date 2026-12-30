@@ -74,4 +74,5 @@ export function buildSigningSummaryReviewModel(
 }
 
 export type { EvmReviewPresentationOptions } from './protocol-review'
+export { evmReviewLocalAccountsFromCatalog } from './protocol-review'
 export type { SigningSummaryReviewRow, SigningSummaryReviewSection } from './review-model'

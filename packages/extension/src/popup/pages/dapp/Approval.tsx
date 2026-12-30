@@ -93,9 +93,11 @@ import {
 import { parseNetworkFeeTier, type NetworkFeeTier } from '@/core/transactions/domain'
 import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { NETWORKS } from '@/config/networks'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { evmApprovalIconChain } from '@/config/icons'
 import { readDisplayedErc20MetadataList } from '@/core/chains/evm/displayed-erc20-metadata'
 import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
+import { evmReviewLocalAccountsFromCatalog } from '@/popup/services/signing-review'
 import {
   CopyFeedbackIcon,
   CopyToast,
@@ -227,6 +229,7 @@ export function Approval() {
   const currentWalletId = approvalBinding?.walletId ?? activeWalletId
   const {
     activeAccount: storageV2Account,
+    catalog,
     loading: accountNetworksLoading,
     refresh: refreshAccountNetworks
   } = useActiveAccountNetworks()
@@ -308,6 +311,7 @@ export function Approval() {
 
   const feeTier = useSettingsStore(state => state.feeTier)
   const setFeeTier = useSettingsStore(state => state.setFeeTier)
+  const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
 
   const isSend = action === 'sendTransaction'
   const isShield = action === 'shieldFunds'
@@ -1575,6 +1579,23 @@ export function Approval() {
     evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId
   )
   const evmDisplayTokenMetadata = readDisplayedErc20MetadataList(data.displayTokenMetadata)
+  const evmApprovalChainId = evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId
+  const catalogNativeCurrency = evmApprovalChainId
+    ? resolveEvmNetworkCatalog(currentNetwork, chainEndpointSettings).find(
+        network => network.chainId === evmApprovalChainId
+      )?.nativeCurrency
+    : undefined
+  const evmNativeDecimals =
+    Number.isSafeInteger(data.nativeCurrency?.decimals) &&
+    data.nativeCurrency.decimals >= 0 &&
+    data.nativeCurrency.decimals <= 255
+      ? data.nativeCurrency.decimals
+      : (catalogNativeCurrency?.decimals ?? 18)
+  const evmNativeSymbol =
+    typeof data.nativeCurrency?.symbol === 'string'
+      ? data.nativeCurrency.symbol
+      : (catalogNativeCurrency?.symbol ?? 'Native')
+  const evmLocalAccounts = evmReviewLocalAccountsFromCatalog(catalog)
 
   const renderSigningReview = (review: ReactElement<SigningSummaryReviewProps>) => {
     if (accountNetworksLoading && storageV2Account === null) {
@@ -1626,8 +1647,10 @@ export function Approval() {
         source={{ kind: 'dapp', site }}
         accountMode={evmExecutionMode}
         evmPresentation={{
+          nativeCurrency: { symbol: evmNativeSymbol, decimals: evmNativeDecimals },
           tokenMetadata: evmTokenMetadata,
-          displayTokenMetadata: evmDisplayTokenMetadata
+          displayTokenMetadata: evmDisplayTokenMetadata,
+          localAccounts: evmLocalAccounts
         }}
         typedDataJson={typeof data.typedDataJson === 'string' ? data.typedDataJson : undefined}
         isSubmitting={isLoading}
@@ -1773,14 +1796,8 @@ export function Approval() {
   }
 
   if (isEvmTransaction && evmTransactionSummary) {
-    const nativeDecimals =
-      Number.isSafeInteger(data.nativeCurrency?.decimals) &&
-      data.nativeCurrency.decimals >= 0 &&
-      data.nativeCurrency.decimals <= 255
-        ? data.nativeCurrency.decimals
-        : 18
-    const nativeSymbol =
-      typeof data.nativeCurrency?.symbol === 'string' ? data.nativeCurrency.symbol : 'Native'
+    const nativeDecimals = evmNativeDecimals
+    const nativeSymbol = evmNativeSymbol
     const feeAmount = formatBaseUnitDecimalAmount(
       evmTransactionSummary.fields.maximumFeeWei,
       nativeDecimals
@@ -1805,7 +1822,8 @@ export function Approval() {
           nativeCurrency: { symbol: nativeSymbol, decimals: nativeDecimals },
           directContract: data.privacyRoute === 'direct-contract',
           tokenMetadata: evmTokenMetadata,
-          displayTokenMetadata: evmDisplayTokenMetadata
+          displayTokenMetadata: evmDisplayTokenMetadata,
+          localAccounts: evmLocalAccounts
         }}
         siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
         onEditSpendingCap={inlineSigningActive ? undefined : handleEvmApprovalAmountChange}
@@ -1985,6 +2003,7 @@ export function Approval() {
         data={data}
         domain={site.domain}
         pageUrl={site.pageUrl}
+        favicon={site.favicon}
         isLoading={isLoading}
         onDecision={approved => void handleDecision(approved)}
       />
@@ -1997,6 +2016,7 @@ export function Approval() {
         data={data}
         domain={site.domain}
         pageUrl={site.pageUrl}
+        favicon={site.favicon}
         isLoading={isLoading}
         onDecision={approved => void handleDecision(approved)}
       />
@@ -2009,6 +2029,7 @@ export function Approval() {
         data={data}
         domain={site.domain}
         pageUrl={site.pageUrl}
+        favicon={site.favicon}
         requestId={requestId}
         onCancel={() => void handleDecision(false)}
       />
@@ -2022,6 +2043,7 @@ export function Approval() {
         data={data}
         domain={site.domain}
         pageUrl={site.pageUrl}
+        favicon={site.favicon}
         isLoading={isLoading}
         onDecision={approved => void handleDecision(approved)}
       />

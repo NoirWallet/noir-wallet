@@ -13,6 +13,7 @@ import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed
 import {
   evmPersonalMessageReview,
   evmTypedDataReview,
+  formatEvmTypedDataMessageRows,
   type EvmReviewPresentationOptions
 } from './protocol-review'
 import type { SigningSummaryReviewPresentation, TokenAuthorizationReview } from './review-model'
@@ -238,7 +239,7 @@ function presentTypedData(
   t: Translator
 ): EvmDappConfirmation {
   const reviewed = evmTypedDataReview(summary, presentation, t)
-  const rows = messageRows(reviewed)
+  const rows = formatEvmTypedDataMessageRows(summary, presentation, t)
   const copyText = evmTypedDataJsonForDigest(summary, copy)
   if (decodeEvmPermitReview(summary) && reviewed.tokenAuthorization) {
     return {
