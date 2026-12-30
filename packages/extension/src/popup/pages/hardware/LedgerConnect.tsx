@@ -19,6 +19,7 @@ import {
 import { ledgerHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
 import {
   exportLedgerWalletAccounts,
+  ledgerCredentialAccounts,
   ledgerImportConfirmFamily,
   ledgerImportConfirmSteps,
   type LedgerConfirmStep
@@ -72,7 +73,10 @@ import { setActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-set
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
-import { ledgerNearImportedAccountIds } from '@/core/wallet/ledger-hardware-credential'
+import {
+  ledgerNearImportedAccountIds,
+  ledgerNewAccountDisplayName
+} from '@/core/wallet/ledger-hardware-credential'
 import type { Network } from '@/types'
 import {
   loadLedgerAccountCandidates,
@@ -203,32 +207,49 @@ function ledgerPrompt(t: Translator, app: string, interaction?: string): string 
 function ledgerImportedLookups(
   catalog: AccountNetworksCatalogView | null
 ): readonly LedgerImportedAccountLookup[] {
-  const wallets = new Map<string, LedgerImportedAccountLookup>()
-  for (const account of catalog?.accounts ?? []) {
+  return (catalog?.accounts ?? []).flatMap(account => {
     if (
       account.walletSource.kind !== 'hardware' ||
       account.walletSource.hardware.vendor !== 'ledger'
     ) {
-      continue
+      return []
     }
-    const chains = account.networks.flatMap(network =>
-      isLedgerChainFamily(network.chain.family)
-        ? [
-            {
-              family: network.chain.family,
-              addresses: network.addresses.map(item => item.value)
-            }
-          ]
-        : []
-    )
-    const existing = wallets.get(account.walletId)
-    wallets.set(account.walletId, {
-      walletId: account.walletId,
-      walletDisplayName: existing?.walletDisplayName ?? account.walletDisplayName,
-      chains: [...(existing?.chains ?? []), ...chains]
-    })
-  }
-  return [...wallets.values()]
+    return [
+      {
+        walletId: account.walletId,
+        accountDisplayName: account.accountDisplayName,
+        chains: account.networks.flatMap(network =>
+          isLedgerChainFamily(network.chain.family)
+            ? [
+                {
+                  family: network.chain.family,
+                  addresses: network.addresses.map(item => item.value)
+                }
+              ]
+            : []
+        )
+      }
+    ]
+  })
+}
+
+function ledgerConnectDefaultAccountName(
+  catalog: AccountNetworksCatalogView | null,
+  exported: { readonly credential: LedgerHardwareCredential } | null
+): string {
+  const increment = nextHardwareWalletName('ledger', catalog?.accounts ?? [])
+  if (!exported) return increment
+  const importAccounts = ledgerCredentialAccounts(exported.credential)
+  if (importAccounts.length === 0) return increment
+  const index = Math.min(...importAccounts.map(account => account.accountIndex))
+  return ledgerNewAccountDisplayName(
+    index,
+    importAccounts.filter(account => account.accountIndex === index),
+    {
+      requestedName: increment,
+      importAccounts
+    }
+  )
 }
 
 function selectedDuplicateWallet(
@@ -445,7 +466,7 @@ export function LedgerConnect() {
   const walletName =
     requestedAccount?.walletDisplayName ??
     newWalletName ??
-    nextHardwareWalletName('ledger', catalog?.accounts ?? [])
+    ledgerConnectDefaultAccountName(catalog, exported)
   const sharedIndexRead =
     existingCredential && accountIndex !== null
       ? readSharedLedgerIndex({
@@ -2010,7 +2031,7 @@ export function LedgerConnect() {
             </div>
             <div>
               <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
-                {t('account.walletName')}
+                {t('onboarding.accountName')}
               </label>
               <Input
                 id="ledger-wallet-name"

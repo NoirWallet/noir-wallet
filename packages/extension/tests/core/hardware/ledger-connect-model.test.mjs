@@ -20,17 +20,18 @@ test('accepts only canonical nonnegative ZIP-32 account indexes', () => {
 })
 
 test('new hardware wallet names advance per vendor and avoid existing names', () => {
-  const account = (walletId, walletDisplayName, vendor) => ({
+  const account = (walletId, walletDisplayName, vendor, accountDisplayName) => ({
     walletId,
     walletDisplayName,
+    accountDisplayName,
     walletSource: vendor ? { kind: 'hardware', hardware: { vendor } } : { kind: 'software' }
   })
   const accounts = [
-    account('ledger-a', 'Ledger Wallet 1', 'ledger'),
-    account('ledger-a', 'Ledger Wallet 1', 'ledger'),
-    account('ledger-b', 'Ledger Wallet 3', 'ledger'),
-    account('keystone-a', 'Keystone Wallet 2', 'keystone'),
-    account('software-a', 'Keystone Wallet 3')
+    account('ledger-a', 'Ledger Wallet 1', 'ledger', 'Ledger Wallet 1'),
+    account('ledger-a', 'Ledger Wallet 1', 'ledger', 'Ledger Wallet 1'),
+    account('ledger-b', 'Hidden old name', 'ledger', 'Ledger Wallet 3'),
+    account('keystone-a', 'Keystone Wallet 2', 'keystone', 'Account 1'),
+    account('software-a', 'Keystone Wallet 3', undefined, 'Keystone Wallet 3')
   ]
   expect(nextHardwareWalletName('ledger', accounts)).toBe('Ledger Wallet 4')
   expect(nextHardwareWalletName('keystone', accounts)).toBe('Keystone Wallet 4')

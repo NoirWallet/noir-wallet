@@ -529,6 +529,18 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                         {t('account.importPrivateKeyMenu')}
                       </Button>
                     )}
+                    {!collapsedGroups[entry.id] && entry.kind === 'ledger' && (
+                      <Button
+                        variant="ghost"
+                        className="h-[68px] w-full justify-start gap-2.5 rounded-none px-5 pb-[10px] pt-0 text-sm font-normal leading-[18px] text-foreground hover:bg-wallet-surface"
+                        onClick={() => openHardwareConnectTab('ledger')}
+                      >
+                        <span className="flex size-[30px] items-center justify-center rounded-md bg-wallet-selected">
+                          <Icon icon="lucide:plus" width={14} height={14} />
+                        </span>
+                        {t('hardware.connectLedger')}
+                      </Button>
+                    )}
                   </section>
                 ))}
 

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { ed25519 } from '@noble/curves/ed25519'
+import { HDKey } from '@scure/bip32'
 import { utils } from 'near-api-js'
 import { publicKeyToAddress } from 'viem/accounts'
+import { deriveLedgerBitcoinAddress } from '../../../src/lib/ledger/bitcoin-model.ts'
 import {
   createLedgerMultichainHardwareCredential,
   parseLedgerMultichainHardwareCredential
@@ -89,6 +91,32 @@ const nearAccount = {
   derivationPath: "m/44'/397'/0'/0'/1'",
   publicKey: `ed25519:${utils.serialize.base_encode(nearBytes)}`,
   address: Buffer.from(nearBytes).toString('hex')
+}
+const bitcoinMaster = HDKey.fromMasterSeed(new Uint8Array(32).fill(5))
+const bitcoinRoot = bitcoinMaster.derive("m/84'/0'/8'")
+const bitcoinReceive = deriveLedgerBitcoinAddress(
+  bitcoinRoot.publicExtendedKey,
+  'mainnet',
+  false,
+  0
+)
+const bitcoinAccount = {
+  family: 'bitcoin',
+  accountIndex: 0,
+  derivationPath: "m/84'/0'/8'",
+  network: 'mainnet',
+  xpub: bitcoinRoot.publicExtendedKey,
+  masterFingerprintHex: bitcoinMaster.fingerprint.toString(16).padStart(8, '0'),
+  publicKey: bitcoinReceive.publicKey,
+  address: bitcoinReceive.address
+}
+const zcashAccount = {
+  family: 'zcash',
+  accountIndex: 0,
+  derivationPath: "m/32'/133'/0'",
+  network: 'mainnet',
+  ufvk: 'uview1test-only',
+  accountHdIndex: 0
 }
 const credential = accounts =>
   createLedgerMultichainHardwareCredential({
@@ -665,7 +693,7 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
     input(credential([solanaAccount, { ...nearAccount, nearAccountId: 'alice.near' }]))
   )
   const mixedSnapshot = await mixedStorage.getSnapshot(mixed.generationId)
-  assert.equal(mixedSnapshot.accounts[0].displayName, 'Account 1')
+  assert.equal(mixedSnapshot.accounts[0].displayName, 'Ledger')
   assert.equal(nearChain(mixedSnapshot, 'alice.near').identity.value, 'alice.near')
   assert.deepEqual(
     nearAddresses(mixedSnapshot, 'alice.near').map(item => item.value),
@@ -682,10 +710,13 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
     storageRepository: extendStorage,
     now: () => 1_700_000_000_000
   })
-  const existing = await extendCoordinator.provision(input(credential([solanaAccount])))
+  const existing = await extendCoordinator.provision({
+    ...input(credential([solanaAccount])),
+    displayName: 'Ledger Wallet 1'
+  })
   assert.equal(
     (await extendStorage.getSnapshot(existing.generationId)).accounts[0].displayName,
-    'Account 1'
+    solanaAccount.address
   )
   const added = await extendCoordinator.provision({
     ...input(credential([solanaAccount, { ...nearAccount, nearAccountId: 'bob.near' }])),
@@ -693,13 +724,114 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
     anchorProof: solanaAccount
   })
   const addedSnapshot = await extendStorage.getSnapshot(added.generationId)
-  assert.equal(addedSnapshot.accounts[0].displayName, 'Account 1')
+  assert.equal(addedSnapshot.accounts[0].displayName, solanaAccount.address)
   assert.equal(nearChain(addedSnapshot, 'bob.near').identity.value, 'bob.near')
   assert.deepEqual(
     nearAddresses(addedSnapshot, 'bob.near').map(item => item.value),
     ['bob.near', nearAccount.address]
   )
   assert.equal(nearChain(addedSnapshot, 'bob.near').derivation.path, nearAccount.derivationPath)
+
+  const namedCoordinator = (storageRepository = new MemoryStorage()) =>
+    new LedgerHardwareProvisioningCoordinator({
+      credentialRepository: new InMemoryCredentialRepository(),
+      storageRepository,
+      now: () => 1_700_000_000_000
+    })
+  const evmStorage = new MemoryStorage()
+  const evmCreated = await namedCoordinator(evmStorage).provision({
+    ...input(credential([evmAccount])),
+    displayName: 'Ledger Wallet 1'
+  })
+  assert.equal(
+    (await evmStorage.getSnapshot(evmCreated.generationId)).accounts[0].displayName,
+    evmAccount.address
+  )
+  const bitcoinStorage = new MemoryStorage()
+  const bitcoinCreated = await namedCoordinator(bitcoinStorage).provision({
+    ...input(credential([bitcoinAccount])),
+    displayName: 'Ledger Wallet 1'
+  })
+  assert.equal(
+    (await bitcoinStorage.getSnapshot(bitcoinCreated.generationId)).accounts[0].displayName,
+    bitcoinAccount.address
+  )
+  const customStorage = new MemoryStorage()
+  const customCreated = await namedCoordinator(customStorage).provision({
+    ...input(credential([evmAccount])),
+    displayName: 'Desk Ledger'
+  })
+  assert.equal(
+    (await customStorage.getSnapshot(customCreated.generationId)).accounts[0].displayName,
+    'Desk Ledger'
+  )
+  const multiStorage = new MemoryStorage()
+  const multiCreated = await namedCoordinator(multiStorage).provision({
+    ...input(credential([evmAccount, solanaAccount])),
+    displayName: 'Ledger Wallet 2'
+  })
+  assert.equal(
+    (await multiStorage.getSnapshot(multiCreated.generationId)).accounts[0].displayName,
+    'Ledger Wallet 2'
+  )
+  const zcashStorage = new MemoryStorage()
+  const zcashCredential = credential([zcashAccount])
+  const zcashIdentity = await newLedgerZcashIdentity(zcashCredential, 0)
+  const zcashCreated = await namedCoordinator(zcashStorage).provision({
+    ...input(zcashCredential),
+    displayName: 'Ledger Wallet 1',
+    zcashProjection: {
+      accountId: zcashIdentity.accountId,
+      accountIndex: 0,
+      addresses: {
+        fullUnified: 'u1full-default',
+        shielded: 'u1shielded-default',
+        transparent: 't1default'
+      }
+    }
+  })
+  assert.equal(
+    (await zcashStorage.getSnapshot(zcashCreated.generationId)).accounts[0].displayName,
+    'Ledger Wallet 1'
+  )
+  const zcashCustomStorage = new MemoryStorage()
+  const zcashCustomCreated = await namedCoordinator(zcashCustomStorage).provision({
+    ...input(zcashCredential),
+    displayName: 'Cold Zcash',
+    zcashProjection: {
+      accountId: zcashIdentity.accountId,
+      accountIndex: 0,
+      addresses: {
+        fullUnified: 'u1full-default',
+        shielded: 'u1shielded-default',
+        transparent: 't1default'
+      }
+    }
+  })
+  assert.equal(
+    (await zcashCustomStorage.getSnapshot(zcashCustomCreated.generationId)).accounts[0].displayName,
+    'Cold Zcash'
+  )
+  const fanOutStorage = new MemoryStorage()
+  const fanOutCreated = await namedCoordinator(fanOutStorage).provision({
+    ...input(
+      credential([
+        solanaAccount,
+        { ...nearAccount, nearAccountId: 'alice.near' },
+        { ...nearAccount, accountIndex: 1, nearAccountId: 'bob.near' }
+      ])
+    ),
+    displayName: 'Ledger Wallet 1'
+  })
+  const fanOutSnapshot = await fanOutStorage.getSnapshot(fanOutCreated.generationId)
+  assert.equal(
+    fanOutSnapshot.accounts.find(account => account.accountIndex === 0).displayName,
+    'Ledger Wallet 1'
+  )
+  assert.equal(
+    fanOutSnapshot.accounts.find(account => account.accountIndex === 1).displayName,
+    'bob.near'
+  )
 
   const implicitStorage = new MemoryStorage()
   const implicit = await new LedgerHardwareProvisioningCoordinator({

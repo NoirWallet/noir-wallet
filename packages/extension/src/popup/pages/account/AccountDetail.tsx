@@ -385,7 +385,11 @@ function AccountDetails({
       }
     }
     const catalogHardwareRemoval = !wallet && isHardwareWallet
-    const removalName = catalogHardwareRemoval ? catalogWalletName : accountName
+    const removalName = isLedgerWallet
+      ? accountName
+      : catalogHardwareRemoval
+        ? catalogWalletName
+        : accountName
     const lastWalletNotice = catalogRemovesLastWallet
       ? ` ${t('account.removeLastWalletNotice')}`
       : ''
@@ -393,7 +397,9 @@ function AccountDetails({
       title: removesWallet ? t('account.removeWallet') : t('account.removeAccount'),
       message: wallet
         ? removesWallet
-          ? `${t('account.removeHardwareWarning', { name: wallet.name })}${lastWalletNotice}`
+          ? `${t('account.removeHardwareWarning', {
+              name: isLedgerWallet ? accountName : wallet.name
+            })}${lastWalletNotice}`
           : t('account.removeAccountWarning', { name: accountName })
         : catalogHardwareRemoval
           ? `${t('account.removeHardwareWarning', { name: removalName })}${lastWalletNotice}`

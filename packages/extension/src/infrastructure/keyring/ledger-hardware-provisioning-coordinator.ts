@@ -414,7 +414,11 @@ function buildSnapshot(
         accountIndex: parseAccountIndex(index),
         displayName: ledgerNewAccountDisplayName(
           index,
-          selected.filter(account => account.accountIndex === index)
+          selected.filter(account => account.accountIndex === index),
+          {
+            requestedName: displayName,
+            importAccounts: selected
+          }
         ),
         createdAt: timestamp
       })
