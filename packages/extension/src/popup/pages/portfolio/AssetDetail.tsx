@@ -30,6 +30,7 @@ import {
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
+import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { PageTabsList, PageTabsTrigger } from '@/popup/components/common/PageTabs'
 import { Tabs, TabsContent } from '@/popup/components/ui/tabs'
@@ -294,12 +295,13 @@ export function AssetDetail() {
     storageV2Account?.walletSource,
     currentWallet?.keySource
   )
+  const isInfoView = searchParams.get('view') === 'info'
   const lendingRate = useLendingMarketRate(
     currentNetwork === 'mainnet' &&
       requestedChainEnabled &&
       storageV2Account &&
       zcash.messageSigning &&
-      searchParams.get('view') !== 'info'
+      !isInfoView
       ? asset?.asset.id
       : undefined
   )
@@ -999,7 +1001,54 @@ export function AssetDetail() {
       </a>
     </div>
   ) : null
-  if (searchParams.get('view') === 'info') {
+  const tokenDetails = (
+    <dl className="space-y-1 text-sm">
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <dt className="shrink-0 text-muted">{t('portfolio.network')}</dt>
+        <dd className="flex min-w-0 items-center gap-2 text-right">
+          <ChainIcon
+            chain={chainAlias}
+            width={18}
+            height={18}
+            className="shrink-0"
+            showTooltip={false}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 wrap-anywhere">{chain.chain.displayName}</span>
+        </dd>
+      </div>
+      {contractAddress && (
+        <div className={isInfoView ? 'space-y-1 py-1' : 'flex items-center justify-between gap-3'}>
+          <dt className="shrink-0 text-muted">{t('portfolio.contractAddress')}</dt>
+          <dd className="min-w-0">
+            <button
+              type="button"
+              aria-label={t('portfolio.copyContractAddress')}
+              title={contractAddress}
+              onClick={() => void copyToClipboard(contractAddress, 'contract-address')}
+              className={cn(
+                'wallet-interactive flex min-h-8 max-w-full items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-primary',
+                isInfoView
+                  ? 'text-left font-mono hover:text-primary'
+                  : 'rounded-full bg-primary/10 px-3 text-primary hover:bg-primary/15'
+              )}
+            >
+              <span className="min-w-0 break-all">
+                {isInfoView ? contractAddress : formatSortAddress(contractAddress)}
+              </span>
+              <CopyFeedbackIcon copied={isCopied('contract-address')} className="shrink-0" />
+            </button>
+          </dd>
+        </div>
+      )}
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <dt className="text-muted">{t('networks.decimals')}</dt>
+        <dd>{asset.metadata.decimals}</dd>
+      </div>
+    </dl>
+  )
+
+  if (isInfoView) {
     return (
       <div className="page-container">
         <CopyToast show={showToast} error={copyFailed} message={t('portfolio.addressCopied')} />
@@ -1017,57 +1066,36 @@ export function AssetDetail() {
               <p className="text-sm text-muted">{formatSymbol(asset.metadata.symbol)}</p>
             </div>
           </div>
-          <dl className="divide-y divide-border/60">
-            <div className="flex justify-between gap-4 py-4 text-sm">
-              <dt className="text-muted">{t('portfolio.network')}</dt>
-              <dd>{chain.chain.displayName}</dd>
+          {tokenDetails}
+          {preferredBitcoinAddress && (
+            <div className="flex items-center gap-3 py-4">
+              <dl className="min-w-0 flex-1">
+                <dt className="text-xs text-muted">{t('portfolio.receiveAddress')}</dt>
+                <dd className="mt-2 break-all font-mono text-sm">
+                  {preferredBitcoinAddress.value}
+                </dd>
+              </dl>
+              <button
+                type="button"
+                aria-label={t('portfolio.copyNetworkAddress', { network: 'Bitcoin' })}
+                onClick={() =>
+                  void copyToClipboard(preferredBitcoinAddress.value, 'bitcoin-address')
+                }
+                className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
+              >
+                <CopyFeedbackIcon copied={isCopied('bitcoin-address')} />
+              </button>
+              <button
+                type="button"
+                aria-label={t('portfolio.receiveBitcoin')}
+                onClick={() => handleReceive()}
+                disabled={!canReceive}
+                className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
+              >
+                <Icon icon="lucide:chevron-right" width={17} height={17} />
+              </button>
             </div>
-            {preferredBitcoinAddress && (
-              <div className="flex items-center gap-3 py-4">
-                <div className="min-w-0 flex-1">
-                  <dt className="text-xs text-muted">{t('portfolio.receiveAddress')}</dt>
-                  <dd className="mt-2 break-all font-mono text-sm">
-                    {preferredBitcoinAddress.value}
-                  </dd>
-                </div>
-                <button
-                  type="button"
-                  aria-label={t('portfolio.copyNetworkAddress', { network: 'Bitcoin' })}
-                  onClick={() =>
-                    void copyToClipboard(preferredBitcoinAddress.value, 'bitcoin-address')
-                  }
-                  className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
-                >
-                  <CopyFeedbackIcon copied={isCopied('bitcoin-address')} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('portfolio.receiveBitcoin')}
-                  onClick={() => handleReceive()}
-                  disabled={!canReceive}
-                  className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
-                >
-                  <Icon icon="lucide:chevron-right" width={17} height={17} />
-                </button>
-              </div>
-            )}
-            {contractAddress && (
-              <div className="flex items-center gap-3 py-4">
-                <div className="min-w-0 flex-1">
-                  <dt className="text-xs text-muted">{t('portfolio.contractAddress')}</dt>
-                  <dd className="mt-2 break-all font-mono text-sm">{contractAddress}</dd>
-                </div>
-                <button
-                  type="button"
-                  aria-label={t('portfolio.copyContractAddress')}
-                  onClick={() => void copyToClipboard(contractAddress, 'contract-address')}
-                  className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
-                >
-                  <CopyFeedbackIcon copied={isCopied('contract-address')} />
-                </button>
-              </div>
-            )}
-          </dl>
+          )}
           {explorerUrl && (
             <a
               href={explorerUrl}
@@ -1559,6 +1587,11 @@ export function AssetDetail() {
             </div>
           </section>
         )}
+
+        <section className="space-y-2 border-t border-border py-4">
+          <h2 className="text-sm font-semibold">{t('portfolio.tokenDetails')}</h2>
+          {tokenDetails}
+        </section>
 
         {detailMode !== 'all' && (
           <section className="border-t border-border pt-4">
