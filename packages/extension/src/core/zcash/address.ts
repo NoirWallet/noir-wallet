@@ -251,6 +251,10 @@ export function resolveProviderPayment(
 ): { fundingSource: FundingSource; nu8: boolean } {
   const bonsaiRecipient = hasTransparentIncludingUnifiedEncoding(address, network)
   const recipient = bonsaiRecipient ? undefined : parseZcashRecipient(address, network)
+  // The recipient pattern alone lets a mistyped t1 or u1 address through; the checksum does not.
+  if (!isZcashPaymentAddress(address, network)) {
+    throw new Error('Invalid or unsupported Zcash recipient.')
+  }
   const nu8 = bonsaiRecipient || requested === 'bonsai'
   if (nu8 && memo) throw new Error('NU8 payments do not support a memo.')
   if (memo && !recipient?.supportsMemo) {

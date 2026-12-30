@@ -1,4 +1,4 @@
-import { parseZcashRecipient } from '@/core/zcash/address'
+import { isZcashPaymentAddress, parseZcashRecipient } from '@/core/zcash/address'
 import { english, type Translator } from '@/i18n/translator'
 import { WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
@@ -103,7 +103,11 @@ export function resolveZcashSendRecipientInput(input: string, network: Network) 
     return { recipient: null, formatError: null }
   }
   try {
-    return { recipient: parseZcashRecipient(trimmed, network, true), formatError: null }
+    const recipient = parseZcashRecipient(trimmed, network, true)
+    if (recipient.kind === 'address' && !isZcashPaymentAddress(recipient.address, network)) {
+      throw new Error('Invalid Zcash address checksum.')
+    }
+    return { recipient, formatError: null }
   } catch {
     return { recipient: null, formatError: 'Enter a valid Zcash address.' }
   }
