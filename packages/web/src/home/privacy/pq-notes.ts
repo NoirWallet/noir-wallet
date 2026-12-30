@@ -86,7 +86,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     hint: { label: 'Live in Noir', text: 'Transparent ZEC' },
     today:
       'since the NU8 upgrade on 17 Dec, transparent ZEC can sit at an address that only a quantum-safe signature can spend from. Shielded ZEC still uses today’s signatures.',
-    next: 'quantum-safe signing for shielded ZEC. In draft, no date.',
+    next: 'quantum-safe protection for shielded ZEC. It is proposed for the NU9 upgrade, with no date.',
     noir: 'Noir 2.2.1 was ready before Zcash activated the upgrade. If you’re moving ZEC out of Shield, the amount you move becomes public. Any ZEC you leave in Shield stays private.',
     meaning:
       'The upgrade covers transparent ZEC only. You can move ZEC to a new transparent address that needs a quantum-safe Bonsai signature to spend. Older transparent addresses and all shielded ZEC keep today’s signatures. Shielded ZEC in the Ironwood pool is built so a future upgrade could recover it.',
@@ -97,6 +97,11 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       ['Works with', 'Recovery-phrase accounts, not Ledger or Keystone yet']
     ],
     done: [
+      {
+        date: '29 Dec 2026',
+        title: 'Hinoki announced',
+        text: 'Zakura, a Zcash node team, presents a quantum-safe proof system for shielded ZEC. Outside audits have started.'
+      },
       {
         date: '20 Dec 2026',
         title: 'Emergency freeze drafted',
@@ -162,7 +167,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         when: 'No date',
         title: 'Quantum-safe shielded ZEC',
-        text: 'A new shielded pool with quantum-safe signing. Still being designed.'
+        text: 'Hinoki, proposed for NU9, would work in today’s Ironwood pool, so ZEC there would not have to move to a new pool.'
       }
     ],
     sources: [
@@ -173,6 +178,11 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
         label: 'Zebra 8.0.0 release',
         url: 'https://github.com/ZcashFoundation/zebra/releases/tag/v8.0.0'
       },
+      {
+        label: 'Zakura: Hinoki for shielded ZEC',
+        url: 'https://x.com/ZakuraZcash/status/2137919477241217114'
+      },
+      { label: 'NU9 specification, in progress', url: 'https://github.com/zcash/zips/issues/1504' },
       { label: 'Draft ZIPs for shielded ZEC', url: 'https://github.com/zcash/zips/pull/1499' },
       { label: 'ZIP 48: quantum-safe shared wallets', url: 'https://zips.z.cash/zip-0048' },
       {
@@ -190,20 +200,35 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     symbol: 'ETH',
     status: 'testing',
     address: 'open',
-    hint: { text: 'Q1 2027 target', until: '2027-03-31' },
+    hint: { text: 'Mar–Apr 2027 target', until: '2027-04-30' },
     today:
       'nothing built into mainnet. Native quantum-safe accounts run on test networks, and the smart accounts you can try today are experimental.',
-    next: 'the Hegotá upgrade adds opt-in quantum-safe accounts. Ethereum Foundation target: Q1 2027. Validators follow in a later upgrade.',
+    next: 'validators move to quantum-safe keys first, in the Heze and Izar upgrades. Opt-in quantum-safe accounts follow in Bogotá, which developers aim to ship around March or April 2027.',
     noir: 'We plan to offer PQ signing once Ethereum enables it. You don’t need to move your ETH today.',
     meaning:
       'Developers are testing new ways to sign transactions on Ethereum’s test networks. Your regular Ethereum account still uses its existing key.',
     facts: [
       ['Keeps your address', 'Not settled. Plans for it are still in draft'],
       ['Action today', 'None. Wait for a standard, audited wallet'],
-      ['How it arrives', 'Opt-in accounts first, validators later'],
+      ['How it arrives', 'Validators first, then opt-in accounts'],
       ['Your key on-chain', 'Visible after your first transaction']
     ],
     done: [
+      {
+        date: '29 Dec 2026',
+        title: 'Validators go first',
+        text: 'Core developers split the Hegotá upgrade, so validators can switch keys before quantum-safe accounts are ready.'
+      },
+      {
+        date: '29 Dec 2026',
+        title: 'Second joint test network',
+        text: 'hegota-devnet-1 starts, with signatures at 160-bit security and validator key registration.'
+      },
+      {
+        date: '28 Dec 2026',
+        title: 'Validator design on a test network',
+        text: 'orb-devnet-1 runs PQ Orbit from its first block, to collect speed data for the Izar upgrade.'
+      },
       {
         date: '22 Dec 2026',
         title: 'Validator path chosen',
@@ -232,21 +257,20 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     ahead: [
       {
-        when: 'Expected soon',
-        title: 'Next test network',
-        text: 'hegota-devnet-1, with signatures at 160-bit security. It was due 22 to 23 Dec and is running late.',
-        until: '2027-01-08'
+        when: 'No fixed date',
+        title: 'Heze upgrade',
+        text: 'Lets validators register quantum-safe keys. Developers discussed about 27 Jan 2027.'
       },
       {
-        when: 'Q1 2027 target',
-        main: true,
-        title: 'Hegotá on mainnet',
-        text: 'Opt-in quantum-safe accounts and a new transaction type. Q1 is the Ethereum Foundation’s target.'
-      },
-      {
-        when: 'After Hegotá',
+        when: 'After Heze',
         title: 'Izar upgrade',
-        text: 'Moves validators to quantum-safe keys with the PQ Orbit design. No date is set. Developers discussed late April or May 2027.'
+        text: 'Moves validators to those keys with the PQ Orbit design. Validators that have not registered would be removed. February 2027 has been discussed, with no date set.'
+      },
+      {
+        when: 'Mar–Apr 2027 target',
+        main: true,
+        title: 'Bogotá upgrade',
+        text: 'Opt-in quantum-safe accounts and a new transaction type. Developers aim to freeze the spec by 16 to 18 Jan.'
       }
     ],
     sources: [
@@ -265,8 +289,16 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
         url: 'https://github.com/ethlabs-org/PQAI-Accounts'
       },
       {
+        label: 'Core developer call, 29 Dec: new upgrade order',
+        url: 'https://forkcast.org/calls/acde/252'
+      },
+      {
         label: 'Core developer call, 22 Dec: PQ Orbit chosen',
         url: 'https://ethereum-magicians.org/t/30736'
+      },
+      {
+        label: 'orb-devnet-1 spec',
+        url: 'https://notes.ethereum.org/@ethpandaops/orb-devnet-1'
       },
       {
         label: 'EIP-8560: the validator penalty pause',
@@ -449,14 +481,14 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     facts: [
       ['Keeps your address', 'Yes, in Offchain Labs’ proposal'],
       ['Action today', 'None'],
-      ['Depends on', 'Ethereum’s Hegotá and an Arbitrum DAO vote'],
+      ['Depends on', 'Ethereum’s Bogotá upgrade and an Arbitrum DAO vote'],
       ['Leading scheme', 'leanSPHINCS, the same as Ethereum']
     ],
     done: [
       {
         date: '17 Dec 2026',
         title: '2027 plan proposed',
-        text: 'Quantum-safe keys for the Security Council, and Hegotá-style accounts in an ArbOS upgrade.'
+        text: 'Quantum-safe keys for the Security Council, and Ethereum’s quantum-safe accounts in an ArbOS upgrade.'
       },
       {
         date: '4 Dec 2026',
@@ -471,7 +503,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
         text: 'Possible without changes to Ethereum or Arbitrum’s protocol. The work has started.'
       },
       {
-        when: 'After Hegotá',
+        when: 'After Bogotá',
         main: true,
         title: 'Quantum-safe accounts on Arbitrum',
         text: 'An ArbOS upgrade, with leanSPHINCS as the leading scheme. Needs a DAO vote.'
@@ -802,8 +834,8 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
         url: 'https://www.fireblocks.com/blog/post-quantum-key-rotation-ml-dsa-near'
       },
       {
-        label: 'Illia Polosukhin on validator checkpoints',
-        url: 'https://www.bankless.com/podcast/how-near-is-preparing-for-a-post-quantum-world-illia-polosukhin'
+        label: 'NEAR on validator checkpoints',
+        url: 'https://x.com/NEARProtocol/status/2130342907420770608'
       }
     ]
   },
@@ -864,22 +896,27 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
   'x-layer': {
     name: 'X Layer',
     symbol: 'OKB',
-    status: 'testing',
+    status: 'available',
     address: 'planned',
-    hint: { text: 'Test tokens only' },
+    hint: { label: 'Live on X Layer', text: 'Smart accounts only' },
     today:
-      'nothing live on mainnet. The X Layer testnet checks quantum-safe signatures, and a demo sends test tokens with one.',
-    next: 'tests of new accounts and of upgrading existing ones, then a mainnet release. X Layer says the mainnet date is still to be confirmed.',
+      'smart accounts and apps can check quantum-safe signatures on mainnet since 23 Dec 2026. Ordinary accounts, and OKX Wallet, can’t sign with one yet.',
+    next: 'new quantum-safe accounts, and an upgrade for existing ones that keeps the address. X Layer has not given a mainnet date for them.',
     noir: 'Use Swap or add X Layer under Settings → Networks. Your existing key still signs payments.',
     meaning:
-      'You can try a quantum-safe transfer with test tokens on X Layer’s demo page. Your account on X Layer mainnet has not changed.',
+      'X Layer’s network can now check quantum-safe signatures, but only for smart accounts and apps built to use them. Your own account has not changed.',
     facts: [
       ['Keeps your address', 'Planned. X Layer is still testing how'],
       ['Action today', 'None'],
-      ['Schemes on testnet', 'ML-DSA-65 and SLH-DSA-SHA2-128s'],
+      ['Schemes on mainnet', 'ML-DSA-65 and SLH-DSA-SHA2-128s'],
       ['Run by', 'OKX']
     ],
     done: [
+      {
+        date: '23 Dec 2026',
+        title: 'Signature checks on mainnet',
+        text: 'X Layer turns on the same checks for real funds. Its block explorer labels transactions that use them.'
+      },
       {
         date: '12 Dec 2026',
         title: 'Signature checks on testnet',
@@ -889,11 +926,19 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ahead: [
       {
         when: 'No date',
-        title: 'Mainnet',
-        text: 'Quantum-safe signatures for real funds on X Layer.'
+        title: 'Quantum-safe accounts',
+        text: 'New accounts and a same-address upgrade for existing ones, on X Layer and in OKX Wallet.'
       }
     ],
     sources: [
+      {
+        label: 'X Layer: Mainnet announcement',
+        url: 'https://x.com/XLayerOfficial/status/2135683767448858902'
+      },
+      {
+        label: 'X Layer node release: mainnet block',
+        url: 'https://github.com/okx/xlayer-reth/releases/tag/v0.0.8.2'
+      },
       {
         label: 'X Layer: Testnet announcement',
         url: 'https://x.com/XLayerOfficial/status/2131581096143855624'
@@ -1041,7 +1086,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     facts: [
       ['Keeps your address', 'Yes, in the proposal for Arbitrum chains'],
       ['Action today', 'None'],
-      ['Depends on', 'Ethereum’s Hegotá, then Arbitrum’s upgrade'],
+      ['Depends on', 'Ethereum’s Bogotá upgrade, then Arbitrum’s'],
       ['Leading scheme', 'leanSPHINCS, the same as Ethereum']
     ],
     done: [
@@ -1058,7 +1103,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     ahead: [
       {
-        when: 'After Hegotá',
+        when: 'After Bogotá',
         title: 'Upgrade alongside Arbitrum',
         text: 'Quantum-safe accounts, launched together with Arbitrum’s. No date yet.'
       }
@@ -1271,12 +1316,6 @@ export const PQ_UPCOMING: readonly Milestone[] = [
   },
   {
     when: 'Q1 2027',
-    chain: 'ethereum',
-    text: 'Hegotá could let users opt in to PQ accounts.',
-    until: '2027-03-31'
-  },
-  {
-    when: 'Q1 2027',
     chain: 'base',
     text: 'Base aims to let existing accounts switch to PQ signing.',
     until: '2027-03-31'
@@ -1292,6 +1331,12 @@ export const PQ_UPCOMING: readonly Milestone[] = [
     chain: 'hyperevm',
     text: 'Hyperliquid plans to publish its technical proposal.',
     until: '2027-03-31'
+  },
+  {
+    when: 'Mar–Apr 2027',
+    chain: 'ethereum',
+    text: 'Bogotá could let users opt in to PQ accounts.',
+    until: '2027-04-30'
   },
   {
     when: '2027',
