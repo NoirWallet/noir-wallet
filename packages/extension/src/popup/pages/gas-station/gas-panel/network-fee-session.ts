@@ -118,12 +118,14 @@ export function subscribeNetworkFeeSession(key: string, listener: () => void): (
  * outlive the fee component. Each page follows one session; binding a new one drops the previous.
  */
 export function bindNetworkFeeFunding(key: string, observer: FundingObserver | null): void {
-  if (observer?.owner) {
-    for (const session of sessions.values()) {
-      if (session.fundingObserver?.owner === observer.owner) session.fundingObserver = null
-    }
-  }
+  if (observer?.owner) releaseNetworkFeeFundingOwner(observer.owner)
   sessionOf(key).fundingObserver = observer
+}
+
+export function releaseNetworkFeeFundingOwner(owner: unknown): void {
+  for (const session of sessions.values()) {
+    if (session.fundingObserver?.owner === owner) session.fundingObserver = null
+  }
 }
 
 export function rememberNetworkFeePayer(scope: string, payer: NetworkFeePayer): void {
