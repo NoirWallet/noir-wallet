@@ -166,7 +166,7 @@ function pickerNotice(
 function LedgerConstraintNotice(props: { readonly notice: string }) {
   const parts = props.notice.split(/(m\/[0-9']+(?:\/[0-9']+)*)/g)
   return (
-    <p className="text-xs leading-5 text-foreground">
+    <p className="whitespace-pre-line text-xs leading-5 text-foreground">
       {parts.map((part, index) =>
         part.startsWith('m/') ? (
           <span key={index} className="break-all font-mono">
@@ -568,13 +568,17 @@ export function LedgerAccountPicker(props: {
               <label
                 key={row.accountId}
                 className={cn(
-                  'flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 cursor-pointer',
-                  row.imported && 'opacity-50'
+                  'flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2',
+                  row.imported || props.busy ? 'cursor-not-allowed' : 'cursor-pointer',
+                  row.imported && 'opacity-25'
                 )}
               >
                 <input
                   type="checkbox"
-                  className="size-4 shrink-0 cursor-pointer"
+                  className={cn(
+                    'size-4 shrink-0',
+                    props.busy || row.imported ? 'cursor-not-allowed' : 'cursor-pointer'
+                  )}
                   checked={checked}
                   disabled={props.busy || row.imported}
                   onChange={() => props.onToggleNearAccount(row.accountId)}

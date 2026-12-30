@@ -25,7 +25,7 @@ export function DerivationAddressRow(props: {
       className={cn(
         'w-full rounded-xl border px-3 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/50',
         props.disabled ? 'cursor-not-allowed' : 'cursor-pointer',
-        props.disabled && !props.selected && 'opacity-50',
+        props.disabled && !props.selected && 'opacity-25',
         props.selected ? 'border-primary bg-primary/5' : 'border-border bg-card',
         !props.disabled && 'hover:border-muted'
       )}

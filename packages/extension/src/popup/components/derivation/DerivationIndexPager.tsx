@@ -31,7 +31,7 @@ export function DerivationIndexPager(props: {
         <Button
           size="sm"
           variant="outline"
-          className="h-8 shrink-0 px-2 text-xs"
+          className="h-8 shrink-0 px-2 text-xs disabled:pointer-events-auto disabled:!cursor-not-allowed disabled:opacity-25"
           disabled={props.disabled || props.page <= 1}
           onMouseDown={event => event.preventDefault()}
           onClick={() => {
@@ -45,7 +45,7 @@ export function DerivationIndexPager(props: {
             aria-label="Page"
             inputMode="numeric"
             autoComplete="off"
-            className="h-8 w-16 px-2 text-xs"
+            className="h-8 w-16 px-2 text-xs disabled:pointer-events-auto disabled:opacity-25"
             value={pageText}
             disabled={props.disabled}
             aria-invalid={!parsed.ok}
@@ -57,7 +57,7 @@ export function DerivationIndexPager(props: {
           <Button
             size="sm"
             variant="outline"
-            className="h-8 shrink-0 px-2 text-xs"
+            className="h-8 shrink-0 px-2 text-xs disabled:pointer-events-auto disabled:!cursor-not-allowed disabled:opacity-25"
             disabled={props.disabled || !parsed.ok}
             onMouseDown={event => event.preventDefault()}
             onClick={go}
@@ -69,7 +69,7 @@ export function DerivationIndexPager(props: {
         <Button
           size="sm"
           variant="outline"
-          className="h-8 shrink-0 px-2 text-xs"
+          className="h-8 shrink-0 px-2 text-xs disabled:pointer-events-auto disabled:!cursor-not-allowed disabled:opacity-25"
           disabled={props.disabled || props.page >= props.pageCount}
           onMouseDown={event => event.preventDefault()}
           onClick={() => {

@@ -304,13 +304,12 @@ export function ledgerFollowerNotice(input: {
   readonly derivationPath: string
   readonly otherPaths: readonly LedgerSharedPath[]
 }): string {
-  const lead =
+  const sourceName = CHAIN_NAME[input.sourceFamily]
+  const followerName = CHAIN_NAME[input.followerFamily]
+  const notice =
     input.sourcePath === SOLANA_ROOT
-      ? 'This Solana account has no account index. New networks use account 0.'
-      : `Use the same Ledger and the same account path as ${
-          input.sourceOrigin === 'existing' ? 'the current' : 'the'
-        } ${CHAIN_NAME[input.sourceFamily]} address ${input.sourcePath}.`
-  const notice = `${lead} Path: ${input.derivationPath}. To import a different path, import a single-chain ${CHAIN_NAME[input.followerFamily]} wallet.`
+      ? `This Solana account has no account index. New networks use account 0. Path: ${input.derivationPath}. To import a different path, import a single-chain ${followerName} wallet.`
+      : `To keep your accounts consistent, we'll import your ${followerName} account using the same derivation index as your ${sourceName} account. ${sourceName} Path: ${input.sourcePath}, ${followerName} Path: ${input.derivationPath}.\nTo use a different path, add a new account.`
   if (input.otherPaths.length === 0) return notice
   const listed = input.otherPaths
     .map(path => `${CHAIN_NAME[path.family]} ${path.derivationPath}`)

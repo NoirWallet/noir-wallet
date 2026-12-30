@@ -269,7 +269,7 @@ it('keeps the first readable index and records a later chain with a different in
       derivationPath: follower.derivationPath,
       otherPaths: result.otherPaths
     }),
-    "Use the same Ledger and the same account path as the current Zcash address m/32'/133'/7'. Path: m/84'/0'/7'. To import a different path, import a single-chain Bitcoin wallet. Other chains on this account use a different index: EVM m/44'/60'/3'/0/0. New networks follow m/32'/133'/7'."
+    "To keep your accounts consistent, we'll import your Bitcoin account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/7', Bitcoin Path: m/84'/0'/7'.\nTo use a different path, add a new account. Other chains on this account use a different index: EVM m/44'/60'/3'/0/0. New networks follow m/32'/133'/7'."
   )
 })
 
@@ -358,11 +358,11 @@ it('keeps the Zcash source path and follows the NEAR account the user is viewing
   }
   assert.equal(
     ledgerFollowerNotice({ ...source, derivationPath: "m/44'/397'/0'/0'/10'" }),
-    "Use the same Ledger and the same account path as the Zcash address m/32'/133'/10'. Path: m/44'/397'/0'/0'/10'. To import a different path, import a single-chain NEAR wallet."
+    "To keep your accounts consistent, we'll import your NEAR account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/10', NEAR Path: m/44'/397'/0'/0'/10'.\nTo use a different path, add a new account."
   )
   assert.equal(
     ledgerFollowerNotice({ ...source, derivationPath: "m/44'/397'/4'/0'/10'" }),
-    "Use the same Ledger and the same account path as the Zcash address m/32'/133'/10'. Path: m/44'/397'/4'/0'/10'. To import a different path, import a single-chain NEAR wallet."
+    "To keep your accounts consistent, we'll import your NEAR account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/10', NEAR Path: m/44'/397'/4'/0'/10'.\nTo use a different path, add a new account."
   )
 })
 
@@ -391,15 +391,15 @@ it('names the picked Zcash path, the follower path, and a single-chain EVM impor
   }
   assert.equal(
     ledgerFollowerNotice({ ...source, derivationPath: "m/44'/60'/7'/0/0" }),
-    "Use the same Ledger and the same account path as the Zcash address m/32'/133'/7'. Path: m/44'/60'/7'/0/0. To import a different path, import a single-chain EVM wallet."
+    "To keep your accounts consistent, we'll import your EVM account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/7', EVM Path: m/44'/60'/7'/0/0.\nTo use a different path, add a new account."
   )
   assert.equal(
     ledgerFollowerNotice({ ...source, derivationPath: "m/44'/60'/7'/0/4" }),
-    "Use the same Ledger and the same account path as the Zcash address m/32'/133'/7'. Path: m/44'/60'/7'/0/4. To import a different path, import a single-chain EVM wallet."
+    "To keep your accounts consistent, we'll import your EVM account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/7', EVM Path: m/44'/60'/7'/0/4.\nTo use a different path, add a new account."
   )
   assert.equal(
     ledgerFollowerNotice({ ...source, derivationPath: "m/44'/60'/4'/0/7" }),
-    "Use the same Ledger and the same account path as the Zcash address m/32'/133'/7'. Path: m/44'/60'/4'/0/7. To import a different path, import a single-chain EVM wallet."
+    "To keep your accounts consistent, we'll import your EVM account using the same derivation index as your Zcash account. Zcash Path: m/32'/133'/7', EVM Path: m/44'/60'/4'/0/7.\nTo use a different path, add a new account."
   )
 })
 

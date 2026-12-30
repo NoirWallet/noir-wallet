@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 
 import { cn } from '@/lib/utils'
@@ -37,6 +37,7 @@ export function DerivationPathEditor(props: {
   const [indexDraft, setIndexDraft] = useState(props.indexText)
   const [pathError, setPathError] = useState('')
   const [indexError, setIndexError] = useState('')
+  const pathInputRef = useRef<HTMLInputElement>(null)
   const committedIndex = Number(props.indexText)
   const atMin = Number.isSafeInteger(committedIndex) && committedIndex === props.stepMin
   const atMax = Number.isSafeInteger(committedIndex) && committedIndex === props.stepMax
@@ -54,6 +55,10 @@ export function DerivationPathEditor(props: {
     setIndexDraft(props.indexText)
     setIndexError('')
   }, [props.indexText])
+
+  useEffect(() => {
+    if (editing) pathInputRef.current?.focus()
+  }, [editing])
 
   const confirmPrefix = () => {
     if (props.prefixLocked || props.disabled || !editing) return
@@ -90,12 +95,12 @@ export function DerivationPathEditor(props: {
     <div className="space-y-1">
       <div className="flex items-center gap-1">
         <Input
+          ref={pathInputRef}
           aria-label="Derivation path"
           autoComplete="off"
-          className="h-8 min-w-0 flex-1 px-2 font-mono text-xs"
+          className="h-8 min-w-0 flex-1 px-2 font-mono text-xs disabled:pointer-events-auto disabled:opacity-25"
           value={visiblePrefix}
-          readOnly={props.prefixLocked || !editing}
-          disabled={props.disabled}
+          disabled={props.disabled || props.prefixLocked || !editing}
           aria-invalid={pathError !== ''}
           onChange={event => setPrefixDraft(event.target.value)}
           onKeyDown={event => {
@@ -105,7 +110,7 @@ export function DerivationPathEditor(props: {
         <Button
           size="sm"
           variant="outline"
-          className="h-8 w-8 shrink-0 px-0"
+          className="h-8 w-8 shrink-0 px-0 disabled:pointer-events-auto disabled:!cursor-not-allowed disabled:opacity-25"
           disabled={props.disabled || props.prefixLocked}
           aria-label={editing ? 'Confirm derivation path' : 'Edit derivation path'}
           onClick={() => {
@@ -132,7 +137,7 @@ export function DerivationPathEditor(props: {
             aria-label="Index"
             inputMode="numeric"
             autoComplete="off"
-            className="h-8 w-28 shrink-0 border-0 bg-transparent px-2 font-mono text-xs shadow-none focus-visible:ring-0 md:text-xs"
+            className="h-8 w-28 shrink-0 border-0 bg-transparent px-2 font-mono text-xs shadow-none focus-visible:ring-0 disabled:pointer-events-auto disabled:opacity-25 md:text-xs"
             value={indexDraft}
             disabled={props.disabled || props.indexLocked}
             aria-invalid={!indexValid}
@@ -149,7 +154,7 @@ export function DerivationPathEditor(props: {
           <span className="flex w-6 flex-col border-l border-input">
             <button
               type="button"
-              className="flex min-h-0 flex-1 items-center justify-center text-muted enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex min-h-0 flex-1 items-center justify-center text-muted enabled:hover:text-foreground disabled:!cursor-not-allowed disabled:opacity-25"
               aria-label="Increase index"
               disabled={props.disabled || props.indexLocked || atMax}
               onMouseDown={event => event.preventDefault()}
@@ -159,7 +164,7 @@ export function DerivationPathEditor(props: {
             </button>
             <button
               type="button"
-              className="flex min-h-0 flex-1 items-center justify-center border-t border-input text-muted enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex min-h-0 flex-1 items-center justify-center border-t border-input text-muted enabled:hover:text-foreground disabled:!cursor-not-allowed disabled:opacity-25"
               aria-label="Decrease index"
               disabled={props.disabled || props.indexLocked || atMin}
               onMouseDown={event => event.preventDefault()}
