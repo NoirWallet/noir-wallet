@@ -575,9 +575,9 @@ export const OTHER_PQ: readonly OtherChain[] = [
     symbol: 'STRK',
     status: 'available',
     address: 'stays',
-    text: 'Accounts made in the Bramble wallet can add a quantum-safe signature on the live network since 17 Dec, at the same address. It is experimental and unaudited, and can’t be switched off again. Starknet aims for full protection in 2027.',
-    recheck: '2027-12-31',
-    step: { title: 'Full protection', when: '2027 target' },
+    text: 'Accounts made in the Bramble wallet can add a quantum-safe signature on the live network since 17 Dec, at the same address. It is experimental and unaudited, and can’t be switched off again. Starknet’s own quantum-safe base layer is due on a public testnet in mid-January. The aim is full protection in 2027.',
+    recheck: '2027-01-20',
+    step: { title: 'Starknet L1 on mainnet', when: 'Q1 2027 target' },
     sources: [
       { label: 'Starknet: Quantum roadmap', url: 'https://quantum.starkware.co/roadmap' },
       {
@@ -692,14 +692,18 @@ export const OTHER_PQ: readonly OtherChain[] = [
     id: 'injective',
     name: 'Injective',
     symbol: 'INJ',
-    status: 'research',
+    status: 'testing',
     address: 'planned',
-    text: 'Not available yet. Injective is developing quantum-safe accounts that would keep the same address. A vote on 27 Dec 2026 approved launching Frontier, its first public test network for them. No launch date.',
-    step: { title: 'Frontier test network', when: 'No date' },
+    text: 'Quantum-safe accounts run on Frontier, a public test network open to everyone since 29 Dec 2026. They keep the same address. Nothing is live on mainnet, and a paper on moving it over is still to come.',
+    step: { title: 'Mainnet plan', when: 'No date' },
     sources: [
       {
-        label: 'Injective: Official quantum statement',
-        url: 'https://x.com/injective/status/2128854796216226150'
+        label: 'Injective: Frontier test network',
+        url: 'https://injective.com/blog/injective-launches-frontier-post-quantum-finance-goes-live-on-testnet'
+      },
+      {
+        label: 'Injective: Frontier is open',
+        url: 'https://x.com/injective/status/2137935895299047566'
       },
       {
         label: 'Injective: Vote result',
