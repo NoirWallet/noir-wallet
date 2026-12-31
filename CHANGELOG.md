@@ -2,6 +2,13 @@
 
 Notable changes in each Noir Wallet release.
 
+## [2.3.3] - 2026-12-31
+
+- Top up Gas Station with ZEC and track deposits in Activity.
+- Show swap providers in execution order and refresh quotes that expire during fee estimation.
+- Show token details above recent activity and rename the DApps tab to Explore.
+- Fix stale balances after expired ZEC sends, missing EVM token prices and incorrect transaction statuses.
+
 ## [2.3.2] - 2026-12-29
 
 ### Wallet creation and amounts
