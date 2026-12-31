@@ -38,6 +38,32 @@ import type { GasStationSubmissionAmount } from '@/popup/pages/gas-station/gas-p
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
 
+export function SwapReviewHeader({
+  title,
+  sending,
+  onClose
+}: {
+  readonly title: string
+  readonly sending: boolean
+  readonly onClose: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex h-14 shrink-0 items-center justify-between bg-background px-5">
+      <h1 className="min-w-0 truncate text-lg font-medium leading-[23px]">{title}</h1>
+      <button
+        type="button"
+        aria-label={t('common.close')}
+        disabled={sending}
+        onClick={onClose}
+        className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background hover:bg-accent"
+      >
+        <Icon icon="lucide:x" width={22} height={22} />
+      </button>
+    </div>
+  )
+}
+
 export interface SwapReviewAccount {
   readonly name?: string
   readonly address?: string
@@ -412,103 +438,98 @@ export function SwapReviewView({
               <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
             </button>
           </div>
-          {showMore && (
-            <>
-              {sourceAddress && (
-                <DetailItem label={t('swap.usedAccount')}>
-                  <SwapReviewParty
-                    account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
-                    chain={{
-                      name: sourceNetwork,
-                      icon: sourceTransferDetails?.chainIcon ?? tokenIn.blockchain
-                    }}
-                  />
-                </DetailItem>
-              )}
-              {(reviewFeeInteractive || combinedNetworkFee || !sourceNetworkFee) && (
-                <DetailItem label={approvalDetails ? t('swap.approvalFee') : t('send.networkFee')}>
-                  {quoteRefreshing ? (
-                    <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
-                  ) : sourceFeeControl ? (
-                    sourceFeeControl
-                  ) : sourceNetworkFee ? (
-                    <AmountDisplay
-                      value={sourceNetworkFee.amount}
-                      symbol={sourceNetworkFee.symbol}
-                      profile="fee"
-                      className="font-sans tabular-nums"
-                    />
-                  ) : feeTier && onFeeTierChange && feeByTier ? (
-                    <NetworkFeeTierPicker
-                      chainFamily="zcash"
-                      tier={feeTier}
-                      onTierChange={onFeeTierChange}
-                      feeByTier={feeByTier}
-                      loadingByTier={feeLoadingByTier}
-                      loading={feeLoading}
-                      hideLabel
-                    />
-                  ) : (
-                    '—'
-                  )}
-                </DetailItem>
-              )}
-              <DetailItem label={recipientLabel ?? t('send.recipient')}>
+          <div hidden={!showMore}>
+            {sourceAddress && (
+              <DetailItem label={t('swap.usedAccount')}>
                 <SwapReviewParty
-                  account={{ ...destinationAccount, address: recipient }}
+                  account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
                   chain={{
-                    name: destinationNetwork,
-                    icon: destinationDetails?.chainIcon ?? tokenOut.blockchain
+                    name: sourceNetwork,
+                    icon: sourceTransferDetails?.chainIcon ?? tokenIn.blockchain
                   }}
-                  fullAddress
                 />
               </DetailItem>
-              <DetailItem label={t('swap.priceImpact')}>
-                <span className={(priceImpact ?? 0) > 5 ? 'text-danger' : undefined}>
-                  {priceImpact === undefined ? '—' : formatPercentage(priceImpact)}
-                </span>
+            )}
+            {(reviewFeeInteractive || combinedNetworkFee || !sourceNetworkFee) && (
+              <DetailItem label={approvalDetails ? t('swap.approvalFee') : t('send.networkFee')}>
+                {quoteRefreshing ? (
+                  <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
+                ) : sourceFeeControl ? (
+                  sourceFeeControl
+                ) : sourceNetworkFee ? (
+                  <AmountDisplay
+                    value={sourceNetworkFee.amount}
+                    symbol={sourceNetworkFee.symbol}
+                    profile="fee"
+                    className="font-sans tabular-nums"
+                  />
+                ) : feeTier && onFeeTierChange && feeByTier ? (
+                  <NetworkFeeTierPicker
+                    chainFamily="zcash"
+                    tier={feeTier}
+                    onTierChange={onFeeTierChange}
+                    feeByTier={feeByTier}
+                    loadingByTier={feeLoadingByTier}
+                    loading={feeLoading}
+                    hideLabel
+                  />
+                ) : (
+                  '—'
+                )}
               </DetailItem>
-              <DetailItem label={t('swap.slippageTolerance')}>
-                <span>{slippage}%</span>
+            )}
+            <DetailItem label={recipientLabel ?? t('send.recipient')}>
+              <SwapReviewParty
+                account={{ ...destinationAccount, address: recipient }}
+                chain={{
+                  name: destinationNetwork,
+                  icon: destinationDetails?.chainIcon ?? tokenOut.blockchain
+                }}
+                fullAddress
+              />
+            </DetailItem>
+            <DetailItem label={t('swap.priceImpact')}>
+              <span className={(priceImpact ?? 0) > 5 ? 'text-danger' : undefined}>
+                {priceImpact === undefined ? '—' : formatPercentage(priceImpact)}
+              </span>
+            </DetailItem>
+            <DetailItem label={t('swap.slippageTolerance')}>
+              <span>{slippage}%</span>
+            </DetailItem>
+
+            {arrivalEstimate && (
+              <DetailItem label={t('swap.estimatedTime')}>
+                <span>{arrivalEstimate}</span>
               </DetailItem>
+            )}
 
-              {arrivalEstimate && (
-                <DetailItem label={t('swap.estimatedTime')}>
-                  <span>{arrivalEstimate}</span>
-                </DetailItem>
-              )}
-
-              {sourceTransferDetails && (
-                <>
-                  {sourceAddress !== sourceTransferDetails.sender && (
-                    <DetailItem label={t('swap.sourceWallet')}>
-                      <span className="inline-flex min-w-0 items-center justify-end gap-2">
-                        <ChainIcon
-                          chain={sourceTransferDetails.chainIcon}
-                          alt={sourceTransferDetails.network}
-                          title={sourceTransferDetails.network}
-                          className="size-4 shrink-0 rounded-full"
-                        />
-                        <span title={sourceTransferDetails.sender} className="text-xs">
-                          {formatSortAddress(sourceTransferDetails.sender)}
-                        </span>
+            {sourceTransferDetails && (
+              <>
+                {sourceAddress !== sourceTransferDetails.sender && (
+                  <DetailItem label={t('swap.sourceWallet')}>
+                    <span className="inline-flex min-w-0 items-center justify-end gap-2">
+                      <ChainIcon
+                        chain={sourceTransferDetails.chainIcon}
+                        alt={sourceTransferDetails.network}
+                        title={sourceTransferDetails.network}
+                        className="size-4 shrink-0 rounded-full"
+                      />
+                      <span title={sourceTransferDetails.sender} className="text-xs">
+                        {formatSortAddress(sourceTransferDetails.sender)}
                       </span>
-                    </DetailItem>
-                  )}
-                  {sourceTransferDetails.executionTarget && (
-                    <DetailItem label={sourceTransferDetails.executionTarget.label}>
-                      <span
-                        title={sourceTransferDetails.executionTarget.address}
-                        className="text-xs"
-                      >
-                        {formatSortAddress(sourceTransferDetails.executionTarget.address)}
-                      </span>
-                    </DetailItem>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                    </span>
+                  </DetailItem>
+                )}
+                {sourceTransferDetails.executionTarget && (
+                  <DetailItem label={sourceTransferDetails.executionTarget.label}>
+                    <span title={sourceTransferDetails.executionTarget.address} className="text-xs">
+                      {formatSortAddress(sourceTransferDetails.executionTarget.address)}
+                    </span>
+                  </DetailItem>
+                )}
+              </>
+            )}
+          </div>
 
           {approvalDetails && (
             <div className="border-b border-border/60">

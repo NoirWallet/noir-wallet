@@ -3,7 +3,6 @@ import { isZecToken } from '@/core/chains/swap-token-catalog'
 import { canAuthorizeNearConfidentialShield } from '@/services/shield/login'
 import {
   hasNativeZecConfidentialSwapRoute,
-  resolveShieldNativeZecSwapAvailable,
   selectZcashSwapSource
 } from '@/services/shield/swap-zec-sources'
 import { usesWalletSigning } from '@/services/hardware/wallet-signing'
@@ -49,7 +48,7 @@ function SwapWorkflow() {
     activeAccount,
     refreshAccountNetworks,
     walletSourcesScope,
-    portfolio,
+    nativeZecShieldAvailable,
     preferenceScope,
     enabledChains,
     nearMessageKey
@@ -68,19 +67,12 @@ function SwapWorkflow() {
   )
   const nearKeyUnsupported = nearShieldKeyUnsupported(activeAccount, nearMessageKey)
   const nativeZecAvailable =
+    nativeZecShieldAvailable &&
     hasNativeZecConfidentialSwapRoute(
       activeAccount,
       currentNetwork,
       __ENABLED_CHAIN_FEATURE_FLAGS__
-    ) &&
-    resolveShieldNativeZecSwapAvailable({
-      network: currentNetwork,
-      portfolio,
-      enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
-      zcashAccountEnabled: Boolean(
-        activeAccount?.networks.some(network => network.chain.family === 'zcash')
-      )
-    })
+    )
   const available = useMemo((): readonly SwapBalanceDomain[] => {
     return [
       'public',
@@ -131,8 +123,9 @@ function SwapWorkflow() {
     gas
   )
   const approvalResume = useSwapApprovalResume(publicActive ? publicSwap : null, review, mode)
+  const confirming = useRef(false)
   useSwapCombinedApproval((swapHash, swapId) => {
-    submit.navigateToSwapResult(swapHash, undefined, swapId)
+    submit.navigateToSwapResult({ txHash: swapHash, transactionId: swapId })
   })
   useSwapFeeControls(publicActive ? publicSwap : null, !publicActive ? privateSwap : null)
 
@@ -192,13 +185,21 @@ function SwapWorkflow() {
     },
     getQuote: review.getQuote,
     confirm: () => {
-      void submit.confirm()
+      if (confirming.current) return
+      confirming.current = true
+      void submit.confirm().finally(() => {
+        confirming.current = false
+      })
     },
     cancelReview: () => {
       gas.feeRef.current?.dismiss()
       review.cancelReview()
     },
     refreshQuote: () => {
+      if (publicActive && getState().signingReview?.kind === 'exchange') {
+        void review.reviewPublic()
+        return
+      }
       if (getState().viewStep === 'review' && !publicActive) {
         review.getQuote()
         return
@@ -301,6 +302,14 @@ function SwapWorkflow() {
     gas,
     applyGasFeeSelection: selection => {
       const state = getState()
+      if (confirming.current || state.sending || state.preparing || gas.feeState?.submission) return
+      if (publicActive && state.viewStep === 'review' && state.preparedTransfer?.family === 'evm') {
+        void review.reviewPublic(undefined, undefined, {
+          approval: Boolean(state.pendingApproval),
+          selection
+        })
+        return
+      }
       if (selection.kind === 'tier') {
         patch({
           networkFeeTier: selection.tier,

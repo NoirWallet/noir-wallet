@@ -3,16 +3,19 @@ import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { matchesShieldSwapReview } from '@/services/shield/swap-form'
 import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap-quote-validity'
+import { buildAccountKey } from '@/core/wallet/account-scope'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getChainFromAssetId } from '@/lib/format'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
-import { presentSwapApproval } from '../utils/swap-view-model'
+import { presentSwapApproval, presentSwapReviewDetails } from '../utils/swap-view-model'
 import { submitZcashQuoteDeposit } from '@/services/swap/quote-deposit-transfer-client'
 import {
   buildSwapStationPayment,
+  isReviewedZcashFeeCurrent,
+  resolveZcashDepositOutcome,
   reviewZcashDepositFee,
   rheaZcashDeposit
 } from '@/services/swap/quote-payment'
@@ -20,6 +23,10 @@ import { recoverFundedQuoteApproval } from '@/services/swap/quote-approval'
 import {
   approvalPending,
   combinedApprovalPending,
+  finishZcashQuoteDeposit,
+  presentSubmittedQuote,
+  recoverZcashSyncRequired,
+  type SubmittedQuote,
   submitPreparedQuote
 } from '@/popup/hooks/quote-submission'
 import { confirmWalletReview, getRheaLedgerDrawerSteps } from '@/services/swap/rhea/rhea-review'
@@ -42,9 +49,7 @@ import { quoteDepositTransferClient } from '@/services/swap/quote-deposit-transf
 import { parseShieldSwapZecSourceParam } from '@/services/shield/swap-zec-sources'
 import type { useSwapGasStationPayment } from './use-swap-gas-station-payment'
 import { useSwapAccount, useSwapWorkflowState, useSwapStore } from '@/popup/pages/swap/swap-state'
-import { isZcashSendSyncRequired } from '@/popup/hooks/useZcashSendSyncRecovery'
 import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
-import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { usePrivateSwap } from '@/popup/pages/swap/hooks/use-private-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
@@ -53,24 +58,6 @@ type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>
 type PrivateSwap = ReturnType<typeof usePrivateSwap>
 type QuoteReview = ReturnType<typeof useSwapQuoteReview>
 type GasPayment = ReturnType<typeof useSwapGasStationPayment>
-
-function isDepositResult(
-  result: Awaited<ReturnType<typeof submitZcashQuoteDeposit>>
-): result is Extract<Awaited<ReturnType<typeof submitZcashQuoteDeposit>>, { txHash?: string }> {
-  return (
-    'txHash' in result ||
-    'error' in result ||
-    result.step === 'success' ||
-    result.step === 'pending'
-  )
-}
-
-function recoverZcashSyncRequired(error: unknown, retryFee: () => void): boolean {
-  if (!isZcashSendSyncRequired(error)) return false
-  zcashWalletRuntimeClient.requestSync()
-  retryFee()
-  return true
-}
 
 export function useSwapSubmit(
   publicSwap: PublicSwap | null,
@@ -88,7 +75,11 @@ export function useSwapSubmit(
   const unsentApprovalScope = useRef<string | null>(null)
   const viewStep = useSwapWorkflowState(state => state.viewStep)
   const feeTier = useSettingsStore(state => state.feeTier) ?? DEFAULT_NETWORK_FEE_TIER
-  const { currentNetwork, activeAccount, walletId, accountId, portfolio } = useSwapAccount()
+  const depositFee = privateSwap?.feeEstimate ?? publicSwap?.feeEstimate
+  const latestFee = useRef({ feeTier, feeEstimate: depositFee })
+  latestFee.current = { feeTier, feeEstimate: depositFee }
+  const { currentNetwork, activeAccount, walletId, accountId, portfolio, walletSourcesScope } =
+    useSwapAccount()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
   const [params] = useSearchParams()
 
@@ -103,8 +94,20 @@ export function useSwapSubmit(
   }, [getState, patch, publicSwap, t, viewStep])
 
   const navigateToSwapResult = useCallback(
-    (txHash?: string, originChain?: string, activityTransactionId?: string) => {
+    (result: SubmittedQuote) => {
       const state = getState()
+      if (
+        !walletId ||
+        !accountId ||
+        state.scopeKey !== walletSourcesScope ||
+        review.currentScope.current !== walletSourcesScope
+      )
+        return
+      const accountKey = buildAccountKey(currentNetwork, walletId, accountId)
+      if (result.accountKey && result.accountKey !== accountKey) return
+      const native = state.domain === 'shield' ? state.nativeReview : null
+      const internalDestination = native?.recipientType === 'CONFIDENTIAL_INTENTS'
+      const direct = state.signingReview?.kind === 'exchange'
       const sourceMode = state.domain === 'private' ? 'private' : 'main'
       const { resultReturnPath } = resolveSwapResultReturnPaths({
         sourceAssetId: state.tokenIn?.assetId,
@@ -126,7 +129,7 @@ export function useSwapSubmit(
         })()
       })
       setResult(
-        {
+        result.zcashResult ?? {
           type: 'swap',
           activityDomain: state.domain,
           depositAddress: state.depositAddress,
@@ -138,19 +141,41 @@ export function useSwapSubmit(
           destinationAsset: state.tokenOut?.assetId,
           destinationChain: state.tokenOut?.blockchain,
           originChain:
-            originChain ||
+            result.originChain ||
             state.tokenIn?.blockchain ||
             getChainFromAssetId(state.tokenIn?.assetId || ''),
-          originTxHash: txHash,
+          ...presentSubmittedQuote(result, currentNetwork),
+          reviewDetails: { ...presentSwapReviewDetails(state), accountKey },
           approvalProgress: presentSwapApproval(state),
-          activityTransactionId,
+          rheaQuoteHandle: direct || native ? undefined : state.quote?.quoteHandle,
+          ...(native
+            ? {
+                nativeIntentsQuoteHandle: native.quoteId,
+                nativeIntentsInternalDestination: internalDestination
+              }
+            : {}),
+          router: native
+            ? internalDestination
+              ? 'NEAR Confidential Intents'
+              : 'Near Intents'
+            : state.quote?.router,
           sourceExecutionMode: sourceMode
         },
         resultReturnPath
       )
       navigate('/transaction-result', { replace: true })
     },
-    [accountId, getState, navigate, params, setResult, walletId]
+    [
+      accountId,
+      currentNetwork,
+      getState,
+      navigate,
+      params,
+      review.currentScope,
+      setResult,
+      walletId,
+      walletSourcesScope
+    ]
   )
 
   const confirm = useCallback(async () => {
@@ -171,6 +196,33 @@ export function useSwapSubmit(
       return
     submitting.current = true
     patch({ sending: true, preparationError: null })
+    const isCurrentDeposit = () => {
+      const current = getState()
+      return (
+        current.viewStep === 'review' &&
+        current.scopeKey === state.scopeKey &&
+        review.currentScope.current === state.scopeKey &&
+        current.nativeReview?.quoteId === state.nativeReview?.quoteId &&
+        current.review?.quoteHandle === state.review?.quoteHandle &&
+        current.review?.executionId === state.review?.executionId
+      )
+    }
+    const isReviewedFeeCurrent = () =>
+      isReviewedZcashFeeCurrent({ feeTier, feeEstimate: depositFee }, latestFee.current)
+    const finishDeposit = (
+      outcome: ReturnType<typeof resolveZcashDepositOutcome>,
+      fee: string,
+      flow: PublicSwap | PrivateSwap
+    ) => {
+      if (!isCurrentDeposit()) return
+      finishZcashQuoteDeposit(outcome, fee, {
+        navigate: navigateToSwapResult,
+        retryFee: flow.feeEstimate.retry,
+        refresh: flow.refreshQuote,
+        showError: preparationError => patch({ preparationError }),
+        timeoutMessage: t('send.hardwareTimeout')
+      })
+    }
     try {
       if (state.domain === 'shield' && state.privatePath === 'confidential') {
         if (checkingStatus && state.confidentialReview) {
@@ -207,6 +259,7 @@ export function useSwapSubmit(
             if (!isCurrent()) return
             if (
               plan.planId === planId &&
+              plan.transactionId === confidentialReview.transactionId &&
               plan.network === currentNetwork &&
               plan.keyDomainId === walletId &&
               plan.accountId === accountId &&
@@ -248,17 +301,25 @@ export function useSwapSubmit(
                   feeLimitRaw: gas.fee.raw
                 },
                 onComplete: async task => {
-                  if (task?.result?.kind !== 'confidential') return
-                  const plan = await confidentialFundingClient.get(task.result.planId)
                   if (!isCurrent()) return
-                  if (canOpenShieldActivity(plan))
-                    patch({ confidentialActivityId: plan.transactionId, viewStep: 'progress' })
-                  else await review.inspectConfidential(plan.planId)
+                  if (
+                    task?.result?.kind !== 'confidential' ||
+                    task.status !== 'completed' ||
+                    task.network !== currentNetwork ||
+                    task.keyDomainId !== walletId ||
+                    task.accountId !== accountId ||
+                    task.continuation.kind !== 'confidential' ||
+                    task.continuation.planId !== task.result.planId ||
+                    task.transactionId !== task.result.transactionId
+                  ) {
+                    throw new Error(t('swap.statusUnavailable'))
+                  }
+                  patch({ confidentialActivityId: task.result.transactionId, viewStep: 'progress' })
                 }
               }
             : undefined
         })
-        if (funded.error) patch({ preparationError: funded.error })
+        if (funded.error && isCurrent()) patch({ preparationError: funded.error })
         return
       }
 
@@ -275,7 +336,9 @@ export function useSwapSubmit(
         )
           return
         const current = await getNativeZecIntentsSwap(nativeReview.quoteId)
+        if (!isCurrentDeposit()) return
         if (
+          current.refundAddress !== nativeReview.refundAddress ||
           !matchesNativeZecSwapReview(current, nativeReview, {
             network: currentNetwork,
             walletId,
@@ -285,10 +348,13 @@ export function useSwapSubmit(
           throw new Error('Intents Swap quote changed. Review again.')
         }
         const payment = await reviewZcashDepositFee(feeTier, privateSwap.feeEstimate)
+        if (!isCurrentDeposit() || !isReviewedFeeCurrent()) return
+        if (Math.min(current.expiresAt, nativeReview.expiresAt) <= Date.now() + 5_000) {
+          privateSwap.refreshQuote()
+          return
+        }
         if (!payment) {
-          if (nativeReview.expiresAt <= Date.now() + 5_000 || privateSwap.feeEstimate.feeQuote) {
-            privateSwap.refreshQuote()
-          }
+          if (privateSwap.feeEstimate.feeQuote) privateSwap.refreshQuote()
           return
         }
         const result = await submitZcashQuoteDeposit(
@@ -322,22 +388,11 @@ export function useSwapSubmit(
           sendTransaction,
           interactWithZcashQuoteSigner
         )
-        if (result.step === 'sync-required') {
-          recoverZcashSyncRequired({ code: 'ZCASH_SYNC_REQUIRED' }, () =>
-            privateSwap.feeEstimate.retry()
-          )
-          return
-        }
-        if (result.step === 'refresh-fee') return privateSwap.refreshQuote()
-        if (
-          isDepositResult(result) &&
-          (result.step === 'success' || result.step === 'pending' || result.txHash)
-        ) {
-          navigateToSwapResult(result.txHash, 'zcash', result.transactionId)
-        } else if (isDepositResult(result) && result.error) {
-          patch({ preparationError: result.error })
-        }
-        return
+        return finishDeposit(
+          resolveZcashDepositOutcome(result, nativeReview.amountZec, 'near-intents'),
+          payment.fee,
+          privateSwap
+        )
       }
 
       const signing = state.signingReview
@@ -353,12 +408,9 @@ export function useSwapSubmit(
               }) ?? undefined)
             : undefined
         )
+        if (getState().signingReview !== signing) return
+        navigateToSwapResult({ ...result, txHash: result.sourceHash })
         patch({ signingReview: null })
-        navigateToSwapResult(
-          result.sourceHash,
-          'originChain' in result ? result.originChain : undefined,
-          result.transactionId
-        )
       }
       const nearReview =
         signing?.kind === 'batch' || signing?.kind === 'exchange' ? signing.review : null
@@ -387,10 +439,12 @@ export function useSwapSubmit(
       if (!nearReview && publicSwap.swap.isZecSource) {
         if (!publicSwap.zcashSource || !publicSwap.fundingSource) return
         const payment = await reviewZcashDepositFee(feeTier, publicSwap.feeEstimate)
+        if (!isCurrentDeposit() || !isReviewedFeeCurrent()) return
         if (!payment) {
           if (publicSwap.feeEstimate.feeQuote) publicSwap.refreshQuote()
           return
         }
+        const deposit = rheaZcashDeposit(state, state.quote, state.review, publicSwap.purpose)
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
@@ -399,7 +453,7 @@ export function useSwapSubmit(
             account: activeAccount
           },
           {
-            ...rheaZcashDeposit(state, state.quote, state.review),
+            ...deposit,
             from: publicSwap.zcashSource.address,
             fromType: publicSwap.fundingSource,
             ...payment
@@ -407,19 +461,11 @@ export function useSwapSubmit(
           sendTransaction,
           interactWithZcashQuoteSigner
         )
-        if (result.step === 'sync-required') {
-          recoverZcashSyncRequired({ code: 'ZCASH_SYNC_REQUIRED' }, () =>
-            publicSwap.feeEstimate.retry()
-          )
-          return
-        }
-        if (result.step === 'refresh-fee') return publicSwap.refreshQuote()
-        if (isDepositResult(result) && result.step === 'success') {
-          navigateToSwapResult(result.txHash, 'zcash', result.transactionId)
-        } else if (isDepositResult(result) && result.error) {
-          patch({ preparationError: result.error })
-        }
-        return
+        return finishDeposit(
+          resolveZcashDepositOutcome(result, deposit.amount, deposit.quoteBinding.provider),
+          payment.fee,
+          publicSwap
+        )
       }
 
       const preparedTransfer = state.preparedTransfer
@@ -476,7 +522,7 @@ export function useSwapSubmit(
           }
           patch(update)
         })
-        if (result) navigateToSwapResult(result.txHash, undefined, result.transactionId)
+        if (result) navigateToSwapResult(result)
       }
       if (!gas.transaction) return await payWithWallet()
       const source = publicSwap.walletOwnedSource
@@ -537,12 +583,17 @@ export function useSwapSubmit(
                 )
               return
             }
-            navigateToSwapResult(task.result.transactionHash, undefined, task.result.transactionId)
+            navigateToSwapResult({
+              txHash: task.result.transactionHash,
+              transactionId: task.result.transactionId
+            })
           }
         }
       })
       if (funded.error) patch({ preparationError: funded.error })
     } catch (error) {
+      if (getState().scopeKey !== state.scopeKey || review.currentScope.current !== state.scopeKey)
+        return
       if (error instanceof ZcashFeeQuoteExpiredError) {
         if (state.nativeReview) privateSwap?.refreshQuote()
         else if (publicSwap?.swap.isZecSource) publicSwap.refreshQuote()
@@ -561,6 +612,7 @@ export function useSwapSubmit(
       if (getState().scopeKey === state.scopeKey) patch({ sending: false })
     }
   }, [
+    depositFee,
     feeTier,
     gas,
     getState,

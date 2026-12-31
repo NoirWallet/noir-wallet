@@ -110,21 +110,8 @@ export function useCrossChainSend(options: {
   )
   const flow = useLockedQuoteFlow(config, Boolean(draft))
   const { state } = flow
-  const {
-    formFee,
-    feeTier,
-    formFeeEdit,
-    savedFeeTier,
-    selectFormFee,
-    sourceNetworkFee,
-    formAppFee,
-    activeQuote,
-    quotedSourceRaw
-  } = usePublicSendFee(
-    flow,
-    draft ? 'public-cross-chain-send' : null,
-    publicCover ? 'basic' : undefined
-  )
+  const { feeTier, setFeeTier, sourceNetworkFee, formAppFee, activeQuote, quotedSourceRaw } =
+    usePublicSendFee(flow)
   const sourceChain = publicSendRouteChains.find(
     item => item.chain.id === options.draft.sourceAssetId.split('/')[0]
   )
@@ -292,7 +279,7 @@ export function useCrossChainSend(options: {
         : t('swap.maxUnavailable')
   const fees = publicSendFees({
     source: flow.walletOwnedSource,
-    preview: formFee.preview,
+    preview: null,
     prepared: state.preparedTransfer,
     signing: state.signingReview,
     tier: feeTier,
@@ -300,7 +287,7 @@ export function useCrossChainSend(options: {
   })
   const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
     flow,
-    formFee.loading,
+    state.preparing,
     fees.amountRaw,
     fees.gas?.feeEstimate.l1FeeWei ?? null,
     fees.standardRaw
@@ -407,13 +394,10 @@ export function useCrossChainSend(options: {
     feeCoverage,
     setFeeCoverage,
     coverageAmounts,
-    formFee,
-    formFeeEdit,
-    selectFormFee,
+    setFeeTier,
     activeQuote,
     formAppFee,
     feeTier,
-    zcashFeeTier: savedFeeTier,
     sourceNetworkFee,
     combinedNetworkFee,
     payAtMost,

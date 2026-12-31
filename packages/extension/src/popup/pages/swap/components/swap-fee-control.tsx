@@ -1,18 +1,13 @@
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
+import { formatBaseUnitAmount } from '@/lib/number-format'
 import { NetworkFee } from '@/popup/pages/gas-station/gas-panel'
 import { swapFormEvmTierPreviews } from '@/services/swap/swap-network-fee'
 import { liveFeePolicy } from '@/services/send/network-fee-presentation'
-import { useSettingsStore } from '@/store/settings-store'
 import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
 import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 
 export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions }) {
-  const isZecSource = useSwapWorkflowState(state => state.isZecSource)
-  const networkFee = useSwapWorkflowState(state => state.networkFee)
-  const feeByTier = useSwapWorkflowState(state => state.feeByTier)
-  const feeLoadingByTier = useSwapWorkflowState(state => state.feeLoadingByTier)
-  const feeFastAvailable = useSwapWorkflowState(state => state.feeFastAvailable)
-  const feeUnavailable = useSwapWorkflowState(state => state.feeUnavailable)
+  const busy = useSwapWorkflowState(state => state.sending || state.preparing || state.quoting)
   const sourceNetworkFee = useSwapWorkflowState(state => state.sourceNetworkFee)
   const feePicker = useSwapWorkflowState(state => state.feePicker)
   const customGas = feePicker !== null && liveFeePolicy[feePicker].customGas
@@ -23,44 +18,44 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
   const gasFeeSelection = useSwapWorkflowState(state => state.gasFeeSelection)
   const gasFeeDetails = useSwapWorkflowState(state => state.gasFeeDetails)
   const networkFeeTier = useSwapWorkflowState(state => state.networkFeeTier)
-  const feeTier = useSettingsStore(state => state.feeTier)
-  const setFeeTier = useSettingsStore(state => state.setFeeTier)
-  const { feeRef, transaction, fee, setFeeState } = actions.gas
+  const { feeRef, transaction, fee, setFeeState, loadTierPreviews, feeState } = actions.gas
   if (transaction && fee) {
+    const selection = gasFeeSelection ?? { kind: 'tier' as const, tier: networkFeeTier }
+    const loading =
+      busy || Boolean(feeState?.submission) || (transaction.family !== 'evm' && gasFeeLoading)
     return (
       <NetworkFee
         ref={feeRef}
         transaction={transaction}
         fee={fee}
         onStateChange={setFeeState}
-        feeSelection={gasFeeSelection ?? { kind: 'tier', tier: networkFeeTier }}
+        feeSelection={selection}
         onFeeSelectionChange={customGas ? actions.applyGasFeeSelection : undefined}
-        loading={gasFeeLoading}
+        loading={loading}
+        loadTierPreviews={loadTierPreviews}
+        fallback={
+          transaction.family === 'evm' && loadTierPreviews ? (
+            <NetworkFeeTierPicker
+              chainFamily="evm"
+              tier={selection.kind === 'tier' ? selection.tier : networkFeeTier}
+              selection={selection}
+              feeModel={fee.details?.transactionType ?? 'eip1559'}
+              customDefaults={fee.details}
+              amount={formatBaseUnitAmount(fee.raw, fee.decimals)}
+              symbol={fee.symbol}
+              disabled={loading}
+              onTierChange={tier => actions.applyGasFeeSelection({ kind: 'tier', tier })}
+              onSelectionChange={fee.details ? actions.applyGasFeeSelection : undefined}
+              loadTierPreviews={loadTierPreviews}
+            />
+          ) : undefined
+        }
       />
     )
   }
 
-  if (isZecSource && feeFastAvailable && feeByTier) {
-    return (
-      <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted">Network fee</span>
-        <NetworkFeeTierPicker
-          chainFamily="zcash"
-          tier={feeTier}
-          onTierChange={tier => {
-            setFeeTier(tier)
-            actions.invalidateQuote()
-          }}
-          feeByTier={feeByTier}
-          loadingByTier={feeLoadingByTier ?? undefined}
-          loading={feeUnavailable}
-          hideLabel
-        />
-      </div>
-    )
-  }
-
-  if (feePicker && sourceNetworkFee) {
+  if (!sourceNetworkFee) return null
+  if (feePicker) {
     const selection = (customGas ? gasFeeSelection : null) ?? {
       kind: 'tier' as const,
       tier: networkFeeTier
@@ -108,12 +103,11 @@ export function SwapFeeControl({ actions }: { readonly actions: SwapInteractions
     )
   }
 
-  if (!networkFee && !sourceNetworkFee) return null
   return (
     <div className="mt-3 flex items-center justify-between gap-3 text-xs">
       <span className="text-muted">Network fee</span>
       <span>
-        {sourceNetworkFee ? `${sourceNetworkFee.amount} ${sourceNetworkFee.symbol}` : networkFee}
+        {sourceNetworkFee.amount} {sourceNetworkFee.symbol}
       </span>
     </div>
   )

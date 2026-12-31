@@ -27,6 +27,8 @@ import {
   type NearSwapSettlement
 } from '@/core/chains/near/near-swap-settlement'
 import { safeBig } from '@/lib/big'
+import { resolveChainIconAlias } from '@/lib/chain-icon'
+import type { PendingRheaEvmAfterApproval } from './rhea/rhea-review'
 import { getFundingAmountError } from '@/core/wallet/funding-balance'
 import {
   formatBaseUnitAmount,
@@ -244,6 +246,52 @@ export function resolveSwapReviewAction(input: {
   if (input.isZecSource) return input.hasDepositAddress ? 'zcash-transfer' : 'unavailable'
   if (input.hasPreparedTransfer || input.stationEstimateReady) return 'wallet-transfer'
   return 'unavailable'
+}
+
+export function getSwapTransferDetails(
+  source: WalletOwnedQuoteAsset | null | undefined,
+  {
+    tokenIn,
+    review,
+    preparedTransfer,
+    pendingApproval,
+    refundAddress
+  }: {
+    tokenIn: SwapToken | null
+    review: RheaSwapReviewView | null
+    preparedTransfer: PreparedQuoteDepositTransfer | null
+    pendingApproval: PendingRheaEvmAfterApproval | null
+    refundAddress: string
+  }
+) {
+  const chain = source?.chain.chain
+  return {
+    sourceTransferDetails:
+      source && chain
+        ? {
+            network: chain.displayName,
+            chainIcon: resolveChainIconAlias(chain.family, chain.displayName, chain.id),
+            sender: source.refundAddress || refundAddress,
+            executionTarget:
+              review && tokenIn
+                ? resolveSwapSourceExecutionTarget({
+                    review,
+                    prepared: preparedTransfer,
+                    tokenIn,
+                    approvalPending: Boolean(pendingApproval)
+                  })
+                : null
+          }
+        : null,
+    approvalDetails:
+      pendingApproval && tokenIn
+        ? {
+            spender: pendingApproval.approval.spender,
+            amount: formatBaseUnitAmount(pendingApproval.approval.amountRaw, tokenIn.decimals),
+            symbol: tokenIn.symbol
+          }
+        : undefined
+  }
 }
 
 export function resolveSwapSourceExecutionTarget(input: {

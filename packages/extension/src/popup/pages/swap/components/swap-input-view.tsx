@@ -11,7 +11,6 @@ import type { SwapRouteOption } from '@/services/swap/quote-routing'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
   formatBaseUnitDecimalAmount,
-  formatFeeAmount,
   formatFiatAmount,
   formatTokenQuantity,
   isAmountDraft
@@ -139,12 +138,11 @@ interface SwapInputViewProps {
   destinationIsConfidential?: boolean
   destinationAddress?: string
   spendableBalance: string
+  balanceLoading?: boolean
   availableBalance?: string
   pendingBalance?: string
   recipientError?: string | null
   slippage: number
-  networkFee?: string
-  networkFeeControl?: ReactNode
   quoteFee?: ReactNode
   isQuoting: boolean
   quoteError?: string | null
@@ -159,7 +157,6 @@ interface SwapInputViewProps {
   hasInsufficientFunds?: boolean
   insufficientMessage?: string
   walletManagedRefundAddress?: string
-  feeIsApproximate?: boolean
   sourceAddress?: string
   sourceBadge?: string
   sourceZcashFundingSource?: FundingSource
@@ -395,7 +392,7 @@ export function SwapAssetCard({
                   className="min-w-0 truncate text-right font-sans tabular-nums"
                   title={balance}
                 >
-                  {formatTokenQuantity(balance)}
+                  {balance === '••••' ? balance : formatTokenQuantity(balance)}
                 </span>
               )}
             </span>
@@ -623,12 +620,11 @@ export function SwapInputView({
   destinationIsConfidential = false,
   destinationAddress,
   spendableBalance,
+  balanceLoading,
   availableBalance,
   pendingBalance,
   recipientError,
   slippage,
-  networkFee,
-  networkFeeControl,
   quoteFee,
   isQuoting,
   quoteError,
@@ -643,7 +639,6 @@ export function SwapInputView({
   hasInsufficientFunds,
   insufficientMessage,
   walletManagedRefundAddress,
-  feeIsApproximate,
   sourceAddress,
   sourceBadge,
   sourceZcashFundingSource,
@@ -690,27 +685,12 @@ export function SwapInputView({
       ? formatSymbol(token?.symbol ?? fallbackSymbol)
       : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
   const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
-  const providerNetworkFeeLabel =
-    !networkFeeControl && isZecSource && networkFee !== undefined
-      ? `${formatFeeAmount(networkFee)} ZEC`
-      : null
-  const providerFees =
-    quoteFee || providerNetworkFeeLabel ? (
-      <div className="mt-1.5 space-y-1.5 text-muted">
-        {quoteFee && (
-          <div className="flex justify-between gap-2">
-            <span>{t('send.fee')}</span>
-            <span className="text-right text-foreground">{quoteFee}</span>
-          </div>
-        )}
-        {providerNetworkFeeLabel && (
-          <div className="flex justify-between gap-2">
-            <span>{t('send.networkFee')}</span>
-            <span className="text-right text-foreground">{providerNetworkFeeLabel}</span>
-          </div>
-        )}
-      </div>
-    ) : undefined
+  const providerFees = quoteFee ? (
+    <div className="mt-1.5 flex justify-between gap-2 text-muted">
+      <span>{t('send.fee')}</span>
+      <span className="text-right text-foreground">{quoteFee}</span>
+    </div>
+  ) : undefined
 
   return (
     <>
@@ -722,6 +702,7 @@ export function SwapInputView({
             token={tokenIn}
             fallbackAssetId={tokenInAssetId}
             fallbackSymbol={tokenInSymbol}
+            tokenNetworkLabel={sourceBadge === 'Confidential' ? 'NEAR Confidential' : undefined}
             zcashFundingSource={isZecSource ? sourceZcashFundingSource : undefined}
             amount={amountIn}
             decimals={amountDecimals}
@@ -734,6 +715,7 @@ export function SwapInputView({
             }
             accountAction={hideAccountDetails && !isZecSource ? undefined : sourceAccountAction}
             balance={isZecSource ? (availableBalance ?? spendableBalance) : spendableBalance}
+            balanceLoading={balanceLoading}
             balanceHelp={isZecSource}
             pendingBalance={isZecSource ? pendingBalance : undefined}
             onTokenSelect={() => onSelectToken('in')}
@@ -857,7 +839,6 @@ export function SwapInputView({
             details={providerFees}
           />
         )}
-        {networkFeeControl}
 
         {onEnableReceiveNetwork && (
           <Button
@@ -917,15 +898,6 @@ export function SwapInputView({
                 {outputSymbol(tokenOut) || '—'}
               </span>
             </div>
-            {networkFee && isZecSource && !showProviderCard && !networkFeeControl && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted">{t('send.networkFee')}</span>
-                <span>
-                  {feeIsApproximate ? '≈ ' : ''}
-                  {formatFeeAmount(networkFee)} ZEC
-                </span>
-              </div>
-            )}
             {walletManagedRefundAddress && (
               <div>
                 <button

@@ -1,5 +1,7 @@
 import { SwapInputView } from '@/popup/pages/swap/components/swap-input-view'
-import { useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import { useSwapAccount, useSwapWorkflowState } from '@/popup/pages/swap/swap-state'
+import { getAccountDisplayName } from '@/lib/format'
+import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { SwapInteractions } from '@/popup/pages/swap/swap-interactions'
 import { SwapFeeControl } from '@/popup/pages/swap/components/swap-fee-control'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
@@ -13,6 +15,7 @@ import { useTranslation } from '@/i18n'
 import { getSwapQuoteRetryLabel } from '@/services/swap/swap-quote-error-message'
 import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
 import {
+  getSwapTransferDetails,
   isPreparedSwapFeeUnaffordable,
   isPreparedSwapPrincipalUnaffordable
 } from '@/services/swap/swap-page-model'
@@ -34,11 +37,14 @@ export function OrdinarySwapInput({
   const { t } = useTranslation()
   const { navigate } = useNavigate()
   const provider = presentSwapProvider(state)
-  const hasFundingSource = state.isZecSource || Boolean(state.refundAddress)
+  const confidential = state.domain === 'shield' && state.privatePath === 'confidential'
+  const hasFundingSource = confidential || state.isZecSource || Boolean(state.refundAddress)
+  const hidden = useSettingsStore(store => store.balancesHidden)
   const currentWalletId = useWalletStore(store => store.currentWalletId)
   const currentAccountId = useWalletStore(store => store.currentAccountId)
   return (
     <SwapInputView
+      catalogSymbols={state.domain !== 'shield'}
       tokenIn={state.tokenIn}
       tokenOut={state.tokenOut}
       tokenInAssetId={state.displayPair?.tokenInId ?? undefined}
@@ -49,6 +55,7 @@ export function OrdinarySwapInput({
       isZecDestination={state.isZecDestination}
       requiresRecipientAddress={false}
       canSwitchTokens={state.canSwitchTokens}
+      switchingTokens={state.switchingTokens}
       reverseUnavailableReason={state.reverseUnavailableReason}
       amountIn={state.amountDraft}
       amountDecimals={state.amountDecimals}
@@ -66,12 +73,13 @@ export function OrdinarySwapInput({
       addressType={state.zecDestinationType}
       destinationIsConfidential={state.destinationIsConfidential}
       destinationAddress={state.recipientAddress}
-      spendableBalance={hasFundingSource ? state.spendableBalance : '—'}
-      availableBalance={state.availableBalance}
-      pendingBalance={state.pendingBalance}
+      spendableBalance={
+        hidden ? '••••' : hasFundingSource && state.tokenIn ? state.spendableBalance : '—'
+      }
+      availableBalance={hidden ? '••••' : state.availableBalance}
+      balanceLoading={!hidden && confidential && state.balanceLoading}
+      pendingBalance={hidden ? undefined : state.pendingBalance}
       slippage={state.slippage}
-      networkFee={state.tokenIn ? state.networkFee : undefined}
-      networkFeeControl={state.tokenIn ? <SwapFeeControl actions={actions} /> : undefined}
       quoteFee={
         state.appFee && state.tokenIn ? (
           <QuoteFeeAmount
@@ -82,13 +90,12 @@ export function OrdinarySwapInput({
           />
         ) : undefined
       }
-      feeIsApproximate={state.feeIsApproximate}
       isQuoting={state.quoting || state.preparing}
       quoteError={state.quoteError}
       catalogError={state.catalogError}
       sourceAssetsLoading={state.tokensLoading}
       destinationAssetsLoading={state.destinationLoading}
-      canGetQuote={state.canGetQuote}
+      canGetQuote={state.connectRequired || state.canGetQuote}
       hasInsufficientFunds={state.insufficient}
       insufficientMessage={state.insufficientMessage ?? undefined}
       walletManagedRefundAddress={state.refundAddress || undefined}
@@ -96,11 +103,13 @@ export function OrdinarySwapInput({
       sourceBadge={state.sourceBadge}
       sourceZcashFundingSource={state.fundingSource ?? undefined}
       destinationBadge={state.destinationBadge}
-      actionLabel={state.actionLabel || undefined}
-      actionLoading={state.preparing || state.connectRequired}
+      actionLabel={state.connectRequired ? t('dapp.connect') : undefined}
+      actionLoading={state.preparing || state.connecting}
       actionStatus={state.isZecSource && <SwapZcashSyncProgress />}
       amountFocusToken={state.amountFocusToken || undefined}
-      maxDisabled={state.maxDisabled}
+      maxDisabled={
+        state.maxDisabled || state.preparing || state.sending || state.connecting || !state.tokenIn
+      }
       maxDisabledReason={state.maxDisabledReason ?? undefined}
       focusAmountOnMount
       onAmountInChange={actions.setAmountIn}
@@ -159,16 +168,45 @@ function reviewBadge(value: string): SwapReviewAccount['badge'] {
 export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteractions }) {
   const { t } = useTranslation()
   const state = useSwapWorkflowState()
+  const { activeAccount, currentAccount, currentWalletId } = useSwapAccount()
+  const names = useWalletStore(store => store.accountDisplayNames)
   const feeTier = useSettingsStore(store => store.feeTier)
   const setFeeTier = useSettingsStore(store => store.setFeeTier)
   if (!state.tokenIn || !state.tokenOut) return null
   const amounts = presentSwapReviewAmounts(state)
+  const accountName =
+    activeAccount?.accountDisplayName ??
+    (currentWalletId && currentAccount
+      ? getAccountDisplayName(currentWalletId, currentAccount.id, currentAccount.name, names)
+      : undefined)
+  const signingKind = state.signingReview?.kind
+  const direct = signingKind === 'exchange'
+  const shield = state.domain === 'shield'
+  const recipient = shield
+    ? state.destinationIsConfidential
+      ? ''
+      : (state.confidentialReview?.destinationAddress ?? state.recipientAddress)
+    : (state.review?.recipient ?? state.recipientAddress)
+  const source = state.preparedTransfer?.source ?? state.walletOwnedSource
+  const combined = state.pendingApproval?.combined?.limit
+  const combinedNetworkFee =
+    combined && source
+      ? {
+          amount: formatBaseUnitAmount(
+            actions.gas.fee?.raw ?? (combined.approvalFeeWei + combined.swapFeeWei).toString(),
+            source.networkFeeAsset.metadata.decimals
+          ),
+          symbol: source.networkFeeAsset.metadata.symbol
+        }
+      : undefined
+  const showFeeTiers = state.isZecSource && state.feeFastAvailable
   const preparedFeeUnaffordable = actions.gas.transaction
     ? isPreparedSwapPrincipalUnaffordable(state.preparedTransfer)
     : isPreparedSwapFeeUnaffordable(state.preparedTransfer)
   const reviewInsufficient = state.insufficient || preparedFeeUnaffordable
   return (
     <SwapReviewView
+      catalogSymbols={!shield}
       tokenIn={state.tokenIn}
       tokenOut={state.tokenOut}
       amountIn={amounts.amountIn}
@@ -177,44 +215,64 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
       priceImpact={amounts.priceImpact}
       fromFiat={amounts.fromFiat}
       toFiat={amounts.toFiat}
-      rate={state.rate}
+      rate={amounts.rate}
       slippage={state.slippage}
-      recipient={state.recipientAddress}
+      recipient={recipient}
       recipientLabel={
         state.destinationIsConfidential
           ? t('swap.domainAccount', { domain: 'NEAR Confidential' })
           : undefined
       }
       sourceAccount={{
-        address: state.refundAddress,
+        name: accountName,
+        address: shield ? state.nativeReview?.sourceAddress : state.refundAddress,
         badge: reviewBadge(state.sourceBadge)
       }}
       destinationAccount={{
-        address: state.destinationIsConfidential ? undefined : state.recipientAddress,
+        name: accountName,
+        address: recipient,
         badge: reviewBadge(state.destinationBadge)
       }}
-      provider={state.providerName ?? state.review?.router ?? 'near-confidential'}
-      routerName={state.routerName}
-      sourceNetworkFee={state.sourceNetworkFee}
-      sourceFeeControl={state.isZecSource ? undefined : <SwapFeeControl actions={actions} />}
-      appFee={state.appFee ?? undefined}
-      feeTier={state.isZecSource ? feeTier : undefined}
-      onFeeTierChange={
-        state.isZecSource
-          ? tier => {
-              setFeeTier(tier)
-              actions.invalidateQuote()
-            }
-          : undefined
+      {...getSwapTransferDetails(source, state)}
+      hasSigningReview={Boolean(signingKind)}
+      signingActionLabel={
+        direct || signingKind === 'batch'
+          ? t('portfolio.swap')
+          : signingKind === 'transaction'
+            ? t('swap.signSubmit')
+            : t('swap.signOrder')
       }
-      feeByTier={state.isZecSource ? (state.feeByTier ?? undefined) : undefined}
+      provider={
+        direct ? 'wrap.near' : (state.review?.router ?? state.providerName ?? 'near-confidential')
+      }
+      routerName={state.review?.routerName ?? state.routerName}
+      sourceNetworkFee={showFeeTiers ? null : state.sourceNetworkFee}
+      combinedNetworkFee={combinedNetworkFee}
+      sourceFeeControl={state.isZecSource ? undefined : <SwapFeeControl actions={actions} />}
+      appFee={
+        state.review?.appFeeBps
+          ? { sourceAmountRaw: state.review.amountIn, bps: state.review.appFeeBps }
+          : shield
+            ? (state.appFee ?? undefined)
+            : undefined
+      }
+      feeTier={showFeeTiers ? feeTier : undefined}
+      onFeeTierChange={showFeeTiers ? setFeeTier : undefined}
+      feeByTier={showFeeTiers ? (state.feeByTier ?? undefined) : undefined}
       feeLoadingByTier={state.isZecSource ? (state.feeLoadingByTier ?? undefined) : undefined}
+      feeLoading={state.isZecSource && state.feeLoading}
       fundingSource={state.fundingSource ?? undefined}
       preparationError={state.preparationError}
       quoteExpired={state.quoteExpired}
       quoteAcceptanceLabel={state.quoteAcceptanceLabel}
       quoteRefreshing={state.quoting || state.preparing}
-      quoteChanges={<QuoteReviewChanges changes={state.quoteChanges} output={state.tokenOut} />}
+      quoteChanges={
+        <QuoteReviewChanges
+          changes={state.quoteChanges}
+          output={state.tokenOut}
+          source={state.tokenIn}
+        />
+      }
       feeNotice={actions.gas.feeState?.notice}
       {...actions.gas.feeState?.submission}
       confirmDisabled={
@@ -235,7 +293,7 @@ export function OrdinarySwapReview({ actions }: { readonly actions: SwapInteract
       feeUnavailable={state.feeUnavailable}
       feeError={state.feeError}
       isLoading={state.sending || state.preparing}
-      submitting={state.sending}
+      submitting={state.sending || Boolean(actions.gas.feeState?.submission)}
       onRetryFee={actions.retryFee}
       onRetryPreparation={actions.retryPreparation}
       onRefreshQuote={actions.refreshQuote}

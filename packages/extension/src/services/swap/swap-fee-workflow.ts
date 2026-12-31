@@ -25,7 +25,6 @@ import {
   batchFundingAmount,
   previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei,
-  swapFormEvmTierPreviews,
   estimateSwapFormEvmFee,
   estimateSwapFormNearFee,
   prepareSwapFormBitcoinFee,
@@ -193,18 +192,10 @@ export function publicSendFees(input: {
   }
 }
 
-export function formTierLoader(
-  preview: SwapFormEvmFeePreview,
-  source: WalletOwnedQuoteAsset,
-  tier?: NetworkFeeTier
-) {
-  const { decimals, symbol } = source.networkFeeAsset.metadata
-  return async () => swapFormEvmTierPreviews(preview, decimals, symbol, tier)
-}
-
 export function reviewFeeControls(
   prepared: PreparedQuoteDepositTransfer | null,
-  tier: NetworkFeeTier
+  tier: NetworkFeeTier | undefined,
+  executionMode: QuoteDepositExecutionMode = 'main'
 ) {
   const { picker, customGas } = swapFeeControls(prepared?.family)
   if (!customGas || prepared?.family !== 'evm') return { picker }
@@ -223,7 +214,7 @@ export function reviewFeeControls(
             fields.transactionType === 'legacy' ? ('legacy' as const) : ('eip1559' as const)
         }
       : undefined,
-    loadTierPreviews: () => loadQuoteDepositEvmFeePreviews(prepared, 'main', tier)
+    loadTierPreviews: () => loadQuoteDepositEvmFeePreviews(prepared, executionMode, tier)
   }
 }
 

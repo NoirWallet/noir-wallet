@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
-import type { ActivityItem } from '@/core/activity'
 import { isZecToken } from '@/core/chains/swap-token-catalog'
+import { findCatalogPrice } from '@/services/tokens/catalog-price-identity'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
 import { isCrossChainSendRecipientValid } from '@/services/send/cross-chain-send-assets'
 import { getZcashFundingReceivers } from '@/services/send/zcash-send-validation'
@@ -31,6 +31,7 @@ import { isSameSwapTokenRouteIdentity } from '@/services/swap/swap-catalog-loadi
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
+import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
 import { lockedQuoteTerms } from '@/services/swap/quote-review'
@@ -80,12 +81,19 @@ import { handoffWalletConfirm, interactWithZcashQuoteSigner } from '@/popup/lib/
 import { recoverFundedQuoteApproval } from '@/services/swap/quote-approval'
 import {
   buildSwapStationPayment,
+  isReviewedZcashFeeCurrent,
+  resolveZcashDepositOutcome,
+  reviewedZcashDepositAmount,
   reviewZcashDepositFee,
   rheaZcashDeposit
 } from '@/services/swap/quote-payment'
 import {
   approvalPending,
   combinedApprovalPending,
+  finishZcashQuoteDeposit,
+  presentSubmittedQuote,
+  recoverZcashSyncRequired,
+  type SubmittedQuote,
   submitPreparedQuote
 } from '@/popup/hooks/quote-submission'
 import {
@@ -540,13 +548,17 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     setQuoteRetryable: setQuoteRetryableState
   })
 
+  const depositAmount = reviewedZcashDepositAmount(quote, reviewedQuote, state.depositAddress)
   const { estimateDeposit, feeEstimate } = useSwapDepositFee(
     active && swap.isZecSource && (viewStep === 'review' || Boolean(config.crossChainSend)),
     zcashSource,
     fundingSource,
     feeTier,
-    swap
+    depositAmount ? { amountIn: depositAmount, depositAddress: state.depositAddress } : swap,
+    { scopeKey: JSON.stringify([quote?.quoteHandle, state.depositAddress, depositAmount]) }
   )
+  const latestDeposit = useRef({ active, walletSourcesScope, feeTier, feeEstimate })
+  latestDeposit.current = { active, walletSourcesScope, feeTier, feeEstimate }
 
   const spendable = swap.isZecSource
     ? (zcashSource?.available ?? '0')
@@ -556,15 +568,27 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           walletOwnedSource.asset.metadata.decimals
         )
       : '0'
+  const availableRaw = swap.isZecSource
+    ? (() => {
+        try {
+          return parseDisplayUnitAmount(spendable || '0', ZEC_DECIMALS)
+        } catch {
+          return null
+        }
+      })()
+    : (walletOwnedSource?.asset.balance.availableRaw ?? null)
   const maximum = useMaximumSelection({
     scope: walletSourcesScope ?? currentNetwork,
+    priceUsd: swap.tokenIn
+      ? findCatalogPrice(swap.prices, swap.tokenIn, currentNetwork)?.priceUsd
+      : undefined,
     initialSelected: config.maximum,
     reserve: swap.isZecSource
-      ? { family: 'zcash', availableRaw: null, decimals: 8 }
+      ? { family: 'zcash', availableRaw, decimals: ZEC_DECIMALS }
       : walletOwnedSource
         ? {
             family: walletOwnedSource.family,
-            availableRaw: walletOwnedSource.asset.balance.availableRaw,
+            availableRaw,
             decimals: walletOwnedSource.asset.metadata.decimals,
             payFeeFromAsset: walletOwnedSource.asset.asset.kind === 'native'
           }
@@ -597,16 +621,6 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   const stationUnavailable = Boolean(
     config.allowGasStation && gas.payer === 'station' && !stationPaysGas
   )
-  const availableRaw = swap.isZecSource
-    ? (() => {
-        try {
-          return parseDisplayUnitAmount(spendable || '0', ZEC_DECIMALS)
-        } catch {
-          return null
-        }
-      })()
-    : (walletOwnedSource?.asset.balance.availableRaw ?? null)
-
   useEffect(() => {
     if (!active) return
     const quoteReady = Boolean(
@@ -967,12 +981,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
   ])
 
   const navigateToResult = useCallback(
-    (
-      txHash?: string,
-      activityTransactionId?: string,
-      initialActivity?: ActivityItem,
-      signedOrder?: boolean
-    ) => {
+    (result: SubmittedQuote) => {
       const state = readState()
       const { resultReturnPath } = resolveSwapResultReturnPaths({
         sourceAssetId: config.sourceAssetId ?? state.tokenIn?.assetId,
@@ -990,7 +999,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         shieldSource: null
       })
       setResult(
-        {
+        result.zcashResult ?? {
           type: 'swap',
           activityDomain:
             config.activityDomain ?? (config.sourceMode === 'private' ? 'private' : 'public'),
@@ -1003,12 +1012,11 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           destinationAsset: state.tokenOut?.assetId,
           destinationChain: state.tokenOut?.blockchain,
           originChain:
-            state.tokenIn?.blockchain || getChainFromAssetId(state.tokenIn?.assetId || ''),
-          originTxHash: txHash,
-          activityTransactionId,
-          ...(initialActivity ? { initialActivity, initialActivityNetwork: currentNetwork } : {}),
+            result.originChain ||
+            state.tokenIn?.blockchain ||
+            getChainFromAssetId(state.tokenIn?.assetId || ''),
+          ...presentSubmittedQuote(result, currentNetwork),
           sourceExecutionMode: config.sourceMode,
-          signedOrder,
           rheaQuoteHandle: state.review?.quoteHandle,
           router: state.review?.router,
           ...(config.resultActionName ? { actionName: config.resultActionName } : {}),
@@ -1020,7 +1028,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
       )
       navigate('/transaction-result', { replace: true })
     },
-    [accountId, config, navigate, readState, setResult, walletId]
+    [accountId, config, currentNetwork, navigate, readState, setResult, walletId]
   )
 
   const reviewMatchesRequest = Boolean(
@@ -1173,7 +1181,10 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             )
             return
           }
-          navigateToResult(task.result.transactionHash, task.result.transactionId)
+          navigateToResult({
+            txHash: task.result.transactionHash,
+            transactionId: task.result.transactionId
+          })
         }
         let walletPayment = false
         const funded = feeHandle
@@ -1200,29 +1211,41 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
             : undefined
         )
         patch({ signingReview: null })
-        navigateToResult(
-          result.sourceHash,
-          result.transactionId,
-          result.initialActivity,
-          result.signedOrder
-        )
+        navigateToResult({ ...result, txHash: result.sourceHash })
         return
       }
       if (swap.isZecSource) {
-        if (!zcashSource || !state.quote || !state.review) return
+        if (!zcashSource || !state.quote || !state.review || !walletId || !accountId) return
+        const deposit = rheaZcashDeposit(state, state.quote, state.review, config.purpose)
+        const currentReview = () => {
+          const current = readState()
+          return (
+            latestDeposit.current.active &&
+            latestDeposit.current.walletSourcesScope === walletSourcesScope &&
+            current.viewStep === 'review' &&
+            current.review === state.review &&
+            current.quoteKey === requestKey
+          )
+        }
         const payment = await reviewZcashDepositFee(feeTier, feeEstimate, () =>
           estimateDeposit(feeTier)
         )
-        if (!payment) return
+        if (
+          !payment ||
+          !currentReview() ||
+          !isReviewedZcashFeeCurrent({ feeTier, feeEstimate }, latestDeposit.current) ||
+          !isRheaSwapQuoteFresh(state.quote)
+        )
+          return
         const result = await submitZcashQuoteDeposit(
           {
             network: currentNetwork,
-            walletId: walletId!,
-            accountId: accountId!,
+            walletId,
+            accountId,
             account: activeAccount
           },
           {
-            ...rheaZcashDeposit(state, state.quote, state.review),
+            ...deposit,
             from: zcashSource.address,
             fromType: fundingSource,
             ...payment
@@ -1230,10 +1253,18 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           sendTransaction,
           interactWithZcashQuoteSigner
         )
-        if ('txHash' in result && result.txHash)
-          navigateToResult(result.txHash, result.transactionId)
-        else if ('error' in result && result.error) patch({ preparationError: result.error })
-        return
+        if (!currentReview()) return
+        return finishZcashQuoteDeposit(
+          resolveZcashDepositOutcome(result, deposit.amount, deposit.quoteBinding.provider),
+          payment.fee,
+          {
+            navigate: navigateToResult,
+            retryFee: feeEstimate.retry,
+            refresh: feeEstimate.retry,
+            showError: preparationError => patch({ preparationError }),
+            timeoutMessage: t('send.hardwareTimeout')
+          }
+        )
       }
       const preparedTransfer = state.preparedTransfer
       if (!preparedTransfer) {
@@ -1241,8 +1272,17 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
         return
       }
       const result = await submitPreparedQuote(scope, route, preparedTransfer, state, patch)
-      if (result) navigateToResult(result.txHash, result.transactionId)
+      if (result) navigateToResult(result)
     } catch (error) {
+      if (swap.isZecSource) {
+        if (
+          readState().review !== state.review ||
+          latestDeposit.current.walletSourcesScope !== walletSourcesScope
+        )
+          return
+        if (error instanceof ZcashFeeQuoteExpiredError) return feeEstimate.retry()
+        if (recoverZcashSyncRequired(error, feeEstimate.retry)) return
+      }
       patch({ preparationError: getSwapSubmissionErrorMessage(error) })
     } finally {
       submitting.current = false
@@ -1286,6 +1326,7 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
     swap.isZecSource,
     walletId,
     walletOwnedSource,
+    walletSourcesScope,
     zcashSource
   ])
 

@@ -5,7 +5,7 @@ import { LockedQuoteShell } from '@/popup/pages/transactions/locked-page/compone
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import { gasStationSubmissionCopy } from '@/popup/pages/gas-station/gas-panel'
-import { PrivacySendFeeControl } from './components/privacy-send-fee-control'
+import { PublicSendReviewFeeControl } from './components/public-send-review-fee-control'
 import { useLockedQuoteApproval } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-approval'
 
 export function PublicPrivacySendPage() {
@@ -33,9 +33,6 @@ export function PublicPrivacySendPage() {
           <SwapSettingsButton disabled={send.flow.swap.isQuoting} onChange={send.flow.retryQuote} />
         ) : undefined
       }
-      onReview={() => {
-        void send.flow.review({ feeTier: send.feeTier, feeEdit: send.formFeeEdit ?? undefined })
-      }}
       onContinueApproval={approval.continueAfterApproval}
       amountIn={send.reviewedAmountIn}
       amountOut={send.reviewedAmountOut}
@@ -43,8 +40,8 @@ export function PublicPrivacySendPage() {
       sendMethod="NEAR Confidential"
       appFee={send.appFee}
       sourceNetworkFee={send.sourceNetworkFee}
-      sourceFeeControl={<PrivacySendFeeControl send={send} review />}
-      networkFeeControl={<PrivacySendFeeControl send={send} review={false} />}
+      sourceFeeControl={<PublicSendReviewFeeControl send={send} />}
+      feeNotice={send.gasBalanceNotice}
       catalogError={Boolean(send.flow.swap.catalogError && !send.flow.swap.tokenIn)}
       onRetryCatalog={() => send.flow.swap.retryTokenCatalog()}
       onRetryQuote={
@@ -57,7 +54,6 @@ export function PublicPrivacySendPage() {
       confirmDisabled={Boolean(send.gasBalanceNotice)}
       submissionTitle={stationSubmission?.submissionTitle}
       submissionDescription={stationSubmission?.submissionDescription}
-      recipientLabel="NEAR Confidential"
       sourceBadge="Public"
       sourceAccountName={send.sourceAccountName}
       sourceTransferDetails={send.sourceTransferDetails}

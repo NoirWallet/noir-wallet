@@ -1,7 +1,7 @@
-import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount, parsePositiveDisplayUnitAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
 import type { SwapApprovalProgress, SwapReviewDetails } from '@/core/swap/swap-approval-types'
-import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/swap-estimate'
+import { calculateSwapPriceImpact, getSwapAmountValues } from '@/services/swap/swap-estimate'
 import type { SwapPageState } from '@/popup/pages/swap/swap-state'
 
 export function presentSwapApproval(state: SwapPageState): SwapApprovalProgress | undefined {
@@ -30,9 +30,17 @@ export function presentSwapApproval(state: SwapPageState): SwapApprovalProgress 
 }
 
 export function presentSwapReviewDetails(state: SwapPageState): SwapReviewDetails {
+  const native = state.domain === 'shield' ? state.nativeReview : null
+  const senderAddress =
+    native?.sourceAddress || state.refundAddress || state.submittedApproval?.owner
   return {
-    senderAddress: state.refundAddress || state.submittedApproval?.owner,
-    recipient: state.quote?.recipient,
+    senderAddress,
+    recipient:
+      native?.recipientType === 'CONFIDENTIAL_INTENTS'
+        ? undefined
+        : state.signingReview?.kind === 'exchange'
+          ? senderAddress
+          : (native?.destination.recipient ?? state.quote?.recipient),
     privateRecipient: state.domain === 'private',
     fee: state.sourceNetworkFee
       ? {
@@ -44,79 +52,44 @@ export function presentSwapReviewDetails(state: SwapPageState): SwapReviewDetail
   }
 }
 
-export function presentSwapReviewAmounts(state: SwapPageState): {
-  readonly amountIn: string
-  readonly amountOut: string
-  readonly minAmountOut: string
-  readonly priceImpact: number | undefined
-  readonly fromFiat: string
-  readonly toFiat: string
-} {
-  if (state.confidentialReview && state.tokenOut) {
-    const amountOut = formatBaseUnitDecimalAmount(
-      state.confidentialReview.expectedOutputRaw,
-      state.tokenOut.decimals
-    )
-    return {
-      amountIn: state.amountIn,
-      amountOut,
-      minAmountOut: state.confidentialReview.minimumOutputRaw,
-      priceImpact: calculateSwapPriceImpact({
-        amountIn: state.amountIn,
-        amountOut,
-        tokenInPrice: undefined,
-        tokenOutPrice: undefined
-      }),
-      fromFiat: state.fromFiat,
-      toFiat: formatSwapReviewFiat(amountOut, undefined)
-    }
-  }
-  if (state.nativeReview && state.tokenOut) {
-    const amountOut = formatBaseUnitDecimalAmount(
-      state.nativeReview.expectedOutputRaw,
-      state.tokenOut.decimals
-    )
-    return {
-      amountIn: state.amountIn,
-      amountOut,
-      minAmountOut: state.nativeReview.minimumOutputRaw,
-      priceImpact: calculateSwapPriceImpact({
-        amountIn: state.amountIn,
-        amountOut,
-        tokenInPrice: undefined,
-        tokenOutPrice: undefined
-      }),
-      fromFiat: state.fromFiat,
-      toFiat: state.toFiat
-    }
-  }
-  if (state.review && state.tokenIn && state.tokenOut) {
-    const amountIn = formatBaseUnitDecimalAmount(state.review.amountIn, state.tokenIn.decimals)
-    const amountOut = formatBaseUnitDecimalAmount(
-      state.review.estimatedOut,
-      state.tokenOut.decimals
-    )
-    return {
-      amountIn,
-      amountOut,
-      minAmountOut: state.review.minAmountOut,
-      priceImpact: calculateSwapPriceImpact({
-        amountIn,
-        amountOut,
-        tokenInPrice: undefined,
-        tokenOutPrice: undefined
-      }),
-      fromFiat: formatSwapReviewFiat(amountIn, undefined) || state.fromFiat,
-      toFiat: formatSwapReviewFiat(amountOut, undefined) || state.toFiat
-    }
+export function presentSwapReviewAmounts(state: SwapPageState) {
+  const direct = state.signingReview?.kind === 'exchange'
+  const shield =
+    state.domain === 'shield'
+      ? state.privatePath === 'native-zec'
+        ? state.nativeReview
+        : state.confidentialReview
+      : null
+  const review = state.domain !== 'shield' && !direct ? state.review : null
+  const inputRaw = shield
+    ? 'amountZats' in shield
+      ? shield.amountZats
+      : shield.sourceAmountRaw
+    : review?.amountIn
+  const outputRaw = shield?.expectedOutputRaw ?? review?.estimatedOut
+  const amountIn =
+    inputRaw && state.tokenIn
+      ? formatBaseUnitDecimalAmount(inputRaw, state.tokenIn.decimals)
+      : state.amountIn
+  const amountOut =
+    outputRaw && state.tokenOut
+      ? formatBaseUnitDecimalAmount(outputRaw, state.tokenOut.decimals)
+      : state.amountOut
+  const values = {
+    amountIn,
+    amountOut,
+    tokenInPrice: state.tokenInPrice,
+    tokenOutPrice: state.tokenOutPrice
   }
   return {
-    amountIn: state.amountIn,
-    amountOut: state.amountOut,
-    minAmountOut: '',
-    priceImpact: undefined,
-    fromFiat: state.fromFiat,
-    toFiat: state.toFiat
+    amountIn,
+    amountOut,
+    minAmountOut:
+      direct && state.tokenOut
+        ? (parsePositiveDisplayUnitAmount(amountOut, state.tokenOut.decimals) ?? '')
+        : (shield?.minimumOutputRaw ?? review?.minAmountOut ?? ''),
+    priceImpact: review || shield ? calculateSwapPriceImpact(values) : undefined,
+    ...getSwapAmountValues(values)
   }
 }
 

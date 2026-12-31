@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { createStore, useStore } from 'zustand'
+import { useSearchParams } from 'react-router-dom'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { getQuoteDepositCapabilities } from '@/services/swap/quote-deposit-transfer-client'
@@ -20,14 +21,19 @@ import type { NativeZecIntentsSwapReview } from '@/services/swap/intents/native-
 import type { ConfidentialFundingReview } from '@/services/shield'
 import type { RheaEvmFeeEstimate } from '@/services/swap/rhea/rhea-review'
 import type { ShieldTokenPickerItem } from '@/services/shield/transfer'
-import type { SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
+import { isPublicPrivacySendRoute, type SwapBalanceDomain } from '@/popup/pages/swap/swap-route'
 import type { QuoteTermsChange } from '@/services/swap/quote-review'
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
+import type { WalletOwnedQuoteAsset } from '@/core/chains/contracts/quote-deposit'
 import type { EvmFeeSelection } from '@/core/chains/evm/fee-selection'
 import type { EvmFeeEstimate } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults, liveFeePolicy } from '@/services/send/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/services/shield/funding/client'
-import { buildZcashSwapRows, type NativeZecSwapRow } from '@/services/shield/swap-zec-sources'
+import {
+  buildZcashSwapRows,
+  resolveShieldNativeZecSwapAvailable,
+  type NativeZecSwapRow
+} from '@/services/shield/swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
   type NetworkFeeTier
@@ -62,6 +68,10 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   sourceTokens: readonly RheaSwapToken[]
   destinationTokens: readonly RheaSwapToken[]
   displayPair?: SavedSwapTokenSelection
+  walletOwnedSource: WalletOwnedQuoteAsset | null
+  tokenInPrice?: number
+  tokenOutPrice?: number
+  switchingTokens: boolean
   shieldPickerRows: readonly ShieldTokenPickerItem[]
   shieldPickerSelectedKey?: string
   fromFiat: string
@@ -88,14 +98,14 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   quoteAcceptanceLabel: string | undefined
   quoteChanges: readonly QuoteTermsChange[]
   enabledChains: readonly ChainDefinition[] | undefined
-  actionLabel: string
   connectRequired: boolean
+  connecting: boolean
+  balanceLoading: boolean
   isZecSource: boolean
   isZecDestination: boolean
   providerName: string | undefined
   routerName: string | undefined
   providerAlternatives: readonly SwapRouteOption[]
-  networkFee: string | undefined
   maxDisabled: boolean
   sourceNetworkFee: { readonly amount: string; readonly symbol: string } | null
   feeUnavailable: boolean
@@ -103,8 +113,8 @@ export interface SwapPageState extends SwapQuoteState<QuoteViewStep | 'progress'
   feeByTier: Record<'standard' | 'fast', number | null> | null
   feeLoadingByTier: Record<'standard' | 'fast', boolean> | null
   feeFastAvailable: boolean
+  feeLoading: boolean
   feePicker: keyof typeof liveFeePolicy | null
-  feeIsApproximate: boolean
   gasFeeDetails: EvmFeeEstimate | EvmFeeDefaults | null
   appFee: { readonly sourceAmountRaw: string; readonly bps: number } | null
   providerIsBestPrice: boolean
@@ -153,6 +163,10 @@ const initialState: SwapPageState = {
   amountDraft: '',
   sourceTokens: [],
   destinationTokens: [],
+  walletOwnedSource: null,
+  tokenInPrice: undefined,
+  tokenOutPrice: undefined,
+  switchingTokens: false,
   shieldPickerRows: [],
   fromFiat: '',
   toFiat: '',
@@ -178,14 +192,14 @@ const initialState: SwapPageState = {
   quoteAcceptanceLabel: undefined,
   quoteChanges: [],
   enabledChains: undefined,
-  actionLabel: '',
   connectRequired: false,
+  connecting: false,
+  balanceLoading: false,
   isZecSource: false,
   isZecDestination: false,
   providerName: undefined,
   routerName: undefined,
   providerAlternatives: [],
-  networkFee: undefined,
   maxDisabled: false,
   sourceNetworkFee: null,
   feeUnavailable: false,
@@ -193,8 +207,8 @@ const initialState: SwapPageState = {
   feeByTier: null,
   feeLoadingByTier: null,
   feeFastAvailable: false,
+  feeLoading: false,
   feePicker: null,
-  feeIsApproximate: false,
   gasFeeDetails: null,
   appFee: null,
   providerIsBestPrice: false,
@@ -281,12 +295,24 @@ function useSwapAccountSnapshot() {
   )
   const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const depositCapabilities = getQuoteDepositCapabilities(activeAccount, currentNetwork)
-  const zcashOptions = useZcashFundingOptions(
+  const [params] = useSearchParams()
+  const nativeZecShieldAvailable = resolveShieldNativeZecSwapAvailable({
+    network: currentNetwork,
+    portfolio: portfolioSnapshot.model,
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+    zcashAccountEnabled: Boolean(enabledChains?.some(chain => chain.family === 'zcash'))
+  })
+  const fundingOptions = useZcashFundingOptions(
     zcashBalance,
     currentAccount?.addresses,
     depositCapabilities.zcash.keySource,
     currentNetwork,
-    depositCapabilities.zcash.bonsai
+    nativeZecShieldAvailable && depositCapabilities.zcash.bonsai
+  )
+  const showZcashOptions = nativeZecShieldAvailable || isPublicPrivacySendRoute(params)
+  const zcashOptions = useMemo(
+    () => (showZcashOptions ? fundingOptions : []),
+    [showZcashOptions, fundingOptions]
   )
   return {
     currentNetwork,
@@ -302,6 +328,7 @@ function useSwapAccountSnapshot() {
     enabledChains,
     nearMessageKey,
     depositCapabilities,
+    nativeZecShieldAvailable,
     zcashOptions,
     portfolioSnapshot,
     portfolio: portfolioSnapshot.model,

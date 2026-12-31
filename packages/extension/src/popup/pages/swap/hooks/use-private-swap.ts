@@ -27,6 +27,7 @@ import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
+import { classifyError } from '@/lib/errors'
 import { shieldProviders } from '@/services/shield/provider-registry'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
@@ -607,11 +608,13 @@ export function usePrivateSwap(
   const toPrice = toToken
     ? findCatalogPrice(prices, toToken, currentNetwork, 'confidential')?.priceUsd
     : undefined
+  const tokenInPrice = fromPrice ? Number(fromPrice) : undefined
+  const tokenOutPrice = toPrice ? Number(toPrice) : undefined
   const confidentialFiat = getSwapAmountValues({
     amountIn,
     amountOut: previewOutput,
-    tokenInPrice: fromPrice ? Number(fromPrice) : undefined,
-    tokenOutPrice: toPrice ? Number(toPrice) : undefined
+    tokenInPrice,
+    tokenOutPrice
   })
   const connectRequired = Boolean(
     confidentialActive &&
@@ -619,6 +622,16 @@ export function usePrivateSwap(
     (shieldBalances.needsHardwareAuthorization ||
       previewState.error === CONFIDENTIAL_SESSION_REQUIRED_ERROR)
   )
+  const balanceLoading = !displayBalances && shieldBalances.loading
+  const balanceError = !trustedBalances && !connectRequired ? shieldBalances.error : null
+  const canReverseFromPicker = Boolean(
+    !nativeZecDestination &&
+    from &&
+    to &&
+    from.managed.protocolAssetId !== to.managed.protocolAssetId &&
+    sourceChoices.some(asset => asset.asset.asset.id === to.asset.asset.id)
+  )
+  const excludedSource = nativeActive || canReverseFromPicker ? null : to?.managed.protocolAssetId
   const zecSourceOption = useMemo(
     () =>
       buildShieldSwapZecSourceOption({
@@ -633,9 +646,23 @@ export function usePrivateSwap(
       prices,
       `${getZcashChainId(currentNetwork)}/slip44:133`
     )?.priceUsd
-    const zecRows = zecSourceOption ? [{ ...zecSourceOption, priceUsd: zecPrice }] : []
+    const zecRows =
+      zecSourceOption && (nativeZecDestination || excludedSource !== ZEC_ZCASH_ASSET)
+        ? [
+            {
+              ...zecSourceOption,
+              availableRaw: displayBalances ? zecSourceOption.availableRaw : undefined,
+              displayBalance: displayBalances ? undefined : '—',
+              priceUsd: zecPrice
+            }
+          ]
+        : []
     const nonZecRows = sourceChoices
-      .filter(asset => asset.managed.protocolAssetId !== ZEC_ZCASH_ASSET)
+      .filter(
+        asset =>
+          asset.managed.protocolAssetId !== ZEC_ZCASH_ASSET &&
+          asset.managed.protocolAssetId !== excludedSource
+      )
       .map(asset =>
         Object.freeze({
           key: asset.asset.asset.id,
@@ -652,11 +679,22 @@ export function usePrivateSwap(
           availableRaw: displayBalances
             ? shieldFundingAvailableRaw(asset, displayBalances)
             : undefined,
+          displayBalance: displayBalances ? undefined : '—',
+          priceUsd: findAssetPrice(prices, asset.asset.asset.id)?.priceUsd ?? null,
           decimals: asset.asset.metadata.decimals
         })
       )
     return [...zecSourceRows, ...zecRows, ...nonZecRows]
-  }, [displayBalances, prices, currentNetwork, sourceChoices, zecSourceOption, zecSourceRows])
+  }, [
+    displayBalances,
+    prices,
+    currentNetwork,
+    sourceChoices,
+    zecSourceOption,
+    zecSourceRows,
+    excludedSource,
+    nativeZecDestination
+  ])
   const nativeDestinationRows = useMemo(() => {
     if (!nativeActive || picker !== 'out') return []
     return buildShieldDestinationPickerRows({
@@ -722,6 +760,7 @@ export function usePrivateSwap(
     onAmountChange: updateConfidentialAmount
   })
 
+  const confidentialMaxDisabled = !trustedBalances || confidentialMaximum.selectableAmount === null
   const confidentialReverseUnavailableReason =
     nativeZecDestination && !nativeZecRecipient ? t('swap.zcashAddressUnavailable') : null
   const nativeReverseSource = nativeZecDestination
@@ -735,13 +774,6 @@ export function usePrivateSwap(
     nativeReverseSource && from && fromToken
       ? confidentialDestinationFormToken(from, fromToken)
       : null
-  const canReverseFromPicker = Boolean(
-    !nativeZecDestination &&
-    from &&
-    to &&
-    from.managed.protocolAssetId !== to.managed.protocolAssetId &&
-    sourceChoices.some(asset => asset.asset.asset.id === to.asset.asset.id)
-  )
   const canReverseConfidential = nativeZecDestination
     ? Boolean(nativeReverseSource && nativeReverseDestination)
     : canReverseFromPicker
@@ -759,6 +791,10 @@ export function usePrivateSwap(
     patch({
       tokenIn: swap.tokenIn,
       tokenOut: awaitingDestination ? null : swap.tokenOut,
+      tokenInPrice: swap.tokenInPrice,
+      tokenOutPrice: awaitingDestination ? undefined : swap.tokenOutPrice,
+      switchingTokens: swap.isSwitchingTokens,
+      walletOwnedSource: null,
       displayPair: undefined,
       sourceTokens: swap.sourceTokens,
       destinationTokens: nativeDestinationTokens,
@@ -806,10 +842,6 @@ export function usePrivateSwap(
               bps: nativeQuoteState.quote.review.appFeeBps
             }
           : null,
-      feeIsApproximate:
-        !feeEstimate.loading &&
-        feeEstimate.feeByTier.standard === null &&
-        feeEstimate.feeByTier.fast === null,
       maxDisabledReason: nativeMaximum.selectableAmount === null ? t('swap.noBalance') : null,
       canSwitchTokens: Boolean(
         swap.tokenIn && swap.tokenOut && swap.isZecSource && selectedZecSource
@@ -832,6 +864,9 @@ export function usePrivateSwap(
       zecSourceRows,
       selectedZecSource,
       connectRequired: false,
+      connecting: false,
+      balanceLoading: false,
+      quoteRetryable: false,
       nativeReview: nativeQuoteState.quote?.review ?? null,
       maxDisabled: nativeMaximum.selectableAmount === null
     })
@@ -862,8 +897,10 @@ export function usePrivateSwap(
 
   useEffect(() => {
     if (!confidentialActive) return
-    const spendable = shieldSwapFormBalance(from, displayBalances) ?? '0'
-    const insufficient = Boolean(amountError)
+    const spendable = shieldSwapFormBalance(from, displayBalances) ?? '—'
+    const insufficient = Boolean(
+      amountError && !balanceLoading && !balanceError && !connectRequired
+    )
     const keyNotice =
       !canManageNear && nearShieldKeyUnsupported(activeAccount, nearMessageKey)
         ? t('nearAccessKey.setEd25519Primary')
@@ -871,7 +908,11 @@ export function usePrivateSwap(
     patch({
       tokenIn: fromToken,
       tokenOut: toToken,
-      displayPair: undefined,
+      tokenInPrice,
+      tokenOutPrice,
+      switchingTokens: false,
+      walletOwnedSource: null,
+      displayPair: sharedPair,
       amountIn,
       amountDecimals: decimals,
       amountOut: previewOutput,
@@ -879,7 +920,7 @@ export function usePrivateSwap(
       toFiat: confidentialFiat.toFiat,
       rate: confidentialFiat.rate,
       slippage: slippagePref,
-      isZecSource: from?.managed.protocolAssetId === ZEC_ZCASH_ASSET,
+      isZecSource: false,
       isZecDestination: Boolean(nativeZecDestination),
       sourceBadge: 'Confidential',
       destinationBadge: nativeZecDestination ?? 'Confidential',
@@ -910,7 +951,11 @@ export function usePrivateSwap(
           ? (confidentialReverseUnavailableReason ?? t('swap.reverseUnavailable'))
           : null,
       quoting: previewState.loading || formNetworkFee.loading,
-      quoteError: keyNotice ?? previewState.error,
+      quoteError:
+        keyNotice ?? (balanceError ? classifyError(balanceError).userMessage : previewState.error),
+      quoteRetryable: !keyNotice && Boolean(balanceError),
+      balanceLoading,
+      connecting: shieldBalances.connecting,
       appFee:
         previewState.preview?.appFeeBps && previewRequest
           ? {
@@ -924,9 +969,6 @@ export function usePrivateSwap(
             symbol: currentFormFee.symbol
           }
         : null,
-      networkFee: currentFormFee
-        ? `${formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)} ${currentFormFee.symbol}`
-        : undefined,
       feePicker: customGas ? feePicker : null,
       feeUnavailable: Boolean(formFeeRequest && !currentFormFee && !formNetworkFee.loading),
       feeError: formNetworkFee.error,
@@ -936,7 +978,11 @@ export function usePrivateSwap(
       gasNativeSymbol: nativeFeeAsset?.metadata.symbol ?? '',
       gasFeeSelection,
       gasFeeDetails: clusterNetworkFeeDetails(formNetworkFee.value),
-      maxDisabledReason: confidentialMaximum.selectableAmount === null ? t('swap.noBalance') : null,
+      maxDisabledReason: !trustedBalances
+        ? t('swap.refreshShield')
+        : confidentialMaxDisabled
+          ? t('swap.noBalance')
+          : null,
       catalogError: false,
       tokensLoading: catalogLoading && !fromToken,
       destinationLoading: catalogLoading && !toToken,
@@ -952,8 +998,7 @@ export function usePrivateSwap(
       zecSourceRows,
       selectedZecSource: undefined,
       connectRequired,
-      actionLabel: connectRequired ? 'Connect' : '',
-      maxDisabled: confidentialMaximum.selectableAmount === null
+      maxDisabled: confidentialMaxDisabled
     })
   }, [
     activeAccount,
@@ -976,7 +1021,10 @@ export function usePrivateSwap(
     confidentialDestinationRows,
     canReverseConfidential,
     confidentialFiat,
-    confidentialMaximum.selectableAmount,
+    confidentialMaxDisabled,
+    balanceError,
+    balanceLoading,
+    shieldBalances.connecting,
     confidentialReverseUnavailableReason,
     confidentialSourceRows,
     connectRequired,
@@ -993,9 +1041,12 @@ export function usePrivateSwap(
     previewState.error,
     previewState.loading,
     previewState.preview,
+    sharedPair,
     slippagePref,
     to,
     toToken,
+    tokenInPrice,
+    tokenOutPrice,
     trustedBalances,
     zecSourceRows
   ])
@@ -1231,14 +1282,15 @@ export function usePrivateSwap(
     },
     updateAmountIn: nativeActive ? swap.updateAmountIn : updateConfidentialAmount,
     selectMaximum: () => {
-      if (confidentialActive) confidentialMaximum.selectMaximum()
+      if (confidentialActive && !confidentialMaxDisabled) confidentialMaximum.selectMaximum()
       else if (nativeActive) nativeMaximum.selectMaximum()
     },
     refreshQuote: () => {
       if (nativeActive) {
         patch({ nativeReview: null, viewStep: 'input' })
         setRefreshTick(value => value + 1)
-      } else previewState.retry()
+      } else if (balanceError) void shieldBalances.refreshBalances()
+      else previewState.retry()
     },
     retryCatalog: () => {
       swap.retryTokenCatalog()

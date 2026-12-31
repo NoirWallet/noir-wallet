@@ -4,7 +4,10 @@ import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.
 import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/quote-deposit-transfer-client.ts'
-import { rheaZcashDeposit } from '../../../src/services/swap/quote-payment.ts'
+import {
+  resolveZcashDepositOutcome,
+  rheaZcashDeposit
+} from '../../../src/services/swap/quote-payment.ts'
 import { rankTokenSearchFields } from '../../../src/core/tokens/search.ts'
 import {
   assessCombinedSwapFee,
@@ -219,12 +222,40 @@ it('uses the prepared Zcash input, not the exact-output target, for the reviewed
     estimatedOut: '640000',
     execution: { kind: 'zcash-transfer', target: 'deposit', amountRaw: '210000' }
   }
-  const payment = rheaZcashDeposit(
-    { depositAddress: review.execution.target, tokenIn: null, tokenOut: null },
-    quote,
-    review
-  )
+  const state = { depositAddress: review.execution.target, tokenIn: null, tokenOut: null }
+  const payment = rheaZcashDeposit(state, quote, review, 'public-cross-chain-send')
   assert.equal(payment.amount, '0.0021')
+  assert.equal(payment.quoteBinding.userAction, 'transfer')
+  assert.equal(
+    rheaZcashDeposit(state, quote, review, 'wallet-swap').quoteBinding.userAction,
+    undefined
+  )
+  for (const changed of [
+    { ...review, quoteHandle: 'rhea-quote:replaced' },
+    { ...review, execution: { ...review.execution, target: 'other' } },
+    { ...review, execution: { ...review.execution, amountRaw: quote.amountIn } }
+  ]) {
+    assert.throws(() => rheaZcashDeposit(state, quote, changed, 'public-cross-chain-send'))
+  }
+})
+
+it('keeps an uncertain Zcash submission scoped to the original transaction instead of retrying it', () => {
+  const pending = {
+    step: 'pending',
+    transactionId: 'pending-deposit',
+    accountKey: 'mainnet:wallet:account',
+    timestamp: 123,
+    error: 'Awaiting confirmation'
+  }
+  const outcome = resolveZcashDepositOutcome(pending, '0.0021', 'rhea-cross-chain-dex')
+  assert.equal(outcome.step, 'result')
+  assert.deepEqual(outcome.data, { ...pending, type: 'zcash', amount: '0.0021' })
+  assert.equal(resolveZcashDepositOutcome(pending, '0.0021', 'near-intents').step, 'submitted')
+  const expired = { step: 'failed', failureCode: 'ZCASH_FEE_QUOTE_EXPIRED' }
+  assert.equal(
+    resolveZcashDepositOutcome(expired, '0.0021', 'rhea-cross-chain-dex').step,
+    'refresh-fee'
+  )
 })
 
 function combinedSwapFixture(t, executionMode) {

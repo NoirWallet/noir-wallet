@@ -141,7 +141,10 @@ export function useLockedQuoteApproval(
 
   useEffect(() => {
     if (combinedProgress?.status !== 'broadcast') return
-    flow.navigateToResult(combinedProgress.swapHash, combinedProgress.swapId)
+    flow.navigateToResult({
+      txHash: combinedProgress.swapHash,
+      transactionId: combinedProgress.swapId
+    })
     patch({ combinedProgress: null })
   }, [combinedProgress, flow, patch])
 

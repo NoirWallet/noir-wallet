@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { useNavigate } from '@/popup/provider/Router'
@@ -6,16 +6,15 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/core/accounts/active-account-identity'
 import { readTransferFeeState } from '@/popup/pages/transactions/locked-page/route'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatChainName } from '@/lib/format'
-import { resolveChainIconAlias } from '@/lib/chain-icon'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
   readPublicPrivacySwapType
 } from '@/services/workflows/send-privately'
 import { swapApprovalContinuationClient } from '@/services/swap/swap-approval-continuation-client'
-import { resolveSwapSourceExecutionTarget } from '@/services/swap/swap-page-model'
+import { getSwapTransferDetails } from '@/services/swap/swap-page-model'
 import { publicSendFees } from '@/services/swap/swap-fee-workflow'
 import { usePublicSendFee, usePublicSendGasBalance } from './use-public-send-fee'
 import { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
@@ -39,7 +38,6 @@ export function usePublicPrivacySend() {
   const accountId = effective?.accountId ?? null
   const resumeApprovalId = params.get('resumeApproval')
   const autoReviewRequested = params.get('review') === '1' && !resumeApprovalId
-  const [quoteBlocked, setQuoteBlocked] = useState(true)
   const sourceAssetId = params.get('source')
   const route =
     effective?.walletId && effective.accountId && sourceAssetId
@@ -88,8 +86,7 @@ export function usePublicPrivacySend() {
       destinationMatch: 'public-private-send' as const,
       recipient: route?.recipient ?? params.get('recipient') ?? '',
       amount: route?.amount ?? params.get('amount') ?? '',
-      autoReview: autoReviewRequested && !quoteBlocked,
-      quoteBlocked,
+      autoReview: autoReviewRequested,
       maximum: params.get('maximum') === '1',
       customRecipient: true,
       fundingSource,
@@ -99,7 +96,7 @@ export function usePublicPrivacySend() {
       publicPrivacySend: true,
       privateTransfer: true,
       originPath: params.get('originPath'),
-      resultActionName: 'Send',
+      resultActionName: 'Transfer',
       allowCombinedApproval: false,
       resumeApproval: Boolean(resumeApprovalId),
       allowGasStation: true,
@@ -112,7 +109,6 @@ export function usePublicPrivacySend() {
       carried.gasPayer,
       fundingSource,
       params,
-      quoteBlocked,
       resumeApprovalId,
       route,
       sourceAddress,
@@ -125,79 +121,39 @@ export function usePublicPrivacySend() {
     amountIn,
     tokenIn,
     tokenOut,
-    quote,
-    quoteKey,
     review,
     preparedTransfer,
     signingReview,
     recipientAddress,
     amountOut,
     quoteError,
-    canGetQuote: storeCanGetQuote,
-    refundAddress,
-    pendingApproval
+    canGetQuote
   } = flow.state
-  const { formFee, feeTier, formFeeEdit, selectFormFee, sourceNetworkFee, formAppFee } =
-    usePublicSendFee(flow, route ? 'public-private-send' : null, 'basic', carried.feeSelection)
+  const { feeTier, setFeeTier, sourceNetworkFee, formAppFee } = usePublicSendFee(
+    flow,
+    carried.feeSelection
+  )
   const fees = publicSendFees({
     source: flow.walletOwnedSource,
-    preview: formFee.preview,
+    preview: null,
     prepared: preparedTransfer,
     signing: signingReview,
     tier: feeTier
   })
   const { stationFee, gasBalanceNotice } = usePublicSendGasBalance(
     flow,
-    formFee.loading,
+    flow.state.preparing,
     fees.amountRaw,
     fees.gas?.feeEstimate.l1FeeWei ?? null
   )
-  const formFeePending =
-    Boolean(quote) &&
-    quoteKey === (flow.liveQuoteRequest?.key ?? null) &&
-    (formFee.loading ||
-      Boolean(formFee.error) ||
-      (formFee.required && !formFee.ready) ||
-      !formFee.review)
-  const nextQuoteBlocked =
-    Boolean(gasBalanceNotice) || Boolean(formFee.error) || formFee.loading || formFeePending
-  useEffect(() => {
-    setQuoteBlocked(nextQuoteBlocked)
-  }, [nextQuoteBlocked])
-  const canGetQuote = storeCanGetQuote && !nextQuoteBlocked
-  const inputQuoteError = gasBalanceNotice ?? formFee.error ?? quoteError
   const sourceAccountName = activeAccount?.accountDisplayName
-  const sourceTransferDetails = flow.walletOwnedSource
-    ? {
-        network: flow.walletOwnedSource.chain.chain.displayName,
-        chainIcon: resolveChainIconAlias(
-          flow.walletOwnedSource.chain.chain.family,
-          flow.walletOwnedSource.chain.chain.displayName,
-          flow.walletOwnedSource.chain.chain.id
-        ),
-        sender: flow.walletOwnedSource.refundAddress || refundAddress,
-        executionTarget:
-          review && tokenIn
-            ? resolveSwapSourceExecutionTarget({
-                review,
-                prepared: preparedTransfer,
-                tokenIn,
-                approvalPending: Boolean(pendingApproval)
-              })
-            : null
-      }
-    : null
+  const { sourceTransferDetails, approvalDetails } = getSwapTransferDetails(
+    flow.walletOwnedSource,
+    flow.state
+  )
   const destinationDetails = tokenOut
     ? { network: formatChainName(tokenOut.blockchain) }
     : undefined
-  const approvalDetails =
-    pendingApproval && tokenIn
-      ? {
-          spender: pendingApproval.approval.spender,
-          amount: formatBaseUnitAmount(pendingApproval.approval.amountRaw, tokenIn.decimals),
-          symbol: tokenIn.symbol
-        }
-      : undefined
   const inputSourceBadge = flow.swap.isZecSource ? fundingSource : ('Public' as const)
   const reviewedAmountIn =
     review && tokenIn ? formatBaseUnitDecimalAmount(review.amountIn, tokenIn.decimals) : amountIn
@@ -218,6 +174,8 @@ export function usePublicPrivacySend() {
         : t('swap.maxUnavailable')
 
   const returnToSend = () => {
+    if (flow.state.sending) return
+    flow.returnToInput()
     if (!sourceAssetId) {
       navigate('/send', { replace: true })
       return
@@ -256,16 +214,13 @@ export function usePublicPrivacySend() {
     accountId,
     currentNetwork,
     feeTier,
-    formFee,
-    formFeeEdit,
-    selectFormFee,
+    setFeeTier,
     sourceNetworkFee,
     fees,
     stationFee,
     gasBalanceNotice,
     canGetQuote,
-    quoteBlocked: nextQuoteBlocked,
-    inputQuoteError,
+    inputQuoteError: quoteError,
     formAppFee,
     sourceAccountName,
     sourceTransferDetails,

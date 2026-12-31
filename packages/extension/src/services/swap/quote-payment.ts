@@ -2,6 +2,8 @@ import type { FeeTier } from '@/config/fee'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { GasStationFundingContinuation } from '@/core/gas-station/funding-task'
 import type { SwapApprovalContinuation } from '@/core/swap/swap-approval-types'
+import type { ZcashTransactionResult } from '@/core/transactions/transaction-result'
+import { ZCASH_FEE_QUOTE_EXPIRED } from '@/core/zcash/transfer-result'
 import { getRheaSwapQuoteDeadline } from '@/core/transactions/rhea-swap-quote-validity'
 import {
   previewFeeZats,
@@ -13,8 +15,13 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { nearSwapWalletFeeRaw } from './swap-page-model'
 import { nearGasStationReviewDraft } from '@/services/gas-station/review'
 import type { Network } from '@/types'
-import { createRheaSwapBinding } from './quote-deposit-transfer-client'
+import {
+  createRheaSwapBinding,
+  type submitZcashQuoteDeposit
+} from './quote-deposit-transfer-client'
+import { rheaFeePurpose } from './rhea/rhea-swap-model'
 import type {
+  PrivateQuotePurpose,
   RheaSwapNearTransactionBatchReview,
   RheaSwapQuoteView,
   RheaSwapReviewView,
@@ -131,6 +138,29 @@ export function previewDepositFee(
   }
 }
 
+interface DepositFeeSelection {
+  feeTier: FeeTier
+  feeEstimate?: Parameters<typeof selectDepositFee>[0]
+}
+
+export function isReviewedZcashFeeCurrent(
+  reviewed: DepositFeeSelection,
+  current: DepositFeeSelection
+) {
+  const previous = reviewed.feeEstimate
+  const latest = current.feeEstimate
+  return Boolean(
+    previous &&
+    latest &&
+    reviewed.feeTier === current.feeTier &&
+    latest.feeZats === previous.feeZats &&
+    latest.feeQuote?.id === previous.feeQuote?.id &&
+    latest.nu8?.quoteId === previous.nu8?.quoteId &&
+    !latest.loading &&
+    !latest.error
+  )
+}
+
 export async function reviewZcashDepositFee(
   feeTier: FeeTier,
   feeEstimate: Parameters<typeof previewDepositFee>[1] & { retry: () => void },
@@ -149,6 +179,55 @@ export async function reviewZcashDepositFee(
   return { ...payment, feeTier, fee: amount }
 }
 
+export function reviewedZcashDepositAmount(
+  quote: RheaSwapQuoteView | null,
+  review: RheaSwapReviewView | null | undefined,
+  depositAddress: string
+) {
+  if (
+    !depositAddress ||
+    !quote ||
+    !review ||
+    review.quoteHandle !== quote.quoteHandle ||
+    review.execution.kind !== 'zcash-transfer' ||
+    review.execution.target !== depositAddress ||
+    review.execution.amountRaw !== review.amountIn
+  )
+    return null
+  return formatBaseUnitDecimalAmount(review.amountIn, ZEC_DECIMALS)
+}
+
+export function resolveZcashDepositOutcome(
+  result: Awaited<ReturnType<typeof submitZcashQuoteDeposit>>,
+  amount: string,
+  provider: 'rhea-cross-chain-dex' | 'near-intents'
+) {
+  if (result.step !== 'success' && result.step !== 'pending' && result.step !== 'failed')
+    return result
+  if (
+    result.step === 'success' ||
+    (provider === 'near-intents' && (result.step === 'pending' || result.txHash))
+  ) {
+    return { step: 'submitted' as const, result }
+  }
+  if (result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) return { step: 'refresh-fee' as const }
+  if (provider === 'near-intents') return { step: 'error' as const, error: result.error }
+  const data: ZcashTransactionResult = {
+    type: 'zcash',
+    step: result.step,
+    amount,
+    error: result.error,
+    ...(result.step === 'pending'
+      ? {
+          accountKey: result.accountKey,
+          transactionId: result.transactionId,
+          timestamp: result.timestamp
+        }
+      : { customTitle: 'Swap not completed' })
+  }
+  return { step: 'result' as const, data }
+}
+
 export function rheaZcashDeposit(
   {
     depositAddress,
@@ -160,14 +239,18 @@ export function rheaZcashDeposit(
     tokenOut: RheaSwapToken | null
   },
   quote: RheaSwapQuoteView,
-  review: RheaSwapReviewView
+  review: RheaSwapReviewView,
+  purpose: PrivateQuotePurpose
 ) {
+  const amount = reviewedZcashDepositAmount(quote, review, depositAddress)
+  if (!amount) throw new Error('Swap quote changed. Review again.')
   return {
     to: depositAddress,
-    amount: formatBaseUnitDecimalAmount(review.amountIn, ZEC_DECIMALS),
+    amount,
     displayTo: quote.recipient,
     quoteBinding: {
       provider: 'rhea-cross-chain-dex' as const,
+      ...(rheaFeePurpose(purpose) === 'send' ? { userAction: 'transfer' as const } : {}),
       quoteHandle: quote.quoteHandle,
       executionId: review.executionId,
       router: review.router,

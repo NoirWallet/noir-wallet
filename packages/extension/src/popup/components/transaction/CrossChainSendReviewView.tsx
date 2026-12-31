@@ -121,8 +121,7 @@ export function CrossChainSendReviewView({
   })
   return (
     <TransactionReviewView
-      title={t('send.reviewSend')}
-      showTitle={false}
+      title={approval && !combinedNetworkFee ? t('swap.tokenApproval') : t('send.confirmSend')}
       variant="figma"
       asset={{
         assetId: source.assetId,

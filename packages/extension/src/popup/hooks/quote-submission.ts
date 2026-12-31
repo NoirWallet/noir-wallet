@@ -1,4 +1,7 @@
 import type { CombinedEvmSwapProgress } from '@/core/swap/swap-approval-types'
+import type { ActivityItem } from '@/core/activity'
+import type { ZcashTransactionResult } from '@/core/transactions/transaction-result'
+import { zcashWalletRuntimeClient } from '@/services/chains/zcash/zcash-wallet-runtime-client'
 import { runWalletConfirm } from '@/services/hardware/wallet-signing'
 import {
   quoteDepositTransferClient,
@@ -6,10 +9,87 @@ import {
 } from '@/services/swap/quote-deposit-transfer-client'
 import { resolveQuoteBroadcast, startCombinedQuoteApproval } from '@/services/swap/quote-approval'
 import type { PendingRheaEvmAfterApproval } from '@/services/swap/rhea/rhea-review'
-import type { QuoteSubmissionRoute, QuoteSubmissionScope } from '@/services/swap/quote-payment'
+import {
+  resolveZcashDepositOutcome,
+  type QuoteSubmissionRoute,
+  type QuoteSubmissionScope
+} from '@/services/swap/quote-payment'
 import type { RheaSwapQuoteView, RheaSwapToken } from '@/services/swap/rhea'
 import { finishQuoteDepositSubmission } from '@/popup/pages/swap/utils/quote-deposit-hardware'
 import type { SubmittedSwapApproval } from './useSwapApprovalContinuation'
+import { isZcashSendSyncRequired } from './useZcashSendSyncRecovery'
+
+export interface SubmittedQuote {
+  txHash?: string
+  transactionId?: string
+  originChain?: string
+  initialActivity?: ActivityItem
+  signedOrder?: boolean
+  accountKey?: string
+  fee?: string
+  zcashResult?: ZcashTransactionResult
+}
+
+export function recoverZcashSyncRequired(error: unknown, retryFee: () => void): boolean {
+  if (!isZcashSendSyncRequired(error)) return false
+  zcashWalletRuntimeClient.requestSync()
+  retryFee()
+  return true
+}
+
+export function finishZcashQuoteDeposit(
+  outcome: ReturnType<typeof resolveZcashDepositOutcome>,
+  fee: string,
+  actions: {
+    navigate: (result: SubmittedQuote) => void
+    refresh: () => void
+    retryFee: () => void
+    showError: (message: string) => void
+    timeoutMessage: string
+  }
+) {
+  switch (outcome.step) {
+    case 'submitted':
+      return actions.navigate({ ...outcome.result, originChain: 'zcash', fee })
+    case 'result':
+      return actions.navigate({ accountKey: outcome.data.accountKey, zcashResult: outcome.data })
+    case 'interaction-required':
+      return window.close()
+    case 'sync-required':
+      zcashWalletRuntimeClient.requestSync()
+      return actions.retryFee()
+    case 'refresh-fee':
+      return actions.refresh()
+    case 'timeout':
+      return actions.showError(actions.timeoutMessage)
+    case 'error':
+      if (outcome.error) actions.showError(outcome.error)
+      return
+    case 'cancelled':
+      return
+  }
+}
+
+export function presentSubmittedQuote(
+  result: SubmittedQuote,
+  network: QuoteSubmissionScope['network']
+) {
+  return {
+    originTxHash: result.txHash,
+    activityTransactionId: result.transactionId,
+    signedOrder: result.signedOrder,
+    ...(result.initialActivity
+      ? { initialActivity: result.initialActivity, initialActivityNetwork: network }
+      : {}),
+    ...(result.accountKey
+      ? {
+          zcashAccountKey: result.accountKey,
+          zcashTransactionId: result.transactionId,
+          fee: result.fee
+        }
+      : {})
+  }
+}
 
 type ApprovalUpdate =
   | { preparedTransfer: null }

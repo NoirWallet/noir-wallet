@@ -41,6 +41,9 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
   const quoteKey = useSwapWorkflowState(state => state.quoteKey)
   const reviewState = useSwapWorkflowState(state => state.review)
   const nativeReview = useSwapWorkflowState(state => state.nativeReview)
+  const exchangeReview = useSwapWorkflowState(state =>
+    state.signingReview?.kind === 'exchange' ? state.signingReview.review : null
+  )
   const confidentialReview = useSwapWorkflowState(state => state.confidentialReview)
   const quoting = useSwapWorkflowState(state => state.quoting)
   const sending = useSwapWorkflowState(state => state.sending)
@@ -64,15 +67,28 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       currentScope.current = null
     }
   }, [walletSourcesScope])
-  const feeTier = useSwapWorkflowState(state => state.networkFeeTier)
-
   const reviewPublic = useCallback(
     async (
       finalized?: FinalizedOmniTrade,
-      recovery?: { requestKey: string; reuseApprovedQuote: boolean }
+      recovery?: { requestKey: string; reuseApprovedQuote: boolean },
+      feeEdit?: Parameters<typeof prepareQuoteReview>[0]['feeEdit']
     ) => {
       if (!publicSwap || preparing.current) return
       const state = getState()
+      if (
+        feeEdit &&
+        (state.viewStep !== 'review' ||
+          state.sending ||
+          state.quoting ||
+          state.preparing ||
+          state.recoveringApproval ||
+          state.preparedTransfer?.family !== 'evm' ||
+          Boolean(state.pendingApproval) !== feeEdit.approval ||
+          !state.quote ||
+          state.quoteKey !== currentRequestKey.current ||
+          state.review?.quoteHandle !== state.quote?.quoteHandle)
+      )
+        return
       if (recovery) {
         if (!state.recoveringApproval || state.approvalRecoveryKey !== recovery.requestKey) return
         if (
@@ -101,28 +117,35 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         patch({ preparing: true, preparationError: null })
         const sequence = ++publicSwap.sequence.current
         try {
+          if (state.signingReview?.kind === 'exchange') {
+            patch({ signingReview: null })
+            await rheaSwapClient
+              .cancelExecution(state.signingReview.review.quoteHandle)
+              .catch(() => {})
+          }
           if (state.preparedTransfer) {
             await quoteDepositTransferClient.reject(state.preparedTransfer).catch(() => {})
           }
+          if (sequence !== publicSwap.sequence.current) return
           const amountYocto = parseDisplayUnitAmount(
             publicSwap.swap.amountIn,
             publicSwap.swap.tokenIn.decimals
           )
           const signing = await rheaSwapClient.prepareExecution({
             sender: publicSwap.refundAddress,
-            kind: publicSwap.nearDirectExchange
-              ? publicSwap.swap.tokenIn.isNative
-                ? 'direct-wrap'
-                : 'direct-unwrap'
-              : 'direct-wrap',
+            kind: publicSwap.swap.tokenIn.isNative ? 'direct-wrap' : 'direct-unwrap',
             amountYocto
           })
           if (sequence !== publicSwap.sequence.current) {
             await rheaSwapClient.cancelExecution(signing.review.quoteHandle).catch(() => {})
-            void rheaSwapClient.discard(signing.review.quoteHandle).catch(() => {})
             return
           }
           patch({
+            preparedTransfer: null,
+            pendingApproval: null,
+            quote: null,
+            quoteKey: null,
+            review: null,
             signingReview: signing,
             amountOut: publicSwap.swap.amountIn,
             viewStep: 'review'
@@ -153,6 +176,15 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       const sequence = ++publicSwap.sequence.current
       const isCurrent = () => {
         if (sequence !== publicSwap.sequence.current) return false
+        if (feeEdit) {
+          const current = getState()
+          return (
+            current.scopeKey === state.scopeKey &&
+            current.viewStep === 'review' &&
+            currentRequestKey.current === liveQuoteRequest.key &&
+            current.quote?.quoteHandle === state.quote?.quoteHandle
+          )
+        }
         if (!recovery) return true
         const current = getState()
         return (
@@ -194,15 +226,9 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
           executionMode: publicSwap.sourceMode,
           capabilities: publicSwap.sourceCapabilities,
           allowCombinedApproval: true,
-          feeTier,
-          feeEdit: undefined,
-          gas: () => {
-            const current = getState()
-            return {
-              stationPaysGas: false,
-              customFee: current.gasCustomFee
-            }
-          },
+          feeTier: state.networkFeeTier,
+          feeEdit,
+          gas: () => ({ stationPaysGas: false, customFee: state.gasCustomFee }),
           debugRequestId: `swap-prepare-${sequence}`,
           isCurrent,
           onReleased: released => patch({ ...released, stationEvmEstimate: null }),
@@ -218,9 +244,21 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
               expiresAt
             })
             publicSwap.swap.setAmountOut(amountOut)
+            const approval = Boolean(prepared.pendingApproval)
+            const applied = feeEdit?.approval === approval ? feeEdit : state.gasCustomFee
+            const selection =
+              applied?.approval === approval
+                ? applied.selection
+                : { kind: 'tier' as const, tier: state.networkFeeTier }
             patch({
               ...prepared,
               stationEvmEstimate,
+              ...(prepared.preparedTransfer?.family === 'evm' && {
+                gasFeeSelection: selection,
+                gasCustomFee: selection.kind === 'tier' ? null : applied,
+                networkFeeTier: selection.kind === 'tier' ? selection.tier : state.networkFeeTier,
+                swapFeeError: null
+              }),
               ...(recovery && {
                 recoveringApproval: false,
                 approvalRecoveryKey: null,
@@ -305,7 +343,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         }
       }
     },
-    [feeTier, getState, patch, publicSwap, quoteReview, portfolio, t]
+    [getState, patch, publicSwap, quoteReview, portfolio, t]
   )
 
   const reviewNativeZec = useCallback(async () => {
@@ -407,6 +445,8 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       return
     const confidential = privateSwap.confidential
     if (
+      !state.scopeKey ||
+      state.scopeKey !== currentScope.current ||
       !walletId ||
       !accountId ||
       !confidential.from ||
@@ -419,6 +459,10 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     preparing.current = true
     patch({ preparing: true, preparationError: null, quoteError: null })
     const sequence = ++privateSwap.sequence.current
+    const isCurrent = () =>
+      sequence === privateSwap.sequence.current &&
+      state.scopeKey === currentScope.current &&
+      state.scopeKey === getState().scopeKey
     try {
       const built = buildShieldSwapRequest({
         network: currentNetwork,
@@ -442,13 +486,14 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       )
       const review = acceptConfidentialFundingReview(
         await confidentialFundingClient.prepare(request),
-        sequence === privateSwap.sequence.current,
+        isCurrent(),
         review =>
           matchesShieldSwapReview(review, request) ? undefined : 'Swap review changed. Try again.',
         candidate => quoteReview.stage(confidential.draftKey, candidate)
       )
       if (!review) return
       if (review.phase !== 'prepared') {
+        if (!matchesShieldSwapReview(review, request)) throw new Error(t('swap.detailsChanged'))
         patch({ confidentialActivityId: review.transactionId, viewStep: 'progress' })
         return
       }
@@ -458,7 +503,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         viewStep: 'review'
       })
     } catch (error) {
-      if (sequence !== privateSwap.sequence.current) return
+      if (!isCurrent()) return
       patch({
         quoteError: error instanceof Error ? error.message : 'Swap review failed',
         viewStep: 'input'
@@ -469,7 +514,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         patch({ preparing: false })
       }
     }
-  }, [getState, patch, privateSwap, quoteReview, accountId, currentNetwork, walletId])
+  }, [getState, patch, privateSwap, quoteReview, accountId, currentNetwork, walletId, t])
 
   const cancelReview = useCallback(() => {
     const state = getState()
@@ -506,10 +551,12 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
         approvalFailed: false,
         recoveringApproval: false,
         approvalRecoveryKey: null,
-        approvalError: null,
-        quote: null,
-        quoteKey: null
+        approvalError: null
       }),
+      quote: null,
+      quoteKey: null,
+      depositAddress: '',
+      quoteError: null,
       review: null,
       nativeReview: null,
       confidentialReview: null,
@@ -522,6 +569,7 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       confidentialRequest: null,
       swapFeeError: null
     })
+    if (publicSwap && !publicSwap.nearDirectExchange) publicSwap.refreshQuote()
   }, [getState, patch, privateSwap, publicSwap, quoteReview])
 
   const getQuote = useCallback(() => {
@@ -560,15 +608,11 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
       : reviewState
         ? JSON.stringify([reviewState.quoteHandle, reviewState.executionId])
         : null
-  const expiresAt = confidentialReview
-    ? confidentialReview.expiresAt
-    : nativeReview
-      ? nativeReview.expiresAt
-      : quote && isRheaSwapQuoteFresh(quote)
-        ? getRheaSwapQuoteDeadline(quote)
-        : quote
-          ? 0
-          : null
+  const expiresAt =
+    confidentialReview?.expiresAt ??
+    nativeReview?.expiresAt ??
+    exchangeReview?.expiresAt ??
+    (quote ? (isRheaSwapQuoteFresh(quote) ? getRheaSwapQuoteDeadline(quote) : 0) : null)
   const quoteExpired = useQuoteReviewTimer({
     expiresAt,
     active:
@@ -579,26 +623,24 @@ export function useSwapQuoteReview(publicSwap: PublicSwap | null, privateSwap: P
     refresh: () => {
       if (confidentialReview) void reviewConfidential()
       else if (nativeReview) privateSwap?.refreshQuote()
+      else if (exchangeReview) void reviewPublic()
       else publicSwap?.refreshQuote()
     },
-    autoRefreshMs: nativeReview || confidentialReview ? Number.POSITIVE_INFINITY : 60_000
+    autoRefreshMs:
+      nativeReview || confidentialReview || exchangeReview ? Number.POSITIVE_INFINITY : 60_000
   })
   const reviewStatus = quoteReview.describe(reviewScope, reviewId)
   const quoteAcceptanceLabel = quoteAcceptanceLabelFor(t, reviewStatus)
 
   useEffect(() => {
     patch({
-      quoteExpired:
-        viewStep === 'review' &&
-        (quoteExpired || (!quote && !nativeReview && !confidentialReview && !quoting)),
+      quoteExpired: viewStep === 'review' && (quoteExpired || (expiresAt === null && !quoting)),
       quoteAcceptanceLabel,
       quoteChanges: reviewStatus.changes
     })
   }, [
-    confidentialReview,
-    nativeReview,
+    expiresAt,
     patch,
-    quote,
     quoteAcceptanceLabel,
     quoteExpired,
     quoting,

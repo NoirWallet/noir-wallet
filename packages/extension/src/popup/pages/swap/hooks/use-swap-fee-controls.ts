@@ -22,17 +22,13 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
     if (isZecSource && feeEstimate) {
       const { selected, amount, symbol } = previewDepositFee(feeTier, feeEstimate)
       patch({
-        networkFee: amount,
         sourceNetworkFee: { amount, symbol },
         feeUnavailable: !selected.ready,
+        feeLoading: feeEstimate.loading,
         feeError: feeEstimate.error,
         feeByTier: feeEstimate.feeByTier,
         feeLoadingByTier: feeEstimate.loadingByTier,
         feeFastAvailable: feeEstimate.fastAvailable,
-        feeIsApproximate:
-          !feeEstimate.loading &&
-          feeEstimate.feeByTier.standard === null &&
-          feeEstimate.feeByTier.fast === null,
         gasFeeDetails: null,
         gasDisplayTierFeeWei: null
       })
@@ -42,11 +38,10 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
       const { amount, symbol } = formFee.preview
       const gas = formFee.preview.kind === 'gas' ? formFee.preview : null
       patch({
-        networkFee: `${amount} ${symbol}`,
         sourceNetworkFee: { amount, symbol },
         feeUnavailable: !formFee.ready,
+        feeLoading: false,
         feeError: Boolean(formFee.error),
-        feeIsApproximate: false,
         gasFeeDetails: gas?.feeEstimate ?? null,
         gasDisplayTierFeeWei: gas ? (swapFormEvmTierMaximumFeeWei(gas) ?? null) : null
       })
@@ -54,14 +49,13 @@ export function useSwapFeeControls(publicSwap: PublicSwap | null, privateSwap: P
     }
     if (domain === 'shield' && !isZecSource) return
     patch({
-      networkFee: undefined,
       sourceNetworkFee: null,
       feeUnavailable: false,
+      feeLoading: false,
       feeError: false,
       feeByTier: null,
       feeLoadingByTier: null,
       feeFastAvailable: false,
-      feeIsApproximate: false,
       gasFeeDetails: null,
       gasDisplayTierFeeWei: null
     })

@@ -40,6 +40,7 @@ import { useSwapPageSession } from '@/popup/pages/swap/hooks/use-swap-page-sessi
 import { useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
+import { reviewedZcashDepositAmount } from '@/services/swap/quote-payment'
 import { useSwapDepositFee } from '@/popup/hooks/useFeeEstimate'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useOmniTrade, type FinalizedOmniTrade } from '@/popup/hooks/useOmniTrade'
@@ -743,9 +744,8 @@ export function usePublicIncognitoSwap(
   const zcashReview = [review, formFee.review].find(
     candidate => candidate?.quoteHandle === quote?.quoteHandle
   )
-  const depositAmount = zcashReview
-    ? formatBaseUnitDecimalAmount(zcashReview.amountIn, ZEC_DECIMALS)
-    : swap.amountIn
+  const depositAmount =
+    reviewedZcashDepositAmount(quote, zcashReview, depositAddress) ?? swap.amountIn
   const { feeEstimate } = useSwapDepositFee(
     active && swap.isZecSource,
     zcashSource,
@@ -1121,6 +1121,10 @@ export function usePublicIncognitoSwap(
     patch({
       tokenIn: sourceMatches ? swap.tokenIn : null,
       tokenOut: destinationMatches ? swap.tokenOut : null,
+      tokenInPrice: sourceMatches ? swap.tokenInPrice : undefined,
+      tokenOutPrice: destinationMatches ? swap.tokenOutPrice : undefined,
+      switchingTokens: swap.isSwitchingTokens,
+      walletOwnedSource: sourceMatches ? walletOwnedSource : null,
       displayPair,
       sourceTokens,
       destinationTokens,
@@ -1184,11 +1188,6 @@ export function usePublicIncognitoSwap(
         quote?.appFeeBps && liveQuoteRequest && quoteKey === liveQuoteRequest.key
           ? { sourceAmountRaw: liveQuoteRequest.amount, bps: quote.appFeeBps }
           : null,
-      feeIsApproximate:
-        swap.isZecSource &&
-        !feeEstimate.loading &&
-        feeEstimate.feeByTier.standard === null &&
-        feeEstimate.feeByTier.fast === null,
       retryQuoteLabel: canRetryWithLowFee && !storeState.reverseError ? t('swap.lowFee') : null,
       quoteRetryable: storeState.reverseError
         ? true
@@ -1206,6 +1205,8 @@ export function usePublicIncognitoSwap(
         network: currentNetwork
       }),
       connectRequired: false,
+      connecting: false,
+      balanceLoading: false,
       feePicker: picker,
       gasFeeAmountRaw,
       gasFeeLoading: formFee.loading,
@@ -1272,6 +1273,7 @@ export function usePublicIncognitoSwap(
     filterCatalogTokens,
     liveQuoteRequest,
     walletOwnedSource,
+    walletAmountRaw,
     sourceMode,
     fundingSource,
     zcashSource,

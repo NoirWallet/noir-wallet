@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { Button } from '@/popup/components/ui/button'
 import { SwapInputView } from '@/popup/pages/swap/components/swap-input-view'
-import { SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
+import { SwapReviewHeader, SwapReviewView } from '@/popup/pages/swap/components/swap-review-view'
+import { calculateSwapPriceImpact, getSwapAmountValues } from '@/services/swap/swap-estimate'
 import { LockedQuoteApprovalStatus, showsLockedQuoteApproval } from './approval-status'
 import { BalanceTransferReview } from './balance-transfer-review'
 import type { useLockedQuoteFlow } from '../hooks/use-locked-quote-flow'
@@ -24,7 +25,7 @@ export function LockedQuoteShell({
   appFee,
   sourceNetworkFee,
   sourceFeeControl,
-  networkFeeControl,
+  feeNotice,
   catalogError,
   onRetryCatalog,
   onRetryQuote,
@@ -35,7 +36,6 @@ export function LockedQuoteShell({
   confirmDisabled,
   submissionTitle,
   submissionDescription,
-  recipientLabel,
   sourceBadge,
   inputHeaderRight,
   onApprovalClose,
@@ -61,7 +61,7 @@ export function LockedQuoteShell({
   readonly appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   readonly sourceNetworkFee?: { readonly amount: string; readonly symbol: string } | null
   readonly sourceFeeControl?: ReactNode
-  readonly networkFeeControl?: ReactNode
+  readonly feeNotice?: string | null
   readonly catalogError?: boolean
   readonly onRetryCatalog?: () => void
   readonly onRetryQuote?: () => void
@@ -72,7 +72,6 @@ export function LockedQuoteShell({
   readonly confirmDisabled?: boolean
   readonly submissionTitle?: string
   readonly submissionDescription?: string
-  readonly recipientLabel?: string
   readonly sourceBadge?: 'Public' | 'Incognito' | 'Confidential'
   readonly inputHeaderRight?: ReactNode
   readonly onApprovalClose?: () => void
@@ -149,22 +148,33 @@ export function LockedQuoteShell({
         />
       )
     }
+    const values = {
+      amountIn: reviewAmountIn,
+      amountOut: reviewAmountOut,
+      tokenInPrice: flow.swap.tokenInPrice,
+      tokenOutPrice: flow.swap.tokenOutPrice
+    }
     return (
       <div className="page-container">
-        <PageHeader title={title} showBack onBack={onBack} />
+        {sendMethod ? (
+          <SwapReviewHeader
+            title={t('send.confirmSend')}
+            sending={state.sending}
+            onClose={onBack}
+          />
+        ) : (
+          <PageHeader title={title} showBack onBack={onBack} />
+        )}
         <SwapReviewView
           tokenIn={state.tokenIn}
           tokenOut={state.tokenOut}
           amountIn={reviewAmountIn}
           amountOut={reviewAmountOut}
           minAmountOut={state.review?.minAmountOut ?? ''}
-          priceImpact={undefined}
-          fromFiat=""
-          toFiat=""
-          rate=""
+          priceImpact={calculateSwapPriceImpact(flow.swap)}
+          {...getSwapAmountValues(values)}
           slippage={slippage}
           recipient={recipient}
-          recipientLabel={recipientLabel}
           sourceAccount={{
             ...(sourceAccountName ? { name: sourceAccountName } : {}),
             address: state.refundAddress,
@@ -191,7 +201,7 @@ export function LockedQuoteShell({
           }
           sourceNetworkFee={sourceNetworkFee}
           sourceFeeControl={sourceFeeControl}
-          feeNotice={feeState?.notice}
+          feeNotice={feeState?.notice ?? feeNotice}
           preparationError={
             state.preparationError ?? (!flow.reviewMatchesRequest ? t('swap.inputsChanged') : null)
           }
@@ -273,7 +283,6 @@ export function LockedQuoteShell({
         hasInsufficientFunds={reviewInsufficient}
         maxDisabled={maxDisabled}
         maxDisabledReason={maxDisabledReason}
-        networkFeeControl={networkFeeControl}
         onAmountInChange={flow.swap.updateAmountIn}
         onMaxClick={flow.maximum.selectMaximum}
         onRecipientAddressChange={
