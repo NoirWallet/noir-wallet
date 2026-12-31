@@ -33,9 +33,9 @@ export function GasStationWithdrawAmount({
       >
         {asset ? (
           <TokenIcon
-            assetId={asset.kind === 'asset' ? asset.assetId : asset.key}
+            assetId={asset.kind === 'asset' ? asset.assetId : asset.iconAssetId}
+            token={asset.iconToken}
             symbol={asset.symbol}
-            icon={asset.iconUrl}
             blockchain={asset.iconChain}
             size={20}
           />

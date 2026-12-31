@@ -10,12 +10,7 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import {
-  lookupSwapTokenForWalletAsset,
-  resolvePortfolioAssetIconUrl
-} from '@/services/swap/portfolio-token-swap-icon'
 import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
 import { getPortfolioAssetUsdValue } from '@/core/portfolio/portfolio-fiat'
 import { formatDisplayAmount } from '@/services/portfolio/portfolio-format'
@@ -131,7 +126,6 @@ interface PortfolioAssetGroupCardProps {
   readonly onSelectAsset?: (assetId: string, fundingSource?: FundingSource) => void
   readonly onShield?: (trigger: HTMLButtonElement) => void
   readonly onMoveToQuantumSafe?: () => void
-  readonly swapCatalog?: readonly SwapToken[]
 }
 
 interface PortfolioAssetBalanceRowProps {
@@ -147,27 +141,6 @@ interface PortfolioAssetBalanceRowProps {
   readonly onSelectAsset?: PortfolioAssetGroupCardProps['onSelectAsset']
   readonly onShield?: (trigger: HTMLButtonElement) => void
   readonly onMoveToQuantumSafe?: () => void
-  readonly swapCatalog?: readonly SwapToken[]
-}
-
-function portfolioTokenIconProps(
-  asset: PortfolioAssetView,
-  catalog: readonly SwapToken[] | undefined,
-  blockchain?: string
-) {
-  const assetId = asset.asset.id
-  const swapToken = catalog ? lookupSwapTokenForWalletAsset(assetId, catalog) : null
-  return {
-    token: swapToken ?? undefined,
-    assetId,
-    symbol: formatSymbol(asset.metadata.symbol),
-    icon: resolvePortfolioAssetIconUrl({
-      assetId,
-      metadataIconUrl: asset.metadata.iconUrl,
-      catalog
-    }),
-    blockchain: blockchain ?? swapToken?.blockchain
-  }
 }
 
 function assetAmount(asset: PortfolioAssetView): Big {
@@ -249,8 +222,7 @@ function PortfolioAssetBalanceRow({
   showUnitPrice = true,
   onSelectAsset,
   onShield,
-  onMoveToQuantumSafe,
-  swapCatalog
+  onMoveToQuantumSafe
 }: PortfolioAssetBalanceRowProps) {
   const zcashFundingLabels = useZcashFundingLabels()
   const { t } = useTranslation()
@@ -302,7 +274,10 @@ function PortfolioAssetBalanceRow({
             />
           ) : (
             <TokenIcon
-              {...portfolioTokenIconProps(entry.asset, swapCatalog, chainAlias)}
+              assetId={entry.asset.asset.id}
+              symbol={entry.asset.metadata.symbol}
+              icon={entry.asset.metadata.iconUrl}
+              blockchain={chainAlias}
               size={32}
               className="shrink-0"
             />
@@ -391,8 +366,7 @@ export function PortfolioAssetGroupCard({
   onToggle,
   onSelectAsset,
   onShield,
-  onMoveToQuantumSafe,
-  swapCatalog
+  onMoveToQuantumSafe
 }: PortfolioAssetGroupCardProps) {
   const { t } = useTranslation()
   const rows =
@@ -409,7 +383,6 @@ export function PortfolioAssetGroupCard({
         onSelectAsset={onSelectAsset}
         onShield={onShield}
         onMoveToQuantumSafe={onMoveToQuantumSafe}
-        swapCatalog={swapCatalog}
       />
     )
   }
@@ -462,14 +435,10 @@ export function PortfolioAssetGroupCard({
           <PortfolioAssetRowContent
             icon={
               <TokenIcon
-                {...(representativeAsset
-                  ? portfolioTokenIconProps(representativeAsset, swapCatalog, chainBadge)
-                  : {
-                      assetId: group.representativeAssetId,
-                      symbol: formatSymbol(group.symbol),
-                      icon: group.iconUrl,
-                      blockchain: chainBadge
-                    })}
+                assetId={representativeAsset?.asset.id ?? group.representativeAssetId}
+                symbol={representativeAsset?.metadata.symbol ?? group.symbol}
+                icon={representativeAsset?.metadata.iconUrl ?? group.iconUrl}
+                blockchain={chainBadge}
                 size={32}
                 className="shrink-0"
               />

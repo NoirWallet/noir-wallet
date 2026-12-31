@@ -1,5 +1,6 @@
 import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import { getEvmNetworkConfigs } from '@/config/networks'
+import { resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
 
 export function resolveAssetIdContractIconIdentity(assetId: string | undefined): string | null {
   if (!assetId) return null
@@ -8,19 +9,14 @@ export function resolveAssetIdContractIconIdentity(assetId: string | undefined):
 }
 
 export function resolveTokenContractIconIdentity(token: SwapToken): string | null {
+  if (!token.contractAddress || !/^0x[0-9a-fA-F]{40}$/.test(token.contractAddress)) return null
+  const networks = getEvmNetworkConfigs('mainnet')
   const rheaChainId = 'rheaChainId' in token ? token.rheaChainId : null
-  if (
-    typeof rheaChainId !== 'string' ||
-    !/^[1-9][0-9]*$/.test(rheaChainId) ||
-    !token.contractAddress ||
-    !/^0x[0-9a-fA-F]{40}$/.test(token.contractAddress)
-  ) {
-    return null
-  }
-  const network = getEvmNetworkConfigs('mainnet').find(
-    candidate => candidate.numericChainId === Number(rheaChainId)
-  )
-  return network ? `${network.chainId}/erc20:${token.contractAddress.toLowerCase()}` : null
+  const chainId =
+    rheaChainId === null
+      ? resolveIntentsEvmChainId(token.blockchain, networks)
+      : networks.find(network => String(network.numericChainId) === rheaChainId)?.chainId
+  return chainId ? `${chainId}/erc20:${token.contractAddress.toLowerCase()}` : null
 }
 
 export async function lookupTokenContractIcon(

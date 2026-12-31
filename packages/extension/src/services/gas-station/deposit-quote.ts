@@ -28,7 +28,7 @@ import type {
 } from '@/services/account/account-networks-client'
 import { parseZcashAddress } from '@/core/zcash/address'
 import { resolveGasStationPrimaryAccountFromCatalog } from '@/core/gas-station/primary-account'
-import { resolveProtocolAssetIdForWalletAsset } from '@/services/swap/portfolio-token-swap-icon'
+import { resolveProtocolAssetIdForWalletAsset } from '@/core/prices/bundled-market-assets'
 import { fetchQuote } from '@/services/clients/near-intents/one-click/swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL, WNEAR_NEAR_ASSET } from '@/config/intents'
 
@@ -81,7 +81,7 @@ function walletAssetMatchesIntentsToken(
   }
   if (walletAsset.asset.kind !== 'native' || walletAsset.asset.namespace !== 'slip44') return false
   // Bundled native assets (ZEC and EVM gas) have no contract address.
-  const mappedId = resolveProtocolAssetIdForWalletAsset(walletAsset.asset.id)
+  const mappedId = resolveProtocolAssetIdForWalletAsset(walletAsset.asset.id, 'mainnet')
   if (token.assetId !== mappedId || token.contractAddress) return false
   const chainId = walletAsset.asset.chainId
   return chainId === getZcashChainId('mainnet')

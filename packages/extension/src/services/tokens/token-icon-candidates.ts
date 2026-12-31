@@ -4,7 +4,7 @@ import {
   NEAR_MAINNET_WRAPPED_ASSET_ID,
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
-import { ASSET_PRICE_SOURCE_ASSETS, MARKET_ASSETS } from '@/config/asset-market-assets'
+import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import {
   findBundledWalletMarketAssetId,
   isBundledWalletAsset
@@ -20,7 +20,8 @@ interface TokenIconCandidateInput {
   readonly symbol?: string
   readonly blockchain?: string
   readonly nativeChain?: string
-  readonly bundledIcon?: string
+  readonly catalogIcon?: string
+  readonly contractIdentity?: string | null
   readonly contractIcon?: string
   /** Cross-chain receive shows the wrap receipt as native NEAR. */
   readonly nativeReceipt?: boolean
@@ -31,23 +32,13 @@ const WNEAR_CATALOG_ICON =
   'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
 const GREEN_NEAR_PROVIDER_PATH = '/token/30c6d25381569047197b438656d22c7b.jpg'
 
-const customTokenIcons: Readonly<Record<string, string>> = Object.freeze({
-  [MARKET_ASSETS.eth]: 'https://assets.zknoir.com/chain/ethereum.svg'
+const bundledTokenIcons: Readonly<Record<string, string>> = Object.freeze({
+  [MARKET_ASSETS.eth]: 'https://coin-images.coingecko.com/coins/images/279/large/ethereum.png',
+  [MARKET_ASSETS.usdc]: 'https://coin-images.coingecko.com/coins/images/6319/large/usdc.png',
+  [MARKET_ASSETS.usdt]: 'https://coin-images.coingecko.com/coins/images/325/large/Tether.png',
+  [MARKET_ASSETS.zec]:
+    'https://coin-images.coingecko.com/coins/images/486/large/circle-zcash-color.png'
 })
-
-export function formatTokenIcon({
-  assetId,
-  token,
-  symbol,
-  icon
-}: Pick<TokenIconCandidateInput, 'assetId' | 'token' | 'symbol' | 'icon'>): string | undefined {
-  const marketAsset = isBundledEthIconIdentity(assetId, token, symbol)
-    ? MARKET_ASSETS.eth
-    : assetId
-      ? findBundledWalletMarketAssetId(assetId)
-      : null
-  return (marketAsset ? customTokenIcons[marketAsset] : undefined) ?? icon
-}
 
 const nativeAssetIconUrls: Readonly<Record<string, string>> = Object.freeze({
   [MARKET_ASSETS.bnb]:
@@ -222,17 +213,24 @@ export function getTokenIconCandidates({
   assetId,
   symbol,
   blockchain,
-  bundledIcon,
+  nativeChain,
+  catalogIcon,
+  contractIdentity,
   contractIcon,
   nativeReceipt
 }: TokenIconCandidateInput): readonly string[] {
   const onChainWrappedNear = isOnChainWrappedNear({ token, assetId, nativeReceipt })
-  const providerIcon = isPublicIpfsIconUrl(token?.icon ?? undefined) ? undefined : token?.icon
-  const metadataIcon = isCoinGeckoIconUrl(icon) || isPublicIpfsIconUrl(icon) ? undefined : icon
-  const coinGeckoIcon = isCoinGeckoIconUrl(icon) ? icon : token?.coingeckoIcon
+  const identity = contractIdentity ?? assetId
+  const marketAsset = identity ? findBundledWalletMarketAssetId(identity) : null
+  const eth = isBundledEthIconIdentity(identity, token, symbol)
+  const bundledAsset = eth
+    ? MARKET_ASSETS.eth
+    : nativeChain === 'zcash' && !contractIdentity && symbol === 'ZEC'
+      ? MARKET_ASSETS.zec
+      : marketAsset
   const nativeIcon = getBundledNativeIconFallback(assetId, token)
   const preferredNativeIcon =
-    assetId && findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.avax
+    marketAsset === MARKET_ASSETS.avax
       ? nativeIcon
       : !onChainWrappedNear &&
           (isCanonicalNearTokenAsset(assetId) ||
@@ -240,35 +238,28 @@ export function getTokenIconCandidates({
         ? nativeAssetIconUrls[MARKET_ASSETS.near]
         : undefined
   const candidates = [
-    formatTokenIcon({ assetId, token, symbol }),
-    bundledIcon,
+    eth ? 'https://assets.zknoir.com/chain/ethereum.svg' : undefined,
+    bundledAsset ? bundledTokenIcons[bundledAsset] : undefined,
     preferredNativeIcon,
-    providerIcon,
-    metadataIcon,
-    coinGeckoIcon,
+    token?.icon,
+    isCoinGeckoIconUrl(catalogIcon) ? undefined : catalogIcon,
+    icon,
+    isCoinGeckoIconUrl(catalogIcon) ? catalogIcon : undefined,
+    token?.coingeckoIcon,
     isCoinGeckoIconUrl(contractIcon) ? contractIcon : undefined,
-    nativeIcon,
-    assetId === ASSET_PRICE_SOURCE_ASSETS.usdt
-      ? 'https://coin-images.coingecko.com/coins/images/325/large/Tether.png'
-      : undefined
+    nativeIcon
   ]
   const unique = candidates.filter(
     (candidate, index): candidate is string =>
       typeof candidate === 'string' &&
       candidate.length > 0 &&
       isOnlineIconUrl(candidate) &&
+      !isPublicIpfsIconUrl(candidate) &&
       !isRetiredIconSource(candidate) &&
       candidates.indexOf(candidate) === index
   )
   if (!onChainWrappedNear) return Object.freeze(unique)
-  const ownIcon = [token?.icon, icon].find(
-    (value): value is string =>
-      typeof value === 'string' && value.length > 0 && !isGreenNearIcon(value)
-  )
-  const chosen =
-    ownIcon && isOnlineIconUrl(ownIcon) && !isRetiredIconSource(ownIcon)
-      ? ownIcon
-      : WNEAR_CATALOG_ICON
+  const chosen = unique.find(value => !isGreenNearIcon(value)) ?? WNEAR_CATALOG_ICON
   return Object.freeze([
     chosen,
     ...unique.filter(candidate => candidate !== chosen && !isGreenNearIcon(candidate))

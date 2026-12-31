@@ -1,5 +1,4 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { Icon } from '@iconify/react'
 import { formatFiatAmount } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
@@ -287,7 +286,6 @@ export function PortfolioShell({
     }
   }
   const [expandedChainIds, setExpandedChainIds] = useState<ReadonlySet<string>>(() => new Set())
-  const swapCatalog = useSwapTokenCatalog() ?? undefined
   const [lowValueExpanded, setLowValueExpanded] = useState(false)
 
   const displayedChains = chainListExpanded ? sortedChains : sortedChains.slice(0, 3)
@@ -329,7 +327,6 @@ export function PortfolioShell({
               : undefined
           }
           directAsset
-          swapCatalog={swapCatalog}
         />
         {unavailableZcash && (
           <div className="px-4 pb-2 pl-16">
@@ -677,7 +674,6 @@ export function PortfolioShell({
                                 ? onMoveZecToQuantumSafe
                                 : undefined
                             }
-                            swapCatalog={swapCatalog}
                           />
                         ) : (
                           <NearConfidentialHoldingRow

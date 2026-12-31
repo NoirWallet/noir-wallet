@@ -103,8 +103,7 @@ test('ignores stale bundled icon URLs in persisted token metadata', () => {
     getTokenIconCandidates({
       assetId,
       icon: '/icons/chains/ethereum.svg',
-      token: { blockchain: 'eth', contractAddress: null, icon: 'chrome-extension://old/eth.svg' },
-      bundledIcon
+      token: { blockchain: 'eth', contractAddress: null, icon: 'chrome-extension://old/eth.svg' }
     })
   ).toEqual([primaryIcon, bundledIcon])
 })
@@ -227,8 +226,8 @@ test('prefers the bundled native NEAR icon over provider artwork', () => {
     getTokenIconCandidates({
       assetId: 'eip155:56/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
       icon: pancakeNear
-    })[0]
-  ).toBe(pancakeNear)
+    })
+  ).toEqual(['https://coin-images.coingecko.com/coins/images/6319/large/usdc.png', pancakeNear])
 })
 
 test('uses a cached CoinGecko metadata icon without deriving another image URL', () => {

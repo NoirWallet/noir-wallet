@@ -1,4 +1,11 @@
-import { parseSwapTokenCatalogResponse, type SwapToken } from '@/core/chains/swap-token-catalog'
+import { getEvmNetworkConfigs } from '@/config/networks'
+import {
+  parseSwapTokenCatalogResponse,
+  resolveSwapTokenIconUrl,
+  type SwapToken
+} from '@/core/chains/swap-token-catalog'
+import { resolveProtocolAssetIdForWalletAsset } from '@/core/prices/bundled-market-assets'
+import { resolveIntentsEvmAssets } from './intents-evm-assets'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
@@ -64,10 +71,15 @@ function refreshManagedIcons(): void {
 function rememberIcons(tokens: readonly SwapToken[]): void {
   const next = new Map(
     tokens.flatMap(token => {
-      const icon = token.icon ?? token.coingeckoIcon
+      const icon = resolveSwapTokenIconUrl(token)
       return icon ? [[token.assetId, icon] as const] : []
     })
   )
+  if (DEFAULT_NETWORK === 'mainnet') {
+    for (const asset of resolveIntentsEvmAssets(tokens, getEvmNetworkConfigs(DEFAULT_NETWORK))) {
+      if (asset.iconUrl && !next.has(asset.assetId)) next.set(asset.assetId, asset.iconUrl)
+    }
+  }
   if (
     next.size === catalogIcons.size &&
     [...next].every(([id, icon]) => catalogIcons.get(id) === icon)
@@ -119,7 +131,9 @@ function catalogIcon(assetId: string | undefined): string | undefined {
   if (!assetId) return undefined
   const direct = catalogIcons.get(assetId)
   if (direct) return direct
-  const protocolAssetId = nearProtocolAssetIdFromWalletAsset(assetId)
+  const protocolAssetId =
+    resolveProtocolAssetIdForWalletAsset(assetId, DEFAULT_NETWORK) ??
+    nearProtocolAssetIdFromWalletAsset(assetId)
   if (protocolAssetId) return catalogIcons.get(protocolAssetId)
   const marker = '/nep141:'
   const split = assetId.indexOf(marker)
@@ -137,7 +151,10 @@ function catalogIcon(assetId: string | undefined): string | undefined {
 export const swapTokenCatalogClient = Object.freeze({
   getCachedTokens: (): readonly SwapToken[] => catalogTokens,
   getIcon: (assetId?: string, contractIdentity?: string | null): string | undefined =>
-    (contractIdentity ? managedIcons.get(contractIdentity) : undefined) ?? catalogIcon(assetId),
+    catalogIcon(assetId) ??
+    (contractIdentity
+      ? (catalogIcons.get(contractIdentity) ?? managedIcons.get(contractIdentity))
+      : undefined),
   subscribeIcons: (notify: () => void): (() => void) => {
     if (iconListeners.size === 0) {
       chrome.storage.onChanged.addListener(onCatalogChanged)

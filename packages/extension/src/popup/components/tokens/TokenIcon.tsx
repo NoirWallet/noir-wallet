@@ -1,15 +1,7 @@
 import { type SwapToken } from '@/core/chains/swap-token-catalog'
 import { cn } from '@/lib/utils'
 import { formatSymbol } from '@/lib/format'
-import {
-  findBundledWalletMarketAssetId,
-  isBundledWalletAsset
-} from '@/core/prices/bundled-market-assets'
-import { MARKET_ASSETS } from '@/config/asset-market-assets'
-import {
-  getTokenIconCandidates,
-  isBundledEthIconIdentity
-} from '@/services/tokens/token-icon-candidates'
+import { getTokenIconCandidates } from '@/services/tokens/token-icon-candidates'
 import {
   clearTokenIconUrlFailure,
   hasTokenIconUrlFailed,
@@ -55,12 +47,6 @@ const sizeMap = {
   xl: 64
 }
 
-const bundledTokenIcons: Readonly<Record<string, string>> = Object.freeze({
-  ETH: 'https://coin-images.coingecko.com/coins/images/279/large/ethereum.png',
-  USDC: 'https://coin-images.coingecko.com/coins/images/6319/large/usdc.png',
-  ZEC: 'https://coin-images.coingecko.com/coins/images/486/large/circle-zcash-color.png'
-})
-
 export function TokenIcon({
   token,
   assetId: assetIdProp,
@@ -86,20 +72,6 @@ export function TokenIcon({
     swapTokenCatalogClient.getIcon(assetId, contractIdentity)
   )
   const blockchain = blockchainProp || token?.blockchain
-  const bundledIconForSymbol = bundledTokenIcons[symbol.toUpperCase()]
-  const marketAsset = assetId ? findBundledWalletMarketAssetId(assetId) : null
-  const mappedIcon = isBundledEthIconIdentity(assetId, token, symbol)
-    ? bundledTokenIcons.ETH
-    : marketAsset === MARKET_ASSETS.usdc
-      ? bundledTokenIcons.USDC
-      : marketAsset === MARKET_ASSETS.zec
-        ? bundledTokenIcons.ZEC
-        : undefined
-  const nativeToken =
-    (token !== undefined && token.contractAddress == null) || nativeChain !== undefined
-  const bundledIcon =
-    mappedIcon ??
-    ((assetId && isBundledWalletAsset(assetId)) || nativeToken ? bundledIconForSymbol : undefined)
   const [contractIcon, setContractIcon] = useState<{
     identity: string
     icon: string
@@ -117,13 +89,14 @@ export function TokenIcon({
             isNative: holdingIsNative
           }
         : undefined,
-    icon: iconProp ?? catalogIcon,
+    icon: iconProp,
+    catalogIcon,
+    contractIdentity,
     assetId,
     symbol,
     blockchain,
     nativeChain,
     nativeReceipt,
-    bundledIcon,
     contractIcon: contractIcon?.identity === contractIdentity ? contractIcon.icon : undefined
   })
   const iconIdentity = `${assetId ?? ''}:${blockchain ?? ''}:${symbol}`

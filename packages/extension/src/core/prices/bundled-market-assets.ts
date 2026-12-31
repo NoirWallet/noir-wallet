@@ -1,5 +1,5 @@
 import {
-  getAssetMarketMappings,
+  getAssetPriceSourceMappings,
   getAssetProtocolSourceMappings
 } from '@/core/prices/asset-market-mappings'
 import {
@@ -22,6 +22,7 @@ const bundledMarketAssetIds = new Map<string, MarketAssetId>([
   ['eip155:143/erc20:0x754704bc059f8c67012fed69bc8a327a5aafb603', MARKET_ASSETS.usdc]
 ])
 const protocolMarketAssetIds = new Map<string, MarketAssetId>()
+const protocolAssetIds = new Map<string, string>()
 
 for (const network of PRODUCT_NETWORKS) {
   const bundledAssets = createAssetRegistry(
@@ -29,10 +30,13 @@ for (const network of PRODUCT_NETWORKS) {
     getBundledInitialProductAssetDefinitions(network)
   )
   for (const entry of bundledAssets.list()) bundledAssetIds.add(entry.asset.id)
-  for (const mapping of getAssetMarketMappings(network, bundledAssets)) {
+  for (const mapping of getAssetPriceSourceMappings(network, bundledAssets)) {
     bundledMarketAssetIds.set(mapping.assetId, mapping.marketAssetId)
+    if (network === 'mainnet')
+      protocolMarketAssetIds.set(mapping.sourceAssetId, mapping.marketAssetId)
   }
   for (const mapping of getAssetProtocolSourceMappings(network, bundledAssets)) {
+    protocolAssetIds.set(mapping.assetId, mapping.protocolAssetId)
     const marketAssetId = bundledMarketAssetIds.get(mapping.assetId)
     if (marketAssetId) protocolMarketAssetIds.set(mapping.protocolAssetId, marketAssetId)
   }
@@ -50,4 +54,11 @@ export function isBundledWalletAsset(assetId: string): boolean {
 
 export function findBundledWalletMarketAssetId(assetId: string): MarketAssetId | null {
   return bundledMarketAssetIds.get(assetId) ?? protocolMarketAssetIds.get(assetId) ?? null
+}
+
+export function resolveProtocolAssetIdForWalletAsset(
+  assetId: string,
+  network: Network
+): string | null {
+  return network === 'mainnet' ? (protocolAssetIds.get(assetId) ?? null) : null
 }

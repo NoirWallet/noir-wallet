@@ -1,6 +1,7 @@
 import { getEvmNetworkConfigs, getNearNetworkConfig } from '@/config/networks'
 import { isDeprecatedIntentsToken, resolveIntentsEvmChainId } from '@/core/chains/intents-assets'
-import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/chains/swap-token-catalog'
+import { nearFungibleAssetId } from '@/core/chains/near/near-portfolio-assets'
+import type { SwapToken } from '@/core/chains/swap-token-catalog'
 import {
   selectGasStationWithdrawAddresses,
   type GasStationWithdrawAddress
@@ -26,7 +27,8 @@ export type GasStationStablecoinWithdrawAsset = {
   readonly blockchain: string
   readonly chainLabel: string
   readonly iconChain: string
-  readonly iconUrl?: string
+  readonly iconToken?: SwapToken
+  readonly iconAssetId: string
 }
 
 export type GasStationCatalogWithdrawAsset = {
@@ -39,7 +41,7 @@ export type GasStationCatalogWithdrawAsset = {
   readonly blockchain: string
   readonly chainLabel: string
   readonly iconChain: string
-  readonly iconUrl?: string
+  readonly iconToken: SwapToken
 }
 
 export type GasStationWithdrawAsset =
@@ -191,11 +193,6 @@ function isCoveredStablecoin(
   )
 }
 
-function catalogIcon(catalog: readonly SwapToken[], match: (token: SwapToken) => boolean) {
-  const token = catalog.find(match)
-  return token ? resolveSwapTokenIconUrl(token) : undefined
-}
-
 /** USDC/USDT from chains, then bindable 1Click tokens that are not those stablecoins. */
 export function listGasStationWithdrawAssets(input: {
   readonly chains: readonly GasStationChain[]
@@ -208,7 +205,7 @@ export function listGasStationWithdrawAssets(input: {
     for (const token of chain.tokens) {
       if (!token.withdraw_enabled || (token.symbol !== 'USDC' && token.symbol !== 'USDT')) continue
       const blockchain = stablecoinBlockchain(chain)
-      const iconUrl = catalogIcon(input.catalog, item =>
+      const iconToken = input.catalog.find(item =>
         catalogTokenMatchesStablecoin(item, chain, token, input.network)
       )
       assets.push({
@@ -222,7 +219,11 @@ export function listGasStationWithdrawAssets(input: {
         blockchain,
         chainLabel: chainLabel(chain.chain),
         iconChain: iconChain(chain.chain),
-        ...(iconUrl ? { iconUrl } : {})
+        iconToken,
+        iconAssetId:
+          chain.chain_family === 'evm'
+            ? `eip155:${chain.chain_id}/erc20:${token.contract.toLowerCase()}`
+            : nearFungibleAssetId(getNearNetworkConfig(input.network).chainId, token.contract)
       })
     }
   }
@@ -233,7 +234,6 @@ export function listGasStationWithdrawAssets(input: {
     const family = resolveGasStationWithdrawFamily(token.blockchain, input.network)
     if (!family || isCoveredStablecoin(token, input.chains, input.network)) continue
     seen.add(token.assetId)
-    const iconUrl = resolveSwapTokenIconUrl(token)
     assets.push({
       kind: 'asset',
       key: `asset:${token.assetId}`,
@@ -244,7 +244,7 @@ export function listGasStationWithdrawAssets(input: {
       blockchain: token.blockchain,
       chainLabel: chainLabel(token.blockchain.toLowerCase()),
       iconChain: iconChain(token.blockchain.toLowerCase()),
-      ...(iconUrl ? { iconUrl } : {})
+      iconToken: token
     })
   }
   return assets
