@@ -10,10 +10,12 @@ import {
   getBitcoinChainId,
   getZcashChainId
 } from '@/core/chains/registry/product-chain-definitions'
-import type {
-  TransactionFailureCode,
-  TransactionKind,
-  TransactionLifecycleStatus
+import {
+  parseNearIntentsTransactionBinding,
+  type TransactionFailureCode,
+  type TransactionKind,
+  type TransactionLifecycleStatus,
+  type TransactionProtocolBinding
 } from '@/core/transactions/domain'
 import { getEvmNetworkConfig, getKnownEvmNetworkIdentities } from '@/config/networks'
 import { ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS } from '@/config/wallet'
@@ -183,6 +185,59 @@ function externalChainId(chain: string, transaction: Transaction): ChainId | nul
     return parseChainId(getBitcoinChainId(transaction.network)).id
   }
   return null
+}
+
+function gasStationDepositProtocol(
+  transaction: Transaction,
+  originAssetId: string,
+  destinationAssetId: string | null
+): TransactionProtocolBinding | undefined {
+  const quote = transaction.quoteBinding
+  if (
+    transaction.type !== 'swap' ||
+    quote?.provider !== 'near-intents' ||
+    quote.userAction !== 'gas-station-deposit' ||
+    !quote.depositAddress ||
+    !quote.refundTo ||
+    !quote.originAsset ||
+    !quote.destinationAsset ||
+    !quote.recipient ||
+    !quote.expectedAmountOut ||
+    !quote.minAmountOut ||
+    !destinationAssetId ||
+    !Number.isSafeInteger(quote.deadline) ||
+    (quote.deadline ?? 0) <= 0
+  ) {
+    return undefined
+  }
+  try {
+    return parseNearIntentsTransactionBinding({
+      schemaVersion: 1,
+      provider: 'near-intents',
+      kind: 'swap',
+      userAction: 'gas-station-deposit',
+      depositAddress: quote.depositAddress,
+      ...(quote.oneClickOrder?.depositMemo ? { depositMemo: quote.oneClickOrder.depositMemo } : {}),
+      ...(quote.oneClickOrder?.viewer ? { viewer: quote.oneClickOrder.viewer } : {}),
+      refundAddress: quote.refundTo,
+      expiresAt: quote.deadline,
+      origin: {
+        chainId: parseAssetId(originAssetId).chainId,
+        assetId: originAssetId,
+        protocolAssetId: quote.originAsset
+      },
+      destination: {
+        chainId: parseAssetId(destinationAssetId).chainId,
+        assetId: destinationAssetId,
+        protocolAssetId: quote.destinationAsset,
+        recipient: quote.recipient,
+        expectedAmountRaw: quote.expectedAmountOut,
+        minimumAmountRaw: quote.minAmountOut
+      }
+    })
+  } catch {
+    return undefined
+  }
 }
 
 function boundDestinationChainId(
@@ -422,6 +477,7 @@ export function mapZcashV1TransactionToActivityItem(
           amountRaw: transaction.quoteBinding.expectedAmountOut
         })
       : undefined
+  const protocol = gasStationDepositProtocol(transaction, assetId, counterAssetId)
   const finalRecipientChainId = boundDestinationChainId(transaction, counterAssetId)
   const finalRecipient =
     transaction.type === 'swap' &&
@@ -476,6 +532,7 @@ export function mapZcashV1TransactionToActivityItem(
         amountRaw: primaryAmountRaw(transaction)
       }),
       ...(counterAmount ? { counterAmount } : {}),
+      ...(protocol ? { protocol } : {}),
       ...(transaction.from && !(transaction.type === 'send' && transaction.fromType === 'shielded')
         ? {
             sender: Object.freeze({

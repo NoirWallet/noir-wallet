@@ -310,7 +310,7 @@ function createZcashQuoteBinding(
   }
   return Object.freeze({
     provider: 'near-intents',
-    userAction: 'swap',
+    userAction: 'gas-station-deposit',
     isCrossChain: true,
     destinationChain: 'near',
     depositAddress: quote.depositAddress,
